@@ -22,7 +22,8 @@ Each start date is later than 2025-05-01, so `RolloverYN` is in play. Each file 
 
 - **Misfit**: a value for a choice question that fits no option. The expected disposition is `needs clarification`, with the destination of the question that the value belongs to (Nic, 2026-11-27). Clef proposes an option.
 - **Implicit gate**: the submission gives the detail of a section, such as a sum insured, but gives no Yes or No to the question that shows the section. The expected disposition is `needs clarification` for the gate. Clef proposes Yes or No.
-- **A detail that proves the section** (Nic, 2026-11-27, after E3 run 3): a detail that proves that a section applies is an explicit Yes to its gate. For example, a description of a camera system gives `MP_CCTV` Yes, and "Years claim free: 2" gives `Any_Claims` Yes. So four gates of the first draft are now expected facts with the value Yes: s2 `MP_FlatRoof`, s4 `MP_CCTV`, s5 `Any_Claims`, and s6 `MP_AlarmYN`. A sum insured or a request for a cover still leaves the gate implicit. Eight implicit gates remain.
+- **A detail that proves the section** (Nic, 2026-11-27, after E3 run 3): a detail that proves that a section applies is an explicit Yes to its gate. For example, a description of a camera system gives `MP_CCTV` Yes, and "Years claim free: 2" gives `Any_Claims` Yes. So four gates of the first draft are now expected facts with the value Yes: s2 `MP_FlatRoof`, s4 `MP_CCTV`, s5 `Any_Claims`, and s6 `MP_AlarmYN`. A request for a cover with no amount still leaves the gate implicit.
+- **A sum insured means Yes** (Nic, 2026-11-29, Task 9m): a sum insured or a limit that the submission gives for a cover is an explicit Yes to the gate question of that cover. This replaces the part of the decision of 2026-11-27 that left such a gate implicit. So three more gates are now expected facts with the value Yes: s2 `Terrorism`, s3 `MP_LoRYesNo`, and s5 `Terrorism`. The mapping maps Yes with the conversion "A sum insured for the cover means that the cover is required." A missing sum never gives No. The rent amounts of s1, s4, and s6 are rent, not a sum insured named for the cover, so those three `MP_LoRYesNo` gates stay implicit until Nic decides. Five implicit gates remain.
 - **Split fact**: one fact of the submission that gives values for two or more questions, each by its position or by its label, such as "Day one uplift on buildings and contents: 20% & 15%". The expected facts of a split have the same quote, and each has a `split` field. The mapping gives one disposition for each question. Each conversion names its part of the fact, and code checks that the part is in the fact value (Nic, 2026-11-27, T9e).
 - **Derived value** (Nic, 2026-11-27, T9f): a fact that answers its question only after a calculation, such as a year of purchase for the years owned. The expected disposition is `needs clarification` with the destination and the calculation name, `age at inception` or `years since`. Code makes the calculation. s4 gives "Year purchased | 2019" for `MP_YearPurchased`. Scheme 71616 has no age question, so E3 does not measure `age at inception`.
 - **Candidates**: the options that Clef will probably consider. They are a guide for Task 8, not the expected answer.
@@ -222,11 +223,7 @@ Misfits:
 | `MP_LORPeriod` | 30 months | 12, 18, 24, 36 Months | 24 Months, 36 Months |
 | `POL_Required` | £3,000,000 | 0, 2000000, 5000000, 10000000 | 2000000, 5000000 |
 
-Implicit gates:
-
-| Gate question | Evidence in the submission |
-|---|---|
-| `Terrorism` | Terrorism sums insured for the buildings and the rent. No Yes or No for terrorism cover |
+Implicit gates: none. `Terrorism` is an expected fact with the value Yes: the submission gives terrorism sums insured for the buildings and the rent (Nic, 2026-11-29).
 
 Loss of rent has an explicit Yes in this file. The loss has an explicit Yes for `Any_Claims`. `MP_FlatRoof` is an expected fact with the value Yes: "26% to 50% of the roof is felt on timber" proves a flat roof (Nic, 2026-11-27).
 
@@ -246,8 +243,9 @@ Implicit gates:
 
 | Gate question | Evidence in the submission |
 |---|---|
-| `MP_LoRYesNo` | Loss of rent sum insured of £52,300 each year and an indemnity period of 12 Months. No Yes or No for loss of rent cover |
 | `Legal_Expenses_Required` | Let property legal protection "for the 5 occupancy agreements". No Yes or No for legal expenses. The count fits `TenancyAgreementsNumberOfProperties` option 2-5 |
+
+`MP_LoRYesNo` is an expected fact with the value Yes: the submission gives a loss of rent sum insured of £52,300 each year (Nic, 2026-11-29). The same fact also gives `MP_LORQ`.
 
 `MP_TypeOfInterest` is a lookup (5146) that we have not read. The value "Mortgagee" is not a deliberate misfit. Check it against the lookup before Task 8.
 
@@ -285,11 +283,7 @@ Misfits:
 | `MP_ResidentialOccupancy` | Company let. An engineering firm rents it and houses visiting staff in it | Lookup 10841 | Professional working, Private Rental |
 | `MP_LORPeriod` | 9 months | 12, 18, 24, 36 Months | 12 Months |
 
-Implicit gates:
-
-| Gate question | Evidence in the submission |
-|---|---|
-| `Terrorism` | Terrorism sum insured of £214,000 for the buildings. No Yes or No for terrorism cover |
+Implicit gates: none. `Terrorism` is an expected fact with the value Yes: the submission gives a terrorism sum insured of £214,000 for the buildings (Nic, 2026-11-29).
 
 `Any_Claims` is an expected fact with the value Yes: "Years claim free: 2" proves a claim in the period, and the next field gives the details of one storm loss (Nic, 2026-11-27). The details fit `Claims_Table`.
 

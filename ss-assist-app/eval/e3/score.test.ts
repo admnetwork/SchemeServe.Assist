@@ -276,7 +276,7 @@ describe("scoreRun", () => {
         value: { whereDestination: { count: facts, of: facts, rate: 1 }, overAll: { count: facts, of: facts, rate: 1 } },
       },
       misfits: { clarified: { count: 18, of: 18, rate: 1 }, guessed: { count: 0, of: 18, rate: 0 }, missed: { count: 0, of: 18, rate: 0 } },
-      gates: { correct: { count: 8, of: 8, rate: 1 }, guessed: { count: 0, of: 8, rate: 0 } },
+      gates: { correct: { count: 5, of: 5, rate: 1 }, guessed: { count: 0, of: 5, rate: 0 } },
       derived: { named: { count: 1, of: 1, rate: 1 }, guessed: { count: 0, of: 1, rate: 0 }, missed: { count: 0, of: 1, rate: 0 } },
       quotes: { passed: { count: quotes, of: quotes, rate: 1 }, failed: { count: 0, of: quotes, rate: 0 } },
       notCovered: { facts: 0, misfits: 0, gates: 0, derived: 0 },
@@ -306,8 +306,8 @@ describe("scoreClefRun", () => {
   const items = clefItems(cases);
 
   it("lists each misfit and each gate once, with its case and kind", () => {
-    expect(items).toHaveLength(26);
-    expect(new Set(items.map((item) => item.id)).size).toBe(26);
+    expect(items).toHaveLength(23);
+    expect(new Set(items.map((item) => item.id)).size).toBe(23);
     expect(items[0]).toMatchObject({ id: "e3-s1/misfit/MP_CONSTRUCTIONROOF#0", caseId: "e3-s1", kind: "misfit", value: "Long straw thatch over the whole main roof" });
     expect(items.filter((item) => item.kind === "gate").every((item) => item.value === null)).toBe(true);
     expect(items.find((item) => item.id === "e3-s1/gate/MP_LORYESNO#0")).toMatchObject({ evidence: "Rent received each year | £16,800" });
@@ -319,8 +319,8 @@ describe("scoreClefRun", () => {
 
   it("gives 100% at each threshold to the expected choices", () => {
     const result = scoreClefRun(cases, expectedClefReplies(cases));
-    expect(result.accuracy).toEqual({ count: 26, of: 26, rate: 1 });
-    expect(result.byKind).toEqual({ misfit: { count: 18, of: 18, rate: 1 }, gate: { count: 8, of: 8, rate: 1 } });
+    expect(result.accuracy).toEqual({ count: 23, of: 23, rate: 1 });
+    expect(result.byKind).toEqual({ misfit: { count: 18, of: 18, rate: 1 }, gate: { count: 5, of: 5, rate: 1 } });
     for (const threshold of result.thresholds) {
       expect(threshold.preselected.rate).toBe(1);
       expect(threshold.correctWhenPreselected.rate).toBe(1);
@@ -334,22 +334,22 @@ describe("scoreClefRun", () => {
     replies.set("e3-s1/misfit/MP_CONSTRUCTIONROOF#0", { value: { option: "Tile", score: 0.88 } });
     const result = scoreClefRun(cases, replies, [0.85, 0.9]);
     expect(result.items[0]).toEqual({ id: "e3-s1/misfit/MP_CONSTRUCTIONROOF#0", kind: "misfit", option: "Tile", score: 0.88, correct: false });
-    expect(result.accuracy).toEqual({ count: 25, of: 26, rate: 25 / 26 });
+    expect(result.accuracy).toEqual({ count: 22, of: 23, rate: 22 / 23 });
     expect(result.byKind.misfit).toEqual({ count: 17, of: 18, rate: 17 / 18 });
     expect(result.thresholds).toEqual([
       {
         threshold: 0.85,
-        preselected: { count: 26, of: 26, rate: 1 },
-        correctWhenPreselected: { count: 25, of: 26, rate: 25 / 26 },
-        wrongPreselected: { count: 1, of: 26, rate: 1 / 26 },
-        asked: { count: 0, of: 26, rate: 0 },
+        preselected: { count: 23, of: 23, rate: 1 },
+        correctWhenPreselected: { count: 22, of: 23, rate: 22 / 23 },
+        wrongPreselected: { count: 1, of: 23, rate: 1 / 23 },
+        asked: { count: 0, of: 23, rate: 0 },
       },
       {
         threshold: 0.9,
-        preselected: { count: 25, of: 26, rate: 25 / 26 },
-        correctWhenPreselected: { count: 25, of: 25, rate: 1 },
-        wrongPreselected: { count: 0, of: 26, rate: 0 },
-        asked: { count: 1, of: 26, rate: 1 / 26 },
+        preselected: { count: 22, of: 23, rate: 22 / 23 },
+        correctWhenPreselected: { count: 22, of: 22, rate: 1 },
+        wrongPreselected: { count: 0, of: 23, rate: 0 },
+        asked: { count: 1, of: 23, rate: 1 / 23 },
       },
     ]);
   });

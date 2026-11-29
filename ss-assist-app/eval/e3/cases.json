@@ -1313,6 +1313,15 @@
             "row": 0
           },
           "value": "Yes"
+        },
+        {
+          "label": "Terrorism cover",
+          "quote": "Terrorism sum insured, buildings | £1,140,000",
+          "destination": {
+            "kind": "question",
+            "name": "Terrorism"
+          },
+          "value": "Yes"
         }
       ],
       "misfits": [
@@ -1357,18 +1366,7 @@
           ]
         }
       ],
-      "gates": [
-        {
-          "destination": {
-            "kind": "question",
-            "name": "Terrorism"
-          },
-          "evidence": "Terrorism sum insured, buildings | £1,140,000",
-          "clef": [
-            "Yes"
-          ]
-        }
-      ],
+      "gates": [],
       "note": "A commercial shop with two flats above, owned by a limited company. The broker's renewal, which is new business for the scheme."
     },
     {
@@ -2027,6 +2025,17 @@
             "name": "DisclosureStatment"
           },
           "value": "Yes"
+        },
+        {
+          "label": "Loss of rent cover",
+          "quote": "Loss of rent sum insured, each year | £52,300",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LoRYesNo",
+            "row": 0
+          },
+          "value": "Yes"
         }
       ],
       "misfits": [
@@ -2074,18 +2083,6 @@
         }
       ],
       "gates": [
-        {
-          "destination": {
-            "kind": "cell",
-            "table": "MP",
-            "column": "LoRYesNo",
-            "row": 0
-          },
-          "evidence": "Loss of rent sum insured, each year | £52,300",
-          "clef": [
-            "Yes"
-          ]
-        },
         {
           "destination": {
             "kind": "question",
@@ -3332,6 +3329,15 @@
             "name": "Any_Claims"
           },
           "value": "Yes"
+        },
+        {
+          "label": "Terrorism cover",
+          "quote": "Terrorism sum insured for the buildings\n: £214,000",
+          "destination": {
+            "kind": "question",
+            "name": "Terrorism"
+          },
+          "value": "Yes"
         }
       ],
       "misfits": [
@@ -3378,18 +3384,7 @@
           ]
         }
       ],
-      "gates": [
-        {
-          "destination": {
-            "kind": "question",
-            "name": "Terrorism"
-          },
-          "evidence": "Terrorism sum insured for the buildings\n: £214,000",
-          "clef": [
-            "Yes"
-          ]
-        }
-      ],
+      "gates": [],
       "note": "A residential maisonette on a company let, owned by an individual who trades under a name. A question and answer list, not tables. One line gives the day one uplift of the buildings and of the contents, so one fact splits into two questions."
     },
     {
