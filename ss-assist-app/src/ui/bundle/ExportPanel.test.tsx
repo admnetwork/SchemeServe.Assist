@@ -57,6 +57,21 @@ function show(batches: number) {
 }
 
 describe("ExportPanel while the plan builds", () => {
+  it("keeps the Read complete line, so that the cut boxes under it do not move", () => {
+    render(
+      <ExportPanel
+        name="Synthetic shop"
+        version="saved"
+        state={{ status: "ready", plan: plan(1), building: true }}
+        off={false}
+        onRead={() => {}}
+        onChoose={() => {}}
+        onDownload={() => {}}
+      />,
+    );
+    expect(screen.getByText(/^Read complete/)).toBeTruthy();
+  });
+
   it("keeps a lookup box open, so that a second click is not lost", () => {
     const onChoose = vi.fn();
     const lookup = { kind: "lookup" as const, sourceId: 3236, name: "Flood data", excluded: false, rows: 10, bytes: 400 };
