@@ -1147,8 +1147,9 @@ describe("checkMapping: an \"of which\" part of one fact", () => {
   });
 
   // Second review O4 and O5: code proves the subtraction from the quote pieces only, never from the fact value that
-  // the model wrote. The pieces join with a space, so a quote in pieces over two lines can give a proof.
-  it("proves the subtraction from the quote pieces, not from the fact value", () => {
+  // the model wrote. Third review R2: code proves it from each piece alone, so a whole and a part in two pieces give no
+  // proof. Pieces could link amounts across the text that they skip.
+  it("proves the subtraction from one quote piece, not from the fact value or from two pieces", () => {
     const { result } = run(VALUE, "Contents | £40,000", (f) => [
       mapped(f, question("Cnt_SI"), "28000", "40000 less 12000"),
       mapped(f, question("Elec_SI"), "12000", "The electronic equipment."),
@@ -1167,8 +1168,44 @@ describe("checkMapping: an \"of which\" part of one fact", () => {
       "FirstPremium",
       { now: NOW },
     );
-    expect(joined.issues).toEqual([]);
-    expect(joined.answers.map((answer) => answer.value)).toEqual(["28000", "12000"]);
+    expect(only(joined.issues, "sub-limit-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
+
+    const skipped = ["Contents £40,000", "of which electronic £12,000"];
+    const g: Fact = { ...fact("£40,000 of which electronic £12,000", skipped.join(" … ")), quoteParts: skipped };
+    const across = checkMapping(
+      {
+        facts: [g],
+        dispositions: [mapped(g, question("Cnt_SI"), "28000", "40000 less 12000"), mapped(g, question("Elec_SI"), "12000", "The electronic equipment.")],
+      },
+      "Intro\nContents £40,000\nBuildings £300,000\nof which electronic £12,000",
+      set(),
+      "FirstPremium",
+      { now: NOW },
+    );
+    expect(only(across.issues, "sub-limit-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
+
+    const pieced = ["Synthetic header", "Contents £40,000 of which electronic £12,000"];
+    const h: Fact = { ...fact("£40,000 of which electronic £12,000", pieced.join(" … ")), quoteParts: pieced };
+    const one = checkMapping(
+      {
+        facts: [h],
+        dispositions: [mapped(h, question("Cnt_SI"), "28000", "40000 less 12000"), mapped(h, question("Elec_SI"), "12000", "The electronic equipment.")],
+      },
+      `Intro\n${pieced.join("\n")}`,
+      set(),
+      "FirstPremium",
+      { now: NOW },
+    );
+    expect(one.issues).toEqual([]);
+  });
+
+  // Third review O1: the part disposition must target a number question too.
+  it("blocks the whole less the part when the part goes to a question that is not a number", () => {
+    const { result } = run(VALUE, QUOTE, (f) => [
+      mapped(f, question("Cnt_SI"), "28000", "40000 less 12000"),
+      mapped(f, question("Cnt_Note"), "12000", "The electronic equipment."),
+    ]);
+    expect(only(result.issues, "sub-limit-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
   });
 
   it("accepts a single comma right before the marker", () => {

@@ -145,12 +145,36 @@ describe("subLimitOf", () => {
   it("refuses a part with another currency form, or with digits or a separator before it", () => {
     expect(value("Contents £40,000 of which 3 items over £5,000", "37000", "3")).toBeNull();
     expect(value("Contents £40,000 of which 3 items over £5,000", "35000", "5000")).toBeNull();
-    expect(value("Contents £40,000 of which 12,000 electronic", "28000", "12000")).toBeNull();
     expect(value("Contents USD 40,000 of which £12,000", "28000", "12000")).toBeNull();
+    expect(value("Contents 40,000 of which electronic £12,000", "28000", "12000")).toBeNull();
     expect(value("Contents GBP 40,000 of which USD 12,000", "28000", "12000")).toBeNull();
     expect(value("Contents GBP 40,000 of which electronic GBP 12,000", "28000", "12000")).toBe("28000");
     expect(value("Contents 40,000 of which electronic 12,000", "28000", "12000")).toBe("28000");
     expect(value("Contents £40,000 of which hi-fi and electronic £12,000", "28000", "12000")).toBe("28000");
+  });
+
+  // Third review O4: a part with no currency takes the currency of the whole.
+  it("accepts a part with no currency after a whole with a currency", () => {
+    expect(value("Contents £40,000 of which electronic 12,000", "28000", "12000")).toBe("28000");
+    expect(value("Contents GBP 40,000 of which 12,000 electronic", "28000", "12000")).toBe("28000");
+  });
+
+  // Third review R1: at most 3 words between the marker and the part, and no word that negates the part or names an
+  // excess.
+  it("refuses more than 3 words, or a word of negation or excess, between the marker and the part", () => {
+    expect(value("Contents £40,000 of which none is stock excess £250", "39750", "250")).toBeNull();
+    expect(value("Contents £40,000 of which the hi-fi and electronic £12,000", "28000", "12000")).toBeNull();
+    for (const word of ["none", "nil", "no", "zero", "excess", "deductible", "deductable", "None", "EXCESS"]) {
+      expect(value(`Contents £40,000 of which ${word} £12,000`, "28000", "12000")).toBeNull();
+    }
+    expect(value("Contents £40,000 of which £12,000 is stock", "28000", "12000")).toBe("28000");
+  });
+
+  // Third review R3: only white space and at most one comma between the whole and the marker.
+  it("refuses words between the whole and the marker", () => {
+    expect(value("Contents £40,000 and buildings of which £12,000 is outbuildings", "28000", "12000")).toBeNull();
+    expect(value("Contents £40,000 in total of which £12,000 is stock", "28000", "12000")).toBeNull();
+    expect(value("Contents £40,000 , of which £12,000 is stock", "28000", "12000")).toBe("28000");
   });
 
   it("matches the marker across any white space", () => {
