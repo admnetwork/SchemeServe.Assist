@@ -21,8 +21,8 @@ import {
 // - Insurers and lookups by name, against the lists that Assist read from the target. An exact single match is
 //   matched. A case or space variant, or two exact matches, needs a choice. Names prove nothing alone, so the person
 //   sees each match before Confirm.
-// - Condition and action types by name and kind, against the committed type table of the target (type-table.ts).
-// - The primary category by the person's choice. Core has no route that lists the categories.
+// - A lookup that matches by exact name is used again only with the same columns (Nic, 2026-11-29).
+// - The primary category and the condition and action types keep the source id: SAME_ID_KINDS.
 // - The scheme, the held endorsements, risk groups, and templates, and the ids that Core sets: the import creates them.
 //   Later tasks find their target ids at write time. The review lists them, so that the coverage shows.
 // An id with no mapping blocks the units that need it. It never falls back to the source value. A nonzero insurer never
@@ -30,6 +30,17 @@ import {
 // The review holds ids and names only. It sends nothing and writes nothing to browser storage.
 
 export type TargetItem = { id: number; name: string };
+
+// The id kinds whose target id equals the source id, by a recorded rule. This is the exception of rule 4 of "Id
+// switching, for every task": "unless the import map says that the target id is equal".
+// - primary-category: the scheme type. Its ids are the same on every environment and site (Nic, 2026-11-29).
+// - condition-type and action-type: the ids of [dbo].[MethodWrappers] are the same on every environment (Nic,
+//   2026-11-29). A labs bundle gave 23 type pairs against the dev table: 21 with the same id and name, and 2 with the
+//   same id and a new name, a rename that reached one environment first. So the review checks the name where it knows
+//   the table of the target, and never maps a type by name to another id.
+export const SAME_ID_KINDS: ReadonlySet<IdKind> = new Set<IdKind>(["primary-category", "condition-type", "action-type"]);
+
+export const CATEGORY_REASON = "The scheme type ids are the same on every environment (Nic, 2026-11-29).";
 
 // What Assist read from the target, or knows of it.
 export type MappingTarget = {
@@ -70,6 +81,9 @@ export type Mapping = {
   insurer?: BundleInsurer;
   // The columns and row count of a reference-only lookup.
   referenceOnly?: ReferenceLookup;
+  // The source columns of a lookup, held or reference-only, to compare with a target lookup. Absent when the bundle
+  // has none.
+  columns?: unknown[];
   // True when the bundle holds the item.
   held: boolean;
   // For the ids that Core sets: the count of source ids of the kind.
@@ -174,12 +188,24 @@ function matchName(name: string, items: readonly TargetItem[]): NameMatch {
   return { exact, variants };
 }
 
-// The target lookups whose columns the review needs: each one that is the single exact name match of a reference-only
-// lookup. Once each, in the order of the references.
-export function columnReadsNeeded(manifest: Manifest, lookups: readonly TargetItem[]): number[] {
+// The source columns of each held lookup, by mapping key, from the lookup records. Each part of a split lookup holds the
+// same columns.
+function heldLookupColumns(records: readonly BundleRecord[]): Map<string, unknown[]> {
+  const columns = new Map<string, unknown[]>();
+  for (const { unit, body } of records) {
+    if (unit.kind === "lookup" && isObject(body) && Array.isArray(body.columns)) columns.set(mappingKey("lookup", unit.sourceId), body.columns);
+  }
+  return columns;
+}
+
+// The target lookups whose columns the review needs: each one that is the single exact name match of a held lookup with
+// columns, or of a reference-only lookup. Once each, in the order of the references.
+export function columnReadsNeeded(manifest: Manifest, lookups: readonly TargetItem[], records: readonly BundleRecord[] = []): number[] {
   const ids: number[] = [];
+  const held = heldLookupColumns(records);
   for (const reference of manifest.references) {
-    if (reference.kind !== "lookup" || !reference.lookup || reference.name === "") continue;
+    if (reference.kind !== "lookup" || reference.name === "" || reference.sourceId === null) continue;
+    if (!reference.lookup && !(reference.held && held.has(mappingKey("lookup", reference.sourceId)))) continue;
     const { exact } = matchName(reference.name, lookups);
     if (exact.length === 1 && !ids.includes(exact[0].id)) ids.push(exact[0].id);
   }
@@ -323,6 +349,7 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
     }
   }
 
+  const heldColumns = heldLookupColumns(records);
   const mappings: Mapping[] = [];
   for (const item of found.values()) {
     const key = mappingKey(item.idKind, item.sourceId, item.name);
@@ -338,20 +365,26 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
       ...(item.insurer ? { insurer: item.insurer } : {}),
       ...(item.reference?.lookup ? { referenceOnly: item.reference.lookup } : {}),
     };
+    if (item.idKind === "lookup" && item.sourceId !== null) {
+      const columns = item.reference?.lookup?.columns ?? (item.held ? heldColumns.get(key) : undefined);
+      if (columns) base.columns = [...columns];
+    }
     mappings.push(mapOne(base, item, target, env));
   }
 
-  // The primary category: always a choice.
+  // The primary category: the same id, by the rule of SAME_ID_KINDS. A source with no category id needs a choice.
   const category = manifest.scheme.primaryCategory;
+  const categoryId = typeof category.sourceId === "number" && isTargetId(category.sourceId) ? category.sourceId : undefined;
   mappings.push({
     key: mappingKey("primary-category", category.sourceId),
     idKind: "primary-category",
     sourceId: category.sourceId,
     name: category.name,
-    state: "choice",
+    ...(categoryId === undefined
+      ? { state: "choice" as const, reason: `The source scheme has no category id. Give the id of the category on ${env}.` }
+      : { state: "matched" as const, target: { id: categoryId, name: category.name }, reason: CATEGORY_REASON }),
     candidates: [],
     held: false,
-    reason: `Core has no route that lists the categories of ${env}, and category ids can differ between environments. Give the id of the category on ${env}.`,
     uses: [],
   });
   // The scheme: the import creates it.
@@ -410,27 +443,29 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
     }
     case "lookup": {
       const match = matchName(base.name, target.lookups);
-      if (base.referenceOnly) {
-        if (match.exact.length === 1) {
-          const columns = target.lookupColumns.get(match.exact[0].id);
-          if (columns === undefined || columns === "unread") {
-            return {
-              ...base,
-              state: "unresolved",
-              candidates: match.exact,
-              reason: `Assist could not read the columns of the lookup of ${env} with this name. Pick a lookup of ${env}, or create it empty with its columns.`,
-            };
-          }
-          if (columnsText(columns) !== columnsText(base.referenceOnly.columns)) {
-            return {
-              ...base,
-              state: "unresolved",
-              candidates: match.exact,
-              reason: `The lookup of ${env} with this name has other columns. Pick a lookup of ${env}, or create it empty with its columns.`,
-            };
-          }
-          return { ...base, state: "matched", target: match.exact[0] };
+      if (match.exact.length === 1 && (base.referenceOnly || base.held)) {
+        // A held or a reference-only lookup is used again only with the same columns (Nic, 2026-11-29). A mismatch of a
+        // held lookup needs a choice: pick another lookup, or create it from the bundle.
+        const other = base.referenceOnly ? "create it empty with its columns" : "create it from the bundle";
+        const failed: MappingState = base.referenceOnly ? "unresolved" : "choice";
+        if (!base.columns) {
+          return { ...base, state: "choice", candidates: match.exact, reason: `The bundle holds no columns of this lookup, so Assist cannot check them. Pick a lookup of ${env}, or ${other}.` };
         }
+        const columns = target.lookupColumns.get(match.exact[0].id);
+        if (columns === undefined || columns === "unread") {
+          return {
+            ...base,
+            state: failed,
+            candidates: match.exact,
+            reason: `Assist could not read the columns of the lookup of ${env} with this name. Pick a lookup of ${env}, or ${other}.`,
+          };
+        }
+        if (columnsText(columns) !== columnsText(base.columns)) {
+          return { ...base, state: failed, candidates: match.exact, reason: `The lookup of ${env} with this name has other columns. Pick a lookup of ${env}, or ${other}.` };
+        }
+        return { ...base, state: "matched", target: match.exact[0] };
+      }
+      if (base.referenceOnly) {
         return (
           byNameMatch(base, match, "lookup", env) ?? {
             ...base,
@@ -446,19 +481,27 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
     }
     case "condition-type":
     case "action-type": {
+      // The same id on every environment (SAME_ID_KINDS). Never a match by name to another id.
       const what = item.idKind === "condition-type" ? "condition type" : "action type";
+      if (typeof item.sourceId !== "number" || !isTargetId(item.sourceId)) return { ...base, state: "unresolved", reason: `The ${what} has no id, so Assist cannot map it.` };
+      const id = item.sourceId;
       if (!target.types) {
-        return { ...base, state: "unresolved", reason: `The condition and action types of ${env} are not known yet. Core has no route that lists them, so Assist cannot map a type there.` };
-      }
-      if (base.name === "") return { ...base, state: "unresolved", reason: `The ${what} has no name, so Assist cannot map it.` };
-      const items = target.types.filter((type) => type.kind === item.idKind).map(({ id, name }) => ({ id, name }));
-      return (
-        byNameMatch(base, matchName(base.name, items), what, env) ?? {
+        return {
           ...base,
-          state: "unresolved",
-          reason: `No ${what} with this name on ${env}. Assist cannot create a type. Leave out the rules that use it, or ask for the type on ${env}.`,
-        }
-      );
+          state: "matched",
+          target: { id, name: base.name },
+          reason: `Matched by the same id. Assist does not know the type table of ${env}, so it could not check the name on ${env}. The type ids are the same on every environment (Nic, 2026-11-29).`,
+        };
+      }
+      const row = target.types.find((type) => type.id === id && type.kind === item.idKind);
+      if (!row) return { ...base, state: "unresolved", reason: `${env} has no ${what} with id ${id}. Assist cannot create a type, and never maps a type to another id.` };
+      if (row.name === base.name) return { ...base, state: "matched", target: { id, name: row.name } };
+      return {
+        ...base,
+        state: "choice",
+        candidates: [{ id, name: row.name }],
+        reason: `On ${env}, ${what} ${id} has the name "${row.name}". The bundle names it "${base.name}". Confirm the same id, or the rules that use it stay blocked.`,
+      };
     }
     case "endorsement":
       return base.held
@@ -555,17 +598,18 @@ export function reviewMapping(mapping: Mapping, choice: MappingChoice | undefine
   if (choice.kind === "use") {
     const used = usedTarget(mapping, choice.target, target);
     if (!used) return plain;
-    if (mapping.idKind === "lookup" && mapping.referenceOnly) {
-      // A lookup that the person picks for a reference-only lookup needs the same columns too.
+    if (mapping.idKind === "lookup" && mapping.columns) {
+      // A lookup that the person picks for a held or a reference-only lookup needs the same columns too.
+      const other = mapping.referenceOnly ? "create it empty with its columns" : "create it from the bundle";
       const columns = target.lookupColumns.get(used.id);
       const { target: _matched, ...rest } = mapping;
       const held = { ...rest, byName: mapping.state, choice, problems: [], chosen: true as const, candidates: [used] };
       if (columns === undefined) return { ...held, state: "choice", reason: `Assist is reading the columns of the picked lookup of ${target.environment}.` };
       if (columns === "unread") {
-        return { ...held, state: "unresolved", reason: `Assist could not read the columns of the picked lookup of ${target.environment}. Pick another lookup, or create it empty with its columns.` };
+        return { ...held, state: "unresolved", reason: `Assist could not read the columns of the picked lookup of ${target.environment}. Pick another lookup, or ${other}.` };
       }
-      if (columnsText(columns) !== columnsText(mapping.referenceOnly.columns)) {
-        return { ...held, state: "unresolved", reason: `The picked lookup of ${target.environment} has other columns. Pick another lookup, or create it empty with its columns.` };
+      if (columnsText(columns) !== columnsText(mapping.columns)) {
+        return { ...held, state: "unresolved", reason: `The picked lookup of ${target.environment} has other columns. Pick another lookup, or ${other}.` };
       }
     }
     const retarget = mapping.state === "matched" && mapping.target !== undefined && mapping.target.id !== used.id;
@@ -611,7 +655,7 @@ export function reviewMappings(mappings: readonly Mapping[], choices: ReadonlyMa
 export function pendingColumnReads(review: MappingReview): number[] {
   const ids: number[] = [];
   for (const mapping of review.mappings) {
-    if (mapping.idKind !== "lookup" || !mapping.referenceOnly || mapping.choice?.kind !== "use" || mapping.state !== "choice") continue;
+    if (mapping.idKind !== "lookup" || !mapping.columns || mapping.choice?.kind !== "use" || mapping.state !== "choice") continue;
     const id = mapping.choice.target.id;
     if (!ids.includes(id)) ids.push(id);
   }

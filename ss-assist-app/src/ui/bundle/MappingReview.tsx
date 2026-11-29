@@ -49,11 +49,11 @@ type Group = { title: string; kinds: readonly IdKind[]; note?: string };
 
 const GROUPS: readonly Group[] = [
   { title: "Insurers", kinds: ["insurer"], note: "An insurer that is not resolved never becomes any insurer. Insurer 0, any insurer, stays 0." },
-  { title: "Lookups", kinds: ["lookup"], note: "Lookups belong to the account, so a lookup with the exact name is used again, not created again." },
+  { title: "Lookups", kinds: ["lookup"], note: "Lookups belong to the account. A lookup with the exact name and the same columns is used again, not created again." },
   { title: "Templates", kinds: ["template"], note: "Templates move in a later task." },
   { title: "Endorsements", kinds: ["endorsement"] },
-  { title: "Condition and action types", kinds: ["condition-type", "action-type"], note: "By name and kind. Assist cannot create a type." },
-  { title: "Primary category", kinds: ["primary-category"] },
+  { title: "Condition and action types", kinds: ["condition-type", "action-type"], note: "The type ids are the same on every environment. Assist checks the name where it knows the type table. It cannot create a type." },
+  { title: "Primary category", kinds: ["primary-category"], note: "The category keeps its id. Give another id only to change the scheme type." },
   { title: "Risk groups", kinds: ["risk-group"] },
   { title: "Scheme", kinds: ["scheme"] },
   { title: "Set by SchemeServe on create", kinds: ["question-set", "page", "question", "rule", "condition", "action", "parameter"] },
@@ -225,7 +225,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
         <div className="export-row">
           {mapping.candidates.map((item) => (
             <button key={item.id} type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "use", target: item })}>
-              {`Use ${item.name} (${environment} ${item.id})`}
+              {mapping.idKind === "condition-type" || mapping.idKind === "action-type" ? `Confirm the same id (${environment} ${item.id})` : `Use ${item.name} (${environment} ${item.id})`}
             </button>
           ))}
         </div>
@@ -266,6 +266,11 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
           {mapping.referenceOnly && !emptyLookup && (
             <button type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "create" })}>
               Create it empty, with its columns
+            </button>
+          )}
+          {!mapping.referenceOnly && mapping.held && mapping.state !== "create" && (
+            <button type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "create" })}>
+              Create it from the bundle
             </button>
           )}
           {mapping.choice && (

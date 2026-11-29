@@ -187,7 +187,7 @@ describe("The mapping review", () => {
     expect(row("Primary category Synth Category").getByText("dev 1004")).toBeTruthy();
     fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "0" } });
     expect(row("Primary category Synth Category").getByText("dev 4")).toBeTruthy();
-    expect(row("Primary category Synth Category").getByText("Needs a choice")).toBeTruthy();
+    expect(row("Primary category Synth Category").getByText("Matched")).toBeTruthy();
   });
 
   it("shows a failed read of the target and keeps no mapping", async () => {

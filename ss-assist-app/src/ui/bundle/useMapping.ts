@@ -23,7 +23,7 @@ import type { Source } from "../../domain/proposal";
 import { failureReason } from "../text";
 
 // The mapping review of an import, slice 7 Task 7. "Map to <env>" reads the insurers and the lookups of the target
-// account, and the columns of each target lookup that has the name of a reference-only lookup. Each read is a GET
+// account, and the columns of each target lookup that has the name of a held or a reference-only lookup. Each read is a GET
 // through the read queue (retry.ts). The review sends no write.
 // The mappings and the person's choices hold ids and names only. They stay in React state, and never go to the Worker
 // or to browser storage.
@@ -92,7 +92,8 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
       // The columns of each target lookup that has the name of a reference-only lookup. A failed read leaves that
       // mapping not resolved, and the review goes on.
       const lookupColumns = new Map<number, readonly unknown[] | "unread">();
-      for (const id of columnReadsNeeded(manifest, targetLookups)) {
+      const records = bundleRecords(files, manifest);
+      for (const id of columnReadsNeeded(manifest, targetLookups, records)) {
         if (!isCurrent()) return { status: "dropped" };
         const columns = await readDataLookupColumns(api, id);
         if (!columns.ok && ended(columns.kind)) return { status: "session-ended" };
@@ -101,7 +102,7 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
       if (!isCurrent()) return { status: "dropped" };
       const types = typeTableOf(environment);
       const target: MappingTarget = { environment, insurers: targetInsurers, lookups: targetLookups, lookupColumns, types };
-      const mappings = buildMappings(manifest, bundleRecords(files, manifest), target);
+      const mappings = buildMappings(manifest, records, target);
       const sources: Source[] = [
         { id: "map-insurers", name: "Insurers of the account", environment, path: "/insurers/", readAt: insurersAt, size: { insurers: targetInsurers.length } },
         { id: "map-lookups", name: "Lookups of the account", environment, path: "/datalookups/", readAt: lookupsAt, size: { lookups: targetLookups.length }, note: "Names only." },
