@@ -1199,6 +1199,49 @@ describe("checkMapping: an \"of which\" part of one fact", () => {
     expect(one.issues).toEqual([]);
   });
 
+  // Fourth review R1: code subtracts one part only.
+  it("blocks the whole when the clause of the part holds a second part", () => {
+    const text = "£40,000 of which stock £12,000 and electronic equipment £5,000";
+    const set2 = () => setOf([page("Page1", [q("Cnt_SI", "Money"), q("Stock_SI", "Money"), q("Elec_SI", "Money")])]);
+    const f = fact(text, `Contents ${text}`);
+    const result = checkMapping(
+      {
+        facts: [f],
+        dispositions: [
+          mapped(f, question("Cnt_SI"), "28000", "40000 less 12000"),
+          mapped(f, question("Stock_SI"), "12000", "Part «£12,000» of the fact."),
+          mapped(f, question("Elec_SI"), "5000", "Part «£5,000» of the fact."),
+        ],
+      },
+      `Intro\nContents ${text}`,
+      set2(),
+      "FirstPremium",
+      { now: NOW },
+    );
+    expect(only(result.issues, "sub-limit-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
+  });
+
+  it("blocks the whole when another disposition names a part after the marker that is not the proven part", () => {
+    const text = "£40,000 of which stock £12,000. Electronic £5,000";
+    const set2 = () => setOf([page("Page1", [q("Cnt_SI", "Money"), q("Stock_SI", "Money"), q("Elec_SI", "Money")])]);
+    const f = fact(text, `Contents ${text}`);
+    const result = checkMapping(
+      {
+        facts: [f],
+        dispositions: [
+          mapped(f, question("Cnt_SI"), "28000", "40000 less 12000"),
+          mapped(f, question("Stock_SI"), "12000", "Part «£12,000» of the fact."),
+          mapped(f, question("Elec_SI"), "5000", "Part «£5,000» of the fact."),
+        ],
+      },
+      `Intro\nContents ${text}`,
+      set2(),
+      "FirstPremium",
+      { now: NOW },
+    );
+    expect(only(result.issues, "sub-limit-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
+  });
+
   // Third review O1: the part disposition must target a number question too.
   it("blocks the whole less the part when the part goes to a question that is not a number", () => {
     const { result } = run(VALUE, QUOTE, (f) => [

@@ -177,6 +177,25 @@ describe("subLimitOf", () => {
     expect(value("Contents £40,000 , of which £12,000 is stock", "28000", "12000")).toBe("28000");
   });
 
+  // Fourth review R1: code subtracts one part only. A second amount in the clause of the part refuses the proof.
+  it("refuses a second amount after the part, up to a separator other than a comma", () => {
+    expect(value("Contents £40,000 of which stock £12,000 and electronic equipment £5,000", "28000", "12000")).toBeNull();
+    expect(value("Contents £40,000 of which stock £12,000, electronic £5,000", "28000", "12000")).toBeNull();
+    expect(value("Contents £40,000 of which stock £12,000 for 2 items", "28000", "12000")).toBeNull();
+    expect(value("Contents £40,000 of which stock £12,000; buildings £300,000", "28000", "12000")).toBe("28000");
+    expect(value("Contents £40,000 of which stock £12,000. Buildings £300,000", "28000", "12000")).toBe("28000");
+  });
+
+  // Fourth review O1: a limit is no part of the whole.
+  it("refuses a limit word before the part, or a limit phrase after it", () => {
+    for (const words of ["limit", "maximum", "max", "any", "Limit"]) {
+      expect(value(`Contents £40,000 of which ${words} £12,000`, "28000", "12000")).toBeNull();
+    }
+    for (const after of ["any one item", "any  one article", "per item", "per article", "Per Item"]) {
+      expect(value(`Contents £40,000 of which stock £12,000 ${after}`, "28000", "12000")).toBeNull();
+    }
+  });
+
   it("matches the marker across any white space", () => {
     expect(value("Contents £40,000 of\nwhich electronic £12,000", "28000", "12000")).toBe("28000");
     expect(value("Contents £40,000 of  which electronic £12,000", "28000", "12000")).toBe("28000");
