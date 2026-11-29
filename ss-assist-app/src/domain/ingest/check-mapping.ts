@@ -1,6 +1,6 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, provenSplit, splitPart, subLimitOf, type SubLimit } from "./conversions";
+import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, provenSplit, splitPart, subLimitOf, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { foldWhiteSpace, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
@@ -746,8 +746,8 @@ function joinsOf(
 // - no disposition goes to a number question. An amount and a condition beside it is the case of a gate from a sum
 //   insured, which stays on the check of Task 9m;
 // - no conversion names a part, so a split stays on the split check of T9e, and no conversion has the gate sentence.
-// - the two questions share no option value, folded (review O5), and no quote piece of the fact holds an amount
-//   (review O6), so a sum insured stays on the gate path of Task 9m.
+// - the two questions share no option value, folded (review O5), and no quote piece of the fact holds a money amount
+//   (reviews O6 and O9), so a sum insured stays on the gate path of Task 9m.
 // The fact has no gate Yes and no proven split or "of which" part (the caller checks them first).
 // Known limit (as in Task 9l): code cannot prove the step of the condition. The person sees the answer and its
 // conversion in the review.
@@ -759,8 +759,9 @@ function isCondition(
   optionsOf: (destination: Destination) => readonly string[],
 ): boolean {
   if (list.length !== 2) return false;
-  // Review O6: a fact with an amount in a quote piece stays on the gate path of Task 9m.
-  if (quotePieces(fact).some((piece) => hasAmount(piece))) return false;
+  // Review O6: a fact with a money amount in a quote piece stays on the gate path of Task 9m. Review O9: only a money
+  // amount counts, so a count, a distance, or a number of storeys does not refuse a condition answer.
+  if (quotePieces(fact).some((piece) => hasMoneyAmount(piece))) return false;
   const [first, second] = list as [Disposition, Disposition];
   if (first.state !== "mapped" || second.state !== "mapped") return false;
   if (fold(destinationLabel(first.destination)) === fold(destinationLabel(second.destination))) return false;

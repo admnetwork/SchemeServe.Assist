@@ -226,6 +226,19 @@ export function hasAmount(text: string): boolean {
   return tokensOf(text).some((token) => token.number !== null);
 }
 
+// A currency code right after a number, and the label words of a money amount (review O9 of Task 9n).
+const CODE_AFTER = /^\s?(?:GBP|USD|EUR)\b/iu;
+const MONEY_LABEL = /\b(?:sums?\s+insured|limits?|indemnity|premiums?)\b/iu;
+
+// True when the text holds a money amount (review O9 of Task 9n): an amount with a currency sign or code next to it, or
+// an amount in a text whose label names a sum insured, a limit, an indemnity, or a premium. A count, a distance, a
+// number of storeys, or a year is no money amount.
+export function hasMoneyAmount(text: string): boolean {
+  const amounts = tokensOf(text).filter((token) => token.number !== null);
+  if (amounts.some((token) => token.currency !== "" || CODE_AFTER.test(text.slice(token.end)))) return true;
+  return amounts.length > 0 && MONEY_LABEL.test(text);
+}
+
 // True when the value is a number that is an amount of one of the texts (review R1 of Task 9m).
 export function isAmountOf(value: string, texts: readonly string[]): boolean {
   const wanted = numberOf(value);
