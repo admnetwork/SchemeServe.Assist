@@ -17,8 +17,10 @@ import { boxGlyph, codePointName, safeFontName, type TickState } from "./pdf-gly
 // - A box between two lines of one wrapped label joins the upper line (Task 9m, Nic approved the risk on 2026-11-29).
 //   This applies only when the box is near no line or as near two lines, and all of these are true: the two lines are
 //   adjacent, with baselines at most 1.3 text heights apart; the box is within 0.1 text heights of their midpoint;
-//   neither line has a box of its own; and the first items of the two lines have the same x, within one character
-//   width. Risk: two short options of a tight list with one box between them look the same.
+//   neither line has a box of its own; and on each line the text item nearest left of the box has the same x, within
+//   one character width (the label column, review R3). The two lines of a pair then count as lines with a box: a line
+//   that two pairs share makes the page not read (review R2). Risk: two short options of a tight list with one box
+//   between them look the same.
 // - Each item starts at its column, after spaces. An item that touches the item before it, at under 0.15 text heights,
 //   joins it with no space, as inside a word that pdf.js gives as two items. An item whose column is the end of the line so far gets one space, a word space, and
 //   lands one column late. An item whose column is before the end of the line so far is pushed: it gets one space.
@@ -29,10 +31,10 @@ import { boxGlyph, codePointName, safeFontName, type TickState } from "./pdf-gly
 // late item, by a word space too, could put a tick under the wrong header (review of 2026-11-27, round 5, probe 1c with
 // "Y" and "N" 3 columns apart). On a line with no box, such as a header line, a pushed item is late, but a word space
 // is not. An item past column 300 could merge columns. So the page is not read. A page with no box keeps a late item and
-// the cap, and never drops text. A line with no box whose items are all below 0.85 times the median text height of the
-// page is measured again with its own character width (Task 9m): a footer in a smaller font is pushed on the grid of
-// the page, but it is in place on its own grid, so it does not refuse the page. A header line in the body height keeps
-// the refusal.
+// the cap, and never drops text. A line with no box below the last line with a box, whose items are all below 0.85
+// times the median text height of the page, is measured again with its own character width (Task 9m). A footer in a
+// smaller font is pushed on the grid of the page, but it is in place on its own grid, so it does not refuse the page.
+// A header line in the body height, and a small-font column header over the boxes, keep the refusal.
 //
 // A page is not read when it has no text layer, a box-like glyph that the map does not know, text that is rotated,
 // skewed, upside down, or mirrored, a tick box near no text line or near two, or a column shift or a column past the cap
@@ -182,8 +184,14 @@ function linesOf(cells: readonly Cell[], charWidth: number): { ok: true; lines: 
   }
   // A line has a box of its own when a box joined it above, or when one of its text items holds a box.
   const ownBox = new Set(lines.filter((line) => line.cells.some((cell) => cell.marks)));
-  // The x of the leftmost text item of a line.
-  const firstX = (line: { cells: Cell[] }) => Math.min(...line.cells.filter((cell) => !cell.box).map((cell) => cell.x));
+  // The x of the text item of a line nearest left of the box: the label column (review R3). Null when the line has no
+  // text item left of the box.
+  const labelX = (line: { cells: Cell[] }, box: Cell): number | null => {
+    const left = line.cells.filter((cell) => !cell.box && cell.x < box.x);
+    return left.length === 0 ? null : Math.max(...left.map((cell) => cell.x));
+  };
+  // The upper line of each pair, by its index, with the boxes that join it.
+  const pairs = new Map<number, Cell[]>();
   for (const { box, reason } of between) {
     // The adjacent lines above and below the box. lines is in order from the top.
     const below = lines.findIndex((line) => line.anchor.y < box.y);
@@ -192,15 +200,23 @@ function linesOf(cells: readonly Cell[], charWidth: number): { ok: true; lines: 
     if (upper === undefined || lower === undefined) return { ok: false, reason };
     const height = Math.min(upper.anchor.h, lower.anchor.h);
     const midpoint = (upper.anchor.y + lower.anchor.y) / 2;
+    const [upperX, lowerX] = [labelX(upper, box), labelX(lower, box)];
     const label =
       upper.anchor.y - lower.anchor.y <= LABEL_PITCH * height &&
       Math.abs(box.y - midpoint) <= LABEL_MIDPOINT * height &&
       !ownBox.has(upper) &&
       !ownBox.has(lower) &&
-      Math.abs(firstX(upper) - firstX(lower)) <= charWidth;
+      upperX !== null &&
+      lowerX !== null &&
+      Math.abs(upperX - lowerX) <= charWidth;
     if (!label) return { ok: false, reason };
-    upper.cells.push(box);
+    pairs.set(below - 1, [...(pairs.get(below - 1) ?? []), box]);
   }
+  // Review R2: the lines of an attached pair count as lines with a box. So a line that two pairs share, such as an
+  // option of a tight list with a midpoint box above it and below it, makes the page not read. pairs holds the index
+  // of each upper line, so two pairs share a line when their indexes are adjacent.
+  for (const index of pairs.keys()) if (pairs.has(index + 1)) return { ok: false, reason: "box-own-line" };
+  for (const [index, boxes] of pairs) lines[index]!.cells.push(...boxes);
   return { ok: true, lines: lines.map((line) => [...line.cells].sort((a, b) => a.x - b.x)) };
 }
 
@@ -278,12 +294,15 @@ function readPage(page: PdfPageText): PageRead {
   }
   const left = Math.min(...cells.map((cell) => cell.x));
   const small = SMALL_TEXT * medianHeight(cells);
-  const lines = grouped.lines.map((line) => {
+  // The index of the last line with a box, from the top, or -1 (review R4).
+  const lastBoxLine = grouped.lines.reduce((last, line, index) => (line.some((cell) => cell.marks) ? index : last), -1);
+  const lines = grouped.lines.map((line, index) => {
     const text = lineText(line, left, charWidth);
-    // A line with no box keeps the text of the grid of the page. A pushed item does not refuse the page when every item
-    // of the line is small text and the line is in place on the grid of its own character width, such as a footer in a
-    // smaller font (Task 9m). A line in the body height, such as a header line, keeps the refusal.
-    if (!text.shifted || line.some((cell) => cell.marks) || !line.every((cell) => cell.h < small)) return text;
+    // A line with no box keeps the text of the grid of the page. A pushed item does not refuse the page when the line
+    // is below the last line with a box, every item of the line is small text, and the line is in place on the grid of
+    // its own character width, such as a footer in a smaller font (Task 9m). A line in the body height, such as a header
+    // line, and a small-font column header over the boxes (review R4) keep the refusal.
+    if (!text.shifted || index <= lastBoxLine || !line.every((cell) => cell.h < small)) return text;
     return { ...text, shifted: lineText(line, left, charWidthOf(line)).shifted };
   });
   if (cells.some((cell) => cell.marks)) {
