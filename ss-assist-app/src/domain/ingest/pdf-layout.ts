@@ -29,8 +29,10 @@ import { boxGlyph, codePointName, safeFontName, type TickState } from "./pdf-gly
 // late item, by a word space too, could put a tick under the wrong header (review of 2026-11-27, round 5, probe 1c with
 // "Y" and "N" 3 columns apart). On a line with no box, such as a header line, a pushed item is late, but a word space
 // is not. An item past column 300 could merge columns. So the page is not read. A page with no box keeps a late item and
-// the cap, and never drops text. A line with no box is measured again with its own character width (Task 9m): a footer
-// in a smaller font is pushed on the grid of the page, but it is in place on its own grid, so it does not refuse the page.
+// the cap, and never drops text. A line with no box whose items are all below 0.85 times the median text height of the
+// page is measured again with its own character width (Task 9m): a footer in a smaller font is pushed on the grid of
+// the page, but it is in place on its own grid, so it does not refuse the page. A header line in the body height keeps
+// the refusal.
 //
 // A page is not read when it has no text layer, a box-like glyph that the map does not know, text that is rotated,
 // skewed, upside down, or mirrored, a tick box near no text line or near two, or a column shift or a column past the cap
@@ -87,6 +89,8 @@ const BOX_TIE = 0.1;
 const LABEL_PITCH = 1.3;
 // The largest distance of a box from the midpoint of two lines of one wrapped label, in text heights (Task 9m).
 const LABEL_MIDPOINT = 0.1;
+// A line of small text has every item below this share of the median text height of the page (Task 9m).
+const SMALL_TEXT = 0.85;
 // The percentile of the points per character that gives the character width.
 const CHAR_PERCENTILE = 0.1;
 // b and c of a text matrix under this share of a count as 0.
@@ -211,6 +215,16 @@ function charWidthOf(cells: readonly Cell[]): number {
   return low !== undefined && low > 0 ? low : DEFAULT_CHAR_WIDTH;
 }
 
+// The median text height of the text items of the page. Boxes do not count.
+function medianHeight(cells: readonly Cell[]): number {
+  const heights = cells
+    .filter((cell) => !cell.box)
+    .map((cell) => cell.h)
+    .sort((a, b) => a - b);
+  const middle = heights.length >> 1;
+  return heights.length % 2 === 1 ? heights[middle]! : (heights[middle - 1]! + heights[middle]!) / 2;
+}
+
 type LineText = { text: string; shifted: boolean; capped: boolean };
 
 // The text of one line in layout mode. shifted is true when an item lands late: on a line with a box, any item that
@@ -263,11 +277,13 @@ function readPage(page: PdfPageText): PageRead {
       : unread(page.page, "box-between-lines", UNREAD_TEXT.boxBetweenLines);
   }
   const left = Math.min(...cells.map((cell) => cell.x));
+  const small = SMALL_TEXT * medianHeight(cells);
   const lines = grouped.lines.map((line) => {
     const text = lineText(line, left, charWidth);
-    // A line with no box keeps the text of the grid of the page. A pushed item does not refuse the page when the line
-    // is in place on the grid of its own character width, such as a footer in a smaller font (Task 9m).
-    if (!text.shifted || line.some((cell) => cell.marks)) return text;
+    // A line with no box keeps the text of the grid of the page. A pushed item does not refuse the page when every item
+    // of the line is small text and the line is in place on the grid of its own character width, such as a footer in a
+    // smaller font (Task 9m). A line in the body height, such as a header line, keeps the refusal.
+    if (!text.shifted || line.some((cell) => cell.marks) || !line.every((cell) => cell.h < small)) return text;
     return { ...text, shifted: lineText(line, left, charWidthOf(line)).shifted };
   });
   if (cells.some((cell) => cell.marks)) {
