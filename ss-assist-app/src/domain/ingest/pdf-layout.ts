@@ -14,6 +14,11 @@ import { boxGlyph, codePointName, safeFontName, type TickState } from "./pdf-gly
 //   indented, and a box stands under the column of its header.
 // - A tick box joins the nearest text line whose baseline is within 0.5 of the text height of the box's baseline. When a
 //   second line is less than 0.1 text heights further away, the box is between two lines, and the page is not read.
+// - A box between two lines of one wrapped label joins the upper line (Task 9m, Nic approved the risk on 2026-11-29).
+//   This applies only when the box is near no line or as near two lines, and all of these are true: the two lines are
+//   adjacent, with baselines at most 1.3 text heights apart; the box is within 0.1 text heights of their midpoint;
+//   neither line has a box of its own; and the first items of the two lines have the same x, within one character
+//   width. Risk: two short options of a tight list with one box between them look the same.
 // - Each item starts at its column, after spaces. An item that touches the item before it, at under 0.15 text heights,
 //   joins it with no space, as inside a word that pdf.js gives as two items. An item whose column is the end of the line so far gets one space, a word space, and
 //   lands one column late. An item whose column is before the end of the line so far is pushed: it gets one space.
@@ -24,7 +29,8 @@ import { boxGlyph, codePointName, safeFontName, type TickState } from "./pdf-gly
 // late item, by a word space too, could put a tick under the wrong header (review of 2026-11-27, round 5, probe 1c with
 // "Y" and "N" 3 columns apart). On a line with no box, such as a header line, a pushed item is late, but a word space
 // is not. An item past column 300 could merge columns. So the page is not read. A page with no box keeps a late item and
-// the cap, and never drops text.
+// the cap, and never drops text. A line with no box is measured again with its own character width (Task 9m): a footer
+// in a smaller font is pushed on the grid of the page, but it is in place on its own grid, so it does not refuse the page.
 //
 // A page is not read when it has no text layer, a box-like glyph that the map does not know, text that is rotated,
 // skewed, upside down, or mirrored, a tick box near no text line or near two, or a column shift or a column past the cap
@@ -77,6 +83,10 @@ const SAME_LINE = 0.3;
 const BOX_LINE = 0.5;
 // A box is as near two lines when the second is less than this many text heights further away.
 const BOX_TIE = 0.1;
+// The largest distance between the baselines of two lines of one wrapped label, in text heights (Task 9m).
+const LABEL_PITCH = 1.3;
+// The largest distance of a box from the midpoint of two lines of one wrapped label, in text heights (Task 9m).
+const LABEL_MIDPOINT = 0.1;
 // The percentile of the points per character that gives the character width.
 const CHAR_PERCENTILE = 0.1;
 // b and c of a text matrix under this share of a count as 0.
@@ -143,9 +153,10 @@ function cellsOf(page: PdfPageText): { ok: true; cells: Cell[] } | { ok: false; 
 }
 
 // The lines of the page, top first, each with its cells from left to right. Text cells make the lines. Each box joins
-// the nearest text line within 0.5 text heights of it. A box near no text line, or as near two, gives a reason not to
-// read.
-function linesOf(cells: readonly Cell[]): { ok: true; lines: Cell[][] } | { ok: false; reason: "box-own-line" | "box-between-lines" } {
+// the nearest text line within 0.5 text heights of it. A box near no text line, or as near two, joins the upper line
+// of a wrapped label when it is at the midpoint of two lines of the label (Task 9m). Else it gives a reason not to read.
+// charWidth is the character width of the page, for the x of the first item of each line.
+function linesOf(cells: readonly Cell[], charWidth: number): { ok: true; lines: Cell[][] } | { ok: false; reason: "box-own-line" | "box-between-lines" } {
   const sorted = [...cells].filter((cell) => !cell.box).sort((a, b) => b.y - a.y || a.x - b.x);
   const lines: { anchor: Cell; cells: Cell[] }[] = [];
   for (const cell of sorted) {
@@ -153,15 +164,38 @@ function linesOf(cells: readonly Cell[]): { ok: true; lines: Cell[][] } | { ok: 
     if (line !== undefined && Math.abs(line.anchor.y - cell.y) <= SAME_LINE * Math.max(line.anchor.h, cell.h)) line.cells.push(cell);
     else lines.push({ anchor: cell, cells: [cell] });
   }
+  // The boxes that are near no line or as near two, with the reason that applies when no label takes them.
+  const between: { box: Cell; reason: "box-own-line" | "box-between-lines" }[] = [];
   for (const box of cells.filter((cell) => cell.box)) {
     const near = lines
       .map((line) => ({ line, distance: Math.abs(line.anchor.y - box.y) }))
       .filter(({ line, distance }) => distance <= BOX_LINE * line.anchor.h)
       .sort((a, b) => a.distance - b.distance);
     const [nearest, second] = near;
-    if (nearest === undefined) return { ok: false, reason: "box-own-line" };
-    if (second !== undefined && second.distance - nearest.distance < BOX_TIE * nearest.line.anchor.h) return { ok: false, reason: "box-between-lines" };
-    nearest.line.cells.push(box);
+    if (nearest === undefined) between.push({ box, reason: "box-own-line" });
+    else if (second !== undefined && second.distance - nearest.distance < BOX_TIE * nearest.line.anchor.h) between.push({ box, reason: "box-between-lines" });
+    else nearest.line.cells.push(box);
+  }
+  // A line has a box of its own when a box joined it above, or when one of its text items holds a box.
+  const ownBox = new Set(lines.filter((line) => line.cells.some((cell) => cell.marks)));
+  // The x of the leftmost text item of a line.
+  const firstX = (line: { cells: Cell[] }) => Math.min(...line.cells.filter((cell) => !cell.box).map((cell) => cell.x));
+  for (const { box, reason } of between) {
+    // The adjacent lines above and below the box. lines is in order from the top.
+    const below = lines.findIndex((line) => line.anchor.y < box.y);
+    const upper = below > 0 ? lines[below - 1] : undefined;
+    const lower = below > 0 ? lines[below] : undefined;
+    if (upper === undefined || lower === undefined) return { ok: false, reason };
+    const height = Math.min(upper.anchor.h, lower.anchor.h);
+    const midpoint = (upper.anchor.y + lower.anchor.y) / 2;
+    const label =
+      upper.anchor.y - lower.anchor.y <= LABEL_PITCH * height &&
+      Math.abs(box.y - midpoint) <= LABEL_MIDPOINT * height &&
+      !ownBox.has(upper) &&
+      !ownBox.has(lower) &&
+      Math.abs(firstX(upper) - firstX(lower)) <= charWidth;
+    if (!label) return { ok: false, reason };
+    upper.cells.push(box);
   }
   return { ok: true, lines: lines.map((line) => [...line.cells].sort((a, b) => a.x - b.x)) };
 }
@@ -221,15 +255,21 @@ function readPage(page: PdfPageText): PageRead {
   if (!read.ok) return read.read;
   const { cells } = read;
   if (cells.length === 0) return unread(page.page, "no-text", UNREAD_TEXT.noText);
-  const grouped = linesOf(cells);
+  const charWidth = charWidthOf(cells);
+  const grouped = linesOf(cells, charWidth);
   if (!grouped.ok) {
     return grouped.reason === "box-own-line"
       ? unread(page.page, "box-own-line", UNREAD_TEXT.boxOwnLine)
       : unread(page.page, "box-between-lines", UNREAD_TEXT.boxBetweenLines);
   }
   const left = Math.min(...cells.map((cell) => cell.x));
-  const charWidth = charWidthOf(cells);
-  const lines = grouped.lines.map((line) => lineText(line, left, charWidth));
+  const lines = grouped.lines.map((line) => {
+    const text = lineText(line, left, charWidth);
+    // A line with no box keeps the text of the grid of the page. A pushed item does not refuse the page when the line
+    // is in place on the grid of its own character width, such as a footer in a smaller font (Task 9m).
+    if (!text.shifted || line.some((cell) => cell.marks)) return text;
+    return { ...text, shifted: lineText(line, left, charWidthOf(line)).shifted };
+  });
   if (cells.some((cell) => cell.marks)) {
     if (lines.some((line) => line.capped)) return unread(page.page, "column-cap", UNREAD_TEXT.columnCap);
     if (lines.some((line) => line.shifted)) return unread(page.page, "column-shift", UNREAD_TEXT.columnShift);
