@@ -126,6 +126,13 @@ describe("factLocation: a quote found at more than one place", () => {
     expect(located.quote?.line).toBe(1);
   });
 
+  // Review of Task 9m, O2: a place counts only as a whole token, with no letter or digit right before or after it.
+  it("counts whole-token places only", () => {
+    expect(factLocation("None of the above\nAny claims    No\nSmoker   No\n", { quote: "No" }).places).toBe(2);
+    expect(factLocation("Sum £100,000\nClaims 1\nFloors 1\n", { quote: "1" }).places).toBe(2);
+    expect(factLocation("None of the above\nAny claims    No\n", { quote: "No" })).not.toHaveProperty("places");
+  });
+
   it("gives no count for a quote at one place", () => {
     expect(factLocation(TEXT, { quote: "Yes" })).not.toHaveProperty("places");
     expect(factLocation(TEXT, { quote: "Smoker No" })).not.toHaveProperty("places");

@@ -1345,4 +1345,40 @@ describe("checkMapping: a gate Yes beside the sum insured of the same fact", () 
     ]);
     expect(many(result, f)).toHaveLength(1);
   });
+
+  // Review of Task 9m, R1: the gate Yes stands only beside mapped dispositions of the same fact, none to the gate, and
+  // one to a number question whose value is an amount of the fact.
+  it("R1 refuses the gate Yes beside a second answer to the same gate", () => {
+    const { f, result } = run((f) => [mapped(f, question("Cover_YN"), "No", "The cover is not required."), mapped(f, question("Cover_YN"), "Yes", GATE_YES)]);
+    expect(many(result, f)).toHaveLength(1);
+  });
+
+  it("R1 refuses the gate Yes beside an answer to an unrelated Yes and No question", () => {
+    const { f, result } = run((f) => [mapped(f, question("Other_YN"), "NO", "The broker says no."), mapped(f, question("Cover_YN"), "Yes", GATE_YES)]);
+    expect(many(result, f)).toHaveLength(1);
+  });
+
+  it("R1 refuses the gate Yes beside a disposition that is not mapped", () => {
+    const { f, result } = run((f) => [{ factId: f.id, state: "not relevant", reason: "A note." }, mapped(f, question("Cover_YN"), "Yes", GATE_YES)]);
+    expect(many(result, f)).toHaveLength(1);
+  });
+
+  it("R1 refuses the gate Yes when the number value is no amount of the fact", () => {
+    const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "50000", "Half of the sum."), mapped(f, question("Cover_YN"), "Yes", GATE_YES)]);
+    expect(many(result, f)).toHaveLength(1);
+  });
+
+  // O1: under extract-facts rule 10 the label can be a quote piece. An amount in the label piece only is no amount of
+  // the fact.
+  it("O1 refuses the gate Yes when only the label piece holds an amount", () => {
+    const f: Fact = { ...fact("Required", "Section 5 limit £2,000,000 … Required"), quoteParts: ["Section 5 limit £2,000,000", "Required"] };
+    const result = checkMapping(
+      { facts: [f], dispositions: [mapped(f, question("Cover_SI"), "2000000", "The limit with no currency sign."), mapped(f, question("Cover_YN"), "Yes", GATE_YES)] },
+      "Intro\nSection 5 limit £2,000,000\nRequired",
+      set(),
+      "FirstPremium",
+      { now: NOW },
+    );
+    expect(only(result.issues, "many-dispositions").filter((issue) => issue.factId === f.id)).toHaveLength(1);
+  });
 });

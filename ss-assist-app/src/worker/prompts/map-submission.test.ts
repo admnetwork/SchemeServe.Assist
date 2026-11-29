@@ -103,6 +103,8 @@ describe("the map-submission prompt", () => {
     ]) {
       expect(fixed).toContain(words);
     }
+    // Review O4: the sentence contradicted rule 21.
+    expect(fixed).not.toContain("This is the only case where one fact gives a value to a second question without a part");
   });
 
   // Nic, 2026-11-27, T9e: a labs submission gave the claim-free years of buildings and of contents in one cell, and the

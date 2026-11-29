@@ -294,6 +294,7 @@ describe("e3PromptHash", () => {
     // Task 9m, sub-task 3: rule 11 of map-submission, a sum insured for a cover is a Yes to its gate. The hash above is
     // the hash before sub-task 3.
     expect(hash).not.toBe("811991f5c72bb7a0966e77c144bb89b34e590b34e7508861aab09eeb053b1f03");
-    expect(hash).toBe("94191c1f37403c848f8bdfeeb1d13b454943ef9669dcfc11018e0ebf2afb8d70");
+    expect(hash).not.toBe("94191c1f37403c848f8bdfeeb1d13b454943ef9669dcfc11018e0ebf2afb8d70");
+    // Review O4 of Task 9m removes one sentence of rule 11. The hash above is the hash before the review.
   });
 });

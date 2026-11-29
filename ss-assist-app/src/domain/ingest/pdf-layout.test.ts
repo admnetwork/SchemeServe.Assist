@@ -578,6 +578,27 @@ describe("a box between two lines of one wrapped label", () => {
     expect(reasons([label("Is the business run", 700), label("from the premises?", 687.4, 340), ...pair(693.7)])).toEqual(["box-own-line"]);
   });
 
+  // Review of Task 9m, R2: a chain of midpoint boxes over a tight list would move each tick to the option above it.
+  it("R2 refuses a chain of midpoint boxes over a tight list", () => {
+    expect(
+      reasons([
+        label("Business status", 700), label("Option one", 687.4), label("Option two", 674.8), label("Option three", 662.2),
+        item(TICKED, 498, 693.7, D, 12, 8), item(EMPTY, 498, 681.1, D, 12, 8), item(EMPTY, 498, 668.5, D, 12, 8),
+      ]),
+    ).toEqual(["box-own-line"]);
+  });
+
+  // R3: the label column is the item nearest left of the box, not the leftmost item of the line.
+  it("R3 refuses a box between two lines whose items nearest left of the box start in different columns", () => {
+    expect(
+      reasons([
+        label("Name", 700, 40), label("Status: Option one", 700, 200),
+        label("Trade", 687.4, 40), label("Option two", 687.4, 260),
+        item(TICKED, 400, 693.7, D, 12, 8),
+      ]),
+    ).toEqual(["box-own-line"]);
+  });
+
   it("refuses a box as near two lines of one label that start in different columns (probe F5)", () => {
     expect(reasons([label("Upper", 705.8, 340), label("Lower", 700), item(TICKED, 498, 702.9, D, 12, 8)])).toEqual(["box-between-lines"]);
   });
@@ -612,6 +633,12 @@ describe("a pushed item on a line with no box, in a smaller font", () => {
   // header line in the body height keeps the refusal, so that its "Yes" never stands right of its true column.
   it("still refuses a header line with no box in the body height, in a narrower font, that is pushed", () => {
     expect(reasons([...body, ...boxLine, pw(LABEL, 40, 140, { w: 4.5 }), pw("Yes", 272, 140, { w: 5.1 })])).toEqual(["column-shift"]);
+  });
+
+  // Review of Task 9m, R4: a column header in a small font over the boxes is not a footer. It keeps the refusal.
+  it("R4 still refuses a small-font column header over the boxes, pushed on the grid of the page", () => {
+    const unknown = pw("Unknown", 300, 200, { h: 8, w: 3 });
+    expect(reasons([...body, unknown, pw("Yes", 323, 200, { h: 8, w: 3 }), pw("Smoker", 40, 186), pw(TICKED, 323, 186, { font: D, w: 6 })])).toEqual(["column-shift"]);
   });
 
   it("still refuses a body line that is pushed in the body font", () => {
