@@ -460,7 +460,7 @@ describe("useExport and 429", () => {
 
   // Template export, slice 7 Task 13. The record comes from the API, and the file from a signed link to storage.
   describe("templates", () => {
-    const LINK = "https://synthstore.blob.core.windows.net/archive/7/documenttemplate_id_8401_1.docx";
+    const LINK = "https://schemeservelive.blob.core.windows.net/archive/7/documenttemplate_id_8401_1.docx";
     const TEMPLATE_KINDS: BundleKind[] = [...KINDS, "templates"];
 
     function templateRoutes(file: FetchHandler = () => new Response(new Uint8Array([80, 75, 3, 4]), { status: 200 }), replaced: Record<string, FetchHandler> = {}) {

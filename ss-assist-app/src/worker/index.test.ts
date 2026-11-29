@@ -22,11 +22,18 @@ function csp(connect: string): string {
   ].join("; ");
 }
 
-// The template export reads each template file from a signed link to Azure storage (slice 7 Task 13,
-// DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85). So connect-src allows that host when it allows an API base.
-const TEMPLATE_FILES = "https://*.blob.core.windows.net";
-const CSP_DEV = csp(`'self' ${BASES.dev} ${TEMPLATE_FILES}`);
-const CSP_LOCAL = csp(`'self' ${BASES.dev} ${BASES.labs} ${BASES.beta} ${BASES.live} ${TEMPLATE_FILES}`);
+// The template export reads each template file from a signed link to the storage account of the environment (slice 7
+// Task 13, DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85). connect-src allows only the account of each API
+// base that it allows (SchemeServe.BaseApi/appsettings.<env>.base.json:19). Labs and live share one account.
+const FILES = {
+  dev: "https://schemeservedevuk.blob.core.windows.net",
+  labs: "https://schemeservelive.blob.core.windows.net",
+  beta: "https://schemeservebetauk.blob.core.windows.net",
+  live: "https://schemeservelive.blob.core.windows.net",
+} as const;
+const CSP_DEV = csp(`'self' ${BASES.dev} ${FILES.dev}`);
+// The own-login page allows every base, so it allows the union of the accounts, each once.
+const CSP_LOCAL = csp(`'self' ${BASES.dev} ${BASES.labs} ${BASES.beta} ${BASES.live} ${FILES.dev} ${FILES.labs} ${FILES.beta}`);
 const CSP_NONE = csp("'self'");
 
 let pair: TestKeyPair;
@@ -197,7 +204,8 @@ describe("worker access", () => {
       const { env } = fakeEnv(deployment);
       const response = await worker.fetch(get(`https://${host}/apps/assist/`), env);
       expect(response.status).toBe(200);
-      expect(response.headers.get("Content-Security-Policy")).toBe(csp(`'self' ${BASES[deployment]} ${TEMPLATE_FILES}`));
+      expect(response.headers.get("Content-Security-Policy")).toBe(csp(`'self' ${BASES[deployment]} ${FILES[deployment]}`));
+      expect(response.headers.get("Content-Security-Policy")).not.toContain("*");
     }
   });
 

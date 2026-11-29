@@ -249,7 +249,7 @@ describe("ExportPanel templates", () => {
   it("shows each template of the cut with its insurer and file size, and clears it like an endorsement", () => {
     const onChoose = showTemplates();
     screen.getByText("1 template, 0 cleared");
-    fireEvent.click(screen.getByLabelText("Template Synth schedule, Synth Insurer, 2.0 KB"));
+    fireEvent.click(screen.getByLabelText("Template Synth schedule, Synth Insurer, file 2.0 KB"));
     expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ excluded: [{ kind: "template", sourceId: 8401 }] }));
   });
 
@@ -272,7 +272,7 @@ describe("ExportPanel templates", () => {
 describe("itemLabel and templates", () => {
   it("gives a template its insurer and the size of its file", () => {
     expect(itemLabel({ kind: "template", sourceId: 8401, name: "Synth schedule", insurer: "every insurer", excluded: false, bytes: 300 })).toBe(
-      "Template Synth schedule, every insurer, 300 bytes",
+      "Template Synth schedule, every insurer, file 300 bytes",
     );
   });
 });
