@@ -68,12 +68,29 @@ function rowLabel(mapping: ReviewedMapping): string {
   return `${KIND_LABEL[mapping.idKind]} ${name}`;
 }
 
-function usesText(mapping: ReviewedMapping): string | undefined {
-  if (mapping.uses.length === 0) return undefined;
-  const shown = mapping.uses.slice(0, USES_SHOWN).map(({ label }) => label);
-  const more = mapping.uses.length - shown.length;
-  const list = `${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
-  return mapping.state === "unresolved" || mapping.state === "choice" ? `Blocks ${plural(mapping.uses.length, "unit", "units")}: ${list}` : `Used by ${list}`;
+// Every use of the mapping: the first USES_SHOWN in the row, and the rest in a closed list, so that the review names each
+// rule and question that uses a lookup (Nic, 2026-11-29).
+function Uses({ mapping }: { mapping: ReviewedMapping }) {
+  if (mapping.uses.length === 0) return null;
+  const labels = mapping.uses.map(({ label }) => label);
+  const shown = labels.slice(0, USES_SHOWN);
+  const rest = labels.slice(USES_SHOWN);
+  const lead = mapping.state === "unresolved" || mapping.state === "choice" ? `Blocks ${plural(labels.length, "unit", "units")}:` : "Used by";
+  return (
+    <>
+      <p className="compare__note">{`${lead} ${shown.join(", ")}${rest.length > 0 ? `, and ${rest.length} more` : ""}.`}</p>
+      {rest.length > 0 && (
+        <details className="mapping-row__more" role="group" aria-label={`${rest.length} more ${rest.length === 1 ? "use" : "uses"}`}>
+          <summary>{`Show ${rest.length} more`}</summary>
+          <ul>
+            {rest.map((label) => (
+              <li key={label}>{label}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
 }
 
 export type MappingReviewProps = {
@@ -172,7 +189,6 @@ function CategoryInput({ mapping, environment, onChoose }: { mapping: ReviewedMa
 function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: MappingReviewProps }) {
   const { environment, sourceEnvironment, insurers, lookups, onChoose } = props;
   const label = rowLabel(mapping);
-  const uses = usesText(mapping);
   const createInsurer = mapping.create?.kind === "insurer" ? mapping.create.fields : undefined;
   const emptyLookup = mapping.create?.kind === "empty-lookup";
   const anyInsurer = mapping.idKind === "insurer" && mapping.sourceId === 0;
@@ -193,13 +209,18 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
             : "Your choice, not a name match."}
         </p>
       )}
-      {!mapping.chosen && mapping.reason && <p className="compare__note">{mapping.reason}</p>}
+      {mapping.reason && (!mapping.chosen || (mapping.choice?.kind === "use" && mapping.state !== "matched")) && <p className="compare__note">{mapping.reason}</p>}
+      {createInsurer && mapping.sameName && mapping.sameName.length > 0 && (
+        <p className="export-panel__flag export-panel__flag--warning">
+          {`${environment} already has an insurer with this name: ${mapping.sameName.map(({ name, id }) => `${name} (${id})`).join(", ")}. Create makes a second insurer with the same name.`}
+        </p>
+      )}
       {emptyLookup && (
         <p className="export-panel__flag export-panel__flag--warning">
           Created empty, with its columns and no rows. An In_File or Not_In_File test against an empty lookup gives a different result, with no error.
         </p>
       )}
-      {uses && <p className="compare__note">{uses}</p>}
+      <Uses mapping={mapping} />
       {mapping.state === "choice" && mapping.candidates.length > 0 && mapping.idKind !== "insurer" && mapping.idKind !== "lookup" && (
         <div className="export-row">
           {mapping.candidates.map((item) => (

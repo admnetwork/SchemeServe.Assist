@@ -385,7 +385,9 @@ describe("reviewMappings", () => {
   });
 
   it("picks a target lookup, or creates a reference-only lookup empty, with its columns", () => {
-    const picked = find(review([[keyOf("lookup", 14), { kind: "use", target: { id: 3 + OFFSET, name: "Synth Postcodes" } }]]).mappings, "lookup", 14);
+    const same = targetOf({ lookupColumns: new Map([[3 + OFFSET, [{ position: 0, name: "Postcode", dataType: "nvarchar" }]]]) });
+    const choice: MappingChoice = { kind: "use", target: { id: 3 + OFFSET, name: "Synth Postcodes" } };
+    const picked = find(reviewMappings(mappings, new Map([[keyOf("lookup", 14), choice]]), same).mappings, "lookup", 14);
     expect(picked.state).toBe("matched");
     const empty = find(review([[keyOf("lookup", 14), { kind: "create" }]]).mappings, "lookup", 14);
     expect(empty.state).toBe("create");

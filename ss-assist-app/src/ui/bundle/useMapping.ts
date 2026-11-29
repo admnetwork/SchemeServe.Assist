@@ -9,6 +9,7 @@ import {
   buildMappings,
   bundleRecords,
   columnReadsNeeded,
+  pendingColumnReads,
   reviewMappings,
   type Mapping,
   type MappingChoice,
@@ -179,6 +180,40 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
   }, []);
 
   const review: MappingReview | undefined = useMemo(() => (read.status === "ready" ? reviewMappings(read.mappings, choices, read.target) : undefined), [read, choices]);
+
+  // The columns of a lookup that the person picked for a reference-only lookup: one GET of one row through the same
+  // queue. A failed read marks the lookup "unread", and the mapping is not resolved.
+  const reading = useRef(new Set<number>());
+  useEffect(() => {
+    if (!review || read.status !== "ready") return;
+    const request = latest.current;
+    const identity = session.identity;
+    const current = () => mounted.current && request === latest.current && session.current() === identity;
+    for (const id of pendingColumnReads(review)) {
+      if (reading.current.has(id)) continue;
+      reading.current.add(id);
+      const api = queue.reads({ isCurrent: current });
+      void readDataLookupColumns(api, id)
+        .then((columns) => {
+          if (!current()) return;
+          if (!columns.ok && ended(columns.kind)) {
+            setRead({ status: "failed", reason: MAPPING_TEXT.sessionEnded });
+            endedRef.current();
+            return;
+          }
+          setRead((previous) => {
+            if (previous.status !== "ready") return previous;
+            const lookupColumns = new Map(previous.target.lookupColumns);
+            lookupColumns.set(id, columns.ok ? columns.data : "unread");
+            return { ...previous, target: { ...previous.target, lookupColumns } };
+          });
+        })
+        .catch(() => {
+          // The read queue stops with ReadStoppedError when the review is no longer current.
+        })
+        .finally(() => reading.current.delete(id));
+    }
+  }, [review, read.status, session, queue]);
 
   return { read, review, map, choose, clear };
 }

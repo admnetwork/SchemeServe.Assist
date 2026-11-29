@@ -152,7 +152,7 @@ export function importReply(checked: ImportChecked, environment: EnvironmentName
 // The line in the conversation after the mapping review. It holds counts and environment names only.
 export function mappingReply(review: Review, environment: EnvironmentName): string {
   const { counts, mappings } = review;
-  return `I mapped ${mappings.length} references to ${environment} by name. ${counts.matched} match. ${plural(counts.choice, "needs", "need")} your choice, ${counts.create} are to create, and ${counts.unresolved} are not resolved. I wrote nothing.`;
+  return `I mapped ${plural(mappings.length, "mapping", "mappings")} to ${environment} by name. ${plural(counts.matched, "matches", "match")}. ${plural(counts.choice, "needs", "need")} your choice, ${plural(counts.create, "is", "are")} to create, and ${plural(counts.unresolved, "is", "are")} not resolved. I wrote nothing.`;
 }
 
 // The loaded bundle as a source in Context. It holds the bundle id and counts only.
