@@ -1433,6 +1433,11 @@ Short name: A. Example
 Roof: natural slate, 100% pitched
 Terrorism sum insured: £100,000
 Flat roof: No
+Activity | Disco, 1 per week
+Nearest tree | 20 metres from the building
+Storeys | 2
+Contents cover: GBP 40,000
+Sum insured | 250000
 Claim free years: 3 & 9+
 Contents: £40,000`;
 
@@ -1593,6 +1598,28 @@ describe("checkMapping: one condition answer beside the direct answers of a fact
     const f = fact("£40,000", "Contents: £40,000");
     const result = joinCheck([f], [mapped(f, question("Trade"), "£40,000"), mapped(f, question("FlatRoof"), "No", STEP)]);
     expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  // Review O9 of Task 9n: the O6 guard counts a money amount only, so a count, a distance, or a number of storeys does
+  // not refuse a condition answer.
+  it.each([
+    ["£40,000", "Contents: £40,000"],
+    ["GBP 40,000", "Contents cover: GBP 40,000"],
+    ["250000", "Sum insured | 250000"],
+  ])("O9 keeps many-dispositions for a money amount: %s", (value, quote) => {
+    const f = fact(value, quote);
+    expect(kinds(joinCheck([f], [mapped(f, question("Trade"), value), mapped(f, question("FlatRoof"), "No", STEP)]).issues)).toContain("many-dispositions");
+  });
+
+  it.each([
+    ["Disco, 1 per week", "Activity | Disco, 1 per week"],
+    ["20 metres from the building", "Nearest tree | 20 metres from the building"],
+    ["2", "Storeys | 2"],
+  ])("O9 accepts a condition answer beside a number that is no money amount: %s", (value, quote) => {
+    const f = fact(value, quote);
+    const result = joinCheck([f], [mapped(f, question("Trade"), value), mapped(f, question("Listed"), "Yes", STEP)]);
+    expect(kinds(result.issues)).not.toContain("many-dispositions");
+    expect(result.answers.map((answer) => answer.name)).toEqual(["Trade", "Listed"]);
   });
 
   it("(a) keeps many-dispositions when no disposition goes to a Yes or No or choice question", () => {
