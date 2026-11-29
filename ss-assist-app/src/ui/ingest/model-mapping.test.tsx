@@ -407,6 +407,32 @@ describe("the model in the UI", () => {
     expect(unit.getByText("The model call failed after 9 s: reply not readable. Its pages are not covered.")).toBeTruthy();
   });
 
+  // Task 9n, sub-tasks 4 and 5 (Nic, 2026-11-29): the facts that no question takes show in their own group, with one
+  // action that marks them all as not needed. Each fact keeps its own action. The group is not shown when it is empty.
+  it("the facts that no question takes: their own group, one action for all, and an action for each fact", async () => {
+    await openReview(routes({ unit: (pageId, body) => (pageId === "Extra" ? unitReply(pagesOf(body), [], 9000) : undefined) }));
+    const group = within(proposalPanel().getByRole("region", { name: "No question in this scheme takes these facts" }));
+    const item = within(group.getByRole("group", { name: "Fact Trade" }));
+    expect(item.getByText("No question takes this fact.")).toBeTruthy();
+    expect(item.getByRole("button", { name: "Mark as not needed" })).toBeTruthy();
+    fireEvent.click(group.getByRole("button", { name: "Mark all as not needed" }));
+    await settle();
+    const done = within(proposalPanel().getByRole("group", { name: "Fact Trade" }));
+    expect(done.getByText("Not needed")).toBeTruthy();
+    expect(done.queryByRole("button", { name: "Mark as not needed" })).toBeNull();
+    expect(group.queryByRole("button", { name: "Mark all as not needed" })).toBeNull();
+    // The person can take the resolution back, fact by fact.
+    fireEvent.click(done.getByRole("button", { name: "Undo" }));
+    await settle();
+    expect(within(proposalPanel().getByRole("group", { name: "Fact Trade" })).getByRole("button", { name: "Mark as not needed" })).toBeTruthy();
+  });
+
+  it("the facts that no question takes: no group when each fact has a question", async () => {
+    await openReview();
+    expect(proposalPanel().queryByRole("region", { name: "No question in this scheme takes these facts" })).toBeNull();
+    expect(proposalPanel().queryByRole("button", { name: "Mark all as not needed" })).toBeNull();
+  });
+
   it("the extract step fails: the review does not open, and a fixed message shows", async () => {
     const api = await drop(routes({ extract: () => json(502, { error: "timeout", message: "Synthetic platform text" }) }));
     expect(await proposalPanel().findByText("The model did not read the facts of the submission, so the review did not open. Remove the submission and drop it again, or answer the required questions by hand.")).toBeTruthy();

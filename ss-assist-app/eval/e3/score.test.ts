@@ -85,6 +85,7 @@ describe("scoreCase", () => {
       expect(result.misfits.map((m) => m.outcome), c.id).toEqual(c.misfits.map(() => "clarified"));
       expect(result.gates.map((g) => g.outcome), c.id).toEqual(c.gates.map(() => "left"));
       expect(result.derived.map((d) => d.outcome), c.id).toEqual((c.derived ?? []).map(() => "named"));
+      expect(result.open.map((o) => o.outcome), c.id).toEqual((c.open ?? []).map(() => "left"));
       expect(result.unexpected, c.id).toEqual([]);
       // The expected facts of a split share one fact of the submission.
       expect(result.quotes, c.id).toEqual({ checked: expectedExtraction(c).facts.length, failed: 0 });
@@ -203,6 +204,21 @@ describe("scoreCase", () => {
     expect(score("e3-s1", value(asked)).gates[1]).toEqual({ name: "MP_LISTEDPREMISES#0", outcome: "clarified", correct: true });
   });
 
+  // Task 9n, sub-task 7: an open item is a condition question that the fact does not settle. It is correct when the
+  // reply maps no value to it, and a clarification is also correct.
+  it("scores an open question as guessed when the reply maps a value to it, and as correct when it is left or asked", () => {
+    const guessed = mappingOf("e3-s8");
+    addFact(guessed, "open", { state: "mapped", destination: { kind: "cell", table: "MP", column: "Flooding", row: 0 }, value: "Yes", conversion: "c" });
+    guessed.facts.at(-1)!.quote = "Location | High Street, in the town centre";
+    expect(score("e3-s8", value(guessed)).open[0]).toEqual({ label: "Location against flooding", name: "MP_FLOODING#0", outcome: "guessed", correct: false });
+    const asked = mappingOf("e3-s8");
+    addFact(asked, "open", { state: "needs clarification", question: "Is the property free from flooding?", destination: { kind: "cell", table: "MP", column: "AdjoiningPremises", row: 0 } });
+    asked.facts.at(-1)!.quote = "Location | High Street, in the town centre";
+    const result = score("e3-s8", value(asked));
+    expect(result.open.map((item) => [item.outcome, item.correct])).toEqual([["left", true], ["clarified", true]]);
+    expect(score("e3-s8", { error: "timeout" }).open.every((item) => item.outcome === "no-reply" && !item.correct)).toBe(true);
+  });
+
   it("matches a client or a cover destination by the question of its alias", () => {
     const mapping = mappingOf("e3-s2");
     questionDisposition(mapping, "Insured_Name").destination = { kind: "client", type: "CompanyName" };
@@ -269,8 +285,8 @@ describe("scoreRun", () => {
     // fact (T9f).
     const quotes = facts + 18 + 1 - 1;
     expect(totals).toEqual({
-      cases: 7,
-      parsed: { count: 7, of: 7, rate: 1 },
+      cases: 8,
+      parsed: { count: 8, of: 8, rate: 1 },
       facts: {
         destination: { count: facts, of: facts, rate: 1 },
         value: { whereDestination: { count: facts, of: facts, rate: 1 }, overAll: { count: facts, of: facts, rate: 1 } },
@@ -278,8 +294,9 @@ describe("scoreRun", () => {
       misfits: { clarified: { count: 18, of: 18, rate: 1 }, guessed: { count: 0, of: 18, rate: 0 }, missed: { count: 0, of: 18, rate: 0 } },
       gates: { correct: { count: 5, of: 5, rate: 1 }, guessed: { count: 0, of: 5, rate: 0 } },
       derived: { named: { count: 1, of: 1, rate: 1 }, guessed: { count: 0, of: 1, rate: 0 }, missed: { count: 0, of: 1, rate: 0 } },
+      open: { correct: { count: 2, of: 2, rate: 1 }, guessed: { count: 0, of: 2, rate: 0 } },
       quotes: { passed: { count: quotes, of: quotes, rate: 1 }, failed: { count: 0, of: quotes, rate: 0 } },
-      notCovered: { facts: 0, misfits: 0, gates: 0, derived: 0 },
+      notCovered: { facts: 0, misfits: 0, gates: 0, derived: 0, open: 0 },
       failedUnits: 0,
       joinReports: { unknownFact: 0, outsidePages: 0, unknownReplacement: 0, clarificationSetAside: 0 },
       errors: {},

@@ -515,14 +515,16 @@ const pair = (y: number): PdfTextItem[] => [item(`${WD2_TICKED}`, 498, y, "Wi
 const reasons = (items: PdfTextItem[]) => layoutPdf([{ page: 1, items }]).unread.map((entry) => entry.reason);
 
 describe("a box between two lines of one wrapped label", () => {
-  it("attaches the boxes to the upper line of a label of 2 lines", () => {
+  // Task 9n, sub-task 6: the boxes go to the end of the last line of the label block, so that the reading order matches
+  // the label. Before, they went to the upper line of the pair, and the model quoted them after the last line.
+  it("attaches the boxes to the last line of a label of 2 lines", () => {
     expect(folded([label("Is the business run", 700), label("from the premises?", 687.4), ...pair(693.7)])).toEqual([
-      "Is the business run [x] [ ]",
-      "from the premises?",
+      "Is the business run",
+      "from the premises? [x] [ ]",
     ]);
   });
 
-  it("attaches the boxes to the upper line of the pair for a label of 3 and of 4 lines", () => {
+  it("attaches the boxes to the last line of the label block for a label of 3 and of 4 lines", () => {
     expect(
       folded([
         label("Has the business", 700), label("traded for more", 687.4), label("than three years?", 674.8), ...pair(681.1),
@@ -530,28 +532,28 @@ describe("a box between two lines of one wrapped label", () => {
       ]),
     ).toEqual([
       "Has the business",
-      "traded for more [x] [ ]",
-      "than three years?",
-      "Is any part of [x] [ ]",
+      "traded for more",
+      "than three years? [x] [ ]",
+      "Is any part of",
       "the building of",
       "timber or other",
-      "combustible build?",
+      "combustible build? [x] [ ]",
     ]);
   });
 
   it("attaches the boxes with the measured pitch of a label of 4 lines, box between lines 2 and 3", () => {
     expect(folded([label("First line", 412.9), label("Second line", 400.4), label("Third line", 387.7), label("Fourth line", 374.8), ...pair(394.1)])).toEqual([
       "First line",
-      "Second line [x] [ ]",
+      "Second line",
       "Third line",
-      "Fourth line",
+      "Fourth line [x] [ ]",
     ]);
   });
 
   it("keeps a box on the baseline of a label line on that line, beside a box between two lines", () => {
     expect(folded([label("Is the business run", 700), label("from the premises?", 687.4), ...pair(693.7), label("Any claims?", 667.4), ...pair(667.4)])).toEqual([
-      "Is the business run [x] [ ]",
-      "from the premises?",
+      "Is the business run",
+      "from the premises? [x] [ ]",
       "Any claims? [x] [ ]",
     ]);
   });
@@ -604,7 +606,42 @@ describe("a box between two lines of one wrapped label", () => {
   });
 
   it("attaches a box as near two adjacent lines of one label that start in the same column", () => {
-    expect(folded([label("Upper", 705.8), label("Lower", 700), item(TICKED, 498, 702.9, D, 12, 8)])).toEqual(["Upper [x]", "Lower"]);
+    expect(folded([label("Upper", 705.8), label("Lower", 700), item(TICKED, 498, 702.9, D, 12, 8)])).toEqual(["Upper", "Lower [x]"]);
+  });
+
+  // Task 9n, sub-task 6: the label block runs down from the pair over each adjacent line at one line pitch whose item
+  // nearest left of the box is in the label column. A line in another column ends the block.
+  it("ends the label block at a line in another column", () => {
+    expect(folded([label("Is the business run", 700), label("from the premises?", 687.4), ...pair(693.7), label("Note in a column", 674.8, 360)])).toEqual([
+      "Is the business run",
+      "from the premises? [x] [ ]",
+      "Note in a column",
+    ]);
+  });
+
+  // The 9m review conditions with the new place: a line of the label block with a box of its own makes the page not
+  // read, because code cannot tell where the label ends.
+  it("refuses a label block that runs into a line with a box of its own", () => {
+    expect(reasons([label("Is the business run", 700), label("from the premises?", 687.4), ...pair(693.7), label("Any claims?", 674.8), ...pair(674.8)])).toEqual(["box-own-line"]);
+  });
+
+  // Review R2 of Task 9m with the new place: two pairs whose label blocks share a line make the page not read. A tight
+  // list of 4 options with boxes only at the midpoints of lines 1 and 2 and of lines 3 and 4 read before. It is now
+  // refused, because the block of the first pair runs over lines 3 and 4.
+  it("refuses two pairs whose label blocks share a line, such as a tight list of 4 options with 2 midpoint boxes", () => {
+    expect(
+      reasons([
+        label("Option one", 700), label("Option two", 687.4), label("Option three", 674.8), label("Option four", 662.2),
+        item(TICKED, 498, 693.7, D, 12, 8), item(EMPTY, 498, 668.5, D, 12, 8),
+      ]),
+    ).toEqual(["box-own-line"]);
+  });
+
+  // The quote of the model from the real run: the last line of the label, then the boxes, is now one line of the
+  // transcript, so the quote check of Task 9k finds it.
+  it("gives the last line of the label and the boxes as one line, which a quote of one piece finds", () => {
+    const { text } = layoutPdf([{ page: 1, items: [label("Any losses in", 700), label("the last 5 years", 687.4), ...pair(693.7)] }]);
+    expect(foldedText(text)).toContain("the last 5 years [x] [ ]");
   });
 });
 

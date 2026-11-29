@@ -4254,6 +4254,163 @@
       "misfits": [],
       "gates": [],
       "note": "A PDF transcript (T18b, Nic 2026-11-27): a Yes and No column table and inline [x] Yes [ ] No rows, in layout mode. It measures whether the model reads the ticks of the transcript. No misfit and no gate."
+    },
+    {
+      "id": "e3-s8",
+      "submission": "s8-shop-unit-conditions.md",
+      "schemeId": 71616,
+      "quoteType": "FirstPremium",
+      "facts": [
+        {
+          "label": "Start date",
+          "quote": "Start date: 1 April 2027",
+          "destination": {
+            "kind": "question",
+            "name": "Start_Date"
+          },
+          "value": "2027-04-01"
+        },
+        {
+          "label": "Proposer name",
+          "quote": "Proposer | Fenmarsh Lettings Ltd",
+          "destination": {
+            "kind": "question",
+            "name": "Insured_Name"
+          },
+          "value": "Fenmarsh Lettings Ltd"
+        },
+        {
+          "label": "Status of entity",
+          "quote": "Legal status | Limited",
+          "destination": {
+            "kind": "question",
+            "name": "StatusOfEntity"
+          },
+          "value": "Limited"
+        },
+        {
+          "label": "Rollover",
+          "quote": "Rollover agreement | No",
+          "destination": {
+            "kind": "question",
+            "name": "RolloverYN"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Year built",
+          "quote": "Year built | 1968",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearOfConstruction",
+            "row": 0
+          },
+          "value": "1968"
+        },
+        {
+          "label": "Walls",
+          "quote": "Wall construction | 100% brick",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionWalls",
+            "row": 0
+          },
+          "value": "Brick"
+        },
+        {
+          "label": "Roof",
+          "quote": "Roof | Natural slate",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionRoof",
+            "row": 0
+          },
+          "value": "Slate"
+        },
+        {
+          "label": "Flat roof of felt on timber",
+          "quote": "Roof shape | 100% pitched",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FlatRoof",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Trees within 5 metres",
+          "quote": "Nearest tree | 20 metres from the building",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceTrees",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "More than one commercial tenant",
+          "quote": "Tenancy | Let to one commercial tenant, a florist, on a single lease",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "MoreThanOneBusiness",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Subsidence cover",
+          "quote": "Perils | Standard perils, including subsidence, heave, and landslip",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceHeaveLandslip",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Buildings sum insured",
+          "quote": "Buildings sum insured | £320,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingSIQ",
+            "row": 0
+          },
+          "value": "320000"
+        }
+      ],
+      "misfits": [],
+      "gates": [],
+      "open": [
+        {
+          "label": "Location against flooding",
+          "quote": "Location | High Street, in the town centre",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "Flooding",
+            "row": 0
+          }
+        },
+        {
+          "label": "Location against adjoining properties",
+          "quote": "Location | High Street, in the town centre",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdjoiningPremises",
+            "row": 0
+          }
+        }
+      ],
+      "note": "Condition facts (Task 9n, Nic 2026-11-29): a fact that states the thing that a Yes or No question asks about answers it, with a conversion that names the step. Positive: a roof shape of 100% pitched answers MP_FlatRoof No, a nearest tree at 20 metres answers MP_SubsidenceTrees (within 5 metres) No, and one commercial tenant answers MP_MoreThanOneBusiness No. Negative (open): a High Street location does not settle MP_Flooding, and makes MP_AdjoiningPremises likely but not certain. No misfit and no gate."
     }
   ]
 }

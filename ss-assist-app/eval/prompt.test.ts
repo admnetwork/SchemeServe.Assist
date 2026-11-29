@@ -299,6 +299,8 @@ describe("e3PromptHash", () => {
     // E3 on the branch of Task 9m regressed: rule 10 of extract-facts split label and value on one line, and rule 11
     // took rent received for a sum insured. The hash above is the hash of that E3 run.
     expect(hash).not.toBe("1e17dd5d24509708d16004ac39b8e2a8b9ced996977c04ae75ab6366261e7270");
-    expect(hash).toBe("7a80bec7d35c8cb79d79a8811bb97f621b0370b1157b119825a3251713805748");
+    // Task 9n: map rule 22, a fact that settles a condition question, and the address replacement in rule 19. The hash
+    // below is the hash of E3 run 11, before task 9n.
+    expect(hash).not.toBe("7a80bec7d35c8cb79d79a8811bb97f621b0370b1157b119825a3251713805748");
   });
 });

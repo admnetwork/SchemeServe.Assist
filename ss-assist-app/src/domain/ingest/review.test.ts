@@ -6,7 +6,7 @@ import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners
 import { checkMapping } from "./check-mapping";
 import type { Mapping } from "./facts";
 import { resolveDecisions } from "./resolve";
-import { buildReview, closedIn, factLocation, findQuote, findQuoteParts, keepDecisions, optionLabels } from "./review";
+import { buildReview, closedIn, factLocation, findQuote, findQuoteParts, keepDecisions, openFactIds, optionLabels } from "./review";
 
 // Slice 5 Task 10: the model of the facts review. Synthetic data only.
 
@@ -413,5 +413,56 @@ describe("buildReview: facts on a page that the vision model read", () => {
     const { set, checked, decisions } = review();
     const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
     for (const item of model.pages.flatMap((page) => page.facts)) expect(item).not.toHaveProperty("vision");
+  });
+});
+
+// Task 9n, sub-tasks 4 and 5 (Nic, 2026-11-29): every fact is resolved before Confirm. The facts that no question takes
+// show in their own group. Each fact with an issue says why it is open. A clarification shows the model's question in
+// its own field. The person marks a fact as not needed, and the open facts are the facts that the person did not mark.
+describe("buildReview: the facts that no question takes, and why each fact is open", () => {
+  function build() {
+    const set = sampleReviewSet();
+    const mapping: Mapping = {
+      facts: SAMPLE_MAPPING.facts,
+      dispositions: SAMPLE_MAPPING.dispositions.map((disposition) => {
+        if (disposition.factId === "f14") return { factId: "f14", state: "not mapped", reason: "No question takes it." };
+        if (disposition.factId === "f13") return { factId: "f13", state: "needs clarification", question: "Does none mean no claims at all?" };
+        return disposition;
+      }),
+    };
+    const checked = checkMapping(mapping, SAMPLE_SUBMISSION_TEXT, set, "FirstPremium", { defaults: defaults(), now: NOW });
+    const decisions = resolveDecisions(checked, set, "FirstPremium", { clef: SAMPLE_CLEF });
+    return buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
+  }
+
+  it("puts a fact that no question takes in its own group, not in the facts with an issue", () => {
+    const model = build();
+    expect(model.notMapped.map((item) => [item.id, item.message])).toEqual([["f14", "No question takes this fact."]]);
+    expect(model.withIssue.map((item) => item.id)).toEqual(["f13"]);
+    expect(model.counts.notMapped).toBe(1);
+    expect(model.counts.withIssue).toBe(1);
+  });
+
+  it("says that the model asked a question, and shows the question in its own field", () => {
+    const [item] = build().withIssue;
+    expect(item!.message).toBe("The model asked a question about this fact.");
+    expect(item!.question).toBe("Does none mean no claims at all?");
+    expect(build().notMapped[0]).not.toHaveProperty("question");
+  });
+
+  it("gives no group of facts that no question takes for the sample, where each fact has a question", () => {
+    const { set, checked, decisions } = review();
+    const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
+    expect(model.notMapped).toEqual([]);
+    expect(model.counts.notMapped).toBe(0);
+  });
+
+  it("counts each fact with an issue and each fact that no question takes as open, until the person marks it as not needed", () => {
+    const model = build();
+    expect(openFactIds(model, new Set())).toEqual(["f13", "f14"]);
+    expect(openFactIds(model, new Set(["f14"]))).toEqual(["f13"]);
+    expect(openFactIds(model, new Set(["f13", "f14"]))).toEqual([]);
+    // An id of a fact that is not open changes nothing.
+    expect(openFactIds(model, new Set(["f1"]))).toEqual(["f13", "f14"]);
   });
 });

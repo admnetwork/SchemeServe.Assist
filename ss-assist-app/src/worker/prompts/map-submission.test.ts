@@ -205,6 +205,47 @@ describe("the map-submission prompt", () => {
     }
   });
 
+  // Task 9n, sub-task 1 (Nic, 2026-11-29): a fact that states the thing that a condition question asks about answers
+  // it, with a conversion that names the step. Nic moved "Occupancy: business hours" to the positive examples: an
+  // overnight occupation, such as a hotel or staff who live in, would be stated as 24 hours.
+  it("tells the model that a fact that settles a condition question answers it, with the step in the conversion, and gives negative examples", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "states the thing that a Yes or No question or a choice question asks about, so that one answer follows with no assumption",
+      "Give a conversion that names the step",
+      "100% brick, so the walls are built of brick",
+      '"Location: High Street" answers No to a question whether the premises are in a mill complex',
+      '"Activity: disco, 1 per week" answers a question of the risk type with the option for activities',
+      '"Occupancy: business hours" answers No to a question whether the premises are occupied overnight',
+      "a submission states an overnight occupation, such as a hotel or staff who live in, as 24 hours",
+      "The rule does not apply when the fact only makes an answer likely",
+      '"Heating: radiators" does not answer a question whether the premises have an open fire',
+      '"Year built: 2015" makes a good state of repair likely, but does not answer a question of the state of repair',
+      "A missing fact never gives an answer",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
+  // Task 9n, sub-task 2: a client address and a premises address with the same text. The earlier fact is replaced by
+  // the later one, because the replacement check of code accepts only a later fact.
+  it("tells the model to mark a client address replaced by a premises address with the same text, only when the client address comes first", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "a client address and a premises address with the same text",
+      "the client address comes before the premises address in the list of facts",
+      'mark the client address as "replaced" by the premises address',
+      "When the two addresses differ, or the premises address comes first, map each fact as rules 1 and 19 say",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
+  it("keeps the reply rule as the last rule", () => {
+    const fixed = mapSubmissionFixedPart();
+    expect(fixed.trimEnd().endsWith("23. Reply with the JSON object only. Do not add text before or after it.")).toBe(true);
+  });
+
   // Nic, 2026-11-27: a list of more than 255 options goes to the model with no options. The model gives the value as
   // the submission writes it, and code matches it against the full list.
   it("tells the model to give the value of a long list as the submission writes it, and sends no option of the list", () => {

@@ -181,6 +181,37 @@ describe("checkMapping: the states", () => {
     ]);
   });
 
+  // Task 9n, sub-task 5: each unresolved issue says why it is open, in fixed text. The model's question is not in the
+  // message.
+  it("says why each unresolved fact is open, in fixed text with no model text", () => {
+    const a = fact("none known", "Flood detail: none known");
+    const b = fact("sole trader", "Business type: sole trader");
+    const result = check([a, b], [
+      { factId: a.id, state: "not mapped", reason: "No question fits." },
+      { factId: b.id, state: "needs clarification", question: "Which type?" },
+    ]);
+    expect(result.issues.map((issue) => issue.message)).toEqual(["No question takes this fact.", "The model asked a question about this fact."]);
+    expect(result.issues.some((issue) => issue.message.includes("Which type?"))).toBe(false);
+  });
+
+  // Task 9n, sub-task 2: a client address replaced by a later premises address with the same text passes the existing
+  // replacement check. The reverse order does not.
+  it("passes a client address replaced by a later premises address with the same text, and blocks the reverse order", () => {
+    const client = fact("1 Sample Road, Testville, Exampleshire, AB1 2CD", "Correspondence address: 1 Sample Road, Testville, Exampleshire, AB1 2CD");
+    const premises = fact("1 Sample Road, Testville, Exampleshire, AB1 2CD", "1 Sample Road, Testville, Exampleshire, AB1 2CD");
+    const address = { kind: "cell", table: "MP", column: "InsuredAddress", row: 0 } as const;
+    const ok = check([client, premises], [
+      { factId: client.id, state: "replaced", reason: "The same address as the premises address.", replacedBy: premises.id },
+      mapped(premises, address, { AddressLine1: "1 Sample Road", TownCity: "Testville", County: "Exampleshire", Postcode: "AB1 2CD" }, "c"),
+    ]);
+    expect(only(ok.issues, "bad-replacement")).toEqual([]);
+    const reverse = check([client, premises], [
+      mapped(client, address, { AddressLine1: "1 Sample Road", TownCity: "Testville", County: "Exampleshire", Postcode: "AB1 2CD" }, "c"),
+      { factId: premises.id, state: "replaced", reason: "r", replacedBy: client.id },
+    ]);
+    expect(only(reverse.issues, "bad-replacement").map((issue) => issue.factId)).toEqual([premises.id]);
+  });
+
   it("passes a fact replaced by a later fact", () => {
     const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
     const b = fact("Residential - House", "Property 1 type again: Residential - House");
