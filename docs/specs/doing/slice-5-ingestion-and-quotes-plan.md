@@ -697,6 +697,18 @@ The 12 facts (from the check): client address; year business established; wall c
 
 **Dependencies:** Tasks 9j, 9k, 9m. **Files:** `worker/prompts/map-submission.ts`, `worker/prompts/extract-facts.ts`, `domain/ingest/check-mapping.ts`, `domain/ingest/pdf-layout.ts`, `ui/ingest/FactsReview.tsx`, `ui/ingest/useIngest.ts`, `eval/e3/`. **Size:** M.
 
+#### Task 9p: A replacement that drops a value, a value on the first line of a wrapped label, and years since on a choice question
+
+Status: planned 2026-11-30. Found in Nic's third labs run of the Heron pub presentation (case 16837811), after Task 9n, and reported by the slice 7 session at Nic's request.
+
+1. **A replacement must name a mapped fact.** The model marked the client address "replaced" ("the client address and the premises address are the same"), but no fact of the run gave the premises address to a question, so the risk address stayed empty. The check (`check-mapping.ts`, case "replaced") only tests that the replacing fact is later in the list. New rule: a "replaced" disposition is valid only when the replacing fact has a mapped disposition, or is itself replaced by a fact that has one (follow the chain; a loop or a chain that ends in no mapped fact is invalid). Otherwise `bad-replacement`, and the fact stays open. Tests: replaced by a mapped fact passes; replaced by a not-relevant, not-mapped, clarified, or missing fact blocks; a chain; a loop.
+2. **A value on the first line of a wrapped label.** The transcript gives "Turnover (next twelve   200,000" then "months) (£):" on the next line. The model quoted the label first and the value last, so the 9j order check dropped the fact (Turnover, and two tick-box declarations). Extend extract-facts rule 11 from tick marks to any value: copy the value where the transcript writes it; when the label goes on after the value, the quote is the text up to and including the value, and the rest of the label is a quoteMore piece. Tests: the prompt text; a quote check on a synthetic wrapped label with the value on line 1 (the rule form passes, the label-then-value form is refused as today).
+3. **Years since on a choice question.** "Year established at this address (yyyy) 2023" against "Number of years trading at this address?" with options 0, 1, 2, 3, 4, 5, 5+ went to Clef (45%). The "years since" derivation of T9f (`derived.ts`) applies to number questions only. Extend it: when the destination is a choice question whose options are whole numbers with at most one "N+" option above the highest number, code works out the whole years from the year to the inception date (the same reference date as the number case) and picks the option (a value above the highest number takes "N+"). Any other option set stays with Clef. Tests: 2023 at inception 2026-12-19 gives 3; a value past the top gives "5+"; a future year, a year with no inception date, and an option set with other text stay a misfit.
+
+**Not in this task:** a trace of a successful unit retry in the UI (Nic: leave it for now). Facts that unit 2 did not map after a manual retry (business status, employees, trading name, trade, inception date): Task 9o adds the platform error code and one automatic retry; check again after it.
+
+**Acceptance:** the full suite passes; one E3 run is not worse than run 12; Nic's next labs run maps the risk address, the turnover, and years trading 3.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
