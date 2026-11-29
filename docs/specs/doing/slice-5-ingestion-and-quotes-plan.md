@@ -635,6 +635,30 @@ Nic asked for a plan that covers each finding of his labs run of a real pub pres
 
 **Dependencies:** Tasks 9j, 9k, 18b. **Files:** `pdf-layout.ts`, `review.ts`, `MappingRunView.tsx`, `worker/prompts/map-submission.ts`, `worker/prompts/extract-facts.ts`, the spec section "PDF transcript". **Size:** M.
 
+#### Task 9n: Facts that a person maps at a glance
+
+Status: planned 2026-11-29. Nic agreed the plan on 2026-11-29 ("Yup agreed"). Found in Nic's second labs run of the Heron pub presentation (case 16837811), after Task 9m: 80 facts, 44 mapped, 32 "with an issue". A check against the published 2313 question set (labs, read with ss-query) found that 12 of the 32 have a question, and about 20 have no question in the scheme.
+
+**Nic's rule stays (2026-11-29):** every fact is resolved before Confirm. A fact that a person can map at a glance is a mapping gap, not a fact to set aside.
+
+**Why the model missed them.** Most need one step between the fact and a question that asks about a condition: "Wall construction: 100% brick" answers "have walls built of brick, stone or concrete?"; "Location: High Street" answers "located in a mill complex?"; "Activity: Disco, 1 per week" answers the risk type "With Activities"; "licence application refused: No" and "intention to transfer: No" answer "holds a current and valid licence ... not aware of any matters pending". Today's rules map an explicit answer only.
+
+**Sub-tasks:**
+
+1. **Map rule: a fact that settles a condition question.** New rule in `map-submission`: when a fact states the thing that a Yes/No or choice question asks about, so that one answer follows with no assumption, map that answer with a conversion that names the step (for example "100% brick, so the walls are built of brick"). The rule does not apply when the fact only makes an answer likely. Negative examples in the rule: "Heating: radiators" does not answer an open-fire question; "Occupancy: business hours" does not answer whether the premises are occupied overnight. The rule gives no answer from a missing fact.
+2. **The client address and the premises address.** When the submission gives a client address and a premises address with the same text, and the set has one address question, the second fact is "replaced" by the first (the existing replacement disposition), so it is resolved. Rule text in `map-submission` next to rule 19; code accepts it through the existing replacement check. When the two addresses differ, today's behaviour stays.
+3. **The proposer name and the trading name.** A question that asks for the proposer's name and trading name in full takes both facts: the value is the two joined with " t/a ", as the case answer shows ("<client name> t/as <trading name>"). This is a split of two facts into one question. Check how `checkMapping` handles two facts on one question (a conflict today?) and use the existing join or split mechanism if one exists; otherwise stop and report before you add one.
+4. **One action for the facts that no question takes.** The review shows the facts whose state is "not mapped" (code gives it when no page takes a fact) in their own group, "No question in this scheme takes these facts", with one button "Mark all as not needed". The button records the person's resolution for each fact, as the existing per-fact resolution does. Each fact also keeps its own action. Confirm stays blocked until they are resolved. The group is not shown when it is empty.
+5. **Each issue says why it is open.** Replace the one text "Resolve this fact before Confirm." with a text for each state: "No question takes this fact." for "not mapped", and "The model asked a question about this fact." with the model's question for a clarification that resolves to no option. Keep the fixed-text rule for messages (no model text in the message; the question shows in its own field).
+6. **Tick-box quotes on a wrapped label.** Task 9m attaches the boxes of a wrapped label to the upper line of the pair. The model then quoted the boxes after the last line of the label ("... the last 5 ... years [ ] [x]"), and the quote check dropped 3 facts. Fix in `extract-facts` or in the transcript, whichever keeps the 9k quote rule: preferred, the transcript writes the boxes at the end of the last line of the label block (the lowest of the adjacent label lines that start in the same column), so the reading order matches the label. Re-check the 9m review conditions with the new place.
+7. **E3.** A new E3 case, or additions to an existing case, with condition facts: positive (wall 100% brick, location High Street against a mill-complex question, a weekly disco against a risk type with "With Activities", licence refused No) and negative (heating radiators against open fire, occupancy business hours against overnight occupation). Update the hash test and the README.
+
+**Acceptance:** the full suite passes; one E3 run is not worse than run 11 and the new cases score; Nic drops the pub PDF on labs and the 12 facts of the list below map or resolve, and the facts with no question show in the new group.
+
+The 12 facts (from the check): client address; year business established; wall construction; roof construction (2313stndroofconYN, 2313flatroofPCT, 2313flatroofconstruction); trading name; location; licence application refused and intention to transfer (Alcohol); entertainment activity, times held, per (risk type With Activities and ActivityInfo); fee charged for activity (2313entfeeYn). Occupancy is Nic's call and stays open by the negative example.
+
+**Dependencies:** Tasks 9j, 9k, 9m. **Files:** `worker/prompts/map-submission.ts`, `worker/prompts/extract-facts.ts`, `domain/ingest/check-mapping.ts`, `domain/ingest/pdf-layout.ts`, `ui/ingest/FactsReview.tsx`, `ui/ingest/useIngest.ts`, `eval/e3/`. **Size:** M.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
