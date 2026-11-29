@@ -172,6 +172,17 @@ export type PieceSpan = { start: number; end: number; line: number };
 //   text, right after the piece before and right before the next piece. A single space is no column gap, so
 //   "Any convictions? No. Any claims? Yes" never gives the two questions one answer (review O1).
 export function quoteFinder(text: string): (quote: string | readonly string[]) => PieceSpan[] | null {
+  const locate = quoteLocator(text);
+  return (quote) => locate(quote)?.spans ?? null;
+}
+
+// Where a quote is in the text: the spans of quoteFinder, and the count of places where the whole quote fits (Task 9m,
+// sub-task 4). A quote of one piece counts each place of the piece. A quote in pieces counts the places of its first
+// piece where the whole quote fits, but only when every piece occurs at more than one place. Else the count is 1. The
+// spans are always those of the first place.
+export type QuoteLocation = { spans: PieceSpan[]; places: number };
+
+export function quoteLocator(text: string): (quote: string | readonly string[]) => QuoteLocation | null {
   const folds = QUOTE_FOLDS.map((fold) => ({ fold, ...foldQuoteText(text, fold) }));
   // The offset of the start of each line, from line 1.
   const lineStarts = [0];
@@ -219,7 +230,9 @@ export function quoteFinder(text: string): (quote: string | readonly string[]) =
         const at = folded.indexOf(wanted[0]!);
         if (at === -1) continue;
         const start = offsets[at]!;
-        return [{ start, end: offsets[at + wanted[0]!.length - 1]! + 1, line: lineOf(start) }];
+        let places = 1;
+        for (let next = folded.indexOf(wanted[0]!, at + 1); next !== -1; next = folded.indexOf(wanted[0]!, next + 1)) places += 1;
+        return { spans: [{ start, end: offsets[at + wanted[0]!.length - 1]! + 1, line: lineOf(start) }], places };
       }
       // Each place of each piece, in the order of the text, with its offsets and lines in the text.
       const places: { start: number[]; end: number[]; startLine: number[]; endLine: number[] }[] = [];
@@ -278,8 +291,11 @@ export function quoteFinder(text: string): (quote: string | readonly string[]) =
       // The first place of the first piece that fits. Each next piece then takes its first place that still fits the
       // window: the place after white space, then a place after a column gap, then a place on a later line.
       const first = places[0]!;
-      const chosen = first.start.findIndex((_start, at) => reach[0]![at]! <= first.startLine[at]! + QUOTE_WINDOW_LINES - 1);
+      const fitsWindow = (at: number): boolean => reach[0]![at]! <= first.startLine[at]! + QUOTE_WINDOW_LINES - 1;
+      const chosen = first.start.findIndex((_start, at) => fitsWindow(at));
       if (chosen === -1) continue;
+      // The count of places: 1 when a piece occurs at one place only, else each place of the first piece that fits.
+      const placeCount = places.some((place) => place.start.length === 1) ? 1 : first.start.filter((_start, at) => fitsWindow(at)).length;
       const lastLine = first.startLine[chosen]! + QUOTE_WINDOW_LINES - 1;
       const spans: PieceSpan[] = [{ start: first.start[chosen]!, end: first.end[chosen]!, line: first.startLine[chosen]! }];
       let previous = chosen;
@@ -315,7 +331,7 @@ export function quoteFinder(text: string): (quote: string | readonly string[]) =
         spans.push({ start: place.start[pick]!, end: place.end[pick]!, line: place.startLine[pick]! });
         previous = pick;
       }
-      return spans;
+      return { spans, places: placeCount };
     }
     return null;
   };
@@ -323,11 +339,27 @@ export function quoteFinder(text: string): (quote: string | readonly string[]) =
 
 // The finder of the last submission text, for the review and the marks (review O3). Each call with the same text gives
 // the same finder, so the text is folded once, not once for each fact.
-let lastFinder: { text: string; find: (quote: string | readonly string[]) => PieceSpan[] | null } | null = null;
+let lastLocator: {
+  text: string;
+  locate: (quote: string | readonly string[]) => QuoteLocation | null;
+  find: (quote: string | readonly string[]) => PieceSpan[] | null;
+} | null = null;
+
+function lastOf(text: string): NonNullable<typeof lastLocator> {
+  if (lastLocator === null || lastLocator.text !== text) {
+    const locate = quoteLocator(text);
+    lastLocator = { text, locate, find: (quote) => locate(quote)?.spans ?? null };
+  }
+  return lastLocator;
+}
+
+// The locator of the last submission text: the spans and the count of places of a quote (Task 9m).
+export function submissionLocator(text: string): (quote: string | readonly string[]) => QuoteLocation | null {
+  return lastOf(text).locate;
+}
 
 export function submissionFinder(text: string): (quote: string | readonly string[]) => PieceSpan[] | null {
-  if (lastFinder === null || lastFinder.text !== text) lastFinder = { text, find: quoteFinder(text) };
-  return lastFinder.find;
+  return lastOf(text).find;
 }
 
 // The quote check of the extract step, checkMapping, and the E3 scorer: true when quoteFinder finds the quote, or each

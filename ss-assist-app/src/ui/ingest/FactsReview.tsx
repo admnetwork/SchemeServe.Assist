@@ -3,6 +3,7 @@ import type { DecisionKind } from "../../domain/ingest/resolve";
 import { plural } from "../text";
 import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
+import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import type { Ingest } from "./useIngest";
 
@@ -165,6 +166,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
                 <p className="fact-row__quote">
                   <q>{item.excerpt}</q>
                   {item.quote !== null && <span className="decision-row__locator">{`line ${item.quote.line}`}</span>}
+                  <QuotePlaces places={item.places} />
                   <VisionMarks mark={item.vision} />
                 </p>
                 <p className="decision-row__note">{item.message}</p>
@@ -221,6 +223,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
                 <p className="fact-row__quote">
                   <q>{item.excerpt}</q>
                   {item.quote !== null && <span className="decision-row__locator">{`line ${item.quote.line}`}</span>}
+                  <QuotePlaces places={item.places} />
                   <VisionMarks mark={item.vision} />
                 </p>
                 <p className="decision-row__note">{item.reason}</p>
