@@ -169,20 +169,25 @@ function InsurerForm({ mapping, fields, onChoose }: { mapping: ReviewedMapping; 
 
 function CategoryInput({ mapping, environment, onChoose }: { mapping: ReviewedMapping; environment: EnvironmentName; onChoose: MappingReviewProps["onChoose"] }) {
   const [text, setText] = useState(mapping.choice?.kind === "use" ? String(mapping.choice.target.id) : "");
+  const trimmed = text.trim();
+  const valid = /^[0-9]+$/.test(trimmed) && Number(trimmed) >= 1 && Number.isSafeInteger(Number(trimmed));
   return (
-    <input
-      className="mapping-row__category"
-      type="text"
-      inputMode="numeric"
-      aria-label={`Category id on ${environment}`}
-      value={text}
-      onChange={(event) => {
-        const value = event.target.value;
-        setText(value);
-        const id = /^[0-9]+$/.test(value.trim()) ? Number(value.trim()) : 0;
-        onChoose(mapping.key, id >= 1 && Number.isSafeInteger(id) ? { kind: "use", target: { id, name: "" } } : undefined);
-      }}
-    />
+    <>
+      <input
+        className="mapping-row__category"
+        type="text"
+        inputMode="numeric"
+        aria-label={`Category id on ${environment}`}
+        value={text}
+        onChange={(event) => {
+          const value = event.target.value;
+          setText(value);
+          const id = /^[0-9]+$/.test(value.trim()) ? Number(value.trim()) : 0;
+          onChoose(mapping.key, id >= 1 && Number.isSafeInteger(id) ? { kind: "use", target: { id, name: "" } } : undefined);
+        }}
+      />
+      {trimmed !== "" && !valid && <span className="mapping-row__hint">Give a whole number from 1.</span>}
+    </>
   );
 }
 
@@ -204,9 +209,11 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
       </div>
       {mapping.chosen && mapping.state === "matched" && (
         <p className="compare__note">
-          {mapping.retarget
-            ? `Your choice, not a name match. Its ${plural(mapping.uses.length, "unit", "units")} move to ${mapping.target?.name ?? ""} on ${environment}.`
-            : "Your choice, not a name match."}
+          {mapping.ownId
+            ? "Your id, not the source id."
+            : mapping.retarget
+              ? `Your choice, not a name match. Its ${plural(mapping.uses.length, "unit", "units")} move to ${mapping.target?.name ?? ""} on ${environment}.`
+              : "Your choice, not a name match."}
         </p>
       )}
       {mapping.reason && (!mapping.chosen || (mapping.choice?.kind === "use" && mapping.state !== "matched")) && <p className="compare__note">{mapping.reason}</p>}
@@ -257,11 +264,13 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
         <div className="export-row">
           {mapping.byName === "choice" &&
             mapping.choice === undefined &&
-            mapping.candidates.map((item) => (
-              <button key={item.id} type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "use", target: item })}>
-                {`Use ${item.name} (${environment} ${item.id})`}
-              </button>
-            ))}
+            mapping.candidates
+              .filter((item) => !mapping.otherColumns?.includes(item.id))
+              .map((item) => (
+                <button key={item.id} type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "use", target: item })}>
+                  {`Use ${item.name} (${environment} ${item.id})`}
+                </button>
+              ))}
           <TargetPicker label={`Lookup on ${environment} for ${mapping.name || label}`} items={lookups} mapping={mapping} onChoose={onChoose} />
           {mapping.referenceOnly && !emptyLookup && (
             <button type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "create" })}>

@@ -84,6 +84,9 @@ export type Mapping = {
   // The source columns of a lookup, held or reference-only, to compare with a target lookup. Absent when the bundle
   // has none.
   columns?: unknown[];
+  // The target lookups among the candidates whose columns Assist read and found to differ. The panel offers no "Use"
+  // for them.
+  otherColumns?: number[];
   // True when the bundle holds the item.
   held: boolean;
   // For the ids that Core sets: the count of source ids of the kind.
@@ -116,6 +119,8 @@ export type ReviewedMapping = Mapping & {
   chosen?: true;
   // True when the person mapped an insurer that matched by name to another insurer.
   retarget?: true;
+  // True when the person gave a primary category id that is not the source id.
+  ownId?: true;
   // For an insurer create: each target insurer that already has the name of the create.
   sameName?: TargetItem[];
 };
@@ -461,7 +466,13 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
           };
         }
         if (columnsText(columns) !== columnsText(base.columns)) {
-          return { ...base, state: failed, candidates: match.exact, reason: `The lookup of ${env} with this name has other columns. Pick a lookup of ${env}, or ${other}.` };
+          return {
+            ...base,
+            state: failed,
+            candidates: match.exact,
+            otherColumns: [match.exact[0].id],
+            reason: `The lookup of ${env} with this name has other columns. Pick a lookup of ${env}, or ${other}.`,
+          };
         }
         return { ...base, state: "matched", target: match.exact[0] };
       }
@@ -609,10 +620,17 @@ export function reviewMapping(mapping: Mapping, choice: MappingChoice | undefine
         return { ...held, state: "unresolved", reason: `Assist could not read the columns of the picked lookup of ${target.environment}. Pick another lookup, or ${other}.` };
       }
       if (columnsText(columns) !== columnsText(mapping.columns)) {
-        return { ...held, state: "unresolved", reason: `The picked lookup of ${target.environment} has other columns. Pick another lookup, or ${other}.` };
+        return {
+          ...held,
+          state: "unresolved",
+          otherColumns: [used.id],
+          reason: `The picked lookup of ${target.environment} has other columns. Pick another lookup, or ${other}.`,
+        };
       }
     }
-    const retarget = mapping.state === "matched" && mapping.target !== undefined && mapping.target.id !== used.id;
+    // A category id that is not the source id is the person's id, not a re-target.
+    const ownId = mapping.idKind === "primary-category" && used.id !== mapping.sourceId;
+    const retarget = mapping.idKind !== "primary-category" && mapping.state === "matched" && mapping.target !== undefined && mapping.target.id !== used.id;
     return {
       ...mapping,
       byName: mapping.state,
@@ -622,6 +640,7 @@ export function reviewMapping(mapping: Mapping, choice: MappingChoice | undefine
       problems: [],
       chosen: true,
       ...(retarget ? { retarget: true } : {}),
+      ...(ownId ? { ownId: true } : {}),
     };
   }
   if (mapping.idKind === "insurer" && mapping.insurer && mapping.sourceId !== 0) {
@@ -650,8 +669,8 @@ export function reviewMappings(mappings: readonly Mapping[], choices: ReadonlyMa
   return { mappings: reviewed, counts };
 }
 
-// The target lookups whose columns the review still needs: each lookup that the person picked for a reference-only
-// lookup, when Assist has not read its columns yet.
+// The target lookups whose columns the review still needs: each lookup that the person picked for a held or a
+// reference-only lookup, when Assist has not read its columns yet.
 export function pendingColumnReads(review: MappingReview): number[] {
   const ids: number[] = [];
   for (const mapping of review.mappings) {

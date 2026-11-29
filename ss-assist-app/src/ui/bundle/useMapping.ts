@@ -53,6 +53,8 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
   const [read, setRead] = useState<MappingRead>({ status: "idle" });
   const [choices, setChoices] = useState<ReadonlyMap<string, MappingChoice>>(new Map());
   const latest = useRef(0);
+  // The column reads in progress, by map and lookup id.
+  const reading = useRef(new Set<string>());
   const mounted = useRef(false);
   const endedRef = useRef(onSessionEnded);
   endedRef.current = onSessionEnded;
@@ -89,8 +91,8 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
       const lookupsAt = new Date().toISOString();
       const targetInsurers = insurers.data.map(({ insurerId, name }) => ({ id: insurerId, name }));
       const targetLookups = lookups.data.map(({ dataLookupId, displayName }) => ({ id: dataLookupId, name: displayName }));
-      // The columns of each target lookup that has the name of a reference-only lookup. A failed read leaves that
-      // mapping not resolved, and the review goes on.
+      // The columns of each target lookup that has the name of a held or a reference-only lookup. A failed read leaves
+      // that mapping open, and the review goes on.
       const lookupColumns = new Map<number, readonly unknown[] | "unread">();
       const records = bundleRecords(files, manifest);
       for (const id of columnReadsNeeded(manifest, targetLookups, records)) {
@@ -139,6 +141,8 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
       const identity = session.identity;
       const current = () => mounted.current && request === latest.current && session.current() === identity;
       setChoices(new Map());
+      // A column read of an earlier map no longer counts.
+      reading.current.clear();
       setRead({ status: "reading" });
       let outcome: Outcome;
       try {
@@ -182,17 +186,27 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
 
   const review: MappingReview | undefined = useMemo(() => (read.status === "ready" ? reviewMappings(read.mappings, choices, read.target) : undefined), [read, choices]);
 
-  // The columns of a lookup that the person picked for a reference-only lookup: one GET of one row through the same
-  // queue. A failed read marks the lookup "unread", and the mapping is not resolved.
-  const reading = useRef(new Set<number>());
+  const setColumns = useCallback((id: number, columns: readonly unknown[] | "unread") => {
+    setRead((previous) => {
+      if (previous.status !== "ready") return previous;
+      const lookupColumns = new Map(previous.target.lookupColumns);
+      lookupColumns.set(id, columns);
+      return { ...previous, target: { ...previous.target, lookupColumns } };
+    });
+  }, []);
+
+  // The columns of a lookup that the person picked for a held or a reference-only lookup: one GET of one row through
+  // the same queue. A failed read marks the lookup "unread", and the mapping is not resolved.
   useEffect(() => {
     if (!review || read.status !== "ready") return;
     const request = latest.current;
     const identity = session.identity;
     const current = () => mounted.current && request === latest.current && session.current() === identity;
     for (const id of pendingColumnReads(review)) {
-      if (reading.current.has(id)) continue;
-      reading.current.add(id);
+      // Keyed by the map, so that an open read of an earlier map does not hold back this one.
+      const key = `${request}:${id}`;
+      if (reading.current.has(key)) continue;
+      reading.current.add(key);
       const api = queue.reads({ isCurrent: current });
       void readDataLookupColumns(api, id)
         .then((columns) => {
@@ -202,19 +216,18 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
             endedRef.current();
             return;
           }
-          setRead((previous) => {
-            if (previous.status !== "ready") return previous;
-            const lookupColumns = new Map(previous.target.lookupColumns);
-            lookupColumns.set(id, columns.ok ? columns.data : "unread");
-            return { ...previous, target: { ...previous.target, lookupColumns } };
-          });
+          setColumns(id, columns.ok ? columns.data : "unread");
         })
-        .catch(() => {
-          // The read queue stops with ReadStoppedError when the review is no longer current.
+        .catch((error: unknown) => {
+          // The read queue stops with ReadStoppedError when the review is no longer current. Any other error marks the
+          // lookup unread, so that the mapping does not stay on "reading".
+          if (error instanceof ReadStoppedError || error instanceof StaleSessionError || !current()) return;
+          console.error("Assist mapping review:", error);
+          setColumns(id, "unread");
         })
-        .finally(() => reading.current.delete(id));
+        .finally(() => reading.current.delete(key));
     }
-  }, [review, read.status, session, queue]);
+  }, [review, read.status, session, queue, setColumns]);
 
   return { read, review, map, choose, clear };
 }
