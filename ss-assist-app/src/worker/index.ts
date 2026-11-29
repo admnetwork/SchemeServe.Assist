@@ -21,11 +21,17 @@ const DENIED_TEXT = {
     "Your SchemeServe sign-in is limited. Set up two-factor sign-in in SchemeServe, sign in again, then reload this page.",
 } as const;
 
-// connect-src holds 'self' and the given API bases only.
+// The host of the template files. The template export reads each file from the signed link that Core gives
+// (slice 7 Task 13, DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85). The browser sends no token and no cookie
+// to it (src/client/library.ts, readTemplateFile).
+const TEMPLATE_FILE_HOST = "https://*.blob.core.windows.net";
+
+// connect-src holds 'self', the given API bases, and, when there is an API base, the host of the template files.
 function contentSecurityPolicy(bases: readonly string[]): string {
+  const connect = bases.length === 0 ? ["'self'"] : ["'self'", ...bases, TEMPLATE_FILE_HOST];
   return [
     "default-src 'self'",
-    `connect-src ${["'self'", ...bases].join(" ")}`,
+    `connect-src ${connect.join(" ")}`,
     "font-src 'self' https://frontend.schemeserve.com",
     "style-src 'self'",
     "frame-ancestors 'none'",
