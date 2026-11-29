@@ -1,6 +1,6 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, isSplitValue, needsSubLimit, provenSplit, splitPart, subLimitOf, type SubLimit } from "./conversions";
+import { hasAmount, isAmountOf, isSplitValue, needsSubLimit, provenSplit, splitPart, subLimitOf, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { foldWhiteSpace, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
@@ -578,12 +578,20 @@ export const GATE_YES_CONVERSION = "A sum insured for the cover means that the c
 
 // The one gate Yes of a fact that gives a sum insured, beside the other dispositions of the fact (Task 9m). A
 // disposition is a gate Yes when all of these are true: it is mapped with the value Yes, to a question whose options
-// are exactly Yes and No (case does not matter); its conversion is exactly GATE_YES_CONVERSION, with runs of white
-// space folded; and a quote piece of the fact holds an amount. Null when no
-// disposition is a gate Yes, or when more than one is. Then the other checks apply to all dispositions. Known limit:
-// code cannot prove that the gate is the gate of the cover of the sum.
-function gateYesOf(fact: Fact, dispositions: readonly Disposition[], isYesNoQuestion: (destination: Destination) => boolean): Disposition | null {
-  if (!quotePieces(fact).some((piece) => hasAmount(piece))) return null;
+// are exactly Yes and No (case does not matter); and its conversion is exactly GATE_YES_CONVERSION, with runs of white
+// space folded. The fact must hold an amount in its value, or in a quote piece that holds its value (review O1: a label
+// piece does not count). The fact must have exactly one gate Yes. Each other disposition must be mapped, none to the
+// destination of the gate, and one must give a number question an amount of the fact (review R1). Else null, and the
+// other checks apply to all dispositions. Known limit: code cannot prove that the gate is the gate of the cover.
+function gateYesOf(
+  fact: Fact,
+  dispositions: readonly Disposition[],
+  isYesNoQuestion: (destination: Destination) => boolean,
+  isNumberQuestion: (destination: Destination) => boolean,
+): Disposition | null {
+  const value = foldWhiteSpace(fact.value);
+  const texts = [fact.value, ...quotePieces(fact).filter((piece) => value !== "" && foldWhiteSpace(piece).includes(value))];
+  if (!texts.some((text) => hasAmount(text))) return null;
   const gates = dispositions.filter(
     (disposition) =>
       disposition.state === "mapped" &&
@@ -593,7 +601,17 @@ function gateYesOf(fact: Fact, dispositions: readonly Disposition[], isYesNoQues
       foldWhiteSpace(disposition.conversion) === GATE_YES_CONVERSION &&
       isYesNoQuestion(disposition.destination),
   );
-  return gates.length === 1 ? gates[0]! : null;
+  if (gates.length !== 1) return null;
+  const gate = gates[0] as Extract<Disposition, { state: "mapped" }>;
+  const others = dispositions.filter((disposition) => disposition !== gate);
+  const gateName = fold(destinationLabel(gate.destination));
+  for (const other of others) {
+    if (other.state !== "mapped" || fold(destinationLabel(other.destination)) === gateName) return null;
+  }
+  const amount = others.some(
+    (other) => other.state === "mapped" && typeof other.value === "string" && isNumberQuestion(other.destination) && isAmountOf(other.value, texts),
+  );
+  return amount ? gate : null;
 }
 
 // An "of which" part of one fact (Task 9k, rule 21 of the prompt): one disposition takes the whole less the part, and
@@ -707,7 +725,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     if (list.length < 2) continue;
     // A gate Yes from a sum insured stands beside the other dispositions of the fact (Task 9m). The checks of a split
     // and of an "of which" part apply to the others.
-    const gate = gateYesOf(fact, list, isYesNoQuestion);
+    const gate = gateYesOf(fact, list, isYesNoQuestion, isNumberQuestion);
     const others = gate === null ? list : list.filter((disposition) => disposition !== gate);
     if (others.length < 2) continue;
     const subLimit = subLimitParts(fact, others, isNumberQuestion);

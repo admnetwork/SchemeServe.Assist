@@ -215,6 +215,12 @@ export function hasAmount(text: string): boolean {
   return tokensOf(text).some((token) => token.number !== null);
 }
 
+// True when the value is a number that is an amount of one of the texts (review R1 of Task 9m).
+export function isAmountOf(value: string, texts: readonly string[]): boolean {
+  const wanted = numberOf(value);
+  return wanted !== null && texts.some((text) => tokensOf(text).some((token) => token.number === wanted));
+}
+
 // True when a text of the fact holds "of which", and the value is a number that is no number of the texts. Such a
 // value must pass subLimitOf (review R3 of Task 9k).
 export function needsSubLimit(texts: readonly string[], value: string): boolean {
