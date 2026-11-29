@@ -118,3 +118,39 @@ export function isSplitValue(value: string, part: string): boolean {
   const b = numberOf(part);
   return a !== null && b !== null && a === b;
 }
+
+// An amount in a text: digits with optional thousands commas and decimals, and an optional currency sign.
+const AMOUNT = /[£$€]?\d{1,3}(?:,\d{3})+(?:\.\d+)?|[£$€]?\d+(?:\.\d+)?/gu;
+const OF_WHICH = /\bof which\b/giu;
+
+// The subtraction of an "of which" part (Task 9k, rule 21 of the map-submission prompt). whole and part are the amounts
+// as the fact writes them. value is the result of code, in plain digits.
+export type SubLimit = { whole: string; part: string; value: string; conversion: string };
+
+// The subtraction that gives the value, from the amounts of the texts of one fact: an amount before "of which" less an
+// amount after it, in one text, where one of the part values is that second amount. Null when no pair gives the value.
+// The value comes from the amounts of the fact, never from the model's value.
+export function subLimitOf(texts: readonly string[], value: string, partValues: readonly string[]): SubLimit | null {
+  const wanted = numberOf(value);
+  if (wanted === null) return null;
+  const parts = partValues.map(numberOf);
+  for (const text of texts) {
+    const amounts = [...text.matchAll(AMOUNT)].map((match) => ({ text: match[0], start: match.index, end: match.index + match[0].length }));
+    for (const marker of text.matchAll(OF_WHICH)) {
+      const wholes = amounts.filter((amount) => amount.end <= marker.index);
+      const after = amounts.filter((amount) => amount.start >= marker.index + marker[0].length);
+      for (const whole of wholes) {
+        for (const part of after) {
+          const a = numberOf(whole.text);
+          const b = numberOf(part.text);
+          if (a === null || b === null || b <= 0 || b >= a) continue;
+          const result = Math.round((a - b) * 100) / 100;
+          if (Math.abs(result - wanted) >= 0.005 || !parts.some((given) => given !== null && given === b)) continue;
+          const plain = String(result);
+          return { whole: whole.text, part: part.text, value: plain, conversion: `Code took the part ${part.text} from the amount ${whole.text}: ${plain}.` };
+        }
+      }
+    }
+  }
+  return null;
+}

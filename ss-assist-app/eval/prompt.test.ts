@@ -292,6 +292,6 @@ describe("e3PromptHash", () => {
     expect(hash).not.toBe("7d64fa8d98aeba26e35370133c54e9b2cb1c64db674be3519c8ed8af6960f949");
     // The review of task 9k adds the "t/a" rule to the Clef instructions of a misfit. The hash above is the hash before
     // that change.
-    expect(hash).toBe("TASK_9K_CLEF_HASH");
+    expect(hash).toBe("37d01e7b8d99fa2d720a99392dff270491bf6f1cbfbc03d459f95c32e5d42ca8");
   });
 });

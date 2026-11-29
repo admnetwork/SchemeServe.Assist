@@ -32,7 +32,9 @@ export type ChooseOptionInput =
 export const MISFIT_INSTRUCTIONS =
   "The state gives one value from a broker submission for an insurance quote, the part of the submission that the value comes from as evidence, and the question that the value answers. " +
   "The evidence can give values for more than one question. The value is the one for this question. " +
-  "The value fits no option of the question exactly. Which option of the question fits the value best?";
+  "The value fits no option of the question exactly. " +
+  'A person\'s name followed by "t/a", "t/as", or "trading as" and a trade name shows a sole trader. For a question of business status or legal status, the option for a sole trader then fits. ' +
+  "Which option of the question fits the value best?";
 
 export const GATE_INSTRUCTIONS =
   "The state gives a part of a broker submission for an insurance quote, and one question of the quote that the submission does not answer directly. " +
