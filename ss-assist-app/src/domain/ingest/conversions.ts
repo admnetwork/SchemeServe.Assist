@@ -119,19 +119,24 @@ export function isSplitValue(value: string, part: string): boolean {
   return a !== null && b !== null && a === b;
 }
 
-// A number in a text, with an optional currency sign. validAmount checks the text around it (review R1 and R2 of
-// Task 9k).
+// A number in a text, with an optional currency sign. tokensOf checks the text around it (reviews of Task 9k).
 const NUMBER_TOKEN = /(?<![\p{L}\p{N}])[£$€]?\d+(?:,\d+)*(?:\.\d+)?/gu;
-// The marker of a part, across any white space (review O2).
+// The marker of a part, across any white space.
 const OF_WHICH = /\bof\s+which\b/giu;
 // The separators that end the scope of an "of which" marker: a semicolon, a comma, a full stop, or a line break.
 const SEPARATOR = /[;,.\n]/u;
-// A unit or a percent right after a number: k, m, bn, %, or "per cent".
-const UNIT_AFTER = /^(?:\s*%|\s*per\s*cent\b|\s?(?:k|m|bn)\b|[\p{L}\p{N}_])/iu;
+// A unit or a percent right after a number: k, m, bn, mn, a spelled-out unit, %, "per cent", or a letter or digit.
+const UNIT_AFTER = /^(?:\s*%|\s*per\s*cent\b|\s*(?:thousand|million|billion|mn)\b|\s?(?:k|m|bn)\b|[\p{L}\p{N}_])/iu;
 // A bare number that looks like a year.
 const YEAR = /^(?:19|20)\d{2}$/u;
+// A currency code right before a number.
+const CODE_BEFORE = /(?<![\p{L}])(GBP|USD|EUR)\s?$/iu;
+const SIGN_CODE: Readonly<Record<string, string>> = { "£": "GBP", $: "USD", "€": "EUR" };
+// The text between the marker and the part: words only, with no digit and no separator.
+const WORDS_ONLY = /^[\p{L}\s'’-]*$/u;
 
-type Token = { text: string; start: number; end: number; number: number | null };
+// currency is the code of the currency sign or code of the number, or "" for none.
+type Token = { text: string; start: number; end: number; number: number | null; currency: string; currencyStart: number };
 
 // Each number of the text, with its value, or a null value when it is no amount: a number with a unit, a percent, or a
 // letter right after it, a minus sign right before it, thousands commas in the wrong places, or a bare year.
@@ -139,8 +144,13 @@ function tokensOf(text: string): Token[] {
   return [...text.matchAll(NUMBER_TOKEN)].map((match) => {
     const start = match.index;
     const end = start + match[0].length;
-    const refused = text[start - 1] === "-" || UNIT_AFTER.test(text.slice(end)) || YEAR.test(match[0]);
-    return { text: match[0], start, end, number: refused ? null : numberOf(match[0]) };
+    const code = CODE_BEFORE.exec(text.slice(0, start));
+    const sign = SIGN_CODE[match[0][0]!];
+    const currency = sign ?? code?.[1]?.toUpperCase() ?? "";
+    // The start of the currency code, or of the number when it has none.
+    const currencyStart = sign === undefined && code !== null ? start - code[0].length : start;
+    const refused = text[currencyStart - 1] === "-" || text[start - 1] === "-" || UNIT_AFTER.test(text.slice(end)) || YEAR.test(match[0]);
+    return { text: match[0], start, end, number: refused ? null : numberOf(match[0]), currency, currencyStart };
   });
 }
 
@@ -148,32 +158,33 @@ function tokensOf(text: string): Token[] {
 // as the fact writes them. value is the result of code, in plain digits.
 export type SubLimit = { whole: string; part: string; value: string; conversion: string };
 
-// The subtraction that gives the value, from the amounts of the texts of one fact (Task 9k). For each "of which" marker
-// in one text, the whole is the nearest number before the marker, and the part is the first number after it. No
-// separator stands between the whole and the marker, or between the marker and the part, and no other marker stands
-// between the marker and the part. Both must be amounts, and the part is more than 0 and less than the whole. When the
-// caller gives part values, one of them must be the part. Null when no marker gives the value. The value comes from
-// the amounts of the fact, never from the model's value.
-export function subLimitOf(texts: readonly string[], value: string, partValues: readonly string[] | null = null): SubLimit | null {
+// The subtraction that gives the value, from the amounts of the proof text of one fact: its quote pieces joined with a
+// space, never the fact value that the model wrote (second review of Task 9k). For each "of which" marker, the whole is
+// the nearest number before the marker, and the part is the first number after it. Only white space, or one comma right
+// before the marker, stands between the whole and the marker. Only words stand between the marker and the part. Both
+// are amounts with the same currency form, and the part is more than 0 and less than the whole. One of the part values
+// must be the part: the whole takes the amount less the part only when another disposition takes the part (Nic,
+// 2026-11-29). Null when no marker gives the value. The value comes from the amounts of the text, never from the
+// model's value.
+export function subLimitOf(text: string, value: string, partValues: readonly string[]): SubLimit | null {
   const wanted = numberOf(value);
   if (wanted === null) return null;
-  const given = partValues?.map(numberOf) ?? null;
-  for (const text of texts) {
-    const tokens = tokensOf(text);
-    for (const marker of text.matchAll(OF_WHICH)) {
-      const markerEnd = marker.index + marker[0].length;
-      const whole = tokens.filter((token) => token.end <= marker.index).at(-1);
-      const part = tokens.find((token) => token.start >= markerEnd);
-      if (whole === undefined || part === undefined || whole.number === null || part.number === null) continue;
-      const between = text.slice(markerEnd, part.start);
-      if (SEPARATOR.test(text.slice(whole.end, marker.index)) || SEPARATOR.test(between) || new RegExp(OF_WHICH.source, "iu").test(between)) continue;
-      if (part.number <= 0 || part.number >= whole.number) continue;
-      const result = Math.round((whole.number - part.number) * 100) / 100;
-      if (Math.abs(result - wanted) >= 0.005) continue;
-      if (given !== null && !given.some((number) => number !== null && number === part.number)) continue;
-      const plain = String(result);
-      return { whole: whole.text, part: part.text, value: plain, conversion: `Code took the part ${part.text} from the amount ${whole.text}: ${plain}.` };
-    }
+  const given = partValues.map(numberOf);
+  const tokens = tokensOf(text);
+  for (const marker of text.matchAll(OF_WHICH)) {
+    const markerEnd = marker.index + marker[0].length;
+    const whole = tokens.filter((token) => token.end <= marker.index).at(-1);
+    const part = tokens.find((token) => token.start >= markerEnd);
+    if (whole === undefined || part === undefined || whole.number === null || part.number === null) continue;
+    if (whole.currency !== part.currency) continue;
+    if (SEPARATOR.test(text.slice(whole.end, marker.index).replace(/,\s*$/u, ""))) continue;
+    if (!WORDS_ONLY.test(text.slice(markerEnd, part.currencyStart))) continue;
+    if (part.number <= 0 || part.number >= whole.number) continue;
+    const result = Math.round((whole.number - part.number) * 100) / 100;
+    if (Math.abs(result - wanted) >= 0.005) continue;
+    if (!given.some((number) => number !== null && number === part.number)) continue;
+    const plain = String(result);
+    return { whole: whole.text, part: part.text, value: plain, conversion: `Code took the part ${part.text} from the amount ${whole.text}: ${plain}.` };
   }
   return null;
 }

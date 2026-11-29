@@ -310,19 +310,14 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
   const value: MappedValue = disposition.value;
   const suffixes = compositeSuffixes(target.scoped.controlType);
   let parts: [string | null, string][];
-  let remainder = proved;
+  const remainder = proved;
   let filled = disposition;
   const numberType = parseControlType(target.scoped.controlType);
   if (remainder === null && typeof value === "string" && target.part === null && numberType !== null && NUMBER_TYPES.includes(numberType)) {
-    // A number of a fact with "of which" that is no amount of the fact must be an amount less its part, which code
-    // proves with no part question (review R3 of Task 9k). A part of a split whose value is not its part, and that code
-    // cannot prove, keeps the split-value issue below.
-    const texts = [fact.value, ...quotePieces(fact)];
-    if (needsSubLimit(texts, value)) {
-      const proven = subLimitOf(texts, value);
-      if (proven !== null) remainder = proven;
-      else if (split === null) return none({ kind: "sub-limit-value", factId: fact.id, blocking: true, name: label });
-    }
+    // A number of a fact with "of which" that is no amount of the fact must be an amount less its part. subLimitParts
+    // proves it only together with a disposition that takes the part (second review R1 of Task 9k). Any other such
+    // number blocks.
+    if (needsSubLimit([fact.value, ...quotePieces(fact)], value)) return none({ kind: "sub-limit-value", factId: fact.id, blocking: true, name: label });
   }
   if (remainder !== null) {
     // The whole less an "of which" part (Task 9k). Only a number question takes it. The value and the conversion come
@@ -590,12 +585,13 @@ function subLimitParts(fact: Fact, dispositions: readonly Disposition[]): { part
     destinations.add(destination);
   }
   const mapped = dispositions as readonly Extract<Disposition, { state: "mapped" }>[];
-  const texts = [fact.value, ...quotePieces(fact)];
+  // The proof text: the quote pieces, which the submission proves, joined with a space (second review O4 and O5).
+  const proof = quotePieces(fact).join(" ");
   for (const remainder of mapped) {
     if (typeof remainder.value !== "string") continue;
     const others = mapped.filter((disposition) => disposition !== remainder);
     const values = others.flatMap((disposition) => (typeof disposition.value === "string" ? [disposition.value] : []));
-    const subLimit = subLimitOf(texts, remainder.value, values);
+    const subLimit = subLimitOf(proof, remainder.value, values);
     if (subLimit === null) continue;
     const parts = new Map<Disposition, string>();
     const named = new Set<string>();
