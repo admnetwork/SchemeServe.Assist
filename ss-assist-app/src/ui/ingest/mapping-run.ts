@@ -14,7 +14,8 @@ import { ACT_ROUTE } from "../useLoop";
 // 1. extract-facts: the act route gets the submission alone and gives the facts with the ids that code gives.
 // 2. Code builds the curated context of the set, with no never-show page or question, and slices it into units.
 // 3. map-submission: one call for each unit, at most UNIT_PARALLEL_LIMIT at one time. joinUnits joins the units. A unit
-//    that failed leaves its pages not covered.
+//    that failed leaves its pages not covered. A unit call that failed with a kind of UNIT_RETRY_KINDS gets one more call
+//    after a wait (Task 9o, Nic, 2026-11-29). The model adapter does not retry. The extract-facts call gets no retry.
 // 4. choose-option: one Clef call for each misfit and gate that wants Clef. A long list gets no call.
 // The submission, the facts, and the lookup rows stay in memory. Each act body goes to the Worker for one request.
 // Nothing here logs or stores a value.
@@ -52,7 +53,16 @@ export const CLEF_REFUSED_TEXT: Readonly<Record<ClefRefusal, string>> = {
 export type UnitFailureKind = "unavailable" | "rate-limited" | "bad-reply" | "too-large" | "session-ended" | "forbidden" | "failed";
 
 // durationMs is the duration of the model call when the route gave one, else the time that the browser measured.
-export type UnitFailure = { kind: UnitFailureKind; durationMs: number };
+// code is the Workers AI error code that the act route gave, as a number only (Task 9o).
+export type UnitFailure = { kind: UnitFailureKind; durationMs: number; code?: number };
+
+// The kinds that a second call with the same body may fix. A too-large unit, 403, and 401 fail again.
+export const UNIT_RETRY_KINDS: ReadonlySet<UnitFailureKind> = new Set(["unavailable", "rate-limited", "bad-reply", "failed"]);
+
+// The wait before the automatic retry of a unit (Task 9o). The first retry of a job waits firstDelayMs. Each later retry
+// of the same job waits stepMs more, so that the units of a batch that failed together do not call again at the same
+// moment. The tests of the UI set the waits to 0.
+export const UNIT_RETRY = { firstDelayMs: 5_000, stepMs: 2_000 };
 
 // A fact that code dropped because its quote is not in the submission: its quote, joined from its pieces, its value,
 // and its label when the model gave one. The note of dropped facts shows it as information only (Task 9j). It stays in
@@ -63,7 +73,19 @@ export type DroppedFact = { quote: string; value: string; label?: string };
 // count of dropped facts. droppedFacts lists each dropped fact that has a quote and a value.
 export type MappingCall =
   | { kind: "extract"; model: string; task: "extract-facts"; durationMs: number; facts: number; dropped: number; droppedFacts: DroppedFact[] }
-  | { kind: "unit"; unitId: string; number: number; pageIds: string[]; model: string | null; task: "map-submission"; durationMs: number | null; failure: UnitFailure | null }
+  | {
+      kind: "unit";
+      unitId: string;
+      number: number;
+      pageIds: string[];
+      model: string | null;
+      task: "map-submission";
+      durationMs: number | null;
+      failure: UnitFailure | null;
+      // The failure of the first call, when the job called the unit a second time (Task 9o). The other fields are of the
+      // second call.
+      firstFailure?: UnitFailure;
+    }
   | { kind: "clef"; key: string; name: string; model: string; task: "choose-option"; durationMs: number };
 
 export type MappingResult = {
@@ -90,7 +112,11 @@ export type UnitRun = {
 
 export type MappingOutcome = { ok: true; result: MappingResult } | { ok: false; text: string };
 
-export type MappingProgress = { step: "extract" } | { step: "units"; done: number; total: number } | { step: "clef"; done: number; total: number };
+// retrying lists the numbers of the units that wait for a retry or whose retry runs. It is absent when no unit does.
+export type MappingProgress =
+  | { step: "extract" }
+  | { step: "units"; done: number; total: number; retrying?: number[] }
+  | { step: "clef"; done: number; total: number };
 
 export type MappingInput = {
   send: FetchLike;
@@ -155,6 +181,18 @@ export async function sendAct(send: FetchLike, body: Record<string, unknown>, si
 async function postAct(send: FetchLike, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
   const reply = await sendAct(send, body, signal);
   return reply === null || reply.status !== 200 ? null : reply.body;
+}
+
+// The Workers AI code of an act reply: a whole number of 4 digits in the code field, else undefined.
+function platformCode(reply: ActReply | null): number | undefined {
+  const code = reply !== null && isObject(reply.body) ? reply.body.code : undefined;
+  return typeof code === "number" && Number.isInteger(code) && code >= 1000 && code <= 9999 ? code : undefined;
+}
+
+// The failure of an act reply that is not a readable mapping, with the Workers AI code when the route gave one.
+function failureOf(reply: ActReply | null, durationMs: number): UnitFailure {
+  const code = platformCode(reply);
+  return code === undefined ? { kind: failureKind(reply), durationMs } : { kind: failureKind(reply), durationMs, code };
 }
 
 // The failure kind of an act reply that is not a readable mapping. Only the status and the error code count.
@@ -244,7 +282,7 @@ export async function mapUnit(send: FetchLike, signal: AbortSignal, job: UnitJob
   const read = reply !== null && reply.status === 200 ? readUnit(reply.body, new Set(job.facts.map((fact) => fact.id))) : null;
   const base = { kind: "unit" as const, unitId: unit.id, number, pageIds: unit.pageIds, task: "map-submission" as const };
   if (read === null) {
-    return { result: { unitId: unit.id, outcome: "failed" }, call: { ...base, model: null, durationMs: null, failure: { kind: failureKind(reply), durationMs: measured } } };
+    return { result: { unitId: unit.id, outcome: "failed" }, call: { ...base, model: null, durationMs: null, failure: failureOf(reply, measured) } };
   }
   const { dispositions, model, durationMs } = read;
   if (dispositions === null) {
@@ -272,6 +310,75 @@ export async function retryUnit(input: { send: FetchLike; signal: AbortSignal; r
   const index = units.slice.units.findIndex((unit) => unit.id === input.unitId);
   if (index < 0) return null;
   return mapUnit(input.send, input.signal, units.job, units.slice.units[index]!, index + 1);
+}
+
+// Wait ms, or less when the signal aborts. Never rejects.
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
+}
+
+export type UnitsInput = {
+  send: FetchLike;
+  signal: AbortSignal;
+  current: () => boolean;
+  job: UnitJob;
+  units: readonly Unit[];
+  onProgress: (progress: MappingProgress) => void;
+  onSessionEnded?: () => void;
+};
+
+// The map-submission calls of a job, at most UNIT_PARALLEL_LIMIT at one time. A call that failed with a kind of
+// UNIT_RETRY_KINDS gets one more call after a wait (Task 9o). The wait and the second call keep the place of the unit in
+// the pool, so they count in the limit. An abort ends the wait at once, and no second call goes out. results and calls
+// come in the order of units. A unit that the job did not call, because the job stopped, has no entry.
+export async function mapUnits(input: UnitsInput): Promise<{ results: UnitResult[]; calls: MappingCall[] }> {
+  const { send, signal, current, job, units } = input;
+  const results = new Map<string, UnitResult>();
+  const calls = new Map<string, MappingCall>();
+  const retrying = new Set<number>();
+  let retries = 0;
+  let done = 0;
+  const report = () => {
+    if (!current()) return;
+    const waiting = [...retrying].sort((a, b) => a - b);
+    input.onProgress(waiting.length === 0 ? { step: "units", done, total: units.length } : { step: "units", done, total: units.length, retrying: waiting });
+  };
+  input.onProgress({ step: "units", done: 0, total: units.length });
+  await inPool(units, UNIT_PARALLEL_LIMIT, async (unit: Unit) => {
+    if (!current()) return;
+    const number = units.indexOf(unit) + 1;
+    let outcome = await mapUnit(send, signal, job, unit, number);
+    const first = outcome.call.kind === "unit" ? outcome.call.failure : null;
+    if (first !== null && UNIT_RETRY_KINDS.has(first.kind) && current() && !signal.aborted) {
+      const delay = UNIT_RETRY.firstDelayMs + UNIT_RETRY.stepMs * retries;
+      retries += 1;
+      retrying.add(number);
+      report();
+      await wait(delay, signal);
+      if (current() && !signal.aborted) {
+        const second = await mapUnit(send, signal, job, unit, number);
+        outcome = second.call.kind === "unit" ? { result: second.result, call: { ...second.call, firstFailure: first } } : second;
+      }
+      retrying.delete(number);
+    }
+    const { result, call } = outcome;
+    if (call.kind === "unit" && call.failure?.kind === "session-ended" && current()) input.onSessionEnded?.();
+    results.set(unit.id, result);
+    calls.set(unit.id, call);
+    done += 1;
+    report();
+  });
+  const order = units.filter((unit) => results.has(unit.id));
+  return { results: order.map((unit) => results.get(unit.id)!), calls: order.map((unit) => calls.get(unit.id)!) };
 }
 
 // Run fn on each item, at most limit at one time.
@@ -361,23 +468,10 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
   if (!slice.ok) return { ok: false, text: MAPPING_TEXT.tooLarge };
 
   const job: UnitJob = { submission, facts: facts.map(({ id, label, value, quote }) => ({ id, label, value, quote })) };
-  const results = new Map<string, UnitResult>();
-  const unitCalls = new Map<string, MappingCall>();
-  let unitsDone = 0;
-  onProgress({ step: "units", done: 0, total: slice.units.length });
-  await inPool(slice.units, UNIT_PARALLEL_LIMIT, async (unit: Unit) => {
-    if (!current()) return;
-    const number = slice.units.indexOf(unit) + 1;
-    const { result, call } = await mapUnit(send, input.signal, job, unit, number);
-    if (call.kind === "unit" && call.failure?.kind === "session-ended" && current()) input.onSessionEnded?.();
-    results.set(unit.id, result);
-    unitCalls.set(unit.id, call);
-    unitsDone += 1;
-    if (current()) onProgress({ step: "units", done: unitsDone, total: slice.units.length });
-  });
+  const mapped = await mapUnits({ send, signal: input.signal, current, job, units: slice.units, onProgress, onSessionEnded: input.onSessionEnded });
   if (!current()) return null;
-  for (const unit of slice.units) calls.push(unitCalls.get(unit.id)!);
-  const unitResults = slice.units.map((unit) => results.get(unit.id)!);
+  calls.push(...mapped.calls);
+  const unitResults = mapped.results;
   const joined = joinUnits(facts, slice, unitResults, curated.neverShown.pages);
   const units: UnitRun = { job, facts, slice: { units: slice.units, coverage: slice.coverage }, results: unitResults, neverShownPages: [...curated.neverShown.pages] };
 

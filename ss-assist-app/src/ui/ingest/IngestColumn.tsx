@@ -9,7 +9,7 @@ import { FactsReview, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop, type Purpose } from "./SubmissionDrop";
 import type { AdjustTarget, CheckState, Ingest } from "./useIngest";
 import type { MappingProgress } from "./mapping-run";
-import { MappingRunDetails, MappingRunNotes } from "./MappingRunView";
+import { MappingRunDetails, MappingRunNotes, retryingText } from "./MappingRunView";
 import { UnreadPagesNote } from "./UnreadPagesNote";
 import { WorkingLine } from "../parts/WorkingLine";
 import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
@@ -179,7 +179,10 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
 // The progress of the model job, in fixed text with counts only.
 function progressText(progress: MappingProgress): string {
   if (progress.step === "extract") return INGEST_COLUMN_TEXT.extracting;
-  if (progress.step === "units") return `Mapping the facts: ${progress.done} of ${plural(progress.total, "unit", "units")} done.`;
+  if (progress.step === "units") {
+    const done = `Mapping the facts: ${progress.done} of ${plural(progress.total, "unit", "units")} done.`;
+    return progress.retrying === undefined ? done : `${done} ${retryingText(progress.retrying)}`;
+  }
   return `Clef is choosing options: ${progress.done} of ${plural(progress.total, "decision", "decisions")} done.`;
 }
 
