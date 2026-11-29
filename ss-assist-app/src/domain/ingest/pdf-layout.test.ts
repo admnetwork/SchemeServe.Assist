@@ -608,6 +608,12 @@ describe("a pushed item on a line with no box, in a smaller font", () => {
     expect(lines[lines.length - 1]).toBe(`${FOOTER} Reference Number A99999)`);
   });
 
+  // The recheck applies only to a line whose items are all below 0.85 times the median text height of the page. A
+  // header line in the body height keeps the refusal, so that its "Yes" never stands right of its true column.
+  it("still refuses a header line with no box in the body height, in a narrower font, that is pushed", () => {
+    expect(reasons([...body, ...boxLine, pw(LABEL, 40, 140, { w: 4.5 }), pw("Yes", 272, 140, { w: 5.1 })])).toEqual(["column-shift"]);
+  });
+
   it("still refuses a body line that is pushed in the body font", () => {
     expect(reasons([...body, ...boxLine, pw("ABCDEFGHIJ", 40, 140), pw("Next", 80, 140)])).toEqual(["column-shift"]);
   });
