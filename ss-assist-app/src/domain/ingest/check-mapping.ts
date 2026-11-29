@@ -579,8 +579,8 @@ export const GATE_YES_CONVERSION = "A sum insured for the cover means that the c
 // The one gate Yes of a fact that gives a sum insured, beside the other dispositions of the fact (Task 9m). A
 // disposition is a gate Yes when all of these are true: it is mapped with the value Yes, to a question whose options
 // are exactly Yes and No (case does not matter); and its conversion is exactly GATE_YES_CONVERSION, with runs of white
-// space folded. The fact must hold an amount in its value, or in a quote piece that holds its value (review O1: a label
-// piece does not count). The fact must have exactly one gate Yes. Each other disposition must be mapped, none to the
+// space folded. A quote piece that holds the fact value must hold an amount (review O1: a label piece does not count.
+// Review R5: the bare fact value is model text and does not count). The fact must have exactly one gate Yes. Each other disposition must be mapped, none to the
 // destination of the gate, and one must give a number question an amount of the fact (review R1). Else null, and the
 // other checks apply to all dispositions. Known limit: code cannot prove that the gate is the gate of the cover.
 function gateYesOf(
@@ -590,7 +590,8 @@ function gateYesOf(
   isNumberQuestion: (destination: Destination) => boolean,
 ): Disposition | null {
   const value = foldWhiteSpace(fact.value);
-  const texts = [fact.value, ...quotePieces(fact).filter((piece) => value !== "" && foldWhiteSpace(piece).includes(value))];
+  // The fact value is model text, so it proves nothing alone (review R5). Only a quote piece that holds it counts.
+  const texts = quotePieces(fact).filter((piece) => value !== "" && foldWhiteSpace(piece).includes(value));
   if (!texts.some((text) => hasAmount(text))) return null;
   const gates = dispositions.filter(
     (disposition) =>

@@ -172,7 +172,7 @@ export type PieceSpan = { start: number; end: number; line: number };
 //   text, right after the piece before and right before the next piece. A single space is no column gap, so
 //   "Any convictions? No. Any claims? Yes" never gives the two questions one answer (review O1).
 export function quoteFinder(text: string): (quote: string | readonly string[]) => PieceSpan[] | null {
-  const locate = quoteLocator(text);
+  const locate = quoteLocator(text, false);
   return (quote) => locate(quote)?.spans ?? null;
 }
 
@@ -198,7 +198,9 @@ function wholeToken(folded: string, at: number, length: number): boolean {
   return !wordCharacter(folded[at - 1]) && !wordCharacter(folded[at + length]);
 }
 
-export function quoteLocator(text: string): (quote: string | readonly string[]) => QuoteLocation | null {
+// count is false on the paths that decide which quotes pass (quoteFinder, quoteMatcher). They then skip the whole-token
+// test of each place, and places is 1 (review R6). count is true on the review path (submissionLocator).
+export function quoteLocator(text: string, count = true): (quote: string | readonly string[]) => QuoteLocation | null {
   const folds = QUOTE_FOLDS.map((fold) => ({ fold, ...foldQuoteText(text, fold) }));
   // The offset of the start of each line, from line 1.
   const lineStarts = [0];
@@ -243,12 +245,23 @@ export function quoteLocator(text: string): (quote: string | readonly string[]) 
     folds: for (const { fold, folded, offsets } of folds) {
       const wanted = pieces.map((piece) => foldQuote(piece, fold));
       if (wanted.length === 1) {
-        const at = folded.indexOf(wanted[0]!);
+        const length = wanted[0]!.length;
+        let at = folded.indexOf(wanted[0]!);
         if (at === -1) continue;
+        let places = 1;
+        if (count) {
+          // The review opens the first whole-token place when one exists (review O5), and counts the whole-token places.
+          places = 0;
+          let firstWhole = -1;
+          for (let next = at; next !== -1; next = folded.indexOf(wanted[0]!, next + 1)) {
+            if (!wholeToken(folded, next, length)) continue;
+            places += 1;
+            if (firstWhole === -1) firstWhole = next;
+          }
+          if (firstWhole !== -1) at = firstWhole;
+        }
         const start = offsets[at]!;
-        let places = 0;
-        for (let next = at; next !== -1; next = folded.indexOf(wanted[0]!, next + 1)) if (wholeToken(folded, next, wanted[0]!.length)) places += 1;
-        return { spans: [{ start, end: offsets[at + wanted[0]!.length - 1]! + 1, line: lineOf(start) }], places };
+        return { spans: [{ start, end: offsets[at + length - 1]! + 1, line: lineOf(start) }], places };
       }
       // Each place of each piece, in the order of the text, with its offsets and lines in the text.
       const places: { start: number[]; end: number[]; startLine: number[]; endLine: number[]; whole: boolean[] }[] = [];
@@ -261,7 +274,7 @@ export function quoteLocator(text: string): (quote: string | readonly string[]) 
           place.end.push(end);
           place.startLine.push(lineOf(start));
           place.endLine.push(lineOf(end - 1));
-          place.whole.push(wholeToken(folded, at, piece.length));
+          if (count) place.whole.push(wholeToken(folded, at, piece.length));
         }
         if (place.start.length === 0) continue folds;
         places.push(place);
@@ -313,7 +326,7 @@ export function quoteLocator(text: string): (quote: string | readonly string[]) 
       if (chosen === -1) continue;
       // The count of places: 1 when a piece occurs as a whole token at one place at most, else each place of the first
       // piece that fits and is a whole token (review O2).
-      const placeCount = places.some((place) => place.whole.filter(Boolean).length <= 1)
+      const placeCount = !count || places.some((place) => place.whole.filter(Boolean).length <= 1)
         ? 1
         : first.start.filter((_start, at) => fitsWindow(at) && first.whole[at]!).length;
       const lastLine = first.startLine[chosen]! + QUOTE_WINDOW_LINES - 1;
