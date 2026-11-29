@@ -430,6 +430,15 @@ Status: done. Branch `feat/slice-7-import-load`, merged to `main` on 2026-11-29.
 
 #### Task 7: The mapping review
 
+Status: done. Branch `feat/slice-7-mapping-review`, not merged yet. Nic's manual check is open. `src/domain/bundle/mapping.ts` maps each id kind of the bundle. `src/ui/bundle/MappingReview.tsx` shows it after "Map to" the target. The choices stay in React state. The proposal of Task 8 takes the reviewed mappings: each one has its state, its target id, or what to create. `design/README.md` lists where the build differs from E10 and E11. Facts from Core at `e4dafc793` that differ from the plan:
+
+- The insurer name check is `[AlphaNumericOrWhiteSpace]` (`InsurersApi/Models/Insurer.cs:38`). It allows each UTF-16 unit for which .NET `char.IsLetterOrDigit` is true, and the space character only (`SchemeServe.Libs/SchemeServe.Core.Data/Extensions/DataAttributeExtensions.cs:70-82`). So a letter outside ASCII, such as "ü", passes, and a tab fails.
+- No route lists the primary categories. `PrimaryCategoryId` is a plain number, from 1 (`SchemesApi/Models/Schemes/Scheme.cs:107-109`), and no controller of Core names a category. So the review takes the category id from the person, and cannot check it.
+- The review does not read the templates of the target. A template is per scheme, and the import creates the scheme, so no target template can match. A held template shows as "create". A template that the bundle does not hold is not resolved until Tasks 13 and 14.
+- The insurers come from `GET /insurers/` with no `Schemes` option, which gives every insurer of the master account (`InsurersApi/DAL/InsurersDb.cs:56-57`). The lookups come from `GET /datalookups/` (`DataLookupsController.cs:57-58`).
+- A reference-only lookup needs the same columns. The review reads each target lookup that has its exact name, with `GET /datalookups/{id}?Skip=0&Size=1` (`DataLookupPageOptions.cs:14` allows a size from 1). It compares the name and the data type of each column, by position. The list item gives column names only (`DataLookupsApi/Models/DataLookupListItem.cs:20`). A held lookup is matched by exact name only, as the spec says.
+- Condition and action types: only dev has a table, from Nic's query of 2026-11-25 (`src/domain/bundle/type-table.ts`). On labs and beta, each type is not resolved, and it blocks the rules that use it.
+
 **Description:** Assist reads the target's insurers, lookups, and templates, and maps each reference by name. Each mapping is one of: matched, needs a choice, create, or not resolved. For an insurer, the person can create it from the source record, pick an existing insurer, or map it to another insurer on purpose. A name that fails Core's insurer name check needs an edit before create.
 
 **Acceptance criteria:**
