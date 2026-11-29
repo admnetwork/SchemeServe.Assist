@@ -1,5 +1,6 @@
 import { useId, type KeyboardEvent } from "react";
 import type { DecisionKind } from "../../domain/ingest/resolve";
+import type { IssueFact } from "../../domain/ingest/review";
 import { plural } from "../text";
 import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
@@ -18,7 +19,14 @@ export const REVIEW_TEXT = {
   noneOpen: "None open.",
   mapped: "Mapped facts",
   withIssue: "Facts with an issue",
-  issueNote: "Resolve this fact before Confirm. Comment to get a new mapping.",
+  issueNote: "Resolve this fact before Confirm. Mark it as not needed, or comment to get a new mapping.",
+  notMapped: "No question in this scheme takes these facts",
+  notMappedNote: "Mark each fact as not needed, or comment to get a new mapping. Confirm stays blocked until each fact is resolved.",
+  markAll: "Mark all as not needed",
+  mark: "Mark as not needed",
+  notNeeded: "Not needed",
+  undo: "Undo",
+  modelQuestion: "The model asks:",
   unused: "Not relevant and replaced",
   noMapped: "No fact maps to a question with no decision.",
   noUnused: "No fact is not relevant or replaced.",
@@ -60,6 +68,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
     decisions: useId(),
     mapped: useId(),
     issues: useId(),
+    notMapped: useId(),
     unused: useId(),
   };
   if (review === null) return null;
@@ -72,6 +81,8 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   const clefChoices = open.filter((item) => item.decision.clef?.preselected === true).length;
   const derivedChoices = open.filter((item) => item.decision.derived !== null).length;
   const pageCount = review.pages.length;
+  // The facts of the group that no question takes and that the person did not mark (Task 9n).
+  const notMappedOpen = review.notMapped.map((item) => item.id).filter((id) => !ingest.notNeeded.has(id));
 
   // Up and Down move between decision rows. Enter on a row accepts the derived value or Clef's preselected option. A key that a control
   // inside the row gets, such as Down in a drop-down, stays with that control.
@@ -112,6 +123,15 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
             {" "}
             <button type="button" className="review-summary__link" onClick={() => focusId(ids.issues)}>
               {`${counts.withIssue} with an issue`}
+            </button>
+            .
+          </>
+        )}
+        {counts.notMapped > 0 && (
+          <>
+            {" "}
+            <button type="button" className="review-summary__link" onClick={() => focusId(ids.notMapped)}>
+              {`${counts.notMapped} with no question`}
             </button>
             .
           </>
@@ -161,16 +181,31 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
           </h3>
           <ul className="manual-form__rows">
             {review.withIssue.map((item) => (
-              <li key={item.id} className="fact-row">
-                <span className="fact-row__label">{item.label}</span>
-                <p className="fact-row__quote">
-                  <q>{item.excerpt}</q>
-                  {item.quote !== null && <span className="decision-row__locator">{`line ${item.quote.line}`}</span>}
-                  <QuotePlaces places={item.places} />
-                  <VisionMarks mark={item.vision} />
-                </p>
-                <p className="decision-row__note">{item.message}</p>
-                <p className="decision-row__note">{REVIEW_TEXT.issueNote}</p>
+              <li key={item.id}>
+                <OpenFactRow item={item} ingest={ingest} note={REVIEW_TEXT.issueNote} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {review.notMapped.length > 0 && (
+        <section aria-labelledby={ids.notMapped} className="review-section">
+          <h3 id={ids.notMapped} tabIndex={-1} className="manual-form__heading">
+            {REVIEW_TEXT.notMapped}
+          </h3>
+          <div className="review-decisions__bar">
+            <span className="proposal-part__text">{REVIEW_TEXT.notMappedNote}</span>
+            {notMappedOpen.length > 0 && (
+              <button type="button" className="small-button" onClick={() => ingest.markNotNeeded(notMappedOpen)}>
+                {REVIEW_TEXT.markAll}
+              </button>
+            )}
+          </div>
+          <ul className="manual-form__rows">
+            {review.notMapped.map((item) => (
+              <li key={item.id}>
+                <OpenFactRow item={item} ingest={ingest} />
               </li>
             ))}
           </ul>
@@ -235,6 +270,48 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
           </ul>
         )}
       </section>
+    </div>
+  );
+}
+
+// One fact with an issue, or one fact that no question takes (Task 9n, sub-tasks 4 and 5): the label, the quote, the
+// fixed message, the model's question in its own field as plain text, and the person's resolution. A fact marked as not
+// needed shows so, with an action to take the mark back. Confirm stays blocked until each such fact is resolved.
+function OpenFactRow({ item, ingest, note }: { item: IssueFact; ingest: Ingest; note?: string }) {
+  const done = ingest.notNeeded.has(item.id);
+  return (
+    <div role="group" aria-label={`Fact ${item.label}`} className="fact-row">
+      <div className="fact-row__head">
+        <span className="fact-row__label">{item.label}</span>
+        {done && <span className="fact-row__state">{REVIEW_TEXT.notNeeded}</span>}
+      </div>
+      <p className="fact-row__quote">
+        <q>{item.excerpt}</q>
+        {item.quote !== null && <span className="decision-row__locator">{`line ${item.quote.line}`}</span>}
+        <QuotePlaces places={item.places} />
+        <VisionMarks mark={item.vision} />
+      </p>
+      <p className="decision-row__note">{item.message}</p>
+      {item.question !== undefined && (
+        <p className="decision-row__note">
+          {REVIEW_TEXT.modelQuestion} <q>{item.question}</q>
+        </p>
+      )}
+      {note !== undefined && !done && <p className="decision-row__note">{note}</p>}
+      <div className="review-decisions__bar">
+        {done ? (
+          <button type="button" className="small-button" onClick={() => ingest.undoNotNeeded(item.id)}>
+            {REVIEW_TEXT.undo}
+          </button>
+        ) : (
+          <button type="button" className="small-button" onClick={() => ingest.markNotNeeded([item.id])}>
+            {REVIEW_TEXT.mark}
+          </button>
+        )}
+        <button type="button" className="check-status__link" onClick={() => ingest.select([item.id])}>
+          Show in the submission
+        </button>
+      </div>
     </div>
   );
 }

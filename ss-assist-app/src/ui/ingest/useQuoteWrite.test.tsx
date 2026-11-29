@@ -34,6 +34,7 @@ const QUOTE: QuoteInput = {
   cover: {},
   key: "k1",
   openDecisions: 0,
+  openFacts: 0,
 };
 
 const VALID: CheckState = { kind: "valid", at: "2026-11-27T10:00:00.000Z", answerCount: 1 };

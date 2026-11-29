@@ -44,6 +44,9 @@ export type NewBusinessInput = {
   checkedAt: string;
   // The decisions of the review or the form that are still open.
   openDecisions: number;
+  // The facts of the review that are still open (Task 9n): each fact with an issue, and each fact that no question
+  // takes, that the person did not mark as not needed. Absent counts as 0.
+  openFacts?: number;
   // The attach step. Without it the proposal has step 1 only.
   attach?: AttachChoice;
 };
@@ -64,7 +67,17 @@ export const QUOTE_PROPOSAL_TEXT = {
   liveTitle: "Live is read-only",
   liveReason: "Assist does not make a quote on live.",
   attachTarget: "the new case record",
+  openFactsTitle: "Resolve each open fact before Confirm",
+  openFactsReason: (count: number) =>
+    `${count} ${count === 1 ? "fact is" : "facts are"} open. Each fact with an issue, and each fact that no question takes, needs your resolution.`,
 } as const;
+
+// The blocking issue of the open facts of the review (Task 9n, Nic's rule of 2026-11-29: every fact is resolved before
+// Confirm). None when no fact is open.
+function openFactIssues(openFacts: number | undefined): Issue[] {
+  if (openFacts === undefined || openFacts <= 0) return [];
+  return [{ id: "quote:open-facts", title: QUOTE_PROPOSAL_TEXT.openFactsTitle, reason: QUOTE_PROPOSAL_TEXT.openFactsReason(openFacts), blocking: true }];
+}
 
 function fold(name: string): string {
   return rowName(name).toLowerCase();
@@ -110,6 +123,7 @@ export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSessio
   if (input.openDecisions > 0) {
     issues.push({ id: "quote:open-decisions", title: QUOTE_PROPOSAL_TEXT.openTitle, reason: QUOTE_PROPOSAL_TEXT.openReason(input.openDecisions), blocking: true });
   }
+  issues.push(...openFactIssues(input.openFacts));
   if (environment === "live") {
     issues.push({ id: "quote:live", title: QUOTE_PROPOSAL_TEXT.liveTitle, reason: QUOTE_PROPOSAL_TEXT.liveReason, blocking: false });
   } else {
@@ -190,6 +204,9 @@ export type AdjustmentInput = {
   inceptionQuestions?: readonly string[];
   checkedAt: string;
   openDecisions: number;
+  // The facts of the review that are still open (Task 9n): each fact with an issue, and each fact that no question
+  // takes, that the person did not mark as not needed. Absent counts as 0.
+  openFacts?: number;
   attach?: AttachChoice;
 };
 
@@ -234,6 +251,7 @@ export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSe
   if (input.openDecisions > 0) {
     issues.push({ id: "quote:open-decisions", title: QUOTE_PROPOSAL_TEXT.openTitle, reason: QUOTE_PROPOSAL_TEXT.openReason(input.openDecisions), blocking: true });
   }
+  issues.push(...openFactIssues(input.openFacts));
   if (input.changes.length === 0) {
     issues.push({ id: "adjust:no-change", title: ADJUSTMENT_PROPOSAL_TEXT.noChangeTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.noChangeReason, blocking: true });
   }
@@ -314,6 +332,9 @@ export type RenewalInput = {
   inceptionQuestions?: readonly string[];
   checkedAt: string;
   openDecisions: number;
+  // The facts of the review that are still open (Task 9n): each fact with an issue, and each fact that no question
+  // takes, that the person did not mark as not needed. Absent counts as 0.
+  openFacts?: number;
   attach?: AttachChoice;
 };
 
@@ -340,6 +361,7 @@ export function buildRenewalProposal(input: RenewalInput, session: QuoteSession)
   if (input.openDecisions > 0) {
     issues.push({ id: "quote:open-decisions", title: QUOTE_PROPOSAL_TEXT.openTitle, reason: QUOTE_PROPOSAL_TEXT.openReason(input.openDecisions), blocking: true });
   }
+  issues.push(...openFactIssues(input.openFacts));
   const inception = new Set((input.inceptionQuestions ?? []).map((name) => name.toLowerCase()));
   const start = input.changes.find((change) => inception.has(change.questionName.toLowerCase()));
   if (start !== undefined) {

@@ -124,12 +124,16 @@ export type PageGroup = { pageId: string; title: string; facts: FactView[] };
 // A fact that is not relevant, replaced, or not in play, with its reason.
 export type UnusedFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; state: "not relevant" | "replaced" | "not in play"; reason: string; vision?: VisionMark; places?: number };
 
-// A fact with a blocking issue that is not a decision. The message is fixed text from check-mapping.ts.
-export type IssueFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; message: string; vision?: VisionMark; places?: number };
+// A fact with a blocking issue that is not a decision. The message is fixed text from check-mapping.ts. question is the
+// model's question of a clarification that stays unresolved (Task 9n, sub-task 5). It is model text, so the review shows
+// it as plain text in its own field, never in the message.
+export type IssueFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; message: string; question?: string; vision?: VisionMark; places?: number };
 
-export type ReviewCounts = { facts: number; mapped: number; needYou: number; notRelevant: number; withIssue: number };
+// notMapped counts the facts that no question takes (Task 9n, sub-task 4). withIssue counts the other facts with an issue.
+export type ReviewCounts = { facts: number; mapped: number; needYou: number; notRelevant: number; withIssue: number; notMapped: number };
 
-export type ReviewModel = { counts: ReviewCounts; pages: PageGroup[]; unused: UnusedFact[]; withIssue: IssueFact[] };
+// notMapped holds the facts whose state is "not mapped": code gives that state when no page takes a fact (Task 9n).
+export type ReviewModel = { counts: ReviewCounts; pages: PageGroup[]; unused: UnusedFact[]; withIssue: IssueFact[]; notMapped: IssueFact[] };
 
 export type ReviewInput = {
   checked: CheckedMapping;
@@ -190,18 +194,18 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
   const inDecision = new Set(decisions.flatMap((decision) => decision.factIds));
   const answered = new Set(checked.answers.map((answer) => answer.factId));
   for (const { factId } of Object.values(checked.cover)) if (factId !== undefined) answered.add(factId);
-  const blocking = new Map<string, string>();
+  const blocking = new Map<string, CheckedMapping["issues"][number]>();
   // The first blocking issue of each fact that no decision shows. A split fact uses it (T9e).
-  const blockingOther = new Map<string, string>();
+  const blockingOther = new Map<string, CheckedMapping["issues"][number]>();
   const changed = new Set<string>();
   const notInPlay = new Set<string>();
   // The names of the questions that are not in play, by fact id. A split fact decides each part by its name.
   const notInPlayNames = new Map<string, Set<string>>();
   for (const issue of checked.issues) {
     if (issue.factId === null) continue;
-    if (issue.blocking && !blocking.has(issue.factId)) blocking.set(issue.factId, issue.message);
+    if (issue.blocking && !blocking.has(issue.factId)) blocking.set(issue.factId, issue);
     const decided = issue.kind === "misfit" || issue.kind === "gate" || (issue.kind === "conflict" && issue.with !== null);
-    if (issue.blocking && !decided && !blockingOther.has(issue.factId)) blockingOther.set(issue.factId, issue.message);
+    if (issue.blocking && !decided && !blockingOther.has(issue.factId)) blockingOther.set(issue.factId, issue);
     if (issue.kind === "conflict" && issue.with === null) changed.add(issue.factId);
     if (issue.kind === "not-in-play") {
       notInPlay.add(issue.factId);
@@ -219,6 +223,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
   const groups = new Map<string, PageGroup>();
   const unused: UnusedFact[] = [];
   const withIssue: IssueFact[] = [];
+  const notMapped: IssueFact[] = [];
   for (const fact of checked.facts) {
     const own = dispositions.get(fact.id) ?? [];
     // A split fact gives values for two or more questions (T9e). A part in a decision does not hide the other parts.
@@ -230,9 +235,15 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
       unused.push({ id: fact.id, label: fact.label, ...where(fact), state: disposition.state, reason: disposition.reason });
       continue;
     }
-    const message = (split ? blockingOther : blocking).get(fact.id);
-    if (message !== undefined) {
-      withIssue.push({ id: fact.id, label: fact.label, ...where(fact), message });
+    const issue = (split ? blockingOther : blocking).get(fact.id);
+    if (issue !== undefined) {
+      const item: IssueFact = { id: fact.id, label: fact.label, ...where(fact), message: issue.message };
+      if (issue.kind === "unresolved" && issue.state === "not mapped") {
+        notMapped.push(item);
+        continue;
+      }
+      if (issue.kind === "unresolved" && disposition.state === "needs clarification") item.question = disposition.question;
+      withIssue.push(item);
       continue;
     }
     const mapped = own.filter((item): item is Extract<Disposition, { state: "mapped" }> => item.state === "mapped");
@@ -276,9 +287,19 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
       needYou: decisions.filter((decision) => decision.closed === null).length,
       notRelevant: unused.filter((item) => item.state !== "not in play").length,
       withIssue: withIssue.length,
+      notMapped: notMapped.length,
     },
     pages: grouped,
     unused,
     withIssue,
+    notMapped,
   };
 }
+
+// The ids of the facts that are still open: each fact with an issue, and each fact that no question takes, that the
+// person did not mark as not needed (Task 9n, sub-task 4, Nic's rule of 2026-11-29: every fact is resolved before
+// Confirm). notNeeded holds the fact ids that the person marked. It holds ids only.
+export function openFactIds(review: ReviewModel, notNeeded: ReadonlySet<string>): string[] {
+  return [...review.withIssue, ...review.notMapped].map((item) => item.id).filter((id) => !notNeeded.has(id));
+}
+

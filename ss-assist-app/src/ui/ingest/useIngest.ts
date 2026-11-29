@@ -11,7 +11,7 @@ import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour"
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { acceptClef, acceptDerived, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
 import type { DeriveRefusal } from "../../domain/ingest/derived";
-import { buildReview, factLocation, keepDecisions, optionLabels, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
+import { buildReview, factLocation, keepDecisions, openFactIds, optionLabels, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
 import { submissionSource, type Submission } from "../../domain/ingest/submission";
 import type { Source } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
@@ -133,6 +133,8 @@ export type QuoteInput = {
   cover: Partial<Record<CoverField, string>>;
   key: string;
   openDecisions: number;
+  // The facts of the review that are still open (Task 9n). They block Confirm, but not the check.
+  openFacts: number;
   adjustment?: AdjustmentQuote;
 };
 
@@ -340,6 +342,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const [pageReads, setPageReads] = useState<PageRead[]>([]);
   // The facts selected in the review. Their quotes are marked in the submission in Context.
   const [selected, setSelected] = useState<string[]>([]);
+  // The facts that the person marked as not needed (Task 9n, sub-task 4). It holds fact ids only, in React state.
+  const [notNeeded, setNotNeeded] = useState<ReadonlySet<string>>(new Set());
   // The decisions seen since the review opened, with their numbers. An effect saves it after a commit, so a render
   // that React discards uses up no number.
   const [registry, setRegistry] = useState<DecisionRegistry>(() => new Map());
@@ -390,6 +394,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     setNotRead([]);
     setPageReads([]);
     setSelected([]);
+    setNotNeeded(new Set());
     setRegistry(new Map());
     setRetrying(new Set());
     retryingRef.current = new Set();
@@ -523,6 +528,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const decisionsRef = useRef(decisions);
   decisionsRef.current = decisions;
   const openCount = reviewSource ? decisions.filter((decision) => decision.closed === null).length : rows.filter((row) => row.open).length;
+  // The open facts of the review (Task 9n, Nic's rule of 2026-11-29: every fact is resolved before Confirm). They are not
+  // in openCount, so that the check still runs by itself while a fact is open.
+  const openFacts = review === null ? 0 : openFactIds(review, notNeeded).length;
 
   // What the new business proposal needs (slice 5 Task 14): the body of the check, the draft, the defaults as Core sent
   // them, and the cover dates that no question asks. Null until the load is done. It stays in memory only.
@@ -533,7 +541,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     const dates: QuoteInput["cover"] = {};
     if (cover?.inceptionDate !== undefined) dates.inceptionDate = cover.inceptionDate.value;
     if (cover?.expiryDate !== undefined) dates.expiryDate = cover.expiryDate.value;
-    const input: QuoteInput = { submission, schemeId: loaded.initialise.schemeId, initialise: loaded.initialise.answers, body, draft: sendDraft, cover: dates, key, openDecisions: openCount };
+    const input: QuoteInput = { submission, schemeId: loaded.initialise.schemeId, initialise: loaded.initialise.answers, body, draft: sendDraft, cover: dates, key, openDecisions: openCount, openFacts };
     const adjust = loaded.adjust;
     if (adjust !== null) {
       // The effective date of a fact: a cover date, or a fact on a question of control type InceptionDate. It fills the
@@ -557,7 +565,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       };
     }
     return input;
-  }, [loaded, submission, cover, body, sendDraft, key, openCount, today]);
+  }, [loaded, submission, cover, body, sendDraft, key, openCount, openFacts, today]);
 
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {
@@ -998,6 +1006,19 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     return { kind: "not-checked", anyway: openCount > 0, open: openCount, text, before: checked?.at ?? null };
   }, [checking, checked, key, failure, sent, sentKey, openCount]);
 
+  // The person's resolution of open facts (Task 9n, sub-task 4): mark facts as not needed, one or all in one action, or
+  // take one mark back. A mark writes nothing and changes no answer.
+  const markNotNeeded = useCallback((ids: readonly string[]) => setNotNeeded((current) => new Set([...current, ...ids])), []);
+  const undoNotNeeded = useCallback(
+    (id: string) =>
+      setNotNeeded((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      }),
+    [],
+  );
+
   // The current value of each answer name of the rows, from the body.
   const values = useMemo(() => {
     const byName = new Map(body.map((item) => [item.questionName.toLowerCase(), item.value]));
@@ -1029,6 +1050,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     checkNow,
     review,
     reviewRows,
+    notNeeded,
+    markNotNeeded,
+    undoNotNeeded,
     selected,
     select: setSelected,
     marks,
