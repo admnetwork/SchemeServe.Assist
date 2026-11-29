@@ -306,7 +306,11 @@ A quote matches when it is in the submission under the old fold (white space onl
 The quote and the submission always get the same fold. A colon that the submission does not have does not match, apart from a definition-list marker in the quote, after a line break. `findQuote` uses the same folds to mark the span in the review.
 
 A fact can quote its value in pieces (Task 9j, Nic, 2026-11-28). In a PDF transcript in layout mode, a label can stand between the lines of its value, such as an address with its label after the second line.
-The model then gives the first piece as `quote` and the next pieces as `quoteMore`. Code keeps the fact only when each piece is in the submission under one fold, the pieces occur in the order of the list, each next piece starts on a later line than the line where the piece before it ends, and all pieces are within `QUOTE_WINDOW_LINES` (8) lines, from the start of the first piece to the end of the last.
+The model then gives the first piece as `quote` and the next pieces as `quoteMore`. Code keeps the fact only when each piece is in the submission under one fold, the pieces occur in the order of the list, and all pieces are within `QUOTE_WINDOW_LINES` (8) lines, from the start of the first piece to the end of the last.
+Each next piece starts after the end of the piece before it, and on a later line, or on the same line in two cases (Task 9k, Nic, 2026-11-29).
+In the first case, only white space is between the two pieces, such as a label and its tick box.
+In the second case, a column gap separates the skipped text from both pieces, such as two cells of a table row that wraps.
+A column gap is a tab, or 2 or more spaces, in the original submission text, right after the piece before and right before the next piece. A single space is no column gap.
 A quote of one piece matches as before, at any place in the submission.
 The fact keeps the pieces in `quoteParts`, and `quote` holds the pieces joined with " … " for the display and for the map-submission prompt. Code checks and marks each piece, never the joined quote.
 When code reads a fact again, a fact with `quoteParts` must have two or more pieces, and its `quote` must be exactly the pieces joined with " … ". Any other form refuses the fact list.

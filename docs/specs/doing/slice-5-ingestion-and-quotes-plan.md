@@ -494,6 +494,39 @@ Status: done. Branch `fix/slice-5-quote-pieces`. E3 has not run with the new pro
 - O3: `submissionFinder` keeps the finder of the last submission text, so the review and the marks fold the text once, not once for each fact.
 - N1: the note shows the label of a fact that the browser dropped only when the model gave it. A label that code gave, the value or "Fact <n>", is left out.
 
+#### Task 9k: Quote pieces on one line, and three map rules
+
+Status: built on branch `fix/slice-5-quote-pieces-lines`. It waits for Nic's merge. E3 has not run with the new prompt hash.
+
+**Description:** Found on 2026-11-29 in a real run. Review fix O1 of Task 9j refused each next piece that starts on the line where the piece before it ends. That refused 7 facts that matter, so the claim table questions, the CCTV question, and several declarations stayed empty.
+- Tick boxes. The layout transcript (`pdf-layout.ts`) puts a tick box on the line of its label, with only spaces between them, such as an answer "None" and its "[x]". The model quoted the label, the box, and the declaration text on the next line as three pieces.
+- Claim table rows. The cells of a claim row wrap over several lines. The model quoted cells of one line and skipped the cell of another column between them.
+
+A comparison with the final answers of the underwriter on the same real submission (a public house) also showed three map errors. The map step took the client address for the risk address. The proposer was a person "t/a" a trade name, and the underwriter answered the business status as Sole Trader. The submission gave a contents sum "of which" an amount was electronic equipment, and the underwriter took the electronic equipment out of the contents sum and put it in its own question.
+
+**Fix:**
+- `quoteFinder` in `facts.ts` accepts a next piece that starts on the line where the piece before it ends, in two cases. Rule 1: only white space is between the pieces. That is the same as one quote with folded white space, so no text is skipped. Rule 2: a column gap separates the skipped text from both pieces. A column gap is a tab, or 2 or more spaces, in the original text. It must be right after the end of the piece before and right before the next piece. A single space is no column gap. The order rule and the window of `QUOTE_WINDOW_LINES` (8) do not change.
+- The search stays complete and near linear. Code lists each place of each piece. From the last piece back to the first, code finds for each place the smallest line where the last piece can end. The first place of the first piece whose result is in its window gives the fit. Each next piece then takes its first place that still fits.
+- The map-submission prompt gets rules 19 to 21, and the reply rule becomes rule 22. Rule 19: a question of the risk or premises address takes the premises or risk address before the client or correspondence address. Rule 20: a person's name followed by "t/a", "t/as", or "trading as" a trade name shows a sole trader, and a business status question takes the option for a sole trader. Rule 21: an amount "of which" a part, with a separate question for the part, gives the whole question the amount less the part, with a conversion that says so.
+
+**Acceptance criteria:**
+- [x] Pieces on one line with only white space between them match, such as a label, its tick box, and the text on the next line.
+- [x] A next piece on the same line matches when a column gap separates the skipped text from both pieces, such as two cells of a wrapped table row.
+- [x] A same-line skip with a single space on either side is refused. ["Any convictions?", "Yes"] stays refused in "Any convictions? No. Any claims? Yes".
+- [x] The gap check uses the original text. The spans of the pieces are in the original text.
+- [x] The search finds a fit that needs a later place of a middle piece on the same line.
+- [x] The timing test of Task 9j passes: 200,000 places of the first piece and no fit in less than 300 ms.
+- [x] The map-submission prompt has rules 19 to 21. The E3 prompt hash test has the new hash.
+- [ ] Nic merges the branch.
+- [ ] E3 runs again with the new hash. The real submission keeps the claim rows, the CCTV answer, and the declarations.
+
+**Decisions (Nic, 2026-11-29):**
+- Rule 1 and rule 2 of the finder replace review fix O1 of Task 9j. The column gap keeps the reason of O1: a single space never lets a quote skip text of one sentence.
+- Rule 20 lets the map step choose the option, because the map step gets the options of a list or a data lookup. The option must still be one of the options of the question. When no option is for a sole trader, rule 10 sends the misfit to Clef and the person.
+- Rule 21 is an exception to rule 18 (do not calculate).
+
+**Open point:** When one fact holds both the whole amount and its "of which" part, the model gives that fact two dispositions. `checkMapping` then treats them as a split (rule 17), and the value of the whole (the amount less the part) is not a part of the fact. That gives a blocking `split-value` issue. When the extract step gives two facts, the check passes.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
