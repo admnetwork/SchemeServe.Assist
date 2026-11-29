@@ -483,6 +483,14 @@ Status: done. Branch `feat/slice-7-export-panel`, merged to `main` on 2026-11-28
 
 #### Task 9: The create routes
 
+Status: done. Branch `feat/slice-7-create-routes`, merged to `main` on 2026-11-29. The five functions are `createScheme`, `createInsurer`, `createDataLookup`, `createEndorsement`, and `createRule`. Each gives the new id and the record that Core read again. `saveIssuesOf` moved to `src/client/write-issues.ts`, and `question-sets.ts` gives it again. Facts from Core at `e4dafc793` that differ from the plan:
+
+- Each route is the root route of its service, so the client sends it with the slash: `/datalookups/`, `/endorsements/`, and `/rules/` too (`BaseApi/Middleware/CourtesyRedirect.cs:29-32`). Each one is `CrudController.Post` (`BaseApi/Controllers/CrudController.cs:150-183`), which answers 200 with the record, not 201.
+- `POST /insurers/` is `CrudController.Post`. `InsurersController.cs:99`, which the spec cites, is `{id}:uploadlogo`.
+- After the create of a lookup, Core reads the lookup again with no paging options (`DataLookupsApi/BLL/DataLookupService.cs:109-111`). Above 250,000 rows, that read gives 400 after the lookup exists (`:145-149`). Task 10 must read back by name after such a 400, and must not create the lookup again.
+- The create of a scheme is not one transaction: Core creates the scheme, then its settings, the default question set, and the insurers (`SchemesApi/BLL/SchemesService.cs:41-51`). A failure after the first step can leave the scheme on the target. Task 10 must read the schemes by name after any failure, and must not create the scheme again.
+- `SchemeCreateBody` allows the other settings fields of `SchemeBase`. Task 10 builds the body and leaves out every source id, such as `schemeId` and `accountId`.
+
 **Description:** Client functions and `WRITE_ROUTES` entries for `POST /schemes/`, `POST /insurers/`, `POST /datalookups`, `POST /endorsements`, and `POST /rules`. Each returns `ApiResult` and reads a 400 `ValidationProblemDetails` body into field issues.
 
 **Acceptance criteria:**

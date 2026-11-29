@@ -1,5 +1,6 @@
 import type { DataLookup } from "../domain/change/lookups";
 import type { ApiClient, ApiResult } from "./api";
+import { postCreate, type CreateResult } from "./write-issues";
 import { MAX_PAGE_SIZE, readAllPages, type PagedListResult } from "./paged-list";
 import { isId } from "./schemes";
 
@@ -189,4 +190,21 @@ export async function readDataLookup(
       return { ok: true, status, data: { ...first, rows } };
     }
   }
+}
+
+// The body of POST /datalookups/: DataLookupInput (DataLookupsApi/Models/DataLookup.cs:16-34). DisplayName is required.
+// Columns is a list of DbColumnData and Rows a list of Row, the same shapes as DataLookupRecord. Core reads each one
+// from a JSON array (OrderedList is an ICollection, SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/OrderedList.cs:7).
+export type DataLookupCreateBody = Omit<DataLookupRecord, "dataLookupId">;
+
+// POST /datalookups/: create a lookup of the user's account, with its columns and rows in one body
+// (CrudController.Post, DataLookupsController.cs:21-23). Core refuses a column name with "]" and an empty DisplayName
+// with 400 before the create (DataLookupsApi/BLL/DataLookupService.cs:97-107). The 200 body is DataLookup, with the new
+// id in dataLookupId (DataLookup.cs:60-70) and every row.
+// Core reads the lookup again with no paging options (DataLookupService.cs:109-111). For more than 250,000 rows, that
+// read throws BadRequestException after the create (DataLookupService.cs:145-149). So a 400 with the message
+// "More than 250000 rows. Please include paging arguments" means that the lookup may exist on the target. The caller
+// must read back by name before it creates the lookup again.
+export function createDataLookup(api: ApiClient, body: DataLookupCreateBody): Promise<CreateResult> {
+  return postCreate(api, "/datalookups", body, "dataLookupId");
 }

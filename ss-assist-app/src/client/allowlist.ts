@@ -31,6 +31,14 @@ export const MAX_ID = 2_147_483_647;
 // /documents/ (DocumentsApi/Controllers/DocumentsController.cs:90-97, prefix from RoutePrefixes.cs:38). It puts the file
 // on a case record. Core answers 307 to "/documents" with no slash (BaseApi/Middleware/CourtesyRedirect.cs:29-32), so
 // the route has the slash. Only documents.ts sends them.
+// Import creates (slice 7 Task 9): POST /schemes/, /insurers/, /datalookups/, /endorsements/, and /rules/. Each is
+// CrudController.Post (BaseApi/Controllers/CrudController.cs:150-183) on the root route of its service, so the route
+// has the slash (BaseApi/Middleware/CourtesyRedirect.cs:29-32). Prefixes from RoutePrefixes.cs:69, :48, :36, :41, :67.
+// Controllers: SchemesApi/Controllers/SchemesController.cs:22-24, InsurersApi/Controllers/InsurersController.cs:18-20,
+// DataLookupsApi/Controllers/DataLookupsController.cs:21-23, EndorsementsApi/Controllers/EndorsementsController.cs:13-15,
+// RulesApi/Controllers/RulesController.cs:16-18. Each one makes a record on the target, so it is a business write.
+// Only the create functions in schemes.ts, insurers.ts, data-lookups.ts, library.ts, and rules.ts send them.
+// POST /datalookups/fromfile and POST /insurers/{id}:uploadlogo are not here.
 // A route with id true captures the id in group 1, and the id must be at most MAX_ID. A route with id false has no
 // capture group. allowlist.test.ts checks that each route with a capture group has id true.
 export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; id: boolean }>[] = Object.freeze([
@@ -44,6 +52,11 @@ export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; 
   Object.freeze({ method: "POST", pattern: /^\/quote\/renewal$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/fileuploads\/upload$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/documents\/$/, id: false }),
+  Object.freeze({ method: "POST", pattern: /^\/schemes\/$/, id: false }),
+  Object.freeze({ method: "POST", pattern: /^\/insurers\/$/, id: false }),
+  Object.freeze({ method: "POST", pattern: /^\/datalookups\/$/, id: false }),
+  Object.freeze({ method: "POST", pattern: /^\/endorsements\/$/, id: false }),
+  Object.freeze({ method: "POST", pattern: /^\/rules\/$/, id: false }),
 ]);
 
 // The check routes. A check is not a business write, so it is allowed on every environment, live included.

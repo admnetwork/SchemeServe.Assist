@@ -1,5 +1,6 @@
 import type { ApiClient, ApiResult } from "./api";
 import { isId } from "./schemes";
+import { isInsurerIdOrAny, postCreate, type CreateResult } from "./write-issues";
 
 // Read calls for the rules view. Each function uses GET only. RA is SchemeServe.RulesApi.
 
@@ -46,4 +47,29 @@ export async function getInsurer(api: ApiClient, id: number): Promise<ApiResult<
 export function insurerName(record: Record<string, unknown>): string | null {
   const name = record.name;
   return typeof name === "string" && name.trim() !== "" ? name : null;
+}
+
+// The body of POST /rules/: RuleInput on RuleBase (RA/Models/Rule.cs:21-42). SchemeId is from 1 and InsurerId from 0
+// (:23-24). Each condition is RuleConditionInput with ConditionTypeId from 1 (RA/Models/RuleCondition.cs:32-42). Each
+// action is RuleActionInput with ActionTypeId from 1 (RA/Models/RuleAction.cs:13-21). Task 11 builds the conditions and
+// actions with target ids, so this type does not check them.
+export type RuleCreateBody = {
+  schemeId: number;
+  insurerId: number;
+  enabled: boolean;
+  priority: number;
+  caseRecordType?: string | null;
+  caseRecordStatus?: string | null;
+  conditions: readonly unknown[];
+  actions: readonly unknown[];
+};
+
+// POST /rules/: create one rule. No list route exists (RA/Controllers/RulesController.cs:87-96 is commented out). The
+// route is CrudController.Post (RulesController.cs:16-18). Core reads the rule again after the create
+// (RA/BLL/RulesService.cs:25-29). The 200 body is Rule, with the new id in ruleId (Rule.cs:66-69, :78). Builds without
+// R3 refuse InsurerId 0 (docs/core-issues/r3-rule-post-insurer-zero.md). A scheme that is not an id, or an insurer that
+// is not 0 or an id, sends nothing.
+export function createRule(api: ApiClient, body: RuleCreateBody): Promise<CreateResult> {
+  if (!isId(body.schemeId) || !isInsurerIdOrAny(body.insurerId)) return Promise.resolve({ ok: false, kind: "bad-path" });
+  return postCreate(api, "/rules", body, "ruleId");
 }

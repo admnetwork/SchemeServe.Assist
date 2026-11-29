@@ -1,5 +1,6 @@
 import type { SchemeInsurer } from "../domain/change/insurers";
 import type { ApiClient } from "./api";
+import { postCreate, type CreateResult } from "./write-issues";
 import { MAX_PAGE_SIZE, readAllPages, type PagedListResult } from "./paged-list";
 import { isId } from "./schemes";
 
@@ -108,4 +109,17 @@ export async function listSchemeInsurerRecords(
     idOf: (insurer) => insurer.insurerId,
     isCurrent,
   });
+}
+
+// The body of POST /insurers/. InsurerInput on InsurerBase (InsurersApi/Models/Insurer.cs:36-55). Name is required,
+// letters, digits, and spaces only, up to 50. Prefix and PolicyRefPrefix are required, up to 50 each. Fullname is
+// required, up to 256. Regulator (up to 256) and TradeDeclaration (up to 8000) are optional. The logo is a separate
+// upload, which slice 7 does not move.
+export type InsurerCreateBody = Omit<InsurerRecord, "insurerId">;
+
+// POST /insurers/: create an insurer of the user's master account (CrudController.Post, InsurersController.cs:18-20).
+// Core reads the insurer again after the create (InsurersApi/BLL/InsurersService.cs:41-45). The 200 body is Insurer,
+// with the new id in insurerId (Insurer.cs:79-82).
+export function createInsurer(api: ApiClient, body: InsurerCreateBody): Promise<CreateResult> {
+  return postCreate(api, "/insurers", body, "insurerId");
 }

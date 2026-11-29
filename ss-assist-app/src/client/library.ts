@@ -1,6 +1,7 @@
 import type { DocumentTemplateItem, LibraryEndorsement } from "../domain/rules/library";
 import type { ApiClient, ApiResult } from "./api";
 import { isId } from "./schemes";
+import { isInsurerIdOrAny, postCreate, type CreateResult } from "./write-issues";
 
 // Read the endorsement library and the document templates of one scheme, with GET only.
 // Source: ../SchemeServe.Core at 247c7db46.
@@ -186,4 +187,25 @@ export function getEndorsementRecords(
     },
     isCurrent,
   );
+}
+
+// The body of POST /endorsements/: EndorsementLibsInput (EndorsementsApi/Models/EndorsementLibs.cs:39-58). Title is
+// required, up to 4000. Body is required. Type is "Conditions" or "Memorandum" (:25-30). Identifier is required, up to
+// 25. SchemeId and InsurerId are plain columns with no range check (:41-43, :70-71). The caller gives target ids.
+export type EndorsementCreateBody = {
+  schemeId: number;
+  insurerId: number;
+  title: string;
+  body: string;
+  type: "Conditions" | "Memorandum";
+  identifier: string;
+};
+
+// POST /endorsements/: create one endorsement (CrudController.Post, EndorsementsController.cs:13-15). Core reads it
+// again after the create (EndorsementsApi/BLL/EndorsementLibsService.cs:21-25). The 200 body is EndorsementLibs, with the
+// new id in endorsementLibId (EndorsementLibs.cs:91-94). A scheme that is not an id, or an insurer that is not 0 or an
+// id, sends nothing. Insurer 0 means any insurer.
+export function createEndorsement(api: ApiClient, body: EndorsementCreateBody): Promise<CreateResult> {
+  if (!isId(body.schemeId) || !isInsurerIdOrAny(body.insurerId)) return Promise.resolve({ ok: false, kind: "bad-path" });
+  return postCreate(api, "/endorsements", body, "endorsementLibId");
 }
