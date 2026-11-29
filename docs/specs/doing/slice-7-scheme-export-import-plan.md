@@ -629,7 +629,7 @@ Status: done. Branch `feat/slice-7-create-routes`, merged to `main` on 2026-11-2
 
 #### Task 13: Template export
 
-Status: done. Branch `feat/slice-7-template-export`, not merged yet. The read route is the signed `fileUrl` of `GET /documenttemplates/{id}` (`DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85`). connect-src and the file read allow only the storage account of the environment, from Core's settings. Nic's labs export must confirm the labs host. The cut holds every template of the scheme, not only the named ones, and a new historic signal leaves out templates of insurers that are not on the scheme. See "Found while building Task 13". Nic's manual check on labs is open. It also shows whether the storage account allows the Assist origin (CORS).
+Status: done. Branch `feat/slice-7-template-export`, merged to `main` on 2026-11-29. The read route is the signed `fileUrl` of `GET /documenttemplates/{id}` (`DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85`). connect-src and the file read allow only the storage account of the environment, from Core's settings. Nic's labs export must confirm the labs host. The cut holds every template of the scheme, not only the named ones, and a new historic signal leaves out templates of insurers that are not on the scheme. See "Found while building Task 13". Nic's manual check on labs is open. It also shows whether the storage account allows the Assist origin (CORS).
 
 **Description:** First, find the route that gives a template's file bytes, in Core or in the experiment's `public/copy-source.js`. Record it in the facts. Then the cut can add templates: settings and file bytes as base64, in their own batches. A template that the question set or a held rule refers to joins by default.
 
