@@ -511,8 +511,10 @@ function messageOf(issue: Draft): string {
       return "This fact has no disposition.";
     case "many-dispositions":
       return "This fact has more than one disposition. It must have one, or each must take a part of the fact that its conversion names.";
+    // Task 9n, sub-task 5: each state says why the fact is open. The model's question is in the review, in its own
+    // field, never in the message.
     case "unresolved":
-      return "Resolve this fact before Confirm.";
+      return issue.state === "not mapped" ? "No question takes this fact." : "The model asked a question about this fact.";
     case "bad-replacement":
       return "Only a later fact can replace this fact.";
     case "unknown-destination":

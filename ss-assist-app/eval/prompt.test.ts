@@ -302,5 +302,6 @@ describe("e3PromptHash", () => {
     // Task 9n: map rule 22, a fact that settles a condition question, and the address replacement in rule 19. The hash
     // below is the hash of E3 run 11, before task 9n.
     expect(hash).not.toBe("7a80bec7d35c8cb79d79a8811bb97f621b0370b1157b119825a3251713805748");
+    expect(hash).toBe("5b70742e5590020bcddf0c460561bfdeef9abd396906c965bafea26f0c44a1d5");
   });
 });
