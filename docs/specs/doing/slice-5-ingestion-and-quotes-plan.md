@@ -542,8 +542,12 @@ A comparison with the final answers of the underwriter on the same real submissi
 - Fourth review, O1: the disposition that takes the part must target a whole number question too.
 - Fourth review, O4: a part with no currency takes the currency of the whole, so "Contents £40,000 of which electronic 12,000" passes. A part with another currency, or a part with a currency after a whole with none, gives no proof.
 
+- Fifth review (2026-11-29), R1: an "of which" with two parts proved the wrong remainder. "Contents £40,000 of which stock £12,000 and electronic equipment £5,000" gave the contents 28000 with no issue. Code subtracts one part only. The proof now fails when the clause of the part holds another number, from the part to the end of the piece or to a separator other than a comma. It also fails when another disposition of the fact names a part after the marker that is not the proven part. The whole then gets `sub-limit-value`. A person enters a whole with two or more parts.
+- Fifth review, O1: the words limit, maximum, max, and any between the marker and the part refuse the proof. "any one", "per item", or "per article" right after the part also refuses it.
+
 **Open points:**
 - Third review O3: code does not scale k, m, or bn, and refuses such amounts. So "£40k of which £12k" cannot pass today. The person answers such a fact by hand.
+- Fifth review O2: a bracket, "approx.", or a colon near the marker or the part refuses the proof, for example "£40,000 (of which £12,000 stock)" or "of which: £12,000". These refusals are safe. The person enters such values by hand.
 
 - Second review, O1: a column gap of the finder is a tab, or 2 or more white-space characters of any mix, such as no-break spaces. A single space or a single no-break space is no column gap.
 
@@ -561,6 +565,8 @@ A comparison with the final answers of the underwriter on the same real submissi
 - [x] More than 3 words, or a word of negation or excess, between the marker and the part gives no proof. Words between the whole and the marker give no proof.
 - [x] A whole and a part in two quote pieces give no proof. A whole and a part in one piece of a quote in pieces give a proof.
 - [x] A part disposition on a question that is not a number gives no proof, so the whole blocks with `sub-limit-value`.
+- [x] A second amount in the clause of the part, or a named part after the marker that is not the proven part, gives no proof.
+- [x] A limit word before the part, or "any one", "per item", or "per article" after it, gives no proof.
 
 #### Task 9l: A closed set of conversions that code can prove
 
