@@ -27,7 +27,8 @@ export type HistoricCut = { leftOut: HistoricSignal[]; kept: HistoricKey[] };
 export const DEFAULT_HISTORIC_CUT: HistoricCut = { leftOut: ["other-insurer", "disabled", "other-insurer-endorsement"], kept: [] };
 
 // One item with a signal, and whether the bundle leaves it out.
-export type HistoricItem = HistoricKey & { signal: HistoricSignal; name: string; leftOut: boolean };
+// An endorsement item also carries its insurer, for its label.
+export type HistoricItem = HistoricKey & { signal: HistoricSignal; name: string; insurer?: string; leftOut: boolean };
 
 const QUESTION_PARAMETER = /^QuestionName\d*$/;
 

@@ -131,7 +131,8 @@ export type ExcludedItem = { kind: "lookup" | "endorsement"; sourceId: SourceId 
 
 // A lookup or an endorsement that the cut holds, or would hold with no exclusion, with its name. A lookup also has its row
 // count and the size of its rows. An excluded lookup is a reference only (Task 5b).
-export type ExclusionChoice = ExcludedItem & { name: string; excluded: boolean; rows?: number; bytes?: number };
+// An endorsement choice also carries its insurer, because the library can hold one code under more than one insurer.
+export type ExclusionChoice = ExcludedItem & { name: string; excluded: boolean; rows?: number; bytes?: number; insurer?: string };
 
 // A document template of the scheme, for the template names. DocumentTemplateListItem.cs:12-16.
 export type TemplateName = { documentTemplateId: number; name: string | null; insurerId: number };
@@ -290,6 +291,10 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   // Historic items. The question names come from the whole set that the export read. With no readable set, the
   // missing-question signal is not checked.
   const schemeInsurers = new Set<SourceId>(input.scheme.insurers.map(({ sourceId }) => sourceId));
+  const schemeInsurerNames = new Map<SourceId, string>(input.scheme.insurers.map((insurer) => [insurer.sourceId, insurer.name]));
+  // The insurer of a library item, for its label. Insurer 0 applies to every insurer (namedReferences).
+  const insurerText = (insurerId: number): string =>
+    insurerId === 0 ? "every insurer" : schemeInsurerNames.get(insurerId) || `insurer ${String(insurerId)}`;
   const parsedSet = parseQuestionSet(input.set);
   const questionNames = parsedSet.ok ? formNames(parsedSet.set) : undefined;
   const historicOut = historicLeftOut(input.historic ?? { leftOut: [], kept: [] });
@@ -358,7 +363,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   const endorsementCandidates = inCutEndorsements.filter((item) => {
     if (item.insurerId === 0 || schemeInsurers.has(item.insurerId) || namedEndorsements.has(item.id)) return true;
     const leftOut = historicOut("endorsement", item.id, "other-insurer-endorsement");
-    historic.push({ kind: "endorsement", sourceId: item.id, signal: "other-insurer-endorsement", name: item.identifier ?? "", leftOut });
+    historic.push({ kind: "endorsement", sourceId: item.id, signal: "other-insurer-endorsement", name: item.identifier ?? "", insurer: insurerText(item.insurerId), leftOut });
     if (leftOut) unmoved.push({ kind: "endorsement", sourceId: item.id, reason: HISTORIC_TEXT["other-insurer-endorsement"] });
     return !leftOut;
   });
@@ -514,12 +519,20 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
         rows: read.rows.length,
         bytes: lookupSize(read),
       })),
-    ...endorsementCandidates.map((item) => ({
-      kind: "endorsement" as const,
-      sourceId: item.id,
-      name: item.identifier ?? "",
-      excluded: excluded.has(idKey("endorsement", item.id)),
-    })),
+    // The endorsements by code, then by insurer, so that the items with one code sit together.
+    ...endorsementCandidates
+      .map((item) => ({
+        kind: "endorsement" as const,
+        sourceId: item.id,
+        name: item.identifier ?? "",
+        insurer: insurerText(item.insurerId),
+        excluded: excluded.has(idKey("endorsement", item.id)),
+      }))
+      .sort((a, b) => byText(a.name, b.name) || byText(a.insurer, b.insurer) || a.sourceId - b.sourceId),
   ];
   return { ...result, choices, historic };
+}
+
+function byText(a: string, b: string): number {
+  return a.localeCompare(b, "en", { numeric: true });
 }

@@ -109,6 +109,7 @@ Found in use, 2026-11-28:
 - **The export panel does not match the E artboards.** Tasks 1 to 5 were built before the design handoff. Task 5c rebuilds the panel to E01 to E06.
 - **A 500 on a lookup page can be transient.** The export of scheme 2313 on labs stopped at `GET /datalookups/2634?Skip=0&Size=250000` with 500. The same lookup read correctly in the export of scheme 15272 earlier that day, and in the next export of 2313. So the queue now retries a 500 as `unavailable` too. A 400, 403, or 404 gets no retry.
 - **The historic trim on scheme 2313 (Saved version, 1,594 rules):** 555 rules under insurers that are not on the scheme, 9 disabled rules, and 7 rules that name a question not in the set. 2,226 units in 20 batches. The 33 lookups are the same as those of scheme 15272.
+- **Endorsement codes repeat across insurers.** In the panel for scheme 2313, codes such as ACC001 showed two or more times, with no way to tell the items apart. Each endorsement label now shows its insurer ("every insurer" for insurer 0, "insurer N" for an insurer that is not on the scheme). A label that two items still share also shows the id. The endorsements are in order of code, then insurer. The rules of a historic group are in order of id.
 
 ## Architecture decisions
 
