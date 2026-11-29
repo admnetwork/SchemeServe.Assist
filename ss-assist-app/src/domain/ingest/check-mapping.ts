@@ -1,6 +1,6 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { isSplitValue, provenSplit, splitPart, subLimitOf, type SubLimit } from "./conversions";
+import { isSplitValue, needsSubLimit, provenSplit, splitPart, subLimitOf, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { foldWhiteSpace, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
@@ -50,6 +50,9 @@ export type IssueDetail =
     | { kind: "missing-conversion"; name: string }
     // The value of a part of a split is not the part that its conversion names (review of T9e).
     | { kind: "split-value"; name: string }
+    // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
+    // less its "of which" part (review R3 of Task 9k).
+    | { kind: "sub-limit-value"; name: string }
     // derivation names the calculation that code makes from the value before an option fits (T9f).
     | { kind: "misfit"; name: string; value: string; options: string[]; derivation?: Derivation }
     // A number question that takes a value only after a calculation that code makes from the fact value (T9f).
@@ -300,14 +303,27 @@ function withoutPercent(value: string): string {
   return foldOption(value).replace(/\s*%$/u, "");
 }
 
-// remainder is the subtraction of an "of which" part that code proved for this disposition, or null.
-function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, target: Target, context: Context, split: string | null, remainder: SubLimit | null = null): Outcome {
+// proved is the subtraction of an "of which" part that code proved for this disposition, or null.
+function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, target: Target, context: Context, split: string | null, proved: SubLimit | null = null): Outcome {
   const none = (issue: Draft): Outcome => ({ answers: [], disposition, issue });
   const { label } = target;
   const value: MappedValue = disposition.value;
   const suffixes = compositeSuffixes(target.scoped.controlType);
   let parts: [string | null, string][];
+  let remainder = proved;
   let filled = disposition;
+  const numberType = parseControlType(target.scoped.controlType);
+  if (remainder === null && typeof value === "string" && target.part === null && numberType !== null && NUMBER_TYPES.includes(numberType)) {
+    // A number of a fact with "of which" that is no amount of the fact must be an amount less its part, which code
+    // proves with no part question (review R3 of Task 9k). A part of a split whose value is not its part, and that code
+    // cannot prove, keeps the split-value issue below.
+    const texts = [fact.value, ...quotePieces(fact)];
+    if (needsSubLimit(texts, value)) {
+      const proven = subLimitOf(texts, value);
+      if (proven !== null) remainder = proven;
+      else if (split === null) return none({ kind: "sub-limit-value", factId: fact.id, blocking: true, name: label });
+    }
+  }
   if (remainder !== null) {
     // The whole less an "of which" part (Task 9k). Only a number question takes it. The value and the conversion come
     // from code.
@@ -514,6 +530,8 @@ function messageOf(issue: Draft): string {
       return "The value differs from the fact, and no conversion says why.";
     case "split-value":
       return "The value differs from the part of the fact that its conversion names.";
+    case "sub-limit-value":
+      return 'The value is not an amount of the fact. Code cannot prove it as an amount less its "of which" part.';
     case "misfit":
       return "The value fits no option of the question.";
     case "derive":

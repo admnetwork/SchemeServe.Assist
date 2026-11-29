@@ -165,11 +165,12 @@ export type PieceSpan = { start: number; end: number; line: number };
 // One piece matches at any place in the text, as before Task 9j. Two or more pieces match only in the order of the
 // list, and all within QUOTE_WINDOW_LINES. Each next piece starts after the end of the piece before it, and either:
 // - on a later line than the line where the piece before it ends (Task 9j: a label between the lines of a value), or
-// - on the same line, with only white space between the two pieces (Task 9k: a tick box after its label), or
+// - on the same line, with only white space between the two pieces (Task 9k: a tick box after its label). No white
+//   space also counts: nothing is skipped. Or
 // - on the same line, when a column gap separates the skipped text from both pieces (Task 9k: a table row that wraps).
-//   A column gap is a tab or 2 or more spaces in the original text, right after the piece before and right before the
-//   next piece. A single space is no column gap, so "Any convictions? No. Any claims? Yes" never gives the two
-//   questions one answer (review O1).
+//   A column gap is a tab, or 2 or more white-space characters of any mix, such as no-break spaces, in the original
+//   text, right after the piece before and right before the next piece. A single space is no column gap, so
+//   "Any convictions? No. Any claims? Yes" never gives the two questions one answer (review O1).
 export function quoteFinder(text: string): (quote: string | readonly string[]) => PieceSpan[] | null {
   const folds = QUOTE_FOLDS.map((fold) => ({ fold, ...foldQuoteText(text, fold) }));
   // The offset of the start of each line, from line 1.
@@ -196,10 +197,12 @@ export function quoteFinder(text: string): (quote: string | readonly string[]) =
     }
     return low;
   };
-  // True when a column gap starts at the offset: a tab, or 2 spaces.
-  const gapAt = (offset: number): boolean => text[offset] === "\t" || (text[offset] === " " && text[offset + 1] === " ");
+  // True for white space on one line: a space, a tab, a no-break space, and the like, but not a line break.
+  const blank = (offset: number): boolean => offset >= 0 && offset < text.length && text[offset] !== "\n" && /\s/u.test(text[offset]!);
+  // True when a column gap starts at the offset: a tab, or 2 white-space characters of any mix (review O1).
+  const gapAt = (offset: number): boolean => text[offset] === "\t" || (blank(offset) && blank(offset + 1));
   // True when a column gap ends right before the offset.
-  const gapBefore = (offset: number): boolean => text[offset - 1] === "\t" || (text[offset - 1] === " " && text[offset - 2] === " ");
+  const gapBefore = (offset: number): boolean => text[offset - 1] === "\t" || (blank(offset - 1) && blank(offset - 2));
   // The offset of the first character at or after the offset that is not white space, when it is on the same line.
   // Else -1.
   const nextOnLine = (offset: number): number => {

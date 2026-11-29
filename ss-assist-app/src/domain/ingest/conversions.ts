@@ -119,38 +119,69 @@ export function isSplitValue(value: string, part: string): boolean {
   return a !== null && b !== null && a === b;
 }
 
-// An amount in a text: digits with optional thousands commas and decimals, and an optional currency sign.
-const AMOUNT = /[£$€]?\d{1,3}(?:,\d{3})+(?:\.\d+)?|[£$€]?\d+(?:\.\d+)?/gu;
-const OF_WHICH = /\bof which\b/giu;
+// A number in a text, with an optional currency sign. validAmount checks the text around it (review R1 and R2 of
+// Task 9k).
+const NUMBER_TOKEN = /(?<![\p{L}\p{N}])[£$€]?\d+(?:,\d+)*(?:\.\d+)?/gu;
+// The marker of a part, across any white space (review O2).
+const OF_WHICH = /\bof\s+which\b/giu;
+// The separators that end the scope of an "of which" marker: a semicolon, a comma, a full stop, or a line break.
+const SEPARATOR = /[;,.\n]/u;
+// A unit or a percent right after a number: k, m, bn, %, or "per cent".
+const UNIT_AFTER = /^(?:\s*%|\s*per\s*cent\b|\s?(?:k|m|bn)\b|[\p{L}\p{N}_])/iu;
+// A bare number that looks like a year.
+const YEAR = /^(?:19|20)\d{2}$/u;
+
+type Token = { text: string; start: number; end: number; number: number | null };
+
+// Each number of the text, with its value, or a null value when it is no amount: a number with a unit, a percent, or a
+// letter right after it, a minus sign right before it, thousands commas in the wrong places, or a bare year.
+function tokensOf(text: string): Token[] {
+  return [...text.matchAll(NUMBER_TOKEN)].map((match) => {
+    const start = match.index;
+    const end = start + match[0].length;
+    const refused = text[start - 1] === "-" || UNIT_AFTER.test(text.slice(end)) || YEAR.test(match[0]);
+    return { text: match[0], start, end, number: refused ? null : numberOf(match[0]) };
+  });
+}
 
 // The subtraction of an "of which" part (Task 9k, rule 21 of the map-submission prompt). whole and part are the amounts
 // as the fact writes them. value is the result of code, in plain digits.
 export type SubLimit = { whole: string; part: string; value: string; conversion: string };
 
-// The subtraction that gives the value, from the amounts of the texts of one fact: an amount before "of which" less an
-// amount after it, in one text, where one of the part values is that second amount. Null when no pair gives the value.
-// The value comes from the amounts of the fact, never from the model's value.
-export function subLimitOf(texts: readonly string[], value: string, partValues: readonly string[]): SubLimit | null {
+// The subtraction that gives the value, from the amounts of the texts of one fact (Task 9k). For each "of which" marker
+// in one text, the whole is the nearest number before the marker, and the part is the first number after it. No
+// separator stands between the whole and the marker, or between the marker and the part, and no other marker stands
+// between the marker and the part. Both must be amounts, and the part is more than 0 and less than the whole. When the
+// caller gives part values, one of them must be the part. Null when no marker gives the value. The value comes from
+// the amounts of the fact, never from the model's value.
+export function subLimitOf(texts: readonly string[], value: string, partValues: readonly string[] | null = null): SubLimit | null {
   const wanted = numberOf(value);
   if (wanted === null) return null;
-  const parts = partValues.map(numberOf);
+  const given = partValues?.map(numberOf) ?? null;
   for (const text of texts) {
-    const amounts = [...text.matchAll(AMOUNT)].map((match) => ({ text: match[0], start: match.index, end: match.index + match[0].length }));
+    const tokens = tokensOf(text);
     for (const marker of text.matchAll(OF_WHICH)) {
-      const wholes = amounts.filter((amount) => amount.end <= marker.index);
-      const after = amounts.filter((amount) => amount.start >= marker.index + marker[0].length);
-      for (const whole of wholes) {
-        for (const part of after) {
-          const a = numberOf(whole.text);
-          const b = numberOf(part.text);
-          if (a === null || b === null || b <= 0 || b >= a) continue;
-          const result = Math.round((a - b) * 100) / 100;
-          if (Math.abs(result - wanted) >= 0.005 || !parts.some((given) => given !== null && given === b)) continue;
-          const plain = String(result);
-          return { whole: whole.text, part: part.text, value: plain, conversion: `Code took the part ${part.text} from the amount ${whole.text}: ${plain}.` };
-        }
-      }
+      const markerEnd = marker.index + marker[0].length;
+      const whole = tokens.filter((token) => token.end <= marker.index).at(-1);
+      const part = tokens.find((token) => token.start >= markerEnd);
+      if (whole === undefined || part === undefined || whole.number === null || part.number === null) continue;
+      const between = text.slice(markerEnd, part.start);
+      if (SEPARATOR.test(text.slice(whole.end, marker.index)) || SEPARATOR.test(between) || new RegExp(OF_WHICH.source, "iu").test(between)) continue;
+      if (part.number <= 0 || part.number >= whole.number) continue;
+      const result = Math.round((whole.number - part.number) * 100) / 100;
+      if (Math.abs(result - wanted) >= 0.005) continue;
+      if (given !== null && !given.some((number) => number !== null && number === part.number)) continue;
+      const plain = String(result);
+      return { whole: whole.text, part: part.text, value: plain, conversion: `Code took the part ${part.text} from the amount ${whole.text}: ${plain}.` };
     }
   }
   return null;
+}
+
+// True when a text of the fact holds "of which", and the value is a number that is no number of the texts. Such a
+// value must pass subLimitOf (review R3 of Task 9k).
+export function needsSubLimit(texts: readonly string[], value: string): boolean {
+  const wanted = numberOf(value);
+  if (wanted === null || !texts.some((text) => new RegExp(OF_WHICH.source, "iu").test(text))) return false;
+  return !texts.some((text) => [...text.matchAll(NUMBER_TOKEN)].some((match) => numberOf(match[0]) === wanted));
 }
