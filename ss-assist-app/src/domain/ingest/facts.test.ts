@@ -221,6 +221,22 @@ describe("quoteMatcher", () => {
 // Task 9j (Nic, 2026-11-28): in a PDF transcript in layout mode, a label can stand between the lines of its value. A
 // fact then quotes the value in pieces. Code keeps the fact only when each piece is in the text, in order, and all
 // pieces are near each other. A synthetic address only.
+// Task 9n, sub-task 6: the transcript puts the boxes of a wrapped label on the upper line of the pair (Task 9m). A quote
+// with the label before the marks and the marks as the first piece, and the rest of the label as the next piece, passes.
+// A quote with the marks after the last line of the label does not. Synthetic text only.
+describe("quoteMatcher: tick marks in the middle of a wrapped label", () => {
+  const TRANSCRIPT = ["Page 2", "Have you had any losses in the        [ ] [x]", "last 5 years?", "Any convictions?                      [ ] [x]"].join("\n");
+
+  it("accepts the label up to the marks as quote and the rest of the label as a quoteMore piece", () => {
+    expect(quoteMatcher(TRANSCRIPT)(["Have you had any losses in the [ ] [x]", "last 5 years?"])).toBe(true);
+  });
+
+  it("refuses the marks after the last line of the label", () => {
+    expect(quoteMatcher(TRANSCRIPT)("Have you had any losses in the last 5 years? [ ] [x]")).toBe(false);
+    expect(quoteMatcher(TRANSCRIPT)(["Have you had any losses in the", "last 5 years? [ ] [x]"])).toBe(false);
+  });
+});
+
 describe("quoteMatcher: a quote in pieces", () => {
   const LAYOUT = [
     "Trade              Synthetic Tea Room",

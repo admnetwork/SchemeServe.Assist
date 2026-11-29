@@ -308,6 +308,8 @@ describe("e3PromptHash", () => {
     // Review R5 and O1 of Task 9n change rule 22. The hash below is
     // the hash before the review. E3 did not run with it.
     expect(hash).not.toBe("3c793ebbf99b03ba7ef275f543d7ad6755871abab37d5aa734c86be2c83ee9ba");
-    expect(hash).toBe("d5559ac03b7eb10de175fe310b21ae1ca89898a4ff8781ea37db1e7d870c8ccc");
+    // Task 9n: sub-task 6 moved from the layout to rule 11 of extract-facts. The hash below is the hash before. E3 did
+    // not run with it.
+    expect(hash).not.toBe("d5559ac03b7eb10de175fe310b21ae1ca89898a4ff8781ea37db1e7d870c8ccc");
   });
 });

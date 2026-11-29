@@ -1432,6 +1432,7 @@ Other name: Sample Holdings
 Short name: A. Example
 Roof: natural slate, 100% pitched
 Terrorism sum insured: £100,000
+Flat roof: No
 Claim free years: 3 & 9+
 Contents: £40,000`;
 
@@ -1452,6 +1453,8 @@ function joinSet() {
       q("CntCF", "DropDown", { options: options(["3 years", "9+ years"]) }),
       q("ContentsSI", "Money"),
       q("ContentsCover", "DropDown", { options: options(["Required", "Not required"]) }),
+      q("RoofOther", "DropDown", { options: options(["Slate", "Tile"]) }),
+      q("Listed", "Radio", { options: yesNo() }),
     ]),
   ]);
 }
@@ -1574,6 +1577,21 @@ describe("checkMapping: one condition answer beside the direct answers of a fact
   it("R1 keeps many-dispositions for a condition answer beside two direct answers", () => {
     const r = roof();
     const result = joinCheck([r], [mapped(r, question("Roof"), "Slate", "c"), mapped(r, question("Trade"), "slate", "c"), mapped(r, question("FlatRoof"), "No", STEP)]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  // Review O5 of Task 9n: two questions with a shared option are two direct answers, not a direct answer and a step.
+  it("O5 keeps many-dispositions when the condition question and the direct question share an option value", () => {
+    const r = roof();
+    expect(kinds(joinCheck([r], [mapped(r, question("Roof"), "Slate", "c"), mapped(r, question("RoofOther"), "Tile", STEP)]).issues)).toContain("many-dispositions");
+    const y = fact("No", "Flat roof: No");
+    expect(kinds(joinCheck([y], [mapped(y, question("FlatRoof"), "No"), mapped(y, question("Listed"), "Yes", STEP)]).issues)).toContain("many-dispositions");
+  });
+
+  // Review O6: a fact with an amount in a quote piece stays on the gate path of Task 9m.
+  it("O6 keeps many-dispositions when a quote piece of the fact holds an amount", () => {
+    const f = fact("£40,000", "Contents: £40,000");
+    const result = joinCheck([f], [mapped(f, question("Trade"), "£40,000"), mapped(f, question("FlatRoof"), "No", STEP)]);
     expect(kinds(result.issues)).toContain("many-dispositions");
   });
 

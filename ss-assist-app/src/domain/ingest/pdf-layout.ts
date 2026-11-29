@@ -14,17 +14,13 @@ import { boxGlyph, codePointName, safeFontName, type TickState } from "./pdf-gly
 //   indented, and a box stands under the column of its header.
 // - A tick box joins the nearest text line whose baseline is within 0.5 of the text height of the box's baseline. When a
 //   second line is less than 0.1 text heights further away, the box is between two lines, and the page is not read.
-// - A box between two lines of one wrapped label joins the last line of the label block (Task 9m, Nic approved the risk
-//   on 2026-11-29. Task 9n moved the box from the upper line of the pair to the last line of the block).
+// - A box between two lines of one wrapped label joins the upper line (Task 9m, Nic approved the risk on 2026-11-29).
 //   This applies only when the box is near no line or as near two lines, and all of these are true: the two lines are
 //   adjacent, with baselines at most 1.3 text heights apart; the box is within 0.1 text heights of their midpoint;
 //   neither line has a box of its own; and on each line the text item nearest left of the box has the same x, within
-//   one character width (the label column, review R3). The label block runs from the pair up and down over each
-//   adjacent line at one line pitch in the label column. The pair must be at the vertical centre of the block, with as
-//   many lines below it as above it, and the block has at most 4 lines (review R2 of Task 9n). A line of the block
-//   with a box of its own makes the page not read. The lines of the block count as lines with a box: a line that two
-//   blocks share makes the page not read (review R2). Risk: two short options of a tight list with one box between
-//   them look the same.
+//   one character width (the label column, review R3). The two lines of a pair then count as lines with a box: a line
+//   that two pairs share makes the page not read (review R2). Risk: two short options of a tight list with one box
+//   between them look the same.
 // - Each item starts at its column, after spaces. An item that touches the item before it, at under 0.15 text heights,
 //   joins it with no space, as inside a word that pdf.js gives as two items. An item whose column is the end of the line so far gets one space, a word space, and
 //   lands one column late. An item whose column is before the end of the line so far is pushed: it gets one space.
@@ -95,8 +91,6 @@ const BOX_TIE = 0.1;
 const LABEL_PITCH = 1.3;
 // The largest distance of a box from the midpoint of two lines of one wrapped label, in text heights (Task 9m).
 const LABEL_MIDPOINT = 0.1;
-// The most lines of the label block of a pair of boxes (review R2 of Task 9n).
-const MAX_LABEL_LINES = 4;
 // A line of small text has every item below this share of the median text height of the page (Task 9m).
 const SMALL_TEXT = 0.85;
 // The percentile of the points per character that gives the character width.
@@ -165,9 +159,8 @@ function cellsOf(page: PdfPageText): { ok: true; cells: Cell[] } | { ok: false; 
 }
 
 // The lines of the page, top first, each with its cells from left to right. Text cells make the lines. Each box joins
-// the nearest text line within 0.5 text heights of it. A box near no text line, or as near two, joins the last line
-// of the label block when it is at the midpoint of two lines of a wrapped label (Tasks 9m and 9n). Else it gives a
-// reason not to read.
+// the nearest text line within 0.5 text heights of it. A box near no text line, or as near two, joins the upper line
+// of a wrapped label when it is at the midpoint of two lines of the label (Task 9m). Else it gives a reason not to read.
 // charWidth is the character width of the page, for the x of the first item of each line.
 function linesOf(cells: readonly Cell[], charWidth: number): { ok: true; lines: Cell[][] } | { ok: false; reason: "box-own-line" | "box-between-lines" } {
   const sorted = [...cells].filter((cell) => !cell.box).sort((a, b) => b.y - a.y || a.x - b.x);
@@ -197,9 +190,8 @@ function linesOf(cells: readonly Cell[], charWidth: number): { ok: true; lines: 
     const left = line.cells.filter((cell) => !cell.box && cell.x < box.x);
     return left.length === 0 ? null : Math.max(...left.map((cell) => cell.x));
   };
-  // The upper line of each pair, by its index, with the boxes of the pair and the index of the last line of its label
-  // block.
-  const pairs = new Map<number, { boxes: Cell[]; start: number; end: number }>();
+  // The upper line of each pair, by its index, with the boxes that join it.
+  const pairs = new Map<number, Cell[]>();
   for (const { box, reason } of between) {
     // The adjacent lines above and below the box. lines is in order from the top.
     const below = lines.findIndex((line) => line.anchor.y < box.y);
@@ -218,54 +210,13 @@ function linesOf(cells: readonly Cell[], charWidth: number): { ok: true; lines: 
       lowerX !== null &&
       Math.abs(upperX - lowerX) <= charWidth;
     if (!label) return { ok: false, reason };
-    // Task 9n, sub-task 6: the label block runs from the pair up and down over each adjacent line at one line pitch whose
-    // text item nearest left of the box is in the label column. A line in another column, or further than one line
-    // pitch, ends the block. A line of the block with a box of its own makes the page not read, because code cannot
-    // tell where the label ends. Review R2 of Task 9n: the pair must be at the vertical centre of the block, with as
-    // many label lines below the pair as above it, and the block has at most 4 lines. Else the page is not read.
-    const inBlock = (from: number, to: number): "end" | "own" | "line" => {
-      const near = lines[from]!;
-      const line = lines[to];
-      if (line === undefined) return "end";
-      const x = labelX(line, box);
-      const pitch = Math.abs(near.anchor.y - line.anchor.y) <= LABEL_PITCH * Math.min(near.anchor.h, line.anchor.h);
-      if (!pitch || x === null || Math.abs(x - upperX) > charWidth) return "end";
-      return ownBox.has(line) ? "own" : "line";
-    };
-    let start = below - 1;
-    for (;;) {
-      const step = start - 1 < 0 ? "end" : inBlock(start, start - 1);
-      if (step === "own") return { ok: false, reason: "box-own-line" };
-      if (step === "end") break;
-      start -= 1;
-    }
-    let end = below;
-    for (;;) {
-      const step = inBlock(end, end + 1);
-      if (step === "own") return { ok: false, reason: "box-own-line" };
-      if (step === "end") break;
-      end += 1;
-    }
-    const above = below - start;
-    const under = end - below + 1;
-    if (above !== under || above + under > MAX_LABEL_LINES) return { ok: false, reason: "box-own-line" };
-    const pair = pairs.get(below - 1);
-    if (pair === undefined) pairs.set(below - 1, { boxes: [box], start, end });
-    else pairs.set(below - 1, { boxes: [...pair.boxes, box], start: Math.min(pair.start, start), end: Math.max(pair.end, end) });
+    pairs.set(below - 1, [...(pairs.get(below - 1) ?? []), box]);
   }
-  // Review R2 of Task 9m: the lines of an attached pair count as lines with a box. Task 9n: these are all the lines of
-  // the label block, from the upper line of the pair to the last line of the block. Two pairs that share a line make
-  // the page not read, such as a tight list with a midpoint box above and below one option, or a tight list of 4
-  // options with boxes at the midpoints of lines 1 and 2 and of lines 3 and 4.
-  const taken = new Set<number>();
-  for (const { start, end } of pairs.values()) {
-    for (let index = start; index <= end; index += 1) {
-      if (taken.has(index)) return { ok: false, reason: "box-own-line" };
-      taken.add(index);
-    }
-  }
-  // The boxes go to the end of the last line of the label block, so that the reading order matches the label.
-  for (const { boxes, end } of pairs.values()) lines[end]!.cells.push(...boxes);
+  // Review R2: the lines of an attached pair count as lines with a box. So a line that two pairs share, such as an
+  // option of a tight list with a midpoint box above it and below it, makes the page not read. pairs holds the index
+  // of each upper line, so two pairs share a line when their indexes are adjacent.
+  for (const index of pairs.keys()) if (pairs.has(index + 1)) return { ok: false, reason: "box-own-line" };
+  for (const [index, boxes] of pairs) lines[index]!.cells.push(...boxes);
   return { ok: true, lines: lines.map((line) => [...line.cells].sort((a, b) => a.x - b.x)) };
 }
 

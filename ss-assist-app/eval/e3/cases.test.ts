@@ -143,6 +143,8 @@ describe("the E3 cases", () => {
     expect(answers("MP_SubsidenceTrees")).toEqual([["No", "Nearest tree | 20 metres from the building"]]);
     expect(answers("MP_MoreThanOneBusiness")).toEqual([["No", "Tenancy | Let to one commercial tenant, a florist, on a single lease"]]);
     expect((c.open ?? []).map((item) => readmeName(item.destination))).toEqual(["MP_Flooding", "MP_AdjoiningPremises", "MP_StateOfRepair"]);
+    // Review O7: the negative year of s8 is not the year of the rule 22 example, so E3 does not reward a copy of it.
+    expect(c.open?.find((item) => readmeName(item.destination) === "MP_StateOfRepair")?.quote).toBe("Year built | 2019");
     const aliases = cases.schemes[String(c.schemeId)];
     const named = new Set([...c.facts, ...c.misfits, ...c.gates].map((item) => destinationKey(item.destination, aliases)));
     const section = readmeSection(c.submission);

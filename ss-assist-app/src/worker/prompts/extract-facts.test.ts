@@ -33,6 +33,21 @@ describe("the extract-facts prompt", () => {
     for (const words of ["its label can stand between those lines", "quoteMore", "in the order of the submission"]) expect(fixed).toContain(words);
   });
 
+  // Task 9n, sub-task 6 (moved from the layout to the prompt, 2026-11-29): the transcript puts the tick boxes of a
+  // wrapped label on the upper line of the pair. The model quoted the boxes after the last line of the label, and the
+  // quote check dropped the facts.
+  it("states the rule for tick marks in the middle of a label that wraps to the next line", () => {
+    const fixed = extractFactsFixedPart();
+    for (const words of [
+      'Copy the tick marks "[x]" and "[ ]" exactly where the transcript writes them',
+      "even when they stand in the middle of a label that runs on to the next line",
+      "give the label text before the marks and the marks as quote, and the rest of the label as a piece in quoteMore",
+      "Never move the marks to the end of the label",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
   // Task 9m, sub-task 4: a short value such as "No" or "1" occurs at many places, so its quote opens the wrong row. The
   // quote then takes the label and the value as pieces.
   it("states the rule for a short value that also occurs at other places of the submission", () => {

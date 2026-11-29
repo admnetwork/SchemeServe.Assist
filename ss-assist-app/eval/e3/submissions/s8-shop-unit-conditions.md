@@ -20,7 +20,7 @@ Start date: 1 April 2027
 |---|---|
 | Premises | 14 Market Row, Ferncombe, QX9 4TB |
 | Property | A single shop unit, ground floor only |
-| Year built | 2015 |
+| Year built | 2019 |
 | Wall construction | 100% brick |
 | Roof | Natural slate, 100% pitched |
 | Location | High Street, in the town centre |
