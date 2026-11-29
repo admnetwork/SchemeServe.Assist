@@ -107,7 +107,7 @@ describe("DecisionRow", () => {
   it("says while the options of a data lookup are read, and then gives them", () => {
     const row = makeRow({ name: "PropertyType", text: "Property type", controlType: "FileLookup", control: { kind: "lookup", lookupId: 9001 } });
     renderRow(row, {}, { kind: "reading" });
-    expect(screen.getByText("Reading the options of data lookup 9001.")).toBeTruthy();
+    expect(screen.getByText("Reading the options of data lookup 9001.").closest(".working-line--small")).not.toBeNull();
     cleanup();
     const { row: shown, onAnswer } = renderRow(row, {}, { kind: "read", options: ["Residential - Flat", "Commercial - Shop"] });
     fireEvent.click(shown.getByRole("button", { name: "Commercial - Shop" }));

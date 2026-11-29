@@ -313,7 +313,7 @@ describe("ProposalView Confirm and part 4", () => {
     render(<ProposalView proposal={makeProposal({ change: { steps } })} number={1} session={session} readOnly={false} onConfirm={vi.fn()} progress={progress} />);
     expect(enabledConfirmButtons()).toEqual([]);
     expect(within(part("Change")).getByText("Confirmed")).toBeTruthy();
-    expect(within(part("Result")).getByText("Assist is applying the change.")).toBeTruthy();
+    expect(within(part("Result")).getByText("Assist is applying the change.").closest(".working-line")).not.toBeNull();
     const stages = within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem");
     expect(stages[2].textContent).toBe("3 Applyrunning");
   });
