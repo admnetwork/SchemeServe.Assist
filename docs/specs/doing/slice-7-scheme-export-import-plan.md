@@ -203,20 +203,20 @@ Status: done. Branch `feat/slice-7-bundle-format` at `ddfc813`, merged to `main`
 
 #### Task 2: Export a whole question set as a zip
 
-Status: done. Branch `feat/slice-7-question-set-export` at `1f0b4eb`, merged to `main` on 2026-11-27. Nic's manual check on live is still open.
+Status: done. Branch `feat/slice-7-question-set-export` at `1f0b4eb`, merged to `main` on 2026-11-27. Nic's manual check is still open. Labs is enough (Nic, 2026-11-29).
 
 **Description:** The export panel, a new view kind `export` for the open scheme. The person picks saved or published. Assist reads the set and builds one batch with the manifest. It adds `fflate` and downloads one zip. This is the first thing Nic can use, on any environment.
 
 **Acceptance criteria:**
 - [ ] The batch keeps the question set's source ids, risk-group ids, lookup ids, and template ids in their own fields.
-- [ ] With a scheme open on live, Export gives a zip with `manifest.json` and one question-set batch.
+- [ ] With a scheme open on labs, Export gives a zip with `manifest.json` and one question-set batch.
 - [ ] The batch holds the set less the fields that Core sets, with source ids kept apart.
 - [ ] A read failure shows the issue and gives no file.
 
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic exports a scheme on live and opens the zip. Since Task 3, the panel needs Read before Download.
+- [x] Manual check: Nic exports a scheme and opens the zip. Done on labs with scheme 2313 on 2026-11-29.
 
 **Dependencies:** Task 1
 
@@ -230,7 +230,7 @@ Status: done. Branch `feat/slice-7-question-set-export` at `1f0b4eb`, merged to 
 
 #### Task 3: Cut by risk group, and the other shapes
 
-Status: done. Branch `feat/slice-7-cut-and-shapes` at `a951625`, merged to `main` on 2026-11-27. Nic's manual check on live is still open.
+Status: done. Branch `feat/slice-7-cut-and-shapes` at `a951625`, merged to `main` on 2026-11-27. Nic's manual check is still open. Labs is enough (Nic, 2026-11-29).
 
 **Description:** The person picks risk groups. The cut holds those risk groups and all main pages. The panel offers the zip, separate JSON files, and `summary.md` with either. It recommends a shape from the total size. The summary says that a bundle may hold staff names from scheme configuration.
 
@@ -242,7 +242,7 @@ Status: done. Branch `feat/slice-7-cut-and-shapes` at `a951625`, merged to `main
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic exports one risk group in each shape on live.
+- [ ] Manual check: Nic exports one risk group in each shape on labs.
 
 **Dependencies:** Task 2
 
@@ -256,13 +256,13 @@ Status: done. Branch `feat/slice-7-cut-and-shapes` at `a951625`, merged to `main
 
 ### Checkpoint 1: Question-set export
 - [ ] Tests pass and the build is clean.
-- [ ] Nic exports a whole set and a risk-group cut on live in each shape.
+- [ ] Nic exports a whole set and a risk-group cut on labs in each shape.
 
 ### Phase 2: Export of rules, endorsements, and lookups, with batches
 
 #### Task 4: Rules, endorsements, and lookups in the export
 
-Status: done. Branch `feat/slice-7-rules-export` at `621ab50`, merged to `main` on 2026-11-27. Nic's manual check on live is still open. The risk-group filter of the spec for rules, endorsements, and lookups is deferred: a cut by risk group cuts the question set only. A deleted parameter cannot be left out until R9 ships. See "Found while building Task 4".
+Status: done. Branch `feat/slice-7-rules-export` at `621ab50`, merged to `main` on 2026-11-27. Nic's manual check is still open. Labs is enough (Nic, 2026-11-29). The risk-group filter of the spec for rules, endorsements, and lookups is deferred: a cut by risk group cuts the question set only. A deleted parameter cannot be left out until R9 ships. See "Found while building Task 4".
 
 **Description:** The cut can add rules, endorsements, and lookups, with an optional insurer filter. Code walks the references: a rule pulls in the lookups, endorsements, and template names that it uses, unless the person excludes them. Deleted children of a rule are left out (R9). An excluded or missing reference goes in `references` as not held. Each lookup's rows are read with `Skip` and `Size`.
 
@@ -275,7 +275,7 @@ Status: done. Branch `feat/slice-7-rules-export` at `621ab50`, merged to `main` 
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic exports the rules of one insurer on live and reads the summary.
+- [ ] Manual check: Nic exports the rules of one insurer on labs and reads the summary.
 
 **Dependencies:** Task 3
 
@@ -289,7 +289,7 @@ Status: done. Branch `feat/slice-7-rules-export` at `621ab50`, merged to `main` 
 
 #### Task 5: Batches
 
-Status: done. Branch `feat/slice-7-batches` at `97019df`, merged to `main` on 2026-11-27. Nic's manual check on live (the largest real scheme, with its sizes) is still open. Open item: `checkBundle` accepts a `maxBytes` limit below `MIN_BATCH_BYTES` (1024), but the spec says that the limit is at least 1024. Import uses `limits` only for information.
+Status: done. Branch `feat/slice-7-batches` at `97019df`, merged to `main` on 2026-11-27. Nic's manual check: done on labs with scheme 15272 (2026-11-28), which is enough (Nic, 2026-11-29). Open item: `checkBundle` accepts a `maxBytes` limit below `MIN_BATCH_BYTES` (1024), but the spec says that the limit is at least 1024. Import uses `limits` only for information.
 
 **Description:** Split each kind into batches under a size limit, with working defaults that Nic can change in the panel. A large lookup splits into row batches. Each batch lists the batches that it depends on. The panel shows each batch, its size, and the total. The separate-files shape streams each batch, so that a very large cut does not build one zip in memory.
 
@@ -303,7 +303,7 @@ Status: done. Branch `feat/slice-7-batches` at `97019df`, merged to `main` on 20
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic exports the largest real scheme on live and records the sizes.
+- [x] Manual check: Nic exports the largest real scheme and records the sizes. Done on labs with scheme 15272.
 
 **Dependencies:** Task 4
 
@@ -316,14 +316,14 @@ Status: done. Branch `feat/slice-7-batches` at `97019df`, merged to `main` on 20
 
 ### Checkpoint 2: Export complete
 - [ ] Tests pass and the build is clean.
-- [ ] Nic's export of the largest scheme sets the batch and zip limits. The spec and this plan record them. The labs export of scheme 15272 on 2026-11-28 is recorded. Nic still sets the limits.
+- [x] Nic's export of the largest scheme sets the batch and zip limits. The spec and this plan record them. Nic kept the working defaults on 2026-11-29, from the labs exports of 15272 and 2313. Labs is enough: no live export is needed.
 - [x] Write the Claude Design brief for the export and import panels in `design/`. Nic accepted the handoff on 2026-11-27.
-- [ ] Tasks 5a, 5b, and 5c are done.
-- [ ] Review with Nic before the import work.
+- [x] Tasks 5a, 5b, and 5c are done. Nic accepted the labs exports of scheme 2313 on 2026-11-28 and 2026-11-29 as their manual checks. One more read of 2313 after a reload confirms the three fixes of 2026-11-29 (insurer labels, cut boxes, unnamed lookups).
+- [x] Review with Nic before the import work. A Q&A on 2026-11-29. The spec records the answers under "Nic's answers of 2026-11-29".
 
 #### Task 5a: Historic items
 
-Status: done. Branch `feat/slice-7-historic`, merged to `main` on 2026-11-28. Nic's manual check on labs is still open. Core's source cannot confirm assumption 8, so the missing-question group is kept by default. The panel section is interim, and Task 5c rebuilds it.
+Status: done. Branch `feat/slice-7-historic`, merged to `main` on 2026-11-28. Nic's manual check on labs: done with scheme 2313 (555, 9, and 7 historic rules), accepted on 2026-11-29. Core's source cannot confirm assumption 8, so the missing-question group is kept by default. The panel section is interim, and Task 5c rebuilds it.
 
 **Description:** After Read, code finds historic items with the signals in the spec under "Historic items". The plan shows a count for each signal. Each group is left out by default, except the missing-question signal until assumption 8 is confirmed. The person can put a group back, or one item. Each item left out goes in `unmoved` with the signal as its reason.
 
@@ -352,7 +352,7 @@ Status: done. Branch `feat/slice-7-historic`, merged to `main` on 2026-11-28. Ni
 
 #### Task 5b: Reference-only lookups
 
-Status: done. Branch `feat/slice-7-reference-lookups`, merged to `main` on 2026-11-28. Nic's manual check on labs is still open. The existing lookup exclusion became the reference-only choice, so there is one mechanism. The size is the length of the JSON text of the rows, worked out once for each read.
+Status: done. Branch `feat/slice-7-reference-lookups`, merged to `main` on 2026-11-28. Nic's manual check on labs: done with scheme 2313, whose bundle was 21.8 MB with the six largest lookups as references only, accepted on 2026-11-29. The existing lookup exclusion became the reference-only choice, so there is one mechanism. The size is the length of the JSON text of the rows, worked out once for each read.
 
 **Description:** The plan lists the lookups of the cut by size, largest first. For each lookup, the person can choose "Reference only". The bundle then holds the lookup's name and columns with no rows, and its references are not held. Import must find a target lookup with the same name and the same columns, or block the units that need it. This extends the existing exclusion of a lookup, which keeps no columns.
 
@@ -377,7 +377,7 @@ Status: done. Branch `feat/slice-7-reference-lookups`, merged to `main` on 2026-
 
 #### Task 5c: Export panel to the artboards
 
-Status: done. Branch `feat/slice-7-export-panel`, merged to `main` on 2026-11-28. Nic's manual check on labs is still open. A static render with 1,135 endorsements and 33 lookups did not scroll sideways at 500 or 1,100 pixels, and the dark theme follows the tokens. `design/README.md` lists where the build differs from E02 to E06.
+Status: done. Branch `feat/slice-7-export-panel`, merged to `main` on 2026-11-28. Nic's manual check on labs: done with scheme 2313, accepted on 2026-11-29. A static render with 1,135 endorsements and 33 lookups did not scroll sideways at 500 or 1,100 pixels, and the dark theme follows the tokens. `design/README.md` lists where the build differs from E02 to E06.
 
 **Description:** Rebuild the export panel to artboards E01 to E06, with E18a for narrow width and E19a for the dark theme. Three cards in the order of the work: Read, Cut, Bundle. Check boxes in two or three columns. The batch plan is a table that scrolls sideways in its own box. The long read shows a progress bar and a status line. The Cut card holds the historic groups of Task 5a and the lookup list of Task 5b. The reads, the cut, the batches, and the bundle do not change.
 
@@ -414,7 +414,7 @@ Status: done. Branch `feat/slice-7-export-panel`, merged to `main` on 2026-11-28
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic loads a live export on dev, then a copy with one file removed.
+- [ ] Manual check: Nic loads a labs export on dev, then a copy with one file removed.
 
 **Dependencies:** Task 1
 
@@ -438,7 +438,7 @@ Status: done. Branch `feat/slice-7-export-panel`, merged to `main` on 2026-11-28
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic maps a live export on dev, with one insurer created and one re-targeted.
+- [ ] Manual check: Nic maps a labs export on dev, with one insurer created and one re-targeted.
 
 **Dependencies:** Task 6
 
@@ -477,7 +477,7 @@ Status: done. Branch `feat/slice-7-export-panel`, merged to `main` on 2026-11-28
 
 ### Checkpoint 3: Import proposal
 - [ ] Tests pass and the build is clean.
-- [ ] Nic loads a live export on dev, resolves every mapping, and sees a ready proposal. Nothing is written.
+- [ ] Nic loads a labs export on dev, resolves every mapping, and sees a ready proposal. Nothing is written.
 
 ### Phase 4: Import write
 
@@ -511,6 +511,8 @@ Status: done. Branch `feat/slice-7-export-panel`, merged to `main` on 2026-11-28
 - [ ] A test with offset target ids finds no source id in any write body.
 - [ ] After Confirm, the scheme exists with the chosen insurers, and each read-back row matches.
 - [ ] A lookup with an exact name match on the target is reused, not created again.
+- [ ] A held lookup writes in the parts of the bundle, one part at a time, and the row count reads back after each part. The panel shows the progress (Nic, 2026-11-29).
+- [ ] A reference-only lookup with no match on the target, and no target lookup picked, is created with its columns and no rows. The proposal, the result, and `summary.md` mark it and name each rule and question that uses it (Nic, 2026-11-29).
 - [ ] A failure in one record marks the step and lists which records exist. Dependent steps do not run.
 
 **Verification:**
@@ -530,7 +532,7 @@ Status: done. Branch `feat/slice-7-export-panel`, merged to `main` on 2026-11-28
 
 #### Task 11: Steps for the question set and the rules
 
-**Description:** The question set saves on the new scheme with lookup ids mapped. Assist reads back the saved set and resolves each risk group by name. Publish is a step that the person can leave out. Then each rule is created with insurer, lookup, endorsement, and risk-group references mapped. A rule under any insurer that the target refuses does not move, and the result says why (R3).
+**Description:** The question set saves on the new scheme with lookup ids mapped. Assist reads back the saved set and resolves each risk group by name. Publish is a step that the person can choose. It is off by default (Nic, 2026-11-29). Then each rule is created with insurer, lookup, endorsement, and risk-group references mapped. A rule under any insurer that the target refuses does not move, and the result says why (R3).
 
 **Acceptance criteria:**
 - [ ] Risk-group, lookup, endorsement, template, insurer, and type ids in each rule body are target ids. A test with offset target ids proves it.
@@ -596,7 +598,7 @@ Status: done. Branch `feat/slice-7-export-panel`, merged to `main` on 2026-11-28
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic exports a scheme with templates on live.
+- [ ] Manual check: Nic exports a scheme with templates on labs.
 
 **Dependencies:** Task 5
 

@@ -95,13 +95,24 @@ Nic's answers of 2026-11-27:
 | Model | None. Export, mapping, and import are deterministic code. |
 | Slice order | Approved as written in [Changes to the slice order](#changes-to-the-slice-order). |
 | Zip library | Add `fflate`. |
-| Size limits | Start with working defaults. Nic exports the largest real scheme on live, and the measure sets the limits. The first measure, on labs on 2026-11-28, is in [Measures](#measures). The defaults stay until Nic sets them. |
+| Size limits | Set by Nic on 2026-11-29: the working defaults stay. 500 rules or 20 MB in a batch, 250,000 rows in a lookup part, and a zip below 50 MB. The person can change the batch limits in the panel. The labs measures in [Measures](#measures) are enough; no live measure is needed. |
 | Historic items | Added by Nic on 2026-11-28. After Read, code finds historic items by fixed signals and leaves them out by default. The person can put each group back. Each item left out goes in `unmoved` with its reason. See [Historic items](#historic-items). |
 | Reference-only lookups | Added by Nic on 2026-11-28. The person can export a large lookup as a reference only: its name and columns, with no rows. Import must find it on the target by exact name and the same columns. Every excluded lookup is a reference only. The reference holds `lookup`: the columns and the row count at export. |
 | Missing insurer | Import offers to create it on the target as a step behind Confirm. The person can instead pick an existing target insurer. |
 | Cut by risk group | All main pages always go with the cut. |
 | Re-target | The import proposal can map one source insurer to another target insurer. Its endorsements and rules then move to that insurer. Slice 8 reuses this mapping. |
 | Summary | Markdown, `summary.md`. |
+
+Nic's answers of 2026-11-29, at Checkpoint 2:
+
+| Decision | Choice |
+|---|---|
+| Live export | Labs is enough. Checkpoint 2 and the export manual checks use labs. Export still works on live. |
+| Import test route | Export on labs, import on dev. |
+| Missing reference-only lookup | When the target has no lookup with the same name and columns, import offers to create it with its columns and no rows. The person can instead pick a target lookup. The proposal, the result, and `summary.md` mark each empty create and name each rule and question that uses it, because an `In_File` test against an empty lookup gives a different result with no error. |
+| Publish | Import saves the question set. Publish is a choice in the proposal, off by default. |
+| Large held lookups | Import writes each held lookup in the parts of the bundle, one part at a time, and reads back the row count after each part. The panel shows the progress. Measure the time on dev with a small lookup first. |
+| Order of work | Tasks 6 and 9 run in parallel. |
 
 ## Changes to the slice order
 
@@ -119,10 +130,10 @@ This slice changes three rows of the brief. Nic approved the change on 2026-11-2
 2. The bundle holds scheme configuration only. It holds no case or client data. The browser builds it and the Worker never receives it.
 3. The bundle records the source environment name and the source scheme id and name. It records no user name, account, or token.
 4. Import maps by name on the target: insurers by name, lookups by exact name, templates by name, endorsements by identifier within the insurer. The person reviews every mapping. Equal numeric ids across environments prove nothing.
-5. An insurer that is not on the target gets one of two choices: create it from the source record, or pick an existing target insurer. An insurer with no choice blocks the parts that need it.
-6. A rule under any insurer needs R3 on the target environment. Where R3 is absent, the rule does not move, and the result says why.
+5. An insurer that is not on the target gets one of two choices: create it from the source record, or pick an existing target insurer. An insurer with no choice blocks the parts that need it. Confirmed by Nic on 2026-11-29.
+6. A rule under any insurer needs R3 on the target environment. Where R3 is absent, the rule does not move, and the result says why. Nic said on 2026-11-29 that R3 is on dev, labs, and beta.
 7. The import map in browser storage holds ids and names only. That matches the rule for job and ledger state.
-8. A rule whose condition names a question that is not in the question set cannot fire on the target. Core's source cannot confirm it: the scheme rule engine is in the legacy library, which has no source in Core (contract question 41, `docs/specs/done/slice-3-rules-view.md`). `QuoteApi/BLL/RuleEvaluationService.cs` evaluates question-set validators and triggers only. So that signal is counted and kept by default. The person can leave the group out.
+8. A rule whose condition names a question that is not in the question set cannot fire on the target. Core's source cannot confirm it: the scheme rule engine is in the legacy library, which has no source in Core (contract question 41, `docs/specs/done/slice-3-rules-view.md`). `QuoteApi/BLL/RuleEvaluationService.cs` evaluates question-set validators and triggers only. So that signal is counted and kept by default. The person can leave the group out. Nic kept this default on 2026-11-29. It stays open until a person who knows the legacy engine confirms it.
 
 ## Facts from Core
 
@@ -359,7 +370,7 @@ Never:
 
 ## Open questions
 
-1. Which working defaults should the batch and zip limits start with? Nic's export of the largest real scheme on live sets the final values. The labs measure in [Measures](#measures) suggests that the rule limit can rise: 500 rules make only about 1 MB. The size limit of 20 MiB gave 15 lookup batches. Nic decides both.
+None. Nic answered open question 1 (the batch and zip limits) on 2026-11-29. See [Decisions for this slice](#decisions-for-this-slice).
 
 ## Follow-ups
 
