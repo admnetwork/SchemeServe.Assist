@@ -10,6 +10,22 @@ export const ENVIRONMENTS: Readonly<Record<EnvironmentName, Environment>> = {
   live: { name: "live", base: "https://api.schemeserve.com" },
 };
 
+// The origin of the Azure storage account of each environment. The template export reads a template file from a signed
+// link to this account (slice 7 Task 13). Source: the archive path of Core's settings,
+// SchemeServe.BaseApi/appsettings.Dev.base.json:19, appsettings.Beta.base.json:19, appsettings.Labs.base.json:19, and
+// appsettings.Production.base.json:19. Labs and live share one account. Nic's labs export confirms it.
+export const TEMPLATE_FILE_ORIGINS: Readonly<Record<EnvironmentName, string>> = {
+  dev: "https://schemeservedevuk.blob.core.windows.net",
+  labs: "https://schemeservelive.blob.core.windows.net",
+  beta: "https://schemeservebetauk.blob.core.windows.net",
+  live: "https://schemeservelive.blob.core.windows.net",
+};
+
+// The container of the template files. Core reads a template file from the "archive" container
+// (DocumentTemplatesApi/DAL/DocumentTemplateData.cs:39, :81, SchemeServe.Libs/SchemeServe.Core.IO/Blobs/BlobService.cs:35,
+// ArchiveContainer.cs:9).
+export const TEMPLATE_FILE_PATH = "/archive/";
+
 // The environments where the emails that the platform sends go to real people. Core does not read sendAllEmailsTo, so
 // emails go to the scheme's own recipients (QA/BLL/CaseRecordCreationService.cs:2449-2496, R11). Dev has no warning.
 // Live is read-only. The email warning of the Confirm box and the status warning "Real emails" both read this set.

@@ -89,11 +89,12 @@ const KIND_LABELS: Readonly<Record<BundleKind, string>> = {
 const ITEM_LABELS: Readonly<Record<ExclusionChoice["kind"], string>> = { lookup: "Lookup", endorsement: "Endorsement", template: "Template" };
 
 // The label of a lookup, an endorsement, or a template. A lookup also shows its row count and the size of its rows.
-// An endorsement also shows its insurer. A template shows its insurer and the size of its file.
+// An endorsement also shows its insurer. A template shows its insurer and the size of its file, as "file", because the
+// batch holds the file as base64, which is a third larger.
 export function itemLabel(item: ExclusionChoice): string {
   const name = `${ITEM_LABELS[item.kind]} ${item.name || String(item.sourceId)}`;
   if (item.kind === "endorsement") return item.insurer ? `${name}, ${item.insurer}` : name;
-  if (item.kind === "template") return [name, ...(item.insurer ? [item.insurer] : []), ...(item.bytes === undefined ? [] : [sizeText(item.bytes)])].join(", ");
+  if (item.kind === "template") return [name, ...(item.insurer ? [item.insurer] : []), ...(item.bytes === undefined ? [] : [`file ${sizeText(item.bytes)}`])].join(", ");
   if (item.rows === undefined || item.bytes === undefined) return name;
   return `${name}, ${plural(item.rows, "row", "rows")}, ${sizeText(item.bytes)}`;
 }

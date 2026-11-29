@@ -451,7 +451,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         for (const [index, { documentTemplateId }] of templates.entries()) {
           if (!isCurrent()) return { kind: "dropped" };
           progress(`Assist read ${index} of ${templates.length} templates.`, { done: index, total: templates.length });
-          const result = await readTemplate(api, fetch, documentTemplateId, isCurrent);
+          const result = await readTemplate(api, fetch, documentTemplateId, environment, isCurrent);
           if (result.ok) templateReads.set(documentTemplateId, result.data);
           else if (result.kind === "stopped") return { kind: "dropped" };
           else if (result.kind === "bad-path") templateReads.set(documentTemplateId, "unreadable");

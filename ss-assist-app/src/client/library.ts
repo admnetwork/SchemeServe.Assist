@@ -1,4 +1,5 @@
 import type { TemplateRead, UnreadTemplate } from "../domain/bundle/templates";
+import { TEMPLATE_FILE_ORIGINS, TEMPLATE_FILE_PATH, type EnvironmentName } from "../domain/environments";
 import type { DocumentTemplateItem, LibraryEndorsement } from "../domain/rules/library";
 import type { ApiClient, ApiResult } from "./api";
 import type { FetchLike } from "./auth";
@@ -221,15 +222,16 @@ export function createEndorsement(api: ApiClient, body: EndorsementCreateBody): 
 //    the bytes of a template file. So the browser fetches the link, as the experiment did
 //    (ss-intent-assistant/public/client.js:586-616).
 // The link is short-lived, so the file read follows the record read at once. The link is signed, so the file read sends
-// no token and no cookie. It never follows a redirect, and it goes only to an https host under blob.core.windows.net
-// with no user, password, or port. The link never goes in a result, a text, or a log.
-
-const BLOB_HOST_SUFFIX = ".blob.core.windows.net";
+// no token and no cookie. It never follows a redirect. It goes only to the archive container of the storage account of
+// the session's environment (TEMPLATE_FILE_ORIGINS in domain/environments.ts, from Core's settings), by an exact compare
+// of the origin, with no user, password, or port. A wildcard of blob.core.windows.net would let a link to any storage
+// account through. The link never goes in a result, a text, or a log.
 
 export type TemplateFileResult = { ok: true; bytes: Uint8Array } | { ok: false; kind: "bad-link" | "network" } | { ok: false; kind: "http"; status: number };
 
-// The link as a URL when Assist may fetch it, else undefined.
-function templateFileUrl(link: unknown): URL | undefined {
+// The link as a URL when Assist may fetch it, else undefined. The URL parser has already removed dot segments, so the
+// path check sees the real container.
+function templateFileUrl(link: unknown, environment: EnvironmentName): URL | undefined {
   if (typeof link !== "string") return undefined;
   let url: URL;
   try {
@@ -237,15 +239,15 @@ function templateFileUrl(link: unknown): URL | undefined {
   } catch {
     return undefined;
   }
-  const host = url.hostname.toLowerCase();
-  if (url.protocol !== "https:" || !host.endsWith(BLOB_HOST_SUFFIX) || host.length <= BLOB_HOST_SUFFIX.length) return undefined;
-  if (url.username !== "" || url.password !== "" || url.port !== "") return undefined;
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "" || url.port !== "") return undefined;
+  if (url.origin !== TEMPLATE_FILE_ORIGINS[environment]) return undefined;
+  if (!url.pathname.startsWith(TEMPLATE_FILE_PATH) || url.pathname.length <= TEMPLATE_FILE_PATH.length) return undefined;
   return url;
 }
 
 // GET the file of a signed template link, with no token, no cookie, no redirect, and no referrer.
-export async function readTemplateFile(send: FetchLike, link: unknown): Promise<TemplateFileResult> {
-  const url = templateFileUrl(link);
+export async function readTemplateFile(send: FetchLike, link: unknown, environment: EnvironmentName): Promise<TemplateFileResult> {
+  const url = templateFileUrl(link, environment);
   if (url === undefined) return { ok: false, kind: "bad-link" };
   let response: Response;
   try {
@@ -270,7 +272,13 @@ export function documentTemplatePath(id: number): string {
 // read other than 403 and 404 goes to the caller. "stopped" means that the read is no longer current.
 export type TemplateReadResult = { ok: true; data: TemplateRead | UnreadTemplate } | Extract<ApiResult, { ok: false }> | { ok: false; kind: "stopped" };
 
-export async function readTemplate(api: ApiClient, send: FetchLike, id: number, isCurrent: IsCurrent = () => true): Promise<TemplateReadResult> {
+export async function readTemplate(
+  api: ApiClient,
+  send: FetchLike,
+  id: number,
+  environment: EnvironmentName,
+  isCurrent: IsCurrent = () => true,
+): Promise<TemplateReadResult> {
   if (!isId(id)) return { ok: false, kind: "bad-path" };
   const result = await api.get(documentTemplatePath(id));
   if (!result.ok) {
@@ -284,8 +292,10 @@ export async function readTemplate(api: ApiClient, send: FetchLike, id: number, 
     return { ok: true, data: "unreadable" };
   }
   if (typeof record.fileUrl !== "string" || record.fileUrl.trim() === "") return { ok: true, data: "no-file" };
-  const file = await readTemplateFile(send, record.fileUrl);
+  const file = await readTemplateFile(send, record.fileUrl, environment);
   if (!isCurrent()) return { ok: false, kind: "stopped" };
   if (!file.ok) return { ok: true, data: file.kind === "bad-link" ? "bad-link" : "file-unreadable" };
-  return { ok: true, data: { documentTemplateId: id, record, file: { fileExtension: record.fileExtension, bytes: file.bytes } } };
+  // The record keeps no signed link, so the link does not stay in memory with the reads.
+  const { fileUrl: _link, ...kept } = record;
+  return { ok: true, data: { documentTemplateId: id, record: kept, file: { fileExtension: record.fileExtension, bytes: file.bytes } } };
 }

@@ -1,4 +1,4 @@
-import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
+import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName, TEMPLATE_FILE_ORIGINS } from "../domain/environments";
 import { checkAccess, isLocalDev, type AccessAllowed } from "./access";
 import { loadAccessConfig, type KeyEnv } from "./keys";
 import { workersAiDecider, workersAiModel, type ModelEnv } from "./model";
@@ -21,14 +21,16 @@ const DENIED_TEXT = {
     "Your SchemeServe sign-in is limited. Set up two-factor sign-in in SchemeServe, sign in again, then reload this page.",
 } as const;
 
-// The host of the template files. The template export reads each file from the signed link that Core gives
-// (slice 7 Task 13, DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85). The browser sends no token and no cookie
-// to it (src/client/library.ts, readTemplateFile).
-const TEMPLATE_FILE_HOST = "https://*.blob.core.windows.net";
-
-// connect-src holds 'self', the given API bases, and, when there is an API base, the host of the template files.
+// connect-src holds 'self', the given API bases, and the storage account of each of those bases, once each. The
+// template export reads each file from the signed link that Core gives (slice 7 Task 13,
+// DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85). Only the account of an allowed environment is allowed, never
+// a wildcard of blob.core.windows.net, which any storage account matches. The browser sends no token and no cookie to it
+// (src/client/library.ts, readTemplateFile).
 function contentSecurityPolicy(bases: readonly string[]): string {
-  const connect = bases.length === 0 ? ["'self'"] : ["'self'", ...bases, TEMPLATE_FILE_HOST];
+  const files = Object.values(ENVIRONMENTS)
+    .filter((environment) => bases.includes(environment.base))
+    .map((environment) => TEMPLATE_FILE_ORIGINS[environment.name]);
+  const connect = ["'self'", ...bases, ...new Set(files)];
   return [
     "default-src 'self'",
     `connect-src ${connect.join(" ")}`,
