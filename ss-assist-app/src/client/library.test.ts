@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
-import { getDocumentTemplates, getEndorsementLibrary, getEndorsementRecords, LIBRARY_PAGE_SIZE } from "./library";
+import { getDocumentTemplates, getEndorsementLibrary, getEndorsementRecords, LIBRARY_PAGE_SIZE, readTemplate, readTemplateFile } from "./library";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -217,5 +217,120 @@ describe("getEndorsementRecords", () => {
     if (!result.ok) throw new Error("expected the records");
     expect(result.data.items).toHaveLength(1);
     expect(result.data.reported).toBe(2);
+  });
+});
+
+// Template export, slice 7 Task 13. The record comes from GET /documenttemplates/{id} with the session. Its fileUrl is
+// a signed link to Azure storage (DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85). Assist fetches the link
+// bare. Synthetic data only.
+describe("readTemplate", () => {
+  const LINK = "https://synthstore.blob.core.windows.net/archive/7/documenttemplate_id_8401_2.docx?sv=1&sig=synthetic";
+  const BYTES = new Uint8Array([80, 75, 3, 4, 0, 255]);
+
+  function record(id = 8401, fields: Record<string, unknown> = {}) {
+    return { documentTemplateId: id, schemeId: SCHEME_ID, insurerId: 0, name: "Synth schedule", type: "DOCX", fileExtension: "docx", fileUrl: LINK, history: 2, ...fields };
+  }
+
+  // The API answers the record. Storage answers the file.
+  function routes(answer: { record?: () => Response; file?: () => Response | Promise<Response> } = {}) {
+    const fake = fakeFetch((url) => {
+      if (url.startsWith("https://synthstore.blob.core.windows.net/")) return answer.file ? answer.file() : new Response(BYTES, { status: 200 });
+      return answer.record ? answer.record() : json(200, record());
+    });
+    const real = createApiClient(devSession(), { fetch: fake.fetch });
+    return { api: real, fake };
+  }
+
+  it("reads the record with the session, then the file from the signed link with no token, no cookie, and no redirect", async () => {
+    const { api, fake } = routes();
+    const result = await readTemplate(api, fake.fetch, 8401);
+    expect(result).toEqual({ ok: true, data: { documentTemplateId: 8401, record: record(), file: { fileExtension: "docx", bytes: BYTES } } });
+    expect(fake.calls.map((call) => call.url)).toEqual([`${DEV}/documenttemplates/8401`, LINK]);
+    const file = fake.calls[1];
+    expect(file.init.method).toBe("GET");
+    expect(file.init.credentials).toBe("omit");
+    expect(file.init.redirect).toBe("error");
+    expect(file.init.referrerPolicy).toBe("no-referrer");
+    expect(new Headers(file.init.headers).get("Authorization")).toBeNull();
+  });
+
+  it("gives not-found for a 404 and forbidden for a 403 on the record, and reads no file", async () => {
+    const missing = routes({ record: () => json(404, { error: "synthetic" }) });
+    expect(await readTemplate(missing.api, missing.fake.fetch, 8401)).toEqual({ ok: true, data: "not-found" });
+    const refused = routes({ record: () => json(403, { error: "synthetic" }) });
+    expect(await readTemplate(refused.api, refused.fake.fetch, 8401)).toEqual({ ok: true, data: "forbidden" });
+    expect(refused.fake.calls).toHaveLength(1);
+  });
+
+  it("gives no-file when the record has no file link, and unreadable for a record of another id or with no extension", async () => {
+    const noLink = routes({ record: () => json(200, record(8401, { fileUrl: null })) });
+    expect(await readTemplate(noLink.api, noLink.fake.fetch, 8401)).toEqual({ ok: true, data: "no-file" });
+    const other = routes({ record: () => json(200, record(8499)) });
+    expect(await readTemplate(other.api, other.fake.fetch, 8401)).toEqual({ ok: true, data: "unreadable" });
+    const noExtension = routes({ record: () => json(200, record(8401, { fileExtension: null })) });
+    expect(await readTemplate(noExtension.api, noExtension.fake.fetch, 8401)).toEqual({ ok: true, data: "unreadable" });
+    expect([...noLink.fake.calls, ...other.fake.calls, ...noExtension.fake.calls].some((call) => call.url.includes("blob"))).toBe(false);
+  });
+
+  it("gives file-unreadable when storage refuses the file or the fetch fails", async () => {
+    const refused = routes({ file: () => new Response("synthetic", { status: 403 }) });
+    expect(await readTemplate(refused.api, refused.fake.fetch, 8401)).toEqual({ ok: true, data: "file-unreadable" });
+    const failed = routes({
+      file: () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    expect(await readTemplate(failed.api, failed.fake.fetch, 8401)).toEqual({ ok: true, data: "file-unreadable" });
+  });
+
+  it("gives other failures of the record read to the caller", async () => {
+    const broken = routes({ record: () => json(500, { error: "synthetic" }) });
+    const result = await readTemplate(broken.api, broken.fake.fetch, 8401);
+    expect(result).toMatchObject({ ok: false, kind: "http", status: 500 });
+  });
+
+  it("stops before the file when the read is no longer current", async () => {
+    const { api, fake } = routes();
+    // The read is current until the record arrives.
+    const result = await readTemplate(api, fake.fetch, 8401, () => fake.calls.length === 0);
+    expect(result).toEqual({ ok: false, kind: "stopped" });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("sends no request for a template id that is not a whole number", async () => {
+    const { api, fake } = routes();
+    expect(await readTemplate(api, fake.fetch, 0)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toEqual([]);
+  });
+});
+
+describe("readTemplateFile", () => {
+  it("refuses a link that is not https on a host under blob.core.windows.net, before any request", async () => {
+    const fake = fakeFetch(() => new Response(new Uint8Array([1]), { status: 200 }));
+    const refused = [
+      "http://synthstore.blob.core.windows.net/a.docx",
+      "https://synthstore.blob.core.windows.net.example.com/a.docx",
+      "https://example.com/a.docx?x=.blob.core.windows.net",
+      "https://.blob.core.windows.net/a.docx",
+      "https://user:secret@synthstore.blob.core.windows.net/a.docx",
+      "https://synthstore.blob.core.windows.net:8443/a.docx",
+      "not a link",
+      42,
+      null,
+    ];
+    for (const link of refused) expect(await readTemplateFile(fake.fetch, link), String(link)).toEqual({ ok: false, kind: "bad-link" });
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("gives the bytes of the file", async () => {
+    const fake = fakeFetch(() => new Response(new Uint8Array([9, 8, 7]), { status: 200 }));
+    expect(await readTemplateFile(fake.fetch, "https://synthstore.blob.core.windows.net/a.docx?sig=synthetic")).toEqual({ ok: true, bytes: new Uint8Array([9, 8, 7]) });
+  });
+
+  it("gives the status of a failed answer, and never the link", async () => {
+    const fake = fakeFetch(() => new Response("synthetic", { status: 404 }));
+    const result = await readTemplateFile(fake.fetch, "https://synthstore.blob.core.windows.net/a.docx?sig=synthetic");
+    expect(result).toEqual({ ok: false, kind: "http", status: 404 });
+    expect(JSON.stringify(result)).not.toContain("sig=");
   });
 });

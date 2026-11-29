@@ -457,6 +457,77 @@ describe("useExport and 429", () => {
       expect(logged).toHaveBeenCalledWith("Assist export:", thrown);
     });
   });
+
+  // Template export, slice 7 Task 13. The record comes from the API, and the file from a signed link to storage.
+  describe("templates", () => {
+    const LINK = "https://synthstore.blob.core.windows.net/archive/7/documenttemplate_id_8401_1.docx";
+    const TEMPLATE_KINDS: BundleKind[] = [...KINDS, "templates"];
+
+    function templateRoutes(file: FetchHandler = () => new Response(new Uint8Array([80, 75, 3, 4]), { status: 200 }), replaced: Record<string, FetchHandler> = {}) {
+      return routes({}, {}, {
+        [`${LIVE}/documenttemplates/`]: () => json(200, page([{ documentTemplateId: 8401, name: "Synth schedule", insurerId: 5, schemeId: SCHEME_ID }])),
+        [`${LIVE}/documenttemplates/8401`]: () =>
+          json(200, { documentTemplateId: 8401, schemeId: SCHEME_ID, insurerId: 5, name: "Synth schedule", type: "DOCX", fileExtension: "docx", fileUrl: `${LINK}?sig=synthetic`, enabled: true }),
+        [LINK]: file,
+        ...replaced,
+      });
+    }
+
+    async function readTemplates(api: ReturnType<typeof templateRoutes>) {
+      const { result } = renderExport(api.fake.fetch);
+      await act(async () => {
+        const pending = result.current.read(SCHEME_ID, "saved", TEMPLATE_KINDS);
+        await vi.runAllTimersAsync();
+        await pending;
+      });
+      return result.current.stateFor(SCHEME_ID);
+    }
+
+    it("reads each template and its file, and offers the template in the cut", async () => {
+      vi.useFakeTimers();
+      const api = templateRoutes();
+      const state = await readTemplates(api);
+      expect(state.status).toBe("ready");
+      if (state.status !== "ready") return;
+      expect(state.plan.exclusions).toContainEqual({ kind: "template", sourceId: 8401, name: "Synth schedule", insurer: "Synth Insurer", excluded: false, bytes: 4 });
+      expect(state.plan.batchList.map((batch) => batch.file)).toContain("templates-1.json");
+      expect(state.plan.unmoved).toBe(0);
+      expect(state.plan.sources.find((source) => source.id === "export-template-files")?.size).toEqual({ templates: 1, bytes: 4 });
+      // The file read goes to storage with no token and no cookie.
+      const file = api.fake.calls.find((call) => call.url.startsWith(LINK));
+      expect(file?.init.credentials).toBe("omit");
+      expect(new Headers(file?.init.headers).get("Authorization")).toBeNull();
+    });
+
+    it("goes on when storage refuses the file, and lists the template as unmoved in the plan", async () => {
+      vi.useFakeTimers();
+      const state = await readTemplates(templateRoutes(() => new Response("synthetic", { status: 403 })));
+      expect(state.status).toBe("ready");
+      if (state.status !== "ready") return;
+      expect(state.plan.unmoved).toBe(1);
+      expect(state.plan.exclusions.some((item) => item.kind === "template")).toBe(false);
+    });
+
+    it("fails with the templates text when the template list cannot be read", async () => {
+      vi.useFakeTimers();
+      const state = await readTemplates(templateRoutes(undefined, { [`${LIVE}/documenttemplates/`]: () => json(403, {}) }));
+      expect(state).toEqual({ status: "failed", reason: `${EXPORT_TEXT.templatesUnreadable} SchemeServe returned status 403.` });
+    });
+
+    it("does not read a template file without the Templates kind", async () => {
+      vi.useFakeTimers();
+      const api = templateRoutes();
+      const { result } = renderExport(api.fake.fetch);
+      await act(async () => {
+        const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+        await vi.runAllTimersAsync();
+        await pending;
+      });
+      expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
+      expect(api.callsTo(`${LIVE}/documenttemplates/8401`)).toBe(0);
+      expect(api.fake.calls.some((call) => call.url.startsWith(LINK))).toBe(false);
+    });
+  });
 });
 
 describe("unexpectedReason", () => {

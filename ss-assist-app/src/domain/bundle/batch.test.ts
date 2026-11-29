@@ -404,3 +404,67 @@ describe("planBatches dependency order", () => {
     }
   });
 });
+
+// Templates in their own batches. Plan: Task 13. Templates 8401+, with small synthetic base64 text.
+describe("planBatches and templates", () => {
+  function templateRecord(id: number, base64: string): BundleRecord {
+    return {
+      unit: { kind: "template", sourceId: id },
+      sourceIds: [
+        { path: "documentTemplateId", idKind: "template", sourceId: id },
+        { path: "schemeId", idKind: "scheme", sourceId: 101 },
+      ],
+      body: { schemeId: 101, insurerId: 0, name: `Synth template ${id}`, type: "DOCX", file: { fileExtension: "docx", size: (base64.length * 3) / 4, base64 } },
+    };
+  }
+
+  it("puts the templates after the endorsements and before the question set, and the set and the rules depend on them", () => {
+    const set: BundleRecord = {
+      unit: { kind: "question-set", sourceId: 101 },
+      sourceIds: [{ path: "privacyDocumentTemplateId", idKind: "template", sourceId: 8401, match: "8401", at: 0 }],
+      body: { privacyDocumentTemplateId: "8401" },
+    };
+    const batches = planBatches({
+      bundleId: BUNDLE_ID,
+      limits: DEFAULT_BATCH_LIMITS,
+      lookups: [],
+      endorsements: [endorsementRecord(2201, "Body")],
+      templates: [templateRecord(8401, "AAAA"), templateRecord(8402, "AAAA")],
+      questionSet: { records: [set], riskGroups: [] },
+      rules: [
+        // A rule that names template 8402 by DocumentName only.
+        { record: { unit: { kind: "rule", sourceId: 4001 }, sourceIds: [], body: {} }, endorsements: [], templates: [8402] },
+        { record: { unit: { kind: "rule", sourceId: 4002 }, sourceIds: [], body: {} }, endorsements: [] },
+      ],
+    });
+    expect(batches.map((batch) => [batch.file, batch.dependsOn])).toEqual([
+      ["endorsements-1.json", []],
+      ["templates-1.json", []],
+      ["question-set-1.json", ["templates-1.json"]],
+      ["rules-1.json", ["templates-1.json"]],
+    ]);
+  });
+
+  it("counts the base64 text against the size limit, and gives a template larger than the limit its own batch", async () => {
+    const big = "A".repeat(4000);
+    const input: BatchPlanInput = {
+      bundleId: BUNDLE_ID,
+      limits: { ...DEFAULT_BATCH_LIMITS, maxBytes: 2000 },
+      lookups: [],
+      endorsements: [],
+      templates: [templateRecord(8401, "AAAA"), templateRecord(8402, big), templateRecord(8403, "AAAA"), templateRecord(8404, "AAAA")],
+      rules: [],
+    };
+    const batches = planBatches(input);
+    expect(batches.map((batch) => [batch.file, batch.records.map((record) => record.unit.sourceId)])).toEqual([
+      ["templates-1.json", [8401]],
+      ["templates-2.json", [8402]],
+      ["templates-3.json", [8403, 8404]],
+    ]);
+    const { manifest } = await manifestOf(input);
+    for (const batch of manifest.batches) {
+      if (batch.file === "templates-2.json") expect(batch.bytes).toBeGreaterThan(4000);
+      else expect(batch.bytes).toBeLessThanOrEqual(2000);
+    }
+  });
+});

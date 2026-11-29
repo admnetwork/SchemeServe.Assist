@@ -22,8 +22,11 @@ function csp(connect: string): string {
   ].join("; ");
 }
 
-const CSP_DEV = csp(`'self' ${BASES.dev}`);
-const CSP_LOCAL = csp(`'self' ${BASES.dev} ${BASES.labs} ${BASES.beta} ${BASES.live}`);
+// The template export reads each template file from a signed link to Azure storage (slice 7 Task 13,
+// DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85). So connect-src allows that host when it allows an API base.
+const TEMPLATE_FILES = "https://*.blob.core.windows.net";
+const CSP_DEV = csp(`'self' ${BASES.dev} ${TEMPLATE_FILES}`);
+const CSP_LOCAL = csp(`'self' ${BASES.dev} ${BASES.labs} ${BASES.beta} ${BASES.live} ${TEMPLATE_FILES}`);
 const CSP_NONE = csp("'self'");
 
 let pair: TestKeyPair;
@@ -194,7 +197,7 @@ describe("worker access", () => {
       const { env } = fakeEnv(deployment);
       const response = await worker.fetch(get(`https://${host}/apps/assist/`), env);
       expect(response.status).toBe(200);
-      expect(response.headers.get("Content-Security-Policy")).toBe(csp(`'self' ${BASES[deployment]}`));
+      expect(response.headers.get("Content-Security-Policy")).toBe(csp(`'self' ${BASES[deployment]} ${TEMPLATE_FILES}`));
     }
   });
 
