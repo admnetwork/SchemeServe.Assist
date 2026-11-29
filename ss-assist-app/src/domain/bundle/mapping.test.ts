@@ -1,0 +1,394 @@
+import { describe, expect, it } from "vitest";
+import { syntheticBundle } from "../../../test/bundle";
+import { checkBundle } from "./check";
+import {
+  buildMappings,
+  bundleRecords,
+  columnReadsNeeded,
+  insurerFieldProblems,
+  reviewMappings,
+  type Mapping,
+  type MappingChoice,
+  type MappingTarget,
+} from "./mapping";
+import { DEV_TYPE_TABLE, typeTableOf } from "./type-table";
+import { ID_KINDS, type BundleRecord, type Manifest } from "./types";
+
+// Slice 7 Task 7: the mapping review. Synthetic data only. No value comes from inputs/, apart from the dev type table,
+// which is committed configuration.
+// Every target id differs from its source id by a fixed offset, so that a leaked source id fails a test. The dev type
+// ids are fixed, so the source type ids of the bundle differ from them.
+
+const OFFSET = 1000;
+
+function manifestOf(overrides: Partial<Manifest> = {}): Manifest {
+  return {
+    format: { name: "schemeserve-assist-bundle", version: 1 },
+    bundleId: "b-map-1",
+    source: { environment: "labs", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "saved", readAt: "2026-11-29T10:00:00Z" },
+    scheme: {
+      primaryCategory: { sourceId: 4, name: "" },
+      insurers: [
+        { sourceId: 7, name: "Synth Insurer", prefix: "SYN", policyRefPrefix: "SYNP", fullname: "Synth Insurer Limited", regulator: null, tradeDeclaration: null },
+        { sourceId: 8, name: "north synth", prefix: "NS", policyRefPrefix: "NSP", fullname: "North Synth", regulator: "Reg", tradeDeclaration: null },
+        { sourceId: 9, name: "Calder & Partners Re", prefix: "CPR", policyRefPrefix: "CPRP", fullname: "Calder and Partners Re", regulator: null, tradeDeclaration: "Text" },
+      ],
+    },
+    cut: { kinds: ["question-set", "rules", "endorsements", "lookups"], riskGroups: [], insurers: [] },
+    units: [],
+    batches: [],
+    references: [
+      { kind: "insurer", sourceId: 7, name: "Synth Insurer", held: true },
+      { kind: "insurer", sourceId: 8, name: "north synth", held: true },
+      { kind: "insurer", sourceId: 9, name: "Calder & Partners Re", held: true },
+      // An insurer of a held rule that is not on the scheme: the bundle has no record of it.
+      { kind: "insurer", sourceId: 12, name: "", held: false },
+      { kind: "lookup", sourceId: 3, name: "Synth Postcodes", held: true },
+      { kind: "lookup", sourceId: 5, name: "Synth Towns", held: true },
+      { kind: "lookup", sourceId: 6, name: "Synth Areas", held: true },
+      { kind: "lookup", sourceId: 13, name: "Synth Large", held: false, reason: "reference only", lookup: { columns: [{ position: 0, name: "Key", dataType: "nvarchar" }], rowCount: 900000 } },
+      { kind: "lookup", sourceId: 14, name: "Synth Flood", held: false, reason: "reference only", lookup: { columns: [{ position: 0, name: "Postcode", dataType: "nvarchar" }], rowCount: 400000 } },
+      { kind: "lookup", sourceId: 15, name: "Synth Moved", held: false, reason: "reference only", lookup: { columns: [{ position: 0, name: "Key", dataType: "nvarchar" }], rowCount: 10 } },
+      { kind: "endorsement", sourceId: 21, name: "END1", held: true },
+      { kind: "endorsement", sourceId: null, byName: true, name: "END9", held: false, reason: "No endorsement of the source has this identifier." },
+      { kind: "template", sourceId: null, byName: true, name: "Schedule", held: false, reason: "Templates move in a later task." },
+      { kind: "risk-group", sourceId: 11, name: "Buildings", held: true },
+      { kind: "condition-type", sourceId: 104, name: "Get Answer", held: false },
+      { kind: "condition-type", sourceId: 117, name: "get answer lookup", held: false },
+      { kind: "action-type", sourceId: 168, name: "Add Policy Tag", held: false },
+      { kind: "action-type", sourceId: 199, name: "Make Coffee", held: false },
+    ],
+    unmoved: [],
+    ...overrides,
+  };
+}
+
+const RECORDS: BundleRecord[] = [
+  {
+    unit: { kind: "question-set", sourceId: 501 },
+    sourceIds: [
+      { path: "schemeId", idKind: "scheme", sourceId: 501 },
+      { path: "questionSetId", idKind: "question-set", sourceId: 77 },
+      { path: "riskGroups.0.id", idKind: "risk-group", sourceId: 11, name: "Buildings" },
+    ],
+    body: { riskGroups: [{ name: "Buildings" }] },
+  },
+  {
+    unit: { kind: "page", sourceId: "p-1" },
+    sourceIds: [
+      { path: "questions.0.questionId", idKind: "question", sourceId: "q-1" },
+      { path: "questions.0.fileLookup", idKind: "lookup", sourceId: 13, match: "13", at: 0 },
+    ],
+    body: { name: "Property", questions: [{ name: "Postcode", fileLookup: "13" }] },
+  },
+  { unit: { kind: "endorsement", sourceId: 21 }, sourceIds: [{ path: "insurerId", idKind: "insurer", sourceId: 7 }], body: { insurerId: 7, identifier: "END1" } },
+  {
+    unit: { kind: "rule", sourceId: 42 },
+    sourceIds: [
+      { path: "ruleId", idKind: "rule", sourceId: 42 },
+      { path: "insurerId", idKind: "insurer", sourceId: 9 },
+      { path: "conditions.0.conditionId", idKind: "condition", sourceId: 61 },
+      { path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 104, name: "Get Answer" },
+      { path: "conditions.0.testValue", idKind: "lookup", sourceId: 13, match: "13", at: 0 },
+      { path: "conditions.0.parameters.0.parameterValueId", idKind: "parameter", sourceId: 81 },
+      { path: "actions.0.actionId", idKind: "action", sourceId: 71 },
+      { path: "actions.0.actionTypeId", idKind: "action-type", sourceId: 168, name: "Add Policy Tag" },
+    ],
+    body: { insurerId: 9, conditions: [{ conditionTypeId: 104, testValue: "13" }], actions: [{ actionTypeId: 168 }] },
+  },
+  {
+    unit: { kind: "rule", sourceId: 43 },
+    sourceIds: [
+      { path: "insurerId", idKind: "insurer", sourceId: 12 },
+      { path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 117, name: "get answer lookup" },
+      { path: "actions.0.actionTypeId", idKind: "action-type", sourceId: 199, name: "Make Coffee" },
+      { path: "actions.1.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31", at: 0 },
+    ],
+    body: {},
+  },
+];
+
+// The target: every id is the source id plus OFFSET, and names vary.
+function targetOf(overrides: Partial<MappingTarget> = {}): MappingTarget {
+  return {
+    environment: "dev",
+    insurers: [
+      { id: 7 + OFFSET, name: "Synth Insurer" },
+      { id: 8 + OFFSET, name: "North Synth" },
+      { id: 50 + OFFSET, name: "Other Re" },
+    ],
+    lookups: [
+      { id: 3 + OFFSET, name: "Synth Postcodes" },
+      { id: 5 + OFFSET, name: "Synth Towns" },
+      { id: 51 + OFFSET, name: "Synth Towns" },
+      { id: 13 + OFFSET, name: "Synth Large" },
+      { id: 15 + OFFSET, name: "Synth Moved" },
+      { id: 52 + OFFSET, name: "synth areas " },
+    ],
+    lookupColumns: new Map<number, readonly unknown[] | "unread">([
+      [13 + OFFSET, [{ position: 0, name: "Key", dataType: "nvarchar" }]],
+      [15 + OFFSET, [{ position: 0, name: "Code", dataType: "nvarchar" }]],
+    ]),
+    types: typeTableOf("dev"),
+    ...overrides,
+  };
+}
+
+function find(mappings: readonly Mapping[], idKind: string, sourceId: number | string | null, name?: string): Mapping {
+  const found = mappings.find((item) => item.idKind === idKind && item.sourceId === sourceId && (name === undefined || item.name === name));
+  if (!found) throw new Error(`no mapping ${idKind} ${String(sourceId)}`);
+  return found;
+}
+
+describe("buildMappings", () => {
+  const mappings = buildMappings(manifestOf(), RECORDS, targetOf());
+
+  it("covers every id kind of the Id switching table", () => {
+    const kinds = new Set(mappings.map((item) => item.idKind));
+    for (const kind of ID_KINDS) expect(kinds.has(kind), kind).toBe(true);
+  });
+
+  it("matches an exact single name, and never gives the source id as the target", () => {
+    const insurer = find(mappings, "insurer", 7);
+    expect(insurer.state).toBe("matched");
+    expect(insurer.target).toEqual({ id: 7 + OFFSET, name: "Synth Insurer" });
+    const lookup = find(mappings, "lookup", 3);
+    expect(lookup.state).toBe("matched");
+    expect(lookup.target?.id).toBe(3 + OFFSET);
+    for (const item of mappings) if (item.target && item.sourceId !== 0) expect(item.target.id).not.toBe(item.sourceId);
+  });
+
+  it("needs a choice for a case variant, a whitespace variant, or two matches", () => {
+    const variant = find(mappings, "insurer", 8);
+    expect(variant.state).toBe("choice");
+    expect(variant.target).toBeUndefined();
+    expect(variant.candidates).toEqual([{ id: 8 + OFFSET, name: "North Synth" }]);
+    const twice = find(mappings, "lookup", 5);
+    expect(twice.state).toBe("choice");
+    expect(twice.candidates.map(({ id }) => id)).toEqual([5 + OFFSET, 51 + OFFSET]);
+    const spaces = find(mappings, "lookup", 6);
+    expect(spaces.state).toBe("choice");
+    expect(spaces.candidates).toEqual([{ id: 52 + OFFSET, name: "synth areas " }]);
+  });
+
+  it("leaves an insurer with no match not resolved, never as insurer 0", () => {
+    const calder = find(mappings, "insurer", 9);
+    expect(calder.state).toBe("unresolved");
+    expect(calder.target).toBeUndefined();
+    expect(calder.insurer?.fullname).toBe("Calder and Partners Re");
+    expect(calder.uses.map(({ label }) => label)).toEqual(["Rule 42"]);
+    const unknown = find(mappings, "insurer", 12);
+    expect(unknown.state).toBe("unresolved");
+    expect(unknown.insurer).toBeUndefined();
+    expect(unknown.reason).toMatch(/not an insurer of the source scheme/);
+  });
+
+  it("keeps insurer 0 as 0", () => {
+    const manifest = manifestOf({ references: [{ kind: "insurer", sourceId: 0, name: "", held: false }] });
+    const any = find(buildMappings(manifest, [], targetOf()), "insurer", 0);
+    expect(any.state).toBe("matched");
+    expect(any.target).toEqual({ id: 0, name: "Any insurer" });
+  });
+
+  it("creates a held lookup with no match", () => {
+    const manifest = manifestOf({ references: [{ kind: "lookup", sourceId: 40, name: "Synth New", held: true }] });
+    const created = find(buildMappings(manifest, [], targetOf()), "lookup", 40);
+    expect(created.state).toBe("create");
+  });
+
+  it("matches a reference-only lookup only with the same columns", () => {
+    expect(find(mappings, "lookup", 13).state).toBe("matched");
+    const moved = find(mappings, "lookup", 15);
+    expect(moved.state).toBe("unresolved");
+    expect(moved.reason).toMatch(/columns/);
+    const flood = find(mappings, "lookup", 14);
+    expect(flood.state).toBe("unresolved");
+    expect(flood.referenceOnly?.rowCount).toBe(400000);
+  });
+
+  it("names each rule and question that uses a reference-only lookup", () => {
+    expect(find(mappings, "lookup", 13).uses.map(({ label }) => label)).toEqual(["Question Postcode on page Property", "Rule 42"]);
+  });
+
+  it("does not match a reference-only lookup whose target columns Assist could not read", () => {
+    const target = targetOf({ lookupColumns: new Map([[13 + OFFSET, "unread"]]) });
+    const large = find(buildMappings(manifestOf(), RECORDS, target), "lookup", 13);
+    expect(large.state).toBe("unresolved");
+    expect(large.reason).toMatch(/could not read/);
+  });
+
+  it("maps condition and action types by name and kind against the dev table", () => {
+    const answer = find(mappings, "condition-type", 104);
+    expect(answer.state).toBe("matched");
+    expect(answer.target).toEqual({ id: 4, name: "Get Answer" });
+    const tag = find(mappings, "action-type", 168);
+    expect(tag.target).toEqual({ id: 68, name: "Add Policy Tag" });
+    const variant = find(mappings, "condition-type", 117);
+    expect(variant.state).toBe("choice");
+    expect(variant.candidates).toEqual([{ id: 17, name: "Get Answer Lookup" }]);
+    const coffee = find(mappings, "action-type", 199);
+    expect(coffee.state).toBe("unresolved");
+    expect(coffee.reason).toMatch(/cannot create a type/);
+  });
+
+  it.each(["labs", "beta"] as const)("leaves every type not resolved on %s, with no fall back to the source id", (environment) => {
+    const target = targetOf({ environment, types: typeTableOf(environment) });
+    for (const item of buildMappings(manifestOf(), RECORDS, target).filter(({ idKind }) => idKind === "condition-type" || idKind === "action-type")) {
+      expect(item.state).toBe("unresolved");
+      expect(item.target).toBeUndefined();
+      expect(item.reason).toBe(`The condition and action types of ${environment} are not known yet. Core has no route that lists them, so Assist cannot map a type there.`);
+    }
+  });
+
+  it("needs a choice for the primary category, and does not carry the source id", () => {
+    const category = find(mappings, "primary-category", 4);
+    expect(category.state).toBe("choice");
+    expect(category.target).toBeUndefined();
+  });
+
+  it("lists the scheme, the held endorsements, the held risk groups, and the ids that Core sets as created by this import", () => {
+    expect(find(mappings, "scheme", 501).state).toBe("create");
+    expect(find(mappings, "endorsement", 21).state).toBe("create");
+    expect(find(mappings, "risk-group", 11).state).toBe("create");
+    for (const kind of ["question-set", "page", "question", "rule", "condition", "action", "parameter"]) {
+      const item = mappings.find(({ idKind }) => idKind === kind);
+      expect(item?.state, kind).toBe("create");
+      expect(item?.target).toBeUndefined();
+    }
+  });
+
+  it("leaves an item that the bundle does not hold not resolved, with the reason of the reference", () => {
+    const end9 = find(mappings, "endorsement", null, "END9");
+    expect(end9.state).toBe("unresolved");
+    expect(end9.reason).toBe("No endorsement of the source has this identifier.");
+    expect(find(mappings, "template", null, "Schedule").state).toBe("unresolved");
+    expect(find(mappings, "template", 31).state).toBe("unresolved");
+  });
+});
+
+describe("columnReadsNeeded", () => {
+  it("gives each target lookup that matches a reference-only lookup by exact name, once", () => {
+    expect(columnReadsNeeded(manifestOf(), targetOf().lookups)).toEqual([13 + OFFSET, 15 + OFFSET]);
+  });
+});
+
+describe("bundleRecords", () => {
+  it("gives the records of every batch file of a checked bundle", async () => {
+    const files = await syntheticBundle();
+    const { manifest } = await checkBundle(files);
+    if (!manifest) throw new Error("expected a manifest");
+    expect(bundleRecords(files, manifest).map(({ unit }) => `${unit.kind} ${String(unit.sourceId)}`)).toEqual([
+      "lookup 3",
+      "lookup 3",
+      "question-set 900",
+      "page p-1",
+      "rule 42",
+    ]);
+  });
+});
+
+describe("insurerFieldProblems", () => {
+  const fields = { name: "Calder Re", prefix: "C", policyRefPrefix: "CP", fullname: "Calder Re", regulator: null, tradeDeclaration: null };
+
+  it("accepts letters, digits, and spaces in the name, as Core's check does", () => {
+    expect(insurerFieldProblems(fields)).toEqual([]);
+    expect(insurerFieldProblems({ ...fields, name: "Zürich 2" })).toEqual([]);
+  });
+
+  it("refuses a name with other characters, an empty field, and a field that is too long", () => {
+    expect(insurerFieldProblems({ ...fields, name: "Calder & Partners" }).map(({ field }) => field)).toEqual(["name"]);
+    expect(insurerFieldProblems({ ...fields, name: "Calder\tRe" }).map(({ field }) => field)).toEqual(["name"]);
+    expect(insurerFieldProblems({ ...fields, name: "C".repeat(51) }).map(({ field }) => field)).toEqual(["name"]);
+    expect(insurerFieldProblems({ ...fields, prefix: " " }).map(({ field }) => field)).toEqual(["prefix"]);
+    expect(insurerFieldProblems({ ...fields, fullname: "F".repeat(257) }).map(({ field }) => field)).toEqual(["fullname"]);
+    expect(insurerFieldProblems({ ...fields, regulator: "R".repeat(257) }).map(({ field }) => field)).toEqual(["regulator"]);
+    expect(insurerFieldProblems({ ...fields, tradeDeclaration: "T".repeat(8001) }).map(({ field }) => field)).toEqual(["tradeDeclaration"]);
+  });
+});
+
+describe("reviewMappings", () => {
+  const target = targetOf();
+  const mappings = buildMappings(manifestOf(), RECORDS, target);
+  const review = (choices: [string, MappingChoice][]) => reviewMappings(mappings, new Map(choices), target);
+  const keyOf = (idKind: string, sourceId: number | string | null, name?: string) => find(mappings, idKind, sourceId, name).key;
+
+  it("counts each state", () => {
+    const { counts } = review([]);
+    expect(counts.matched + counts.choice + counts.create + counts.unresolved).toBe(mappings.length);
+    expect(counts.choice).toBeGreaterThan(0);
+  });
+
+  it("takes a candidate of a choice", () => {
+    const result = review([[keyOf("insurer", 8), { kind: "use", target: { id: 8 + OFFSET, name: "North Synth" } }]]);
+    const item = find(result.mappings, "insurer", 8);
+    expect(item.state).toBe("matched");
+    expect(item.target?.id).toBe(8 + OFFSET);
+  });
+
+  it("re-targets a matched insurer on purpose", () => {
+    const result = review([[keyOf("insurer", 7), { kind: "use", target: { id: 50 + OFFSET, name: "Other Re" } }]]);
+    const item = find(result.mappings, "insurer", 7);
+    expect(item.state).toBe("matched");
+    expect(item.target?.id).toBe(50 + OFFSET);
+    expect(item.retarget).toBe(true);
+  });
+
+  it("never maps a nonzero insurer to 0, or to an insurer that the target does not have", () => {
+    for (const id of [0, 9, 9 + OFFSET]) {
+      const item = find(review([[keyOf("insurer", 9), { kind: "use", target: { id, name: "Any insurer" } }]]).mappings, "insurer", 9);
+      expect(item.state).toBe("unresolved");
+      expect(item.target).toBeUndefined();
+    }
+  });
+
+  it("creates an insurer from its source record only when every field passes Core's check", () => {
+    const key = keyOf("insurer", 9);
+    const refused = find(review([[key, { kind: "create" }]]).mappings, "insurer", 9);
+    expect(refused.state).toBe("unresolved");
+    expect(refused.create?.kind).toBe("insurer");
+    expect(refused.problems.map(({ field }) => field)).toEqual(["name"]);
+    expect(refused.create?.kind === "insurer" && refused.create.fields.fullname).toBe("Calder and Partners Re");
+    const fixed = { name: "Calder and Partners Re", prefix: "CPR", policyRefPrefix: "CPRP", fullname: "Calder and Partners Re", regulator: null, tradeDeclaration: "Text" };
+    const created = find(review([[key, { kind: "create", insurer: fixed }]]).mappings, "insurer", 9);
+    expect(created.state).toBe("create");
+    expect(created.problems).toEqual([]);
+  });
+
+  it("does not create an insurer that the bundle holds no record of", () => {
+    const item = find(review([[keyOf("insurer", 12), { kind: "create" }]]).mappings, "insurer", 12);
+    expect(item.state).toBe("unresolved");
+    expect(item.create).toBeUndefined();
+  });
+
+  it("picks a target lookup, or creates a reference-only lookup empty, with its columns", () => {
+    const picked = find(review([[keyOf("lookup", 14), { kind: "use", target: { id: 3 + OFFSET, name: "Synth Postcodes" } }]]).mappings, "lookup", 14);
+    expect(picked.state).toBe("matched");
+    const empty = find(review([[keyOf("lookup", 14), { kind: "create" }]]).mappings, "lookup", 14);
+    expect(empty.state).toBe("create");
+    expect(empty.create).toEqual({ kind: "empty-lookup", columns: [{ position: 0, name: "Postcode", dataType: "nvarchar" }] });
+  });
+
+  it("takes a target category id from 1 for the primary category, and refuses another value", () => {
+    const key = keyOf("primary-category", 4);
+    expect(find(review([[key, { kind: "use", target: { id: 2 + OFFSET, name: "" } }]]).mappings, "primary-category", 4).state).toBe("matched");
+    for (const id of [0, -1, 1.5]) expect(find(review([[key, { kind: "use", target: { id, name: "" } }]]).mappings, "primary-category", 4).state).toBe("choice");
+  });
+
+  it("takes only a candidate for a type", () => {
+    const key = keyOf("condition-type", 117);
+    expect(find(review([[key, { kind: "use", target: { id: 17, name: "Get Answer Lookup" } }]]).mappings, "condition-type", 117).state).toBe("matched");
+    expect(find(review([[key, { kind: "use", target: { id: 4, name: "Get Answer" } }]]).mappings, "condition-type", 117).state).toBe("choice");
+    expect(find(review([[keyOf("action-type", 199), { kind: "create" }]]).mappings, "action-type", 199).state).toBe("unresolved");
+  });
+});
+
+describe("the dev type table", () => {
+  it("holds 35 condition types and 34 action types with one id each, and no table for labs, beta, or live", () => {
+    expect(DEV_TYPE_TABLE.filter(({ kind }) => kind === "condition-type")).toHaveLength(35);
+    expect(DEV_TYPE_TABLE.filter(({ kind }) => kind === "action-type")).toHaveLength(34);
+    expect(new Set(DEV_TYPE_TABLE.map(({ id }) => id)).size).toBe(69);
+    expect(typeTableOf("labs")).toBeUndefined();
+    expect(typeTableOf("beta")).toBeUndefined();
+    expect(typeTableOf("live")).toBeUndefined();
+  });
+});
