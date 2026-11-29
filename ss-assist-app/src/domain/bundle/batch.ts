@@ -7,16 +7,21 @@ export type { BatchLimits };
 // The split of a cut into batches. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 5.
 // Spec: "Cuts and batches". The code is pure.
 //
-// - The batches go in the order of import: lookups, endorsements, the question set, then rules.
+// - The batches go in the order of import: lookups, endorsements, templates, the question set, then rules. Templates
+//   come before the question set and the rules, because both name templates (Task 13). Import creates each template
+//   before it maps the template ids in the set and the rules (Task 14).
 // - Each kind fills its batches in the order of its units. A batch closes when the next unit would take it over the
 //   byte limit, or, for rules, over the rule limit. So a unit larger than the byte limit alone gets its own batch.
+//   The size of a template counts its file as the base64 text in the record, a third larger than the bytes.
 // - The question set never splits, because SchemeServe saves the whole set at once
 //   (`POST /questionsets/scheme/{id}/`, QuestionSetsController.cs:164). Its one batch can be over the byte limit.
 // - A lookup with more rows than the row limit, or larger than the byte limit alone, splits into parts. Each part holds
 //   the same fields and slots as the lookup, and a run of its rows. The parts in order join back to the lookup.
 // - The name of a batch file is the kind and a number from 1: `lookups-1.json`, `endorsements-1.json`,
-//   `question-set-1.json`, `rules-1.json`, `rules-2.json`. The same cut and limits give the same names.
-// - A batch depends on each other batch that holds a lookup, an endorsement, or a risk group that its records name.
+//   `templates-1.json`, `question-set-1.json`, `rules-1.json`, `rules-2.json`. The same cut and limits give the same
+//   names.
+// - A batch depends on each other batch that holds a lookup, an endorsement, a template, or a risk group that its
+//   records name. A rule names a template by a slot, or by DocumentName (RuleItem.templates).
 //   A batch that holds a later part of a lookup depends on the batches of the earlier parts. Each such batch is
 //   earlier in the list, so a batch never depends on a later batch. A need on a later batch, other than the later parts
 //   of the record's own lookup, throws BatchOrderError.
@@ -55,8 +60,9 @@ export function batchOverLimit(batch: Pick<ManifestBatch, "bytes" | "kinds" | "u
   return batch.bytes > limits.maxBytes || (batch.kinds.includes("rules") && batch.unitCount > limits.maxRules);
 }
 
-// A rule with the endorsements that it names by identifier. Lookups and risk groups come from its slots.
-export type RuleItem = { record: BundleRecord; endorsements: readonly SourceId[] };
+// A rule with the endorsements that it names by identifier, and the templates that it names by DocumentName. Lookups,
+// risk groups, and templates by id come from its slots.
+export type RuleItem = { record: BundleRecord; endorsements: readonly SourceId[]; templates?: readonly SourceId[] };
 
 export type BatchPlanInput = {
   bundleId: string;
@@ -64,6 +70,8 @@ export type BatchPlanInput = {
   // Each lookup whole. A lookup body holds `rows`, an array.
   lookups: readonly BundleRecord[];
   endorsements: readonly BundleRecord[];
+  // Each template whole, with its file. None when the cut has no templates.
+  templates?: readonly BundleRecord[];
   // The records of the question set, with the risk groups that it holds. None when the cut has no question set.
   questionSet?: { records: readonly BundleRecord[]; riskGroups: readonly SourceId[] };
   rules: readonly RuleItem[];
@@ -192,6 +200,7 @@ export function planBatches(input: BatchPlanInput): BatchInput[] {
 
   const lookupBatches = fill("lookups", lookupUnits, bundleId, limits.maxBytes, Number.POSITIVE_INFINITY);
   const endorsementBatches = fill("endorsements", sized(input.endorsements), bundleId, limits.maxBytes, Number.POSITIVE_INFINITY);
+  const templateBatches = fill("templates", sized(input.templates ?? []), bundleId, limits.maxBytes, Number.POSITIVE_INFINITY);
   const setBatches: BatchInput[] = input.questionSet ? [{ file: QUESTION_SET_BATCH, dependsOn: [], records: [...input.questionSet.records] }] : [];
   const ruleBatches = fill("rules", sized(input.rules.map(({ record }) => record)), bundleId, limits.maxBytes, limits.maxRules);
 
@@ -204,10 +213,11 @@ export function planBatches(input: BatchPlanInput): BatchInput[] {
   };
   for (const batch of lookupBatches) for (const { unit } of batch.records) hold(idKey("lookup", unit.sourceId), batch.file);
   for (const batch of endorsementBatches) for (const { unit } of batch.records) hold(idKey("endorsement", unit.sourceId), batch.file);
+  for (const batch of templateBatches) for (const { unit } of batch.records) hold(idKey("template", unit.sourceId), batch.file);
   for (const batch of setBatches) for (const id of input.questionSet?.riskGroups ?? []) hold(idKey("risk-group", id), batch.file);
 
-  const endorsementsOf = new Map(input.rules.map(({ record, endorsements }) => [record, endorsements]));
-  const order: BatchInput[] = [...lookupBatches, ...endorsementBatches, ...setBatches, ...ruleBatches];
+  const namedOf = new Map(input.rules.map(({ record, endorsements, templates }) => [record, { endorsements, templates: templates ?? [] }]));
+  const order: BatchInput[] = [...lookupBatches, ...endorsementBatches, ...templateBatches, ...setBatches, ...ruleBatches];
   const indexOf = new Map(order.map((batch, index) => [batch.file, index]));
   return order.map((batch, index) => {
     // Each need, with true when a later batch may hold it: the later parts of the record's own lookup.
@@ -216,12 +226,16 @@ export function planBatches(input: BatchPlanInput): BatchInput[] {
     for (const record of batch.records) {
       const own = record.unit.kind === "lookup" ? idKey("lookup", record.unit.sourceId) : undefined;
       for (const slot of record.sourceIds) {
-        if (slot.idKind === "lookup" || slot.idKind === "risk-group") {
+        // The id slot of a template names the template itself, in this batch.
+        if (record.unit.kind === "template" && slot.idKind === "template" && slot.sourceId === record.unit.sourceId) continue;
+        if (slot.idKind === "lookup" || slot.idKind === "risk-group" || slot.idKind === "template") {
           const key = idKey(slot.idKind, slot.sourceId);
           need(key, key === own);
         }
       }
-      for (const id of endorsementsOf.get(record) ?? []) need(idKey("endorsement", id), false);
+      const named = namedOf.get(record);
+      for (const id of named?.endorsements ?? []) need(idKey("endorsement", id), false);
+      for (const id of named?.templates ?? []) need(idKey("template", id), false);
     }
     const dependsOn = new Set<string>();
     for (const [key, laterAllowed] of needs) {

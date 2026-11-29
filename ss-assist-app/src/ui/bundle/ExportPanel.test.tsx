@@ -144,7 +144,7 @@ describe("ExportPanel historic items", () => {
   it("holds a group when the person clears it", () => {
     const onChoose = showHistoric();
     fireEvent.click(screen.getByLabelText("Leave out 2 rules under insurers that are not on the scheme"));
-    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ historic: { leftOut: ["disabled", "other-insurer-endorsement"], kept: [] } }));
+    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ historic: { leftOut: ["disabled", "other-insurer-endorsement", "other-insurer-template"], kept: [] } }));
   });
 
   it("puts one item back", () => {
@@ -225,5 +225,54 @@ describe("ExportPanel cards", () => {
   it("shows a failed read in the read card", () => {
     showState({ status: "failed", reason: "Synthetic failure." });
     expect(screen.getByRole("status").textContent).toBe("Synthetic failure.");
+  });
+});
+
+// Template export, slice 7 Task 13. Synthetic data only.
+describe("ExportPanel templates", () => {
+  const TEMPLATE = { kind: "template" as const, sourceId: 8401, name: "Synth schedule", insurer: "Synth Insurer", excluded: false, bytes: 2048 };
+
+  function showTemplates(onChoose = vi.fn(), fields: Partial<ExportPlan> = {}) {
+    // The panel shows a plan only for the kinds that it chose, which start as the question set.
+    const ready: ExportPlan = { ...plan(1), exclusions: [TEMPLATE], ...fields };
+    render(
+      <ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={() => {}} onChoose={onChoose} onDownload={() => {}} />,
+    );
+    return onChoose;
+  }
+
+  it("offers Templates as a kind to read", () => {
+    showTemplates();
+    screen.getByRole("checkbox", { name: "Templates" });
+  });
+
+  it("shows each template of the cut with its insurer and file size, and clears it like an endorsement", () => {
+    const onChoose = showTemplates();
+    screen.getByText("1 template, 0 cleared");
+    fireEvent.click(screen.getByLabelText("Template Synth schedule, Synth Insurer, file 2.0 KB"));
+    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ excluded: [{ kind: "template", sourceId: 8401 }] }));
+  });
+
+  it("counts the templates in the Read complete line", () => {
+    showTemplates(vi.fn(), {
+      sources: [{ id: "export-template-files", name: "Template files", environment: "labs", path: "/documenttemplates/{id}", readAt: "2026-11-29T10:00:00Z", size: { templates: 3, bytes: 9000 } }],
+    });
+    screen.getByText("Read complete: 3 templates, 1 question set.");
+  });
+
+  it("shows the historic group of templates under insurers that are not on the scheme", () => {
+    showTemplates(vi.fn(), {
+      historic: [{ kind: "template", sourceId: 8403, signal: "other-insurer-template", name: "Old schedule", insurer: "insurer 6", leftOut: true }],
+    });
+    expect((screen.getByLabelText("Leave out 1 template under an insurer that is not on the scheme, that no item of the bundle names") as HTMLInputElement).checked).toBe(true);
+    screen.getByLabelText("Template Old schedule, insurer 6");
+  });
+});
+
+describe("itemLabel and templates", () => {
+  it("gives a template its insurer and the size of its file", () => {
+    expect(itemLabel({ kind: "template", sourceId: 8401, name: "Synth schedule", insurer: "every insurer", excluded: false, bytes: 300 })).toBe(
+      "Template Synth schedule, every insurer, file 300 bytes",
+    );
   });
 });

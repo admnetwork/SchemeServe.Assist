@@ -19,6 +19,7 @@ import {
   type RuleRead,
   type SchemeBundleInput,
 } from "./scheme";
+import { base64ToBytes, TEMPLATE_UNMOVED_TEXT, TEMPLATES_BATCH, type TemplateRead, type UnreadTemplate } from "./templates";
 import { REFERENCE_KINDS, type BatchFile, type BundleRecord, type Manifest, type ReferenceKind } from "./types";
 
 // Rules, endorsements, and lookups in the export. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 4.
@@ -615,5 +616,211 @@ describe("buildSchemeBundle and historic items", () => {
 describe("lookupIdsToRead", () => {
   it("gives each lookup that the whole set or a live part of a rule names, once each, in order", () => {
     expect(lookupIdsToRead(rawSet(), rules())).toEqual([3301, 3302]);
+  });
+});
+
+// Template export. Plan: Task 13. Templates 8401 (Privacy, any insurer, named by the set), 8402 (Schedule, insurer 5,
+// named by rule 4005 by DocumentName), 8403 (Old schedule, insurer 6, named only by rule 4003 with a
+// DOCUMENTTEMPLATE_ID_ token), and 8404 (Spare letter, insurer 5, named by nothing). File bytes are small and made up.
+describe("buildSchemeBundle and templates", () => {
+  const ALL_KINDS: SchemeBundleInput["kinds"] = ["question-set", "rules", "endorsements", "lookups", "templates"];
+  const ONE_INSURER: Partial<SchemeBundleInput> = {
+    scheme: { ...input().scheme, insurers: [input().scheme.insurers[0]] },
+  };
+  const LIST = [
+    { documentTemplateId: 8401, name: "Privacy", insurerId: 0 },
+    { documentTemplateId: 8402, name: "Schedule", insurerId: 5 },
+    { documentTemplateId: 8403, name: "Old schedule", insurerId: 6 },
+    { documentTemplateId: 8404, name: "Spare letter", insurerId: 5 },
+  ];
+
+  function templateRead(id: number, insurerId: number, name: string, bytes = new Uint8Array([id % 256, 1, 2, 3])): TemplateRead {
+    return {
+      documentTemplateId: id,
+      record: { schemeId: 101, insurerId, name, type: "DOCX", enabled: true, documentTemplateId: id, fileExtension: "docx", masterAccountId: 7 },
+      file: { fileExtension: "docx", bytes },
+    };
+  }
+
+  function reads(changed: Record<number, TemplateRead | UnreadTemplate> = {}): Map<number, TemplateRead | UnreadTemplate> {
+    const map = new Map<number, TemplateRead | UnreadTemplate>(LIST.map(({ documentTemplateId, name, insurerId }) => [documentTemplateId, templateRead(documentTemplateId, insurerId, name)]));
+    for (const [id, read] of Object.entries(changed)) map.set(Number(id), read);
+    return map;
+  }
+
+  // Rule 4003, under insurer 6, names template 8403 by its id in a parameter value.
+  function templateRules(): RuleRead[] {
+    return rules().map((read) =>
+      read.ruleId === 4003
+        ? {
+            ...read,
+            raw: rule(4003, 6, {
+              actions: [
+                {
+                  actionTypeId: 24,
+                  actionId: 6003,
+                  actionTypeName: "Attach Document",
+                  parameters: [{ name: "Template", value: "DOCUMENTTEMPLATE_ID_8403", parameterValueId: 7003 }],
+                },
+              ],
+            }),
+          }
+        : read,
+    );
+  }
+
+  function withTemplates(fields: Partial<SchemeBundleInput> = {}): Partial<SchemeBundleInput> {
+    return { kinds: ALL_KINDS, rules: templateRules(), templates: LIST, templateReads: reads(), ...fields };
+  }
+
+  // Each template that Assist read is held, a reference, or in unmoved.
+  function expectEveryTemplateAccounted(manifest: Manifest, templateReads: ReadonlyMap<number, unknown>) {
+    const accounted = new Set<unknown>([
+      ...unitIds(manifest, "template"),
+      ...manifest.references.filter((item) => item.kind === "template").map((item) => item.sourceId),
+      ...manifest.unmoved.filter((item) => item.kind === "template").map((item) => item.sourceId),
+    ]);
+    expect([...templateReads.keys()].filter((id) => !accounted.has(id))).toEqual([]);
+  }
+
+  it("holds each template of the scheme in its own batch, after the endorsements and before the question set", async () => {
+    const { manifest } = await build(withTemplates());
+    expect(unitIds(manifest, "template")).toEqual([8401, 8402, 8403, 8404]);
+    expect(manifest.cut.kinds).toEqual(ALL_KINDS);
+    expect(manifest.batches.map((item) => [item.file, item.dependsOn])).toEqual([
+      [LOOKUPS_BATCH, []],
+      [ENDORSEMENTS_BATCH, []],
+      [TEMPLATES_BATCH, []],
+      [QUESTION_SET_BATCH, [LOOKUPS_BATCH, TEMPLATES_BATCH]],
+      [RULES_BATCH, [LOOKUPS_BATCH, ENDORSEMENTS_BATCH, TEMPLATES_BATCH]],
+    ]);
+  });
+
+  it("keeps the source id of each template, and lists each DOCUMENTTEMPLATE_ID_ and DocumentName reference as held", async () => {
+    const { manifest, files } = await build(withTemplates());
+    const records = batch(files, TEMPLATES_BATCH);
+    expect(records.map((record) => record.unit)).toEqual([8401, 8402, 8403, 8404].map((sourceId) => ({ kind: "template", sourceId })));
+    expect(records[1].sourceIds).toContainEqual({ path: "documentTemplateId", idKind: "template", sourceId: 8402 });
+    expect(reference(manifest, "template", 8401)).toEqual({ kind: "template", sourceId: 8401, name: "Privacy", held: true });
+    expect(reference(manifest, "template", 8402)).toEqual({ kind: "template", sourceId: 8402, name: "Schedule", held: true });
+    expect(reference(manifest, "template", 8403)).toEqual({ kind: "template", sourceId: 8403, name: "Old schedule", held: true });
+    // The rule keeps its DOCUMENTTEMPLATE_ID_ token in a slot.
+    const rule4003 = batch(files, RULES_BATCH).find((record) => record.unit.sourceId === 4003);
+    expect(rule4003?.sourceIds).toContainEqual({ path: "actions.0.parameters.0.value", idKind: "template", sourceId: 8403, match: "DOCUMENTTEMPLATE_ID_8403", at: 0 });
+    expect((await checkBundle(files)).problems).toEqual([]);
+  });
+
+  it("holds the settings and the bytes in the template batch, and its hash covers both", async () => {
+    const first = await build(withTemplates());
+    const record = batch(first.files, TEMPLATES_BATCH)[0];
+    const file = (record.body as Json).file as Json;
+    expect(base64ToBytes(file.base64 as string)).toEqual(new Uint8Array([8401 % 256, 1, 2, 3]));
+    expect((record.body as Json).name).toBe("Privacy");
+    const hashOf = (manifest: Manifest) => manifest.batches.find((item) => item.file === TEMPLATES_BATCH)?.sha256;
+    // One byte of the file differs.
+    const otherBytes = await build(withTemplates({ templateReads: reads({ 8401: templateRead(8401, 0, "Privacy", new Uint8Array([8401 % 256, 1, 2, 4])) }) }));
+    expect(hashOf(otherBytes.manifest)).not.toBe(hashOf(first.manifest));
+    // One setting differs.
+    const otherName = await build(withTemplates({ templateReads: reads({ 8401: templateRead(8401, 0, "Privacy notice") }) }));
+    expect(hashOf(otherName.manifest)).not.toBe(hashOf(first.manifest));
+  });
+
+  it("lists a template whose file Assist could not read as unmoved, with the reason, and its references as not held", async () => {
+    const { manifest } = await build(withTemplates({ templateReads: reads({ 8402: "file-unreadable", 8404: "no-file" }) }));
+    expect(unitIds(manifest, "template")).toEqual([8401, 8403]);
+    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8402, name: "Schedule", reason: TEMPLATE_UNMOVED_TEXT.fileUnreadable });
+    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8404, name: "Spare letter", reason: TEMPLATE_UNMOVED_TEXT.noFile });
+    expect(reference(manifest, "template", 8402)).toEqual({ kind: "template", sourceId: 8402, name: "Schedule", held: false, reason: TEMPLATE_UNMOVED_TEXT.fileUnreadable });
+  });
+
+  it("lists a template that SchemeServe did not find or refused as unmoved, with the reason", async () => {
+    const { manifest } = await build(withTemplates({ templateReads: reads({ 8401: "not-found", 8402: "forbidden" }) }));
+    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8401, name: "Privacy", reason: TEMPLATE_UNMOVED_TEXT.notFound });
+    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8402, name: "Schedule", reason: TEMPLATE_UNMOVED_TEXT.forbidden });
+    expect(manifest.batches.find((item) => item.file === QUESTION_SET_BATCH)?.dependsOn).toEqual([LOOKUPS_BATCH]);
+  });
+
+  it("lets the person clear a template: it is not held, and it goes in unmoved", async () => {
+    const { manifest, choices } = await build(withTemplates({ excluded: [{ kind: "template", sourceId: 8404 }] }));
+    expect(unitIds(manifest, "template")).toEqual([8401, 8402, 8403]);
+    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8404, name: "Spare letter", reason: TEMPLATE_UNMOVED_TEXT.excluded });
+    expect(choices).toContainEqual({ kind: "template", sourceId: 8404, name: "Spare letter", insurer: "Synth Insurer", excluded: true, bytes: 4 });
+    expect(choices).toContainEqual({ kind: "template", sourceId: 8401, name: "Privacy", insurer: "every insurer", excluded: false, bytes: 4 });
+  });
+
+  it("does not offer a template whose read failed as a choice", async () => {
+    const { choices } = await build(withTemplates({ templateReads: reads({ 8402: "file-unreadable" }) }));
+    expect(choices.some((item) => item.kind === "template" && item.sourceId === 8402)).toBe(false);
+  });
+
+  it("holds the templates of the chosen insurers and of any insurer, plus each template that a held unit names, in a cut by insurer", async () => {
+    const { manifest } = await build(withTemplates({ insurers: [5] }));
+    // Rule 4003 is under insurer 6, outside the cut, so nothing held names template 8403.
+    expect(unitIds(manifest, "template")).toEqual([8401, 8402, 8404]);
+    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8403, name: "Old schedule", reason: TEMPLATE_UNMOVED_TEXT.outsideCut });
+  });
+
+  it("leaves out a template under an insurer that is not on the scheme that only a left-out rule names, and holds it when put back", async () => {
+    const out = await build(withTemplates({ ...ONE_INSURER, historic: DEFAULT_HISTORIC_CUT }));
+    expect(unitIds(out.manifest, "template")).toEqual([8401, 8402, 8404]);
+    expect(out.manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8403, name: "Old schedule", reason: HISTORIC_TEXT["other-insurer-template"] });
+    expect(out.historic).toContainEqual({ kind: "template", sourceId: 8403, signal: "other-insurer-template", name: "Old schedule", insurer: "insurer 6", leftOut: true });
+    expect(out.choices.some((item) => item.kind === "template" && item.sourceId === 8403)).toBe(false);
+    // With the historic rule put back, the rule names the template, so it is held.
+    const ruleBack = await build(withTemplates({ ...ONE_INSURER, historic: { ...DEFAULT_HISTORIC_CUT, kept: [{ kind: "rule", sourceId: 4003 }] } }));
+    expect(unitIds(ruleBack.manifest, "template")).toContain(8403);
+    // With the template put back alone, it is held.
+    const templateBack = await build(withTemplates({ ...ONE_INSURER, historic: { ...DEFAULT_HISTORIC_CUT, kept: [{ kind: "template", sourceId: 8403 }] } }));
+    expect(unitIds(templateBack.manifest, "template")).toContain(8403);
+  });
+
+  it("accounts for every template read in each cut: held, a reference, or unmoved", async () => {
+    const cuts: Partial<SchemeBundleInput>[] = [
+      {},
+      { insurers: [5] },
+      { insurers: [6] },
+      { excluded: [{ kind: "template", sourceId: 8401 }, { kind: "template", sourceId: 8404 }] },
+      { ...ONE_INSURER, historic: DEFAULT_HISTORIC_CUT },
+      { templateReads: reads({ 8401: "not-found", 8402: "forbidden", 8403: "bad-link", 8404: "unreadable" }) },
+      { kinds: ["question-set", "templates"] },
+    ];
+    for (const cut of cuts) {
+      const fields = withTemplates(cut);
+      const { manifest, files } = await build(fields);
+      expectEveryTemplateAccounted(manifest, fields.templateReads ?? new Map());
+      expect((await checkBundle(files)).problems).toEqual([]);
+    }
+  });
+
+  it("lists a template id that is not a template of the scheme as not held, with the reason", async () => {
+    const set = rawSet();
+    set.downloadDocumentTemplateId = "8499";
+    const { manifest } = await build(withTemplates({ set }));
+    expect(reference(manifest, "template", 8499)).toEqual({ kind: "template", sourceId: 8499, name: "", held: false, reason: REFERENCE_REASON.noTemplateId });
+  });
+
+  it("holds no template without the Templates kind, as before", async () => {
+    const { manifest } = await build({ templates: LIST, templateReads: reads() });
+    expect(unitIds(manifest, "template")).toEqual([]);
+    expect(reference(manifest, "template", 8401)).toEqual({ kind: "template", sourceId: 8401, name: "Privacy", held: false });
+    expect(manifest.unmoved.some((item) => item.kind === "template")).toBe(false);
+  });
+
+  it("counts the base64 text of a file against the size limit, and gives a template larger than the limit its own batch", async () => {
+    const large = new Uint8Array(3000).fill(7);
+    // 3000 bytes give 4000 characters of base64, over a limit of 3500 bytes.
+    const limits = { ...DEFAULT_BATCH_LIMITS, maxBytes: 3500 };
+    const { manifest } = await build(withTemplates({ limits, templateReads: reads({ 8402: templateRead(8402, 5, "Schedule", large) }) }));
+    const templateBatches = manifest.batches.filter((item) => item.kinds.includes("templates"));
+    expect(templateBatches.map((item) => item.file)).toEqual(["templates-1.json", "templates-2.json", "templates-3.json"]);
+    const own = manifest.units.filter((unit) => unit.batch === "templates-2.json");
+    expect(own).toEqual([{ kind: "template", sourceId: 8402, batch: "templates-2.json" }]);
+    expect(manifest.batches.find((item) => item.file === "templates-2.json")?.bytes).toBeGreaterThan(4000);
+    for (const item of templateBatches.filter((entry) => entry.file !== "templates-2.json")) expect(item.bytes).toBeLessThanOrEqual(3500);
+  });
+
+  it("gives summary.md a line for an unmoved template", async () => {
+    const { manifest } = await build(withTemplates({ templateReads: reads({ 8402: "file-unreadable" }) }));
+    expect(bundleSummary(manifest)).toContain(TEMPLATE_UNMOVED_TEXT.fileUnreadable);
   });
 });
