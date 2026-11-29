@@ -138,8 +138,8 @@ The ids that can change:
 | Lookup | Question `fileLookup`, rule `In_File` and `Not_In_File` test values, rule parameters | The mapping review, by exact name. |
 | Endorsement | Rule action parameters | The created endorsement, by identifier within the insurer. |
 | Template | `DOCUMENTTEMPLATE_ID_` references in the question set, rule parameters | The created template. Rules keep `DocumentName`. |
-| Condition and action type | `conditionTypeId` and `actionTypeId` of each rule | By name. The ids point at `[dbo].[MethodWrappers]`, which can differ for each environment. See below. |
-| Primary category | `POST /schemes/` | A choice in the import proposal. Category ids can differ for each environment. |
+| Condition and action type | `conditionTypeId` and `actionTypeId` of each rule | The same id, by a recorded rule: the ids of `[dbo].[MethodWrappers]` are the same on every environment (Nic, 2026-11-29). Where Assist has the target's table, it checks the name. See below. |
+| Primary category | `POST /schemes/` | The same id, by a recorded rule: the scheme type ids are the same on every environment and site (Nic, 2026-11-29). The person can give another id. |
 | Question set, rule, condition, action, parameter | Core sets them on create | Never sent. The read-back gives the new ids. |
 
 Ids also hide in text: a test value, a parameter value, or a QSD name can hold an id as a string. The reference walk must find these, and code must not change a number that only looks like an id.
@@ -149,9 +149,11 @@ Rules for every task:
 1. Keep each source id in its own field, apart from the record body. Never send a source id in a write.
 2. Map every id through the import map or the mapping review. An id with no mapping blocks the units that need it. It never falls back to the source value.
 3. Test with a target whose every id differs from the source. The fixtures add a fixed offset to every target id, so that a leaked source id fails the test.
-4. Check every write body before it goes: no source id may appear in it, unless the import map says that the target id is equal.
+4. Check every write body before it goes: no source id may appear in it, unless the import map says that the target id is equal. The primary category and the condition and action types are equal by a recorded rule (`SAME_ID_KINDS` in `src/domain/bundle/mapping.ts`).
 
 The type tables are a risk. Core has no route that lists condition and action types (contract question 22). Task 4 records the name of each type in the bundle. Task 7 needs the target's ids by name. Nic runs a read-only query on each environment that compares `[dbo].[MethodWrappers]` by `Name` and `Type`. If the ids are equal everywhere, import still checks the names. If they differ, import needs the target table, from a query result in `inputs/` or a Core request.
+
+Nic's rule of 2026-11-29: the type ids are the same on every environment. A labs bundle gave 23 type pairs against the dev table. 21 had the same id and name. 2 had the same id and a new name, a rename that reached one environment first. So the review keeps the source id. On dev, a new name needs the person to confirm the same id, and an id that is not in the table is not resolved. On labs and beta, Assist has no table, so the type is matched by the same id with a note that the name is not checked. The review never maps a type by name to another id.
 
 ## Dependency graph
 
@@ -433,11 +435,12 @@ Status: done. Branch `feat/slice-7-import-load`, merged to `main` on 2026-11-29.
 Status: done. Branch `feat/slice-7-mapping-review`, not merged yet. Nic's manual check is open. `src/domain/bundle/mapping.ts` maps each id kind of the bundle. `src/ui/bundle/MappingReview.tsx` shows it after "Map to" the target. The choices stay in React state. The proposal of Task 8 takes the reviewed mappings: each one has its state, its target id, or what to create. `design/README.md` lists where the build differs from E10 and E11. Facts from Core at `e4dafc793` that differ from the plan:
 
 - The insurer name check is `[AlphaNumericOrWhiteSpace]` (`InsurersApi/Models/Insurer.cs:38`). It allows each UTF-16 unit for which .NET `char.IsLetterOrDigit` is true, and the space character only (`SchemeServe.Libs/SchemeServe.Core.Data/Extensions/DataAttributeExtensions.cs:70-82`). So a letter outside ASCII, such as "ü", passes, and a tab fails.
-- No route lists the primary categories. `PrimaryCategoryId` is a plain number, from 1 (`SchemesApi/Models/Schemes/Scheme.cs:107-109`), and no controller of Core names a category. So the review takes the category id from the person, and cannot check it.
+- No route lists the primary categories. `PrimaryCategoryId` is a plain number, from 1 (`SchemesApi/Models/Schemes/Scheme.cs:107-109`), and no controller of Core names a category. Nic said on 2026-11-29 that it is the scheme type, with the same ids on every environment and site. So the review keeps the source id, and the person can give another id.
 - The review does not read the templates of the target. A template is per scheme, and the import creates the scheme, so no target template can match. A held template shows as "create". A template that the bundle does not hold is not resolved until Tasks 13 and 14.
 - The insurers come from `GET /insurers/` with no `Schemes` option, which gives every insurer of the master account (`InsurersApi/DAL/InsurersDb.cs:56-57`). The lookups come from `GET /datalookups/` (`DataLookupsController.cs:57-58`).
-- A reference-only lookup needs the same columns. The review reads each target lookup that has its exact name, with `GET /datalookups/{id}?Skip=0&Size=1` (`DataLookupPageOptions.cs:14` allows a size from 1). It compares the name and the data type of each column, by position. The list item gives column names only (`DataLookupsApi/Models/DataLookupListItem.cs:20`). A held lookup is matched by exact name only, as the spec says.
-- Condition and action types: only dev has a table, from Nic's query of 2026-11-25 (`src/domain/bundle/type-table.ts`). On labs and beta, each type is not resolved, and it blocks the rules that use it.
+- A reference-only lookup needs the same columns. The review reads each target lookup that has its exact name, with `GET /datalookups/{id}?Skip=0&Size=1` (`DataLookupPageOptions.cs:14` allows a size from 1). It compares the name and the data type of each column, by position. The list item gives column names only (`DataLookupsApi/Models/DataLookupListItem.cs:20`). Nic decided on 2026-11-29 that a held lookup gets the same check, from the columns of its record. A held lookup with other columns needs a choice: pick another lookup, with the same check, or create it from the bundle.
+- Condition and action types keep the source id (Nic, 2026-11-29). Only dev has a table, from Nic's query of 2026-11-25 (`src/domain/bundle/type-table.ts`), so only dev checks the names. On labs and beta, each type is matched by the same id with a note.
+- The review fixes of 2026-11-29: every use of a mapping shows, a lookup that the person picks gets the column check, a create of an insurer warns when the target has an insurer with that name, and an endorsement or a template named by name lists the rules that use it.
 
 **Description:** Assist reads the target's insurers, lookups, and templates, and maps each reference by name. Each mapping is one of: matched, needs a choice, create, or not resolved. For an insurer, the person can create it from the source record, pick an existing insurer, or map it to another insurer on purpose. A name that fails Core's insurer name check needs an edit before create.
 
