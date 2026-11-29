@@ -494,6 +494,92 @@ Status: done. Branch `fix/slice-5-quote-pieces`. E3 has not run with the new pro
 - O3: `submissionFinder` keeps the finder of the last submission text, so the review and the marks fold the text once, not once for each fact.
 - N1: the note shows the label of a fact that the browser dropped only when the model gave it. A label that code gave, the value or "Fact <n>", is left out.
 
+#### Task 9k: Quote pieces on one line, and three map rules
+
+Status: built on branch `fix/slice-5-quote-pieces-lines`. It waits for Nic's merge. E3 has not run with the new prompt hash.
+
+**Description:** Found on 2026-11-29 in a real run. Review fix O1 of Task 9j refused each next piece that starts on the line where the piece before it ends. That refused 7 facts that matter, so the claim table questions, the CCTV question, and several declarations stayed empty.
+- Tick boxes. The layout transcript (`pdf-layout.ts`) puts a tick box on the line of its label, with only spaces between them, such as an answer "None" and its "[x]". The model quoted the label, the box, and the declaration text on the next line as three pieces.
+- Claim table rows. The cells of a claim row wrap over several lines. The model quoted cells of one line and skipped the cell of another column between them.
+
+A comparison with the final answers of the underwriter on the same real submission (a public house) also showed three map errors. The map step took the client address for the risk address. The proposer was a person "t/a" a trade name, and the underwriter answered the business status as Sole Trader. The submission gave a contents sum "of which" an amount was electronic equipment, and the underwriter took the electronic equipment out of the contents sum and put it in its own question.
+
+**Fix:**
+- `quoteFinder` in `facts.ts` accepts a next piece that starts on the line where the piece before it ends, in two cases. Rule 1: only white space is between the pieces. That is the same as one quote with folded white space, so no text is skipped. Rule 2: a column gap separates the skipped text from both pieces. A column gap is a tab, or 2 or more spaces, in the original text. It must be right after the end of the piece before and right before the next piece. A single space is no column gap. The order rule and the window of `QUOTE_WINDOW_LINES` (8) do not change.
+- The search stays complete and near linear. Code lists each place of each piece. From the last piece back to the first, code finds for each place the smallest line where the last piece can end. The first place of the first piece whose result is in its window gives the fit. Each next piece then takes its first place that still fits.
+- The map-submission prompt gets rules 19 to 21, and the reply rule becomes rule 22. Rule 19: a question of the risk or premises address takes the premises or risk address before the client or correspondence address. Rule 20: a person's name followed by "t/a", "t/as", or "trading as" a trade name shows a sole trader, and a business status question takes the option for a sole trader. Rule 21: an amount "of which" a part, with a separate question for the part, gives the whole question the amount less the part, with a conversion that says so.
+
+**Acceptance criteria:**
+- [x] Pieces on one line with only white space between them match, such as a label, its tick box, and the text on the next line.
+- [x] A next piece on the same line matches when a column gap separates the skipped text from both pieces, such as two cells of a wrapped table row.
+- [x] A same-line skip with a single space on either side is refused. ["Any convictions?", "Yes"] stays refused in "Any convictions? No. Any claims? Yes".
+- [x] The gap check uses the original text. The spans of the pieces are in the original text.
+- [x] The search finds a fit that needs a later place of a middle piece on the same line.
+- [x] The timing test of Task 9j passes: 200,000 places of the first piece and no fit in less than 300 ms.
+- [x] The map-submission prompt has rules 19 to 21. The E3 prompt hash test has the new hash.
+- [ ] Nic merges the branch.
+- [ ] E3 runs again with the new hash. The real submission keeps the claim rows, the CCTV answer, and the declarations.
+
+**Decisions (Nic, 2026-11-29):**
+- Rule 1 and rule 2 of the finder replace review fix O1 of Task 9j. The column gap keeps the reason of O1: a single space never lets a quote skip text of one sentence.
+- Rule 20 lets the map step choose the option, because the map step gets the options of a list or a data lookup. The option must still be one of the options of the question. When no option is for a sole trader, rule 10 sends the misfit to Clef and the person. Clef gets the same rule (review fixes below).
+- Rule 21 is an exception to rule 18 (do not calculate). Code checks the subtraction when one fact holds both amounts (review fixes below).
+
+**Review fixes (2026-11-29):**
+- An "of which" part of one fact. Before the fix, a fact that held both the whole amount and its "of which" part gave a blocking `split-value` or `many-dispositions` issue, because the value of the whole is not a part of the fact. Now `checkMapping` accepts a disposition of such a fact when both conditions are true. First, its value equals an amount before "of which" less an amount after it, in one text of the fact: the value or a quote piece. Second, another disposition of the same fact takes that second amount. Only a number question takes the result. Code gives the value from the amounts of the fact, and a conversion that shows the subtraction, for example "Code took the part £12,000 from the amount £40,000: 28000." Each other disposition of the fact must name its own part, as for a split. Every other case keeps the split check. The words "of which" must be in the fact text. This keeps the check narrower than any subtraction of two amounts of a fact.
+- The "t/a" rule in Clef. A misfit goes to Clef with the fact value and the quote of its fact (`clefBody`). The Clef instructions of a misfit now say that a name "t/a" a trade name shows a sole trader, so a business status misfit can still resolve to the sole trader option. Clef still answers only with one option of the list. The E3 prompt hash changes again.
+
+- Second review (2026-11-29), R1 and R2: the whole was any amount before "of which", and the part was any amount after it. So "Buildings £500,000; Contents £100,000 of which stock £20,000" gave the buildings 480000, and "£40k of which £12k" gave 28. Now the whole is only the nearest number before the marker, and the part is only the first number after it. No separator (; , . or a line break) may stand between them and the marker, and no other marker between the marker and the part. A number with k, m, bn, %, "per cent", or a letter right after it, or a minus sign right before it, is no amount. A bare number from 1900 to 2099 with no currency sign is a year, and is no amount. O2: the marker matches across any white space.
+- Second review, R3: rule 21 applies only when one fact holds both the amount and its "of which" part. Separate facts map as the submission gives them. For a fact whose text holds "of which", a number value that is no number of the fact must pass the subtraction check. Else it gets the new blocking issue `sub-limit-value`.
+- Second review, R3 (c), not changed: a single disposition of a number question whose value is in no fact passes when it has any conversion text. Only a value that differs from the fact and has no conversion gets `missing-conversion`. This path was in `checkMapped` before Task 9k. Task 9l is the follow-up.
+- Third review (2026-11-29), R1 (Nic's decision): the whole takes the amount less the part only when another mapped disposition of the same fact takes the part. Before the fix, a single disposition Cnt_SI=28000 passed, and the part went to no question. Now any other number of a fact with "of which" that is no amount of the fact gets `sub-limit-value`, also a single disposition and a part of a split.
+- Third review, R2: a spelled-out unit after a number (thousand, million, billion, mn) also makes it no amount.
+- Third review, O1 and O2: the part has the same currency form as the whole: the same sign or code (£ is GBP, $ is USD, € is EUR), or none for both. Only words, with no digit and no separator, stand between the marker and the part. So "of which 3 items over £5,000" and "USD 40,000 of which £12,000" give no proof.
+- Third review, O4 and O5: code proves the subtraction from the quote pieces only, never from the fact value that the model wrote. `needsSubLimit` still also looks at the fact value, which only makes the check stricter. A single comma right before the marker is allowed: "£40,000, of which".
+- Fourth review (2026-11-29), R1: at most 3 words may stand between "of which" and the part, and none of them may be none, nil, no, zero, excess, deductible, or deductable. So "Contents £40,000 of which none is stock excess £250" gives no proof.
+- Fourth review, R2: code proves the subtraction from each quote piece alone. Before the fix, the pieces joined with a space could link a whole and a part across the text that the pieces skip, such as a line of buildings between them. Loss: a whole and its part in two pieces, such as ["Contents £40,000", "of which electronic £12,000"], give no proof now. The person enters such values by hand.
+- Fourth review, R3: only white space on the same line and at most one comma may stand between the whole and the marker. So "Contents £40,000 and buildings of which £12,000" gives no proof. The rule keeps the line break as a separator from the second review, so it is stricter than `/^\s*,?\s*$/`.
+- Fourth review, O1: the disposition that takes the part must target a whole number question too.
+- Fourth review, O4: a part with no currency takes the currency of the whole, so "Contents £40,000 of which electronic 12,000" passes. A part with another currency, or a part with a currency after a whole with none, gives no proof.
+
+- Fifth review (2026-11-29), R1: an "of which" with two parts proved the wrong remainder. "Contents £40,000 of which stock £12,000 and electronic equipment £5,000" gave the contents 28000 with no issue. Code subtracts one part only. The proof now fails when the clause of the part holds another number, from the part to the end of the piece or to a separator other than a comma. It also fails when another disposition of the fact names a part after the marker that is not the proven part. The whole then gets `sub-limit-value`. A person enters a whole with two or more parts.
+- Fifth review, O1: the words limit, maximum, max, and any between the marker and the part refuse the proof. "any one", "per item", or "per article" right after the part also refuses it.
+
+**Open points:**
+- Third review O3: code does not scale k, m, or bn, and refuses such amounts. So "£40k of which £12k" cannot pass today. The person answers such a fact by hand.
+- Fifth review O2: a bracket, "approx.", or a colon near the marker or the part refuses the proof, for example "£40,000 (of which £12,000 stock)" or "of which: £12,000". These refusals are safe. The person enters such values by hand.
+
+- Second review, O1: a column gap of the finder is a tab, or 2 or more white-space characters of any mix, such as no-break spaces. A single space or a single no-break space is no column gap.
+
+**Acceptance criteria of the review fixes:**
+- [x] A fact with "£40,000 of which electronic equipment £12,000" gives 28000 to the whole question and 12000 to the part question, with no issue. The conversion of the whole comes from code.
+- [x] The amounts can come from the quote when the fact value holds only the whole.
+- [x] A wrong subtraction, a part that no question of the fact takes, or a fact with no "of which" keeps the split check. A question that is not a number blocks the whole less the part.
+- [x] The Clef instructions of a misfit hold the "t/a" rule. The E3 prompt hash test has the new hash.
+- [x] The probes of the second review give no value: a whole that is not the nearest number, a part after a separator or a second marker, a part larger than the whole, a year, k, m, bn, %, "per cent", a letter, and a minus sign.
+- [x] A single disposition of a fact with "of which" whose value is no number of the fact passes only when code proves the subtraction. Else it blocks with `sub-limit-value`.
+- [x] A column gap of mixed white space, with no-break spaces, matches. A single no-break space does not.
+- [x] A single disposition of a fact with "of which" whose value is the amount less the part blocks with `sub-limit-value`. With a second disposition that takes the part, it passes.
+- [x] Code proves the subtraction from the quote pieces, not from the fact value. Pieces over two lines give a proof.
+- [x] A spelled-out unit, a mixed currency, or a digit between the marker and the part gives no proof. A single comma before the marker is allowed.
+- [x] More than 3 words, or a word of negation or excess, between the marker and the part gives no proof. Words between the whole and the marker give no proof.
+- [x] A whole and a part in two quote pieces give no proof. A whole and a part in one piece of a quote in pieces give a proof.
+- [x] A part disposition on a question that is not a number gives no proof, so the whole blocks with `sub-limit-value`.
+- [x] A second amount in the clause of the part, or a named part after the marker that is not the proven part, gives no proof.
+- [x] A limit word before the part, or "any one", "per item", or "per article" after it, gives no proof.
+
+#### Task 9l: A closed set of conversions that code can prove
+
+Status: not started. Found in the second review of Task 9k (2026-11-29). Do not build it before Nic plans it.
+
+**Description:** A single mapped disposition whose value differs from its fact passes `checkMapping` when it has any conversion text (`checkMapped`). Only a value that differs and has no conversion gets `missing-conversion`. So a model can write a computed number, such as "27000" for a fact of "£40,000", with any text as the conversion, and the value passes. This path was on main before Task 9k.
+
+**Goal:** a closed set of conversions that code can prove, such as a currency sign and thousands commas removed, a date in another form, or a name in its parts. A value that differs from its fact passes only when code proves one conversion of the set. Any other value blocks, or goes to the person.
+
+**Known limits of the "of which" proof of Task 9k (fourth review), for this task:**
+- O2: code cannot check that the question of the whole and the question of the part are related, such as contents and electronic equipment. Any two number questions of one fact can take the whole less the part and the part.
+- O3: `needsSubLimit` also counts the numbers of the fact value, which the model wrote. A value that equals a number of the fact value, but of no quote piece, needs no proof.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.

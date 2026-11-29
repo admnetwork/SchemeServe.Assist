@@ -271,12 +271,68 @@ describe("quoteMatcher: a quote in pieces", () => {
     expect(quoteMatcher(text)(["12 Mill Lane", "NT1 2AB"])).toBe(true);
   });
 
-  // Review O1: the reason for pieces is a label between the lines of a value. So each next piece starts on a later line
-  // than the line where the piece before it ends.
-  it("refuses pieces that join text of one line", () => {
+  // Review O1: the reason for pieces is a label between the lines of a value. A next piece that starts on the line where
+  // the piece before it ends must not skip text of that line, unless a column gap separates the skipped text (Task 9k).
+  it("refuses pieces that skip text of one line with no column gap", () => {
     expect(quoteMatcher("Any convictions? No. Any claims? Yes")(["Any convictions?", "Yes"])).toBe(false);
-    expect(quoteMatcher("12\nMill Lane Northtown\nNT1 2AB")(["12 Mill Lane", "Northtown NT1 2AB"])).toBe(false);
+    expect(quoteMatcher("12\nMill Lane Upper Northtown\nNT1 2AB")(["12 Mill Lane", "Northtown NT1 2AB"])).toBe(false);
     expect(quoteMatcher("12\nMill Lane\nNorthtown\nNT1 2AB")(["12 Mill Lane", "Northtown NT1 2AB"])).toBe(true);
+  });
+
+  // Task 9k (Nic, 2026-11-29): in a layout transcript a tick box stands on the line of its label, with only spaces
+  // between them. A next piece can start on the same line when only white space is between the pieces.
+  it("accepts a next piece on the same line when only white space is between the pieces", () => {
+    const TICKS = [
+      "Security           CCTV                [x]",
+      "                   Fire Alarm          [ ]",
+      "Convictions        None                [x]",
+      "  had any convictions for a criminal offence",
+    ].join("\n");
+    const found = quoteMatcher(TICKS);
+    expect(found(["CCTV", "[x]", "Fire Alarm"])).toBe(true);
+    expect(found(["None", "[x]", "had any convictions"])).toBe(true);
+    expect(found(["12 Mill Lane", "Northtown"])).toBe(false);
+    expect(quoteMatcher("12\nMill Lane Northtown\nNT1 2AB")(["12 Mill Lane", "Northtown NT1 2AB"])).toBe(true);
+    expect(quoteMatcher("Ab\tCd")(["Ab", "Cd"])).toBe(true);
+  });
+
+  // Task 9k (Nic, 2026-11-29): a claim is a table row whose cells wrap over lines. A next piece can skip text of the
+  // same line when a column gap separates the skipped text from both pieces: 2 or more spaces, or a tab.
+  it("accepts a same-line skip across column gaps in a table row that wraps", () => {
+    const CLAIMS = [
+      "Date             Type        Details                   Paid",
+      "14th Feb 2023    Storm       Storm Damage to           1,250",
+      "                             the rear roof",
+    ].join("\n");
+    const found = quoteMatcher(CLAIMS);
+    expect(found(["14th Feb 2023", "Storm Damage to", "the rear roof"])).toBe(true);
+    expect(found(["14th Feb 2023", "1,250"])).toBe(true);
+    expect(found(["Date", "Paid", "14th Feb 2023"])).toBe(true);
+    expect(quoteMatcher("Date\t12 Mar\tPaid")(["Date", "Paid"])).toBe(true);
+    // Review O1: a gap of 2 or more white-space characters of any mix, with no-break spaces, is a column gap.
+    expect(quoteMatcher("Date \t12 Mar\u00a0\u00a0Paid")(["Date", "Paid"])).toBe(true);
+    expect(quoteMatcher("Date\u00a0 12 Mar \u00a0Paid")(["Date", "Paid"])).toBe(true);
+    expect(quoteMatcher("Date\u00a012 Mar\u00a0Paid")(["Date", "Paid"])).toBe(false);
+    // The spans are in the original text.
+    const spans = quoteFinder(CLAIMS)(["14th Feb 2023", "1,250"]);
+    expect(spans?.map((span) => CLAIMS.slice(span.start, span.end))).toEqual(["14th Feb 2023", "1,250"]);
+    expect(spans?.map((span) => span.line)).toEqual([2, 2]);
+  });
+
+  it("refuses a same-line skip when a single space separates the skipped text from either piece", () => {
+    expect(quoteMatcher("Claims? one claim  Yes")(["Claims?", "Yes"])).toBe(false);
+    expect(quoteMatcher("Claims?  one claim Yes")(["Claims?", "Yes"])).toBe(false);
+    // The gap check uses the original text. The folded text has a single space at each gap.
+    expect(quoteMatcher("Claims?  one claim  Yes")(["Claims?", "Yes"])).toBe(true);
+    // A next piece on a later line needs no gap.
+    expect(quoteMatcher("Claims? x\none claim Yes")(["Claims?", "Yes"])).toBe(true);
+  });
+
+  // The search is complete: an early place of a middle piece can block the last piece, and a later place can fit.
+  it("finds a fit that needs a later place of a middle piece on the same line", () => {
+    const text = "Cover  Total x  Total  Paid";
+    expect(quoteMatcher(text)(["Cover", "Total", "Paid"])).toBe(true);
+    expect(quoteFinder(text)(["Cover", "Total", "Paid"])?.map((span) => span.start)).toEqual([0, 16, 23]);
   });
 
   // Review O2: the search of each next piece must not scan the rest of the text again for each place of the first piece.

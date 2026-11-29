@@ -118,3 +118,102 @@ export function isSplitValue(value: string, part: string): boolean {
   const b = numberOf(part);
   return a !== null && b !== null && a === b;
 }
+
+// A number in a text, with an optional currency sign. tokensOf checks the text around it (reviews of Task 9k).
+const NUMBER_TOKEN = /(?<![\p{L}\p{N}])[£$€]?\d+(?:,\d+)*(?:\.\d+)?/gu;
+// The marker of a part, across any white space.
+const OF_WHICH = /\bof\s+which\b/giu;
+// The text between the whole and the marker: only white space and at most one comma (third review R3). A line break
+// is a separator there (second review R1), so the white space excludes it.
+const WHOLE_GAP = /^[^\S\n]*,?[^\S\n]*$/u;
+// A unit or a percent right after a number: k, m, bn, mn, a spelled-out unit, %, "per cent", or a letter or digit.
+const UNIT_AFTER = /^(?:\s*%|\s*per\s*cent\b|\s*(?:thousand|million|billion|mn)\b|\s?(?:k|m|bn)\b|[\p{L}\p{N}_])/iu;
+// A bare number that looks like a year.
+const YEAR = /^(?:19|20)\d{2}$/u;
+// A currency code right before a number.
+const CODE_BEFORE = /(?<![\p{L}])(GBP|USD|EUR)\s?$/iu;
+const SIGN_CODE: Readonly<Record<string, string>> = { "£": "GBP", $: "USD", "€": "EUR" };
+// The text between the marker and the part: words only, with no digit and no separator.
+const WORDS_ONLY = /^[\p{L}\s'’-]*$/u;
+// The most words between the marker and the part, and the words that refuse the proof there: a word that negates the
+// part or names an excess (third review R1).
+const MAX_PART_WORDS = 3;
+// The limit words limit, maximum, max, and any also refuse it (fourth review O1).
+const REFUSED_WORDS = new Set(["none", "nil", "no", "zero", "excess", "deductible", "deductable", "limit", "maximum", "max", "any"]);
+// A limit phrase right after the part refuses the proof (fourth review O1).
+const LIMIT_AFTER = /^\s*(?:any\s+one|per\s+item|per\s+article)\b/iu;
+// The separators that end the clause of the part. A comma does not end it (fourth review R1).
+const CLAUSE_END = /[;.\n]/u;
+
+// currency is the code of the currency sign or code of the number, or "" for none.
+type Token = { text: string; start: number; end: number; number: number | null; currency: string; currencyStart: number };
+
+// Each number of the text, with its value, or a null value when it is no amount: a number with a unit, a percent, or a
+// letter right after it, a minus sign right before it, thousands commas in the wrong places, or a bare year.
+function tokensOf(text: string): Token[] {
+  return [...text.matchAll(NUMBER_TOKEN)].map((match) => {
+    const start = match.index;
+    const end = start + match[0].length;
+    const code = CODE_BEFORE.exec(text.slice(0, start));
+    const sign = SIGN_CODE[match[0][0]!];
+    const currency = sign ?? code?.[1]?.toUpperCase() ?? "";
+    // The start of the currency code, or of the number when it has none.
+    const currencyStart = sign === undefined && code !== null ? start - code[0].length : start;
+    const refused = text[currencyStart - 1] === "-" || text[start - 1] === "-" || UNIT_AFTER.test(text.slice(end)) || YEAR.test(match[0]);
+    return { text: match[0], start, end, number: refused ? null : numberOf(match[0]), currency, currencyStart };
+  });
+}
+
+// The subtraction of an "of which" part (Task 9k, rule 21 of the map-submission prompt). whole and part are the amounts
+// as the fact writes them. value is the result of code, in plain digits.
+// after is the text of the proof piece after the marker.
+export type SubLimit = { whole: string; part: string; value: string; conversion: string; after: string };
+
+// The subtraction that gives the value, from the amounts of one text: one quote piece of a fact, never the fact value
+// that the model wrote (reviews of Task 9k). For each "of which" marker, the whole is the nearest number before the
+// marker, and the part is the first number after it. Only white space and at most one comma stand between the whole and
+// the marker. At most 3 words stand between the marker and the part, and none of them is a word of REFUSED_WORDS. Both
+// are amounts. The part has the currency of the whole, or no currency when the whole has one. The part is more than 0
+// and less than the whole. The clause of the part, from the part to the end of the text or to a separator other than a
+// comma, holds no other number: code subtracts one part only (fourth review R1). No limit phrase follows the part. One
+// of the part values
+// must be the part: the whole takes the amount less the part only when another disposition takes the part (Nic,
+// 2026-11-29). Null when no marker gives the value. The value comes from the amounts of the text, never from the
+// model's value.
+export function subLimitOf(text: string, value: string, partValues: readonly string[]): SubLimit | null {
+  const wanted = numberOf(value);
+  if (wanted === null) return null;
+  const given = partValues.map(numberOf);
+  const tokens = tokensOf(text);
+  for (const marker of text.matchAll(OF_WHICH)) {
+    const markerEnd = marker.index + marker[0].length;
+    const whole = tokens.filter((token) => token.end <= marker.index).at(-1);
+    const part = tokens.find((token) => token.start >= markerEnd);
+    if (whole === undefined || part === undefined || whole.number === null || part.number === null) continue;
+    if (part.currency !== whole.currency && !(part.currency === "" && whole.currency !== "")) continue;
+    if (!WHOLE_GAP.test(text.slice(whole.end, marker.index))) continue;
+    const between = text.slice(markerEnd, part.currencyStart);
+    if (!WORDS_ONLY.test(between)) continue;
+    const words = between.split(/\s+/u).filter((word) => word !== "");
+    if (words.length > MAX_PART_WORDS || words.some((word) => REFUSED_WORDS.has(word.toLowerCase()))) continue;
+    if (part.number <= 0 || part.number >= whole.number) continue;
+    const rest = text.slice(part.end);
+    const clauseEnd = rest.search(CLAUSE_END);
+    const clause = clauseEnd === -1 ? rest : rest.slice(0, clauseEnd);
+    if (/\d/u.test(clause) || LIMIT_AFTER.test(rest)) continue;
+    const result = Math.round((whole.number - part.number) * 100) / 100;
+    if (Math.abs(result - wanted) >= 0.005) continue;
+    if (!given.some((number) => number !== null && number === part.number)) continue;
+    const plain = String(result);
+    return { whole: whole.text, part: part.text, value: plain, conversion: `Code took the part ${part.text} from the amount ${whole.text}: ${plain}.`, after: text.slice(markerEnd) };
+  }
+  return null;
+}
+
+// True when a text of the fact holds "of which", and the value is a number that is no number of the texts. Such a
+// value must pass subLimitOf (review R3 of Task 9k).
+export function needsSubLimit(texts: readonly string[], value: string): boolean {
+  const wanted = numberOf(value);
+  if (wanted === null || !texts.some((text) => new RegExp(OF_WHICH.source, "iu").test(text))) return false;
+  return !texts.some((text) => [...text.matchAll(NUMBER_TOKEN)].some((match) => numberOf(match[0]) === wanted));
+}

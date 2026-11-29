@@ -286,6 +286,8 @@ describe("e3PromptHash", () => {
     // Task 9j: rule 3 of the extract-facts prompt and the optional quoteMore field of the extraction schema. A fact can
     // quote a value in pieces when its label stands between the lines of the value. The hash above is the hash before
     // task 9j.
-    expect(hash).toBe("eec5589605d8859bae9a5d87b58d7ce8e95d57ca8062b9affa7e113833e8b344");
+    expect(hash).not.toBe("eec5589605d8859bae9a5d87b58d7ce8e95d57ca8062b9affa7e113833e8b344");
+    // Task 9k: map rules 19 to 21, and the "t/a" rule of Clef. The hash above is the hash before task 9k.
+    expect(hash).toBe("662a77cc51ace8b538ed33ce0ebccb45ba658ffa06757ae9b97c24c7e6e2e6bb");
   });
 });

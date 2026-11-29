@@ -163,8 +163,14 @@ export type PieceSpan = { start: number; end: number; line: number };
 // fold accepts "Term: definition" and "Term? definition". The colon fold accepts "Term?: definition" (E3 run 6, Nic,
 // 2026-11-28). An empty quote or an empty piece never matches.
 // One piece matches at any place in the text, as before Task 9j. Two or more pieces match only in the order of the
-// list, and all within QUOTE_WINDOW_LINES. Each next piece starts on a later line than the line where the piece before
-// it ends (review O1): pieces are for a label that stands between the lines of a value.
+// list, and all within QUOTE_WINDOW_LINES. Each next piece starts after the end of the piece before it, and either:
+// - on a later line than the line where the piece before it ends (Task 9j: a label between the lines of a value), or
+// - on the same line, with only white space between the two pieces (Task 9k: a tick box after its label). No white
+//   space also counts: nothing is skipped. Or
+// - on the same line, when a column gap separates the skipped text from both pieces (Task 9k: a table row that wraps).
+//   A column gap is a tab, or 2 or more white-space characters of any mix, such as no-break spaces, in the original
+//   text, right after the piece before and right before the next piece. A single space is no column gap, so
+//   "Any convictions? No. Any claims? Yes" never gives the two questions one answer (review O1).
 export function quoteFinder(text: string): (quote: string | readonly string[]) => PieceSpan[] | null {
   const folds = QUOTE_FOLDS.map((fold) => ({ fold, ...foldQuoteText(text, fold) }));
   // The offset of the start of each line, from line 1.
@@ -180,61 +186,136 @@ export function quoteFinder(text: string): (quote: string | readonly string[]) =
     }
     return low + 1;
   };
-  // The first index of the folded text whose character is at or after the offset in the text.
-  const foldedAt = (offsets: readonly number[], offset: number): number => {
+  // The first index of the sorted list whose value is at or after the value given.
+  const firstAtOrAfter = (list: readonly number[], value: number): number => {
     let low = 0;
-    let high = offsets.length;
+    let high = list.length;
     while (low < high) {
       const middle = (low + high) >> 1;
-      if (offsets[middle]! < offset) low = middle + 1;
+      if (list[middle]! < value) low = middle + 1;
       else high = middle;
     }
     return low;
   };
+  // True for white space on one line: a space, a tab, a no-break space, and the like, but not a line break.
+  const blank = (offset: number): boolean => offset >= 0 && offset < text.length && text[offset] !== "\n" && /\s/u.test(text[offset]!);
+  // True when a column gap starts at the offset: a tab, or 2 white-space characters of any mix (review O1).
+  const gapAt = (offset: number): boolean => text[offset] === "\t" || (blank(offset) && blank(offset + 1));
+  // True when a column gap ends right before the offset.
+  const gapBefore = (offset: number): boolean => text[offset - 1] === "\t" || (blank(offset - 1) && blank(offset - 2));
+  // The offset of the first character at or after the offset that is not white space, when it is on the same line.
+  // Else -1.
+  const nextOnLine = (offset: number): number => {
+    let index = offset;
+    while (index < text.length && text[index] !== "\n" && /\s/u.test(text[index]!)) index += 1;
+    return index < text.length && text[index] !== "\n" ? index : -1;
+  };
   return (quote) => {
     const pieces = typeof quote === "string" ? [quote] : quote;
     if (pieces.length === 0 || pieces.some((piece) => foldWhiteSpace(piece) === "")) return null;
-    for (const { fold, folded, offsets } of folds) {
+    folds: for (const { fold, folded, offsets } of folds) {
       const wanted = pieces.map((piece) => foldQuote(piece, fold));
-      const span = (at: number, piece: string): PieceSpan => {
+      if (wanted.length === 1) {
+        const at = folded.indexOf(wanted[0]!);
+        if (at === -1) continue;
         const start = offsets[at]!;
-        return { start, end: offsets[at + piece.length - 1]! + 1, line: lineOf(start) };
-      };
-      // The first place of each next piece at or after the last search start, from the last search (review O2). The
-      // search start of a piece never goes back when the first piece moves on, so a place that is at or after the new
-      // start is still the first place. Then the text is searched again only after that place, and each part of the
-      // text is searched about once for each piece.
-      const known = wanted.map(() => ({ from: -1, at: -1 }));
-      const firstAt = (index: number, from: number): number => {
-        const entry = known[index]!;
-        if (entry.from === -1 || from < entry.from || (entry.at !== -1 && entry.at < from)) entry.at = folded.indexOf(wanted[index]!, from);
-        entry.from = from;
-        return entry.at;
-      };
-      // Each place of the first piece. For each place, each next piece takes its first place on a line after the piece
-      // before it. That gives the smallest end for that start, so no other choice can fit the window when this one
-      // does not.
-      search: for (let at = folded.indexOf(wanted[0]!); at !== -1; at = folded.indexOf(wanted[0]!, at + 1)) {
-        const spans = [span(at, wanted[0]!)];
-        if (wanted.length === 1) return spans;
-        // The last line that the window of this start holds.
-        const lastLine = spans[0]!.line + QUOTE_WINDOW_LINES - 1;
-        let end = at + wanted[0]!.length;
-        for (let index = 1; index < wanted.length; index += 1) {
-          // The next piece starts on the line after the end of the piece before it, or later.
-          const endLine = lineOf(spans[index - 1]!.end - 1);
-          const from = endLine < lineStarts.length ? Math.max(end, foldedAt(offsets, lineStarts[endLine]!)) : folded.length;
-          const next = firstAt(index, from);
-          // A missing piece after this place is also missing after each later place.
-          if (next === -1) break search;
-          const found = span(next, wanted[index]!);
-          // A piece past the window of this start: try the next place of the first piece.
-          if (lineOf(found.end - 1) > lastLine) continue search;
-          spans.push(found);
-          end = next + wanted[index]!.length;
-        }
-        return spans;
+        return [{ start, end: offsets[at + wanted[0]!.length - 1]! + 1, line: lineOf(start) }];
       }
+      // Each place of each piece, in the order of the text, with its offsets and lines in the text.
+      const places: { start: number[]; end: number[]; startLine: number[]; endLine: number[] }[] = [];
+      for (const piece of wanted) {
+        const place = { start: [] as number[], end: [] as number[], startLine: [] as number[], endLine: [] as number[] };
+        for (let at = folded.indexOf(piece); at !== -1; at = folded.indexOf(piece, at + 1)) {
+          const start = offsets[at]!;
+          const end = offsets[at + piece.length - 1]! + 1;
+          place.start.push(start);
+          place.end.push(end);
+          place.startLine.push(lineOf(start));
+          place.endLine.push(lineOf(end - 1));
+        }
+        if (place.start.length === 0) continue folds;
+        places.push(place);
+      }
+      // The search is complete and near linear (review O2). From the last piece back to the first, reach gives for each
+      // place of a piece the smallest line where the last piece can end, over all fits from that place on, or Infinity
+      // when no fit is possible. A place of the first piece fits when its reach is in its window.
+      const reach: number[][] = places.map(() => []);
+      const last = places.length - 1;
+      reach[last] = [...places[last]!.endLine];
+      for (let index = last - 1; index >= 0; index -= 1) {
+        const place = places[index]!;
+        const next = places[index + 1]!;
+        const nextReach = reach[index + 1]!;
+        const count = next.start.length;
+        // The smallest reach of the places of the next piece from each place to the end.
+        const fromHere: number[] = new Array<number>(count + 1).fill(Infinity);
+        for (let at = count - 1; at >= 0; at -= 1) fromHere[at] = Math.min(nextReach[at]!, fromHere[at + 1]!);
+        // The smallest reach of the places after a column gap from each place to the end of its line.
+        const gapOnLine: number[] = new Array<number>(count).fill(Infinity);
+        for (let at = count - 1; at >= 0; at -= 1) {
+          const own = gapBefore(next.start[at]!) ? nextReach[at]! : Infinity;
+          const later = at + 1 < count && next.startLine[at + 1] === next.startLine[at] ? gapOnLine[at + 1]! : Infinity;
+          gapOnLine[at] = Math.min(own, later);
+        }
+        reach[index] = place.end.map((end, at) => {
+          const line = place.endLine[at]!;
+          // A place on a later line.
+          let best = line < lineStarts.length ? fromHere[firstAtOrAfter(next.start, lineStarts[line]!)]! : Infinity;
+          // The place after only white space on the same line.
+          const after = nextOnLine(end);
+          if (after !== -1) {
+            const found = firstAtOrAfter(next.start, after);
+            if (next.start[found] === after) best = Math.min(best, nextReach[found]!);
+          }
+          // A place after a column gap on the same line.
+          if (gapAt(end)) {
+            const found = firstAtOrAfter(next.start, end);
+            if (found < count && next.startLine[found] === line) best = Math.min(best, gapOnLine[found]!);
+          }
+          return best;
+        });
+      }
+      // The first place of the first piece that fits. Each next piece then takes its first place that still fits the
+      // window: the place after white space, then a place after a column gap, then a place on a later line.
+      const first = places[0]!;
+      const chosen = first.start.findIndex((_start, at) => reach[0]![at]! <= first.startLine[at]! + QUOTE_WINDOW_LINES - 1);
+      if (chosen === -1) continue;
+      const lastLine = first.startLine[chosen]! + QUOTE_WINDOW_LINES - 1;
+      const spans: PieceSpan[] = [{ start: first.start[chosen]!, end: first.end[chosen]!, line: first.startLine[chosen]! }];
+      let previous = chosen;
+      for (let index = 1; index < places.length; index += 1) {
+        const before = places[index - 1]!;
+        const place = places[index]!;
+        const fits = (at: number): boolean => reach[index]![at]! <= lastLine;
+        const end = before.end[previous]!;
+        const line = before.endLine[previous]!;
+        let pick = -1;
+        const after = nextOnLine(end);
+        if (after !== -1) {
+          const found = firstAtOrAfter(place.start, after);
+          if (place.start[found] === after && fits(found)) pick = found;
+        }
+        if (pick === -1 && gapAt(end)) {
+          for (let at = firstAtOrAfter(place.start, end); at < place.start.length && place.startLine[at] === line; at += 1) {
+            if (gapBefore(place.start[at]!) && fits(at)) {
+              pick = at;
+              break;
+            }
+          }
+        }
+        if (pick === -1) {
+          for (let at = firstAtOrAfter(place.start, line < lineStarts.length ? lineStarts[line]! : text.length + 1); at < place.start.length; at += 1) {
+            if (fits(at)) {
+              pick = at;
+              break;
+            }
+          }
+        }
+        // The reach of the place before proves that a fit exists, so pick is never -1 here.
+        spans.push({ start: place.start[pick]!, end: place.end[pick]!, line: place.startLine[pick]! });
+        previous = pick;
+      }
+      return spans;
     }
     return null;
   };

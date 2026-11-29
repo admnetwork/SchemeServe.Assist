@@ -24,6 +24,14 @@ describe("chooseOptionDecision", () => {
     expect(decision.instructions).toMatch(/fits no option/);
   });
 
+  // Task 9k (Nic, 2026-11-29): a misfit of a business status goes to Clef with the quote of its fact. Clef gets the
+  // same "t/a" rule as rule 20 of the map-submission prompt.
+  it('tells Clef that a name "t/a" a trade name shows a sole trader', () => {
+    const decision = chooseOptionDecision(MISFIT);
+    expect(decision.instructions).toContain('followed by "t/a", "t/as", or "trading as" and a trade name shows a sole trader');
+    expect(decision.instructions).toContain("a question of business status or legal status");
+  });
+
   it("gives Clef the gate question and its evidence as the state", () => {
     const decision = chooseOptionDecision(GATE);
     expect(decision.state).toEqual({ question: "Do you want loss of rent cover?", evidence: GATE.kind === "gate" ? GATE.evidence : "" });

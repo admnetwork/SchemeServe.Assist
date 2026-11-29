@@ -142,6 +142,45 @@ describe("the map-submission prompt", () => {
     }
   });
 
+  // Task 9k (Nic, 2026-11-29): a comparison with the final answers of an underwriter on a real submission. The risk
+  // address takes the premises address, a proposer "t/a" a trade name is a sole trader, and an "of which" amount is a
+  // sub-limit that comes out of the amount of the whole.
+  it("tells the model to take the premises address before the client address for a question of the risk address", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "takes a fact of the premises or risk address before a fact of the client address or the correspondence address",
+      "Use the client address only when the submission gives no premises address",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
+  it('tells the model that a name "t/a" a trade name shows a sole trader, and to take an option of the question', () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      'followed by "t/a", "t/as", or "trading as" and a trade name shows a sole trader',
+      "takes the option for a sole trader, written exactly as the option is written",
+      "When no option is for a sole trader, rule 10 applies",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
+  it('tells the model that an "of which" part comes out of the amount of the whole when the context has a question for the part', () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      'gives an amount and then "of which" a part of it',
+      "the context has a separate question for the part",
+      "the question of the whole takes the amount less the part, and the question of the part takes the part",
+      "Give a conversion that says so",
+      "an exception to rule 18",
+      'only when one fact holds both the amount and its "of which" part',
+      "When they are separate facts, map each fact as the submission gives it",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
   // Nic, 2026-11-27: a list of more than 255 options goes to the model with no options. The model gives the value as
   // the submission writes it, and code matches it against the full list.
   it("tells the model to give the value of a long list as the submission writes it, and sends no option of the list", () => {
