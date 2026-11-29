@@ -72,7 +72,7 @@ describe("ruleSignal", () => {
 
 describe("historicLeftOut", () => {
   it("leaves out every default group, apart from missing-question, and nothing that the person put back", () => {
-    expect(DEFAULT_HISTORIC_CUT.leftOut).toEqual(["other-insurer", "disabled", "other-insurer-endorsement"]);
+    expect(DEFAULT_HISTORIC_CUT.leftOut).toEqual(["other-insurer", "disabled", "other-insurer-endorsement", "other-insurer-template"]);
     const leftOut = historicLeftOut(DEFAULT_HISTORIC_CUT);
     expect(leftOut("rule", 4001, "other-insurer")).toBe(true);
     expect(leftOut("rule", 4001, "missing-question")).toBe(false);
@@ -83,12 +83,13 @@ describe("historicLeftOut", () => {
   });
 
   it("has fixed text for each signal", () => {
-    expect(HISTORIC_SIGNALS).toEqual(["other-insurer", "disabled", "missing-question", "other-insurer-endorsement"]);
+    expect(HISTORIC_SIGNALS).toEqual(["other-insurer", "disabled", "missing-question", "other-insurer-endorsement", "other-insurer-template"]);
     expect(HISTORIC_TEXT).toEqual({
       "other-insurer": "Historic: the rule is under an insurer that is not on the scheme.",
       disabled: "Historic: the rule is disabled.",
       "missing-question": "Historic: the rule names a question that is not in the question set.",
       "other-insurer-endorsement": "Historic: the endorsement is under an insurer that is not on the scheme, and no rule of the bundle names it.",
+      "other-insurer-template": "Historic: the template is under an insurer that is not on the scheme, and no item of the bundle names it.",
     });
   });
 });

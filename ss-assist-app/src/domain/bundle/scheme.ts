@@ -8,6 +8,7 @@ import { endorsementRecord, lookupRecord, type LookupRead } from "./library";
 import { buildManifest, type BuildManifestResult } from "./manifest";
 import { questionSetRecords, questionSetReferences, riskGroupIdsOf } from "./question-set";
 import { documentNames, endorsementIdentifiers, ruleRecord } from "./rules";
+import { isUnreadTemplate, TEMPLATE_UNMOVED_TEXT, templateRecord, UNREAD_TEMPLATE_TEXT, type TemplateRead, type UnreadTemplate } from "./templates";
 import {
   BUNDLE_KINDS,
   REFERENCE_KINDS,
@@ -24,10 +25,10 @@ import {
   type Unmoved,
 } from "./types";
 
-export type { LookupRead };
+export type { LookupRead, TemplateRead, UnreadTemplate };
 
-// The export of a scheme: the question set, rules, endorsements, and lookups, with a cut by risk group and by insurer.
-// Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 4. Spec: "Cuts and batches".
+// The export of a scheme: the question set, rules, endorsements, lookups, and templates, with a cut by risk group and by
+// insurer. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 4 and 13. Spec: "Cuts and batches".
 // The function is pure. The caller reads every rule by id, the endorsement library, and each lookup that the whole set
 // or a rule names, and gives them here. A change of the cut builds the bundle again from the same reads.
 //
@@ -39,7 +40,12 @@ export type { LookupRead };
 //   chosen), plus each endorsement that a held rule names. Without the kind, none.
 // - Lookups: with the kind chosen, each lookup that a held page, the held set, or a held rule names. Without the kind,
 //   none. A lookup that SchemeServe did not find is not held.
-// - The person can exclude a lookup or an endorsement. It is then not held.
+// - Templates (Task 13): with the kind chosen, each template of the scheme's list that Assist read, under the chosen
+//   insurers and any insurer (every template with no insurer chosen), plus each template that a held unit names. A
+//   template under an insurer that is not on the scheme, that no held unit names, is historic. Without the kind, none.
+//   Each template that Assist read and that the bundle does not hold goes in `unmoved` with the reason, so the bundle
+//   accounts for every template read.
+// - The person can exclude a lookup, an endorsement, or a template. It is then not held.
 // The risk-group filter of the spec for rules, endorsements, and lookups is not in this task. A cut by risk group cuts
 // the question set only.
 //
@@ -48,10 +54,10 @@ export type { LookupRead };
 // is null, byName is true, and `reason` says why. In a cut by insurer, a rule under any insurer takes in the
 // endorsements of the chosen insurers and of insurer 0 only. An endorsement of another insurer that it names is listed
 // as not held, with the reason.
-// Condition and action types are never held. Import maps them by name. Templates are not held until Task 13.
+// Condition and action types are never held. Import maps them by name. A template is held only with the Templates kind.
 //
-// Batches: planBatches (batch.ts) splits each kind under the limits, in the order of import: lookups, endorsements, the
-// question set, then rules. A batch depends on each earlier batch that holds an item that it names. An empty batch is
+// Batches: planBatches (batch.ts) splits each kind under the limits, in the order of import: lookups, endorsements,
+// templates, the question set, then rules. A batch depends on each earlier batch that holds an item that it names. An empty batch is
 // not made, apart from the question set, which always has its settings unit.
 
 // The first batch of each kind.
@@ -117,6 +123,7 @@ export const REFERENCE_REASON = {
     "The endorsement is of an insurer outside the cut. A rule under any insurer can use it on a case of that insurer, so import must find it on the target.",
   noTemplate: "No document template of the scheme has this name.",
   templatesUnread: "Assist could not read the template list, so it did not check this name.",
+  noTemplateId: "No document template of the scheme has this id, so the bundle does not hold it. Import must find it on the target.",
 } as const;
 
 const RULE_FAILURE_TEXT = {
@@ -129,12 +136,13 @@ const RULE_FAILURE_TEXT = {
 // `raw` is undefined when SchemeServe did not find the rule.
 export type RuleRead = { ruleId: number; insurerId: number; raw: unknown };
 
-// A lookup or an endorsement that the person excludes from the bundle.
-export type ExcludedItem = { kind: "lookup" | "endorsement"; sourceId: SourceId };
+// A lookup, an endorsement, or a template that the person excludes from the bundle.
+export type ExcludedItem = { kind: "lookup" | "endorsement" | "template"; sourceId: SourceId };
 
-// A lookup or an endorsement that the cut holds, or would hold with no exclusion, with its name. A lookup also has its row
-// count and the size of its rows. An excluded lookup is a reference only (Task 5b).
+// A lookup, an endorsement, or a template that the cut holds, or would hold with no exclusion, with its name. A lookup
+// also has its row count and the size of its rows. An excluded lookup is a reference only (Task 5b).
 // An endorsement choice also carries its insurer, because the library can hold one code under more than one insurer.
+// A template choice carries its insurer and the size of its file in bytes (Task 13).
 export type ExclusionChoice = ExcludedItem & { name: string; excluded: boolean; rows?: number; bytes?: number; insurer?: string };
 
 // A document template of the scheme, for the template names. DocumentTemplateListItem.cs:12-16.
@@ -160,6 +168,9 @@ export type SchemeBundleInput = {
   // The name of each lookup of the account, by id.
   lookupNames?: ReadonlyMap<number, string>;
   templates?: readonly TemplateName[];
+  // The read of each template of the list, by id, with the Templates kind (Task 13). An UnreadTemplate says why Assist
+  // has no file for it.
+  templateReads?: ReadonlyMap<number, TemplateRead | UnreadTemplate>;
   excluded?: readonly ExcludedItem[];
   // The historic groups that the cut leaves out, and the items put back. None leaves nothing out.
   historic?: HistoricCut;
@@ -412,6 +423,58 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   const lookupRecords = heldLookupReads.map(lookupRecord);
   const heldLookups = new Set(lookupRecords.map(({ unit }) => idKey("lookup", unit.sourceId)));
 
+  // Templates (Task 13). Each template that a held unit names: by a slot in the set or a rule, or by DocumentName.
+  const namedTemplates = new Set<string>([
+    ...[...setRecords, ...ruleRecords].flatMap(({ sourceIds }) => sourceIds.filter((slot) => slot.idKind === "template").map((slot) => idKey("template", slot.sourceId))),
+    ...heldRules.flatMap(({ named }) => named.flatMap((item) => (item.kind === "template" && item.sourceId !== null ? [idKey("template", item.sourceId)] : []))),
+  ]);
+  const templateReads = input.templateReads ?? new Map<number, TemplateRead | UnreadTemplate>();
+  // The reason for each template that Assist read and the bundle does not hold, by id key.
+  const templateReasons = new Map<string, string>();
+  const templateCandidates: { item: TemplateName; read: TemplateRead }[] = [];
+  const templateRecords: BundleRecord[] = [];
+  if (want("templates")) {
+    for (const item of templates) {
+      const id = item.documentTemplateId;
+      const read = templateReads.get(id);
+      // Assist did not read this template, so the bundle has nothing of it to account for.
+      if (read === undefined) continue;
+      const key = idKey("template", id);
+      const name = item.name ?? "";
+      const leave = (reason: string) => {
+        templateReasons.set(key, reason);
+        unmoved.push(name === "" ? { kind: "template", sourceId: id, reason } : { kind: "template", sourceId: id, name, reason });
+      };
+      const named = namedTemplates.has(key);
+      if (!named && !insurerIn(item.insurerId)) {
+        leave(TEMPLATE_UNMOVED_TEXT.outsideCut);
+        continue;
+      }
+      // A template under an insurer that is not on the scheme, that no held unit names, is historic. A template that
+      // only left-out rules name is one of these, or a template of the scheme that goes on its own.
+      if (!named && item.insurerId !== 0 && !schemeInsurers.has(item.insurerId)) {
+        const out = historicOut("template", id, "other-insurer-template");
+        historic.push({ kind: "template", sourceId: id, signal: "other-insurer-template", name, insurer: insurerText(item.insurerId), leftOut: out });
+        if (out) {
+          leave(HISTORIC_TEXT["other-insurer-template"]);
+          continue;
+        }
+      }
+      if (isUnreadTemplate(read)) {
+        leave(UNREAD_TEMPLATE_TEXT[read]);
+        continue;
+      }
+      templateCandidates.push({ item, read });
+      if (excluded.has(key)) {
+        leave(TEMPLATE_UNMOVED_TEXT.excluded);
+        continue;
+      }
+      templateRecords.push(templateRecord(read));
+    }
+  }
+  const heldTemplates = new Set(templateRecords.map(({ unit }) => idKey("template", unit.sourceId)));
+  const listedTemplates = new Set(templates.map(({ documentTemplateId }) => idKey("template", documentTemplateId)));
+
   // References.
   const templateName = (id: SourceId): string => templates.find((template) => template.documentTemplateId === id)?.name ?? "";
   const riskNames = riskGroupNames(input.set);
@@ -450,8 +513,14 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
           }
         }
         return { kind, sourceId, name: lookupName(sourceId), held: heldLookups.has(idKey(kind, sourceId)) };
-      case "template":
-        return { kind, sourceId, name: templateName(sourceId), held: false };
+      case "template": {
+        const key = idKey(kind, sourceId);
+        if (heldTemplates.has(key)) return { kind, sourceId, name: templateName(sourceId), held: true };
+        // With the Templates kind, a template that the bundle does not hold has a reason: why the export left it out,
+        // or that the scheme has no template of that id.
+        const reason = want("templates") ? (templateReasons.get(key) ?? (listedTemplates.has(key) ? undefined : REFERENCE_REASON.noTemplateId)) : undefined;
+        return reason === undefined ? { kind, sourceId, name: templateName(sourceId), held: false } : { kind, sourceId, name: templateName(sourceId), held: false, reason };
+      }
       case "endorsement":
         return { kind, sourceId, name: endorsementNames.get(sourceId) ?? "", held: heldEndorsements.has(idKey(kind, sourceId)) };
       case "risk-group":
@@ -469,10 +538,10 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     }
   }
   const referenceKinds: ReadonlySet<string> = new Set(REFERENCE_KINDS);
-  for (const record of [...lookupRecords, ...endorsementRecords, ...ruleRecords]) {
+  for (const record of [...lookupRecords, ...endorsementRecords, ...templateRecords, ...ruleRecords]) {
     for (const slot of record.sourceIds) {
       // The id slot of the unit itself names the unit, not a reference.
-      if (slot.path === "dataLookupId" || slot.path === "endorsementLibId") continue;
+      if (slot.path === "dataLookupId" || slot.path === "endorsementLibId" || slot.path === "documentTemplateId") continue;
       if (referenceKinds.has(slot.idKind)) add(ofSlot(slot.idKind as ReferenceKind, slot.sourceId, slot.name));
     }
   }
@@ -487,7 +556,8 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   }
 
   // Batches, in the order of import, under the limits. A batch depends on each earlier batch that holds an item that
-  // it names: a lookup or a risk group by its slot, or an endorsement by its identifier.
+  // it names: a lookup, a template, or a risk group by its slot, an endorsement by its identifier, or a template by its
+  // document name.
   const heldRiskGroupIds = setRecords.flatMap(({ unit, sourceIds }) =>
     unit.kind === "question-set" ? sourceIds.filter((slot) => slot.idKind === "risk-group" && slot.name !== undefined).map((slot) => slot.sourceId) : [],
   );
@@ -498,10 +568,12 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
       limits,
       lookups: lookupRecords,
       endorsements: endorsementRecords,
+      templates: templateRecords,
       ...(want("question-set") ? { questionSet: { records: setRecords, riskGroups: heldRiskGroupIds } } : {}),
       rules: heldRules.map(({ record, named }) => ({
         record,
         endorsements: named.flatMap((item) => (item.kind === "endorsement" && item.sourceId !== null ? [item.sourceId] : [])),
+        templates: named.flatMap((item) => (item.kind === "template" && item.sourceId !== null ? [item.sourceId] : [])),
       })),
     });
   } catch (error) {
@@ -544,6 +616,15 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
         excluded: excluded.has(idKey("endorsement", item.id)),
       }))
       .sort((a, b) => byText(a.name, b.name) || byText(a.insurer, b.insurer) || a.sourceId - b.sourceId),
+    // The templates in the order of the list, by id.
+    ...templateCandidates.map(({ item, read }) => ({
+      kind: "template" as const,
+      sourceId: item.documentTemplateId,
+      name: item.name ?? "",
+      insurer: insurerText(item.insurerId),
+      excluded: excluded.has(idKey("template", item.documentTemplateId)),
+      bytes: read.file.bytes.byteLength,
+    })),
   ];
   return { ...result, choices, historic };
 }

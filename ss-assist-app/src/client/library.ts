@@ -1,5 +1,7 @@
+import type { TemplateRead, UnreadTemplate } from "../domain/bundle/templates";
 import type { DocumentTemplateItem, LibraryEndorsement } from "../domain/rules/library";
 import type { ApiClient, ApiResult } from "./api";
+import type { FetchLike } from "./auth";
 import { isId } from "./schemes";
 import { isInsurerIdOrAny, postCreate, type CreateResult } from "./write-issues";
 
@@ -208,4 +210,82 @@ export type EndorsementCreateBody = {
 export function createEndorsement(api: ApiClient, body: EndorsementCreateBody): Promise<CreateResult> {
   if (!isId(body.schemeId) || !isInsurerIdOrAny(body.insurerId)) return Promise.resolve({ ok: false, kind: "bad-path" });
   return postCreate(api, "/endorsements", body, "endorsementLibId");
+}
+
+// The read of one template for the export, slice 7 Task 13. Source: ../SchemeServe.Core at e4dafc793.
+// 1. GET /documenttemplates/{id} with the session gives the record (DocumentTemplatesApi/Controllers/
+//    DocumentTemplateController.cs:75-96, model DocumentTemplatesApi/Models/DocumentTemplate.cs:138-176). Core gives 404
+//    for a missing template and 403 when the user may not read it (:82-94).
+// 2. The record's fileUrl is a signed link to the file in Azure storage. Core sets it only when the file exists
+//    (DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85). No route of DocumentTemplatesApi or FileUploadsApi gives
+//    the bytes of a template file. So the browser fetches the link, as the experiment did
+//    (ss-intent-assistant/public/client.js:586-616).
+// The link is short-lived, so the file read follows the record read at once. The link is signed, so the file read sends
+// no token and no cookie. It never follows a redirect, and it goes only to an https host under blob.core.windows.net
+// with no user, password, or port. The link never goes in a result, a text, or a log.
+
+const BLOB_HOST_SUFFIX = ".blob.core.windows.net";
+
+export type TemplateFileResult = { ok: true; bytes: Uint8Array } | { ok: false; kind: "bad-link" | "network" } | { ok: false; kind: "http"; status: number };
+
+// The link as a URL when Assist may fetch it, else undefined.
+function templateFileUrl(link: unknown): URL | undefined {
+  if (typeof link !== "string") return undefined;
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    return undefined;
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== "https:" || !host.endsWith(BLOB_HOST_SUFFIX) || host.length <= BLOB_HOST_SUFFIX.length) return undefined;
+  if (url.username !== "" || url.password !== "" || url.port !== "") return undefined;
+  return url;
+}
+
+// GET the file of a signed template link, with no token, no cookie, no redirect, and no referrer.
+export async function readTemplateFile(send: FetchLike, link: unknown): Promise<TemplateFileResult> {
+  const url = templateFileUrl(link);
+  if (url === undefined) return { ok: false, kind: "bad-link" };
+  let response: Response;
+  try {
+    response = await send(url.href, { method: "GET", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" });
+  } catch {
+    // The error text can hold the link, so it is not kept.
+    return { ok: false, kind: "network" };
+  }
+  if (!response.ok) return { ok: false, kind: "http", status: response.status };
+  try {
+    return { ok: true, bytes: new Uint8Array(await response.arrayBuffer()) };
+  } catch {
+    return { ok: false, kind: "network" };
+  }
+}
+
+export function documentTemplatePath(id: number): string {
+  return `/documenttemplates/${id}`;
+}
+
+// The read of one template: the record and the file, or why Assist has no file (UnreadTemplate). A failure of the record
+// read other than 403 and 404 goes to the caller. "stopped" means that the read is no longer current.
+export type TemplateReadResult = { ok: true; data: TemplateRead | UnreadTemplate } | Extract<ApiResult, { ok: false }> | { ok: false; kind: "stopped" };
+
+export async function readTemplate(api: ApiClient, send: FetchLike, id: number, isCurrent: IsCurrent = () => true): Promise<TemplateReadResult> {
+  if (!isId(id)) return { ok: false, kind: "bad-path" };
+  const result = await api.get(documentTemplatePath(id));
+  if (!result.ok) {
+    if (result.kind === "http" && result.status === 404) return { ok: true, data: "not-found" };
+    if (result.kind === "http" && result.status === 403) return { ok: true, data: "forbidden" };
+    return result;
+  }
+  if (!isCurrent()) return { ok: false, kind: "stopped" };
+  const record = result.data;
+  if (!isObject(record) || record.documentTemplateId !== id || typeof record.fileExtension !== "string" || record.fileExtension === "") {
+    return { ok: true, data: "unreadable" };
+  }
+  if (typeof record.fileUrl !== "string" || record.fileUrl.trim() === "") return { ok: true, data: "no-file" };
+  const file = await readTemplateFile(send, record.fileUrl);
+  if (!isCurrent()) return { ok: false, kind: "stopped" };
+  if (!file.ok) return { ok: true, data: file.kind === "bad-link" ? "bad-link" : "file-unreadable" };
+  return { ok: true, data: { documentTemplateId: id, record, file: { fileExtension: record.fileExtension, bytes: file.bytes } } };
 }
