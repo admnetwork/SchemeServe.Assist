@@ -12,6 +12,7 @@ import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 import { FIXTURE, presentationPdf, smallFormPdf } from "../../../test/pdf-fixture";
 import { INGEST_TEXT } from "./useIngest";
+import { UNIT_RETRY } from "./mapping-run";
 import { visionHeader } from "../../domain/ingest/page-vision";
 
 // The tests run the legacy build of pdf.js in Node (slice 5 Task 18b). Node has no canvas, so a fake draw makes the
@@ -270,13 +271,20 @@ async function openReview(api = routes()) {
 
 let setItem: ReturnType<typeof vi.spyOn>;
 
+// The automatic retry of a failed unit waits 5 s (Task 9o). The tests here run with no wait. unit-retry.test.ts tests
+// the waits with fake timers.
+const RETRY_WAITS = { ...UNIT_RETRY };
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   setItem = vi.spyOn(Storage.prototype, "setItem");
+  UNIT_RETRY.firstDelayMs = 0;
+  UNIT_RETRY.stepMs = 0;
 });
 
 afterEach(() => {
+  Object.assign(UNIT_RETRY, RETRY_WAITS);
   cleanup();
   vi.restoreAllMocks();
   localStorage.clear();
@@ -628,7 +636,8 @@ describe("Try this unit again", () => {
     vi.spyOn(performance, "now").mockImplementation(() => clock);
   });
 
-  // The Extra unit gives each reply of replies in turn, and moves the fake clock 2.5 s for each call.
+  // The Extra unit gives each reply of replies in turn, and moves the fake clock 2.5 s for each call. The automatic
+  // retry of the job (Task 9o) takes the second reply, so each list starts with two failures.
   function retryRoutes(replies: (() => Response | Promise<Response>)[]) {
     let calls = 0;
     return routes({
@@ -649,7 +658,7 @@ describe("Try this unit again", () => {
 
   it("a retry that succeeds covers the pages, keeps the answers and the numbers, and sends one map-submission call", async () => {
     const held = deferred<Response>();
-    const api = await openReview(retryRoutes([unavailable, () => held.promise]));
+    const api = await openReview(retryRoutes([unavailable, unavailable, () => held.promise]));
     expect(coverage().getByText("Extra details: not covered")).toBeTruthy();
     fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Commercial SME customer" }));
     const before = decisionNames();
@@ -661,8 +670,9 @@ describe("Try this unit again", () => {
     // The button is disabled while the call runs.
     expect((extraUnit().getByRole("button", { name: "Try this unit again" }) as HTMLButtonElement).disabled).toBe(true);
     // The same submission, the same fact list, and the same unit context.
-    const [first, second] = extraBodies(api);
+    const [first, second, third] = extraBodies(api);
     expect(second).toEqual(first);
+    expect(third).toEqual(first);
 
     held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 6000));
     expect(await coverage().findByText("Extra details: covered")).toBeTruthy();
@@ -685,7 +695,7 @@ describe("Try this unit again", () => {
   // Review R4 of Task 9n: the facts of a failed unit are not shown as facts that no question takes, and a mark does not
   // survive a new mapping of the unit.
   it("the facts of a failed unit show apart, and a mark goes after a retry", async () => {
-    await openReview(retryRoutes([unavailable, () => unitReply(["Extra"], [], 6000)]));
+    await openReview(retryRoutes([unavailable, unavailable, () => unitReply(["Extra"], [], 6000)]));
     expect(proposalPanel().queryByRole("region", { name: "No question in this scheme takes these facts" })).toBeNull();
     const failed = within(proposalPanel().getByRole("region", { name: "Facts that a failed unit may take" }));
     const item = within(failed.getByRole("group", { name: "Fact Trade" }));
@@ -704,7 +714,7 @@ describe("Try this unit again", () => {
   });
 
   it("a retry that fails again shows the new kind and duration", async () => {
-    await openReview(retryRoutes([unavailable, () => json(429, { error: "rate-limited", message: "Synthetic platform text" })]));
+    await openReview(retryRoutes([unavailable, unavailable, () => json(429, { error: "rate-limited", message: "Synthetic platform text" })]));
     expect(extraUnit().getByText("The model call failed after 2.500 s: timed out or platform unavailable. Its pages are not covered.")).toBeTruthy();
     fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
     expect(await extraUnit().findByText("The model call failed after 2.500 s: rate limited. Its pages are not covered.")).toBeTruthy();
@@ -714,9 +724,9 @@ describe("Try this unit again", () => {
 
   it("Remove during a retry aborts the call", async () => {
     const held = deferred<Response>();
-    const api = await openReview(retryRoutes([unavailable, () => held.promise]));
+    const api = await openReview(retryRoutes([unavailable, unavailable, () => held.promise]));
     fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
-    await waitFor(() => expect(extraBodies(api)).toHaveLength(2));
+    await waitFor(() => expect(extraBodies(api)).toHaveLength(3));
     const call = api.calls.filter((item) => item.url === ACT_URL).at(-1)!;
     expect(call.init.signal?.aborted).toBe(false);
     fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
@@ -728,15 +738,15 @@ describe("Try this unit again", () => {
 
   it("a double click on the button sends one call", async () => {
     const held = deferred<Response>();
-    const api = await openReview(retryRoutes([unavailable, () => held.promise]));
+    const api = await openReview(retryRoutes([unavailable, unavailable, () => held.promise]));
     const button = extraUnit().getByRole("button", { name: "Try this unit again" });
     fireEvent.click(button);
     fireEvent.click(button);
     await settle(50);
-    expect(extraBodies(api)).toHaveLength(2);
+    expect(extraBodies(api)).toHaveLength(3);
     held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 6000));
     expect(await coverage().findByText("Extra details: covered")).toBeTruthy();
-    expect(extraBodies(api)).toHaveLength(2);
+    expect(extraBodies(api)).toHaveLength(3);
   });
 
   it("a new misfit after a retry gets exactly one Clef call", async () => {
@@ -750,7 +760,7 @@ describe("Try this unit again", () => {
         unit: (pageId) => {
           if (pageId !== "Extra") return undefined;
           calls += 1;
-          return calls === 1 ? unavailable() : unitReply(["Extra"], [...EXTRA_DISPOSITIONS, glass], 6000);
+          return calls <= 2 ? unavailable() : unitReply(["Extra"], [...EXTRA_DISPOSITIONS, glass], 6000);
         },
         clef: (body) => (body.question === "Kind of glass work" ? json(200, { option: "Blown", score: 0.9, probabilities: [], model: CLEF, durationMs: 700 }) : undefined),
       }),
@@ -765,8 +775,34 @@ describe("Try this unit again", () => {
     expect(actBodies(api, "choose-option")).toHaveLength(clefBefore + 1);
   });
 
+  // Task 9o (Nic, 2026-11-29): the job calls a failed unit once more by itself.
+  it("the job calls a failed unit once more, shows the wait in the progress, and the unit line says that the first call failed", async () => {
+    const held = deferred<Response>();
+    const api = retryRoutes([unavailable, () => held.promise]);
+    await drop(api);
+    expect(
+      await proposalPanel().findByText("Mapping the facts: 1 of 2 units done. Unit 2 failed. Assist tries it once more.", undefined, { timeout: 3000 }),
+    ).toBeTruthy();
+    held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 6000));
+    await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+    expect(extraBodies(api)).toHaveLength(2);
+    expect(coverage().getByText("Extra details: covered")).toBeTruthy();
+    expect(extraUnit().getByText("mapped unit 2 in 6 s")).toBeTruthy();
+    expect(extraUnit().getByText("The first call failed after 2.500 s: timed out or platform unavailable. Assist tried once more.")).toBeTruthy();
+    expect(extraUnit().queryByRole("button", { name: "Try this unit again" })).toBeNull();
+  });
+
+  it("a unit that fails twice shows the platform code of the last call, and offers the button", async () => {
+    const api = await openReview(retryRoutes([unavailable, () => json(502, { error: "failed", message: "Synthetic platform text", code: 5007 })]));
+    expect(extraBodies(api)).toHaveLength(2);
+    expect(extraUnit().getByText("The model call failed after 2.500 s: platform error 5007. Its pages are not covered.")).toBeTruthy();
+    expect(extraUnit().getByText("The first call failed after 2.500 s: timed out or platform unavailable. Assist tried once more.")).toBeTruthy();
+    expect(extraUnit().getByRole("button", { name: "Try this unit again" })).toBeTruthy();
+    expect(proposalPanel().queryByText(/Synthetic platform text/)).toBeNull();
+  });
+
   it("a retry that gives 401 ends the session", async () => {
-    await openReview(retryRoutes([unavailable, () => json(401, { error: "unauthenticated", message: "Synthetic platform text" })]));
+    await openReview(retryRoutes([unavailable, unavailable, () => json(401, { error: "unauthenticated", message: "Synthetic platform text" })]));
     fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
     expect(await screen.findByText(SESSION_ENDED_MESSAGE, undefined, { timeout: 3000 })).toBeTruthy();
   });

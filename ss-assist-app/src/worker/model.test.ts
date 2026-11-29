@@ -87,6 +87,45 @@ describe("workersAiModel", () => {
     expect(await kindOf(workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "echo", messages: MESSAGES }))).toBe("bad-reply");
   });
 
+  // Task 9o (Nic, 2026-11-29): the error keeps the HTTP status and the Workers AI error code as numbers only.
+  async function errorOf(error: unknown): Promise<ModelError> {
+    const ai = new FakeAi([{ error }]);
+    try {
+      await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "echo", messages: MESSAGES });
+    } catch (caught) {
+      expect(caught).toBeInstanceOf(ModelError);
+      return caught as ModelError;
+    }
+    throw new Error("The call did not fail.");
+  }
+
+  it.each([
+    ["a code in the message after the error name", platformError(500, "AiError: 5007: Synthetic platform text"), "failed", 500, 5007],
+    ["a code at the start of the message", new Error("3040: Capacity temporarily exceeded, please try again."), "rate-limited", undefined, 3040],
+    ["a number code field", Object.assign(new Error("Synthetic platform text"), { code: 5007 }), "failed", undefined, 5007],
+    ["a text code field of 4 digits", Object.assign(new Error("Synthetic platform text"), { code: "3040", status: 429 }), "rate-limited", 429, 3040],
+    ["a status only", platformError(504), "unavailable", 504, undefined],
+    ["no status and no code", new Error("boom"), "failed", undefined, undefined],
+    ["digits inside the message only", new Error("Synthetic text with 4105 and 2026 in it"), "failed", undefined, undefined],
+    ["a code field that is not 4 digits", Object.assign(new Error("x"), { code: 42, status: 99 }), "failed", undefined, undefined],
+    ["a code field with text", Object.assign(new Error("x"), { code: "5007 Synthetic", status: "500" }), "failed", undefined, undefined],
+    ["a thrown text", "AiError: 5007: Synthetic platform text", "failed", undefined, undefined],
+  ] as const)("keeps the status and the code of %s as numbers only", async (_name, error, kind, status, code) => {
+    const failure = await errorOf(error);
+    expect(failure.kind).toBe(kind);
+    expect(failure.status).toBe(status);
+    expect(failure.code).toBe(code);
+  });
+
+  it("keeps no platform text in any field of the error", async () => {
+    const failure = await errorOf(Object.assign(platformError(500, "AiError: 5007: Synthetic secret text"), { code: 5007, detail: "Synthetic secret text" }));
+    expect(failure.code).toBe(5007);
+    const fields = JSON.stringify({ ...failure, message: failure.message, name: failure.name });
+    expect(fields).not.toContain("Synthetic secret text");
+    expect(fields).not.toContain("AiError");
+    expect(Object.keys(failure).sort()).toEqual(["code", "kind", "name", "status"]);
+  });
+
   it("puts no platform text in the error message", async () => {
     const ai = new FakeAi([{ error: platformError(502, "upstream said: secret prompt text") }]);
     try {
