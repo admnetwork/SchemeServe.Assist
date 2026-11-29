@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BUNDLE_SCHEME, syntheticBundle } from "../../../test/bundle";
+import { BUNDLE_SCHEME, SYNTH_COLUMNS, syntheticBundle } from "../../../test/bundle";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import type { EnvironmentName } from "../../domain/environments";
 import { App } from "../App";
@@ -90,14 +90,14 @@ function row(name: string) {
 
 describe("The mapping review", () => {
   it("reads the target with GET only, matches by exact name, and writes nothing", async () => {
-    const { api, setItem } = await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], [{ id: 1003, name: "Synth Postcodes" }]);
+    const { api, setItem } = await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], [{ id: 1003, name: "Synth Postcodes" }], { columns: { 1003: SYNTH_COLUMNS } });
     const insurer = row("Insurer Synth Insurer");
     expect(insurer.getByText("Matched")).toBeTruthy();
     expect(insurer.getByText("dev 1007")).toBeTruthy();
     const lookup = row("Lookup Synth Postcodes");
     expect(lookup.getByText("Matched")).toBeTruthy();
     expect(lookup.getByText("dev 1003")).toBeTruthy();
-    expect(row("Primary category Synth Category").getByText("Needs a choice")).toBeTruthy();
+    expect(row("Primary category Synth Category").getByText("Matched")).toBeTruthy();
     expect(row("Risk group Buildings").getByText("Create")).toBeTruthy();
     expect(proposalPanel().getByRole("button", { name: "Build the proposal" }).hasAttribute("disabled")).toBe(true);
     const methods = api.calls.map((call) => (call.init.method ?? "GET").toUpperCase());
@@ -166,11 +166,27 @@ describe("The mapping review", () => {
     expect(api.calls.every((call) => (call.init.method ?? "GET").toUpperCase() === "GET")).toBe(true);
   });
 
-  it("takes a category id for the primary category", async () => {
-    await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], [{ id: 1003, name: "Synth Postcodes" }]);
-    fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "1004" } });
+  it("needs a choice for a held lookup whose target lookup of the same name has other columns, and creates it from the bundle", async () => {
+    const { api } = await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], [{ id: 1003, name: "Synth Postcodes" }], {
+      columns: { 1003: [{ position: 0, name: "Code", dataType: "NVarChar" }] },
+    });
+    expect(api.calls.some((call) => call.url.endsWith("/datalookups/1003?Skip=0&Size=1&SortDirection=ASC"))).toBe(true);
+    const lookup = row("Lookup Synth Postcodes");
+    expect(lookup.getByText("Needs a choice")).toBeTruthy();
+    expect(lookup.getByText(/other columns/)).toBeTruthy();
+    fireEvent.click(lookup.getByRole("button", { name: "Create it from the bundle" }));
+    expect(row("Lookup Synth Postcodes").getByText("Create")).toBeTruthy();
+  });
+
+  it("matches the primary category to the same id, and lets the person change it", async () => {
+    await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], [{ id: 1003, name: "Synth Postcodes" }], { columns: { 1003: SYNTH_COLUMNS } });
     expect(row("Primary category Synth Category").getByText("Matched")).toBeTruthy();
+    expect(row("Primary category Synth Category").getByText("dev 4")).toBeTruthy();
+    expect(row("Primary category Synth Category").getByText("The scheme type ids are the same on every environment (Nic, 2026-11-29).")).toBeTruthy();
+    fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "1004" } });
+    expect(row("Primary category Synth Category").getByText("dev 1004")).toBeTruthy();
     fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "0" } });
+    expect(row("Primary category Synth Category").getByText("dev 4")).toBeTruthy();
     expect(row("Primary category Synth Category").getByText("Needs a choice")).toBeTruthy();
   });
 

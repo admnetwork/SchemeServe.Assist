@@ -5,6 +5,8 @@ import { buildManifest } from "../src/domain/bundle/manifest";
 // same two batches.
 export const BUNDLE_ID = "b-test-1";
 export const BUNDLE_SCHEME = "Synth Home";
+// The columns of each held lookup of the bundle.
+export const SYNTH_COLUMNS = [{ position: 0, name: "Postcode", dataType: "NVarChar" }];
 
 // With `referenceOnly`, lookup 14 is a reference only, with its columns and no rows, and rule 42 also uses it.
 export async function syntheticBundle({ secondSplit = false, referenceOnly = false } = {}): Promise<Map<string, Uint8Array>> {
@@ -26,11 +28,11 @@ export async function syntheticBundle({ secondSplit = false, referenceOnly = fal
     },
     cut: { kinds: ["question-set", "rules", "lookups"], riskGroups: [{ sourceId: 11, name: "Buildings" }], insurers: [] },
     batches: [
-      { file: "lookups-1.json", dependsOn: [], records: [{ unit: { kind: "lookup", sourceId: 3, part: 0, parts: 2 }, sourceIds: [], body: { rows: [["A"]] } }, ...second(0)] },
+      { file: "lookups-1.json", dependsOn: [], records: [{ unit: { kind: "lookup", sourceId: 3, part: 0, parts: 2 }, sourceIds: [], body: { displayName: "Synth Postcodes", columns: SYNTH_COLUMNS, rows: [["A"]] } }, ...second(0)] },
       {
         file: "lookups-2.json",
         dependsOn: ["lookups-1.json"],
-        records: [{ unit: { kind: "lookup", sourceId: 3, part: 1, parts: 2 }, sourceIds: [], body: { rows: [["B"]] } }, ...second(1)],
+        records: [{ unit: { kind: "lookup", sourceId: 3, part: 1, parts: 2 }, sourceIds: [], body: { displayName: "Synth Postcodes", columns: SYNTH_COLUMNS, rows: [["B"]] } }, ...second(1)],
       },
       {
         file: "question-set-1.json",
