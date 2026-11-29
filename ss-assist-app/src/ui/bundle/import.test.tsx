@@ -110,7 +110,7 @@ describe("Load a bundle and check it", () => {
     ]);
     expect(panel.getByText("Lookup Synth Postcodes (source id 3) is in 2 parts: lookups-1.json, lookups-2.json. They must load in the same import.")).toBeTruthy();
     const next = panel.getByRole("button", { name: "Map to dev" });
-    expect(next.hasAttribute("disabled")).toBe(true);
+    expect(next.hasAttribute("disabled")).toBe(false);
     expect(await screen.findByText(/^The bundle is whole: 4 batch files, 5 units, from labs\./)).toBeTruthy();
   });
 
@@ -119,7 +119,7 @@ describe("Load a bundle and check it", () => {
     await openImport();
     load([...filesOf(await syntheticBundle()), new File(["# Bundle"], "summary.md", { type: "text/markdown" })]);
     await proposalPanel().findByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` });
-    expect(proposalPanel().getByRole("button", { name: "Map to labs" }).hasAttribute("disabled")).toBe(true);
+    expect(proposalPanel().getByRole("button", { name: "Map to labs" }).hasAttribute("disabled")).toBe(false);
   });
 
   it("shows a missing file and stops, with no next step", async () => {

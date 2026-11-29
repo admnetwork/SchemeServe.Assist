@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
-import { getDataLookup, LOOKUP_PAGE_SIZE, LOOKUP_ROWS_PAGE_SIZE, listDataLookups, readDataLookup } from "./data-lookups";
+import { getDataLookup, LOOKUP_PAGE_SIZE, LOOKUP_ROWS_PAGE_SIZE, listDataLookups, readDataLookup, readDataLookupColumns } from "./data-lookups";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -390,5 +390,30 @@ describe("readDataLookup", () => {
   it("gives bad-json for a page with another lookup id", async () => {
     const { api } = client(() => json(200, lookupPage(99, [], 0)));
     expect(await readDataLookup(api, 37)).toMatchObject({ ok: false, kind: "bad-json" });
+  });
+});
+
+describe("readDataLookupColumns", () => {
+  // Slice 7 Task 7: the mapping review checks the columns of a target lookup that has the name of a reference-only
+  // lookup. One GET with Size=1 gives the columns and at most one row. DataLookupPageOptions.cs:14 allows a Size from 1.
+  const columns = [
+    { position: 0, name: "Code", dataType: "NVarChar" },
+    { position: 1, name: "Note", dataType: "NVarChar" },
+  ];
+
+  it("reads the columns with one GET of one row, and keeps no row", async () => {
+    const { api, fake } = client(() => json(200, { dataLookupId: 61, displayName: "Synthetic codes", columns, rows: [{ rowNumber: 1, items: ["A", "B"] }], rowCount: 900 }));
+    expect(await readDataLookupColumns(api, 61)).toEqual({ ok: true, status: 200, data: columns });
+    expect(fake.calls.map((call) => call.url)).toEqual([`${DEV}/datalookups/61?Skip=0&Size=1&SortDirection=ASC`]);
+  });
+
+  it("gives bad-json for another lookup id or columns of another shape, and sends no request for a bad id", async () => {
+    const other = client(() => json(200, { dataLookupId: 99, columns, rows: [] }));
+    expect(await readDataLookupColumns(other.api, 62)).toMatchObject({ ok: false, kind: "bad-json" });
+    const shape = client(() => json(200, { dataLookupId: 63, columns: [{ name: "Code" }], rows: [] }));
+    expect(await readDataLookupColumns(shape.api, 63)).toMatchObject({ ok: false, kind: "bad-json" });
+    const none = client(() => json(200, {}));
+    expect(await readDataLookupColumns(none.api, 0)).toEqual({ ok: false, kind: "bad-id" });
+    expect(none.fake.calls).toHaveLength(0);
   });
 });

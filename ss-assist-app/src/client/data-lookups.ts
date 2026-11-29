@@ -192,6 +192,21 @@ export async function readDataLookup(
   }
 }
 
+// The columns of one data lookup, with one GET of one row. Slice 7 Task 7: the mapping review checks that a target lookup
+// with the name of a reference-only lookup has the same columns. Route: DataLookupsController.cs:105-131. A Size from 1
+// is allowed (DataLookupsApi/Models/DataLookupPageOptions.cs:14). Each column is DbColumnData (position, name, dataType),
+// as Core sent it (SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/DbColumnData.cs:7-13). The row is not kept.
+export async function readDataLookupColumns(api: ApiClient, id: number): Promise<ApiResult<unknown[]> | { ok: false; kind: "bad-id" }> {
+  if (!isId(id)) return { ok: false, kind: "bad-id" };
+  const result = await api.get(`/datalookups/${id}?Skip=0&Size=1&SortDirection=ASC`);
+  if (!result.ok) return result;
+  const { status, data } = result;
+  if (!isObject(data) || data.dataLookupId !== id || !Array.isArray(data.columns) || !data.columns.every(isColumnShape)) {
+    return { ok: false, kind: "bad-json", status };
+  }
+  return { ok: true, status, data: data.columns };
+}
+
 // The body of POST /datalookups/: DataLookupInput (DataLookupsApi/Models/DataLookup.cs:16-34). DisplayName is required.
 // Columns is a list of DbColumnData and Rows a list of Row, the same shapes as DataLookupRecord. Core reads each one
 // from a JSON array (OrderedList is an ICollection, SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/OrderedList.cs:7).

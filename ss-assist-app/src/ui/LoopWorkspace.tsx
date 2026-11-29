@@ -26,7 +26,9 @@ import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
 import { ExportPanel } from "./bundle/ExportPanel";
 import { useExport } from "./bundle/useExport";
-import { ImportPanel, IMPORT_TEXT, importReply, importSource } from "./bundle/ImportPanel";
+import { useMapping } from "./bundle/useMapping";
+import { ImportPanel, IMPORT_TEXT, importReply, importSource, mappingReply } from "./bundle/ImportPanel";
+import { reviewMappings } from "../domain/bundle/mapping";
 import { useImport } from "./bundle/useImport";
 import { IngestColumn } from "./ingest/IngestColumn";
 import { adjustmentOffer } from "./ingest/adjustment-offer";
@@ -203,12 +205,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only on dev, labs, and
   // beta, with no scheme open.
   const importer = useImport();
-  // The loaded bundle goes when the person leaves the import view.
+  // The mapping review of the loaded bundle (slice 7 Task 7). It reads the target with GET only. The mappings and the
+  // choices hold ids and names, in its React state only.
+  const mapper = useMapping({ session, fetch, onSessionEnded });
+  // The loaded bundle and its mappings go when the person leaves the import view.
   const clearImport = importer.clear;
+  const clearMapping = mapper.clear;
   const importShown = loop.view.kind === "import";
   useEffect(() => {
-    if (!importShown) clearImport();
-  }, [importShown, clearImport]);
+    if (!importShown) {
+      clearImport();
+      clearMapping();
+    }
+  }, [importShown, clearImport, clearMapping]);
   // The Client name tab of the find panel. The client names and the search text stay in its React state.
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
   // The tab of the find panel. It stays when the find panel shows again.
@@ -627,11 +636,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       />
     );
   } else if (view.kind === "import" && canImport) {
-    // The import panel has no proposal yet. Context lists the loaded bundle by its id and counts. The target is not read.
+    // The import panel has no proposal yet. Context lists the loaded bundle by its id and counts, and the reads of the
+    // target after "Map to".
     const importState = importer.state;
+    const mapRead = mapper.read;
     context =
       importState.status === "checked" ? (
-        <ContextPart context={{ sources: [importSource(importState, environment)], notRead: [IMPORT_TEXT.notRead] }} />
+        mapRead.status === "ready" ? (
+          <ContextPart context={{ sources: [importSource(importState, environment), ...mapRead.sources], notRead: mapRead.notRead }} />
+        ) : (
+          <ContextPart context={{ sources: [importSource(importState, environment)], notRead: [IMPORT_TEXT.notRead] }} />
+        )
       ) : (
         <ContextPart context={{ sources: [], notRead: [TEXT.notImported] }} />
       );
@@ -640,10 +655,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         environment={environment}
         state={importState}
         onLoad={(files) => {
+          // A new bundle drops the mappings of the last one.
+          mapper.clear();
           void importer.load(files).then((next) => {
             if (next?.status === "checked") loop.say("assist", importReply(next, environment));
           });
         }}
+        mapping={mapRead}
+        review={mapper.review}
+        onMap={() => {
+          if (importState.status !== "checked" || !importState.check.manifest || importState.check.problems.length > 0) return;
+          void mapper.map(importState.check.manifest, importState.files, environment).then((done) => {
+            if (done?.status === "ready") {
+              const review = reviewMappings(done.mappings, new Map(), done.target);
+              loop.say("assist", mappingReply(review, environment));
+            }
+          });
+        }}
+        onChoose={mapper.choose}
       />
     );
   } else if (view.kind === "rules" && rules.data) {
