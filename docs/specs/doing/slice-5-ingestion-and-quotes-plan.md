@@ -582,7 +582,7 @@ Status: not started. Found in the second review of Task 9k (2026-11-29). Do not 
 
 #### Task 9m: The findings of the Heron case 16837811
 
-Status: built on branch `fix/slice-5-heron-811`, not merged. Sub-tasks 1 to 5 are built. E3 has not run with the new prompt hash `7a80bec7…5748`.
+Status: built on branch `fix/slice-5-heron-811`, not merged. Sub-tasks 1 to 5 are built. Three reviews, the last with no Required point. E3 run 11 with hash `7a80bec7…5748`: 330/337 destinations, 0 quotes dropped (`docs/model-results.md`). Nic checks the real PDF on labs before the merge.
 
 Nic asked for a plan that covers each finding of his labs run of a real pub presentation (Heron case 16837811, 8 pages).
 
