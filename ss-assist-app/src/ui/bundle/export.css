@@ -309,3 +309,126 @@
   font-size: 13px;
   color: var(--text);
 }
+
+/* The mapping review, slice 7 Task 7. Artboards E10 and E11. A row wraps at a narrow width: the state and the
+   controls go under the names. */
+.mapping-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mapping-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mapping-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.mapping-row--matched {
+  border-left-color: var(--success);
+}
+
+.mapping-row--choice,
+.mapping-row--create {
+  border-left-color: var(--accent);
+}
+
+.mapping-row--unresolved {
+  border-left-color: var(--danger);
+}
+
+.mapping-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.mapping-row__name {
+  font-weight: 700;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.mapping-row__source,
+.mapping-row__target {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mapping-row__target-name {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.mapping-pill {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.mapping-pill--matched {
+  background: var(--success-surface);
+  color: var(--success-text);
+}
+
+.mapping-pill--choice,
+.mapping-pill--create {
+  background: var(--info-surface);
+  color: var(--info-text);
+}
+
+.mapping-pill--unresolved {
+  background: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+.mapping-row__picker,
+.mapping-row__category {
+  max-width: 100%;
+  font: inherit;
+}
+
+.mapping-row__form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mapping-row__field {
+  display: grid;
+  grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
+  gap: 2px 8px;
+  align-items: baseline;
+}
+
+.mapping-row__field input {
+  font: inherit;
+  min-width: 0;
+}
+
+.mapping-row__hint,
+.mapping-row__field .error {
+  grid-column: 2;
+  font-size: 12px;
+}
+
+.mapping-row__hint {
+  color: var(--muted);
+}

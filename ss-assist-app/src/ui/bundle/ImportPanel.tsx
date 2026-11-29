@@ -8,11 +8,14 @@ import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { EXPORT_PANEL_TEXT, sizeText } from "./ExportPanel";
 import type { ImportChecked, ImportState } from "./useImport";
+import type { MappingChoice, MappingReview as Review } from "../../domain/bundle/mapping";
+import { blockedText, MappingReview } from "./MappingReview";
+import type { MappingRead } from "./useMapping";
 
 // The import panel, slice 7 Task 6. Artboards E07 (entry and drop), E08 (bundle refused), and E09 (bundle summary).
 // The person drops a zip or the JSON files of a bundle. Assist checks the whole bundle against its manifest. A whole
 // bundle shows its source, cut, counts, and batches. Each problem shows with what to do, and blocks the next step.
-// The mapping review of Task 7 is the next step. It is not built yet, so its control is off.
+// "Map to <env>" opens the mapping review of Task 7 (MappingReview.tsx). The import proposal of Task 8 follows it.
 // The panel shows on dev, labs, and beta only. LoopWorkspace does not offer it on live.
 
 export const IMPORT_TEXT = {
@@ -143,7 +146,13 @@ export function importReply(checked: ImportChecked, environment: EnvironmentName
   if (problems.length > 0 || !manifest) {
     return `I cannot use these files. ${plural(problems.length, "problem is", "problems are")} listed. Each problem says what to do. I have not read or written anything on ${environment}.`;
   }
-  return `The bundle is whole: ${plural(manifest.batches.length, "batch file", "batch files")}, ${plural(manifest.units.length, "unit", "units")}, from ${manifest.source.environment}. Every id in it is a source id. The mapping review to ${environment} is not built yet.`;
+  return `The bundle is whole: ${plural(manifest.batches.length, "batch file", "batch files")}, ${plural(manifest.units.length, "unit", "units")}, from ${manifest.source.environment}. Every id in it is a source id. Press Map to ${environment} to map each reference to ${environment}.`;
+}
+
+// The line in the conversation after the mapping review. It holds counts and environment names only.
+export function mappingReply(review: Review, environment: EnvironmentName): string {
+  const { counts, mappings } = review;
+  return `I mapped ${mappings.length} references to ${environment} by name. ${counts.matched} match. ${plural(counts.choice, "needs", "need")} your choice, ${counts.create} are to create, and ${counts.unresolved} are not resolved. I wrote nothing.`;
 }
 
 // The loaded bundle as a source in Context. It holds the bundle id and counts only.
@@ -190,7 +199,9 @@ function exportedText(readAt: string): string {
   return date.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-function BundleSummary({ manifest, environment }: { manifest: Manifest; environment: EnvironmentName }) {
+type MapProps = { mapping: MappingRead; review: Review | undefined; onMap: () => void; onChoose: (key: string, choice: MappingChoice | undefined) => void };
+
+function BundleSummary({ manifest, environment, onMap, reading }: { manifest: Manifest; environment: EnvironmentName; onMap: () => void; reading: boolean }) {
   const titleId = useId();
   const nextNoteId = useId();
   const { source } = manifest;
@@ -260,12 +271,12 @@ function BundleSummary({ manifest, environment }: { manifest: Manifest; environm
         ))
       )}
       <div className="export-row">
-        <button type="button" className="small-button" disabled aria-disabled aria-describedby={nextNoteId}>
+        <button type="button" className="small-button" disabled={reading} aria-describedby={nextNoteId} onClick={onMap}>
           Map to {environment}
         </button>
       </div>
       <p id={nextNoteId} className="compare__note">
-        {`The mapping review is not built yet. It will read the insurers, lookups, and types of ${environment}, and write nothing.`}
+        {`Assist reads the insurers and the lookups of ${environment}, maps each reference by name, and writes nothing.`}
       </p>
     </section>
   );
@@ -305,9 +316,9 @@ export type ImportPanelProps = {
   environment: EnvironmentName;
   state: ImportState;
   onLoad: (files: File[]) => void;
-};
+} & MapProps;
 
-export function ImportPanel({ environment, state, onLoad }: ImportPanelProps) {
+export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose }: ImportPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -341,9 +352,11 @@ export function ImportPanel({ environment, state, onLoad }: ImportPanelProps) {
           ? "bundle loaded"
           : plural(checked.check.problems.length, "problem in the bundle", "problems in the bundle")
         : "no bundle loaded";
+  const mapped = whole && mapping.status === "ready" && review ? review : undefined;
+  const actStatus = mapped ? blockedText(mapped) : mapping.status === "reading" ? "reading the target" : "not started";
   const stages: Stage[] = [
     { name: "Load", status: loadStatus, done: whole !== undefined, current: !whole },
-    { name: "Act", status: "not started", done: false, current: false },
+    { name: "Act", status: actStatus, done: false, current: whole !== undefined },
     { name: "Apply", status: "nothing to apply", done: false, current: false },
   ];
   const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over", refused && "submission-drop__zone--refused"].filter(Boolean).join(" ");
@@ -361,7 +374,28 @@ export function ImportPanel({ environment, state, onLoad }: ImportPanelProps) {
           {IMPORT_TEXT.checking}
         </p>
       )}
-      {whole && <BundleSummary manifest={whole} environment={environment} />}
+      {whole && <BundleSummary manifest={whole} environment={environment} onMap={onMap} reading={mapping.status === "reading"} />}
+      {whole && mapping.status === "reading" && (
+        <p role="status" className="compare__note">
+          {`Assist is reading the insurers and the lookups of ${environment}.`}
+        </p>
+      )}
+      {whole && mapping.status === "failed" && (
+        <p className="error" role="alert">
+          {mapping.reason}
+        </p>
+      )}
+      {whole && mapped && mapping.status === "ready" && (
+        <MappingReview
+          schemeName={whole.source.schemeName}
+          sourceEnvironment={whole.source.environment}
+          environment={environment}
+          review={mapped}
+          insurers={mapping.target.insurers}
+          lookups={mapping.target.lookups}
+          onChoose={onChoose}
+        />
+      )}
       {checked && !whole && <ProblemList checked={checked} />}
       <div
         role="group"

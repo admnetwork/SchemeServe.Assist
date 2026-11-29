@@ -187,6 +187,13 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 | `E09` | "Hash of each file against the manifest" in Context, with each hash. | Context shows the bundle id, the counts, and the note on browser storage. The panel says that every check passed. A changed hash shows as a problem. |
 | `E09` | "Map to labs" as the next step. | The control shows, but it is off until the mapping review of Task 7. A note under it says so. |
 | `E09` | No drop zone after a whole bundle loads. | The drop zone stays under the result, so the person can load another bundle. |
+| `E10` | A list of the categories of the target to choose from. | Core has no route that lists the categories. The person types the category id of the target. Context says that Assist cannot read them (slice 7 Task 7). |
+| `E10` | Condition and action types read from the target account. | Core has no route that lists them (contract question 22). On dev, Assist uses a committed table from Nic's query of 2026-11-25. On labs and beta, each type is not resolved until a table for that environment exists. |
+| `E10` | "Assist's reading" note on a digits-only RiskGroup parameter. | Not built in Task 7. The risk groups show as created by the question-set save. |
+| `E10` | No rows for the ids that SchemeServe sets on create. | A group "Set by SchemeServe on create" lists each such id kind with its count, so that the review covers every id kind. |
+| `E10` | A reference-only lookup with no match on the target is not drawn. | The row offers "Pick a lookup" and "Create it empty, with its columns" (Nic, 2026-11-29). An empty create shows a warning and names each rule and question that uses the lookup. |
+| `E10` | "Build the proposal" as the next step. | The control shows, but it is off until the import proposal of Task 8. The note under it gives the open counts. |
+| `E11` | "Search the 14 insurers of labs". | A select list of the insurers of the target, with no search. |
 | `A05` | Rules removed, and existing rules changed in place. | The API cannot delete a rule or save its filing fields. Show create, and edits to condition and action rows only. A new rule can take a priority at create. |
 | `A05` | Selectors named A to D. | The real selectors: insurer, record type, status. |
 | `A06`, `A07` | A premium from a dry run "on the platform" before the quote exists. | The platform returns no premium before create. Show valid or not valid, and "Premium after create". |

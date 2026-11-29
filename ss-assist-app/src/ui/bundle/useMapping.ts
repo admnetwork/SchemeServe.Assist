@@ -1,0 +1,186 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createApiClient, type ApiFailureKind } from "../../client/api";
+import type { FetchLike } from "../../client/auth";
+import { listDataLookups, readDataLookupColumns } from "../../client/data-lookups";
+import { listAccountInsurers } from "../../client/insurers";
+import { pacedReads, ReadStoppedError } from "../../client/retry";
+import { StaleSessionError, type Session } from "../../client/session";
+import {
+  buildMappings,
+  bundleRecords,
+  columnReadsNeeded,
+  reviewMappings,
+  type Mapping,
+  type MappingChoice,
+  type MappingReview,
+  type MappingTarget,
+} from "../../domain/bundle/mapping";
+import { typeTableOf } from "../../domain/bundle/type-table";
+import type { Manifest } from "../../domain/bundle/types";
+import type { EnvironmentName } from "../../domain/environments";
+import type { Source } from "../../domain/proposal";
+import { failureReason } from "../text";
+
+// The mapping review of an import, slice 7 Task 7. "Map to <env>" reads the insurers and the lookups of the target
+// account, and the columns of each target lookup that has the name of a reference-only lookup. Each read is a GET
+// through the read queue (retry.ts). The review sends no write.
+// The mappings and the person's choices hold ids and names only. They stay in React state, and never go to the Worker
+// or to browser storage.
+
+export type MappingRead =
+  | { status: "idle" }
+  | { status: "reading" }
+  | { status: "failed"; reason: string }
+  | { status: "ready"; mappings: Mapping[]; target: MappingTarget; sources: Source[]; notRead: string[] };
+
+type MappingOptions = { session: Session; fetch: FetchLike; onSessionEnded: () => void };
+
+export const MAPPING_TEXT = {
+  sessionEnded: "The session ended before Assist read the target. Assist mapped nothing.",
+  unexpected: "Assist stopped because of an unexpected error. Assist mapped nothing.",
+} as const;
+
+function ended(kind: ApiFailureKind | "incomplete" | "stopped" | "bad-id"): boolean {
+  return kind === "session-ended" || kind === "signed-out";
+}
+
+type Outcome = MappingRead | { status: "session-ended" } | { status: "dropped" };
+
+export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
+  const sessionApi = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
+  const queue = useMemo(() => pacedReads(sessionApi), [sessionApi]);
+  const [read, setRead] = useState<MappingRead>({ status: "idle" });
+  const [choices, setChoices] = useState<ReadonlyMap<string, MappingChoice>>(new Map());
+  const latest = useRef(0);
+  const mounted = useRef(false);
+  const endedRef = useRef(onSessionEnded);
+  endedRef.current = onSessionEnded;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      latest.current += 1;
+    };
+  }, []);
+
+  const run = useCallback(
+    async (manifest: Manifest, files: { get(name: string): Uint8Array | undefined }, environment: EnvironmentName, isCurrent: () => boolean): Promise<Outcome> => {
+      const api = queue.reads({ isCurrent });
+      const insurers = await listAccountInsurers(api, isCurrent);
+      if (!insurers.ok) {
+        if (insurers.kind === "stopped") return { status: "dropped" };
+        if (ended(insurers.kind)) return { status: "session-ended" };
+        const base = `Assist could not read the insurers of ${environment}.`;
+        const reason = insurers.kind === "incomplete" ? `${base} SchemeServe sent the list in parts that do not agree.` : failureReason(base, insurers.kind, "status" in insurers ? insurers.status : undefined);
+        return { status: "failed", reason };
+      }
+      const insurersAt = new Date().toISOString();
+      if (!isCurrent()) return { status: "dropped" };
+      const lookups = await listDataLookups(api, isCurrent);
+      if (!lookups.ok) {
+        if (lookups.kind === "stopped") return { status: "dropped" };
+        if (ended(lookups.kind)) return { status: "session-ended" };
+        const base = `Assist could not read the lookups of ${environment}.`;
+        const reason = lookups.kind === "incomplete" ? `${base} SchemeServe sent the list in parts that do not agree.` : failureReason(base, lookups.kind, "status" in lookups ? lookups.status : undefined);
+        return { status: "failed", reason };
+      }
+      const lookupsAt = new Date().toISOString();
+      const targetInsurers = insurers.data.map(({ insurerId, name }) => ({ id: insurerId, name }));
+      const targetLookups = lookups.data.map(({ dataLookupId, displayName }) => ({ id: dataLookupId, name: displayName }));
+      // The columns of each target lookup that has the name of a reference-only lookup. A failed read leaves that
+      // mapping not resolved, and the review goes on.
+      const lookupColumns = new Map<number, readonly unknown[] | "unread">();
+      for (const id of columnReadsNeeded(manifest, targetLookups)) {
+        if (!isCurrent()) return { status: "dropped" };
+        const columns = await readDataLookupColumns(api, id);
+        if (!columns.ok && ended(columns.kind)) return { status: "session-ended" };
+        lookupColumns.set(id, columns.ok ? columns.data : "unread");
+      }
+      if (!isCurrent()) return { status: "dropped" };
+      const types = typeTableOf(environment);
+      const target: MappingTarget = { environment, insurers: targetInsurers, lookups: targetLookups, lookupColumns, types };
+      const mappings = buildMappings(manifest, bundleRecords(files, manifest), target);
+      const sources: Source[] = [
+        { id: "map-insurers", name: "Insurers of the account", environment, path: "/insurers/", readAt: insurersAt, size: { insurers: targetInsurers.length } },
+        { id: "map-lookups", name: "Lookups of the account", environment, path: "/datalookups/", readAt: lookupsAt, size: { lookups: targetLookups.length }, note: "Names only." },
+      ];
+      if (lookupColumns.size > 0) {
+        sources.push({ id: "map-columns", name: "Columns of lookups", environment, path: "/datalookups/{id}?Size=1", readAt: lookupsAt, size: { lookups: lookupColumns.size } });
+      }
+      if (types) {
+        const conditions = types.filter(({ kind }) => kind === "condition-type").length;
+        sources.push({
+          id: "map-types",
+          name: "Condition and action types",
+          environment,
+          path: "committed table",
+          readAt: lookupsAt,
+          size: { "condition types": conditions, "action types": types.length - conditions },
+          note: "From Nic's query of 2026-11-25. Core has no route that lists them.",
+        });
+      }
+      const notRead = [
+        `Categories of ${environment}: Core has no route that lists the categories.`,
+        `Document templates of ${environment}: templates move in a later task.`,
+        ...(types ? [] : [`Condition and action types of ${environment}: Assist does not know the type table of ${environment} yet.`]),
+      ];
+      return { status: "ready", mappings, target, sources, notRead };
+    },
+    [queue],
+  );
+
+  // Read the target and map the bundle. A new map drops the choices of an earlier map.
+  const map = useCallback(
+    async (manifest: Manifest, files: { get(name: string): Uint8Array | undefined }, environment: EnvironmentName): Promise<MappingRead | undefined> => {
+      const request = ++latest.current;
+      const identity = session.identity;
+      const current = () => mounted.current && request === latest.current && session.current() === identity;
+      setChoices(new Map());
+      setRead({ status: "reading" });
+      let outcome: Outcome;
+      try {
+        outcome = await run(manifest, files, environment, current);
+      } catch (error) {
+        if (error instanceof StaleSessionError || error instanceof ReadStoppedError) outcome = { status: "dropped" };
+        else {
+          console.error("Assist mapping review:", error);
+          outcome = { status: "failed", reason: MAPPING_TEXT.unexpected };
+        }
+      }
+      if (!mounted.current) return undefined;
+      if (outcome.status === "session-ended") {
+        setRead({ status: "failed", reason: MAPPING_TEXT.sessionEnded });
+        endedRef.current();
+        return undefined;
+      }
+      if (outcome.status === "dropped" || !current()) return undefined;
+      setRead(outcome);
+      return outcome;
+    },
+    [session, run],
+  );
+
+  // Set or clear the choice of one mapping.
+  const choose = useCallback((key: string, choice: MappingChoice | undefined) => {
+    setChoices((previous) => {
+      const next = new Map(previous);
+      if (choice) next.set(key, choice);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+
+  // Drop the review and any read in progress.
+  const clear = useCallback(() => {
+    latest.current += 1;
+    setRead((previous) => (previous.status === "idle" ? previous : { status: "idle" }));
+    setChoices(new Map());
+  }, []);
+
+  const review: MappingReview | undefined = useMemo(() => (read.status === "ready" ? reviewMappings(read.mappings, choices, read.target) : undefined), [read, choices]);
+
+  return { read, review, map, choose, clear };
+}
+
+export type Mapper = ReturnType<typeof useMapping>;

@@ -1,0 +1,560 @@
+import type { EnvironmentName } from "../environments";
+import { CORE_SET_IDS } from "./slots";
+import type { TargetType } from "./type-table";
+import {
+  REFERENCE_KINDS,
+  type BundleInsurer,
+  type BundleRecord,
+  type IdKind,
+  type Manifest,
+  type Reference,
+  type ReferenceLookup,
+  type SourceId,
+  type UnitKey,
+} from "./types";
+
+// The mapping review of an import. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 7, and
+// "Id switching, for every task".
+// Every id in a bundle is a source id. It means nothing on the target. The review maps each id kind of the bundle:
+// - Insurers and lookups by name, against the lists that Assist read from the target. An exact single match is
+//   matched. A case or space variant, or two exact matches, needs a choice. Names prove nothing alone, so the person
+//   sees each match before Confirm.
+// - Condition and action types by name and kind, against the committed type table of the target (type-table.ts).
+// - The primary category by the person's choice. Core has no route that lists the categories.
+// - The scheme, the held endorsements, risk groups, and templates, and the ids that Core sets: the import creates them.
+//   Later tasks find their target ids at write time. The review lists them, so that the coverage shows.
+// An id with no mapping blocks the units that need it. It never falls back to the source value. A nonzero insurer never
+// becomes insurer 0. Insurer 0 means any insurer and stays 0.
+// The review holds ids and names only. It sends nothing and writes nothing to browser storage.
+
+export type TargetItem = { id: number; name: string };
+
+// What Assist read from the target, or knows of it.
+export type MappingTarget = {
+  environment: EnvironmentName;
+  insurers: readonly TargetItem[];
+  lookups: readonly TargetItem[];
+  // The columns of each target lookup that Assist read, by id. "unread" when the read failed.
+  lookupColumns: ReadonlyMap<number, readonly unknown[] | "unread">;
+  // The type table of the target, or undefined when Assist does not know it.
+  types: readonly TargetType[] | undefined;
+};
+
+// - matched: the id has a target id.
+// - choice: the person must choose a target item.
+// - create: the import creates the item, and a later task finds its target id at write time.
+// - unresolved: no target id and no create. It blocks the units that need it.
+export const MAPPING_STATES = ["matched", "choice", "create", "unresolved"] as const;
+export type MappingState = (typeof MAPPING_STATES)[number];
+
+// A unit of the bundle that needs the id, with a label for the panel. The label holds ids and names of the bundle only.
+export type MappingUse = { unit: UnitKey; label: string };
+
+export type Mapping = {
+  // One key for each mapping. The choices of the person use it.
+  key: string;
+  idKind: IdKind;
+  // Null for an item that the bundle names by name only, and for the ids that Core sets.
+  sourceId: SourceId | null;
+  name: string;
+  state: MappingState;
+  // The target item of a match.
+  target?: TargetItem;
+  // The target items of a choice, or the near item of a mapping that is not resolved.
+  candidates: TargetItem[];
+  // Fixed text from code that says why, never record text.
+  reason?: string;
+  // The source record of an insurer of the source scheme, for a create.
+  insurer?: BundleInsurer;
+  // The columns and row count of a reference-only lookup.
+  referenceOnly?: ReferenceLookup;
+  // True when the bundle holds the item.
+  held: boolean;
+  // For the ids that Core sets: the count of source ids of the kind.
+  count?: number;
+  uses: MappingUse[];
+};
+
+// The fields of an insurer create, as the body of POST /insurers/ (InsurerCreateBody in src/client/insurers.ts).
+export type InsurerFields = Omit<BundleInsurer, "sourceId">;
+export type InsurerField = keyof InsurerFields;
+export type FieldProblem = { field: InsurerField; text: string };
+
+// A choice of the person:
+// - use: map the id to this target item. For an insurer that matched by name, another insurer is a re-target.
+// - create: create the insurer from its source record, with the fields as the person changed them, or create a
+//   reference-only lookup empty, with its columns.
+export type MappingChoice = { kind: "use"; target: TargetItem } | { kind: "create"; insurer?: InsurerFields };
+
+// What a later task creates for a mapping.
+export type MappingCreate = { kind: "insurer"; fields: InsurerFields } | { kind: "lookup" } | { kind: "empty-lookup"; columns: unknown[] };
+
+export type ReviewedMapping = Mapping & {
+  // The state from the names, before the choice of the person.
+  byName: MappingState;
+  choice?: MappingChoice;
+  create?: MappingCreate;
+  // The problems of the insurer fields of a create. A create with a problem is not resolved.
+  problems: FieldProblem[];
+  // True when the person chose the target, not the name match.
+  chosen?: true;
+  // True when the person mapped an insurer that matched by name to another insurer.
+  retarget?: true;
+};
+
+export type MappingReview = { mappings: ReviewedMapping[]; counts: Record<MappingState, number> };
+
+// The insurer that means any insurer.
+export const ANY_INSURER: TargetItem = { id: 0, name: "Any insurer" };
+
+// The kinds of id that Core sets on create, in the order of the review. Risk groups have their own group.
+const CORE_SET_KINDS: readonly IdKind[] = ["question-set", "page", "question", "rule", "condition", "action", "parameter"].filter((kind) =>
+  CORE_SET_IDS.has(kind as IdKind),
+) as IdKind[];
+
+// The order of the groups in the review.
+const ORDER: readonly IdKind[] = [
+  "insurer",
+  "lookup",
+  "template",
+  "endorsement",
+  "condition-type",
+  "action-type",
+  "primary-category",
+  "risk-group",
+  "scheme",
+  ...CORE_SET_KINDS,
+];
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isTargetId(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 1;
+}
+
+export function mappingKey(idKind: IdKind, sourceId: SourceId | null, name = ""): string {
+  return JSON.stringify(sourceId === null ? [idKind, null, name] : [idKind, typeof sourceId, sourceId]);
+}
+
+// The records of every batch file of a checked bundle, in the order of the manifest. A file that does not parse gives
+// no records: checkBundle has refused such a bundle before the review.
+export function bundleRecords(files: { get(name: string): Uint8Array | undefined }, manifest: Manifest): BundleRecord[] {
+  const records: BundleRecord[] = [];
+  const decoder = new TextDecoder();
+  for (const batch of manifest.batches) {
+    const bytes = files.get(batch.file);
+    if (!bytes) continue;
+    try {
+      const value: unknown = JSON.parse(decoder.decode(bytes));
+      if (isObject(value) && Array.isArray(value.records)) for (const record of value.records) records.push(record as BundleRecord);
+    } catch {
+      // checkBundle refused the file.
+    }
+  }
+  return records;
+}
+
+// The same text with no case and no extra spaces, to find a case or space variant.
+function folded(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+type NameMatch = { exact: TargetItem[]; variants: TargetItem[] };
+
+function matchName(name: string, items: readonly TargetItem[]): NameMatch {
+  const key = folded(name);
+  const exact = items.filter((item) => item.name === name);
+  const variants = items.filter((item) => item.name !== name && folded(item.name) === key);
+  return { exact, variants };
+}
+
+// The target lookups whose columns the review needs: each one that is the single exact name match of a reference-only
+// lookup. Once each, in the order of the references.
+export function columnReadsNeeded(manifest: Manifest, lookups: readonly TargetItem[]): number[] {
+  const ids: number[] = [];
+  for (const reference of manifest.references) {
+    if (reference.kind !== "lookup" || !reference.lookup || reference.name === "") continue;
+    const { exact } = matchName(reference.name, lookups);
+    if (exact.length === 1 && !ids.includes(exact[0].id)) ids.push(exact[0].id);
+  }
+  return ids;
+}
+
+// The columns by position, with the name and the data type only, as text to compare.
+function columnsText(columns: readonly unknown[]): string {
+  const list = columns.map((column) =>
+    isObject(column) ? { position: column.position, name: column.name ?? null, dataType: column.dataType ?? null } : { position: null, name: null, dataType: null },
+  );
+  list.sort((a, b) => (typeof a.position === "number" && typeof b.position === "number" ? a.position - b.position : 0));
+  return JSON.stringify(list.map(({ name, dataType }) => [name, dataType]));
+}
+
+// The labels of the uses. The question of a slot inside "questions" is the last object of the path in such a list.
+function useLabel(record: BundleRecord, path: string): string {
+  const { unit, body } = record;
+  switch (unit.kind) {
+    case "rule":
+      return `Rule ${String(unit.sourceId)}`;
+    case "question-set":
+      return "The question-set settings";
+    case "endorsement": {
+      const identifier = isObject(body) && typeof body.identifier === "string" && body.identifier !== "" ? body.identifier : String(unit.sourceId);
+      return `Endorsement ${identifier}`;
+    }
+    case "page": {
+      const pageName = isObject(body) && typeof body.name === "string" && body.name !== "" ? body.name : String(unit.sourceId);
+      let value: unknown = body;
+      let parentKey: string | undefined;
+      let question: string | undefined;
+      for (const part of path.split(".")) {
+        if (Array.isArray(value)) {
+          value = value[Number(part)];
+          if (parentKey === "questions" && isObject(value) && typeof value.name === "string") question = value.name;
+          parentKey = undefined;
+        } else if (isObject(value)) {
+          value = value[part];
+          parentKey = part;
+        } else break;
+      }
+      return question === undefined ? `Page ${pageName}` : `Question ${question} on page ${pageName}`;
+    }
+    default:
+      return `${unit.kind.charAt(0).toUpperCase()}${unit.kind.slice(1)} ${String(unit.sourceId)}`;
+  }
+}
+
+// The id slot of the unit itself names the unit, not a use.
+function isOwnSlot(record: BundleRecord, idKind: IdKind, sourceId: SourceId): boolean {
+  if (sourceId !== record.unit.sourceId) return false;
+  return idKind === record.unit.kind || (record.unit.kind === "question-set" && idKind === "scheme");
+}
+
+type Found = { idKind: IdKind; sourceId: SourceId | null; name: string; reference?: Reference; insurer?: BundleInsurer; held: boolean };
+
+const REFERENCE_KIND_SET: ReadonlySet<string> = new Set(REFERENCE_KINDS);
+
+// Build the mappings of a checked bundle against the target, before any choice of the person.
+export function buildMappings(manifest: Manifest, records: readonly BundleRecord[], target: MappingTarget): Mapping[] {
+  const env = target.environment;
+  const found = new Map<string, Found>();
+  const add = (item: Found) => {
+    const key = mappingKey(item.idKind, item.sourceId, item.name);
+    const known = found.get(key);
+    if (!known) found.set(key, item);
+    else {
+      if (known.name === "" && item.name !== "") known.name = item.name;
+      known.reference ??= item.reference;
+      known.insurer ??= item.insurer;
+      known.held ||= item.held;
+    }
+  };
+
+  // The insurers of the source scheme, with their records.
+  for (const insurer of manifest.scheme.insurers) add({ idKind: "insurer", sourceId: insurer.sourceId, name: insurer.name, insurer, held: true });
+  // The references of the manifest.
+  for (const reference of manifest.references) {
+    add({ idKind: reference.kind, sourceId: reference.sourceId, name: reference.name, reference, held: reference.held });
+  }
+
+  // The uses, from the slots of the records, and the held units. A slot of a reference kind with no reference still
+  // gets a mapping, so that no id of the bundle goes without one.
+  const uses = new Map<string, MappingUse[]>();
+  const coreSet = new Map<IdKind, Set<string>>();
+  const countCoreSet = (idKind: IdKind, sourceId: SourceId) => {
+    let ids = coreSet.get(idKind);
+    if (!ids) coreSet.set(idKind, (ids = new Set()));
+    ids.add(JSON.stringify([typeof sourceId, sourceId]));
+  };
+  for (const record of records) {
+    const { unit } = record;
+    if (CORE_SET_KINDS.includes(unit.kind as IdKind)) countCoreSet(unit.kind as IdKind, unit.sourceId);
+    if (unit.kind === "lookup" || unit.kind === "endorsement" || unit.kind === "template") {
+      const body = isObject(record.body) ? record.body : {};
+      const name = unit.kind === "lookup" ? body.displayName : unit.kind === "endorsement" ? body.identifier : body.name;
+      add({ idKind: unit.kind, sourceId: unit.sourceId, name: typeof name === "string" ? name : "", held: true });
+    }
+    for (const slot of record.sourceIds) {
+      if (CORE_SET_KINDS.includes(slot.idKind)) {
+        countCoreSet(slot.idKind, slot.sourceId);
+        continue;
+      }
+      if (isOwnSlot(record, slot.idKind, slot.sourceId)) continue;
+      if (!REFERENCE_KIND_SET.has(slot.idKind)) continue;
+      add({ idKind: slot.idKind, sourceId: slot.sourceId, name: slot.name ?? "", held: false });
+      const key = mappingKey(slot.idKind, slot.sourceId);
+      const label = useLabel(record, slot.path);
+      const list = uses.get(key) ?? [];
+      if (!list.some((use) => use.label === label)) list.push({ unit: { kind: unit.kind, sourceId: unit.sourceId }, label });
+      uses.set(key, list);
+    }
+  }
+
+  const mappings: Mapping[] = [];
+  for (const item of found.values()) {
+    const key = mappingKey(item.idKind, item.sourceId, item.name);
+    const base: Mapping = {
+      key,
+      idKind: item.idKind,
+      sourceId: item.sourceId,
+      name: item.name,
+      state: "unresolved",
+      candidates: [],
+      held: item.held,
+      uses: item.sourceId === null ? [] : (uses.get(mappingKey(item.idKind, item.sourceId)) ?? []),
+      ...(item.insurer ? { insurer: item.insurer } : {}),
+      ...(item.reference?.lookup ? { referenceOnly: item.reference.lookup } : {}),
+    };
+    mappings.push(mapOne(base, item, target, env));
+  }
+
+  // The primary category: always a choice.
+  const category = manifest.scheme.primaryCategory;
+  mappings.push({
+    key: mappingKey("primary-category", category.sourceId),
+    idKind: "primary-category",
+    sourceId: category.sourceId,
+    name: category.name,
+    state: "choice",
+    candidates: [],
+    held: false,
+    reason: `Core has no route that lists the categories of ${env}, and category ids can differ between environments. Give the id of the category on ${env}.`,
+    uses: [],
+  });
+  // The scheme: the import creates it.
+  mappings.push({
+    key: mappingKey("scheme", manifest.source.schemeId),
+    idKind: "scheme",
+    sourceId: manifest.source.schemeId,
+    name: manifest.source.schemeName,
+    state: "create",
+    candidates: [],
+    held: true,
+    reason: `The import creates a new scheme on ${env}.`,
+    uses: [],
+  });
+  // The ids that Core sets.
+  for (const idKind of CORE_SET_KINDS) {
+    const ids = coreSet.get(idKind);
+    if (!ids) continue;
+    mappings.push({
+      key: mappingKey(idKind, null),
+      idKind,
+      sourceId: null,
+      name: "",
+      state: "create",
+      candidates: [],
+      held: true,
+      count: ids.size,
+      reason: "SchemeServe sets these ids on create. Assist never sends them, and reads the new ids back.",
+      uses: [],
+    });
+  }
+  return mappings.sort((a, b) => ORDER.indexOf(a.idKind) - ORDER.indexOf(b.idKind));
+}
+
+function byNameMatch(base: Mapping, match: NameMatch, what: string, env: string): Mapping | undefined {
+  if (match.exact.length === 1) return { ...base, state: "matched", target: match.exact[0] };
+  if (match.exact.length > 1) return { ...base, state: "choice", candidates: match.exact, reason: `${env} has ${match.exact.length} ${what}s with this name.` };
+  if (match.variants.length > 0) return { ...base, state: "choice", candidates: match.variants, reason: `${env} has no ${what} with this exact name. A name differs only in case or spaces.` };
+  return undefined;
+}
+
+function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string): Mapping {
+  const reason = item.reference?.reason;
+  switch (item.idKind) {
+    case "insurer": {
+      if (item.sourceId === 0) return { ...base, state: "matched", target: ANY_INSURER };
+      const noRecord = `The bundle holds no record of this insurer, because it is not an insurer of the source scheme. Pick an insurer of ${env}.`;
+      if (base.name === "") return { ...base, state: "unresolved", reason: base.insurer ? `The insurer has no name. Create it from the source record, or pick an insurer of ${env}.` : noRecord };
+      const matched = byNameMatch(base, matchName(base.name, target.insurers), "insurer", env);
+      if (matched) return matched;
+      return {
+        ...base,
+        state: "unresolved",
+        reason: base.insurer ? `No insurer with this name on ${env}. Create it from the source record, or pick an insurer of ${env}.` : noRecord,
+      };
+    }
+    case "lookup": {
+      const match = matchName(base.name, target.lookups);
+      if (base.referenceOnly) {
+        if (match.exact.length === 1) {
+          const columns = target.lookupColumns.get(match.exact[0].id);
+          if (columns === undefined || columns === "unread") {
+            return {
+              ...base,
+              state: "unresolved",
+              candidates: match.exact,
+              reason: `Assist could not read the columns of the lookup of ${env} with this name. Pick a lookup of ${env}, or create it empty with its columns.`,
+            };
+          }
+          if (columnsText(columns) !== columnsText(base.referenceOnly.columns)) {
+            return {
+              ...base,
+              state: "unresolved",
+              candidates: match.exact,
+              reason: `The lookup of ${env} with this name has other columns. Pick a lookup of ${env}, or create it empty with its columns.`,
+            };
+          }
+          return { ...base, state: "matched", target: match.exact[0] };
+        }
+        return (
+          byNameMatch(base, match, "lookup", env) ?? {
+            ...base,
+            state: "unresolved",
+            reason: `No lookup with this name on ${env}. The bundle holds its name and columns only. Pick a lookup of ${env}, or create it empty with its columns.`,
+          }
+        );
+      }
+      const matched = byNameMatch(base, match, "lookup", env);
+      if (matched) return matched;
+      if (base.held) return { ...base, state: "create", reason: `No lookup with this name on ${env}. The import creates it with its rows.` };
+      return { ...base, state: "unresolved", reason: reason ?? `The bundle does not hold this lookup. Pick a lookup of ${env}.` };
+    }
+    case "condition-type":
+    case "action-type": {
+      const what = item.idKind === "condition-type" ? "condition type" : "action type";
+      if (!target.types) {
+        return { ...base, state: "unresolved", reason: `The condition and action types of ${env} are not known yet. Core has no route that lists them, so Assist cannot map a type there.` };
+      }
+      if (base.name === "") return { ...base, state: "unresolved", reason: `The ${what} has no name, so Assist cannot map it.` };
+      const items = target.types.filter((type) => type.kind === item.idKind).map(({ id, name }) => ({ id, name }));
+      return (
+        byNameMatch(base, matchName(base.name, items), what, env) ?? {
+          ...base,
+          state: "unresolved",
+          reason: `No ${what} with this name on ${env}. Assist cannot create a type. Leave out the rules that use it, or ask for the type on ${env}.`,
+        }
+      );
+    }
+    case "endorsement":
+      return base.held
+        ? { ...base, state: "create", reason: "The import creates it on the new scheme. Each rule finds it by identifier within the insurer." }
+        : { ...base, state: "unresolved", reason: reason ?? "The bundle does not hold this endorsement." };
+    case "risk-group":
+      return base.held
+        ? { ...base, state: "create", reason: "The question-set save creates it by name. Assist reads its new id back after the save." }
+        : { ...base, state: "unresolved", reason: reason ?? "The bundle does not hold this risk group." };
+    case "template":
+      return base.held
+        ? { ...base, state: "create", reason: "The import creates it on the new scheme." }
+        : { ...base, state: "unresolved", reason: reason ?? "The bundle does not hold this template. Templates move in a later task." };
+    default:
+      return { ...base, state: "unresolved", reason: reason ?? "Assist cannot map this id." };
+  }
+}
+
+// The fields of an insurer create from its source record. A null required field becomes "".
+export function insurerFieldsOf(record: BundleInsurer): InsurerFields {
+  const { name, prefix, policyRefPrefix, fullname, regulator, tradeDeclaration } = record;
+  return { name, prefix, policyRefPrefix, fullname, regulator, tradeDeclaration };
+}
+
+// Core's checks of InsurerBase (SchemeServe.InsurersApi/Models/Insurer.cs:36-50): the field, its label, whether it is
+// required, and its largest length.
+export const INSURER_FIELDS: readonly { field: InsurerField; label: string; required: boolean; max: number }[] = [
+  { field: "name", label: "Name", required: true, max: 50 },
+  { field: "prefix", label: "Prefix", required: true, max: 50 },
+  { field: "policyRefPrefix", label: "PolicyRefPrefix", required: true, max: 50 },
+  { field: "fullname", label: "Fullname", required: true, max: 256 },
+  { field: "regulator", label: "Regulator", required: false, max: 256 },
+  { field: "tradeDeclaration", label: "TradeDeclaration", required: false, max: 8000 },
+];
+
+// A letter or a decimal digit, as .NET char.IsLetterOrDigit gives for one UTF-16 code unit.
+const LETTER_OR_DIGIT = /^[\p{Lu}\p{Ll}\p{Lt}\p{Lm}\p{Lo}\p{Nd}]$/u;
+
+// True when the name passes AlphaNumericOrWhiteSpace: each UTF-16 code unit is a letter, a digit, or a space
+// (SchemeServe.Libs/SchemeServe.Core.Data/Extensions/DataAttributeExtensions.cs:70-82). A tab is not a space.
+export function insurerNameAllowed(name: string): boolean {
+  for (let index = 0; index < name.length; index += 1) {
+    const unit = name[index];
+    if (unit !== " " && !LETTER_OR_DIGIT.test(unit)) return false;
+  }
+  return true;
+}
+
+// The problems of the fields of an insurer create, one for each field at most. [Required] refuses an empty value or a
+// value of spaces only. [MaxLength] counts UTF-16 code units, as String.Length does.
+export function insurerFieldProblems(fields: InsurerFields): FieldProblem[] {
+  const problems: FieldProblem[] = [];
+  for (const { field, label, required, max } of INSURER_FIELDS) {
+    const value = fields[field] ?? "";
+    if (required && value.trim() === "") problems.push({ field, text: `${label} is required. Give a value before create.` });
+    else if (value.length > max) problems.push({ field, text: `${label} can have at most ${max} characters. Make it shorter before create.` });
+    else if (field === "name" && !insurerNameAllowed(value)) {
+      problems.push({ field, text: "Core allows only letters, digits, and spaces in a name. Change it before create." });
+    }
+  }
+  return problems;
+}
+
+// The target item of a "use" choice, or undefined when the choice is not allowed for the mapping.
+function usedTarget(mapping: Mapping, chosen: TargetItem, target: MappingTarget): TargetItem | undefined {
+  if (!isTargetId(chosen.id)) return undefined;
+  switch (mapping.idKind) {
+    case "insurer":
+      // Insurer 0 stays 0, and no other insurer becomes 0: isTargetId refuses 0.
+      if (mapping.sourceId === 0) return undefined;
+      return target.insurers.find((item) => item.id === chosen.id);
+    case "lookup":
+      return target.lookups.find((item) => item.id === chosen.id);
+    case "condition-type":
+    case "action-type":
+      return mapping.candidates.find((item) => item.id === chosen.id);
+    case "primary-category":
+      return { id: chosen.id, name: chosen.name };
+    default:
+      return undefined;
+  }
+}
+
+// One mapping with the choice of the person. A choice that is not allowed leaves the mapping as the names gave it.
+export function reviewMapping(mapping: Mapping, choice: MappingChoice | undefined, target: MappingTarget): ReviewedMapping {
+  const plain: ReviewedMapping = {
+    ...mapping,
+    byName: mapping.state,
+    problems: [],
+    ...(mapping.state === "create" && mapping.idKind === "lookup" ? { create: { kind: "lookup" } } : {}),
+  };
+  if (!choice) return plain;
+  if (choice.kind === "use") {
+    const used = usedTarget(mapping, choice.target, target);
+    if (!used) return plain;
+    const retarget = mapping.state === "matched" && mapping.target !== undefined && mapping.target.id !== used.id;
+    return {
+      ...mapping,
+      byName: mapping.state,
+      state: "matched",
+      target: used,
+      choice,
+      problems: [],
+      chosen: true,
+      ...(retarget ? { retarget: true } : {}),
+    };
+  }
+  if (mapping.idKind === "insurer" && mapping.insurer && mapping.sourceId !== 0) {
+    const fields = choice.insurer ?? insurerFieldsOf(mapping.insurer);
+    const problems = insurerFieldProblems(fields);
+    const { target: _matched, ...rest } = mapping;
+    return { ...rest, byName: mapping.state, state: problems.length === 0 ? "create" : "unresolved", choice, create: { kind: "insurer", fields }, problems, chosen: true };
+  }
+  if (mapping.idKind === "lookup" && mapping.referenceOnly) {
+    const { target: _matched, ...rest } = mapping;
+    return { ...rest, byName: mapping.state, state: "create", choice, create: { kind: "empty-lookup", columns: [...mapping.referenceOnly.columns] }, problems: [], chosen: true };
+  }
+  if (mapping.idKind === "lookup" && mapping.held) {
+    const { target: _matched, ...rest } = mapping;
+    return { ...rest, byName: mapping.state, state: "create", choice, create: { kind: "lookup" }, problems: [], chosen: true };
+  }
+  return plain;
+}
+
+// Every mapping with the choices of the person, and the count of each state.
+export function reviewMappings(mappings: readonly Mapping[], choices: ReadonlyMap<string, MappingChoice>, target: MappingTarget): MappingReview {
+  const reviewed = mappings.map((mapping) => reviewMapping(mapping, choices.get(mapping.key), target));
+  const counts: Record<MappingState, number> = { matched: 0, choice: 0, create: 0, unresolved: 0 };
+  for (const mapping of reviewed) counts[mapping.state] += 1;
+  return { mappings: reviewed, counts };
+}

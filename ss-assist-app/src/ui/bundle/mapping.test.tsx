@@ -109,7 +109,7 @@ describe("The mapping review", () => {
     expect(context.getByText("Insurers of the account")).toBeTruthy();
     expect(context.getByText("Lookups of the account")).toBeTruthy();
     expect(context.getByText("Condition and action types")).toBeTruthy();
-    expect(screen.getByText(/Core has no route that lists the categories/)).toBeTruthy();
+    expect(context.getByText(/Core has no route that lists the categories/)).toBeTruthy();
   });
 
   it("creates an insurer from the source record, refuses a name with other characters, and re-targets on purpose", async () => {

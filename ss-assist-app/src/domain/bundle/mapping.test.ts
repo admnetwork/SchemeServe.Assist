@@ -134,7 +134,7 @@ function targetOf(overrides: Partial<MappingTarget> = {}): MappingTarget {
   };
 }
 
-function find(mappings: readonly Mapping[], idKind: string, sourceId: number | string | null, name?: string): Mapping {
+function find<T extends Mapping>(mappings: readonly T[], idKind: string, sourceId: number | string | null, name?: string): T {
   const found = mappings.find((item) => item.idKind === idKind && item.sourceId === sourceId && (name === undefined || item.name === name));
   if (!found) throw new Error(`no mapping ${idKind} ${String(sourceId)}`);
   return found;
