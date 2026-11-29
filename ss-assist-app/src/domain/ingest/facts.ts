@@ -180,7 +180,23 @@ export function quoteFinder(text: string): (quote: string | readonly string[]) =
 // sub-task 4). A quote of one piece counts each place of the piece. A quote in pieces counts the places of its first
 // piece where the whole quote fits, but only when every piece occurs at more than one place. Else the count is 1. The
 // spans are always those of the first place.
+// A place counts only as a whole token: no letter or digit stands right before or after it (review O2). So "No" in
+// "None" and "1" in "£100,000" do not count. The count never changes which quotes pass.
 export type QuoteLocation = { spans: PieceSpan[]; places: number };
+
+const WORD_CHARACTER = /[\p{L}\p{N}]/u;
+
+// True for a letter or a digit. An ASCII character takes the fast path, because the finder checks each place.
+function wordCharacter(char: string | undefined): boolean {
+  if (char === undefined) return false;
+  const code = char.charCodeAt(0);
+  if (code < 128) return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+  return WORD_CHARACTER.test(char);
+}
+
+function wholeToken(folded: string, at: number, length: number): boolean {
+  return !wordCharacter(folded[at - 1]) && !wordCharacter(folded[at + length]);
+}
 
 export function quoteLocator(text: string): (quote: string | readonly string[]) => QuoteLocation | null {
   const folds = QUOTE_FOLDS.map((fold) => ({ fold, ...foldQuoteText(text, fold) }));
@@ -230,14 +246,14 @@ export function quoteLocator(text: string): (quote: string | readonly string[]) 
         const at = folded.indexOf(wanted[0]!);
         if (at === -1) continue;
         const start = offsets[at]!;
-        let places = 1;
-        for (let next = folded.indexOf(wanted[0]!, at + 1); next !== -1; next = folded.indexOf(wanted[0]!, next + 1)) places += 1;
+        let places = 0;
+        for (let next = at; next !== -1; next = folded.indexOf(wanted[0]!, next + 1)) if (wholeToken(folded, next, wanted[0]!.length)) places += 1;
         return { spans: [{ start, end: offsets[at + wanted[0]!.length - 1]! + 1, line: lineOf(start) }], places };
       }
       // Each place of each piece, in the order of the text, with its offsets and lines in the text.
-      const places: { start: number[]; end: number[]; startLine: number[]; endLine: number[] }[] = [];
+      const places: { start: number[]; end: number[]; startLine: number[]; endLine: number[]; whole: boolean[] }[] = [];
       for (const piece of wanted) {
-        const place = { start: [] as number[], end: [] as number[], startLine: [] as number[], endLine: [] as number[] };
+        const place = { start: [] as number[], end: [] as number[], startLine: [] as number[], endLine: [] as number[], whole: [] as boolean[] };
         for (let at = folded.indexOf(piece); at !== -1; at = folded.indexOf(piece, at + 1)) {
           const start = offsets[at]!;
           const end = offsets[at + piece.length - 1]! + 1;
@@ -245,6 +261,7 @@ export function quoteLocator(text: string): (quote: string | readonly string[]) 
           place.end.push(end);
           place.startLine.push(lineOf(start));
           place.endLine.push(lineOf(end - 1));
+          place.whole.push(wholeToken(folded, at, piece.length));
         }
         if (place.start.length === 0) continue folds;
         places.push(place);
@@ -294,8 +311,11 @@ export function quoteLocator(text: string): (quote: string | readonly string[]) 
       const fitsWindow = (at: number): boolean => reach[0]![at]! <= first.startLine[at]! + QUOTE_WINDOW_LINES - 1;
       const chosen = first.start.findIndex((_start, at) => fitsWindow(at));
       if (chosen === -1) continue;
-      // The count of places: 1 when a piece occurs at one place only, else each place of the first piece that fits.
-      const placeCount = places.some((place) => place.start.length === 1) ? 1 : first.start.filter((_start, at) => fitsWindow(at)).length;
+      // The count of places: 1 when a piece occurs as a whole token at one place at most, else each place of the first
+      // piece that fits and is a whole token (review O2).
+      const placeCount = places.some((place) => place.whole.filter(Boolean).length <= 1)
+        ? 1
+        : first.start.filter((_start, at) => fitsWindow(at) && first.whole[at]!).length;
       const lastLine = first.startLine[chosen]! + QUOTE_WINDOW_LINES - 1;
       const spans: PieceSpan[] = [{ start: first.start[chosen]!, end: first.end[chosen]!, line: first.startLine[chosen]! }];
       let previous = chosen;
