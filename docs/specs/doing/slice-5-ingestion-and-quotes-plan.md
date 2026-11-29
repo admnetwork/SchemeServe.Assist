@@ -582,7 +582,11 @@ Status: not started. Found in the second review of Task 9k (2026-11-29). Do not 
 
 #### Task 9m: The findings of the Heron case 16837811
 
-Status: planned 2026-11-29. Nic asked for a plan that covers each finding of his labs run of a real pub presentation (Heron case 16837811, 8 pages). Build it after Nic reads this plan.
+Status: built on branch `fix/slice-5-heron-811`, not merged. Sub-tasks 1, 2, 4, and 5 are built. Sub-task 3 is not built: see "Build notes". E3 has not run with the new prompt hash `811991f5…1f03`.
+
+Nic asked for a plan that covers each finding of his labs run of a real pub presentation (Heron case 16837811, 8 pages).
+
+**Decision (Nic, 2026-11-29):** Nic accepted the risk of sub-task 1 ("build 9m").
 
 **What the run showed.** The transcript did not read pages 2, 4, and 5. The vision model then failed on pages 2 and 4: its reply had no box mark for 7 option words. So the client name and address, the status of entity, the trade, the premises address, and the year established had no fact. Business status, risk address, risk type, and years at the address stayed open. The first cause, U+F020 in Wingdings2, is fixed (`720b57b`): it is the space character of the symbol font, not a box. After that fix, the pages are still not read, for the reasons below.
 
@@ -612,6 +616,11 @@ Status: planned 2026-11-29. Nic asked for a plan that covers each finding of his
 - Fire Alarm "not in play": the question that puts it in play is on a page that was not read. Sub-tasks 1 and 2 fix it.
 
 **Acceptance:** Nic drops the same PDF on labs. Pages 2, 4, and 5 are read from the text layer. Business status, risk address, risk type, years at this address, and loss of licence get values with quotes. TradeContM is 25,132 and EleEquipM is 2,000 (rule 21). The full test suite passes. One E3 run is not worse than runs 7 to 9.
+
+**Build notes (2026-11-29):**
+- Sub-task 3 is not built. The rule conflicts with rule 11 of `map-submission` and with the E3 cases. Rule 11 says that a request for a cover is not a Yes to its gate. The E3 README (Nic, 2026-11-27) says that a sum insured still leaves the gate implicit. E3 expects a clarification, not a Yes, for the gates `Terrorism` in s2 and s5 and `MP_LoRYesNo` in s3, each from a sum insured. With the new rule, E3 scores a Yes on these gates as `guessed`, so E3 gets worse. Nic decides whether the rule replaces that decision, and which E3 gates then change.
+- Sub-task 4: the marker is "Found at N places". It shows on the mapped facts, the unused facts, the facts with an issue, and the quotes of the decisions, as the vision mark does. `MappingRunView.tsx` did not change, because it shows only the dropped facts, which have no place. The count is the count of places where the whole quote fits. A quote in pieces has a count only when every piece occurs at more than one place. The extract-facts rule is rule 10, and the reply rule becomes rule 11.
+- Sub-task 2: the transcript keeps the text of the line on the grid of the page. Only the refusal uses the grid of the line. Open point: a header line with no box, such as "Yes" and "No" after a label in a narrower font, can also pass on its own grid. Its header text can then stand a few columns right of its true column, over the boxes of the next lines. No test covers this case.
 
 **Dependencies:** Tasks 9j, 9k, 18b. **Files:** `pdf-layout.ts`, `review.ts`, `MappingRunView.tsx`, `worker/prompts/map-submission.ts`, `worker/prompts/extract-facts.ts`, the spec section "PDF transcript". **Size:** M.
 

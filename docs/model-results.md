@@ -586,6 +586,16 @@ Two runs at the effort high, after the merge of Task 9k (`373455f`). Tasks 9j an
 - No E3 fact used quote pieces, and no quote was dropped in either run. The E3 cases have no label in the middle of a value, so they do not test the 9j and 9k quote rules. The real pub presentation tests them.
 - Rules 19 to 21 have no case in E3. Their effect needs a real submission or a new E3 case.
 
+## Vision read of wrapped-label pages: 2026-11-29 (watch only)
+
+Task 9m records a real labs run of a broker presentation of 8 pages. The transcript did not read 3 pages. The vision model then read 2 of them, and its reply gave no box mark for 7 option words. The check refused both pages, so they stayed not read.
+
+- On these pages, each Yes and No pair of boxes stands beside a label of 2 to 4 lines, at the midpoint between two lines of the label.
+- After Task 9m, the text layer reads this layout, so these pages do not go to the vision model.
+- Task 9m does not change the vision check. Watch for a page of this layout that still goes to the vision model.
+
+No client data is recorded here.
+
 ## Choices
 
 | Task | Choice | Evidence |
