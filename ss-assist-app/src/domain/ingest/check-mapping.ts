@@ -746,6 +746,8 @@ function joinsOf(
 // - no disposition goes to a number question. An amount and a condition beside it is the case of a gate from a sum
 //   insured, which stays on the check of Task 9m;
 // - no conversion names a part, so a split stays on the split check of T9e, and no conversion has the gate sentence.
+// - the two questions share no option value, folded (review O5), and no quote piece of the fact holds an amount
+//   (review O6), so a sum insured stays on the gate path of Task 9m.
 // The fact has no gate Yes and no proven split or "of which" part (the caller checks them first).
 // Known limit (as in Task 9l): code cannot prove the step of the condition. The person sees the answer and its
 // conversion in the review.
@@ -754,8 +756,11 @@ function isCondition(
   list: readonly Disposition[],
   isChoiceQuestion: (destination: Destination) => boolean,
   isNumberQuestion: (destination: Destination) => boolean,
+  optionsOf: (destination: Destination) => readonly string[],
 ): boolean {
   if (list.length !== 2) return false;
+  // Review O6: a fact with an amount in a quote piece stays on the gate path of Task 9m.
+  if (quotePieces(fact).some((piece) => hasAmount(piece))) return false;
   const [first, second] = list as [Disposition, Disposition];
   if (first.state !== "mapped" || second.state !== "mapped") return false;
   if (fold(destinationLabel(first.destination)) === fold(destinationLabel(second.destination))) return false;
@@ -771,6 +776,9 @@ function isCondition(
     foldWhiteSpace(disposition.conversion) !== "" &&
     isChoiceQuestion(disposition.destination) &&
     !isTokenOf(disposition.value, fact.value);
+  // Review O5: two questions that share an option value, folded, are two direct answers, not a direct answer and a step.
+  const shared = new Set(optionsOf(first.destination).map(foldOption));
+  if (optionsOf(second.destination).some((option) => shared.has(foldOption(option)))) return false;
   return (direct(first) && condition(second)) || (direct(second) && condition(first));
 }
 
@@ -830,6 +838,15 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const type = parseControlType(resolved.target.scoped.controlType);
     return type !== null && (CHOICE_TYPES.includes(type) || type === "YesNo" || type === "YesNoDropDown");
   };
+  // The options of a whole question: its list, or the options of its data lookup that the browser read (review O5).
+  const optionsOf = (destination: Destination): readonly string[] => {
+    const resolved = resolver.resolve(destination);
+    if (!resolved.ok || !("target" in resolved) || resolved.target.part !== null) return [];
+    const own = behaviour.get(fold(resolved.target.scoped.name))?.options;
+    if (own?.kind === "list") return own.values;
+    if (own?.kind === "lookup") return options.lookups?.get(own.lookupId) ?? [];
+    return [];
+  };
   // The joins of the proposer name and the trading name that code proves (Task 9n, sub-task 3).
   const joins = joinsOf(
     kept,
@@ -870,7 +887,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       continue;
     }
     // One condition answer beside the direct answer (Task 9n, sub-task C). It never combines with a gate Yes.
-    if (gate !== null || !isCondition(fact, others, isChoiceQuestion, isNumberQuestion)) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
+    if (gate !== null || !isCondition(fact, others, isChoiceQuestion, isNumberQuestion, optionsOf)) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
   }
 
   const context: Context = { behaviour, options };

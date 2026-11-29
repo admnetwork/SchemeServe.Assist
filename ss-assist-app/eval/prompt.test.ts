@@ -311,5 +311,6 @@ describe("e3PromptHash", () => {
     // Task 9n: sub-task 6 moved from the layout to rule 11 of extract-facts. The hash below is the hash before. E3 did
     // not run with it.
     expect(hash).not.toBe("d5559ac03b7eb10de175fe310b21ae1ca89898a4ff8781ea37db1e7d870c8ccc");
+    expect(hash).toBe("8ada4fc825848e94a1517b4ba47530e9720c3d5857c437de99bde5ba7029504e");
   });
 });
