@@ -29,6 +29,10 @@ export type SubjectBarProps = {
   onSubmission?: () => void;
   // Opens the export panel of the open scheme. Absent when no scheme is open. compareOff turns it off too.
   onExport?: () => void;
+  // Opens the import panel. Give it only while no scheme is open, and never on live (slice 7 Task 6, artboard E07).
+  onImport?: () => void;
+  // True while a run is in progress. Import a bundle is then off.
+  importOff?: boolean;
   onSessionEnded?: () => void;
   // Give both to control the find panel from outside, such as from a starting point.
   // Without them, the bar keeps the open state itself.
@@ -37,7 +41,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSubmission, onExport, onSessionEnded } =
+  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSubmission, onExport, onImport, importOff = false, onSessionEnded } =
     props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
@@ -73,6 +77,11 @@ export function SubjectBar(props: SubjectBarProps) {
         {subject && onExport && (
           <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onExport}>
             Export
+          </button>
+        )}
+        {!subject && onImport && (
+          <button type="button" className="small-button" disabled={importOff} aria-disabled={importOff} onClick={onImport}>
+            Import a bundle
           </button>
         )}
         {openCase !== undefined && (

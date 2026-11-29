@@ -211,6 +211,7 @@ async function readBatch(
   const bytes = files.get(file);
   if (!bytes) return { problem: { kind: "missing-file", file } };
   if ((await sha256Hex(bytes)) !== entry.sha256) return { problem: { kind: "changed-hash", file } };
+  if (bytes.byteLength !== entry.bytes) return { problem: { kind: "size-mismatch", file } };
   const parsed = parseJson(bytes);
   if (!parsed.ok || !isBatchFile(parsed.value, file)) return { problem: { kind: "malformed-batch", file } };
   if (parsed.value.bundleId !== manifest.bundleId) return { problem: { kind: "other-bundle", file } };

@@ -169,6 +169,16 @@ describe("checkBundle", () => {
     expect((await checkBundle(files)).problems).toEqual([{ kind: "changed-hash", file: "rules-1.json" }]);
   });
 
+  it("refuses a batch file whose size is not the size in the manifest", async () => {
+    const files = await wholeBundle();
+    const manifest = manifestOf(files);
+    const entry = manifest.batches.find((batch) => batch.file === "rules-1.json");
+    if (!entry) throw new Error("expected the batch");
+    entry.bytes += 1;
+    files.set(MANIFEST_FILE, encode(manifest));
+    expect((await checkBundle(files)).problems).toEqual([{ kind: "size-mismatch", file: "rules-1.json" }]);
+  });
+
   it("refuses a batch file that is not a batch", async () => {
     const files = await wholeBundle();
     const batch = batchOf(files, "rules-1.json");

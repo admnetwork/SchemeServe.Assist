@@ -404,6 +404,8 @@ Status: done. Branch `feat/slice-7-export-panel`, merged to `main` on 2026-11-28
 
 #### Task 6: Load a bundle and check it
 
+Status: done. Branch `feat/slice-7-import-load`, not merged yet. Nic's manual check is still open: a labs export loaded on dev, then a copy with one file removed. `src/domain/bundle/read.ts` reads one zip, or the JSON files with an optional `summary.md`, and finds each split lookup. A missing batch that holds a part of a split lookup shows as "A split lookup is not complete". "Map to" the target is off until Task 7. The import map and a later batch with the manifest alone wait for Task 12. `design/README.md` lists where the build differs from E07 to E09.
+
 **Description:** A new view kind `import`, open with no scheme. It is offered only on dev, labs, and beta. The person drops a zip or a set of JSON files. Assist runs `checkBundle` and shows the source, the cut, the counts, the batches, and each problem. A problem blocks the next step.
 
 **Acceptance criteria:**

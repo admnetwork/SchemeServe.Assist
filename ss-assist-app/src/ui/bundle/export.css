@@ -227,3 +227,85 @@
   white-space: normal;
   color: var(--warning-text);
 }
+
+/* The import panel, slice 7 Task 6. Artboards E07 to E09. The drop zone uses the classes of the submission drop. */
+.import-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.import-facts__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.import-facts dt {
+  color: var(--muted);
+}
+
+.import-facts dt::after {
+  content: ":";
+}
+
+.import-facts dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.import-problems {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-problem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--danger);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.import-problem__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.import-problem__tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--danger-surface);
+  color: var(--danger-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.import-problem__title {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.import-problem__file {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.import-problem__detail {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
