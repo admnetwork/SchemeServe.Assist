@@ -37,7 +37,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 
 ## Core requests
 
-* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R14, with a link to the detail of each.
+* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R15, with a link to the detail of each.
 * [R2: Rule PATCH does not save the rule row](core-issues/r2-rule-patch-skips-row.md) - A Core request. PATCH /rules/{id} builds the rule row and never writes it, so a disable, a reorder, or a change of insurer, status, or record type does not save. DELETE /rules/{id} always gives 404.
 * [R3: Rule POST refuses insurer 0](core-issues/r3-rule-post-insurer-zero.md) - A Core request. POST /rules refuses InsurerId 0, the value of a rule under any insurer. The fix is written on a branch and not merged.
 * [R9: Rules list returns deleted children](core-issues/r9-rules-list-deleted-children.md) - A Core request stub. GET /rules returns deleted conditions, actions, and parameters with no marker, so the list queries must leave them out.
@@ -46,6 +46,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [R12: Scheme PATCH always fails](core-issues/r12-scheme-patch-not-implemented.md) - A Core request stub. PATCH /schemes/{id} always returns 500 NotImplementedException after it writes the scheme row, so no route adds an insurer to an existing scheme.
 * [R13: Quote routes with a request id fail on a null answer list](core-issues/r13-quote-request-id-routes-null-answers.md) - A Core request stub. The three quote routes with a `{requestId}` add to an answer list that is never created, so they probably throw on every call.
 * [R14: Client POST replaces the agent with the caller's account](core-issues/r14-client-post-overwrites-agent.md) - A Core request stub. POST /clients replaces the AgentId of the body with the caller's account, so a master user cannot create a client for an agent.
+* [R15: A choice default stored with an HTML entity fails Core's own options check](core-issues/r15-default-html-entity.md) - A Core request stub. The 2313 set on labs stores two DropDown defaults as "&#163;2,500" while the options are "£2,500", so :validate-all refuses the default that :initialise sends.
 
 ## Architecture & Structure
 
