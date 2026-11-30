@@ -323,7 +323,7 @@ function ProblemList({ checked }: { checked: ImportChecked }) {
 export function proposalReply(plan: ImportPlan, environment: EnvironmentName): string {
   const included = plan.steps.filter(({ included: on }) => on).length;
   const base = `I built the import proposal: ${plural(plan.steps.length, "step", "steps")}, ${included} included, on ${environment}.`;
-  if (plan.ready) return `${base} Every id that a kept unit needs has a mapping. Your Confirm writes the insurers, the scheme, lookups, endorsements, and templates. The question set and the rules come in a later task. I wrote nothing.`;
+  if (plan.ready) return `${base} Every id that a kept unit needs has a mapping. Your Confirm writes the insurers, the scheme, lookups, endorsements, templates, the question set, Publish when you turn it on, and the rules. I wrote nothing.`;
   const reasons: string[] = [];
   if (plan.blocked.length > 0) reasons.push(`${plural(plan.blocked.length, "unit is", "units are")} blocked by a mapping that is not resolved. Resolve it, or leave out those units.`);
   for (const check of plan.checks) {

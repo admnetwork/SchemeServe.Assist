@@ -17,8 +17,7 @@ import type { ImportRunState } from "./useImportRun";
 // removes or adds insurers, turns Publish on, leaves out a step, and leaves out the units that an open mapping blocks.
 // Each edit builds the plan again. The edits stay in React state.
 // Slice 7 Task 10: with a run (useImportRun), Confirm runs the steps for insurers, the scheme, lookups, and endorsements
-// when the proposal is ready. Task 14 adds the templates. The question set, Publish, and the rules come in a later
-// task. The panel shows the progress of each step, the result, and the import map, which the person can download.
+// when the proposal is ready. Task 14 adds the templates. Task 11 adds the question set, Publish, and the rules. The panel shows the progress of each step, the result, and the import map, which the person can download.
 // Without a run, Confirm stays off and the text says that it writes nothing.
 
 export const IMPORT_PROPOSAL_TEXT = {
@@ -29,7 +28,7 @@ export const IMPORT_PROPOSAL_TEXT = {
     "Assist never sends its source id, so each unit that needs it is left out. It does not block. Pick a lookup in the mapping review to keep those units.",
   stepsNote: "Every item to create shows “new” until the target gives it an id.",
   writes: (environment: string) =>
-    `Confirm writes to ${environment}: insurers, the scheme, lookups, endorsements, and templates, in the order of the steps. The question set, Publish, and the rules come in a later task. A failure stops its step and each step that depends on it. Assist never sends a write again by itself.`,
+    `Confirm writes to ${environment}: insurers, the scheme, lookups, endorsements, templates, the question set, Publish when you turn it on, and the rules, in the order of the steps. Each write waits 1 second after the one before, so about 1,000 rules take about 17 minutes. A failure stops its step and each step that depends on it. Assist never sends a write again by itself.`,
   continues: (count: number) => `An import map of an earlier run of this bundle is in this browser, with ${count === 1 ? "1 item" : `${count} items`}. Confirm continues from it and creates nothing again.`,
   notSaved: "Browser storage refused the import map. Download it now, so that a later run can continue.",
   forget:
