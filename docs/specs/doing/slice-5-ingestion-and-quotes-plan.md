@@ -1026,7 +1026,7 @@ Status: built, not merged (branch `fix/slice-5-task-9w`, 2026-11-30). Planned 20
 
 #### Task 9z: Done decisions in their own group, and no repeated fact rows
 
-Status: planned 2026-11-30. Nic: "cleaner layout is probably the answer". When the person answers or accepts a decision, the decision stays in the list (so that the numbers D1, D2 ... do not change), and the fact that it settled also shows under its question in "Mapped facts", so the same fact shows twice and the list looks duplicated.
+Status: built, not merged. Branch `feat/slice-5-done-group`, 2026-11-30. Planned 2026-11-30. Nic: "cleaner layout is probably the answer". When the person answers or accepts a decision, the decision stays in the list (so that the numbers D1, D2 ... do not change), and the fact that it settled also shows under its question in "Mapped facts", so the same fact shows twice and the list looks duplicated.
 
 **Build:**
 1. The decisions list shows open decisions first. Decisions that are closed (answered by the person, accepted from Clef, a convention, or a worked-out value) move to a group "Done" at the end of the decisions, collapsed by default, one line each: the number, the question text and name, the value, and who gave it ("you", "Clef", "convention", "worked out by code"). Expanding a line shows the full decision row, so the person can change it; a changed decision that becomes open again moves back to the open list. The numbers never change.
@@ -1038,6 +1038,20 @@ Status: planned 2026-11-30. Nic: "cleaner layout is probably the answer". When t
 **Tests:** answering a decision moves it to Done with the same number; reopening moves it back; the mapped fact shows the short "from D<n>" line, not a second full row; counts; focus after an answer; copy text.
 
 **Acceptance:** the full suite passes; on Nic's next pub run, an answered decision shows once in Done and its fact once under Mapped facts as "from D<n>".
+
+**Build notes (2026-11-30):**
+- `buildReview` gives each page group a list `decided` of the facts whose value came from a closed decision. The value is the closed answer, with the option label. `FactsReview` shows the open list (`Open decisions`), then a native `<details>` "Done: N decisions" with one nested `<details>` for each closed decision. The summary of each is the one line. The full `DecisionRow` is inside it. `focusId` opens each closed `<details>` above a row before it moves the focus, so the "from D<n>" link and other links reach a row in Done.
+- A row in Done gets no Up or Down handler. Enter on it does nothing, because the accept refuses a closed decision.
+
+**Deviations:**
+- A row whose text, number, date, or drop-down control has the focus keeps its place until the focus leaves the row. Without this, the first typed character closes a text decision and moves the row away from the cursor. The plan said that the focus stays on the row until the row moves. A button, a tick box, Enter, or Accept moves the row at once.
+- The focus moves only when the focus was in the row that moved and is now lost. A row that opens again takes the focus in its new place. The polite live region of the review (aria-label "Fact marks") says "D<n> moved to Done." or "D<n> is open again." No new live region.
+- A gate gives no value to its facts, so its facts get no "from D<n>" line. They stay out of "Mapped facts", as before. A split fact keeps its rows, as before.
+- The short lines count as mapped facts, in the summary and in the count of each page.
+- The line of a done decision reads "D<n> <question text> (<name>): <value> (<source>)". The copy of the review has a section "Done" with these lines, after the open decisions, and "- <label>: <value>, from D<n>." under the page of each fact.
+- One test of Task 10, "accepts the choices Clef made", now sorts the decision names by number, because the accepted rows stand after the open rows.
+
+**Found, not changed:** in the sample, an answer to the required YearBuilt also closes the Invalid decision that the last check gave for YearBuilt. Done then shows two rows for one question. This comes from `resolveDecisions`, not from the layout.
 
 #### Task 18c: Vision model for PDF pages that are not read
 
