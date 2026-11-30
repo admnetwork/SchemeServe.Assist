@@ -569,7 +569,7 @@ Born in the early seventies`;
     expect(decision.derived).toEqual({
       value: "7",
       computed: 7,
-      note: "About 7 years on 2026-11-27, today, because no inception date is known, from the year 2019. With a year alone, the count can be one too high.",
+      note: "7 years on 2026-11-27, today, because no inception date is known, from the year 2019: 2026 less 2019, the underwriter convention for a year alone.",
       preselected: true,
     });
     expect(decision.control).toEqual({ kind: "number" });
