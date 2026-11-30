@@ -2,8 +2,8 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
-import type { CheckedMapping } from "./check-mapping";
-import { derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate } from "./derived";
+import { isNumberControl, isTickMarks, type CheckedMapping } from "./check-mapping";
+import { derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper } from "./rule-match";
@@ -178,7 +178,8 @@ function clefTakes(control: DecisionControl): boolean {
 // True when the decision gets a Clef call: a misfit or a gate whose options one Clef call can take. A misfit of a long
 // list gets none, and the person picks with no proposal.
 export function wantsClef(decision: Decision): boolean {
-  // A value that code derived needs no Clef call (T9f).
+  // A value that code derived needs no Clef call (T9f). A misfit value of tick marks only gets none either (Task 9t).
+  if (decision.kind === "misfit" && isTickMarks(decision.value)) return false;
   return decision.derived === null && (decision.kind === "misfit" || decision.kind === "gate") && clefTakes(decision.control);
 }
 
@@ -291,8 +292,9 @@ export function resolveDecisions(
           shape: { ...shape, control },
           factIds,
           detail: issue.derivation === undefined ? { kind: "misfit", value: issue.value } : { kind: "misfit", value: issue.value, derivation: issue.derivation },
-          // A long list gets no Clef call (Nic, 2026-11-27).
-          clefAllowed: !isLongList(issue.options),
+          // A long list gets no Clef call (Nic, 2026-11-27). Nor does a value of tick marks only: code and Clef cannot
+          // tell which option the marked box stands for, so the person picks (Task 9t, sub-task 2).
+          clefAllowed: !isLongList(issue.options) && !isTickMarks(issue.value),
         });
         break;
       }
@@ -428,14 +430,46 @@ function referenceDate(
   return { date: today, source: "today" };
 }
 
+// The options of a decision with their labels, for a match by label.
+function labelledOptions(item: Pending, options: readonly string[], labels: ReadonlyMap<string, ReadonlyMap<string, string>>): { value: string; label: string }[] {
+  const own = item.shape.formName === null ? undefined : labels.get(fold(item.shape.formName));
+  return options.map((value) => ({ value, label: own?.get(value) ?? value }));
+}
+
+// 0 years at a previous address from two facts with the same year (Task 9t, sub-task 1). It applies to a misfit, a
+// derive, or a required decision of a question that isPreviousAddressQuestion names, with options or a number control
+// and one part. Null when the decision is not such a decision. When code proves no 0, a misfit or a derive with a
+// calculation keeps the refusal previous-address, and any other decision gets no note.
+function previousAddressOf(
+  item: Pending,
+  facts: ReadonlyMap<string, YearFact>,
+  labels: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): Pick<Decision, "derived" | "derivedRefused"> | null {
+  const { detail, shape } = item;
+  if (detail.kind !== "misfit" && detail.kind !== "derive" && detail.kind !== "required") return null;
+  if (!isPreviousAddressQuestion(shape.text) || shape.parts.length !== 1) return null;
+  const control = shape.control;
+  let options: { value: string; label: string }[] | null = null;
+  if (control.kind === "options") options = labelledOptions(item, control.options, labels);
+  else if (!isNumberControl(shape.controlType)) return null;
+  const result = previousAddressYears({ facts: [...facts.values()], factIds: item.factIds, options });
+  if (result.ok) return { derived: { value: result.value, computed: result.computed, note: result.note, preselected: true }, derivedRefused: null };
+  const calculation = detail.kind !== "required" && detail.derivation !== undefined;
+  // A refusal of the options comes only after the proof of the two years, so the person sees it.
+  if (result.reason !== "previous-address") return { derived: null, derivedRefused: result.reason };
+  return calculation ? { derived: null, derivedRefused: "previous-address" } : { derived: null, derivedRefused: null };
+}
+
 // The derived value of a decision with a calculation, from the value and the quote of its first fact. A misfit
 // matches the options of its control by their labels. A derive decision gives the number.
 function derivedOf(
   item: Pending,
-  facts: ReadonlyMap<string, { quote: string }>,
+  facts: ReadonlyMap<string, YearFact>,
   reference: ReferenceDate,
   labels: ReadonlyMap<string, ReadonlyMap<string, string>>,
 ): Pick<Decision, "derived" | "derivedRefused"> {
+  const previous = previousAddressOf(item, facts, labels);
+  if (previous !== null) return previous;
   const { detail } = item;
   const none = { derived: null, derivedRefused: null };
   if ((detail.kind !== "misfit" && detail.kind !== "derive") || detail.derivation === undefined) return none;
@@ -444,8 +478,7 @@ function derivedOf(
   let options: { value: string; label: string }[] | null = null;
   if (detail.kind === "misfit") {
     if (item.shape.control.kind !== "options") return { derived: null, derivedRefused: "options-unparsed" };
-    const own = item.shape.formName === null ? undefined : labels.get(fold(item.shape.formName));
-    options = item.shape.control.options.map((value) => ({ value, label: own?.get(value) ?? value }));
+    options = labelledOptions(item, item.shape.control.options, labels);
   }
   const result = derive({ derivation: detail.derivation, value: detail.value, quote: fact.quote, reference, options, yearQuestion: isYearQuestion(item.shape.text), previousAddress: isPreviousAddressQuestion(item.shape.text) });
   if (!result.ok) return { derived: null, derivedRefused: result.reason };

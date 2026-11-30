@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { derive, DERIVATIONS, isPreviousAddressQuestion, isYearQuestion, matchOption, parseDate, parseOptionLabel, wholeYears, type DeriveInput } from "./derived";
+import { derive, DERIVATIONS, isPreviousAddressQuestion, isYearQuestion, matchOption, parseDate, parseOptionLabel, previousAddressYears, wholeYears, type DeriveInput, type YearFact } from "./derived";
 
 // Derived values (T9f, Nic, 2026-11-27): an age or a number of years from a date. All values are synthetic.
 
@@ -411,5 +411,74 @@ describe("derive", () => {
     expect(derive({ ...base, options: ages.slice(0, 1) })).toEqual({ ok: false, reason: "no-option-fits" });
     expect(derive({ ...base, options: [...ages, { value: "x", label: "50+" }] })).toEqual({ ok: false, reason: "many-options-fit" });
     expect(derive({ ...base, options: [{ value: "x", label: "Middle aged" }, ...ages] })).toEqual({ ok: false, reason: "options-unparsed" });
+  });
+});
+
+// Task 9t, sub-task 1 (Nic, 2026-11-30): a business that started at this address in the year that it started traded at
+// no previous address. Code proves the 0 from two facts. The model does not infer it. All values are synthetic.
+describe("previousAddressYears", () => {
+  const start: YearFact = { id: "s", label: "Year business established", value: "2023", quote: "Year business established | 2023" };
+  const here: YearFact = { id: "h", label: "Year established at this address", value: "2023", quote: "Year established at this address (yyyy) 2023" };
+  const counts = [0, 1, 2, 3, 4, 5].map((n) => ({ value: `c${n}`, label: String(n) })).concat([{ value: "c5+", label: "5+" }]);
+  const note = '0 years at a previous address: the fact "Year business established" and the fact "Year established at this address" both give the year 2023.';
+
+  it("gives 0 for a number question when the two years are equal, and the note names both facts", () => {
+    expect(previousAddressYears({ facts: [start, here], factIds: [], options: null })).toEqual({ ok: true, value: "0", computed: 0, note });
+  });
+
+  it("picks the option that holds 0 for a choice question", () => {
+    expect(previousAddressYears({ facts: [here, start], factIds: [start.id], options: counts })).toEqual({ ok: true, value: "c0", computed: 0, note });
+  });
+
+  it("gives nothing when the two years differ", () => {
+    expect(previousAddressYears({ facts: [start, { ...here, value: "2024", quote: "Year established at this address (yyyy) 2024" }], factIds: [], options: null })).toEqual({ ok: false, reason: "previous-address" });
+  });
+
+  it("gives nothing from one year only", () => {
+    expect(previousAddressYears({ facts: [start], factIds: [], options: null })).toEqual({ ok: false, reason: "previous-address" });
+    expect(previousAddressYears({ facts: [here], factIds: [], options: null })).toEqual({ ok: false, reason: "previous-address" });
+    expect(previousAddressYears({ facts: [], factIds: [], options: null })).toEqual({ ok: false, reason: "previous-address" });
+  });
+
+  it("gives nothing when the labels do not name the start of the business or this address", () => {
+    const bought: YearFact = { id: "b", label: "Year purchased", value: "2023", quote: "Year purchased | 2023" };
+    const built: YearFact = { id: "y", label: "Year of construction at this address", value: "2023", quote: "Year of construction at this address | 2023" };
+    expect(previousAddressYears({ facts: [bought, here], factIds: [], options: null })).toEqual({ ok: false, reason: "previous-address" });
+    expect(previousAddressYears({ facts: [start, built], factIds: [], options: null })).toEqual({ ok: false, reason: "previous-address" });
+    // A start at another place is not the start of the business.
+    const elsewhere: YearFact = { ...start, label: "Year established at the other site", quote: "Year established at the other site | 2023" };
+    expect(previousAddressYears({ facts: [elsewhere, here], factIds: [], options: null })).toEqual({ ok: false, reason: "previous-address" });
+  });
+
+  it("gives nothing when a year is not a four-digit year that the quote holds", () => {
+    expect(previousAddressYears({ facts: [{ ...start, quote: "Year business established | 2022" }, here], factIds: [], options: null })).toEqual({ ok: false, reason: "previous-address" });
+    expect(previousAddressYears({ facts: [{ ...start, value: "March 2023", quote: "Year business established | March 2023" }, here], factIds: [], options: null })).toEqual({ ok: false, reason: "previous-address" });
+    expect(previousAddressYears({ facts: [start, { ...here, value: "23", quote: "Year established at this address 23" }], factIds: [], options: null })).toEqual({ ok: false, reason: "previous-address" });
+  });
+
+  it("reads a year in a quoteMore piece", () => {
+    const split: YearFact = { ...here, quote: "Year established at this address (yyyy) \u2026 2023", quoteParts: ["Year established at this address (yyyy)", "2023"] };
+    expect(previousAddressYears({ facts: [start, split], factIds: [], options: null })).toMatchObject({ ok: true, value: "0" });
+  });
+
+  it("gives nothing when another fact of the start or of this address gives another year", () => {
+    const again: YearFact = { ...start, id: "s2", value: "2021", quote: "Business established | 2021", label: "Business established" };
+    expect(previousAddressYears({ facts: [start, here, again], factIds: [], options: null })).toEqual({ ok: false, reason: "previous-address" });
+    const same: YearFact = { ...again, value: "2023", quote: "Business established | 2023" };
+    expect(previousAddressYears({ facts: [start, here, same], factIds: [], options: null })).toMatchObject({ ok: true, value: "0" });
+  });
+
+  it("gives nothing when a fact is about a previous address", () => {
+    const before: YearFact = { id: "p", label: "Years at previous premises", value: "4", quote: "Years at previous premises | 4" };
+    expect(previousAddressYears({ facts: [start, here, before], factIds: [], options: null })).toEqual({ ok: false, reason: "previous-address" });
+  });
+
+  it("gives nothing when the decision settles a fact that is not one of the two", () => {
+    const other: YearFact = { id: "o", label: "Trading history", value: "Moved in 2023", quote: "Trading history | Moved in 2023" };
+    expect(previousAddressYears({ facts: [start, here, other], factIds: [other.id], options: null })).toEqual({ ok: false, reason: "previous-address" });
+  });
+
+  it("refuses an option set that code cannot read", () => {
+    expect(previousAddressYears({ facts: [start, here], factIds: [], options: [{ value: "a", label: "Some" }, ...counts] })).toEqual({ ok: false, reason: "options-unparsed" });
   });
 });

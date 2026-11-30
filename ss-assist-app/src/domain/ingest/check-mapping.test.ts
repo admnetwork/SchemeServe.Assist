@@ -2091,3 +2091,30 @@ describe("checkMapping: a trade fact and an activity fact on one risk type quest
     expect(result.issues).toEqual([expect.objectContaining({ kind: "conflict", factId: "fx", with: "ft", blocking: true, name: "Risk_Type" })]);
   });
 });
+
+// Task 9t, sub-task 2b: tick marks are not a value. A mapped value that is only tick marks never goes to the body. On a
+// choice question it is a misfit with every option. On any other question it blocks. All values are synthetic.
+describe("checkMapping: a value that is only tick marks", () => {
+  const TEXT = "Alarm fitted [x] [ ]\nAlarm note [x]";
+  const alarmSet = () =>
+    setOf([
+      page("Page1", [
+        q("Alarm", "DropDown", { options: ["No", "Internal", "External"].map((value) => ({ key: value, value })) }),
+        q("AlarmNote", "Text"),
+      ]),
+    ]);
+
+  it("makes a misfit with every option on a choice question, and sends nothing", () => {
+    const marks = fact("[x] [ ]", "Alarm fitted [x] [ ]");
+    const checked = checkMapping({ facts: [marks], dispositions: [mapped(marks, question("Alarm"))] }, TEXT, alarmSet(), "FirstPremium", { now: NOW });
+    expect(checked.answers).toEqual([]);
+    expect(only(checked.issues, "misfit")).toEqual([expect.objectContaining({ factId: marks.id, blocking: true, value: "[x] [ ]", options: ["No", "Internal", "External"] })]);
+  });
+
+  it("blocks on a question that is not a choice, and sends nothing", () => {
+    const marks = fact("[x]", "Alarm note [x]");
+    const checked = checkMapping({ facts: [marks], dispositions: [mapped(marks, question("AlarmNote"))] }, TEXT, alarmSet(), "FirstPremium", { now: NOW });
+    expect(checked.answers).toEqual([]);
+    expect(only(checked.issues, "bad-value")).toEqual([expect.objectContaining({ factId: marks.id, blocking: true })]);
+  });
+});

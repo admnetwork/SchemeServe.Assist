@@ -115,6 +115,12 @@ export function isNumberControl(controlType: string | null): boolean {
   return type !== null && NUMBER_TYPES.includes(type);
 }
 
+// True when the value holds only tick marks, "[x]" or "[ ]", and white space (Task 9t, sub-task 2). The transcript of a
+// PDF writes each tick box so. Marks are not a value: code cannot tell which option a marked box stands for.
+export function isTickMarks(value: string): boolean {
+  return /^\s*(?:\[[xX ]\]\s*)+$/u.test(value);
+}
+
 // Core checks the Postcode part of these types (VD:334-338, VD:375-405).
 const POSTCODE_TYPES: readonly ControlType[] = ["Address", "Client.Address"];
 
@@ -314,6 +320,8 @@ function matchChoice(fact: Fact, target: Target, name: string, value: string, co
   } else if (options.kind === "list") values = options.values;
   else if (type === "FileLookup") return { value };
   else values = [];
+  // A value of tick marks only fits no option, even an option with the same text (Task 9t, sub-task 2).
+  if (isTickMarks(value)) return { issue: { kind: "misfit", factId: fact.id, blocking: true, name, value: part ?? fact.value, options: [...values] } };
   // A long list sends no options to the model, which gives the value as the submission writes it. So white space does
   // not count either (Nic, 2026-11-27). The match sends the option's own value. An exact match comes first. Then code
   // compares with one trailing % removed from each side, the fold that rule 17 of the prompt allows (review of T9f).
@@ -395,6 +403,8 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
         choice.issue.kind === "misfit" ? { factId: fact.id, state: "needs clarification", question: CLARIFY_OPTION, destination: disposition.destination } : filled;
       return { answers: [], disposition: clarified, issue: choice.issue };
     }
+    // A value of tick marks only never goes to the body of a question that is not a choice (Task 9t, sub-task 2).
+    if (isTickMarks(choice.value)) return { answers: [], disposition: filled, issue: { kind: "bad-value", factId: fact.id, blocking: true, name: label } };
     const issue = formIssue(fact.id, target, part, name, choice.value, context.options);
     if (issue !== null) return { answers: [], disposition: filled, issue };
     answers.push({ factId: fact.id, name, value: choice.value });

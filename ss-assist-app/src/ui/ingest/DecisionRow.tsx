@@ -124,6 +124,8 @@ export const DECISION_TEXT = {
   acceptClef: (option: string) => `Accept Clef's choice ${option}`,
   // A long list gets no Clef call (Nic, 2026-11-27). MAX_LISTED_OPTIONS in long-lists.ts holds the 255.
   longList: "The list has more than 255 options, so Clef gives no proposal. Choose the option.",
+  // Task 9t: a value of tick marks only gets no Clef call.
+  tickMarks: "The value is only tick marks, so Clef gives no proposal. Choose the option that the marked box stands for.",
   // Task 9s: the line that says which answers put the question in play.
   shownBecause: "Shown because",
   alsoShownBecause: "Also shown because",

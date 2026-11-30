@@ -325,7 +325,11 @@ describe("e3PromptHash", () => {
     // fact on the risk type in rules 14 and 22, and the example of rule 11. The hash below is the hash before the review
     // of task 9r. E3 did not run with it.
     expect(hash).not.toBe("57bc484d9e61b3121f28351b698c7e7230321eb9518de1c69b29e259f0194099");
-    // Review R4 of task 9r: the 0 years at a previous address leaves rules 18 and 22. E3 has not run with this hash.
-    expect(hash).toBe("d8be1ca9e27df458b676c5a2edddf47c28218ebaf85f065b866cf33b51422a42");
+    // Review R4 of task 9r: the 0 years at a previous address leaves rules 18 and 22. The hash below is the hash
+    // before task 9t. E3 did not run with it.
+    expect(hash).not.toBe("d8be1ca9e27df458b676c5a2edddf47c28218ebaf85f065b866cf33b51422a42");
+    // Task 9t, sub-task 2a: rule 12 of extract-facts, the value of a tick box is the word that the marked box stands
+    // for. The reply rule becomes rule 13. E3 has not run with this hash.
+    expect(hash).toBe("7d9687097f1c9353dca181352da5a0b3b8bdfe28c0c3cc4742302f61b06d8bb1");
   });
 });

@@ -31,7 +31,8 @@ const RULES = [
   "9. Do not invent a fact. Each fact comes from the submission.",
   "10. When the value is a short word or number that also occurs at other places of the submission, such as Yes, No, or 1, include its label in the quote, so that code can find the place of the fact. When the label and the value stand on the same line, give one quote from the label to the value, and copy the text between them exactly, for example \"Any claims in 5 years | No\". Only when the label stands on another line than the value, give the label as quote and the value in quoteMore. Each piece is exact text of the submission, in the order of the submission.",
   '11. A value, such as an amount or tick marks, can stand in the middle of a label that runs on to the next line. The transcript of a PDF writes each tick box as "[x]" or "[ ]". Copy the value exactly where the transcript writes it. When the label goes on after the value, give the text up to and including the value as quote, and the rest of the label as a piece in quoteMore. Rule 11 is the one exception to rule 3: here a quoteMore piece holds the rest of the label. Never move the value to the end of the label.',
-  "12. Reply with the JSON object only. Do not add text before or after it.",
+  "12. For a tick box, the value is the option word that the marked box stands for, such as Yes or No from the column header above the box, or the word beside the box. Never give the tick marks as the value. Keep the marks in the quote. When you cannot tell which word the marked box stands for, give the marks as the value. Rule 12 is the one exception to rule 4.",
+  "13. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.

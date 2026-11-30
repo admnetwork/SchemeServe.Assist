@@ -5,7 +5,7 @@ import { getDataLookup } from "../../client/data-lookups";
 import { initialise, validateAll } from "../../client/quote";
 import { getQuestionSetById } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
-import { checkMapping } from "../../domain/ingest/check-mapping";
+import { checkMapping, isTickMarks } from "../../domain/ingest/check-mapping";
 import type { CoverField, Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
@@ -225,7 +225,8 @@ const DERIVE_REFUSED_TEXT: Readonly<Record<DeriveRefusal, string>> = {
   "no-option-fits": "The value that code worked out fits no option.",
   "many-options-fit": "The value that code worked out fits more than one option.",
   "year-without-inception": "With a year alone, code counts from the inception year, and no inception date is known. So code worked out no answer.",
-  "previous-address": "The question asks about a previous address. Code does not work out years for a previous address from a date or a year of the submission.",
+  "previous-address":
+    "The question asks about a previous address. Code works out 0 only when one fact gives the year that the business started, and another fact gives the same year for the start at this address. So code worked out no answer.",
 };
 
 // The row view of a decision. The quotes are the spans that code found in the submission. Every note is fixed text.
@@ -293,6 +294,7 @@ export function decisionView(
   // Why a misfit or a gate has no proposal of Clef: a long list, or a Clef call that failed.
   if ((decision.kind === "misfit" || decision.kind === "gate") && clef === null) {
     if (decision.control.kind === "options" && isLongList(decision.control.options)) notes.push(DECISION_TEXT.longList);
+    else if (decision.kind === "misfit" && isTickMarks(decision.value)) notes.push(DECISION_TEXT.tickMarks);
     else if (decision.clefRefused !== null) notes.push(CLEF_REFUSED_TEXT[decision.clefRefused]);
     else if (context.clefFailed.has(decision.key)) notes.push(MAPPING_TEXT.clefFailed);
   }
