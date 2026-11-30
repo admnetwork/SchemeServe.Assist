@@ -1,0 +1,20 @@
+[
+  {
+    "question": "3829Outbuildings",
+    "value": "No",
+    "condition": "no-answer",
+    "basis": "Convention for this scheme: no outbuildings when the submission does not state them (346 of 376 recent cases)."
+  },
+  {
+    "question": "Freehold",
+    "value": "Freehold",
+    "condition": "no-answer",
+    "basis": "Convention for this scheme: freehold when the submission does not state the tenure (356 of 376 recent cases)."
+  },
+  {
+    "question": "CurrentInsurance",
+    "value": "Yes",
+    "condition": "no-answer",
+    "basis": "Convention for this scheme: current insurance in place when the submission does not say (369 of 376 recent cases)."
+  }
+]

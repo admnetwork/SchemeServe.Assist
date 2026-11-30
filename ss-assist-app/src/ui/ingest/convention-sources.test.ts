@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../../client/api";
+import { parseConventionRows } from "../../domain/ingest/conventions";
 
 // Task 9u: the sources of scheme conventions. The local file is read only when the build sets
 // VITE_ASSIST_LOCAL_CONVENTIONS to "1". The scheme lookup is off on each environment until Nic switches it on.
@@ -118,5 +119,26 @@ describe("the scheme lookup source", () => {
     expect(await source.lookupConventionSource(none, new Set(["labs"])).rows("labs", 2313)).toBeNull();
     const two = fakeApi({ "/datalookups?": { ...list, totalItemCount: 3, items: [...list.items, { dataLookupId: 9003, displayName: NAME }] } });
     expect(await source.lookupConventionSource(two, new Set(["labs"])).rows("labs", 2313)).toBeNull();
+  });
+});
+
+// Task 9x, sub-task 3 (Nic, 2026-11-30): a person must not see the name of another product. No basis of a local
+// convention file names a product of the deny list. The test lives here, because a domain file may not read a folder
+// outside src/domain (domain/imports.test.ts).
+const PRODUCT_NAMES = ["Heron", "Acturis"];
+const localFiles = import.meta.glob<unknown>("../../../dev-conventions/*.json", { eager: true, import: "default" });
+
+describe("dev-conventions: neutral basis texts", () => {
+  it("has at least one file to check", () => {
+    expect(Object.keys(localFiles).length).toBeGreaterThan(0);
+  });
+
+  it.each(Object.entries(localFiles))("%s names no product in a basis", (_path, json) => {
+    const rows = parseConventionRows(json);
+    expect(rows).not.toBeNull();
+    for (const item of rows ?? []) {
+      for (const name of PRODUCT_NAMES) expect(item.basis.toLowerCase()).not.toContain(name.toLowerCase());
+      expect(item.basis).toMatch(/^Convention for this scheme: /);
+    }
   });
 });

@@ -118,23 +118,3 @@ describe("dev-conventions/2313.json", () => {
     }
   });
 });
-
-// Task 9x, sub-task 3 (Nic, 2026-11-30): a person must not see the name of another product. No basis of a local
-// convention file names a product of the deny list.
-const PRODUCT_NAMES = ["Heron", "Acturis"];
-const localFiles = import.meta.glob<unknown>("../../../dev-conventions/*.json", { eager: true, import: "default" });
-
-describe("dev-conventions: neutral basis texts", () => {
-  it("has at least one file to check", () => {
-    expect(Object.keys(localFiles).length).toBeGreaterThan(0);
-  });
-
-  it.each(Object.entries(localFiles))("%s names no product in a basis", (_path, json) => {
-    const rows = parseConventionRows(json);
-    expect(rows).not.toBeNull();
-    for (const item of rows ?? []) {
-      for (const name of PRODUCT_NAMES) expect(item.basis.toLowerCase()).not.toContain(name.toLowerCase());
-      expect(item.basis).toMatch(/^Convention for this scheme: /);
-    }
-  });
-});

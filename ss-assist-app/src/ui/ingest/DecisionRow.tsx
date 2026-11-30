@@ -379,19 +379,35 @@ function OptionControl({ label, name, value, options, onAnswer, clef = null, lab
   );
 }
 
-function TextControl({ label, name, value, kind, onAnswer }: { label: string; name: string; value: string; kind: "date" | "number" | "text" | "multiline"; onAnswer: (name: string, value: string) => void }) {
+// A text control. proposal is a value that code worked out for a number question (Task 9x): while the person has not
+// answered, the box shows it with a dashed outline and its mark, with an Accept button. To show it is not to accept it:
+// the answer stays empty. An edit of the box is the person's own value.
+function TextControl({ label, name, value, kind, onAnswer, proposal = null, onAccept }: { label: string; name: string; value: string; kind: "date" | "number" | "text" | "multiline"; onAnswer: (name: string, value: string) => void; proposal?: Proposal | null; onAccept?: () => void }) {
   if (kind === "multiline") {
     return <textarea className="decision-row__input" aria-label={label} rows={3} value={value} onChange={(event) => onAnswer(name, event.target.value)} />;
   }
-  return (
+  const dashed = proposal !== null && value === "";
+  const input = (
     <input
-      className="decision-row__input"
+      className={dashed ? "decision-row__input decision-row__input--clef" : "decision-row__input"}
       aria-label={label}
       type={kind === "date" ? "date" : "text"}
       inputMode={kind === "number" ? "decimal" : undefined}
-      value={value}
+      value={dashed ? proposal.option : value}
       onChange={(event) => onAnswer(name, event.target.value)}
     />
+  );
+  if (!dashed) return input;
+  return (
+    <span className="decision-option__item">
+      {input}
+      <span className="clef-mark">{proposal.mark}</span>
+      {onAccept !== undefined && (
+        <button type="button" className="small-button" aria-label={proposal.accept(proposal.option)} onClick={onAccept}>
+          {DECISION_TEXT.accept}
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -417,9 +433,11 @@ type PartProps = {
   labels?: ReadonlyMap<string, string>;
   choices?: string[];
   onAcceptClef?: () => void;
+  // True when the row waits for the accept of a value that code worked out, which shows in a number box (Task 9x).
+  derivedInBox?: boolean;
 };
 
-function PartControl({ part, label, value, lookup, onAnswer, clef, labels, choices, onAcceptClef }: PartProps) {
+function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false }: PartProps) {
   const { control } = part;
   if (choices !== undefined) return <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />;
   if (control.kind === "tick") return <TickControl label={label} name={part.name} value={value} onAnswer={onAnswer} />;
@@ -449,7 +467,9 @@ function PartControl({ part, label, value, lookup, onAnswer, clef, labels, choic
     );
   }
   const kind = control.kind === "text" ? (control.multiline ? "multiline" : "text") : control.kind;
-  return <TextControl label={label} name={part.name} value={value} kind={kind} onAnswer={onAnswer} />;
+  // Only a worked-out value on a number question shows in the box (Task 9x). Clef and a convention keep their own path.
+  const proposal = kind === "number" && derivedInBox ? clef : null;
+  return <TextControl label={label} name={part.name} value={value} kind={kind} onAnswer={onAnswer} proposal={proposal} onAccept={onAcceptClef} />;
 }
 
 export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact }: DecisionRowProps) {
@@ -523,6 +543,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
                 labels={row.labels}
                 choices={onePart ? row.choices : undefined}
                 onAcceptClef={onePart ? onAcceptClef : undefined}
+                derivedInBox={onePart && row.status === "derived-chose" && row.derived?.preselected === true}
                 onAnswer={(name, value) => {
                   onAnswer(name, value);
                   for (const copy of part.copies ?? []) onAnswer(copy, value);
