@@ -9,7 +9,7 @@ import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type Map
 import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
 import { importResultMarkdown } from "./import-result";
-import { importRuns, STEP_TEXT, type MissingItem } from "./import-steps";
+import { dependsOnItem, importRuns, STEP_TEXT, type MissingItem } from "./import-steps";
 
 // Slice 7 Task 10: the steps for insurers, the scheme, lookups, and endorsements. A fake Core on dev gives every new
 // record an id far from every source id, and the target items of the fixture differ from their source ids by OFFSET.
@@ -236,7 +236,7 @@ function setup(
   return { review, plan, proposal, manifest, records, target };
 }
 
-type RunOptions = { only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
+type RunOptions = { onMapSaved?: (map: ImportMap) => boolean; only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
 
 async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map: ImportMap = emptyImportMap(MANIFEST.bundleId, "dev"), options: RunOptions = {}) {
   const saved: ImportMap[] = [];
@@ -252,7 +252,10 @@ async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map
     review: setupResult.review,
     target: setupResult.target,
     map,
-    onMap: (next) => saved.push(next),
+    onMap: (next) => {
+      saved.push(next);
+      return options.onMapSaved ? options.onMapSaved(next) : true;
+    },
     onProgress: (item) => {
       progress.push(`${item.n} ${item.done}/${item.total}`);
       if (item.detail) details.push(item.detail);
@@ -1218,22 +1221,64 @@ describe("importRuns: the question set and Publish (Task 11)", () => {
     expect(step?.message).toMatch(/template 31/);
   });
 
-  it("stops before the save when the set names a risk group by id in text that the import map does not have", async () => {
-    const withCommission = RECORDS_6.map((record) =>
-      record.unit.sourceId === "p-4"
-        ? {
-            ...record,
-            sourceIds: [{ path: "questions.0.formula", idKind: "risk-group" as const, sourceId: 11, match: "Commission_11", at: 0 }],
-            body: { name: "Main", questions: [{ name: "Total", formula: "Commission_11" }] },
-          }
-        : record,
-    );
+  // Nic, 2026-11-30: a set that names a held risk group by id in text saves in two passes. Save 1 leaves out the
+  // parts that hold such an id, Publish 1 creates the risk groups, Assist reads their ids, Save 2 sends the whole set
+  // with the ids, and the publish step publishes again.
+  const withCommission = RECORDS_6.map((record) =>
+    record.unit.sourceId === "p-4"
+      ? {
+          ...record,
+          sourceIds: [{ path: "questions.1.formula", idKind: "risk-group" as const, sourceId: 11, match: "Commission_11", at: 0 }],
+          body: { name: "Main", questions: [{ name: "Premium", formula: "1" }, { name: "Total", formula: "Commission_11" }, { name: "Tax", formula: "2" }] },
+        }
+      : record,
+  );
+  // The writes to the question set in order: S for a save, P for a publish.
+  const setWrites = (core: ReturnType<typeof fakeCore>) =>
+    core.fake.calls.filter(({ url, init }) => init.method === "POST" && new URL(url).pathname.startsWith("/questionsets/")).map(({ url }) => (url.endsWith(":publish") ? "P" : "S"));
+  const mainOf = (body: Row) => pagesOf(body).find((page) => page.name === "Main") as Row;
+
+  it("saves in two passes when the set names a held risk group by id, with Publish on although the person did not tick it", async () => {
     const core = fakeCore();
+    const { stateOf, map } = await run(core, withTemplates({}, withCommission));
+    expect(setWrites(core)).toEqual(["S", "P", "S", "P"]);
+    const [first, second] = setPosts(core).map(({ body }) => body);
+    // Save 1 leaves out the question that holds the risk-group id, and keeps the rest of the page.
+    expect(mainOf(first).questions).toEqual([{ name: "Premium", formula: "1" }, { name: "Tax", formula: "2" }]);
+    expect(JSON.stringify(first)).not.toContain("Commission_11");
+    const groupId = entryOf(map, mappingKey("risk-group", 11))?.targetId;
+    expect(groupId).toBe(core.riskGroupRecords.find(({ name }) => name === "Buildings")?.riskGroupId);
+    expect(mainOf(second).questions).toEqual([{ name: "Premium", formula: "1" }, { name: "Total", formula: `Commission_${String(groupId)}` }, { name: "Tax", formula: "2" }]);
+    expect(stateOf("question-set:question-set-1.json")?.state).toBe("done");
+    expect(stateOf("publish")?.state).toBe("done");
+  });
+
+  it("records each pass in the import map, so that a second run repeats none of them", async () => {
+    let saves = 0;
+    const core = fakeCore((method, path) => (method === "POST" && /^\/questionsets\/scheme\/\d+\/$/.test(path) && ++saves === 2 ? json(400, { title: "Synthetic refusal" }) : undefined));
+    const first = await run(core, withTemplates({}, withCommission));
+    expect(first.stateOf("question-set:question-set-1.json")?.state).toBe("failed");
+    expect(setWrites(core)).toEqual(["S", "P", "S"]);
+    const second = await run(core, withTemplates({}, withCommission), first.map);
+    expect(setWrites(core)).toEqual(["S", "P", "S", "S", "P"]);
+    expect(second.stateOf("question-set:question-set-1.json")?.state).toBe("done");
+    const third = await run(core, withTemplates({}, withCommission), second.map);
+    expect(setWrites(core)).toHaveLength(5);
+    expect(third.stateOf("publish")?.state).toBe("done");
+  });
+
+  it("checks the second save like the first: a missing question fails the step", async () => {
+    let saves = 0;
+    const core = fakeCore((method, path) => {
+      if (method === "POST" && /^\/questionsets\/scheme\/\d+\/$/.test(path)) saves += 1;
+      return undefined;
+    });
+    core.saveRead.change = (set) => (saves === 2 ? { ...set, questionPages: pagesOf(set).map((page) => (page.name === "Main" ? { ...page, questions: [] } : page)) } : set);
     const { stateOf } = await run(core, withTemplates({}, withCommission));
-    expect(setPosts(core)).toEqual([]);
     const step = stateOf("question-set:question-set-1.json");
     expect(step?.state).toBe("failed");
-    expect(step?.message).toMatch(/risk group 11 at questions\.0\.formula, which gets its id only on Publish/);
+    expect(step?.message).toMatch(/question Total on page Main/);
+    expect(setWrites(core)).toEqual(["S", "P", "S"]);
   });
 
   it("keeps the saved set on a second run: it reads the set and checks it, and does not save again", async () => {
@@ -1437,7 +1482,8 @@ describe("importRuns: the rules (Task 11)", () => {
     const records = [...RECORDS_6, held.record];
     const manifest: Manifest = { ...MANIFEST_6, units: [...MANIFEST_6.units, held.unit] };
     const core = fakeCore();
-    const { map, stateOf } = await run(core, setup({ leftOutUnits: WITH_TEMPLATES, publish: true }, records, manifest));
+    // Publish is required, so the person need not tick it (Nic, 2026-11-30).
+    const { map, stateOf } = await run(core, setup({ leftOutUnits: WITH_TEMPLATES }, records, manifest));
     const groupId = entryOf(map, mappingKey("risk-group", 11))?.targetId;
     expect(groupId).toBeDefined();
     const body = rulePosts(core).find(({ body: item }) => JSON.stringify(item).includes("RiskGroup"))?.body;
@@ -1457,5 +1503,24 @@ describe("importRuns: the rules (Task 11)", () => {
   it("shows the progress of the rules step by count", async () => {
     const { progress } = await run(fakeCore());
     expect(progress).toEqual(expect.arrayContaining(["10 0/3", "10 1/3", "10 3/3"]));
+  });
+});
+
+describe("importRuns: review fixes of Task 11", () => {
+  it("stops the rules step before the next create when browser storage refuses the import map (review O5)", async () => {
+    const core = fakeCore();
+    const { result } = await run(core, setup(), undefined, { onMapSaved: (map) => !map.entries.some(({ idKind }) => idKind === "rule") });
+    const rules = core.posts.filter(({ path }) => path === "/rules/");
+    expect(rules).toHaveLength(1);
+    const step = result.steps.find(({ n }) => n === setup().plan.steps.find(({ key }) => key === "rules:rules-1.json")?.n);
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/Download the import map/);
+  });
+
+  it("finds that a saved set names a missing item when one id is a number and the other is digits as text (review O6)", () => {
+    const set: BundleRecord = { unit: { kind: "page", sourceId: "p-9" }, sourceIds: [{ path: "questions.0.text", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31", at: 0 }], body: {} };
+    const saved = { key: "s", idKind: "question-set" as const, sourceId: 900, name: "Saved question set", targetId: 70002, how: "created" as const };
+    expect(dependsOnItem(saved, { key: "t", idKind: "template", sourceId: "31", name: "Schedule", targetId: 70007, how: "created" }, [set])).toBe(true);
+    expect(dependsOnItem(saved, { key: "t", idKind: "template", sourceId: 32, name: "Other", targetId: 70008, how: "created" }, [set])).toBe(false);
   });
 });

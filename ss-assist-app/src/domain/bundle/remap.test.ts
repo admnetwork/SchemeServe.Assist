@@ -221,6 +221,31 @@ describe("remapRecord on text slots", () => {
   });
 });
 
+describe("remapRecord: slots that do not fit (review O3, O4)", () => {
+  it("blocks a whole-value slot whose path names no value, unless Core sets the id", () => {
+    const record: BundleRecord = { unit: { kind: "rule", sourceId: 1 }, sourceIds: [{ path: "insurerId", idKind: "insurer", sourceId: 5 }], body: {} };
+    const result = remapRecord(record, mapResolver(mapOf([["insurer", 5]])));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.blocked[0]).toMatchObject({ path: "insurerId", why: "slot-mismatch" });
+    const coreSet: BundleRecord = { unit: { kind: "rule", sourceId: 1 }, sourceIds: [{ path: "ruleId", idKind: "rule", sourceId: 1 }], body: {} };
+    expect(remapRecord(coreSet, mapResolver(mapOf([]))).ok).toBe(true);
+  });
+
+  it("blocks the record when two text slots on one path overlap", () => {
+    const record: BundleRecord = {
+      unit: { kind: "page", sourceId: "p-1" },
+      sourceIds: [
+        { path: "questions.0.formula", idKind: "lookup", sourceId: 3, match: "DATALOOKUP_ID_3", at: 0 },
+        { path: "questions.0.formula", idKind: "lookup", sourceId: 3, match: "3", at: 14 },
+      ],
+      body: { questions: [{ formula: "DATALOOKUP_ID_3" }] },
+    };
+    const result = remapRecord(record, mapResolver(mapOf([["lookup", 3]])));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.blocked.some(({ why }) => why === "slot-mismatch")).toBe(true);
+  });
+});
+
 describe("remapRecord on a question set", () => {
   const set: Json = {
     schemeId: 101,

@@ -320,6 +320,8 @@ describe("buildMappings", () => {
     expect(find(mappings, "scheme", 501).state).toBe("create");
     expect(find(mappings, "endorsement", 21).state).toBe("create");
     expect(find(mappings, "risk-group", 11).state).toBe("create");
+    // Review R1 of Task 11: Publish creates the risk group, not the save.
+    expect(find(mappings, "risk-group", 11).reason).toMatch(/Publish creates it/);
     for (const kind of ["question-set", "page", "question", "rule", "condition", "action", "parameter"]) {
       const item = mappings.find(({ idKind }) => idKind === kind);
       expect(item?.state, kind).toBe("create");
