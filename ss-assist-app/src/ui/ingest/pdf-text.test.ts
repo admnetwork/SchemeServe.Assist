@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FIXTURE, longPdf, presentationPdf, smallFormPdf } from "../../../test/pdf-fixture";
 import { SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
-import { readPdf, readPdfPages, type PdfJsLib } from "./pdf-text";
+import { readPdf, readPdfPages, TEXT_OPS, type PdfJsLib } from "./pdf-text";
 
 // Slice 5 Task 18b: the browser reads a PDF with pdf.js. The tests run the legacy build of pdf.js in Node, on the
 // synthetic presentation of test/pdf-fixture.ts. The text is a transcript (Nic, 2026-11-27): the lines in reading
@@ -502,5 +502,68 @@ describe("readPdf with form fields", () => {
       const result = await read([{ items: [text("Alarm", 40, 700)], annotations: [textField("☒", [150, 698, 400, 714])] }]);
       expect(lines(result.text)).toEqual(["Page 1", "Alarm [x]"]);
     });
+  });
+});
+
+// Slice 5 Task 18e: invisible text. getTextContent of pdf.js gives text in render mode 3 (invisible) like visible text.
+// The read marks an item invisible when the operator list of the page draws its font only in render mode 3 or 7. The
+// operator lists below are synthetic.
+describe("readPdfPages with invisible text", () => {
+  const FONTS: Record<string, string> = { f1: "Helvetica", f2: "Hidden-Font" };
+  const fakeLib = (fnArray: number[], argsArray: unknown[][], items: unknown[]): PdfJsLib => ({
+    getDocument: () => ({
+      promise: Promise.resolve({
+        numPages: 1,
+        getPage: async () => ({
+          getOperatorList: async () => ({ fnArray, argsArray }),
+          getTextContent: async () => ({ items }),
+          getAnnotations: async () => [],
+          view: [0, 0, 612, 792],
+          rotate: 0,
+          commonObjs: { has: (id: string) => id in FONTS, get: (id: string) => ({ name: FONTS[id] }) },
+          cleanup: () => undefined,
+        }),
+      }),
+      destroy: async () => undefined,
+    }),
+  });
+  const text = (str: string, fontName: string) => ({ str, transform: [10, 0, 0, 10, 40, 700], width: str.length * 5, height: 10, fontName });
+  const O = TEXT_OPS;
+  const invisibleOf = async (fnArray: number[], argsArray: unknown[][]) => {
+    const pages = await readPdfPages(fakeLib(fnArray, argsArray, [text("Shown", "f1"), text("Hidden", "f2")]), new Uint8Array());
+    return pages[0]!.items.map((item) => item.invisible === true);
+  };
+
+  it("uses the operator numbers of pdf.js", async () => {
+    const lib = (await legacy()) as unknown as { OPS: Record<string, number> };
+    for (const [name, value] of Object.entries(TEXT_OPS)) expect(lib.OPS[name]).toBe(value);
+  });
+
+  it("marks the items of a font that the page draws only in render mode 3 or 7", async () => {
+    const show = (font: string, mode: number) => [[O.setFont, O.setTextRenderingMode, O.showText], [[font, 10], [mode], [[]]]] as const;
+    for (const mode of [3, 7]) {
+      const [a, b] = [show("f1", 0), show("f2", mode)];
+      expect(await invisibleOf([...a[0], ...b[0]], [...a[1], ...b[1]])).toEqual([false, true]);
+    }
+  });
+
+  it("does not mark a font that the page draws also in a visible mode", async () => {
+    const fn = [O.setFont, O.setTextRenderingMode, O.showText, O.setTextRenderingMode, O.showSpacedText];
+    expect(await invisibleOf(fn, [["f2", 10], [3], [[]], [0], [[]]])).toEqual([false, false]);
+  });
+
+  it("restores the render mode after save and restore, and after a form XObject", async () => {
+    const fn = [O.save, O.setTextRenderingMode, O.restore, O.setFont, O.showText, O.paintFormXObjectBegin, O.setTextRenderingMode, O.paintFormXObjectEnd, O.showText];
+    expect(await invisibleOf(fn, [[], [3], [], ["f2", 10], [[]], [], [3], [], [[]]])).toEqual([false, false]);
+  });
+
+  it("does not count the text of an annotation appearance, which the page text does not hold", async () => {
+    const fn = [O.setFont, O.setTextRenderingMode, O.showText, O.beginAnnotation, O.setTextRenderingMode, O.showText, O.endAnnotation];
+    expect(await invisibleOf(fn, [["f2", 10], [3], [[]], [], [0], [[]], []])).toEqual([false, true]);
+  });
+
+  it("marks no item when the operator list has another form", async () => {
+    const pages = await readPdfPages(fakeLib(undefined as never, undefined as never, [text("Hidden", "f2")]), new Uint8Array());
+    expect(pages[0]!.items.map((item) => item.invisible === true)).toEqual([false]);
   });
 });
