@@ -913,6 +913,14 @@ describe("checkMapping and resolveDecisions: the column of a tick box", () => {
     expect(decisions.find((item) => item.name === "Listed")!.derived).toMatchObject({ value: "No", by: "model" });
   });
 
+  // Merge of Task 9v with Task 9u: a tick reading has the model's value, so it takes no convention.
+  it("gives a tick reading no convention", () => {
+    const conventions = new Map([["SCYN", { question: "SCYN", value: "No", condition: "no-answer" as const, basis: "A synthetic basis." }]]);
+    const decision = resolveDecisions(run(UNPROVEN), tickSet(), "FirstPremium", { draft: draftOf(), conventions }).find((item) => item.name === "SCYN")!;
+    expect(decision.derived?.by).toBe("model");
+    expect(decision.convention).toBeNull();
+  });
+
   it("holds back a reading whose header word is not the fact value", () => {
     const wrong: Fact = { ...listed, value: "Yes" };
     const checked = checkMapping({ facts: [wrong], dispositions: [{ ...toListed, value: "Yes" }] }, PROVEN, tickSet(), "FirstPremium", { now: NOW });

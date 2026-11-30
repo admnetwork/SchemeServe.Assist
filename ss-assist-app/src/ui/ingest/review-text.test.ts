@@ -91,4 +91,18 @@ describe("reviewText", () => {
     const lines = reviewText(review, [{ decision: row.decision, view }], new Map()).split("\n");
     expect(lines).toContain("  Shown because Are all paid below the threshold? (Exempt) is No, from the fact Below threshold (line 2).");
   });
+
+  // Merge of Task 9v with main: a tick reading that code cannot prove is the model's value, not a value that code
+  // worked out.
+  it("copies a tick reading that code cannot prove as the model's reading", () => {
+    const { review, rows } = sample();
+    const row = rows[0]!;
+    const view = { ...row.view, status: "derived-chose" as const, derived: { value: "Yes", computed: null, note: "Code cannot prove which column the marked box stands for.", preselected: true, by: "model" as const } };
+    const decision = { ...row.decision, closed: null };
+    const line = reviewText(review, [{ decision, view }], new Map()).split("\n").find((item) => /^D\d+ /.test(item))!;
+    expect(line).toContain("State: The model read the tick box. Code cannot prove it. Not accepted yet.");
+    expect(line).toContain("Value: Yes (the model's reading, not proven by code).");
+    expect(line).not.toContain("worked out by code");
+  });
 });
+
