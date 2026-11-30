@@ -51,7 +51,7 @@ export const DROP_TEXT = {
   byModel: "Map it with the model",
   byHand: "Answer the required questions by hand",
   byHandNote: "By hand, no model reads the submission. Assist shows each required question that has no answer.",
-  kinds: `Text or Markdown, .txt or .md, a PDF or DOCX file, which Assist converts to text, or an email, .eml or .msg, with its attachments. A PDF does not leave the browser. An image of each page that Assist cannot read goes to the vision model, for one request, when the model maps one PDF. Drop several files of one submission together. Up to ${LIMIT} characters in all.`,
+  kinds: `Text or Markdown, .txt or .md, a PDF or DOCX file, which Assist converts to text, or an email, .eml or .msg, with its attachments. A PDF does not leave the browser. An image of each page that Assist cannot read goes to the vision model, for one request, when the model maps the submission. This includes each PDF of a bundle. Drop several files of one submission together. Up to ${LIMIT} characters in all.`,
   converting: "Converting the file to text.",
   purpose: "What the submission is for",
   newBusiness: "New business",

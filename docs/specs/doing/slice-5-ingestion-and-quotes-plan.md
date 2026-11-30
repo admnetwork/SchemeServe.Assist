@@ -1184,6 +1184,32 @@ Status: built, not merged (branch `feat/slice-5-bundle-drop`, 2026-11-30). Plann
 - Nic decides what the attach uploads for a bundle: the transcript, each original file, or the email only.
 - Nic's acceptance run with the case 16846058 bundle.
 
+#### Task 18g: vision for the unread pages of a PDF in a bundle
+
+Status: built, not merged (branch `feat/slice-5-bundle-vision`, 2026-11-30). Nic decided on 2026-11-30: a PDF in a bundle must get the same vision read of its pages not read as a PDF dropped alone. No page may be skipped silently. This closes the first open point of Task 18f.
+
+**Build:**
+1. **Same job for each PDF.** Each PDF of a bundle, dropped or attached to an email, gets the detection of Task 18b and the vision job of Task 18c: the same limits, the same call time limit, the same reply check, and the same failure reasons.
+2. **Text in its file section.** The text of each page read goes into the section of its file, at the place of the page, under the vision page header. A quote stays inside its file section, and the quote check refuses a match that crosses a file header, as in Task 18f.
+3. **File and page.** The note of the pages not read names the file and the page of each line, for example "claims-statement.pdf page 2". A page that the vision model could not read shows as not read with its reason. The source row of each PDF names its pages read by the vision model, its pages not checked, and its pages not read. The "Read from an image" mark names the file and the page.
+4. **A single PDF drop** behaves as before.
+
+**Tests:** a bundle of an email and two PDF files, each with a page not read: the text of each page in its own section, the file and the page of each read, the vision pages at their place in the whole transcript, the file rows. A page that the model could not read stays not read, with its file, and keeps its block. At most 2 pages at one time over the whole bundle, with the progress of each page of each file. A reply with a line that reads as the next file header. The character limit of the whole bundle. The request holds no file name and no page number. `readBundle` keeps the file of a PDF with pages not read. The note lines, the source row, and the mark title with the file name.
+
+**Acceptance:** the full suite passes. Nic drops the case 16846058 bundle with a scanned claims statement, and the note names each page of the statement as read or not read.
+
+**Build notes (2026-11-30):**
+- `readUnreadPages` in `ui/ingest/page-vision-run.ts` takes a bundle too. For a bundle, it runs the job of a single PDF (`readPdfPages`) for each PDF file with a page not read, one file after the other. So at most 2 pages of the bundle go at one time. The job of a file runs on the text of its section (`fileSections`), and its result goes back into that section.
+- The character limit of the job of a file is the limit of the submission less the text of the other files. A page whose text would take the bundle past the limit stays not read with `too-long`.
+- After the merge of a file, code finds the file sections again. When they differ, a line of the vision text reads as a file header. The text of that file stays as it was, and each page that the vision model read stays not read with the new failure `file-header`.
+- `PageRead`, `VisionPage`, and `VisionMark` have an optional `file`. A `BundleFile` has `original` and `visionPages`. `readBundle` keeps the file of a PDF with pages not read only. `useIngest.ts` does not change: `wantsVision` is true for a bundle with such a PDF.
+- Tests: RED commit `9793c546` (13 failed of 173 in 4 files).
+
+**Deviations:**
+- A PDF of a bundle with pages not read now stays in memory with the submission, as the file of a single PDF does. The attach still uploads the transcript of the bundle only.
+- The vision pages of a bundle run one file after the other, not all pages of the bundle in one pool. The limit of 2 pages at one time holds, but the last page of one file and the first page of the next file do not go together.
+- With the person's own answers ("by hand"), no page of a bundle goes to the vision model, as for a single PDF.
+
 #### Task 9aa: Accept each answer of a fact with several answers
 
 Status: built, not merged. Branch `feat/slice-5-answer-picks`, 2026-11-30. Planned 2026-11-30, from Nic's need of 2026-11-30. A fact with more than one disposition that code cannot prove shows under "Facts with an issue" with the `many-dispositions` message, and blocks Confirm. Example: "Number of bedrooms let 0" maps to "Are there any guestrooms available to let?" = No and to a number of rooms = 0. Decision C of Task 9n refuses it, because one answer goes to a number question. The person can only mark the fact as not needed, which drops both answers, or comment.

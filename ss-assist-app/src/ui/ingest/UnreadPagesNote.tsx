@@ -8,13 +8,19 @@ import { WorkingLine } from "../parts/WorkingLine";
 // digits, spaces, commas, plus signs, and hyphens (safeFontName in pdf-glyphs.ts). It never holds text of a page.
 // Slice 5 Task 18c (Nic's decision 4 of 2026-11-28): with reads, the note shows the progress of each page that goes to
 // the vision model: waiting, reading, read, read and not checked, or still not read with the reason. Each text is fixed.
+// Task 18g: in a bundle, each line names the file of the page, as "claims-statement.pdf page 2", and the lead names the
+// PDF files.
+
+function pdfs(files: boolean): string {
+  return files ? "the PDF files" : "the PDF";
+}
 
 export const UNREAD_PAGES_TEXT = {
   list: "Pages not read",
-  lead: (count: number) =>
+  lead: (count: number, files = false) =>
     count === 1
-      ? "Assist could not read 1 page of the PDF, so its facts are not covered. Answer its questions in the decisions, or paste its text."
-      : `Assist could not read ${count} pages of the PDF, so their facts are not covered. Answer their questions in the decisions, or paste their text.`,
+      ? `Assist could not read 1 page of ${pdfs(files)}, so its facts are not covered. Answer its questions in the decisions, or paste its text.`
+      : `Assist could not read ${count} pages of ${pdfs(files)}, so their facts are not covered. Answer their questions in the decisions, or paste their text.`,
 } as const;
 
 const FAILURE_TEXT: Readonly<Record<Exclude<VisionFailure, "box-check">, string>> = {
@@ -27,6 +33,7 @@ const FAILURE_TEXT: Readonly<Record<Exclude<VisionFailure, "box-check">, string>
   "too-long": "Its text would take the submission past the character limit.",
   "session-ended": "Your session ended.",
   forbidden: "Assist is not allowed to send the page.",
+  "file-header": "Its text holds a line that looks like the header of a file of the bundle.",
 };
 
 function words(count: number): string {
@@ -60,12 +67,12 @@ function lowerFirst(text: string): string {
 }
 
 export const VISION_NOTE_TEXT = {
-  reading: (count: number) =>
-    `Assist could not read ${count === 1 ? "1 page" : `${count} pages`} of the PDF from its text. The vision model reads an image of each one, at most 2 at a time. The mapping starts when each page is done.`,
-  done: (notRead: number, read: number) => {
+  reading: (count: number, files = false) =>
+    `Assist could not read ${count === 1 ? "1 page" : `${count} pages`} of ${pdfs(files)} from ${files ? "their" : "its"} text. The vision model reads an image of each one, at most 2 at a time. The mapping starts when each page is done.`,
+  done: (notRead: number, read: number, files = false) => {
     const vision = `The vision model read ${read === 1 ? "1 page" : `${read} pages`} from an image. Check the facts of those pages in the review.`;
     if (notRead === 0) return vision;
-    const lead = UNREAD_PAGES_TEXT.lead(notRead);
+    const lead = UNREAD_PAGES_TEXT.lead(notRead, files);
     return read === 0 ? lead : `${lead} ${vision}`;
   },
   waiting: "The page waits for the vision model.",
@@ -82,18 +89,24 @@ export const VISION_NOTE_TEXT = {
   notRead: (reason: string) => `The vision model did not read it: ${lowerFirst(reason)}`,
 } as const;
 
+// The name of a page: "Page 2" for a single PDF, "claims-statement.pdf page 2" for a PDF of a bundle (Task 18g).
+function pageName(read: PageRead): string {
+  return read.file === undefined ? `Page ${read.page}` : `${read.file} page ${read.page}`;
+}
+
 function lineOf(read: PageRead): string {
+  const page = pageName(read);
   switch (read.status) {
     case "waiting":
-      return `Page ${read.page}: ${read.detail} ${VISION_NOTE_TEXT.waiting}`;
+      return `${page}: ${read.detail} ${VISION_NOTE_TEXT.waiting}`;
     case "reading":
-      return `Page ${read.page}: ${read.detail} ${VISION_NOTE_TEXT.inProgress}`;
+      return `${page}: ${read.detail} ${VISION_NOTE_TEXT.inProgress}`;
     case "read":
-      return `Page ${read.page}: ${VISION_NOTE_TEXT.read}`;
+      return `${page}: ${VISION_NOTE_TEXT.read}`;
     case "unchecked":
-      return `Page ${read.page}: ${VISION_NOTE_TEXT.unchecked[read.unchecked ?? "no-text"]}`;
+      return `${page}: ${VISION_NOTE_TEXT.unchecked[read.unchecked ?? "no-text"]}`;
     case "not-read":
-      return `Page ${read.page}: ${read.detail} ${VISION_NOTE_TEXT.notRead(failureText(read))}`;
+      return `${page}: ${read.detail} ${VISION_NOTE_TEXT.notRead(failureText(read))}`;
   }
 }
 
@@ -101,21 +114,22 @@ function VisionNote({ reads }: { reads: readonly PageRead[] }) {
   const busy = reads.some((read) => read.status === "waiting" || read.status === "reading");
   const notRead = reads.filter((read) => read.status === "not-read").length;
   const read = reads.length - notRead;
+  const files = reads.some((item) => item.file !== undefined);
   return (
     <div className="mapping-run__notes">
       {busy ? (
-        <WorkingLine text={VISION_NOTE_TEXT.reading(reads.length)} className="proposal-part__text" />
+        <WorkingLine text={VISION_NOTE_TEXT.reading(reads.length, files)} className="proposal-part__text" />
       ) : notRead > 0 ? (
         <p className="error" role="alert">
-          {VISION_NOTE_TEXT.done(notRead, read)}
+          {VISION_NOTE_TEXT.done(notRead, read, files)}
         </p>
       ) : (
-        <p className="proposal-part__text">{VISION_NOTE_TEXT.done(0, read)}</p>
+        <p className="proposal-part__text">{VISION_NOTE_TEXT.done(0, read, files)}</p>
       )}
       <ul className="mapping-run__list" aria-label={UNREAD_PAGES_TEXT.list}>
-        {reads.map((item) => (
+        {reads.map((item, index) => (
           <li
-            key={item.page}
+            key={`${index}-${pageName(item)}`}
             className={item.status === "not-read" ? "mapping-run__page mapping-run__page--missing" : "mapping-run__page"}
           >
             {lineOf(item)}
