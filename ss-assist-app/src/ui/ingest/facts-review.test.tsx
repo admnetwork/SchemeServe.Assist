@@ -397,6 +397,17 @@ describe("the facts review: copy as text", () => {
     for (const call of setItem.mock.calls) expect(String(call[1])).not.toContain("Larchmont");
   });
 
+  // Review of Task 9q, N2: a copy status is for the review as it was. A change of the review clears it.
+  it("clears the copy status when the review changes", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Copy the review as text" }));
+    expect(await proposalPanel().findByText("Copied the review as text.")).toBeTruthy();
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Commercial SME customer" }));
+    await waitFor(() => expect(proposalPanel().queryByText("Copied the review as text.")).toBeNull());
+  });
+
   it("says when the browser refuses the copy", async () => {
     const writeText = vi.fn(() => Promise.reject(new Error("denied")));
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

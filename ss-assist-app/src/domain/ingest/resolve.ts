@@ -154,12 +154,15 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
 
 // The options that a misfit decision offers (Task 9q, sub-task 1c, 2026-11-30). A value Yes says that the thing exists.
 // When the question has a No option and no Yes option, such as No, Internal, External, the No option cannot fit, so
-// the decision and Clef do not get it. Code never picks one of the other options. Any other value keeps every option.
-function misfitOptions(value: string, options: readonly string[]): string[] {
+// the decision and Clef do not get it. Code never picks one of the other options. values are the misfit values of
+// every fact of the question: each must be Yes. otherNo is true when another fact of the question gives No, and then
+// No stays (review R1 of Task 9q). A filter that would leave no option keeps every option (review O1).
+function misfitOptions(values: readonly string[], options: readonly string[], otherNo: boolean): string[] {
   const yes = (option: string) => fold(option.trim()) === "YES";
   const no = (option: string) => fold(option.trim()) === "NO";
-  if (!yes(value) || options.some(yes) || !options.some(no)) return [...options];
-  return options.filter((option) => !no(option));
+  if (otherNo || values.length === 0 || !values.every(yes) || options.some(yes) || !options.some(no)) return [...options];
+  const kept = options.filter((option) => !no(option));
+  return kept.length === 0 ? [...options] : kept;
 }
 
 // True when one Clef call can take the options of the control: 2 to MAX_LISTED_OPTIONS options. Clef never gets a
@@ -268,10 +271,14 @@ export function resolveDecisions(
     const factIds = issue.factId === null ? [] : [issue.factId];
     switch (issue.kind) {
       case "misfit": {
+        // A misfit beside a fitted answer of another fact is a conflict decision (review R1 of Task 9q).
+        if (blocking.some((other) => other.kind === "conflict" && other.misfit === true && fold(other.name) === fold(issue.name))) break;
         if (earlierFor(issue.name, "misfit", factIds) !== undefined) break;
         // The part offers the options of the issue, which for a FileLookup come from its lookup. No options gives an
         // empty list, and the decision says that the question has no options.
-        const offered = misfitOptions(issue.value, issue.options);
+        const values = blocking.flatMap((other) => (other.kind === "misfit" && fold(other.name) === fold(issue.name) ? [other.value] : []));
+        const otherNo = checked.answers.some((answer) => fold(answer.name) === fold(issue.name) && fold(answer.value.trim()) === "NO");
+        const offered = misfitOptions(values, issue.options, otherNo);
         const shape = shapeOf(issue.name, behaviours, false, { kind: "options", options: offered });
         const control: DecisionControl = offered.length === 0 ? { kind: "no-options" } : { kind: "options", options: offered };
         add({
