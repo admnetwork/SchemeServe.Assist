@@ -154,6 +154,7 @@ describe("bundleSummary scheme fields and settings (Task 10a)", () => {
             { key: "DaysQuoteValid", value: "30" },
             { key: "AllowZeroPremium", value: "True" },
             { key: "RatingVersion", value: null },
+            { key: "SynthLegacy_Key", value: "1" },
           ],
           leftOut: [
             { item: "field", name: "schemeSetLiveById", code: "scheme:user-id", reason: SCHEME_LEFT_OUT_TEXT["scheme:user-id"] },
@@ -164,7 +165,9 @@ describe("bundleSummary scheme fields and settings (Task 10a)", () => {
       }),
     );
     expect(text).toContain("## Scheme");
-    expect(text).toContain("- 2 fields and 3 settings of the scheme.");
+    expect(text).toContain("- 2 fields and 4 settings of the scheme.");
+    // Nic, 2026-11-30: kept, and listed.
+    expect(text).toContain(`- ${SUMMARY_TEXT.undefinedSettings}: SynthLegacy\\_Key.`);
     expect(text).toContain("- Secondary category: source id 9.");
     expect(text).toContain(SUMMARY_TEXT.settingsAccess);
     expect(text).toContain(`- Field schemeSetLiveById: ${SCHEME_LEFT_OUT_TEXT["scheme:user-id"]}`);

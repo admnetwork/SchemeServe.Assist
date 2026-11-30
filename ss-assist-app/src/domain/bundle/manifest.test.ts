@@ -322,7 +322,7 @@ describe("buildManifest", () => {
         settings: [
           { key: "DaysQuoteValid", value: "30", ...extra },
           { key: "DaysQuoteValid", value: "60" },
-          { key: "SynthLegacyKey", value: "1" },
+          { key: "Synth key; drop", value: "1" },
           { key: "DefaultStatusChangeAllEmailTo", value: "team@example.test" },
           { key: "QuoteMetaDescription", value: "a synth.person@example.test" },
         ],

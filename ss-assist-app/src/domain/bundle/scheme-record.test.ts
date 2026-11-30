@@ -139,7 +139,7 @@ describe("schemeRecord", () => {
     ]);
   });
 
-  it("leaves out the email setting, the template setting, FinanceProvider, an unknown key, an email value, and a second value of one key", () => {
+  it("leaves out the email setting, the template setting, FinanceProvider, an email value, and a second value of one key, and keeps a plain unknown key", () => {
     const scheme = schemeRecord(
       read({
         schemeSettings: [
@@ -156,11 +156,14 @@ describe("schemeRecord", () => {
       }),
       INSURERS,
     );
-    expect(scheme.settings).toEqual([{ key: "DaysQuoteValid", value: "30" }]);
+    // Nic, 2026-11-30: a key that SchemesApi does not define is kept and listed in summary.md.
+    expect(scheme.settings).toEqual([
+      { key: "DaysQuoteValid", value: "30" },
+      { key: "SynthLegacyKey", value: "1" },
+    ]);
     expect(scheme.leftOut?.map(({ item, name, code }) => [item, name, code])).toEqual([
       ["setting", "DefaultStatusChangeAllEmailTo", "scheme:email-setting"],
       ["setting", "DocumentTemplateForDD", "scheme:template-setting"],
-      ["setting", "SynthLegacyKey", "scheme:unknown-setting"],
       ["setting", "QuoteMetaDescription", "scheme:email-value"],
       ["setting", "AllowZeroPremium", "scheme:unreadable-value"],
       ["setting", "", "scheme:unreadable-value"],
@@ -182,8 +185,10 @@ describe("schemeRecord", () => {
   it("gives one predicate for a setting that the bundle may hold", () => {
     expect(isSchemeSetting({ key: "DaysQuoteValid", value: "30" })).toBe(true);
     expect(isSchemeSetting({ key: "RatingVersion", value: null })).toBe(true);
+    // Nic, 2026-11-30: a plain key that SchemesApi does not define is kept.
+    expect(isSchemeSetting({ key: "SynthLegacyKey", value: "1" })).toBe(true);
     for (const setting of [
-      { key: "SynthLegacyKey", value: "1" },
+      { key: "Synth key; drop", value: "1" },
       { key: "DefaultStatusChangeAllEmailTo", value: "x" },
       { key: "DocumentTemplateForDD", value: "1" },
       { key: "FinanceProvider", value: "x" },
