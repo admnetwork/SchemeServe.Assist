@@ -1,6 +1,7 @@
 import type { CheckResult, Finding } from "../checks/types";
 import { ENVIRONMENTS, type EnvironmentName } from "../environments";
 import type { Destination, Issue, Proposal, RecordValues, Source, Step } from "../proposal";
+import { firstSaveOf } from "./import-set";
 import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
@@ -531,6 +532,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
     }
     const bad = badFiles.get(unit.key);
     if (bad) list.unshift(bad);
+    if (firstSaveOpen && unit.kind === "question-set") list.unshift(firstSaveOpen);
     return list;
   };
   const order = new Map(review.mappings.map((mapping, index) => [mapping.key, index]));
@@ -548,6 +550,14 @@ export function buildImportPlan({ manifest, records, review, environment, target
   const idGroups = [...new Set(idUnits.flatMap((unit) => heldRiskGroupText(unit).map((mapping) => mapping.name || String(mapping.sourceId))))];
   const twoPass = idUnits.some(({ kind }) => kind === "page" || kind === "question-set");
   const required = publishIndex >= 0 && idUnits.length > 0 ? PLAN_TEXT.publishRequired(idGroups, twoPass) : undefined;
+  // The first save of two runs firstSaveOf on the kept settings and pages, as the step does. When it would stop at run
+  // time, the question-set settings are open with the reason, so that the proposal blocks before Confirm (re-review O2).
+  let firstSaveOpen: NeededId | undefined;
+  if (twoPass && questionSetUnit) {
+    const keptPages = records.filter((record) => record.unit.kind === "page" && !left.has(planUnitKey(record.unit)));
+    const first = firstSaveOf(questionSetUnit, keptPages);
+    if (!first.ok) firstSaveOpen = { key: "first-save", idKind: "question-set", sourceId: null, name: "first save", state: "unresolved", open: true, reason: first.reason };
+  }
   const steps: ImportStep[] = [];
   drafts.forEach((draft, index) => {
     const n = index + 1;

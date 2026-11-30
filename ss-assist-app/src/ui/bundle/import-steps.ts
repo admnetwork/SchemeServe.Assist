@@ -27,7 +27,7 @@ import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
 import { addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
-import { checkSet, firstPassOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
+import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
 import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/remap";
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
@@ -123,8 +123,6 @@ export const STEP_TEXT = {
   saveNotSent: "Assist did not send the save of the question set, because this session cannot write now. Nothing was saved.",
   saveRefused: (issues: readonly SaveIssue[]) => `SchemeServe refused the save of the question set. Nothing was saved. ${issues.map(({ name, message }) => (name ? `${name}: ${message}` : message)).join(" ")}`,
   noSavedSet: "The import map has no saved question set, so Assist did not publish.",
-  firstPassSettings: (path: string) =>
-    `Assist did not save the question set. The question-set settings name a risk group by id${path ? ` at ${path}` : ""}, outside any list item that the first save can leave out.`,
   mapNotSaved: (label: string, id: number) =>
     `Assist created ${label} (id ${id}), and browser storage refused the import map. Assist created no later rule. Download the import map now, so that a later run can continue and creates nothing again.`,
   publishNotSent: "Assist did not send the publish, because this session cannot write now. Nothing was published.",
@@ -275,6 +273,8 @@ class Tally {
   readonly kept: string[] = [];
   // Items that did not move, each with its reason (Task 11: a rule under any insurer that the target refuses).
   readonly notMoved: string[] = [];
+  // Fixed notes for the message, such as a page that the first save left out (Task 11).
+  readonly notes: string[] = [];
   readonly rows: ReadBackRow[] = [];
   differs = false;
 
@@ -299,6 +299,7 @@ class Tally {
     if (this.empties.length > 0) parts.push(`Created empty, with its columns and no rows: ${this.empties.join("; ")}. A test against an empty lookup gives a different result, with no error.`);
     if (this.kept.length > 0) parts.push(`Already on the target from the import map: ${and(this.kept)}.`);
     if (this.notMoved.length > 0) parts.push(`Not moved: ${this.notMoved.join(" ")}`);
+    parts.push(...this.notes);
     return parts.join(" ");
   }
 
@@ -1081,16 +1082,18 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const publishKey1 = `publish1:${savedKey(settings)}`;
     if (!entryOf(map, publishKey1)) {
       if (!entryOf(map, saveKey)) {
-        const first = firstPassOf(settings);
-        if (!first.ok || first.record === null) return { state: "failed", reason: STEP_TEXT.firstPassSettings(first.ok ? "" : first.path) };
-        const firstPages = pages.map(firstPassOf).flatMap((item) => (item.ok && item.record ? [item.record] : []));
-        const built = questionSetSaveBody(first.record, firstPages, mapResolver(map));
+        const first = firstSaveOf(settings, pages);
+        if (!first.ok) return { state: "failed", reason: first.reason };
+        if (first.leftOut.length > 0) tally.notes.push(FIRST_SAVE_TEXT.leftOut(first.leftOut));
+        const built = questionSetSaveBody(first.settings, first.pages, mapResolver(map));
         if (!built.ok) return { state: "failed", reason: STEP_TEXT.setBlocked(built.blocked) };
         const sent = await sendSave(tally, schemeId, built);
         if ("stop" in sent) return sent.stop;
-        keep({ key: saveKey, idKind: "question-set", sourceId: settings.unit.sourceId, name: "First save of the question set", targetId: schemeId, how: "created" });
+        // The map holds the first save only after its check passes, so that a later run never publishes a first save
+        // that failed its check: it saves it again, which replaces it (re-review R1).
         const differ = checkRead(tally, built.body, sent.data, "first saved set");
         if (differ) return { state: "failed", reason: differ };
+        keep({ key: saveKey, idKind: "question-set", sourceId: settings.unit.sourceId, name: "First save of the question set", targetId: schemeId, how: "created" });
       }
       const published = await write(() => publishQuestionSet(writes, schemeId));
       if (!published.ok) {

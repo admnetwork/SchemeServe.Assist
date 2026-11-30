@@ -48,7 +48,7 @@ export function pageLabel(page: unknown, fallback = ""): string {
 }
 
 // The question-set unit with the fields of SAVE_FIELDS only, and the slots of those fields only.
-function saveFieldsOf(settings: BundleRecord): BundleRecord {
+export function saveFieldsOf(settings: BundleRecord): BundleRecord {
   const source = isObject(settings.body) ? settings.body : {};
   const body: Json = {};
   for (const field of SAVE_FIELDS) if (Object.hasOwn(source, field)) body[field] = source[field];
@@ -155,21 +155,32 @@ export function sourceIdsLeft(read: unknown, index: SourceIdIndex, map: ImportMa
 }
 
 // The first save of two (Nic, 2026-11-30). A part of the set that names a risk group by id in text cannot be saved
-// before Publish gives the id. So the first save leaves out the smallest list item that holds each such id: the
-// question of a page, a validator, a trigger, or a modifier of a risk group. The page and the risk group stay, because
-// the save writes the risk groups only under the page PageCalculation (QSA/BLL/QuestionSetSerializerService.cs:
-// 1316-1334), and Publish creates a record only for a risk group of the saved set (QSA/DAL/QuestionSetsData.cs:476-500).
-// A page whose id is outside every list leaves the first save whole. The settings with such an id outside every list,
-// or in the risk group itself, give `ok: false`. The slots of the items left out leave too, and the later slots of
-// each list move down by one, so that the write check and remap still fit the body.
+// before Publish gives the id. So the first save removes the deepest list item that holds each such id: a question of a
+// page, or a sub-item of a validator, a trigger, or a modifier, such as one rule of a validator. A validator that loses
+// its last rule this way is dropped by Core on the save (QSA/BLL/QuestionSetSerializerService.cs:1294). The page and the
+// risk group stay, because the save writes the risk groups only under the page PageCalculation
+// (QuestionSetSerializerService.cs:1315-1334), and Publish creates a record only for a risk group of the saved set
+// (QSA/DAL/QuestionSetsData.cs:476-500).
+// A page whose id is outside every list, such as in its title, leaves the first save whole (record null), and the step
+// names it. PageCalculation never leaves: such an id there gives `ok: false`, because without it the first save has no
+// risk groups (re-review O1). The settings with such an id outside every list, or in the risk group itself, give
+// `ok: false` too. The slots of the items removed leave too, and the later slots of each list move down by one, so that
+// the write check and remap still fit the body.
 export type FirstPass = { ok: true; record: BundleRecord | null } | { ok: false; path: string };
 
 function isRiskGroupText(slot: BundleRecord["sourceIds"][number]): boolean {
   return slot.idKind === "risk-group" && slot.match !== undefined;
 }
 
+// The settings count only by the fields that the save sends (re-review N1).
 export function holdsRiskGroupText(record: BundleRecord): boolean {
-  return record.sourceIds.some(isRiskGroupText);
+  return (record.unit.kind === "question-set" ? saveFieldsOf(record) : record).sourceIds.some(isRiskGroupText);
+}
+
+const CALCULATION_PAGE = "PageCalculation";
+
+function isCalculationPage(record: BundleRecord): boolean {
+  return isObject(record.body) && record.body.questionPageId === CALCULATION_PAGE;
 }
 
 export function firstPassOf(record: BundleRecord): FirstPass {
@@ -186,7 +197,7 @@ export function firstPassOf(record: BundleRecord): FirstPass {
     }
     const inGroup = record.unit.kind === "question-set" && parts[0] === "riskGroups" && at === 1;
     if (at < 0 || inGroup) {
-      if (record.unit.kind === "page") return { ok: true, record: null };
+      if (record.unit.kind === "page" && !isCalculationPage(record)) return { ok: true, record: null };
       return { ok: false, path: slot.path };
     }
     removals.push({ list: parts.slice(0, at).join("."), index: Number(parts[at]) });
@@ -217,4 +228,32 @@ export function firstPassOf(record: BundleRecord): FirstPass {
       });
   }
   return { ok: true, record: { unit: record.unit, sourceIds: slots, body } };
+}
+
+export const FIRST_SAVE_TEXT = {
+  settings: (path: string) =>
+    `The question-set settings name a risk group by id${path ? ` at ${path}` : ""}, outside any list item that the first save can remove. Assist cannot save the set in two passes. Leave out the question-set step, or export the set again without that id.`,
+  calculation: (path: string) =>
+    `Page ${CALCULATION_PAGE} names a risk group by id at ${path}, outside any list item that the first save can remove. SchemeServe writes the risk groups of the set only under this page, so the first save cannot leave it out. Assist cannot save the set in two passes. Leave out the question-set step, or export the set again without that id.`,
+  noPages: "The first save would have no page, and SchemeServe needs at least one. Assist cannot save the set in two passes. Leave out the question-set step.",
+  leftOut: (pages: readonly string[]) => `The first save left out page ${pages.join(", page ")}, which names a risk group by id outside any list item. The second save holds it.`,
+} as const;
+
+export type FirstSave = { ok: true; settings: BundleRecord; pages: BundleRecord[]; leftOut: string[] } | { ok: false; reason: string };
+
+// The records of the first save: the save fields of the settings and each page, after firstPassOf. Gives the reason
+// when the two passes cannot run, so that the proposal can block before Confirm and the step can stop (re-review O2).
+export function firstSaveOf(settings: BundleRecord, pages: readonly BundleRecord[]): FirstSave {
+  const first = firstPassOf(saveFieldsOf(settings));
+  if (!first.ok || first.record === null) return { ok: false, reason: FIRST_SAVE_TEXT.settings(first.ok ? "" : first.path) };
+  const kept: BundleRecord[] = [];
+  const leftOut: string[] = [];
+  for (const page of pages) {
+    const pass = firstPassOf(page);
+    if (!pass.ok) return { ok: false, reason: FIRST_SAVE_TEXT.calculation(pass.path) };
+    if (pass.record === null) leftOut.push(pageLabel(page.body, String(page.unit.sourceId)));
+    else kept.push(pass.record);
+  }
+  if (kept.length === 0) return { ok: false, reason: FIRST_SAVE_TEXT.noPages };
+  return { ok: true, settings: first.record, pages: kept, leftOut };
 }
