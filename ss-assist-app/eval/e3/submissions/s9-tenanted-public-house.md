@@ -23,7 +23,8 @@ Start date: 1 May 2027
 | Tenant's trade | Public Houses |
 | Entertainment | Disco, one night each week |
 | Buildings sum insured | £780,000 |
-| Loss of rent sum insured, each year | £36,000 |
+| Loss of rent sum insured, each year | £40,000 |
+| Of which outstanding debit balances | £4,000 |
 
 ## Employers liability
 

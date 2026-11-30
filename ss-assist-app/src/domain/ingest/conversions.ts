@@ -150,7 +150,10 @@ const WORDS_ONLY = /^[\p{L}\s'’-]*$/u;
 // part or names an excess (third review R1).
 const MAX_PART_WORDS = 3;
 // The limit words limit, maximum, max, and any also refuse it (fourth review O1).
-const REFUSED_WORDS = new Set(["none", "nil", "no", "zero", "excess", "deductible", "deductable", "limit", "maximum", "max", "any"]);
+// Review O3 of Task 9r adds excluded, uninsured, and not (not insured, not covered).
+const REFUSED_WORDS = new Set(["none", "nil", "no", "zero", "excess", "deductible", "deductable", "limit", "maximum", "max", "any", "excluded", "uninsured", "not"]);
+// A word after the part that says the part is not insured refuses the proof (review O3 of Task 9r).
+const UNINSURED_AFTER = /\b(?:excluded|uninsured|not)\b/iu;
 // A limit phrase right after the part refuses the proof (fourth review O1).
 const LIMIT_AFTER = /^\s*(?:any\s+one|per\s+item|per\s+article)\b/iu;
 // The separators that end the clause of the part. A comma does not end it (fourth review R1).
@@ -211,7 +214,7 @@ export function subLimitOf(text: string, value: string, partValues: readonly str
     const rest = text.slice(part.end);
     const clauseEnd = rest.search(CLAUSE_END);
     const clause = clauseEnd === -1 ? rest : rest.slice(0, clauseEnd);
-    if (/\d/u.test(clause) || LIMIT_AFTER.test(rest)) continue;
+    if (/\d/u.test(clause) || LIMIT_AFTER.test(rest) || UNINSURED_AFTER.test(clause)) continue;
     const result = Math.round((whole.number - part.number) * 100) / 100;
     if (Math.abs(result - wanted) >= 0.005) continue;
     if (!given.some((number) => number !== null && number === part.number)) continue;
@@ -226,8 +229,9 @@ export function subLimitOf(text: string, value: string, partValues: readonly str
 const BRACKET_CURRENCY = /\(\s*([£$€]|GBP|USD|EUR)\s*\)[^\S\n]*(?:\|[^\S\n]*)?$/iu;
 // A table cell border and white space on one line, at the end of a text.
 const CELL_END = /[^\S\n]*(?:\|[^\S\n]*)*$/u;
-// The start of a text that adds a second part: "of which", "and", "plus", or "&" (Task 9r).
-const MORE_PART = /^(?:(?:of\s+which|and|plus)\b|&)/iu;
+// The start of a line that adds to the part or names a second part: "of which", "and", "plus", a bullet, a sign, or a
+// bracket (Task 9r, review R2).
+const MORE_PART = /^(?:(?:of\s+which|and|plus)\b|[-+&*•·▪●◦–—(])/iu;
 
 // The currency of a bracket label right before the end of the text, or "".
 function bracketCurrency(text: string): string {
@@ -287,8 +291,15 @@ export function subLimitAcross(text: string, whole: TextSpan, part: TextSpan): S
   const lineEnd = text.indexOf("\n", part.end);
   const rest = text.slice(part.start + share.end, lineEnd === -1 ? text.length : lineEnd);
   if (!/^[\s|]*$/u.test(rest)) return null;
-  const next = text.slice(lineEnd === -1 ? text.length : lineEnd).split("\n").map((line) => line.replace(/[\s|]/gu, " ").trim()).find((line) => line !== "");
-  if (next !== undefined && MORE_PART.test(next)) return null;
+  // Review R2: the next line with text must not add to the part. It must not start with a bullet, a sign, a bracket,
+  // "and", "plus", or "of which", stand further right than the part, say "including", or hold an amount.
+  const partColumn = part.start - (text.lastIndexOf("\n", part.start - 1) + 1);
+  const nextLine = text.slice(lineEnd === -1 ? text.length : lineEnd + 1).split("\n").find((line) => line.replace(/[\s|]/gu, "") !== "");
+  if (nextLine !== undefined) {
+    const column = nextLine.search(/[^\s|]/u);
+    const plain = nextLine.slice(column).trim();
+    if (MORE_PART.test(plain) || column > partColumn || /\bincluding\b/iu.test(plain) || hasAmount(plain)) return null;
+  }
   const wholeCurrency = amount.currency || bracketCurrency(wholeText.slice(0, amount.currencyStart));
   const partCurrency = share.currency || label;
   if (wholeCurrency !== "" && partCurrency !== "" && wholeCurrency !== partCurrency) return null;
@@ -298,7 +309,28 @@ export function subLimitAcross(text: string, whole: TextSpan, part: TextSpan): S
   return { whole: amount.text, part: share.text, value, conversion: `Code took the part ${share.text} from the amount ${amount.text}: ${value}.`, after: partText.slice(marker[0].length) };
 }
 
+// True when "of which" follows a place of the piece in the submission: right after it on its line, after white space,
+// table cell borders, and a comma, or at the start of the next line with text (Task 9r, review R1). Code checks each
+// place of the piece as a whole token, with white space folded and case ignored. fallback is the span of the quote,
+// for a piece that only a fold of the quote check finds.
+export function ofWhichFollows(text: string, piece: string, fallback: TextSpan | null): boolean {
+  const words = piece.trim().split(/\s+/u).filter((word) => word !== "");
+  if (words.length === 0) return false;
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("\\s+")}(?![\\p{L}\\p{N}])`, "giu");
+  const ends = [...text.matchAll(pattern)].map((match) => match.index + match[0].length);
+  if (ends.length === 0 && fallback !== null) ends.push(fallback.end);
+  const marker = /^[\s|,]*of\s+which\b/iu;
+  return ends.some((end) => {
+    const lineEnd = text.indexOf("\n", end);
+    if (marker.test(text.slice(end, lineEnd === -1 ? text.length : lineEnd))) return true;
+    if (lineEnd === -1) return false;
+    const next = text.slice(lineEnd + 1).split("\n").find((line) => line.replace(/[\s|]/gu, "") !== "");
+    return next !== undefined && /^[\s|,*•·▪●◦–—-]*of\s+which\b/iu.test(next);
+  });
+}
+
 // True when the text holds an amount: a number that tokensOf does not refuse (Task 9m, the gate Yes of a sum insured).
+// A function declaration, so subLimitAcross can call it before this line.
 export function hasAmount(text: string): boolean {
   return tokensOf(text).some((token) => token.number !== null);
 }

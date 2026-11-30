@@ -1903,7 +1903,7 @@ describe('checkMapping: an "of which" part in a second fact (Task 9r)', () => {
   it("gives no proof when the part goes to the question of the whole", () => {
     // The part on the question of the whole blocks too, so neither amount goes to the body.
     const result = run("31450", { partDestination: "Cnt_SI" });
-    expect(only(result.issues, "sub-limit-value").map((issue) => [issue.factId, issue.name])).toEqual([
+    expect(only(result.issues, "sub-limit-value").map((issue) => [issue.factId, "name" in issue ? issue.name : null])).toEqual([
       ["fa", "Cnt_SI"],
       ["fb", "Cnt_SI"],
     ]);

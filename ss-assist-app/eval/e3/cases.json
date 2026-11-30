@@ -4487,6 +4487,18 @@
           "value": "No"
         },
         {
+          "label": "Insured address postcode",
+          "quote": "Premises | The Lantern, 3 Wharf Lane, Ferncombe, QX9 7RD",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "InsuredAddress",
+            "row": 0,
+            "part": "Postcode"
+          },
+          "value": "QX9 7RD"
+        },
+        {
           "label": "Property type",
           "quote": "Property type | Commercial - Commercial (Detached)",
           "destination": {
@@ -4521,7 +4533,7 @@
         },
         {
           "label": "Loss of rent cover",
-          "quote": "Loss of rent sum insured, each year | £36,000",
+          "quote": "Loss of rent sum insured, each year | £40,000",
           "destination": {
             "kind": "cell",
             "table": "MP",
@@ -4532,7 +4544,7 @@
         },
         {
           "label": "Loss of rent sum insured",
-          "quote": "Loss of rent sum insured, each year | £36,000",
+          "quote": "Loss of rent sum insured, each year | £40,000",
           "destination": {
             "kind": "cell",
             "table": "MP",
@@ -4540,6 +4552,17 @@
             "row": 0
           },
           "value": "36000"
+        },
+        {
+          "label": "Outstanding debit balances",
+          "quote": "Of which outstanding debit balances | £4,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "OutstandingDebtBalances",
+            "row": 0
+          },
+          "value": "4000"
         },
         {
           "label": "Employers liability limit",
@@ -4571,7 +4594,7 @@
       ],
       "misfits": [],
       "gates": [],
-      "note": "Task 9r (Nic, 2026-11-30). Rule 21 across two facts: the wageroll of the property maintenance staff and, on the next row, \"Of which caretaker\", so WagerollPropertyMaintenance takes 30000 less 8000 and WagerollCaretaker takes 8000. Rule 22 for an activity: the trade question MP_Trade has no option for a public house with activities, so the weekly disco does not change MP_Trade, which takes Public Houses from the trade fact alone. A disco value at MP_Trade is a conflict and a wrong value. Rule 11: the loss of rent sum insured gives MP_LoRYesNo Yes and MP_LORQ 36000 in the same unit. No misfit and no gate."
+      "note": "Task 9r (Nic, 2026-11-30). Rule 21 across two facts: the wageroll of the property maintenance staff and, on the next row, \"Of which caretaker\", so WagerollPropertyMaintenance takes 30000 less 8000 and WagerollCaretaker takes 8000. Rule 22 for an activity: the trade question MP_Trade has no option for a public house with activities, so the weekly disco does not change MP_Trade, which takes Public Houses from the trade fact alone. A disco value at MP_Trade is a conflict and a wrong value. Rule 11 with rule 21 (review O1 and C1): the loss of rent sum insured of 40000, of which outstanding debit balances of 4000 on the next row, gives MP_LoRYesNo Yes, MP_LORQ 36000, and MP_OutstandingDebtBalances 4000 in the same unit. The premises postcode goes to MP_InsuredAddress, as in s1 to s6. No misfit and no gate."
     }
   ]
 }
