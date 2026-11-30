@@ -682,4 +682,26 @@ describe("layoutPdf with form field values", () => {
   it("gives a count of 0 for pages with no form fields", () => {
     expect(layoutPdf([{ page: 1, items: [item("Name", 40, 700)] }]).formFieldValues).toBe(0);
   });
+
+  // Review of Task 18d, C1 and R1.
+  const part = (text: string, x: number, y: number, width: number, fieldLine = 0): PdfTextItem => ({ ...item(text, x, y, FORM_FIELD_FONT, 10, width), fieldLine });
+
+  it("C1 puts a space between two field values whose text touches", () => {
+    const { text, unread } = layoutPdf([{ page: 1, items: [item("Limits", 40, 700), part("150000", 100, 700, 30), part("175000", 130, 700, 30)], formFields: { values: 2, unplaced: false } }]);
+    expect(unread).toEqual([]);
+    expect(text.split("\n").map(fold)).toEqual(["Page 1", "Limits 150000 175000"]);
+  });
+
+  it("C1 refuses the page when two field values overlap", () => {
+    const { unread } = layoutPdf([{ page: 1, items: [item("Limits", 40, 700), part("150000", 100, 700, 30), part("175000", 120, 700, 30)], formFields: { values: 2, unplaced: false } }]);
+    expect(unread.map((page) => page.reason)).toEqual(["form-field"]);
+  });
+
+  it("R1 refuses the page when the first line of a value joins no printed line, and keeps the next lines of a value", () => {
+    const alone = layoutPdf([{ page: 1, items: [item("Claims", 40, 712), item("Losses", 40, 690), part("Synthetic", 150, 701, 60)], formFields: { values: 1, unplaced: false } }]);
+    expect(alone.unread.map((page) => page.reason)).toEqual(["form-field"]);
+    const lines = layoutPdf([{ page: 1, items: [item("Details", 40, 700), part("One", 150, 700, 20), part("Two", 150, 686, 20, 1)], formFields: { values: 1, unplaced: false } }]);
+    expect(lines.unread).toEqual([]);
+    expect(lines.text.split("\n").map(fold)).toEqual(["Page 1", "Details One", "Two"]);
+  });
 });

@@ -259,7 +259,7 @@ describe("readPdf with form fields", () => {
   });
 
   it("writes a choice field by its display value", async () => {
-    const field = widget({ fieldType: "Ch", fieldValue: ["ARB"], options: [{ exportValue: "ARB", displayValue: "Synthetic Register" }], rect: [150, 698, 400, 714] });
+    const field = widget({ fieldType: "Ch", combo: true, fieldValue: ["ARB"], options: [{ exportValue: "ARB", displayValue: "Synthetic Register" }], rect: [150, 698, 400, 714] });
     const result = await read([{ items: [text("Body", 40, 700)], annotations: [field] }]);
     expect(lines(result.text)).toEqual(["Page 1", "Body Synthetic Register"]);
   });
@@ -382,5 +382,103 @@ describe("readPdf with form fields", () => {
     expect(result.unread).toEqual([{ page: 2, reason: "no-text", detail: "The page has no text layer." }]);
     expect(result.text).not.toContain("Synthetic value");
     expect(result.formFieldValues).toBe(1);
+  });
+
+  // Review of Task 18d. The fields, the values, and the labels are synthetic.
+  describe("review fixes", () => {
+    const refused = async (page: FakePage) => {
+      const result = await readPdf(new Blob(["%PDF"]), async () => fakeLib([page]));
+      expect(result).toEqual({ ok: false, reason: "not-convertible", unread: [{ page: 1, reason: "form-field", detail: "The page has a form field value that Assist cannot place." }] });
+    };
+    const label = [text("Limits", 40, 700)];
+
+    it("C1 keeps a space between the values of two widgets that touch", async () => {
+      const result = await read([
+        { items: label, annotations: [textField("150000", [100, 698, 200, 714], { textAlignment: 2 }), textField("175000", [200, 698, 300, 714], { textAlignment: 0 })] },
+      ]);
+      expect(lines(result.text)).toEqual(["Page 1", "Limits 150000 175000"]);
+    });
+
+    it("C1 refuses the page when the values of two widgets overlap", async () => {
+      await refused({ items: label, annotations: [textField("150000", [100, 698, 200, 714], { textAlignment: 2 }), textField("175000", [180, 698, 300, 714], { textAlignment: 0 })] });
+    });
+
+    it("R1 refuses the page when a value joins no printed line", async () => {
+      await refused({ items: [text("Claims", 40, 712), text("Losses", 40, 700)], annotations: [textField("Synthetic", [150, 700, 300, 714])] });
+    });
+
+    it("R2 places a value at the text position of its appearance when its text is the value", async () => {
+      const result = await read([
+        { items: [text("Name of firm", 40, 703.5)], annotations: [textField("Synthetic Studio", [150, 698, 400, 722], { defaultAppearanceData: { fontSize: 9, fontName: "Helv" }, textContent: ["Synthetic  Studio"], textPosition: [2, 5.5] })] },
+      ]);
+      expect(lines(result.text)).toEqual(["Page 1", "Name of firm Synthetic Studio"]);
+    });
+
+    it("R2 refuses the page when the appearance shows other text than the value", async () => {
+      await refused({ items: label, annotations: [textField("150000", [150, 698, 400, 714], { textContent: ["150,000.00"], textPosition: [2, 4] })] });
+    });
+
+    it("R2 refuses the page when the field has a Format or Keystroke action", async () => {
+      await refused({ items: label, annotations: [textField("150000", [150, 698, 400, 714], { actions: new Map([["Format", ["AFNumber_Format(2, 0, 0, 0, \"\", true);"]]]) })] });
+      await refused({ items: label, annotations: [textField("150000", [150, 698, 400, 714], { actions: { Keystroke: ["AFNumber_Keystroke(2);"] } })] });
+    });
+
+    it("R3 refuses the page when the font of the value is a symbol font", async () => {
+      for (const fontName of ["ZaDb", "ZapfDingbats", "Symbol", "Wingdings"]) {
+        await refused({ items: label, annotations: [textField("4", [150, 698, 400, 714], { defaultAppearanceData: { fontSize: 9, fontName } })] });
+      }
+    });
+
+    it("R4 places a value by the alignment of its field", async () => {
+      const result = await read([{ items: [text("Sum", 40, 700)], annotations: [textField("1000", [150, 698, 400, 714], { textAlignment: 2 })] }]);
+      const line = result.text.split("\n")[1]!;
+      expect(line.trim().replace(/\s+/g, " ")).toBe("Sum 1000");
+      expect(line.indexOf("1000")).toBeGreaterThan(60);
+    });
+
+    it("R4 refuses the page when the field covers printed text on the line of its value", async () => {
+      await refused({ items: [text("Sum", 40, 700), text("£", 155, 700)], annotations: [textField("1000", [150, 698, 400, 714])] });
+    });
+
+    it("R5 removes each line break of a value in a field that is not multi-line", async () => {
+      const result = await read([{ items: label, annotations: [textField("Line\nTwo\r\nThree", [150, 698, 400, 714])] }]);
+      expect(lines(result.text)).toEqual(["Page 1", "Limits LineTwoThree"]);
+    });
+
+    it("O1 refuses a radio group with a value and not exactly one ticked button", async () => {
+      const items = [text("Any claims", 40, 620), text("Yes", 222, 620), text("No", 282, 620)];
+      const group = (fieldValue: string, values: [string, string]) => [
+        radio(fieldValue, values[0], [200, 619, 210, 629]),
+        radio(fieldValue, values[1], [260, 619, 270, 629]),
+      ].map((field) => ({ ...field, fieldName: "Claims" }));
+      await refused({ items, annotations: group("Maybe", ["Yes", "No"]) });
+      await refused({ items, annotations: group("No", ["No", "No"]) });
+      const off = await read([{ items, annotations: group("Off", ["Yes", "No"]) }]);
+      expect(lines(off.text)).toEqual(["Page 1", "Any claims [ ] Yes [ ] No"]);
+    });
+
+    it("O2 removes control characters and bidi controls from a value", async () => {
+      const result = await read([{ items: label, annotations: [textField("Syn\u0007the\u0085tic‮ Studio⁦", [150, 698, 400, 714])] }]);
+      expect(lines(result.text)).toEqual(["Page 1", "Limits Synthetic Studio"]);
+    });
+
+    it("O3 refuses a list box, and reads a combo box", async () => {
+      const field = (combo: boolean) => widget({ fieldType: "Ch", combo, fieldValue: ["A"], options: [{ exportValue: "A", displayValue: "Synthetic" }], rect: [150, 698, 400, 714] });
+      await refused({ items: label, annotations: [field(false)] });
+      expect(lines((await read([{ items: label, annotations: [field(true)] }])).text)).toEqual(["Page 1", "Limits Synthetic"]);
+    });
+
+    it("O4 sizes an automatic multi-line value by the rule of pdf.js", async () => {
+      const pages = await readPdfPages(fakeLib([{ items: [text("Details", 40, 588)], annotations: [textField("One\nTwo\nThree", [150, 540, 400, 600], { multiLine: true })] }]), new Uint8Array());
+      const values = pages[0]!.items.filter((item) => item.font === "Assist form field");
+      // pdf.js: (60 - 2) / max(round(58 / 16.2), 3) / 1.35.
+      for (const item of values) expect(item.height).toBeCloseTo(58 / 4 / 1.35, 2);
+      expect(values.map((item) => item.y)).toEqual([600 - 1 - 58 / 4 / 1.35, 600 - 1 - 58 / 4 / 1.35 - 58 / 4, 600 - 1 - 58 / 4 / 1.35 - 2 * (58 / 4)].map((y) => expect.closeTo(y, 2)));
+    });
+
+    it("writes a value that is a ballot box glyph as a tick box, as page text", async () => {
+      const result = await read([{ items: [text("Alarm", 40, 700)], annotations: [textField("☒", [150, 698, 400, 714])] }]);
+      expect(lines(result.text)).toEqual(["Page 1", "Alarm [x]"]);
+    });
   });
 });
