@@ -45,6 +45,7 @@ export const ID_KINDS = [
   "condition-type",
   "action-type",
   "primary-category",
+  "secondary-category",
   "question-set",
   "page",
   "question",

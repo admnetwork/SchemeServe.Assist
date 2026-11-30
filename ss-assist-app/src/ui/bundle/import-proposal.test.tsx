@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BLOCKED_UNITS, keyOf, MANIFEST, MAPPINGS, plan, RECORDS, RESOLVING, reviewOf, TARGET } from "../../../test/import-plan";
+import { BLOCKED_UNITS, keyOf, MANIFEST, MAPPINGS, plan, RECORDS, RESOLVING, reviewOf, SCHEME_10A, TARGET } from "../../../test/import-plan";
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { unitKeyText } from "../../domain/bundle/types";
-import { importProposal, NO_EDITS, planUnitKey, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
+import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
+import { buildMappings, reviewMappings } from "../../domain/bundle/mapping";
 import { validateProposal } from "../../domain/validate-proposal";
 import { ImportPanel, mappingReply, proposalReply } from "./ImportPanel";
 import { ImportProposal } from "./ImportProposal";
@@ -278,5 +279,29 @@ describe("The import proposal: review fixes", () => {
     const options = [...(screen.getByLabelText("Add an insurer of dev") as HTMLSelectElement).options].map(({ value }) => value);
     expect(options).not.toContain(String(TARGET.insurers[0].id));
     expect(screen.getByRole("button", { name: "Put back Synth Insurer" })).toBeTruthy();
+  });
+});
+
+describe("The scheme step of the import proposal (Task 10a)", () => {
+  it("shows the counts of the fields and settings, and each item that the export left out", () => {
+    const manifest = { ...MANIFEST, scheme: SCHEME_10A };
+    const review = reviewMappings(buildMappings(manifest, RECORDS, TARGET), new Map(RESOLVING), TARGET);
+    renderProposal(buildImportPlan({ manifest, records: RECORDS, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: NO_EDITS }));
+    const step = within(screen.getByRole("listitem", { name: "Step 2" }));
+    expect(step.getByText("10 fields and 3 settings from the source.")).toBeTruthy();
+    // Each field and setting with its value, so that the person sees what Confirm sends (review R3).
+    const values = within(step.getByRole("list", { name: "Fields and settings of the new scheme" }));
+    expect(values.getByText("description: \"Synth home cover\"")).toBeTruthy();
+    expect(values.getByText("defaultCommissionPercentage: 12.5")).toBeTruthy();
+    expect(values.getByText("Setting DaysQuoteValid: \"30\"")).toBeTruthy();
+    expect(values.getByText("Setting RatingVersion: null")).toBeTruthy();
+    expect(step.getByText(PLAN_TEXT.shared("dev"))).toBeTruthy();
+    expect(step.getByText(/^Field schemeSetLiveById left out:/)).toBeTruthy();
+    expect(step.getByText(/^Setting FinanceProvider left out:/)).toBeTruthy();
+  });
+
+  it("says that an older bundle holds no fields or settings of the source", () => {
+    renderProposal(plan(RESOLVING));
+    expect(within(screen.getByRole("listitem", { name: "Step 2" })).getByText(PLAN_TEXT.noSchemeSettings)).toBeTruthy();
   });
 });

@@ -341,11 +341,14 @@ export type ImportPanelProps = {
   accountId?: number | string;
   // Called once each time the person presses "Build the proposal".
   onBuilt?: (plan: ImportPlan) => void;
+  // True when the user is an AdmSuperUser, who can read back the scheme settings (Task 10a). Without it, a bundle with
+  // settings blocks Confirm unless the person leaves out the scheme step.
+  settingsReadable?: boolean;
   // The run of the proposal (Task 10). Without it, Confirm stays off.
   runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "show" | "start" | "recreate" | "download" | "downloadResult" | "forget">;
 } & MapProps;
 
-export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose, accountId = "", onBuilt, runner }: ImportPanelProps) {
+export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose, accountId = "", onBuilt, runner, settingsReadable = false }: ImportPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -381,8 +384,8 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
   const records = useMemo(() => (files && whole ? bundleRecords(files, whole) : []), [files, whole]);
   const targetInsurers = mapping.status === "ready" ? mapping.target.insurers : undefined;
   const planFor = (next: ImportEdits): ImportPlan | undefined =>
-    whole && review && targetInsurers ? buildImportPlan({ manifest: whole, records, review, environment, targetInsurers, edits: next }) : undefined;
-  const plan = useMemo(() => (built ? planFor(edits) : undefined), [built, edits, whole, records, review, environment, targetInsurers]);
+    whole && review && targetInsurers ? buildImportPlan({ manifest: whole, records, review, environment, targetInsurers, edits: next, settingsReadable }) : undefined;
+  const plan = useMemo(() => (built ? planFor(edits) : undefined), [built, edits, whole, records, review, environment, targetInsurers, settingsReadable]);
   const proposal = useMemo(() => (plan && whole ? importProposal(plan, { manifest: whole, accountId, sources: [], notRead: [] }) : undefined), [plan, whole, accountId]);
   const issues = useMemo(() => (proposal ? validateProposal(proposal) : []), [proposal]);
   // The import map of an earlier run of this bundle on this environment, so that the proposal can say so.

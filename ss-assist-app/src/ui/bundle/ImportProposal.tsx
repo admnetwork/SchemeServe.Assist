@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { fieldName } from "./field-name";
-import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan, type ImportStep, type NeededId } from "../../domain/bundle/import-plan";
+import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan, type ImportStep, type NeededId, type PlanScheme } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
 import type { EnvironmentName } from "../../domain/environments";
 import type { ImportMap } from "../../domain/bundle/import-map";
@@ -93,7 +93,26 @@ function toggle(list: readonly string[], key: string, on: boolean): string[] {
   return on ? [...list.filter((item) => item !== key), key] : list.filter((item) => item !== key);
 }
 
-function StepRow({ step, edits, onEdit }: { step: ImportStep; edits: ImportEdits; onEdit: ImportProposalProps["onEdit"] }) {
+// Each field and setting that the scheme create sends, with its value, so that the person sees it before Confirm
+// (Task 10a, review R3). The values are scheme configuration from the bundle. They show in the browser only.
+function SchemeValues({ scheme }: { scheme: PlanScheme }) {
+  if (scheme.fields.length === 0 && scheme.settings.length === 0) return null;
+  return (
+    <details className="export-list__details">
+      <summary>Show the fields and settings that the create sends</summary>
+      <ul className="mapping-list" aria-label="Fields and settings of the new scheme">
+        {scheme.fields.map(({ name, value }) => (
+          <li key={`field:${name}`} className="compare__note mono">{`${name}: ${JSON.stringify(value)}`}</li>
+        ))}
+        {scheme.settings.map(({ key, value }) => (
+          <li key={`setting:${key}`} className="compare__note mono">{`Setting ${key}: ${JSON.stringify(value)}`}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function StepRow({ step, edits, onEdit, scheme }: { step: ImportStep; edits: ImportEdits; onEdit: ImportProposalProps["onEdit"]; scheme?: PlanScheme }) {
   const id = useId();
   const detail = stepDetail(step);
   const ownChoice = step.kind === "publish" ? edits.publish : !edits.leftOutSteps.includes(step.key);
@@ -106,6 +125,21 @@ function StepRow({ step, edits, onEdit }: { step: ImportStep; edits: ImportEdits
       </div>
       {detail && <p className="compare__note">{detail}</p>}
       {step.leftOut && <p className="compare__note">{`Left out. ${step.leftOut.reason}`}</p>}
+      {scheme?.shared && (
+        <p className="compare__note">
+          <strong>{scheme.shared}</strong>
+        </p>
+      )}
+      {step.notes && step.notes.length > 0 && (
+        <ul className="mapping-list" aria-label={`Notes of step ${step.n}`}>
+          {step.notes.map((note, index) => (
+            <li key={index} className="compare__note">
+              {note}
+            </li>
+          ))}
+        </ul>
+      )}
+      {scheme && <SchemeValues scheme={scheme} />}
       {step.open.length > 0 && <p className="error">{`Needs a mapping: ${step.open.map(needText).join(", ")}.`}</p>}
       <div className="export-row">
         <input
@@ -398,7 +432,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
       <p className="compare__note">{`${plural(plan.steps.length, "step", "steps")} in the order they run: ${included} included. ${IMPORT_PROPOSAL_TEXT.stepsNote}`}</p>
       <ol className="mapping-list" aria-label="Steps">
         {plan.steps.map((step) => (
-          <StepRow key={step.key} step={step} edits={edits} onEdit={onEdit} />
+          <StepRow key={step.key} step={step} edits={edits} onEdit={onEdit} {...(step.kind === "scheme" ? { scheme: plan.scheme } : {})} />
         ))}
       </ol>
       <p className="compare__note">Templates have no step yet. Template import comes in a later task, before the question-set save.</p>

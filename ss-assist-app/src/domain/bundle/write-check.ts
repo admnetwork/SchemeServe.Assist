@@ -44,6 +44,7 @@ const KEY_KINDS: Readonly<Record<string, IdKind>> = {
   documentTemplateId: "template",
   riskGroupId: "risk-group",
   primaryCategoryId: "primary-category",
+  secondaryCategoryId: "secondary-category",
   conditionTypeId: "condition-type",
   actionTypeId: "action-type",
   questionSetId: "question-set",
@@ -83,6 +84,7 @@ export function sourceIdIndex(manifest: Manifest, records: readonly BundleRecord
   };
   add("scheme", manifest.source.schemeId, manifest.source.schemeName);
   add("primary-category", manifest.scheme.primaryCategory.sourceId, manifest.scheme.primaryCategory.name);
+  if (manifest.scheme.secondaryCategory) add("secondary-category", manifest.scheme.secondaryCategory.sourceId, manifest.scheme.secondaryCategory.name);
   for (const insurer of manifest.scheme.insurers) add("insurer", insurer.sourceId, insurer.name);
   for (const reference of manifest.references) add(reference.kind, reference.sourceId, reference.name);
   for (const unit of manifest.units) add(unit.kind, unit.sourceId);

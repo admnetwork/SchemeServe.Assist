@@ -32,6 +32,7 @@ function manifestOf(overrides: Partial<Manifest> = {}): Manifest {
     source: { environment: "labs", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "saved", readAt: "2026-11-29T10:00:00Z" },
     scheme: {
       primaryCategory: { sourceId: 4, name: "" },
+      secondaryCategory: { sourceId: 6, name: "" },
       insurers: [
         { sourceId: 7, name: "Synth Insurer", prefix: "SYN", policyRefPrefix: "SYNP", fullname: "Synth Insurer Limited", regulator: null, tradeDeclaration: null },
         { sourceId: 8, name: "north synth", prefix: "NS", policyRefPrefix: "NSP", fullname: "North Synth", regulator: "Reg", tradeDeclaration: null },
@@ -176,6 +177,16 @@ describe("buildMappings", () => {
     for (const kind of ID_KINDS) expect(kinds.has(kind), kind).toBe(true);
   });
 
+  it("keeps the id of the secondary category, as of the primary category (Nic, 2026-11-30)", () => {
+    const secondary = find(mappings, "secondary-category", 6);
+    expect(secondary.state).toBe("matched");
+    expect(secondary.target?.id).toBe(6);
+    expect(SAME_ID_KINDS.has("secondary-category")).toBe(true);
+    expect(mappings.some(({ idKind }) => idKind === "secondary-category")).toBe(true);
+    const none = buildMappings(manifestOf({ scheme: { ...manifestOf().scheme, secondaryCategory: undefined } }), RECORDS, targetOf());
+    expect(none.some(({ idKind }) => idKind === "secondary-category")).toBe(false);
+  });
+
   it("matches an exact single name, and never gives the source id as the target", () => {
     const insurer = find(mappings, "insurer", 7);
     expect(insurer.state).toBe("matched");
@@ -183,7 +194,7 @@ describe("buildMappings", () => {
     const lookup = find(mappings, "lookup", 3);
     expect(lookup.state).toBe("matched");
     expect(lookup.target?.id).toBe(3 + OFFSET);
-    const sameId = new Set(["primary-category", "condition-type", "action-type"]);
+    const sameId = new Set(["primary-category", "secondary-category", "condition-type", "action-type"]);
     for (const item of mappings) if (item.target && item.sourceId !== 0 && !sameId.has(item.idKind)) expect(item.target.id).not.toBe(item.sourceId);
   });
 
@@ -522,8 +533,8 @@ describe("reviewMappings", () => {
 });
 
 describe("SAME_ID_KINDS", () => {
-  it("holds the primary category and the condition and action types only", () => {
-    expect([...SAME_ID_KINDS].sort()).toEqual(["action-type", "condition-type", "primary-category"]);
+  it("holds the primary and secondary categories and the condition and action types only (Nic, 2026-11-30)", () => {
+    expect([...SAME_ID_KINDS].sort()).toEqual(["action-type", "condition-type", "primary-category", "secondary-category"]);
   });
 
   it.each(["dev", "labs"] as const)("lets only those kinds keep the source id as the target id on %s", (environment) => {

@@ -2,10 +2,11 @@ import type { ApiClient, ApiFailureKind } from "../../client/api";
 import { createDataLookup, findDataLookups, readDataLookupSummary, type DataLookupCreateBody } from "../../client/data-lookups";
 import { createInsurer, getInsurer, listAccountInsurers, type InsurerCreateBody } from "../../client/insurers";
 import { createEndorsement, getEndorsement, getEndorsementRecords, type EndorsementCreateBody } from "../../client/library";
-import { createScheme, findSchemes, getScheme } from "../../client/schemes";
+import { createScheme, findSchemes, getScheme, type SchemeCreateBody } from "../../client/schemes";
 import type { CreateResult, SaveIssue } from "../../client/write-issues";
 import { joinLookupParts } from "../../domain/bundle/batch";
-import { IMPORT_OPERATION, planUnitKey, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
+import { IMPORT_OPERATION, PLAN_TEXT, planUnitKey, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
+import { isSchemeField, isSchemeSetting } from "../../domain/bundle/scheme-record";
 import { addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import type { BundleRecord, IdKind, Manifest, SourceId } from "../../domain/bundle/types";
@@ -68,6 +69,8 @@ export const STEP_TEXT = {
   onlyOther: "Assist created only the item that you asked for. This step had nothing to do.",
   recreateBlocked: (label: string, names: readonly string[]) =>
     `The import map holds items that depend on ${label}: ${names.slice(0, 10).join(", ")}${names.length > 10 ? `, and ${names.length - 10} more` : ""}. A new ${label} would leave them pointing at the old one. Assist did not create it. Download the import map, then start a new import map.`,
+  settingsAccess: PLAN_TEXT.settingsAccess,
+  schemeDiffers: (names: readonly string[]) => `The read-back of the scheme differs from the bundle: ${names.join(", ")}.`,
   tooLarge: (label: string, bytes: number) =>
     `SchemeServe refused ${label} as too large (status 413). The request was ${(bytes / (1024 * 1024)).toFixed(1)} MB. SchemeServe takes about 30 MB in one request. ${label.charAt(0).toUpperCase()}${label.slice(1)} was not created.`,
 } as const;
@@ -95,6 +98,12 @@ export type ImportRunInput = {
   onMap: (map: ImportMap) => void;
   onProgress?: (progress: ImportProgress) => void;
   onMissing?: (item: MissingItem) => void;
+  // True when the user can read every scheme setting: an AdmSuperUser. Core gives the settings that the access group
+  // of the reader can see (SchemesApi/BLL/SchemeSettingsService.cs:27-37), and the create gives each setting the
+  // access group AdmSuperUsers (Models/Schemes/SchemeSetting.cs:14). When false, the scheme step of a bundle with
+  // settings stops before any write: Core inserts the scheme before its settings, not in one transaction, so a user
+  // who cannot read the settings back cannot tell a scheme with its settings from one without (review R2).
+  settingsReadable: boolean;
   // The map keys of the only items to create: a create of a missing item again. Their entries leave the map first.
   // Every other item is skipped with no read.
   only?: ReadonlySet<string>;
@@ -185,6 +194,12 @@ class Tally {
     }
   }
 
+  // One row whose compare the caller made.
+  row(field: string, intended: unknown, readBack: unknown, matches: boolean) {
+    if (!matches) this.differs = true;
+    this.rows.push({ field, intended, readBack, matches });
+  }
+
   summary(): string {
     const parts: string[] = [];
     if (this.exists.length > 0) parts.push(`Created: ${and(this.exists)}.`);
@@ -199,6 +214,53 @@ class Tally {
     if (this.differs) return { state: "failed", message: ["The read-back differs from the bundle.", summary].filter(Boolean).join(" "), readBack: this.rows, check: "differs" };
     return { state: "done", ...(summary ? { message: summary } : {}), readBack: this.rows, check: "matches" };
   }
+}
+
+// The fields of the scheme body that Core sets, or that name a source id. The write check refuses a body with any of
+// them. Scheme.cs:136-174 and SchemeBase.SchemeSetLiveById (:81), which names a user of the source account.
+const SCHEME_SET_BY_CORE = [
+  "schemeId",
+  "accountId",
+  "masterAccountId",
+  "sharedToMasterAccountId",
+  "currencyCode",
+  "salesTypeComputed",
+  "schemeSetLiveById",
+  "createdById",
+  "createdByIP",
+  "createdDate",
+  "modifiedLastById",
+  "modifiedLastByIP",
+  "modifiedLastDate",
+  "deletedById",
+  "deletedByIP",
+  "deletedDate",
+] as const;
+
+// The fields of SchemeBase that are nullable decimals (SchemesApi/Models/Schemes/Scheme.cs:51-52, :59-60). Their
+// default is null, so DefaultValueHandling.Ignore leaves out null only, and a 0 is in the read (review O4).
+const NULLABLE_FIELDS: ReadonlySet<string> = new Set(["initialMonthlyPercentage", "monthlyMaxPremium"]);
+
+// The read value of a field, or undefined when the read leaves it out. Newtonsoft's DefaultValueHandling.Ignore
+// compares with the default of the type, not with the initializer of the property, so an absent lcid is 0, not the
+// create default 2057 (Scheme.cs:56-57, review R1).
+function readValue(name: string, read: Json): unknown {
+  const value = read[name];
+  return value === null ? undefined : value;
+}
+
+// One field of the scheme against its read. An absent read value equals false, 0, null, and "", but for a nullable
+// decimal it equals null only. A date compares as a time when both sides parse, so that Core's form of the text does
+// not count as a difference.
+function sameField(name: string, sent: unknown, back: unknown): boolean {
+  if (back === undefined) return NULLABLE_FIELDS.has(name) ? sent === null : sent === false || sent === 0 || sent === null || sent === "";
+  if (typeof sent === "string" && typeof back === "string" && /^\d{4}-\d{2}-\d{2}T/.test(sent)) {
+    const a = Date.parse(sent);
+    const b = Date.parse(back);
+    if (!Number.isNaN(a) && !Number.isNaN(b)) return a === b;
+  }
+  if (typeof sent === "number" && typeof back === "number") return sent === back;
+  return same(sent, back);
 }
 
 type Named = { ok: true; ids: number[] } | { ok: false; reason: string };
@@ -391,6 +453,65 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     return { ok: true, ids: found.data.items.filter((item) => sameName(item.name, name)).map((item) => item.schemeId) };
   };
 
+  // The body of POST /schemes/ (Task 10a): the name, the categories, the target insurers, each field of the plan, and
+  // the settings. SchemeInput takes the fields of SchemeBase, Insurers, SchemeSettings, and PrimaryCategoryId
+  // (SchemesApi/Models/Schemes/Scheme.cs:96-110). Core maps the input to the table row with every field of SchemeBase
+  // (BaseApi/Services/TranslationService.cs:18, SchemesApi/Startup.cs:84) and inserts it whole
+  // (SchemeServe.Core.Data/DataMapper/Db.cs:511-547), so isSharedScheme and schemeSetLiveDate are kept on create.
+  // colourRef is always sent: without it the insert fails on a NULL ColourRef, and "" is accepted (the experiment's
+  // probe on dev, ss-intent-assistant/docs/api-shape.md:415). SchemeBase.ColourRef has no default (Scheme.cs:31).
+  // The secondary category goes only when the bundle has one: Core refuses an id below 1 (Scheme.cs:86-87). It keeps
+  // the source id by the rule of SAME_ID_KINDS. A bundle with no settings sends no schemeSettings.
+  const schemeBody = (insurers: number[], primaryCategoryId: number): SchemeCreateBody => {
+    const rest: Json = {};
+    if (plan.scheme.secondaryCategory) rest.secondaryCategoryId = plan.scheme.secondaryCategory.id;
+    rest.colourRef = "";
+    // Each field and setting passes isSchemeField or isSchemeSetting again here, as a second guard (review O5). The
+    // first value of a name or a key wins.
+    const named = new Set<string>();
+    for (const { name, value } of plan.scheme.fields) {
+      if (named.has(name) || !isSchemeField(name, value)) continue;
+      named.add(name);
+      rest[name] = value;
+    }
+    const settings: { key: string; value: string | null }[] = [];
+    for (const setting of plan.scheme.settings) {
+      if (isSchemeSetting(setting) && !settings.some(({ key }) => key === setting.key)) settings.push({ key: setting.key, value: setting.value });
+    }
+    if (settings.length > 0) rest.schemeSettings = settings;
+    return { ...rest, name: plan.schemeName, primaryCategoryId, insurers };
+  };
+
+  // The read-back of the scheme: each field and setting that the body sent against Core's record. A field that the
+  // read leaves out takes its default (readValue). A setting that the read leaves out is a difference, unless the user
+  // cannot read the settings: the step then says that they were not read back. A difference fails the step and names
+  // each field and key. The values show in the panel only, never in the message.
+  const compareScheme = (tally: Tally, body: Json, read: Json): StepOutcome => {
+    const differ: string[] = [];
+    const add = (field: string, intended: unknown, back: unknown, matches: boolean) => {
+      tally.row(field, intended, back, matches);
+      if (!matches) differ.push(field);
+    };
+    for (const [name, value] of Object.entries(body)) {
+      if (name === "schemeSettings") continue;
+      if (name === "insurers") {
+        const back = read.insurers;
+        add("Scheme: insurers", value, back, Array.isArray(back) && JSON.stringify([...(value as number[])].sort()) === JSON.stringify([...back].sort()));
+        continue;
+      }
+      const back = readValue(name, read);
+      add(`Scheme: ${name}`, value, back, sameField(name, value, back));
+    }
+    const readSettings = Array.isArray(read.schemeSettings) ? read.schemeSettings.filter(isObject) : [];
+    const sent = Array.isArray(body.schemeSettings) ? (body.schemeSettings as { key: string; value: string | null }[]) : [];
+    for (const { key, value } of sent) {
+      const found = readSettings.find((item) => item.key === key);
+      add(`Scheme setting: ${key}`, value, found ? found.value : undefined, found !== undefined && same(value, found.value));
+    }
+    if (differ.length > 0) return tally.outcome({ state: "failed", reason: STEP_TEXT.schemeDiffers(differ) });
+    return tally.outcome();
+  };
+
   const schemeStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     const tally = new Tally();
@@ -403,22 +524,20 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       insurers.push(id);
     }
     if (!plan.primaryCategory) return tally.outcome({ state: "failed", reason: "The scheme has no primary category." });
-    // colourRef must be sent: without it the insert fails on a NULL ColourRef, and "" is accepted (the experiment's
-    // probe on dev, ss-intent-assistant/docs/api-shape.md:415). SchemeBase.ColourRef has no default
-    // (SchemesApi/Models/Schemes/Scheme.cs:31). The bundle holds no other scheme settings yet (Task 10a).
-    const body = { name: plan.schemeName, primaryCategoryId: plan.primaryCategory.id, insurers, colourRef: "" };
-    const intended = { name: body.name, primaryCategoryId: body.primaryCategoryId, insurers: body.insurers };
+    if (plan.scheme.settings.length > 0 && !input.settingsReadable) return tally.outcome({ state: "failed", reason: STEP_TEXT.settingsAccess });
+    if (manifest.scheme.secondaryCategory && !plan.scheme.secondaryCategory) return tally.outcome({ state: "failed", reason: "The secondary category of the scheme has no target id." });
+    const body = schemeBody(insurers, plan.primaryCategory.id);
     const label = `the scheme ${plan.schemeName}`;
     const known = entryOf(map, schemeKey);
     if (known) {
       const read = await getScheme(reads, known.targetId);
       if (!read.ok) return tally.outcome(read.kind === "http" && read.status === 404 ? missing(step, schemeKey, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, read.status)}` });
-      tally.compare("Scheme", intended, read.data);
+      const checked = compareScheme(tally, body, read.data);
       tally.kept.push(`${plan.schemeName} (id ${known.targetId})`);
       progress(step, 1, 1);
-      return tally.outcome();
+      return checked;
     }
-    const refused = refusedBody(label, body, undefined, ["schemeId", "accountId", "masterAccountId"]);
+    const refused = refusedBody(label, body, undefined, SCHEME_SET_BY_CORE);
     if (refused) return tally.outcome({ state: "failed", reason: refused });
     const before = await schemesNamed(plan.schemeName);
     if (!before.ok) return tally.outcome({ state: "failed", reason: before.reason });
@@ -446,9 +565,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     tally.exists.push(`${plan.schemeName} (id ${result.data.id})`);
     const read = await getScheme(reads, result.data.id);
     if (!read.ok) return tally.outcome({ state: "outcome unknown", reason: `Assist created ${label} and could not read it back. ${failureText(read.kind, read.status)}` });
-    tally.compare("Scheme", intended, read.data);
     progress(step, 1, 1);
-    return tally.outcome();
+    return compareScheme(tally, body, read.data);
   };
 
   // The lookups of the target with this name, apart from case.
