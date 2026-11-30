@@ -1120,7 +1120,7 @@ Status: built, not merged. Branch `feat/slice-5-done-group`, 2026-11-30. Planned
 
 #### Task 9aa: Accept each answer of a fact with several answers
 
-Status: planned 2026-11-30, from Nic's need of 2026-11-30. Branch `feat/slice-5-answer-picks`. A fact with more than one disposition that code cannot prove shows under "Facts with an issue" with the `many-dispositions` message, and blocks Confirm. Example: "Number of bedrooms let 0" maps to "Are there any guestrooms available to let?" = No and to a number of rooms = 0. Decision C of Task 9n refuses it, because one answer goes to a number question. The person can only mark the fact as not needed, which drops both answers, or comment.
+Status: built, not merged. Branch `feat/slice-5-answer-picks`, 2026-11-30. Planned 2026-11-30, from Nic's need of 2026-11-30. A fact with more than one disposition that code cannot prove shows under "Facts with an issue" with the `many-dispositions` message, and blocks Confirm. Example: "Number of bedrooms let 0" maps to "Are there any guestrooms available to let?" = No and to a number of rooms = 0. Decision C of Task 9n refuses it, because one answer goes to a number question. The person can only mark the fact as not needed, which drops both answers, or comment.
 
 **Build:**
 1. When every disposition of such a fact is mapped, the fact becomes a decision of the new kind "Answers" (`answers`). The decision lists each proposed answer as its own row: the question text and name, the model's value, and the conversion.
@@ -1136,6 +1136,17 @@ Status: planned 2026-11-30, from Nic's need of 2026-11-30. Branch `feat/slice-5-
 **Tests:** the bedrooms example gives one Answers decision with two rows and nothing in the body; Accept of one row puts that answer in the draft with the source person; "Not this" and Accept of all rows close the decision; a row whose question is not in play has no Accept and does not keep the decision open; a row with a value that fits no option shows the options; no fact under "Facts with an issue"; a required decision of an open row waits; the review text; the row in the UI with Accept, "Not this", and Accept all.
 
 **Acceptance:** the full suite passes; `pnpm build` passes; on Nic's next pub run, the bedrooms fact shows as one Answers decision with two rows to accept.
+
+**Build notes (2026-11-30):**
+- `check-mapping.ts`: when every disposition of the fact (a proven join aside) is mapped, the issue `many-dispositions` carries `picks`. Each pick holds the answer name, the question, the model's value, the conversion, the answers that an accept sends, a state (`offer`, `choose`, `not-in-play`, `blocked`), and the fixed issue text. Each disposition goes through the checks of a mapped answer, but its issue and its answers do not go to the lists. After the in-play loop, a pick whose question is not in play gets `not-in-play`. A tick reading that code cannot prove (Task 9v) is an `offer` of the model's value with the Task 9v note. A cover date is `blocked`.
+- `resolve.ts`: the new kind `answers` with `picks`. The key of a pick is the fact, the answer name, and the model's value. `acceptPick`, `acceptAllPicks`, and `undoPick` change the draft. The declines are a set of pick keys in `useIngest`, in memory only, and `resolveDecisions` takes them as `declined`. A successful "Try this unit again" clears them, as it clears the marks.
+- `review.ts`: the fact of an open Answers decision shows in no other group. A closed one gives the line "<label>: <name> = <value>, ..., from D<n>". With no accepted answer, the fact gives no line. `keepDecisions` keeps a closed Answers decision that left the list with its last closed state, because the declines are not in the draft.
+- UI: `DecisionRow` shows each answer in a group "Answer to <name>" with Accept, "Not this", or Undo, and "Accept all N answers" for the decision. The open line counts "fact with answers".
+
+**Deviations:**
+- The plan said that only a value that fits no option shows the control. Any other issue of an answer, such as a bad form or a join, also shows the control with the fixed issue text, so that the person can still give a value.
+- Five existing tests changed. Four "of which" tests of one fact in `check-mapping.test.ts` now find the blocked amount as a `choose` answer with the issue text, and check that no answer of the fact goes to the body. The review test of Task 9n gives f3 a mapped and a "not relevant" disposition, so that f3 stays a fact with an issue for the mark tests.
+- No render test of the whole review. The row test covers the controls, and the domain tests cover the draft, the decision, and the review model.
 
 **Dependencies:** Tasks 9n, 9q, 9z. **Files:** `domain/ingest/check-mapping.ts`, `domain/ingest/resolve.ts`, `domain/ingest/review.ts`, `ui/ingest/useIngest.ts`, `ui/ingest/DecisionRow.tsx`, `ui/ingest/FactsReview.tsx`, `ui/ingest/review-text.ts`. **Size:** M.
 
