@@ -1,5 +1,5 @@
 import type { Decision } from "../../domain/ingest/resolve";
-import type { FactView, IssueFact, QuoteSpan, ReviewModel, UnusedFact } from "../../domain/ingest/review";
+import { NO_AMOUNT_NOTE, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
 import { plainText } from "../plain-text";
 import { KIND_LABEL, STATUS_TEXT, type DecisionView } from "./DecisionRow";
 
@@ -47,6 +47,7 @@ function factLine(fact: FactView): string {
   if (fact.conversion !== null) line += ` Conversion: ${fact.conversion}`;
   if (fact.changedByYou) line += " Changed by you.";
   if (fact.sameAnswer !== undefined && fact.sameAnswer.length > 0) line += ` Same answer from: ${fact.sameAnswer.join(", ")}.`;
+  if (fact.noAmountQuestion === true) line += ` Note: ${NO_AMOUNT_NOTE}`;
   return line;
 }
 

@@ -1,8 +1,8 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, provenSplit, splitPart, subLimitOf, type SubLimit } from "./conversions";
+import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, provenSplit, splitPart, subLimitAcross, subLimitOf, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
-import { foldWhiteSpace, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
+import { foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
 import { upper } from "./rule-match";
@@ -94,6 +94,13 @@ const DATE_TYPES: readonly ControlType[] = ["DatePicker", "ExpiryDate", "Incepti
 
 // IsNumeric, except Total, which Core computes (QuestionControlTypes.cs:297-311). VD:310-311 adds a number check.
 const NUMBER_TYPES: readonly ControlType[] = ["Kilometre", "Metre", "Mile", "Money", "Number", "Percentage", "PercentageOfCover"];
+
+// True when the control type is a number type that the body sends as a plain number (Task 9r, the review note of a gate
+// Yes with no amount question).
+export function isNumberControl(controlType: string | null): boolean {
+  const type = parseControlType(controlType);
+  return type !== null && NUMBER_TYPES.includes(type);
+}
 
 // Core checks the Postcode part of these types (VD:334-338, VD:375-405).
 const POSTCODE_TYPES: readonly ControlType[] = ["Address", "Client.Address"];
@@ -675,6 +682,84 @@ function subLimitParts(
   return null;
 }
 
+// The "of which" parts in a second fact (Task 9r, sub-task 1, Nic, 2026-11-30). Fact A gives the whole, and fact B,
+// right after it in the submission, starts with "of which" and gives the part. Code proves the subtraction only when
+// all of these are true, and else gives no proof, so the checks of the dispositions stay as before the task:
+// - each fact has exactly one disposition, mapped to a whole number question, and the two questions differ;
+// - the first quote piece of B and the last quote piece of A each occur at one place of the submission, as a whole
+//   token, and the quote of each fact uses that place;
+// - subLimitAcross proves the subtraction from the submission at those places (the limits of Task 9k and of the two
+//   facts);
+// - no quote piece of another fact overlaps the text from the last piece of A to the first piece of B;
+// - the value of fact A is the whole, and the value of fact B and of its disposition is the part.
+// Then the disposition of A must take the whole less the part. Its value and conversion come from code. Any other
+// value, also the whole itself, blocks with sub-limit-value. Known limit (as Task 9l, O2 of the fourth review of Task
+// 9k): code cannot prove that the two questions are related.
+function subLimitsAcross(
+  submission: string,
+  facts: readonly Fact[],
+  own: ReadonlyMap<string, Disposition[]>,
+  isNumberQuestion: (destination: Destination) => boolean,
+): { remainders: Map<Disposition, SubLimit>; blocked: Set<Disposition> } {
+  const remainders = new Map<Disposition, SubLimit>();
+  const blocked = new Set<Disposition>();
+  const parts = facts.filter((fact) => /^\s*of\s+which\b/iu.test(quotePieces(fact)[0] ?? ""));
+  if (parts.length === 0) return { remainders, blocked };
+  const locate = quoteLocator(submission, true);
+  const spansOf = new Map<string, { start: number; end: number }[] | null>();
+  const spans = (fact: Fact) => {
+    if (!spansOf.has(fact.id)) spansOf.set(fact.id, locate(quotePieces(fact))?.spans ?? null);
+    return spansOf.get(fact.id)!;
+  };
+  // True when the piece occurs at one place only, as a whole token, and that place is the span.
+  const onlyAt = (piece: string, span: { start: number; end: number }) => {
+    const found = locate(piece);
+    return found !== null && found.places === 1 && found.spans[0]!.start === span.start && found.spans[0]!.end === span.end;
+  };
+  const single = (fact: Fact): Extract<Disposition, { state: "mapped" }> | null => {
+    const list = own.get(fact.id) ?? [];
+    const only = list[0];
+    return list.length === 1 && only !== undefined && only.state === "mapped" && typeof only.value === "string" && isNumberQuestion(only.destination) ? only : null;
+  };
+  for (const b of parts) {
+    const partDisposition = single(b);
+    const partSpans = spans(b);
+    if (partDisposition === null || partSpans === null) continue;
+    const first = partSpans[0]!;
+    if (!onlyAt(quotePieces(b)[0]!, first)) continue;
+    // The fact of the whole: the fact whose last piece ends nearest before the part.
+    let best: { fact: Fact; span: { start: number; end: number } } | null = null;
+    let tie = false;
+    for (const a of facts) {
+      if (a.id === b.id) continue;
+      const found = spans(a);
+      const last = found?.[found.length - 1];
+      if (last === undefined || last.end > first.start) continue;
+      if (best === null || last.end > best.span.end) {
+        best = { fact: a, span: last };
+        tie = false;
+      } else if (last.end === best.span.end) tie = true;
+    }
+    if (best === null || tie) continue;
+    const a = best.fact;
+    const wholeDisposition = single(a);
+    if (wholeDisposition === null) continue;
+    if (fold(destinationLabel(wholeDisposition.destination)) === fold(destinationLabel(partDisposition.destination))) continue;
+    const pieces = quotePieces(a);
+    if (!onlyAt(pieces[pieces.length - 1]!, best.span)) continue;
+    const proof = subLimitAcross(submission, best.span, first);
+    if (proof === null) continue;
+    const overlaps = facts.some(
+      (other) => other.id !== a.id && other.id !== b.id && (spans(other) ?? []).some((span) => span.start < first.end && span.end > best!.span.start),
+    );
+    if (overlaps) continue;
+    if (!isSplitValue(a.value, proof.whole) || !isSplitValue(b.value, proof.part) || !isSplitValue(partDisposition.value as string, proof.part)) continue;
+    if (isSplitValue(wholeDisposition.value as string, proof.value)) remainders.set(wholeDisposition, proof);
+    else blocked.add(wholeDisposition);
+  }
+  return { remainders, blocked };
+}
+
 // The conversion of a join of the proposer name and the trading name (Task 9n, sub-task 3, Nic, 2026-11-29). Code fills
 // it, so the model's conversion text does not count.
 export const JOIN_CONVERSION = "Code joined the proposer name and the trading name with t/as. The order of the two facts in the submission decides which name is the trading name.";
@@ -864,8 +949,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   );
   // The part of the fact that each disposition of a split takes.
   const parts = new Map<Disposition, string>();
-  // The subtraction of the disposition that takes the whole less an "of which" part (Task 9k).
-  const remainders = new Map<Disposition, SubLimit>();
+  // The subtraction of the disposition that takes the whole less an "of which" part (Task 9k), and of a part in a
+  // second fact (Task 9r). blockedWholes holds each disposition of a whole whose value is not the proven remainder.
+  const across = subLimitsAcross(submission, facts, own, isNumberQuestion);
+  const remainders = new Map<Disposition, SubLimit>(across.remainders);
+  const blockedWholes = across.blocked;
   for (const fact of facts) {
     const all = own.get(fact.id) ?? [];
     if (all.length === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
@@ -965,6 +1053,12 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
         const joined = joins.get(disposition);
         if (joined === undefined && "target" in resolved && isJoinLike(fact, disposition.value)) {
           issues.push({ kind: "join-value", factId: fact.id, blocking: true, name: resolved.target.label });
+          dispositions.push(disposition);
+          break;
+        }
+        // The whole of a proven "of which" part in a second fact takes only the whole less the part (Task 9r).
+        if (blockedWholes.has(disposition) && "target" in resolved) {
+          issues.push({ kind: "sub-limit-value", factId: fact.id, blocking: true, name: resolved.target.label });
           dispositions.push(disposition);
           break;
         }

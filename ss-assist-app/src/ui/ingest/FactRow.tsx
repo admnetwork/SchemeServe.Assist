@@ -1,4 +1,4 @@
-import type { FactView } from "../../domain/ingest/review";
+import { NO_AMOUNT_NOTE, type FactView } from "../../domain/ingest/review";
 import { plainText } from "../plain-text";
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
@@ -49,6 +49,7 @@ export function FactRow({ fact, selected, onSelect }: FactRowProps) {
       </p>
       {fact.conversion !== null && <p className="fact-row__conversion">{fact.conversion}</p>}
       {fact.sameAnswer !== undefined && fact.sameAnswer.length > 0 && <p className="decision-row__note">{FACT_TEXT.sameAnswer(fact.sameAnswer)}</p>}
+      {fact.noAmountQuestion === true && <p className="decision-row__note">{NO_AMOUNT_NOTE}</p>}
       <button type="button" className="check-status__link" onClick={onSelect}>
         {FACT_TEXT.show}
       </button>

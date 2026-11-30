@@ -3,7 +3,7 @@ import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
 import type { CheckedMapping } from "./check-mapping";
-import { derive, isCalendarIso, isYearQuestion, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate } from "./derived";
+import { derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate } from "./derived";
 import { isLongList } from "./long-lists";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper } from "./rule-match";
@@ -443,7 +443,7 @@ function derivedOf(
     const own = item.shape.formName === null ? undefined : labels.get(fold(item.shape.formName));
     options = item.shape.control.options.map((value) => ({ value, label: own?.get(value) ?? value }));
   }
-  const result = derive({ derivation: detail.derivation, value: detail.value, quote: fact.quote, reference, options, yearQuestion: isYearQuestion(item.shape.text) });
+  const result = derive({ derivation: detail.derivation, value: detail.value, quote: fact.quote, reference, options, yearQuestion: isYearQuestion(item.shape.text), previousAddress: isPreviousAddressQuestion(item.shape.text) });
   if (!result.ok) return { derived: null, derivedRefused: result.reason };
   return { derived: { value: result.value, computed: result.computed, note: result.note, preselected: true }, derivedRefused: null };
 }

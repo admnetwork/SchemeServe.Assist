@@ -221,6 +221,83 @@ export function subLimitOf(text: string, value: string, partValues: readonly str
   return null;
 }
 
+// A currency label in brackets right before an amount, such as "(£)" in "Sum insured (£) 27,000", with an optional
+// table cell border after it (Task 9r).
+const BRACKET_CURRENCY = /\(\s*([£$€]|GBP|USD|EUR)\s*\)[^\S\n]*(?:\|[^\S\n]*)?$/iu;
+// A table cell border and white space on one line, at the end of a text.
+const CELL_END = /[^\S\n]*(?:\|[^\S\n]*)*$/u;
+// The start of a text that adds a second part: "of which", "and", "plus", or "&" (Task 9r).
+const MORE_PART = /^(?:(?:of\s+which|and|plus)\b|&)/iu;
+
+// The currency of a bracket label right before the end of the text, or "".
+function bracketCurrency(text: string): string {
+  const match = BRACKET_CURRENCY.exec(text);
+  if (match === null) return "";
+  const sign = SIGN_CODE[match[1]!];
+  return sign ?? match[1]!.toUpperCase();
+}
+
+// Where a quote piece is in the submission: the offsets of the piece in the text.
+export type TextSpan = { start: number; end: number };
+
+// The subtraction of an "of which" part in a second fact (Task 9r, sub-task 1, Nic, 2026-11-30). The submission gives the
+// whole in one fact and, right after it, "of which" the part in another fact, for example a line "Contents (£) 27,000"
+// and the next line "Of which electronic equipment (£) 2,000". whole is the span of the last quote piece of the fact of
+// the whole. part is the span of the first quote piece of the fact of the part. Code reads the amounts from the
+// submission at these spans, never from the model's text. Code keeps the limits of Task 9k and adds the limits of the
+// two facts. Null when any of these is false:
+// - the piece of the whole holds no "of which" and exactly one number. The number is an amount, with only white space
+//   after it in the piece. The line of the whole holds no digit before the piece;
+// - between the two pieces stand only white space, table cell borders, at most one comma, and at most one line break;
+// - the piece of the part starts with "of which" and holds it once. It holds exactly one number, an amount. At most 3
+//   words stand between the marker and the amount, none of them a word of REFUSED_WORDS, and then only a currency label
+//   in brackets and a table cell border;
+// - the rest of the line of the part holds only white space and table cell borders, and the next line with text does
+//   not start a second part ("of which", "and", "plus", or "&");
+// - the amounts have the same currency, or one has none and takes the currency of the other. At least one has a
+//   currency: a sign, a code, or a label in brackets;
+// - the part is more than 0 and less than the whole.
+// The value is the whole less the part, in plain digits.
+export function subLimitAcross(text: string, whole: TextSpan, part: TextSpan): SubLimit | null {
+  if (part.start < whole.end) return null;
+  const wholeText = text.slice(whole.start, whole.end);
+  const partText = text.slice(part.start, part.end);
+  if (new RegExp(OF_WHICH.source, "iu").test(wholeText)) return null;
+  const wholeTokens = tokensOf(wholeText);
+  if (wholeTokens.length !== 1) return null;
+  const amount = wholeTokens[0]!;
+  if (amount.number === null || !/^\s*$/u.test(wholeText.slice(amount.end))) return null;
+  const lineStart = text.lastIndexOf("\n", whole.start - 1) + 1;
+  if (/\d/u.test(text.slice(lineStart, whole.start))) return null;
+  const gap = text.slice(whole.end, part.start).replace(/[^\S\n]|\|/gu, "");
+  if (!/^,?\n?$/u.test(gap)) return null;
+  const marker = /^\s*of\s+which\b/iu.exec(partText);
+  if (marker === null || [...partText.matchAll(OF_WHICH)].length !== 1) return null;
+  const partTokens = tokensOf(partText);
+  if (partTokens.length !== 1) return null;
+  const share = partTokens[0]!;
+  if (share.number === null) return null;
+  let between = partText.slice(marker[0].length, share.currencyStart);
+  const label = bracketCurrency(between);
+  between = between.replace(CELL_END, "");
+  between = between.replace(/\(\s*([£$€]|GBP|USD|EUR)\s*\)$/iu, "").replace(CELL_END, "");
+  if (!WORDS_ONLY.test(between)) return null;
+  const words = between.split(/\s+/u).filter((word) => word !== "");
+  if (words.length > MAX_PART_WORDS || words.some((word) => REFUSED_WORDS.has(word.toLowerCase()))) return null;
+  const lineEnd = text.indexOf("\n", part.end);
+  const rest = text.slice(part.start + share.end, lineEnd === -1 ? text.length : lineEnd);
+  if (!/^[\s|]*$/u.test(rest)) return null;
+  const next = text.slice(lineEnd === -1 ? text.length : lineEnd).split("\n").map((line) => line.replace(/[\s|]/gu, " ").trim()).find((line) => line !== "");
+  if (next !== undefined && MORE_PART.test(next)) return null;
+  const wholeCurrency = amount.currency || bracketCurrency(wholeText.slice(0, amount.currencyStart));
+  const partCurrency = share.currency || label;
+  if (wholeCurrency !== "" && partCurrency !== "" && wholeCurrency !== partCurrency) return null;
+  if (wholeCurrency === "" && partCurrency === "") return null;
+  if (share.number <= 0 || share.number >= amount.number) return null;
+  const value = String(Math.round((amount.number - share.number) * 100) / 100);
+  return { whole: amount.text, part: share.text, value, conversion: `Code took the part ${share.text} from the amount ${amount.text}: ${value}.`, after: partText.slice(marker[0].length) };
+}
+
 // True when the text holds an amount: a number that tokensOf does not refuse (Task 9m, the gate Yes of a sum insured).
 export function hasAmount(text: string): boolean {
   return tokensOf(text).some((token) => token.number !== null);

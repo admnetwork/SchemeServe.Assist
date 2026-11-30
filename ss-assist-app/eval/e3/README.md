@@ -1,6 +1,6 @@
 # E3 Synthetic Submissions
 
-Eight synthetic broker submissions for the E3 mapping evaluation. The seventh is the transcript of a synthetic PDF page. The eighth measures condition facts (Task 9n), and two facts with the same answer (Task 9q).
+Nine synthetic broker submissions for the E3 mapping evaluation. The seventh is the transcript of a synthetic PDF page. The eighth measures condition facts (Task 9n), and two facts with the same answer (Task 9q). The ninth measures an "of which" part in a second fact, an activity beside a trade, and a sum insured with its gate (Task 9r).
 Each file uses the structure and the kinds of fact of a real broker presentation.
 All names, addresses, references, figures, dates, and wording are new.
 Phone numbers come from the Ofcom ranges for drama use. Email domains use `.example`.
@@ -8,7 +8,7 @@ Postcode areas do not exist in the UK, so no postcode identifies a real address.
 
 ## Target Scheme
 
-All eight files target scheme 71616, Residential and Commercial Property Owners, on dev.
+All nine files target scheme 71616, Residential and Commercial Property Owners, on dev.
 The options come from these sources:
 
 - The question set `residential-and-commercial-property-owners-questionset-2026-11-23-120302+0000.json`.
@@ -45,7 +45,7 @@ Plan: Task 8 in `docs/specs/doing/slice-5-ingestion-and-quotes-plan.md`.
 |---|---|
 | `id` | `e3-` and the submission prefix, such as `e3-s1`. |
 | `submission` | The file name in `submissions/`. |
-| `schemeId`, `quoteType` | The target scheme and the quote type. All eight cases are `FirstPremium`. |
+| `schemeId`, `quoteType` | The target scheme and the quote type. All nine cases are `FirstPremium`. |
 | `facts` | The expected mapped facts. Each has a `label`, a `quote` from the submission, a `destination`, and a `value` in the form that the body sends. `accept` lists other destinations and values that are also correct. `split` is present on each part of a split fact: `value` is the whole fact value, and `part` is the text of it that this question takes. |
 | `misfits` | Each value that fits no option: the `destination`, the fact `value`, a `quote`, and `clef`, the options that are a correct choice. |
 | `gates` | Each implicit gate: the gate `destination`, the `evidence` in the submission, and `clef`, the correct answer. |
@@ -357,5 +357,24 @@ The roof is one fact with a direct answer and one condition answer beside it (Ni
 Scheme 71616 has a separate trading name question, `Insured_Trading_AS`, so E3 does not measure the join of the proposer name and the trading name (Task 9n decision B).
 
 Nic moved "Occupancy: business hours" to the positive examples of rule 22 on 2026-11-29: an overnight occupation, such as a hotel or staff who live in, would be stated as 24 hours. Scheme 71616 has no question of overnight occupation, so E3 does not measure it. The other negative example of rule 22, "Heating: radiators" against an open fire, has no question in scheme 71616 either.
+
+No misfit and no implicit gate.
+
+## s9: Tenanted Public House
+
+Scheme 71616. Commercial. Task 9r (Nic, 2026-11-30) measures three map rules with the questions of this scheme. The pub questions that Task 9r started from (the contents and the electronic equipment sums, the risk type with "With Activities", and the loss of licence sum) are not in scheme 71616.
+
+"Of which" across two facts (map rule 21). The submission gives the whole on one row and the part on the next row, which starts with "Of which":
+
+| Question | Fact | Answer |
+|---|---|---|
+| `WagerollPropertyMaintenance` | Wageroll, property maintenance staff: £30,000 | 22000, the whole less the part |
+| `WagerollCaretaker` | Of which caretaker: £8,000 | 8000 |
+
+`EL_Limit` takes 10000000, so the wageroll questions are in play.
+
+A trade and an activity (map rule 22). `MP_Trade` takes Public Houses from the trade fact. The entertainment fact, a disco one night each week, does not change it: no option of `MP_Trade` is a public house with activities. The trade lookup has "Discos and Dance Halls", but that is another trade. A disco value at `MP_Trade` is a conflict, so the trade fact scores a wrong value. Scheme 71616 has no risk type with an option for activities, so E3 does not measure the positive case of the rule. A unit test of `checkMapping` covers the conflict of two facts with different options.
+
+A sum insured with its gate (map rule 11). "Loss of rent sum insured, each year: £36,000" gives `MP_LoRYesNo` Yes and `MP_LORQ` 36000. Both questions are on one page, so one unit takes both.
 
 No misfit and no implicit gate.
