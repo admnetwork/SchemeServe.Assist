@@ -7,6 +7,7 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../te
 import { SEARCH_SIZE } from "../../client/schemes";
 import { checkBundle } from "../../domain/bundle/check";
 import { SCHEME_LEFT_OUT_TEXT } from "../../domain/bundle/scheme-record";
+import { EXPORT_PANEL_TEXT } from "./ExportPanel";
 import type { Manifest } from "../../domain/bundle/types";
 import { App } from "../App";
 
@@ -165,6 +166,8 @@ describe("Export a question set", () => {
   it("reads the set, recommends the zip, and gives one zip with manifest.json, the batch, and summary.md, on live", async () => {
     const api = await start();
     await openExport();
+    // Task 10a: the token of PAGE names Administrators, so the Read card warns that settings may be missing.
+    expect(proposalPanel().getByText(EXPORT_PANEL_TEXT.settingsLimited)).toBeTruthy();
     fireEvent.click(proposalPanel().getByRole("radio", { name: "Published" }));
     await readSet();
     expect(proposalPanel().getByRole("radio", { name: "Zip (recommended)" })).toHaveProperty("checked", true);

@@ -276,3 +276,31 @@ describe("itemLabel and templates", () => {
     );
   });
 });
+
+// Task 10a (Nic, 2026-11-30): SchemeServe gives an Administrator only the AddressLookup setting.
+describe("ExportPanel settings warning", () => {
+  const readCard = (settingsLimited?: boolean) =>
+    render(
+      <ExportPanel
+        name="Synthetic shop"
+        version="saved"
+        state={{ status: "idle" }}
+        off={false}
+        settingsLimited={settingsLimited}
+        onRead={() => {}}
+        onChoose={() => {}}
+        onDownload={() => {}}
+      />,
+    );
+
+  it("warns in the Read card when the signed-in user is not an AdmSuperUser", () => {
+    readCard(true);
+    expect(screen.getByText(EXPORT_PANEL_TEXT.settingsLimited)).toBeTruthy();
+    expect(EXPORT_PANEL_TEXT.settingsLimited).toContain("AddressLookup");
+  });
+
+  it("gives no warning for an AdmSuperUser", () => {
+    readCard(false);
+    expect(screen.queryByText(EXPORT_PANEL_TEXT.settingsLimited)).toBeNull();
+  });
+});

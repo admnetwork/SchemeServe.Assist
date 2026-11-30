@@ -28,6 +28,7 @@ describe("openCookieSession", () => {
       accountId: 7,
       userId: 42,
       readOnly: false,
+      accessGroup: "Administrators",
     });
     expect(session.current()).toBe(session.identity);
     expect("refresh" in session).toBe(false);

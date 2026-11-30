@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SCHEME_FIELDS, SCHEME_LEFT_OUT_TEXT, SCHEME_SETTING_KEYS, schemeRecord } from "./scheme-record";
+import { isSchemeField, isSchemeSetting, SCHEME_FIELDS, SCHEME_LEFT_OUT_TEXT, SCHEME_SETTING_KEYS, schemeRecord } from "./scheme-record";
 import type { BundleInsurer } from "./types";
 
 // The scheme record of a bundle: the base fields and the settings of the scheme, as GET /schemes/{id} gives them,
@@ -70,6 +70,7 @@ describe("schemeRecord", () => {
       { name: "defaultCommissionPercentage", value: 17.5 },
       { name: "description", value: "Synthetic shop cover" },
       { name: "isPremiumFinance", value: false },
+      { name: "isSharedScheme", value: false },
       { name: "lcid", value: 2057 },
       { name: "policyLengthInMonths", value: 12 },
       { name: "renewable", value: true },
@@ -91,22 +92,18 @@ describe("schemeRecord", () => {
   });
 
   it("holds no source id, account id, user id, or audit value of the read", () => {
-    const text = JSON.stringify(schemeRecord(read({ schemeSetLiveById: 70808, schemeSetLiveDate: "2026-02-02T00:00:00" }), INSURERS));
-    for (const value of ["70101", "70202", "70303", "70404", "70505", "70606", "70707", "70808", "192.0.2", "2026-01-0", "2026-02-02", "GBP"]) {
+    const text = JSON.stringify(schemeRecord(read({ schemeSetLiveById: 70808 }), INSURERS));
+    for (const value of ["70101", "70202", "70303", "70404", "70505", "70606", "70707", "70808", "192.0.2", "2026-01-0", "GBP"]) {
       expect(text, value).not.toContain(value);
     }
   });
 
-  it("leaves out the user who set the scheme live, the date, and the shared mark, with the reasons", () => {
+  it("leaves out the user who set the scheme live, and keeps the date and the shared mark (Nic, 2026-11-30)", () => {
     const scheme = schemeRecord(read({ schemeSetLiveById: 70808, schemeSetLiveDate: "2026-02-02T00:00:00", isSharedScheme: true }), INSURERS);
     expect(names(scheme.fields)).not.toContain("schemeSetLiveById");
-    expect(names(scheme.fields)).not.toContain("schemeSetLiveDate");
-    expect(names(scheme.fields)).not.toContain("isSharedScheme");
-    expect(scheme.leftOut).toEqual([
-      { item: "field", name: "isSharedScheme", code: "scheme:shared-scheme", reason: SCHEME_LEFT_OUT_TEXT["scheme:shared-scheme"] },
-      { item: "field", name: "schemeSetLiveById", code: "scheme:user-id", reason: SCHEME_LEFT_OUT_TEXT["scheme:user-id"] },
-      { item: "field", name: "schemeSetLiveDate", code: "scheme:set-live-date", reason: SCHEME_LEFT_OUT_TEXT["scheme:set-live-date"] },
-    ]);
+    expect(scheme.fields).toContainEqual({ name: "schemeSetLiveDate", value: "2026-02-02T00:00:00" });
+    expect(scheme.fields).toContainEqual({ name: "isSharedScheme", value: true });
+    expect(scheme.leftOut).toEqual([{ item: "field", name: "schemeSetLiveById", code: "scheme:user-id", reason: SCHEME_LEFT_OUT_TEXT["scheme:user-id"] }]);
   });
 
   it("lists no left-out field when the read holds no value for it", () => {
@@ -142,7 +139,7 @@ describe("schemeRecord", () => {
     ]);
   });
 
-  it("leaves out the email setting, the template setting, a key that Core does not define, and an email value", () => {
+  it("leaves out the email setting, the template setting, FinanceProvider, an unknown key, an email value, and a second value of one key", () => {
     const scheme = schemeRecord(
       read({
         schemeSettings: [
@@ -153,6 +150,8 @@ describe("schemeRecord", () => {
           { key: "QuoteMetaDescription", value: "Call synth.person@example.test" },
           { key: "AllowZeroPremium", value: 1 },
           { value: "x" },
+          { key: "FinanceProvider", value: "Synth Finance" },
+          { key: "DaysQuoteValid", value: "60" },
         ],
       }),
       INSURERS,
@@ -165,6 +164,8 @@ describe("schemeRecord", () => {
       ["setting", "QuoteMetaDescription", "scheme:email-value"],
       ["setting", "AllowZeroPremium", "scheme:unreadable-value"],
       ["setting", "", "scheme:unreadable-value"],
+      ["setting", "FinanceProvider", "scheme:unknown-meaning"],
+      ["setting", "DaysQuoteValid", "scheme:duplicate-setting"],
     ]);
     expect(JSON.stringify(scheme)).not.toContain("example.test");
     expect(JSON.stringify(scheme)).not.toContain("8401");
@@ -172,10 +173,32 @@ describe("schemeRecord", () => {
 
   it("takes the fields of SchemeBase that the create takes, less the name and the left-out fields", () => {
     const kept = SCHEME_FIELDS.map(([name]) => name);
-    expect(kept).toHaveLength(23);
-    for (const name of ["name", "schemeSetLiveById", "schemeSetLiveDate", "isSharedScheme", "secondaryCategoryId", "primaryCategoryId", "schemeId", "accountId"]) {
+    expect(kept).toHaveLength(25);
+    for (const name of ["name", "schemeSetLiveById", "secondaryCategoryId", "primaryCategoryId", "schemeId", "accountId"]) {
       expect(kept, name).not.toContain(name);
     }
+  });
+
+  it("gives one predicate for a setting that the bundle may hold", () => {
+    expect(isSchemeSetting({ key: "DaysQuoteValid", value: "30" })).toBe(true);
+    expect(isSchemeSetting({ key: "RatingVersion", value: null })).toBe(true);
+    for (const setting of [
+      { key: "SynthLegacyKey", value: "1" },
+      { key: "DefaultStatusChangeAllEmailTo", value: "x" },
+      { key: "DocumentTemplateForDD", value: "1" },
+      { key: "FinanceProvider", value: "x" },
+      { key: "QuoteMetaDescription", value: "a synth.person@example.test" },
+      { key: "DaysQuoteValid", value: 30 },
+    ]) {
+      expect(isSchemeSetting(setting), setting.key).toBe(false);
+    }
+  });
+
+  it("gives one predicate for a field that the bundle may hold", () => {
+    expect(isSchemeField("description", "Synthetic shop cover")).toBe(true);
+    expect(isSchemeField("description", "Ask synth.person@example.test")).toBe(false);
+    expect(isSchemeField("schemeSetLiveById", 70808)).toBe(false);
+    expect(isSchemeField("lcid", "2057")).toBe(false);
   });
 
   it("gives an empty settings list when the read has none", () => {

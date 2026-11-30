@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "./hash";
 import { buildManifest, MANIFEST_FILE, type BuildManifestInput } from "./manifest";
+import { SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { BUNDLE_FORMAT, type BatchFile, type BundleRecord, type Manifest } from "./types";
 
 // Synthetic records. No value comes from inputs/.
@@ -300,7 +301,7 @@ describe("buildManifest", () => {
         { name: "emailOnCreation", value: true },
       ],
       settings: [{ key: "DaysQuoteValid", value: "30" }],
-      leftOut: [{ item: "field" as const, name: "schemeSetLiveById", code: "scheme:user-id" as const, reason: "Synth reason" }],
+      leftOut: [{ item: "field" as const, name: "schemeSetLiveById", code: "scheme:user-id" as const, reason: SCHEME_LEFT_OUT_TEXT["scheme:user-id"] }],
     };
     const { manifest } = await built({ scheme });
     expect(manifest.scheme).toEqual(scheme);
@@ -318,12 +319,25 @@ describe("buildManifest", () => {
           { name: "schemeSetLiveById", value: 70808 },
           { name: "accountId", value: 70202 },
         ],
-        settings: [{ key: "DaysQuoteValid", value: "30", ...extra }],
-        leftOut: [{ item: "field", name: "isSharedScheme", code: "scheme:shared-scheme", reason: "Synth reason", ...extra }],
+        settings: [
+          { key: "DaysQuoteValid", value: "30", ...extra },
+          { key: "DaysQuoteValid", value: "60" },
+          { key: "SynthLegacyKey", value: "1" },
+          { key: "DefaultStatusChangeAllEmailTo", value: "team@example.test" },
+          { key: "QuoteMetaDescription", value: "a synth.person@example.test" },
+        ],
+        leftOut: [
+          { item: "field", name: "schemeSetLiveById", code: "scheme:user-id", reason: "**Synth** reason", ...extra },
+          { item: "field", name: "x", code: "scheme:other", reason: "Synth reason" },
+        ],
       },
     } as unknown as Partial<BuildManifestInput>);
     for (const key of Object.keys(extra)) expect(keysOf(manifest)).not.toContain(key);
     expect(manifest.scheme.fields).toEqual([{ name: "lcid", value: 2057 }]);
+    // Review R1 and R2: only the settings that the export may write, once each, and the reason from the code.
+    expect(manifest.scheme.settings).toEqual([{ key: "DaysQuoteValid", value: "30" }]);
+    expect(manifest.scheme.leftOut).toEqual([{ item: "field", name: "schemeSetLiveById", code: "scheme:user-id", reason: SCHEME_LEFT_OUT_TEXT["scheme:user-id"] }]);
+    expect(JSON.stringify(manifest)).not.toContain("example.test");
     expect(JSON.stringify(manifest)).not.toContain("70808");
     expect(JSON.stringify(manifest)).not.toContain("70202");
   });

@@ -47,6 +47,8 @@ describe("signIn", () => {
       accountId: 7,
       userId: 42,
       readOnly: false,
+      // Task 10a: the access group of the token, for the settings warning of the export panel.
+      accessGroup: "Administrators",
     });
     expect(session.current()).toEqual(session.identity);
     expect(tokenOf(session)).toBeTypeOf("string");
