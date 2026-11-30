@@ -55,9 +55,11 @@ describe("proveTickReading", () => {
     expect(proveTickReading(text, fact("No", "Alarm fitted    [x]  [ ]     CCTV fitted  [ ]  [x]")).ok).toBe(false);
   });
 
-  it("proves nothing across a page break", () => {
-    const text = ["Page 1", "Statement              Yes   No", "", "Page 2", "Listed building        [ ]   [x]"].join("\n");
-    expect(proveTickReading(text, fact("No", "Listed building [ ] [x]")).ok).toBe(false);
+  it("proves nothing across a page break with a line that is not a repeated page line", () => {
+    // Before follow-up 2 of Task 9v, this layout had no line between the header and the page marker. Code now crosses one
+    // page marker when each line between is a repeated page line, and no line between is such a line too.
+    const text = ["Page 1", "Statement              Yes   No", "Signed for the insurer", "", "Page 2", "Listed building        [ ]   [x]"].join("\n");
+    expect(proveTickReading(text, fact("No", "Listed building [ ] [x]"))).toEqual({ ok: false, reason: "no-header" });
   });
 
   it("proves nothing with no header or two marks", () => {
@@ -77,9 +79,10 @@ describe("proveTickReading", () => {
     expect(proveTickReading(shifted, fact("No", "Listed [ ] [x]")).ok).toBe(false);
   });
 
-  it("proves nothing for a quote at two places", () => {
+  it("reads a quote at two places that give the same reading", () => {
+    // Before follow-up 2 of Task 9v, code refused a quote at two places. The refusals are in the follow-up 2 tests.
     const text = ["Page 1", "Statement   Yes   No", "Listed      [ ]   [x]", "Listed      [ ]   [x]"].join("\n");
-    expect(proveTickReading(text, fact("No", "Listed [ ] [x]")).ok).toBe(false);
+    expect(proveTickReading(text, fact("No", "Listed [ ] [x]"))).toEqual({ ok: true, word: "No" });
   });
 
   // Coordinator, 2026-11-30: a real transcript in layout mode puts a blank line between rows, and the header can stand
@@ -146,5 +149,96 @@ describe("proveTickReading", () => {
     expect(proveTickReading(twoMarks, fact("Yes", ["The premises is left empty for [x] [x]", "more than thirty days in a row"]))).toEqual({ ok: false, reason: "box-count" });
     const broken = NARROW.replace("The premises is in an area with a", "Page 6\nThe premises is in an area with a");
     expect(proveTickReading(broken, left)).toEqual({ ok: false, reason: "no-header" });
+  });
+});
+
+// Task 9v follow-up 2 (Nic's pub run, 2026-11-30). Synthetic layouts of the three causes that the real file showed.
+describe("proveTickReading, follow-up 2", () => {
+  const narrow = (label: string, boxes = "") => (boxes === "" ? label : `${label.padEnd(45)}${boxes}`);
+  // A disclosure block of a proposer and the same block of a director, on one page. The box lines are equal, so a quote
+  // of one box line is at two places.
+  const disclosure = (who: string, header = "Yes No", flood = "[ ]   [x]") => [
+    `Disclosure of the ${who}`,
+    `${"".padEnd(44)}${header}`,
+    narrow("Has been declared bankrupt", "[ ]   [x]"),
+    narrow("Has a conviction for an offence", "[ ]   [x]"),
+    narrow("Has had a claim for flooding", flood),
+  ];
+  const TWO = (director: string[]) => ["Page 2", ...disclosure("proposer"), "", ...director].join("\n");
+  const flood = fact("No", "Has had a claim for flooding [ ] [x]");
+
+  it("reads a quote at two places when each place gives the same proven reading", () => {
+    expect(proveTickReading(TWO(disclosure("director")), flood)).toEqual({ ok: true, word: "No" });
+    expect(proveTickReading(TWO(disclosure("director")), fact("No", "Has a conviction for an offence [ ] [x]"))).toEqual({ ok: true, word: "No" });
+  });
+
+  it("proves nothing for a quote at two places with two different readings", () => {
+    expect(proveTickReading(TWO(disclosure("director", "No Yes")), flood)).toEqual({ ok: false, reason: "quote-place" });
+  });
+
+  it("proves nothing for a quote at two places when one place is not proven", () => {
+    expect(proveTickReading(TWO(disclosure("director", "Yes No N/A")), flood)).toEqual({ ok: false, reason: "quote-place" });
+  });
+
+  // A header that is the last body line of a page, then the page footer, the page marker, the page header, and the box
+  // rows. The footer and the page header are on each page, with the page number in the text.
+  const furniture = (page: number) => ({ head: ["Pub and restaurant proposal form"], foot: [`Page ${page} of 5`, "Proposal form version 2"] });
+  const pageOf = (page: number, body: string[]) => [`Page ${page}`, ...furniture(page).head, ...body, ...furniture(page).foot, ""];
+  const ROWS = [narrow("The premises has a flat roof", "[ ]   [x]"), "", narrow("The premises has a basement", "[x]   [ ]"), "", narrow("The premises is listed", "[ ]   [x]")];
+  const broken = (page3: string[], page4: string[]) =>
+    [...pageOf(1, ["Contents"]), ...pageOf(2, ["About the proposer"]), ...pageOf(3, page3), ...pageOf(4, page4), ...pageOf(5, ["Declaration"])].join("\n");
+  const HEAD = ["Material facts", `${"".padEnd(44)}Yes No`];
+  const basement = fact("Yes", "The premises has a basement [x] [ ]");
+  const listed = fact("No", "The premises is listed [ ] [x]");
+
+  it("reads by order across a page break when only repeated page lines stand between the header and the boxes", () => {
+    expect(proveTickReading(broken(HEAD, ROWS), basement)).toEqual({ ok: true, word: "Yes" });
+    expect(proveTickReading(broken(HEAD, ROWS), listed)).toEqual({ ok: true, word: "No" });
+    expect(proveTickReading(broken(HEAD, ROWS), fact("No", "The premises has a flat roof [ ] [x]"))).toEqual({ ok: true, word: "No" });
+  });
+
+  it("proves nothing across a page break with a line that is not repeated between the header and the page marker", () => {
+    expect(proveTickReading(broken([...HEAD, "Answer each question"], ROWS), listed)).toEqual({ ok: false, reason: "no-header" });
+  });
+
+  it("proves nothing across a page break with a line that is not repeated between the page marker and the boxes", () => {
+    expect(proveTickReading(broken(HEAD, ["Material facts continued", ...ROWS]), listed)).toEqual({ ok: false, reason: "no-header" });
+  });
+
+  it("proves nothing across two page breaks", () => {
+    const text = [...pageOf(1, ["Contents"]), ...pageOf(2, HEAD), ...pageOf(3, []), ...pageOf(4, ROWS), ...pageOf(5, ["Declaration"])].join("\n");
+    expect(proveTickReading(text, listed)).toEqual({ ok: false, reason: "no-header" });
+  });
+
+  it("proves nothing across a page break when a box line of the previous page stands after the header", () => {
+    expect(proveTickReading(broken([...HEAD, narrow("The premises has a cellar", "[ ]   [x]")], ROWS), listed)).toEqual({ ok: false, reason: "no-header" });
+  });
+
+  it("proves nothing across a page break by order when a box line has another count of boxes", () => {
+    const three = [narrow("The premises has a flat roof", "[ ]   [x]   [ ]"), "", ...ROWS.slice(2)];
+    expect(proveTickReading(broken(HEAD, three), listed).ok).toBe(false);
+  });
+
+  // A label that wraps over 4 lines, with the boxes on its second line. The model quotes the label as one piece.
+  const WRAPPED = [
+    "Page 4",
+    `${"".padEnd(44)}Yes No`,
+    narrow("The premises has a flat roof", "[ ]   [x]"),
+    "The property or a property next to it has",
+    narrow("suffered from or shows any visible", "[ ]   [x]"),
+    "signs of damage by subsidence, heave or",
+    "landslip",
+    narrow("The premises is listed", "[x]   [ ]"),
+  ].join("\n");
+
+  it("reads a quote of one piece over 4 lines from the line that holds the boxes", () => {
+    const piece = "The property or a property next to it has suffered from or shows any visible [ ] [x] signs of damage by subsidence, heave or landslip";
+    expect(proveTickReading(WRAPPED, fact("No", piece))).toEqual({ ok: true, word: "No" });
+    expect(proveTickReading(WRAPPED, fact("No", ["The property or a property next to it has", "suffered from or shows any visible [ ] [x]", "signs of damage by subsidence, heave or", "landslip"]))).toEqual({ ok: true, word: "No" });
+  });
+
+  it("proves nothing for a quote of one piece over two box lines", () => {
+    const text = WRAPPED.replace("landslip", narrow("landslip", "[ ]   [x]"));
+    expect(proveTickReading(text, fact("Yes", "signs of damage by subsidence, heave or landslip [ ] [x] The premises is listed [x] [ ]"))).toEqual({ ok: false, reason: "box-count" });
   });
 });
