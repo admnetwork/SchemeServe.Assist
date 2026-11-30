@@ -878,12 +878,33 @@ Status: merged to `main` as `4b5b6b7` on 2026-11-30. Review fixes built, not mer
 
 #### Task 9t: Years at a previous address from two equal years, and tick marks as a value
 
-Status: planned 2026-11-30. Nic agreed ("Yes").
+Status: built, not merged (branch `fix/slice-5-task-9t`, 2026-11-30). New E3 hash `7d968709…8bb1`. E3 has not run with it. Planned 2026-11-30. Nic agreed ("Yes").
 
 1. **Years at a previous address = 0, proven by code.** Nic (2026-11-30): when the business was established in the same year as it was established at this address, it has never traded at another address, so years at a previous address is 0. Code proves it; the model does not infer it (the Task 9r review removed the model rule). For a choice or number question that `isPreviousAddressQuestion` names (years at a previous address, premises, location), code gives 0 (or the option "0") as a worked-out value that the person accepts, like "years since", only when two facts give a four-digit year each, one whose label names the business's start (established, started, trading since, incorporated) and one whose label names this address (at this address, at these premises, at this location), and the two years are equal. The note names both facts. Any other case leaves the question for the person. Tests: equal years give 0; different years give nothing; one year only gives nothing; labels that do not name the start or this address give nothing.
 2. **Tick marks are not a value.** In Nic's labs run the model gave the CCTV fact the value "[x] [ ]", so the yes-only list of Task 9q did not apply and Clef put "No" first. (a) extract-facts: the value of a tick-box fact is the option word that the marked box stands for (for example Yes or No from the column header), never the marks; when code cannot tell, the value is the marks and the next point applies. (b) Code: a misfit or mapped value that is only tick marks (`[x]`, `[ ]`, white space) never goes to Clef and never to the body; the decision shows the fact and all options for the person. Tests for (a) the prompt text and E3 hash, (b) the guard.
 
 **Acceptance:** the full suite passes; Nic's next labs run gives 2313yrstradeexpDB = 0 to accept, and CCTV does not show "No" first.
+
+**Build notes (2026-11-30):**
+- Sub-task 1: `previousAddressYears` in `derived.ts`. The existing derive path already gets every fact of the run with its label (`checked.facts` in `resolveDecisions`), so no new mechanism was needed. `derivedOf` in `resolve.ts` first calls `previousAddressOf`. It applies to a misfit, a derive, or a required decision with one part, on a question that `isPreviousAddressQuestion` names, with options or a number control. The value is a derived value, preselected, and waits for the person's accept (`DERIVED_NEEDS_ACCEPT`). It never goes to the body before the accept. Code gives 0, or the option that holds 0 (`matchOption`), only when all of these are true:
+  - At least one fact has a label that names the start of the business (established, started, trading since, incorporated) and no place.
+  - At least one fact has a label that names the start and this address, these premises, or this location.
+  - The value of each such fact is a four-digit year that a quote piece of the fact holds as a whole token, and all these years are equal.
+  - No fact has a label about a previous place (`isPreviousAddressQuestion`).
+  - Each fact of the decision is one of these facts.
+- The note names both facts: "0 years at a previous address: the fact "<label A>" and the fact "<label B>" both give the year <year>." When code proves no 0, a misfit or a derive with a calculation keeps `previous-address`, with a new text that says when code works out 0. A required decision gets no note. An option set that does not parse refuses with its own reason, after the proof of the years.
+- Sub-task 2a: rule 12 of extract-facts. The value of a tick box is the option word that the marked box stands for. The marks stay in the quote. When the model cannot tell, the value is the marks. Rule 12 is the one exception to rule 4. The reply rule is rule 13. New E3 hash `7d968709…8bb1`. The hash `d8be1ca9…2a42` of Task 9r stays as a `not.toBe`.
+- Sub-task 2b: `isTickMarks` in `check-mapping.ts` is true for a value of `[x]`, `[X]`, `[ ]`, and white space only. On a choice question such a value is a misfit with every option, also when an option has the same text. On any other question it blocks with `bad-value`, so it never goes to the body. A misfit of tick marks gets no Clef call (`wantsClef`, `clefAllowed`), and the row says "The value is only tick marks, so Clef gives no proposal. Choose the option that the marked box stands for." The value is not Yes, so the yes-only filter of Task 9q keeps every option.
+
+**Deviations:**
+- Sub-task 1: the label of the address fact must also name the start of the business, as "Year established at this address" does. A label that names this address alone, such as "Years at this address", is a count, not a start year, so code does not take it. A label of the start fact must name no place at all, so "Year established at the other site" does not count.
+- Sub-task 1: the plan named a choice or a number question. The build also needs one part, and a number control type for a question with no options. A text question gets no 0.
+- Sub-task 1: a misfit with no calculation on such a question can also get the 0, when its fact is one of the two facts.
+
+- Tests: RED commit `892aed1`. After it, the E3 hash test has the new hash as a `toBe`, and one resolve test reads the misfit value with `toMatchObject` for the type check.
+
+**Open points:**
+- A question about a previous address that is not required and that no fact maps to has no decision, so no 0 shows. Nic's labs run shows whether 2313yrstradeexpDB gets a decision.
 
 #### Task 18c: Vision model for PDF pages that are not read
 
