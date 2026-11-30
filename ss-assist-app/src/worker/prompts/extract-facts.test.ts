@@ -72,4 +72,20 @@ describe("the extract-facts prompt", () => {
     }
     expect(fixed).not.toContain("give the label and the value as quote pieces");
   });
+
+  // Task 9t, sub-task 2a: the model gave a CCTV fact the value "[x] [ ]", so the yes-only options of Task 9q did not
+  // apply, and Clef put No first. The value of a tick-box fact is the word that the marked box stands for.
+  it("states the rule for the value of a tick-box fact", () => {
+    const fixed = extractFactsFixedPart();
+    for (const words of [
+      "12. For a tick box, the value is the option word that the marked box stands for, such as Yes or No from the column header above the box, or the word beside the box",
+      "Never give the tick marks as the value",
+      "Keep the marks in the quote",
+      "When you cannot tell which word the marked box stands for, give the marks as the value",
+      "Rule 12 is the one exception to rule 4",
+      "13. Reply with the JSON object only",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
 });

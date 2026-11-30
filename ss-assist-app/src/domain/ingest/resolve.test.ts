@@ -766,3 +766,96 @@ describe("resolveDecisions: a Yes misfit beside another fact of the question", (
     expect(decision.message).not.toBe("The question has no options, so no value can fit it.");
   });
 });
+
+// Task 9t, sub-task 1 (Nic, 2026-11-30): when two facts give the same year for the start of the business and for the
+// start at this address, code offers 0 for the years at a previous address. The person accepts it. All values are
+// synthetic.
+describe("resolveDecisions: 0 years at a previous address from two equal years", () => {
+  const TEXT = `Year business established | 2023
+Year established at this address (yyyy) 2023
+Year business established again | 2021
+Year started at these premises | 2024`;
+  const counts = [0, 1, 2, 3, 4, 5].map((n) => ({ key: String(n), value: `c${n}` })).concat([{ key: "5+", value: "c5+" }]);
+
+  function previousSet() {
+    return setOf([
+      page("Page1", [
+        q("Start_Date", "InceptionDate"),
+        q("YearsPrevious", "Number", { text: "Number of years trading at a previous address?", required: true }),
+        q("YearsPreviousBand", "DropDown", { text: "Number of years trading at a previous address?", options: counts }),
+        q("YearsHere", "Number", { text: "Number of years trading at this address?", required: true }),
+      ]),
+    ]);
+  }
+
+  const start: Fact = { id: "p1", topic: "risk", label: "Year business established", value: "2023", source: "submission", quote: "Year business established | 2023" };
+  const here: Fact = { id: "p2", topic: "risk", label: "Year established at this address", value: "2023", source: "submission", quote: "Year established at this address (yyyy) 2023" };
+  const other: Fact = { id: "p3", topic: "risk", label: "Year business established again", value: "2021", source: "submission", quote: "Year business established again | 2021" };
+  const aside = (f: Fact): Disposition => ({ factId: f.id, state: "not relevant", reason: "Not asked." });
+  const draft = draftOf({ Start_Date: { value: "2026-12-19", source: "person" } });
+
+  function resolvePrevious(facts: Fact[], dispositions: Disposition[]) {
+    const checked = checkMapping({ facts, dispositions }, TEXT, previousSet(), "FirstPremium", { now: NOW, answers: { Start_Date: "2026-12-19" } });
+    return resolveDecisions(checked, previousSet(), "FirstPremium", { draft, today: "2026-11-27" });
+  }
+
+  const note = '0 years at a previous address: the fact "Year business established" and the fact "Year established at this address" both give the year 2023.';
+
+  it("offers 0 on the required decision of a number question, and waits for the person's accept", () => {
+    const decision = resolvePrevious([start, here], [aside(start), aside(here)]).find((item) => item.key === "required:YEARSPREVIOUS")!;
+    expect(decision.derived).toEqual({ value: "0", computed: 0, note, preselected: true });
+    expect(decision.closed).toBeNull();
+    const accepted = acceptDerived(draft, decision);
+    expect(accepted.ok && accepted.draft.get("YearsPrevious")).toEqual({ value: "0", source: "derived" });
+  });
+
+  it("offers the option 0 on a misfit with years since, and asks no Clef", () => {
+    const clarify: Disposition = { factId: start.id, state: "needs clarification", question: "How many years?", destination: { kind: "question", name: "YearsPreviousBand" }, conversion: "years since" };
+    const decision = one(resolvePrevious([start, here], [clarify, aside(here)]), "misfit");
+    expect(decision.derived).toEqual({ value: "c0", computed: 0, note, preselected: true });
+    expect(wantsClef(decision)).toBe(false);
+  });
+
+  it("offers nothing when the years differ, and the misfit keeps the refusal", () => {
+    const later: Fact = { id: "p4", topic: "risk", label: "Year started at these premises", value: "2024", source: "submission", quote: "Year started at these premises | 2024" };
+    const clarify: Disposition = { factId: start.id, state: "needs clarification", question: "How many years?", destination: { kind: "question", name: "YearsPreviousBand" }, conversion: "years since" };
+    const misfit = one(resolvePrevious([start, later], [clarify, aside(later)]), "misfit");
+    expect(misfit.derived).toBeNull();
+    expect(misfit.derivedRefused).toBe("previous-address");
+    const required = resolvePrevious([start, later], [aside(start), aside(later)]).find((item) => item.key === "required:YEARSPREVIOUS");
+    expect(required?.derived ?? null).toBeNull();
+    expect(required?.derivedRefused ?? null).toBeNull();
+  });
+
+  it("offers nothing from one year only, or when two facts of the start give different years", () => {
+    const decision = resolvePrevious([start], [aside(start)]).find((item) => item.key === "required:YEARSPREVIOUS")!;
+    expect(decision.derived).toBeNull();
+    expect(decision.derivedRefused).toBeNull();
+    const two = resolvePrevious([start, here, other], [aside(start), aside(here), aside(other)]).find((item) => item.key === "required:YEARSPREVIOUS")!;
+    expect(two.derived).toBeNull();
+  });
+
+  it("offers nothing for a question that is not about a previous address", () => {
+    const decision = resolvePrevious([start, here], [aside(start), aside(here)]).find((item) => item.key === "required:YEARSHERE")!;
+    expect(decision.derived).toBeNull();
+  });
+});
+
+// Task 9t, sub-task 2b: tick marks are not a value. A misfit whose value is only tick marks gets no Clef call. The
+// decision offers every option to the person. All values are synthetic.
+describe("resolveDecisions: a value that is only tick marks", () => {
+  const TEXT = "CCTV installed [x] [ ]";
+  const cctv = () => setOf([page("Page1", [q("CCTV", "DropDown", { options: ["No", "Internal", "External"].map((value) => ({ key: value, value })) })])]);
+  const marks: Fact = { id: "t1", topic: "risk", label: "CCTV installed", value: "[x] [ ]", source: "submission", quote: TEXT };
+
+  it("gets no Clef call and offers every option", () => {
+    const clarify: Disposition = { factId: marks.id, state: "needs clarification", question: "Which option?", destination: { kind: "question", name: "CCTV" } };
+    const checked = checkMapping({ facts: [marks], dispositions: [clarify] }, TEXT, cctv(), "FirstPremium", { now: NOW });
+    const clef = new Map<string, ClefProposal>([["misfit:CCTV", { option: "No", score: 0.99 }]]);
+    const decision = one(resolveDecisions(checked, cctv(), "FirstPremium", { clef }), "misfit");
+    expect(decision.value).toBe("[x] [ ]");
+    expect(wantsClef(decision)).toBe(false);
+    expect(decision.clef).toBeNull();
+    expect(decision.control).toEqual({ kind: "options", options: ["No", "Internal", "External"] });
+  });
+});

@@ -147,3 +147,33 @@ describe("decisionView: the answer that puts a required question in play", () =>
     ]);
   });
 });
+
+// Task 9t: the note of 0 years at a previous address names both facts, and a misfit of tick marks says why Clef gives
+// no proposal. All values are synthetic.
+describe("decisionView: Task 9t notes", () => {
+  it("shows the note of 0 years at a previous address on a required decision", () => {
+    const text = "Year business established | 2023\nYear established at this address (yyyy) 2023";
+    const previous = () => setOf([page("Page1", [q("YearsPrevious", "Number", { text: "Number of years trading at a previous address?", required: true })])]);
+    const facts: Fact[] = [
+      { id: "a", topic: "risk", label: "Year business established", value: "2023", source: "submission", quote: "Year business established | 2023" },
+      { id: "b", topic: "risk", label: "Year established at this address", value: "2023", source: "submission", quote: "Year established at this address (yyyy) 2023" },
+    ];
+    const aside = (id: string): Disposition => ({ factId: id, state: "not relevant", reason: "Not asked." });
+    const checked = checkMapping({ facts, dispositions: [aside("a"), aside("b")] }, text, previous(), "FirstPremium", { now: NOW });
+    const decision = resolveDecisions(checked, previous(), "FirstPremium", { draft: new Map(), today: "2026-11-27" }).find((item) => item.kind === "required")!;
+    const view = decisionView(decision, { text, facts: new Map(facts.map((item) => [item.id, item])), labels: optionLabels(previous()), invalid: new Map(), clefFailed: new Set() });
+    expect(view.status).toBe("derived-chose");
+    expect(view.notes).toContain('0 years at a previous address: the fact "Year business established" and the fact "Year established at this address" both give the year 2023.');
+  });
+
+  it("says that Clef gives no proposal for a value of tick marks", () => {
+    const text = "CCTV installed [x] [ ]";
+    const cctv = () => setOf([page("Page1", [q("CCTV", "DropDown", { options: ["No", "Internal", "External"].map((value) => ({ key: value, value })) })])]);
+    const marks: Fact = { id: "t", topic: "risk", label: "CCTV installed", value: "[x] [ ]", source: "submission", quote: text };
+    const clarify: Disposition = { factId: "t", state: "needs clarification", question: "Which option?", destination: { kind: "question", name: "CCTV" } };
+    const checked = checkMapping({ facts: [marks], dispositions: [clarify] }, text, cctv(), "FirstPremium", { now: NOW });
+    const decision = resolveDecisions(checked, cctv(), "FirstPremium", { draft: new Map() }).find((item) => item.kind === "misfit")!;
+    const view = decisionView(decision, { text, facts: new Map([[marks.id, marks]]), labels: optionLabels(cctv()), invalid: new Map(), clefFailed: new Set() });
+    expect(view.notes).toContain("The value is only tick marks, so Clef gives no proposal. Choose the option that the marked box stands for.");
+  });
+});
