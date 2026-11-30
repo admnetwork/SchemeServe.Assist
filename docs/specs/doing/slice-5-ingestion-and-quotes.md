@@ -261,6 +261,19 @@ The vision fallback (T18c, Nic's decisions of 2026-11-28):
 - In the review, each fact whose quote overlaps a page that the vision model read shows "Read from an image", and also "Not checked" when any such page is not checked (review O1). Code decides from the span of the quote (`findQuote`) and the span of each page. The mark shows on mapped facts, unused facts, facts with an issue, and the quotes of decisions.
 - A PDF with no page read goes on when the model maps it, so that the vision model reads its pages. When the vision model reads no page of it, the mapping does not start, and the person can answer by hand. By hand, the drop refuses such a PDF, as before.
 
+### Bundle drop
+
+Nic decided on 2026-11-30 (T18f) that one drop can take several files of one submission, and an email with its attachments.
+
+- The drop takes .txt, .md, .pdf, .docx, .eml, and .msg files, up to 30 MiB in all. One file that is not an email reads as before.
+- The browser reads a .eml file as MIME and a .msg file as an Outlook CFB file. A stream of a .msg file that cannot be read is skipped. The email gives the headers From, To, Cc, Date, and Subject, the plain body or the HTML body as text, and its attachments. An attached email is read the same way, one level deep.
+- The transcript holds each file that code read, in order: each email, then its attachments, then the other dropped files. A header line "File <n>: <name>" that code writes starts each file. A blank line separates two files. A file with the same bytes as an earlier file is read once and listed once. A file of another kind, or a file that code cannot read, is listed as not read.
+- Line numbers stay global to the transcript. The review shows the file name beside the line, such as "line 12 of broker-email.eml".
+- The quote check finds a quote in one file only. A quote that crosses a file header, or holds the text of a header, is refused.
+- The context shows a bundle row with the totals and one row for each file, with its own note.
+- A bundle over 200,000 characters is refused with the list of its files. Code never cuts the text.
+- The vision model reads no page of a bundle. The attach uploads the transcript of a bundle as `submission-bundle.txt`. Nic decides both later.
+
 ## What the experiment's last run shows
 
 Nic shared a screenshot of an experiment run on 2026-11-26. It used a synthetic property owners submission of 50,055 characters, written from a dev scheme that quotes. The run gave 46 facts. Confirm was blocked by about a dozen facts. Each became a chat question with a free text answer. The causes:

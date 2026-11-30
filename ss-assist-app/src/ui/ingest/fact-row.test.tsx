@@ -67,3 +67,11 @@ describe("FactRow: the amount of a sum insured goes to no question", () => {
     expect(row.queryByText("The amount of this fact goes to no question.")).toBeNull();
   });
 });
+
+// Task 18f: in a bundle, the line stays global to the transcript, and the file name shows beside it.
+describe("FactRow: a quote in a bundle of files", () => {
+  it("shows the line and the name of its file", () => {
+    const row = renderRow(fact({ quote: { start: 0, end: 2, line: 12, file: "broker-email.eml" } }));
+    expect(row.getByText("line 12 of broker-email.eml")).toBeTruthy();
+  });
+});

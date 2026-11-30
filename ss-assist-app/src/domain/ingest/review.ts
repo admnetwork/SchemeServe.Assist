@@ -33,7 +33,13 @@ export function findQuote(text: string, quote: string | readonly string[]): Quot
   const spans = findQuoteParts(text, quote);
   if (spans === null) return null;
   const first = spans[0]!;
-  return { start: first.start, end: spans[spans.length - 1]!.end, line: first.line };
+  return { start: first.start, end: spans[spans.length - 1]!.end, line: first.line, ...(first.file === undefined ? {} : { file: first.file }) };
+}
+
+// The place of a quote as the review shows it: "line 12", or "line 12 of <file name>" in a bundle (Task 18f). The line
+// is global to the transcript.
+export function lineText(span: { line: number; file?: string }): string {
+  return span.file === undefined ? `line ${span.line}` : `line ${span.line} of ${span.file}`;
 }
 
 // Where the quote of a fact is in the text (Task 9j): the span of the whole quote, the span of each piece to mark, the
@@ -51,7 +57,7 @@ export function factLocation(
   if (located === null) return { quote: null, marks: [], excerpt: fact.quote };
   const marks = located.spans;
   const first = marks[0]!;
-  const quote = { start: first.start, end: marks[marks.length - 1]!.end, line: first.line };
+  const quote = { start: first.start, end: marks[marks.length - 1]!.end, line: first.line, ...(first.file === undefined ? {} : { file: first.file }) };
   const excerpt = marks.map((span) => text.slice(span.start, span.end)).join(QUOTE_PIECE_SEPARATOR);
   let vision: VisionMark | null = null;
   for (const span of marks) {

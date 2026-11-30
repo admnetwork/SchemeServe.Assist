@@ -445,6 +445,16 @@ describe("DecisionRow: the answer that puts the question in play", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it("names the file of the fact line in a bundle (Task 18f)", () => {
+    const view = {
+      ...manualRowView(makeRow({ name: "RefNumber" })),
+      because: [[{ name: "Exempt", text: null, value: "No", source: { kind: "fact" as const, factId: "f2", label: "Below threshold", line: 9, file: "notes.txt" } }]],
+    };
+    render(<DecisionRow number={4} view={view} values={{}} onAnswer={vi.fn()} />);
+    const row = within(screen.getByRole("group", { name: "D4 RefNumber" }));
+    expect(row.getByText((_, element) => element?.tagName === "P" && element.textContent === "Shown because Exempt is No, from the fact Below threshold (line 9 of notes.txt).")).toBeTruthy();
+  });
+
   it("shows the fact as plain text when the row has no fact link", () => {
     const view = {
       ...manualRowView(makeRow({ name: "RefNumber" })),

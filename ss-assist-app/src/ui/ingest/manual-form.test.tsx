@@ -258,7 +258,7 @@ describe("the submission drop", () => {
     await openScheme();
     await openDrop();
     expect(proposalPanel().getByText("Drop a submission here, or paste its text")).toBeTruthy();
-    expect(proposalPanel().getByText(/One file, up to 200,000 characters/)).toBeTruthy();
+    expect(proposalPanel().getByText(/Up to 200,000 characters in all/)).toBeTruthy();
     expect(proposalPanel().getByRole("button", { name: "New business" }).getAttribute("aria-pressed")).toBe("true");
     // Slice 5 Task 16: with no case open, the adjustment is off, and the reason shows.
     expect((proposalPanel().getByRole("button", { name: "Adjustment" }) as HTMLButtonElement).disabled).toBe(true);
@@ -315,13 +315,17 @@ describe("the submission drop", () => {
     expect(await screen.findByText(SESSION_ENDED_MESSAGE)).toBeTruthy();
   });
 
-  it("refuses two files at once", async () => {
+  // Slice 5 Task 18f: two files in one drop give one bundle, with a bundle row and a row for each file.
+  it("reads two files at once as one bundle", async () => {
     await start();
     await openScheme();
     await openDrop();
     const zone = proposalPanel().getByRole("group", { name: "Submission drop" });
-    fireEvent.drop(zone, { dataTransfer: { files: [submissionFile("a.md"), submissionFile("b.md")] } });
-    await proposalPanel().findByText("Drop one submission at a time.");
+    fireEvent.drop(zone, { dataTransfer: { files: [submissionFile("a.md"), submissionFile("b.md", "Synthetic second file.")] } });
+    await contextPanel().findByText("Bundle of 2 files");
+    expect(contextPanel().getByText("2 files read.")).toBeTruthy();
+    expect(contextPanel().getByText("a.md")).toBeTruthy();
+    expect(contextPanel().getByText("File 2.")).toBeTruthy();
   });
 
   it("takes pasted text as a source", async () => {

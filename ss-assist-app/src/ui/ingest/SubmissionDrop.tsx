@@ -15,6 +15,7 @@ import {
 } from "../../domain/ingest/submission";
 import { unreadBlock } from "../../domain/ingest/pdf-layout";
 import type { ConvertRefusal, ConvertResult } from "./convert-file";
+import { readBundle, wantsBundle } from "./read-bundle";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The submission drop, artboard S01, with the build rules of design/README.md: the character limit, .txt and .md only
@@ -32,8 +33,13 @@ import { WorkingLine } from "../parts/WorkingLine";
 // off, and the reason shows.
 // Slice 5 Task 17: with such a case open on a renewable scheme, the purpose "Renewal" is offered. Otherwise it is off,
 // and the reason shows with the two conditions (artboard S11).
+// Slice 5 Task 18f: the drop takes several files in one action, and a .eml or .msg email. They become one bundle
+// (read-bundle.ts). One file that is not an email reads as before.
 
 const TEXT_ACCEPT = ".txt,.md,text/plain,text/markdown";
+
+// The email kinds of a bundle drop (Task 18f): .eml (message/rfc822) and Outlook .msg.
+const EMAIL_ACCEPT = ".eml,.msg,message/rfc822,application/vnd.ms-outlook";
 
 const LIMIT = SUBMISSION_MAX_CHARACTERS.toLocaleString("en-GB");
 
@@ -45,14 +51,13 @@ export const DROP_TEXT = {
   byModel: "Map it with the model",
   byHand: "Answer the required questions by hand",
   byHandNote: "By hand, no model reads the submission. Assist shows each required question that has no answer.",
-  kinds: `Text or Markdown, .txt or .md, or a PDF or DOCX file, which Assist converts to text. A PDF does not leave the browser. An image of each page that Assist cannot read goes to the vision model, for one request, when the model maps the submission. One file, up to ${LIMIT} characters.`,
+  kinds: `Text or Markdown, .txt or .md, a PDF or DOCX file, which Assist converts to text, or an email, .eml or .msg, with its attachments. A PDF does not leave the browser. An image of each page that Assist cannot read goes to the vision model, for one request, when the model maps one PDF. Drop several files of one submission together. Up to ${LIMIT} characters in all.`,
   converting: "Converting the file to text.",
   purpose: "What the submission is for",
   newBusiness: "New business",
   adjustment: "Adjustment",
   renewal: "Renewal",
   purposeNote: "New business makes a new case. An adjustment or a renewal changes the open On Cover case, with a new record.",
-  oneAtATime: "Drop one submission at a time.",
   unreadable: "Assist could not read the file.",
   sample: "Use the sample submission",
   sampleNote: "The sample opens the facts review on a fixed sample mapping, with no model call. Its questions are those of scheme 71616.",
@@ -144,8 +149,8 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, ad
   async function takeFiles(files: FileList | readonly File[] | null) {
     const list = files ? Array.from(files) : [];
     if (list.length === 0 || busy.current) return;
-    if (list.length > 1) return setRefusal(DROP_TEXT.oneAtATime);
-    const file = list[0];
+    if (wantsBundle(list)) return readAndTake(list);
+    const file = list[0]!;
     const toConvert = convertKind(file.name);
     if (toConvert !== null && convert) return convertAndTake(file, toConvert, convert);
     if (submissionKind(file.name) === null) return setRefusal(REFUSAL.kind);
@@ -159,6 +164,25 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, ad
     const result = readSubmission(file.name, text);
     if (!result.ok) return setRefusal(REFUSAL[result.reason]);
     setRefusal(null);
+    onSubmission(result.submission, mode, purpose);
+  }
+
+  // A bundle of files (Task 18f): each file is read, and the bundle becomes one submission.
+  async function readAndTake(list: readonly File[]) {
+    setRefusal(null);
+    const own = generation.current;
+    busy.current = true;
+    setConverting(true);
+    let result: Awaited<ReturnType<typeof readBundle>>;
+    try {
+      result = await readBundle({ files: list, convert });
+    } catch {
+      result = { ok: false, text: DROP_TEXT.unreadable };
+    }
+    if (own !== generation.current) return;
+    busy.current = false;
+    setConverting(false);
+    if (!result.ok) return setRefusal(result.text);
     onSubmission(result.submission, mode, purpose);
   }
 
@@ -252,7 +276,8 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, ad
           id={inputId}
           ref={input}
           type="file"
-          accept={convert ? `${TEXT_ACCEPT},.pdf,.docx,${CONVERT_MIME.pdf},${CONVERT_MIME.docx}` : TEXT_ACCEPT}
+          multiple
+          accept={convert ? `${TEXT_ACCEPT},${EMAIL_ACCEPT},.pdf,.docx,${CONVERT_MIME.pdf},${CONVERT_MIME.docx}` : `${TEXT_ACCEPT},${EMAIL_ACCEPT}`}
           hidden
           onChange={(event) => {
             const files = event.target.files;

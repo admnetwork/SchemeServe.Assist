@@ -4,7 +4,7 @@ import { createApiClient } from "../../client/api";
 import { signIn } from "../../client/auth";
 import { PASTED_FILE_NAME } from "../../client/documents";
 import type { Submission } from "../../domain/ingest/submission";
-import { ATTACH_STEP_TEXT, attachStep, submissionFile } from "./attach-step";
+import { ATTACH_STEP_TEXT, attachStep, BUNDLE_FILE_NAME, submissionFile } from "./attach-step";
 
 // Slice 5 Task 15, review R1 and R2. Synthetic data only.
 
@@ -76,6 +76,13 @@ describe("submissionFile", () => {
     const file = submissionFile({ name: "Pasted text", kind: "pasted", text: "Synthetic pasted", characters: 16 });
     expect(file.name).toBe(PASTED_FILE_NAME);
     expect(await file.content.text()).toBe("Synthetic pasted");
+  });
+
+  it("sends the transcript of a bundle under the fixed bundle name (Task 18f)", async () => {
+    const file = submissionFile({ name: "Bundle of 2 files", kind: "bundle", text: "File 1: a.txt\nSynthetic", characters: 22, files: [] });
+    expect(file.name).toBe(BUNDLE_FILE_NAME);
+    expect(BUNDLE_FILE_NAME).toBe("submission-bundle.txt");
+    expect(await file.content.text()).toBe("File 1: a.txt\nSynthetic");
   });
 
   it("keeps the dropped name, and sends the text when no original bytes are given", async () => {

@@ -15,8 +15,8 @@ import { checkConventions } from "../../domain/ingest/conventions";
 import { conventionSourceFor, type ConventionRead } from "./convention-sources";
 import { shownBecauseOf, withShownBecause, type ShownBecause } from "../../domain/ingest/shown-because";
 import type { DeriveRefusal } from "../../domain/ingest/derived";
-import { buildReview, factLocation, keepDecisions, openFactIds, optionLabels, withoutMarked, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
-import { submissionSource, type Submission } from "../../domain/ingest/submission";
+import { buildReview, factLocation, keepDecisions, lineText, openFactIds, optionLabels, withoutMarked, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
+import { submissionSources, type Submission } from "../../domain/ingest/submission";
 import type { Source } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
 import { summarizeQuestionSet } from "../../domain/question-set/summary";
@@ -80,6 +80,12 @@ export const INGEST_TEXT = {
   unexpected: "Assist stopped because of an unexpected error.",
   noPageRead: "The vision model read no page of the PDF, so the submission has no text to map. Paste the text, or answer the required questions by hand.",
 } as const;
+
+// The files of a bundle with the count of characters of each, for the note that the bundle is too large for the model.
+function bundleFilesText(submission: Submission): string {
+  const files = submission.files ?? [];
+  return `The files: ${files.map((file) => (file.notRead === undefined ? `${file.name} (${file.characters.toLocaleString("en-GB")} characters)` : `${file.name} (not read)`)).join(", ")}.`;
+}
 
 // True when the text of the submission is only the blocks of its pages not read: a PDF with no page read.
 function noPageRead(submission: Submission): boolean {
@@ -253,7 +259,7 @@ export function decisionView(
       {
         factId,
         text: excerpt,
-        locator: span === null ? null : `line ${span.line}`,
+        locator: span === null ? null : lineText(span),
         ...(vision === undefined ? {} : { vision }),
         ...(places === undefined ? {} : { places }),
       },
@@ -356,7 +362,7 @@ function becauseOf(shown: ShownBecause, context: Parameters<typeof decisionView>
       const fact = context.facts.get(source.factId);
       if (fact === undefined) return { ...condition, source: null };
       const span = factLocation(context.text, fact, context.visionPages).quote;
-      return { ...condition, source: { kind: "fact", factId: source.factId, label: fact.label ?? source.factId, line: span === null ? null : span.line } };
+      return { ...condition, source: { kind: "fact", factId: source.factId, label: fact.label ?? source.factId, line: span === null ? null : span.line, ...(span?.file === undefined ? {} : { file: span.file }) } };
     }),
   );
 }
@@ -788,8 +794,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       });
       if (outcome === null || !isCurrent(own)) return;
       if (!outcome.ok) {
-        setState({ kind: "failed", submission, text: outcome.text, byHand: true });
-        setNotRead([outcome.text]);
+        // A bundle too large for the model lists its files (Task 18f).
+        const text = outcome.text === MAPPING_TEXT.tooLarge && submission.kind === "bundle" ? `${outcome.text} ${bundleFilesText(submission)}` : outcome.text;
+        setState({ kind: "failed", submission, text, byHand: true });
+        setNotRead([text]);
         return;
       }
       const { result } = outcome;
@@ -824,7 +832,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       const controller = new AbortController();
       abort.current = controller;
       const readAt = new Date().toISOString();
-      setSources([submissionSource(submission, environment, readAt)]);
+      setSources(submissionSources(submission, environment, readAt));
       setState({ kind: "loading", submission });
       // The vision calls start now, beside the load, with no click (Nic's decision 4).
       const vision =
@@ -919,7 +927,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
             if (result === null) return;
             mapped = result.submission;
             setPageReads(result.reads);
-            setSources((current) => [submissionSource(mapped, environment, readAt), ...current.slice(1)]);
+            setSources((current) => [...submissionSources(mapped, environment, readAt), ...current.slice(submissionSources(submission, environment, readAt).length)]);
             if ((mapped.visionPages ?? []).length === 0 && noPageRead(mapped)) {
               setState({ kind: "failed", submission: mapped, text: INGEST_TEXT.noPageRead, byHand: true });
               setNotRead([INGEST_TEXT.noPageRead]);

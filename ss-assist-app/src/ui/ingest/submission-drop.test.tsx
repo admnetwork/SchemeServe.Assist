@@ -155,3 +155,34 @@ describe("SubmissionDrop with PDF and DOCX", () => {
     expect(convert).not.toHaveBeenCalled();
   });
 });
+
+// Slice 5 Task 18f: the drop takes several files in one action, and an email.
+describe("SubmissionDrop with a bundle of files", () => {
+  it("offers several files, .eml, and .msg in the file picker", () => {
+    const { input } = setup(vi.fn());
+    expect(input.multiple).toBe(true);
+    for (const accepted of [".eml", ".msg", ".pdf", ".txt"]) expect(input.accept).toContain(accepted);
+    expect(DROP_TEXT.kinds).toContain(".eml");
+    expect(DROP_TEXT.kinds).toContain(".msg");
+  });
+
+  it("gives one bundle submission for several files, in the order of the bundle", async () => {
+    const convert = vi.fn(async (): Promise<ConvertResult> => ({ ok: true, text: SYNTHETIC_LINE }));
+    const { onSubmission, input } = setup(convert);
+    const files = [new File(["Notes text"], "notes.txt"), new File([syntheticPdf()], "broker.pdf")];
+    fireEvent.change(input, { target: { files } });
+    await waitFor(() => expect(onSubmission).toHaveBeenCalledTimes(1));
+    const submission = onSubmission.mock.calls[0]![0];
+    expect(submission.kind).toBe("bundle");
+    expect(submission.text).toBe(`File 1: notes.txt\nNotes text\n\nFile 2: broker.pdf\n${SYNTHETIC_LINE}`);
+    expect(onSubmission.mock.calls[0]![1]).toBe("model");
+  });
+
+  it("shows the refusal of a bundle", async () => {
+    const { onSubmission, input } = setup(vi.fn());
+    fireEvent.change(input, { target: { files: [new File(["x"], "a.png"), new File(["y"], "b.png")] } });
+    expect((await screen.findByRole("alert")).textContent).toBe("Assist could not read any of the files.");
+    expect(onSubmission).not.toHaveBeenCalled();
+  });
+});
+

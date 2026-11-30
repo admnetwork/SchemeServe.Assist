@@ -1142,6 +1142,48 @@ Status: built, not merged (branch `fix/slice-5-accepted-in-play`, 2026-11-30). F
 - Nic checks D17 in his next labs run on 2313.
 - The manual form keeps an old message with the time of its check, as before.
 
+#### Task 18f: A bundle drop (several files and the broker's email)
+
+Status: built, not merged (branch `feat/slice-5-bundle-drop`, 2026-11-30). Planned 2026-11-30. Nic: "let's get a bundle drop going". With the architects' form (Heron case 16846058) all form pages now read, but the inception date, the limit of indemnity, the largest contract and the claims details are in the other documents of the submission (the broker's email and a signed claims statement), which Assist does not read. A Heron case arrives as a bundle: the converted email (.msg), the proposal or market presentation, and other attachments.
+
+**Build:**
+1. **Drop several files at once.** The drop accepts several files in one action (file picker with `multiple`, and a drop of several files), up to a total size limit. Accepted kinds: .txt, .md, .pdf, .docx (as today), plus .eml and .msg. An unknown kind is listed as "not read" with its name, and the others still read.
+2. **Email.** A .eml is parsed in the browser (MIME: headers From, To, Cc, Date, Subject; the text/plain body, or the text/html body as text; attachments). A .msg (Outlook, CFB/OLE) is parsed in the browser with a tolerant reader: a stream that cannot be read is skipped, never fatal (real Heron .msg files have a damaged entry). It reads the transport headers, the subject, the plain or HTML body, and the attachments (name and bytes). No new dependency unless it is small and maintained; a hand-written CFB reader is acceptable (it is about 150 lines). Attachments of an email become files of the bundle (one level deep; an attached email is read the same way, one more level at most).
+3. **One transcript with file sections.** The transcript of a bundle is each file in order (the email first, then its attachments in their order, then the other dropped files), each under a header line "File <n>: <name>" that code writes. Line numbers in the review stay global to the transcript; the review shows the file name beside the line ("line 12 of 16846058-email.eml"). A quote never spans two files (the quote check refuses a match that crosses a file header). Duplicate files (same bytes) are read once and listed once.
+4. **Sources.** The context shows one source row per file, with its own note (pages read, form field values, not read), and a bundle row with the totals.
+5. **Size.** The total text goes through the existing slicing and coverage rules; if the bundle is too large for the model, Assist says so and lists the files, never truncates silently.
+6. **Privacy.** Nothing is stored; the files stay in memory as today.
+
+**Tests:** synthetic .eml (plain, HTML, with a PDF attachment); a synthetic .msg built in the test (a small CFB with the needed streams) and one with a damaged stream; a bundle of three files (headers, order, global lines, file name in the review); a quote that would cross a file header is refused; duplicate files; an unknown kind; the size limit.
+
+**Acceptance:** the full suite passes; Nic drops the case 16846058 bundle (the email, the proposal form, the claims statement) and the review shows the inception date and the limit of indemnity with quotes from the email.
+
+**Build notes (2026-11-30):**
+- `domain/ingest/mime.ts` reads a .eml file: RFC 5322 headers with unfolding, RFC 6532 UTF-8 header values, RFC 2045 Content-Type, base64, and quoted-printable, RFC 2046 multipart and message/rfc822, RFC 2047 encoded words, RFC 2183 Content-Disposition, and RFC 2231 parameters. The plain body comes first. With no plain body, the HTML body becomes text: each block on its own line, a column gap after each table cell, and entities decoded after the tags are removed.
+- `domain/ingest/cfb.ts` reads a CFB file (MS-CFB 2.1 to 2.6) with a DataView. `domain/ingest/msg.ts` reads a .msg file (MS-OXMSG 2.1.3 and 2.2.2, tags of MS-OXPROPS): 007D, 0037, 1000, 1013, and each `__attach_version1.0_#N` with 3701 (binary, or an embedded message 000D), 3707, and 3704. Types 001F, 001E, and 0102. It is a port of the reference script `msg2eml.py`. A stream whose chain gives fewer bytes than its size cannot be read. The reader skips it and reads the rest.
+- `domain/ingest/file-bundle.ts` writes the transcript and finds the files again from the text (`fileSections`). `ui/ingest/read-bundle.ts` reads the dropped files in the order of the plan.
+- `quoteLocator` in `facts.ts` finds a quote in the body of each file alone, in the order of the files. So a quote and its pieces never cross a header. A span in a bundle has the name of its file, and the review shows "line 12 of 16846058-email.eml" with the global line. The fact row, the lists of the review, the "Shown because" line, the decision quotes, and the copy of the review use it.
+- Tests: RED commit `58718f4` (12 failed of 231 in 10 files: 4 test files did not load). A synthetic .msg is built in the test (`test/cfb-fixture.ts`), with streams in the mini stream and in normal sectors, an embedded message, and damaged streams.
+- The local check of the real Heron .msg (counts only, nothing printed or kept): 80 streams, none unreadable by this reader. Headers found: From yes, To yes, Subject yes, Cc no, Date no. Body 2,253 characters. 5 attachments: 1 .png and 4 .pdf.
+
+**Deviations:**
+- The vision model reads no page of a bundle. A PDF of a bundle with pages not read keeps the block of each page, and its row names the pages. The plan does not say. Vision runs for a drop of one PDF, as before.
+- A bundle has no original file. The attach uploads the transcript of the bundle, with the file headers, as `submission-bundle.txt`. The plan does not say.
+- The transcript of an email has a line "Attachments: <names>" after the headers, so the model sees which files the email holds.
+- A file that code did not read has no header and no number in the transcript. Its source row says why.
+- The quote finder knows a bundle from the text alone: a text that starts with "File 1: ". A quote never holds the text of a header. A bundle whose file holds a line that reads as the next header, after a blank line, is refused, so that code never splits a file wrongly.
+- In a bundle, the first file with a fit gives the spans, under any fold. The count of places adds the places of each file.
+- The total size limit is 30 MiB, three times the limit of one conversion. Each PDF or DOCX keeps the 10 MiB limit. The plan names no value.
+- One file that is not an email reads as before. The refusal "Drop one submission at a time." is gone.
+- An email attached to an attached email is listed as not read.
+- The note "too large for the model" of the mapping lists each file of a bundle with its count of characters.
+- The .msg reader reads an HTML body in the charset of its meta tag, else windows-1252, as the reference script does. It reads no other date than the transport headers, so the real file gives no Date line.
+
+**Open points:**
+- Nic decides whether the vision model reads the pages not read of a PDF in a bundle, such as a scanned claims statement.
+- Nic decides what the attach uploads for a bundle: the transcript, each original file, or the email only.
+- Nic's acceptance run with the case 16846058 bundle.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.

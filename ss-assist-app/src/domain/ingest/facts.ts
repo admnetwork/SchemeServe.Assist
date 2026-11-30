@@ -1,4 +1,5 @@
 import { isDerivation, type Derivation } from "./derived";
+import { fileSections } from "./file-bundle";
 
 // The evidence contract of a submission mapping: facts, dispositions, and destinations.
 // Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "The evidence contract". The design comes from the
@@ -154,8 +155,9 @@ export function quoteOfPieces(pieces: readonly string[]): { quote: string; quote
   return pieces.length > 1 ? { quote: pieces.join(QUOTE_PIECE_SEPARATOR), quoteParts: [...pieces] } : { quote: pieces[0] ?? "" };
 }
 
-// Where a quote piece is in the text: the offsets in the text and the line of its start, from 1.
-export type PieceSpan = { start: number; end: number; line: number };
+// Where a quote piece is in the text: the offsets in the text and the line of its start, from 1. In the transcript of a
+// bundle (Task 18f), file is the name of the file that holds the piece. The line stays global to the transcript.
+export type PieceSpan = { start: number; end: number; line: number; file?: string };
 
 // The finder of quotes in the text. It gives the span of each piece of a quote, or null when the quote is not in the
 // text. A quote is in the text when it matches under one of the folds: the quote and the text get the same fold, and
@@ -310,7 +312,29 @@ function wrappedLabels(text: string, lineStarts: readonly number[]): Map<string,
 
 // count is false on the paths that decide which quotes pass (quoteFinder, quoteMatcher). They then skip the whole-token
 // test of each place, and places is 1 (review R6). count is true on the review path (submissionLocator).
+// In the transcript of a bundle (Task 18f, file-bundle.ts), code finds the quote in the body of each file alone, in the
+// order of the files. So a quote, or the pieces of one quote, never cross a file header, and never hold the text of a
+// header, which code wrote. The first file with a fit gives the spans, with the global offsets and lines and the name
+// of the file. The count of places adds the places of each file with a fit. A text that is not a bundle is one body.
 export function quoteLocator(text: string, count = true): (quote: string | readonly string[]) => QuoteLocation | null {
+  const sections = fileSections(text);
+  if (sections === null) return bodyLocator(text, count);
+  const bodies = sections.map((section) => ({ section, locate: bodyLocator(text.slice(section.start, section.end), count) }));
+  return (quote) => {
+    let spans: PieceSpan[] | null = null;
+    let places = 0;
+    for (const { section, locate } of bodies) {
+      const found = locate(quote);
+      if (found === null) continue;
+      places += found.places;
+      spans ??= found.spans.map((span) => ({ start: span.start + section.start, end: span.end + section.start, line: span.line + section.firstLine - 1, file: section.name }));
+      if (!count) break;
+    }
+    return spans === null ? null : { spans, places };
+  };
+}
+
+function bodyLocator(text: string, count: boolean): (quote: string | readonly string[]) => QuoteLocation | null {
   const folds = QUOTE_FOLDS.map((fold) => ({ fold, ...foldQuoteText(text, fold) }));
   // The offset of the start of each line, from line 1.
   const lineStarts = [0];

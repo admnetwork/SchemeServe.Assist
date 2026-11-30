@@ -6,7 +6,7 @@ import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners
 import { checkMapping } from "./check-mapping";
 import type { Mapping } from "./facts";
 import { resolveDecisions } from "./resolve";
-import { buildReview, closedIn, factLocation, findQuote, findQuoteParts, issueKeyOf, keepDecisions, openFactIds, optionLabels, withoutMarked } from "./review";
+import { buildReview, closedIn, factLocation, findQuote, findQuoteParts, issueKeyOf, keepDecisions, lineText, openFactIds, optionLabels, withoutMarked } from "./review";
 
 // Slice 5 Task 10: the model of the facts review. Synthetic data only.
 
@@ -657,5 +657,17 @@ describe("buildReview: a fact settled by a closed decision", () => {
   it("gives no short line for a fact of an open decision", () => {
     const model = closedReview({});
     expect(model.pages.flatMap((page) => page.decided ?? [])).toEqual([]);
+  });
+});
+
+describe("lineText (Task 18f)", () => {
+  it("gives the line, and the file name in a bundle", () => {
+    expect(lineText({ line: 12 })).toBe("line 12");
+    expect(lineText({ line: 12, file: "broker-email.eml" })).toBe("line 12 of broker-email.eml");
+  });
+
+  it("gives the file of a fact in a bundle from factLocation", () => {
+    const text = ["File 1: a.eml", "From: a@example.test", "", "Limit: 1", "", "File 2: b.txt", "Limit: 2"].join("\n");
+    expect(factLocation(text, { quote: "Limit: 2" }).quote).toMatchObject({ line: 7, file: "b.txt" });
   });
 });

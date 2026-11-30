@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import type { DecisionKind } from "../../domain/ingest/resolve";
-import type { IssueFact } from "../../domain/ingest/review";
+import { lineText, type IssueFact } from "../../domain/ingest/review";
 import { plural } from "../text";
 import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
@@ -414,7 +414,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
                 </div>
                 <p className="fact-row__quote">
                   <q>{item.excerpt}</q>
-                  {item.quote !== null && <span className="decision-row__locator">{`line ${item.quote.line}`}</span>}
+                  {item.quote !== null && <span className="decision-row__locator">{lineText(item.quote)}</span>}
                   <QuotePlaces places={item.places} />
                   <VisionMarks mark={item.vision} />
                 </p>
@@ -469,7 +469,7 @@ function OpenFactRow({ item, ingest, actions, note }: { item: IssueFact; ingest:
       </div>
       <p className="fact-row__quote">
         <q>{item.excerpt}</q>
-        {item.quote !== null && <span className="decision-row__locator">{`line ${item.quote.line}`}</span>}
+        {item.quote !== null && <span className="decision-row__locator">{lineText(item.quote)}</span>}
         <QuotePlaces places={item.places} />
         <VisionMarks mark={item.vision} />
       </p>

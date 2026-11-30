@@ -1,4 +1,4 @@
-import { NO_AMOUNT_NOTE, type FactView } from "../../domain/ingest/review";
+import { lineText, NO_AMOUNT_NOTE, type FactView } from "../../domain/ingest/review";
 import { plainText } from "../plain-text";
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
@@ -37,7 +37,7 @@ export function FactRow({ fact, selected, onSelect }: FactRowProps) {
       </div>
       <p className="fact-row__quote">
         <q>{fact.excerpt}</q>
-        {fact.quote !== null && <span className="decision-row__locator">{`line ${fact.quote.line}`}</span>}
+        {fact.quote !== null && <span className="decision-row__locator">{lineText(fact.quote)}</span>}
         <QuotePlaces places={fact.places} />
         <VisionMarks mark={fact.vision} />
       </p>
