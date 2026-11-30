@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type DragEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source } from "../../domain/proposal";
 import { splitLookups, type LoadRefusal, type SplitLookup } from "../../domain/bundle/read";
@@ -8,7 +8,10 @@ import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { EXPORT_PANEL_TEXT, sizeText } from "./ExportPanel";
 import type { ImportChecked, ImportState } from "./useImport";
-import type { MappingChoice, MappingReview as Review } from "../../domain/bundle/mapping";
+import { buildImportPlan, importProposal, NO_EDITS, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
+import { bundleRecords, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
+import { validateProposal } from "../../domain/validate-proposal";
+import { ImportProposal } from "./ImportProposal";
 import { blockedText, MappingReview } from "./MappingReview";
 import type { MappingRead } from "./useMapping";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -16,7 +19,8 @@ import { WorkingLine } from "../parts/WorkingLine";
 // The import panel, slice 7 Task 6. Artboards E07 (entry and drop), E08 (bundle refused), and E09 (bundle summary).
 // The person drops a zip or the JSON files of a bundle. Assist checks the whole bundle against its manifest. A whole
 // bundle shows its source, cut, counts, and batches. Each problem shows with what to do, and blocks the next step.
-// "Map to <env>" opens the mapping review of Task 7 (MappingReview.tsx). The import proposal of Task 8 follows it.
+// "Map to <env>" opens the mapping review of Task 7 (MappingReview.tsx). "Build the proposal" opens the import proposal
+// of Task 8 (ImportProposal.tsx) under it. The proposal builds again on each choice and each edit. It writes nothing.
 // The panel shows on dev, labs, and beta only. LoopWorkspace does not offer it on live.
 
 export const IMPORT_TEXT = {
@@ -153,7 +157,7 @@ export function importReply(checked: ImportChecked, environment: EnvironmentName
 // The line in the conversation after the mapping review. It holds counts and environment names only.
 export function mappingReply(review: Review, environment: EnvironmentName): string {
   const { counts, mappings } = review;
-  return `I mapped ${plural(mappings.length, "mapping", "mappings")} to ${environment} by name. ${plural(counts.matched, "matches", "match")}. ${plural(counts.choice, "needs", "need")} your choice, ${plural(counts.create, "is", "are")} to create, and ${plural(counts.unresolved, "is", "are")} not resolved. I wrote nothing.`;
+  return `I mapped ${plural(mappings.length, "mapping", "mappings")} to ${environment} by name. On this first mapping, ${plural(counts.matched, "matches", "match")}. ${plural(counts.choice, "needs", "need")} your choice, ${plural(counts.create, "is", "are")} to create, ${plural(counts.unresolved, "is", "are")} not resolved, and ${plural(counts.broken, "is", "are")} broken on the source too. Your choices change these counts, and the mapping review shows the current counts. I wrote nothing.`;
 }
 
 // The loaded bundle as a source in Context. It holds the bundle id and counts only.
@@ -313,17 +317,37 @@ function ProblemList({ checked }: { checked: ImportChecked }) {
   );
 }
 
+// The line in the conversation after "Build the proposal". It holds counts and environment names only.
+export function proposalReply(plan: ImportPlan, environment: EnvironmentName): string {
+  const included = plan.steps.filter(({ included: on }) => on).length;
+  const base = `I built the import proposal: ${plural(plan.steps.length, "step", "steps")}, ${included} included, on ${environment}.`;
+  if (plan.ready) return `${base} Every id that a kept unit needs has a mapping. Confirm writes nothing yet. I wrote nothing.`;
+  return `${base} ${plural(plan.blocked.length, "unit is", "units are")} blocked by a mapping that is not resolved. Resolve it, or leave out those units. I wrote nothing.`;
+}
+
 export type ImportPanelProps = {
   environment: EnvironmentName;
   state: ImportState;
   onLoad: (files: File[]) => void;
+  // The account of the session, for the destination of each step.
+  accountId?: number | string;
+  // Called once each time the person presses "Build the proposal".
+  onBuilt?: (plan: ImportPlan) => void;
 } & MapProps;
 
-export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose }: ImportPanelProps) {
+export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose, accountId = "", onBuilt }: ImportPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const [over, setOver] = useState(false);
+  // The import proposal: shown after "Build the proposal", with the edits of the person. A new map drops both.
+  const [built, setBuilt] = useState(false);
+  const [edits, setEdits] = useState<ImportEdits>(NO_EDITS);
+  const mapped = mapping.status === "ready" ? mapping.mappings : undefined;
+  useEffect(() => {
+    setBuilt(false);
+    setEdits(NO_EDITS);
+  }, [mapped]);
 
   // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
   useEffect(() => {
@@ -343,6 +367,16 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
 
   const checked = state.status === "checked" ? state : undefined;
   const whole = checked && checked.check.problems.length === 0 ? checked.check.manifest : undefined;
+  const files = checked?.files;
+  const records = useMemo(() => (files && whole ? bundleRecords(files, whole) : []), [files, whole]);
+  const targetInsurers = mapping.status === "ready" ? mapping.target.insurers : undefined;
+  const planFor = (next: ImportEdits): ImportPlan | undefined =>
+    whole && review && targetInsurers ? buildImportPlan({ manifest: whole, records, review, environment, targetInsurers, edits: next }) : undefined;
+  const plan = useMemo(() => (built ? planFor(edits) : undefined), [built, edits, whole, records, review, environment, targetInsurers]);
+  const issues = useMemo(
+    () => (plan && whole ? validateProposal(importProposal(plan, { manifest: whole, accountId, sources: [], notRead: [] })) : []),
+    [plan, whole, accountId],
+  );
   const refused = state.status === "refused";
   // The loop strip of E08 and E09. Load ends with the check. Act and Apply wait for the mapping review (Task 7).
   const loadStatus =
@@ -353,12 +387,19 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
           ? "bundle loaded"
           : plural(checked.check.problems.length, "problem in the bundle", "problems in the bundle")
         : "no bundle loaded";
-  const mapped = whole && mapping.status === "ready" && review ? review : undefined;
-  const actStatus = mapped ? blockedText(mapped) : mapping.status === "reading" ? "reading the target" : "not started";
+  const reviewed = whole && mapping.status === "ready" && review ? review : undefined;
+  const ready = plan !== undefined && plan.ready && issues.length === 0;
+  const actStatus = plan
+    ? `${plural(plan.steps.length, "step", "steps")} drafted`
+    : reviewed
+      ? blockedText(reviewed)
+      : mapping.status === "reading"
+        ? "reading the target"
+        : "not started";
   const stages: Stage[] = [
     { name: "Load", status: loadStatus, done: whole !== undefined, current: !whole },
-    { name: "Act", status: actStatus, done: false, current: whole !== undefined },
-    { name: "Apply", status: "nothing to apply", done: false, current: false },
+    { name: "Act", status: actStatus, done: plan !== undefined, current: whole !== undefined && plan === undefined },
+    { name: "Apply", status: plan ? (ready ? "ready, Confirm writes nothing yet" : "blocked") : "nothing to apply", done: false, current: plan !== undefined },
   ];
   const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over", refused && "submission-drop__zone--refused"].filter(Boolean).join(" ");
 
@@ -382,16 +423,24 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
           {mapping.reason}
         </p>
       )}
-      {whole && mapped && mapping.status === "ready" && (
+      {whole && reviewed && mapping.status === "ready" && (
         <MappingReview
           schemeName={whole.source.schemeName}
           sourceEnvironment={whole.source.environment}
           environment={environment}
-          review={mapped}
+          review={reviewed}
           insurers={mapping.target.insurers}
           lookups={mapping.target.lookups}
           onChoose={onChoose}
+          onBuild={() => {
+            setBuilt(true);
+            const next = planFor(edits);
+            if (next) onBuilt?.(next);
+          }}
         />
+      )}
+      {plan && targetInsurers && (
+        <ImportProposal plan={plan} issues={issues} environment={environment} targetInsurers={targetInsurers} edits={edits} onEdit={setEdits} />
       )}
       {checked && !whole && <ProblemList checked={checked} />}
       <div
@@ -418,6 +467,7 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
         </label>
         <input
           id={inputId}
+          name="bundle files"
           ref={input}
           type="file"
           multiple

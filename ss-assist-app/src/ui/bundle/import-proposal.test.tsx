@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BLOCKED_UNITS, keyOf, MANIFEST, plan, RESOLVING, reviewOf, TARGET } from "../../../test/import-plan";
+import { BLOCKED_UNITS, keyOf, MANIFEST, MAPPINGS, plan, RECORDS, RESOLVING, reviewOf, TARGET } from "../../../test/import-plan";
+import { encodeBatchFile } from "../../domain/bundle/manifest";
+import { unitKeyText } from "../../domain/bundle/types";
 import { importProposal, NO_EDITS, planUnitKey, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
 import { validateProposal } from "../../domain/validate-proposal";
-import { mappingReply } from "./ImportPanel";
+import { ImportPanel, mappingReply } from "./ImportPanel";
 import { ImportProposal } from "./ImportProposal";
 import { MappingReview } from "./MappingReview";
 
@@ -124,6 +126,46 @@ describe("The import proposal", () => {
 
   it("gives every form field an id or a name, and no name twice", () => {
     renderProposal(plan(RESOLVING));
+    expect(fieldsWithoutName()).toEqual([]);
+    const names = namesOf();
+    expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe("The import panel", () => {
+  // The batch files of the fixture, so that the panel reads the records of the bundle.
+  function files(): Map<string, Uint8Array> {
+    const byUnit = new Map(MANIFEST.units.map((unit) => [unitKeyText(unit), unit.batch]));
+    const map = new Map<string, Uint8Array>();
+    for (const batch of MANIFEST.batches) {
+      const records = RECORDS.filter(({ unit }) => byUnit.get(unitKeyText(unit)) === batch.file);
+      map.set(batch.file, encodeBatchFile(MANIFEST.bundleId, batch.file, records));
+    }
+    return map;
+  }
+
+  it("builds the proposal under the mapping review, says it once in the conversation, and names every form field", () => {
+    const onBuilt = vi.fn();
+    const state = { status: "checked" as const, files: files(), check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-11-30T10:00:00Z" };
+    render(
+      <ImportPanel
+        environment="dev"
+        state={state as never}
+        onLoad={() => {}}
+        mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
+        review={reviewOf()}
+        onMap={() => {}}
+        onChoose={() => {}}
+        accountId={4471}
+        onBuilt={onBuilt}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(onBuilt).toHaveBeenCalledOnce();
+    const steps = within(screen.getByRole("list", { name: "Steps" }));
+    expect(steps.getByText("Create the scheme")).toBeTruthy();
+    expect(steps.getByText("Create 3 rules from rules-1.json")).toBeTruthy();
+    expect((screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(fieldsWithoutName()).toEqual([]);
     const names = namesOf();
     expect(new Set(names).size).toBe(names.length);

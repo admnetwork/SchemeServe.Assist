@@ -94,6 +94,8 @@ export type ImportPlan = {
   schemeName: string;
   primaryCategory?: TargetItem;
   insurers: SchemeInsurer[];
+  // The insurers of the source scheme that the person removed, so that the panel can put them back.
+  removedInsurers: { key: string; name: string }[];
   steps: ImportStep[];
   leftOut: LeftOutUnit[];
   blocked: BlockedUnit[];
@@ -260,9 +262,13 @@ export function buildImportPlan({ manifest, records, review, environment, target
 
   // The insurers of the new scheme: the insurers of the source scheme less the removed ones, then the added ones.
   const insurers: SchemeInsurer[] = [];
+  const removedInsurers: { key: string; name: string }[] = [];
   for (const insurer of manifest.scheme.insurers) {
     const key = mappingKey("insurer", insurer.sourceId);
-    if (removed.has(key)) continue;
+    if (removed.has(key)) {
+      removedInsurers.push({ key, name: insurer.name || String(insurer.sourceId) });
+      continue;
+    }
     const mapping = byKey.get(key);
     const create = mapping?.state === "create" && mapping.create?.kind === "insurer";
     const name = create && mapping.create?.kind === "insurer" ? mapping.create.fields.name : insurer.name;
@@ -630,6 +636,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
     schemeName,
     ...(primaryCategory ? { primaryCategory } : {}),
     insurers,
+    removedInsurers,
     steps,
     leftOut,
     blocked,
