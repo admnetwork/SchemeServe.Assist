@@ -784,6 +784,8 @@ Year started at these premises | 2024`;
         q("YearsPrevious", "Number", { text: "Number of years trading at a previous address?", required: true }),
         q("YearsPreviousBand", "DropDown", { text: "Number of years trading at a previous address?", options: counts }),
         q("YearsHere", "Number", { text: "Number of years trading at this address?", required: true }),
+        q("YearLeft", "Number", { text: "What year did you leave your previous premises?", required: true }),
+        q("RentBefore", "Money", { text: "Annual rent at previous premises", required: true }),
       ]),
     ]);
   }
@@ -835,6 +837,14 @@ Year started at these premises | 2024`;
     expect(two.derived).toBeNull();
   });
 
+  // Review R1 of Task 9t: only a question that asks a count of years takes the 0.
+  it("offers nothing for a previous-address question that asks no count of years", () => {
+    const decisions = resolvePrevious([start, here], [aside(start), aside(here)]);
+    expect(decisions.find((item) => item.key === "required:YEARLEFT")!.derived).toBeNull();
+    expect(decisions.find((item) => item.key === "required:RENTBEFORE")!.derived).toBeNull();
+    expect(decisions.find((item) => item.key === "required:YEARSPREVIOUS")!.derived?.value).toBe("0");
+  });
+
   it("offers nothing for a question that is not about a previous address", () => {
     const decision = resolvePrevious([start, here], [aside(start), aside(here)]).find((item) => item.key === "required:YEARSHERE")!;
     expect(decision.derived).toBeNull();
@@ -857,5 +867,64 @@ describe("resolveDecisions: a value that is only tick marks", () => {
     expect(wantsClef(decision)).toBe(false);
     expect(decision.clef).toBeNull();
     expect(decision.control).toEqual({ kind: "options", options: ["No", "Internal", "External"] });
+  });
+});
+
+// Task 9v (Nic, 2026-11-30): code proves the column of a marked tick box. A reading that code cannot prove waits for
+// the person's accept, with the model's value preselected. All layouts are synthetic.
+describe("checkMapping and resolveDecisions: the column of a tick box", () => {
+  // The boxes stand at column 40 and column 48, under Yes and No.
+  const row = (label: string, boxes: string) => `${label.padEnd(40)}${boxes}`;
+  const BOXES = "[ ]     [x]";
+  const PROVEN = ["Page 1", row("Statement", "Yes     No"), row("Listed building", BOXES), row("The business is not self contained", BOXES)].join("\n");
+  const UNPROVEN = ["Page 1", row("Listed building", BOXES), row("The business is not self contained", BOXES)].join("\n");
+  const tickSet = () =>
+    setOf([
+      page("Page1", [
+        q("Listed", "DropDown", { options: yesNo() }),
+        q("SCYN", "DropDown", { text: "Is the business self contained?", options: yesNo() }),
+      ]),
+    ]);
+  const listed: Fact = { id: "k1", topic: "risk", label: "Listed building", value: "No", source: "submission", quote: "Listed building [ ] [x]" };
+  const notSelf: Fact = { id: "k2", topic: "risk", label: "Not self contained", value: "No", source: "submission", quote: "The business is not self contained [ ] [x]" };
+  const toListed: Disposition = { factId: "k1", state: "mapped", destination: { kind: "question", name: "Listed" }, value: "No" };
+  const toSelf: Disposition = { factId: "k2", state: "mapped", destination: { kind: "question", name: "SCYN" }, value: "Yes", conversion: "The statement is negative, so the business is self contained: No under not self contained gives Yes." };
+  const run = (text: string) => checkMapping({ facts: [listed, notSelf], dispositions: [toListed, toSelf] }, text, tickSet(), "FirstPremium", { now: NOW });
+
+  it("sends a proven reading as today, and a value of the fact through its conversion", () => {
+    const checked = run(PROVEN);
+    expect(checked.answers).toEqual([
+      { factId: "k1", name: "Listed", value: "No" },
+      { factId: "k2", name: "SCYN", value: "Yes" },
+    ]);
+    expect(checked.issues.filter((issue) => issue.blocking)).toEqual([]);
+  });
+
+  it("holds back a reading that code cannot prove, and preselects the model's value for the person's accept", () => {
+    const checked = run(UNPROVEN);
+    expect(checked.answers).toEqual([]);
+    const decisions = resolveDecisions(checked, tickSet(), "FirstPremium", { draft: draftOf(), derivedNeedsAccept: false });
+    const self = decisions.find((item) => item.name === "SCYN")!;
+    expect(self.derived).toMatchObject({ value: "Yes", note: "Code cannot prove which column the marked box stands for.", preselected: true, by: "model" });
+    expect(self.closed).toBeNull();
+    expect(wantsClef(self)).toBe(false);
+    const accepted = acceptDerived(draftOf(), self);
+    expect(accepted.ok && accepted.draft.get("SCYN")).toEqual({ value: "Yes", source: "person" });
+    expect(decisions.find((item) => item.name === "Listed")!.derived).toMatchObject({ value: "No", by: "model" });
+  });
+
+  // Merge of Task 9v with Task 9u: a tick reading has the model's value, so it takes no convention.
+  it("gives a tick reading no convention", () => {
+    const conventions = new Map([["SCYN", { question: "SCYN", value: "No", condition: "no-answer" as const, basis: "A synthetic basis." }]]);
+    const decision = resolveDecisions(run(UNPROVEN), tickSet(), "FirstPremium", { draft: draftOf(), conventions }).find((item) => item.name === "SCYN")!;
+    expect(decision.derived?.by).toBe("model");
+    expect(decision.convention).toBeNull();
+  });
+
+  it("holds back a reading whose header word is not the fact value", () => {
+    const wrong: Fact = { ...listed, value: "Yes" };
+    const checked = checkMapping({ facts: [wrong], dispositions: [{ ...toListed, value: "Yes" }] }, PROVEN, tickSet(), "FirstPremium", { now: NOW });
+    expect(checked.answers).toEqual([]);
+    expect(checked.issues.filter((issue) => issue.blocking)).toHaveLength(1);
   });
 });

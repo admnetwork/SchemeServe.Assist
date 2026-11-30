@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { col, hide, page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
-import { checkMapping, type CheckOptions, type MappingIssue } from "./check-mapping";
+import { checkMapping, isTickMarks, type CheckOptions, type MappingIssue } from "./check-mapping";
 import { subLimitOf } from "./conversions";
 import type { Destination, Disposition, Fact, Mapping } from "./facts";
 
@@ -2116,5 +2116,16 @@ describe("checkMapping: a value that is only tick marks", () => {
     const checked = checkMapping({ facts: [marks], dispositions: [mapped(marks, question("AlarmNote"))] }, TEXT, alarmSet(), "FirstPremium", { now: NOW });
     expect(checked.answers).toEqual([]);
     expect(only(checked.issues, "bad-value")).toEqual([expect.objectContaining({ factId: marks.id, blocking: true })]);
+  });
+});
+
+// Review O2 and N1 of Task 9t: the forms of tick marks. A value of marks and words is not marks only. White space alone
+// is not marks: an empty value has its own checks.
+describe("isTickMarks", () => {
+  it.each(["[x]", "[X] [ ]", "[]", "[  ]", "(x)", "( )", "☐", "☑ ☐", "☒", "✓", "✔", "[✓]", "(✔)", "[☒] [☐]"])("is true for %s", (value) => {
+    expect(isTickMarks(value)).toBe(true);
+  });
+  it.each(["", "   ", "[x] Yes", "Yes", "x", "[ab]", "No [ ]"])("is false for %j", (value) => {
+    expect(isTickMarks(value)).toBe(false);
   });
 });

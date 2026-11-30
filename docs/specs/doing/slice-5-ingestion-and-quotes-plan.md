@@ -878,7 +878,7 @@ Status: merged to `main` as `4b5b6b7` on 2026-11-30. Review fixes built, not mer
 
 #### Task 9t: Years at a previous address from two equal years, and tick marks as a value
 
-Status: built, not merged (branch `fix/slice-5-task-9t`, 2026-11-30). New E3 hash `7d968709…8bb1`. E3 has not run with it. Planned 2026-11-30. Nic agreed ("Yes").
+Status: merged to `main` as `ac08085` (2026-11-30). The review fixes are built on branch `fix/slice-5-task-9t-review`, not merged. New E3 hash `ce41760e…749e`. E3 has not run with it. Planned 2026-11-30. Nic agreed ("Yes").
 
 1. **Years at a previous address = 0, proven by code.** Nic (2026-11-30): when the business was established in the same year as it was established at this address, it has never traded at another address, so years at a previous address is 0. Code proves it; the model does not infer it (the Task 9r review removed the model rule). For a choice or number question that `isPreviousAddressQuestion` names (years at a previous address, premises, location), code gives 0 (or the option "0") as a worked-out value that the person accepts, like "years since", only when two facts give a four-digit year each, one whose label names the business's start (established, started, trading since, incorporated) and one whose label names this address (at this address, at these premises, at this location), and the two years are equal. The note names both facts. Any other case leaves the question for the person. Tests: equal years give 0; different years give nothing; one year only gives nothing; labels that do not name the start or this address give nothing.
 2. **Tick marks are not a value.** In Nic's labs run the model gave the CCTV fact the value "[x] [ ]", so the yes-only list of Task 9q did not apply and Clef put "No" first. (a) extract-facts: the value of a tick-box fact is the option word that the marked box stands for (for example Yes or No from the column header), never the marks; when code cannot tell, the value is the marks and the next point applies. (b) Code: a misfit or mapped value that is only tick marks (`[x]`, `[ ]`, white space) never goes to Clef and never to the body; the decision shows the fact and all options for the person. Tests for (a) the prompt text and E3 hash, (b) the guard.
@@ -905,6 +905,45 @@ Status: built, not merged (branch `fix/slice-5-task-9t`, 2026-11-30). New E3 has
 
 **Open points:**
 - A question about a previous address that is not required and that no fact maps to has no decision, so no 0 shows. Nic's labs run shows whether 2313yrstradeexpDB gets a decision.
+
+**Review fixes (2026-11-30):**
+- R1: the question must also ask a count of years (`asksYearCount`): its text names "year" or "years", and it is not a calendar year question (`isYearQuestion`). "What year did you leave your previous premises?" and "Annual rent at previous premises" get no 0.
+- R2: the proof reads the quotes, not the labels of the model. The quote pieces of the start fact name the start and no place. The quote pieces of the address fact name the start and this address, these premises, or this location. When one quote holds the other, the two facts are one span, and code refuses. The quote pieces of each fact hold exactly one four-digit number, the fact value, so a range such as "2019 - 2023" or two years refuses. A label or a quote about a previous place refuses. The note still names the facts by their labels, so that the person can find them.
+- O1: the earlier-place words also take formerly (before or after the place noun), moved from, relocated, and previously traded. The start words no longer take incorporated, because a company can be incorporated before it trades.
+- O2: `isTickMarks` also takes "[]", "[  ]", "(x)", "( )", the boxes ☐, ☑, ☒ and the ticks ✓, ✔, alone or in brackets. A value of marks and words, such as "[x] Yes", is not marks only, and keeps its path.
+- N1: white space alone is not tick marks. A value needs at least one mark, because an empty value keeps its own checks. The comment and this plan now say so.
+- O3: rule 12 says that it also changes rules 10 and 11 for a tick box: the quote holds the label and the marks, and the value is the option word. New E3 hash `ce41760e…749e`. The hash `7d968709…8bb1` stays as a `not.toBe`.
+- R3 (a tick reading that goes to the body) is not changed here. Task 9v builds Nic's decision.
+- Tests: RED commit `40de781`. After it, the E3 hash test has the new hash. Nic's labs run shows whether 2313yrstradeexpDB gets a decision.
+
+#### Task 9v: Code proves the column of a tick box
+
+Status: built, not merged (branch `fix/slice-5-task-9t-review`, 2026-11-30). No prompt changed, so the E3 hash stays `ce41760e…749e`. Planned 2026-11-30. Nic's decision of 2026-11-30 on review point R3 of Task 9t ("Code proves the column"). Today a mapped value of a tick-box fact goes to the body when the model read the column header, such as Yes for "CCTV [x] [ ]" under a header "Yes No". Code does not check that reading.
+
+1. **When the proof applies.** A mapped disposition of a fact whose quote pieces hold a tick box of the transcript (`[x]` or `[ ]`), when the fact value is not itself in a quote piece as a whole token, and the fact value is not tick marks only (Task 9t).
+2. **The proof.** Code finds the fact's quote in the submission at one place only, and reads the line that holds its boxes. Exactly one box of the quote span is marked. Code goes up from that line, at most a fixed number of lines with text, to the nearest line with no box that holds at least two option words (Yes, No, Y, N, N/A, in any order). A page marker ends the search with no header. A blank line does not end it. A box line whose boxes do not stand under the header words refuses the proof. Each box of the quote span must stand under its own header word: the nearest word of the header line by column centre, with no other word as near, and the box overlaps that word by column. The word above the marked box is the reading.
+3. **Proven.** When the reading equals the fact value (folded, with no inverse for a negative statement), the mapped values go to the body as today. The proof covers the box reading only. A condition answer or a conversion of the fact, such as "The business is not self contained [ ] [x]" to a Yes, keeps its own path.
+4. **Not proven.** No header, two marks, a box between two words, a header word that is not the fact value, or a quote at more than one place: each mapped answer of the fact becomes a decision with the model's value preselected. It waits for the person's accept and never goes to the body before it. The note says "Code cannot prove which column the marked box stands for." The accept is the person's answer. Clef gets no call.
+5. **Tests.** Synthetic layouts: a "Yes No" header on its own line with boxes on later lines; a wrapped label with boxes on the upper line; "No Yes"; a page break between the header and the boxes; two marks; a box between two words; a header word that is not the value; a two-column header; a negative statement with a condition answer.
+
+**Acceptance:** the full suite passes; in Nic's next labs run, each tick-box answer either is proven or waits for his accept.
+
+**Build notes (2026-11-30):**
+- `tick-column.ts` holds `needsTickProof`, `proveTickReading`, and `isTickMarks` (moved from `check-mapping.ts`, which exports it again). Code has no real layout in the tests, because the presentations in `inputs/` are not copied.
+- Fix before merge (coordinator, 2026-11-30): a real transcript in layout mode puts a blank line between rows, and the header can stand more than 10 physical lines above the last box of a block. A blank line no longer stops the header search and does not count. Only a page marker stops it. `MAX_LINES_UP` counts lines with text and is 18: a block of 6 boxes with 2-line labels needs 12, and the measure is at least 15. A box line in between must still have each box under its own option word. Tests: such a synthetic block is proven, and a page marker between the header and the box proves nothing. RED commit `351b6f0`. The line-limit test now has 20 lines between the header and the box.
+- A word stands over a box when it is the nearest word of the header line by column centre, no other word is as near, it is an option word, and the box overlaps it with one column of slack on each side. Every word of the header line counts for "nearest", so a box under a label word fails.
+- Each box line between the header and the fact's line must also have each box under its own option word. A text line with no box between them is allowed, such as the second line of a wrapped label.
+- For a two-column header, only the boxes of the quote span count. A quote that spans both groups has two marks and fails.
+- `checkMapping` compares the reading with the fact value, folded. The plan says the mapped value. A plain answer maps the fact value, so the two are the same. For a negative statement the fact value is the box reading (No), and the mapped Yes comes through its conversion. A fact with more than one answer that code cannot prove blocks with `bad-value`.
+- Not proven: the answer is a misfit issue with `reading: true` and the model's value. `resolveDecisions` gives it the question's own control, no Clef call, and a derived view with `by: "model"`, `computed: null`, and the note. `DERIVED_NEEDS_ACCEPT` false does not close it. `acceptDerived` writes the answer with the source `person`, so the proposal never says that code worked it out.
+- UI: the row shows the mark "Model" and the status "The model read the tick box. Code cannot prove it. Not accepted yet." The button "Accept the N values that code worked out" leaves these rows out. Edits in `DecisionRow.tsx`, `useIngest.ts`, and `FactsReview.tsx` are one or two lines each.
+- Tests: RED commit `5a9fe42`. After it, the synthetic layout of the first resolve test was fixed: its boxes did not stand under the header, so the proven case failed for the layout, not for the code.
+
+- Merge with main (Tasks 9u, 9w, 18d review), 2026-11-30: a tick reading has a derived view, so `conventionFor` gives it no convention, and a test checks it. "Accept the N values that code worked out" counts the of-which decisions and leaves the tick readings out. "Copy the review as text" called a tick reading "worked out by code". It now says "(the model's reading, not proven by code)" and copies the state of the row. RED commit `7f9c140`.
+
+**Open points:**
+- A header word "Y" or "N" proves only a fact value "Y" or "N". A fact value "Yes" under "Y" waits for the person.
+- Nic checks a real layout in his next labs run. When a real block needs more than 18 lines with text, the reading waits for the person.
 
 #### Task 9u: Scheme conventions
 

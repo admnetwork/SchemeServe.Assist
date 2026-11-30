@@ -177,3 +177,21 @@ describe("decisionView: Task 9t notes", () => {
     expect(view.notes).toContain("The value is only tick marks, so Clef gives no proposal. Choose the option that the marked box stands for.");
   });
 });
+
+// Task 9v: a tick reading that code cannot prove shows the model's value with its own status, not as a value that
+// code worked out.
+describe("decisionView: a tick reading that code cannot prove", () => {
+  it("shows the note and the model status", () => {
+    const text = "Page 1\nListed building    [ ]    [x]";
+    const tickSet = () => setOf([page("Page1", [q("Listed", "DropDown", { options: [{ key: "Yes", value: "Yes" }, { key: "No", value: "No" }] })])]);
+    const listed: Fact = { id: "k", topic: "risk", label: "Listed building", value: "No", source: "submission", quote: "Listed building [ ] [x]" };
+    const disposition: Disposition = { factId: "k", state: "mapped", destination: { kind: "question", name: "Listed" }, value: "No" };
+    const checked = checkMapping({ facts: [listed], dispositions: [disposition] }, text, tickSet(), "FirstPremium", { now: NOW });
+    const decision = resolveDecisions(checked, tickSet(), "FirstPremium", { draft: new Map() }).find((item) => item.name === "Listed")!;
+    const view = decisionView(decision, { text, facts: new Map([[listed.id, listed]]), labels: optionLabels(tickSet()), invalid: new Map(), clefFailed: new Set() });
+    expect(view.notes).toContain("Code cannot prove which column the marked box stands for.");
+    expect(view.notes).not.toContain("The value No fits no option.");
+    expect(view.status).toBe("derived-chose");
+    expect(view.derived?.by).toBe("model");
+  });
+});

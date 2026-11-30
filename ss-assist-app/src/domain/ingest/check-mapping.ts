@@ -2,6 +2,7 @@ import { compositeSuffixes, parseControlType, type ControlType } from "../questi
 import type { QuestionSet } from "../question-set/types";
 import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenSplit, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
+import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
@@ -71,8 +72,10 @@ export type IssueDetail =
     // A value that joins names with t/a, t/as, or trading as, that is not the fact value, and that code cannot prove as
     // the join of the proposer name and the trading name (Task 9n, sub-task 3).
     | { kind: "join-value"; name: string }
-    // derivation names the calculation that code makes from the value before an option fits (T9f).
-    | { kind: "misfit"; name: string; value: string; options: string[]; derivation?: Derivation }
+    // derivation names the calculation that code makes from the value before an option fits (T9f). reading is true
+    // for a mapped value of a tick box whose column code cannot prove (Task 9v). value is then the model's value, which
+    // the decision preselects for the person's accept, and options is empty.
+    | { kind: "misfit"; name: string; value: string; options: string[]; derivation?: Derivation; reading?: true }
     // A number question that takes a value only after a calculation that code makes from the fact value (T9f).
     | { kind: "derive"; name: string; value: string; derivation: Derivation }
     | { kind: "lookup-not-read"; name: string; lookupId: string }
@@ -117,11 +120,11 @@ export function isNumberControl(controlType: string | null): boolean {
   return type !== null && NUMBER_TYPES.includes(type);
 }
 
-// True when the value holds only tick marks, "[x]" or "[ ]", and white space (Task 9t, sub-task 2). The transcript of a
-// PDF writes each tick box so. Marks are not a value: code cannot tell which option a marked box stands for.
-export function isTickMarks(value: string): boolean {
-  return /^\s*(?:\[[xX ]\]\s*)+$/u.test(value);
-}
+// The note of a tick reading that code cannot prove (Task 9v).
+export const TICK_READING_NOTE = "Code cannot prove which column the marked box stands for.";
+
+// isTickMarks lives in tick-column.ts with the proof of the column of a tick box (Task 9v).
+export { isTickMarks };
 
 // Core checks the Postcode part of these types (VD:334-338, VD:375-405).
 const POSTCODE_TYPES: readonly ControlType[] = ["Address", "Client.Address"];
@@ -273,6 +276,8 @@ type Outcome = { answers: MappedAnswer[]; disposition: Disposition; issue: Draft
 type Context = {
   behaviour: Map<string, QuestionBehaviour>;
   options: CheckOptions;
+  // False when the fact needs the proof of the column of its tick box, and code cannot prove it (Task 9v).
+  tickProven?: (fact: Fact) => boolean;
 };
 
 function postcodeForm(options: CheckOptions): RegExp | null {
@@ -410,6 +415,14 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
     const issue = formIssue(fact.id, target, part, name, choice.value, context.options);
     if (issue !== null) return { answers: [], disposition: filled, issue };
     answers.push({ factId: fact.id, name, value: choice.value });
+  }
+  // Task 9v: the value of a tick box fact that comes from a column header goes to the body only when code proves the
+  // column of the marked box. Else the one answer waits for the person's accept. The proof covers the box reading, the
+  // fact value. A conversion of the fact, such as a condition answer, keeps its own checks.
+  if (answers.length > 0 && context.tickProven !== undefined && !context.tickProven(fact)) {
+    if (answers.length !== 1) return { answers: [], disposition: filled, issue: { kind: "bad-value", factId: fact.id, blocking: true, name: label } };
+    const [only] = answers as [MappedAnswer];
+    return { answers: [], disposition: filled, issue: { kind: "misfit", factId: fact.id, blocking: true, name: only.name, value: only.value, options: [], reading: true } };
   }
   return { answers, disposition: filled, issue: null };
 }
@@ -569,7 +582,7 @@ function messageOf(issue: Draft): string {
       if (issue.whole === true) return 'The value is the whole amount, but the submission states an "of which" part of it right after. Take the part out, or answer the question yourself.';
       return 'The value is not an amount of the fact. Code cannot prove it as an amount less its "of which" part.';
     case "misfit":
-      return "The value fits no option of the question.";
+      return issue.reading === true ? TICK_READING_NOTE : "The value fits no option of the question.";
     case "derive":
       return "The question takes a number that code works out from the value.";
     case "lookup-not-read":
@@ -1125,7 +1138,17 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     return false;
   };
 
-  const context: Context = { behaviour, options };
+  // The proof of the column of each tick box fact, once for each fact (Task 9v).
+  const tickProofs = new Map<string, boolean>();
+  const tickProven = (fact: Fact): boolean => {
+    if (!needsTickProof(fact)) return true;
+    if (!tickProofs.has(fact.id)) {
+      const reading = proveTickReading(submission, fact);
+      tickProofs.set(fact.id, reading.ok && foldOption(reading.word) === foldOption(fact.value));
+    }
+    return tickProofs.get(fact.id)!;
+  };
+  const context: Context = { behaviour, options, tickProven };
   const dispositions: Disposition[] = [];
   let answers: MappedAnswer[] = [];
   const cover: CheckedMapping["cover"] = {};

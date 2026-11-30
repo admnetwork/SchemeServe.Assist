@@ -1,7 +1,7 @@
 import type { Decision } from "../../domain/ingest/resolve";
 import { NO_AMOUNT_NOTE, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
 import { plainText } from "../plain-text";
-import { becauseLines, KIND_LABEL, STATUS_TEXT, type DecisionView } from "./DecisionRow";
+import { becauseLines, DECISION_TEXT, KIND_LABEL, STATUS_TEXT, type DecisionView } from "./DecisionRow";
 
 // The facts review as plain text (Task 9q, sub-task 3, 2026-11-30), so that a person can compare a run with a case
 // offline. Code builds it from the review in memory, in the order of the review. The text holds case data, so it goes
@@ -25,6 +25,8 @@ function decisionValue(decision: Decision, view: DecisionView): string | null {
     const value = decision.closed.answers.map((answer) => (decision.closed!.answers.length > 1 ? `${answer.name} = ${answer.value}` : answer.value)).join(", ");
     return decision.closed.source === "convention" ? `${value} (convention)` : value;
   }
+  // A tick reading that code cannot prove is the model's value (Task 9v).
+  if (view.derived?.by === "model") return `${view.derived.value} (the model's reading, not proven by code)`;
   if (view.derived) return `${view.derived.value} (worked out by code)`;
   if (view.clef !== null) return `${view.clef.option} (Clef, ${Math.round(view.clef.score * 100)}%)`;
   if (view.convention) return `${view.convention.value} (convention, not accepted)`;
@@ -36,7 +38,7 @@ function decisionLines(rows: readonly { decision: Decision; view: DecisionView }
   return rows.flatMap(({ decision, view }) => {
     const name = view.text === null ? view.name : `${view.name} (${plainText(view.text)})`;
     const value = decisionValue(decision, view);
-    const status = STATUS_TEXT[view.status];
+    const status = view.status === "derived-chose" && view.derived?.by === "model" ? DECISION_TEXT.modelChose : STATUS_TEXT[view.status];
     const lines = [`D${decision.number} ${KIND_LABEL[view.kind]}: ${name}. State: ${status}${status.endsWith(".") ? "" : "."}${value === null ? "" : ` Value: ${value}.`}`];
     for (const quote of view.quotes) lines.push(`  Fact: "${quote.text}"${quote.locator === null ? "" : ` (${quote.locator})`}`);
     if (view.choices !== undefined && view.choices.length > 0) lines.push(`  Values of the facts: ${view.choices.join(", ")}`);

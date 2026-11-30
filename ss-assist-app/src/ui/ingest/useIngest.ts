@@ -1048,7 +1048,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   // "Accept the N values that code worked out": each open decision with a derived value (T9f).
   const acceptAllDerived = useCallback(() => {
-    const open = decisionsRef.current.filter((item) => item.closed === null && item.derived !== null);
+    // A model's reading of a tick box is not a value that code worked out (Task 9v).
+    const open = decisionsRef.current.filter((item) => item.closed === null && item.derived !== null && item.derived.by !== "model");
     typed.current = false;
     setDraft((current) => {
       let next = current;

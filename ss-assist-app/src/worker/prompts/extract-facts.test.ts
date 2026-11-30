@@ -83,6 +83,8 @@ describe("the extract-facts prompt", () => {
       "Keep the marks in the quote",
       "When you cannot tell which word the marked box stands for, give the marks as the value",
       "Rule 12 is the one exception to rule 4",
+      // Review O3 of Task 9t.
+      "Rule 12 also changes rules 10 and 11 for a tick box: the quote holds the label and the marks, and the value is the option word",
       "13. Reply with the JSON object only",
     ]) {
       expect(fixed).toContain(words);
