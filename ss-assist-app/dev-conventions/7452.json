@@ -1,0 +1,32 @@
+[
+  {
+    "question": "Jurisdiction",
+    "value": "Worldwide Ex USA & Canada",
+    "condition": "no-answer",
+    "basis": "Convention for this scheme: Worldwide Ex USA & Canada when the submission does not state the jurisdiction (378 of 378 recent cases)."
+  },
+  {
+    "question": "TerritorialLimits",
+    "value": "Worldwide Ex USA & Canada",
+    "condition": "no-answer",
+    "basis": "Convention for this scheme: Worldwide Ex USA & Canada when the submission does not state the territorial limits (376 of 378 recent cases)."
+  },
+  {
+    "question": "PIBusinessDescYN",
+    "value": "Yes",
+    "condition": "no-answer",
+    "basis": "Convention for this scheme: a wider business description is required when the submission does not say (375 of 378 recent cases)."
+  },
+  {
+    "question": "CoInsurance",
+    "value": "No",
+    "condition": "no-answer",
+    "basis": "Convention for this scheme: no co-insurance when the submission does not state it (378 of 378 recent cases)."
+  },
+  {
+    "question": "PIFireExcess",
+    "value": "0",
+    "condition": "no-answer",
+    "basis": "Convention for this scheme: fire excess 0 when the submission does not state it (350 of 378 recent cases)."
+  }
+]

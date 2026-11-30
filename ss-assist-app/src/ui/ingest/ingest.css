@@ -326,7 +326,8 @@
   border: 2px dashed var(--accent);
 }
 
-.decision-row__select--clef {
+.decision-row__select--clef,
+.decision-row__input--clef {
   border: 2px dashed var(--accent);
 }
 

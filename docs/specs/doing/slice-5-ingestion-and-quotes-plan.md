@@ -1024,6 +1024,34 @@ Status: built, not merged (branch `fix/slice-5-task-9w`, 2026-11-30). Planned 20
 - A number field shows no value in its input. As for "years since" on a number question, the row says "Worked out by code. Not accepted yet." with the note, and Enter or "Accept the N values that code worked out" accepts it.
 - The test of "no Mark as not needed" is on the review model: the fact is in none of the lists that show the mark. No render test.
 
+#### Task 9x: A value on the first line of a wrapped label, the worked-out number in its box, and neutral convention texts
+
+Status: built, not merged (branch `fix/slice-5-task-9x`, 2026-11-30). Planned 2026-11-30. Nic: build it; hold all merges until he says.
+
+1. **Quote fold for a value on line 1 of a wrapped label.** In Nic's labs run the model dropped 12 facts. Each is a label that wraps to a second line, with its value on the first line: the transcript has "Year business established   2023" then "(yyyy):"; the model quoted "Year business established (yyyy): 2023" (the whole label, then the value). The quote check refuses it, because the text is not in that order. Code accepts this one reorder as a fold that it proves: the quote (or one quote piece) equals, after the existing white-space and colon folds, "<A> <B> <V>" where the submission has a line "<A> <gap> <V>" and the next line with text "<B>" (or B over two lines at most), V is the last item of line A's text (after a column gap), and nothing else of either line is left out or moved. Optional punctuation the model adds between B and V (":" or ": ") is the existing colon fold. The fact's location is the span from A to V. Tests: the pub forms ("Year business established 2023" / "(yyyy):", "Turnover (next twelve 200,000" / "months) (£):", "All employees (inc. LOSC, No" / "trainees, apprentices) paid" / "below PAYE threshold:", "Loss of Licence" ... "Sum insured (£) 100,000" across lines), refusals (V not on line A, a word of A or B left out, two values on line A, B not the next text line).
+2. **The worked-out number shows in its box.** A worked-out value on a number question (years since, of-which remainder) shows in the number input before acceptance, marked as not accepted; editing it is the person's own value. Today the box stays empty and only the note shows the value.
+3. **Neutral convention texts.** Nic: users must not see the name of another product. The basis texts in `dev-conventions/2313.json` name no product: for example "Convention for this scheme: building age is taken as Post 1850 when the submission does not state it." Add a test that no convention basis in `dev-conventions/` contains a product name from a small deny list (Heron).
+
+**Acceptance:** the full suite passes; one E3 run; Nic's next labs run drops none of the 12 facts, shows 25,132 in the contents box, and shows no product name.
+
+**Build notes (2026-11-30):**
+- Sub-task 1: `wrappedLabels` in `facts.ts` lists each place of the fold once for each finder, at the first need, by its folded text. A line is a first line when it has exactly two parts after a column gap: A and V. B is the next line with text, or the next two lines with text, each with one part. The keys are "A B V", and "A B: V" when B does not end with a colon. A quote of one piece that is not in the text matches when it equals a key. In a quote in pieces, the places of the fold join the places of the piece. A place of the fold gives the span from A to V, and the next piece starts after the end of B. The order rules and the window of Tasks 9j and 9k do not change.
+- Sub-task 2: `TextControl` in `DecisionRow.tsx` shows a preselected derived value in a number box while the answer is empty, with the class `decision-row__input--clef` (dashed), the mark "Derived", and the Accept button "Accept the value that code worked out, <value>". The answer stays empty. An edit gives the person's value. The accept is the existing `acceptClef` path of the row.
+- Sub-task 3: `dev-conventions/2313.json` holds the five rows from the 2313 data (coordinator, 2026-11-30): `2313yrstradeexpDB` 0, `2313grillesYN` No, `2313shuttYN` No, `2313AgeBuildDB` Post 1850, `2313SontheDDB` Not yet assessed. The rows `CCTVRecord` (mixed data) and `CCTVOffsite` (the scheme default is already No) are removed. "Not yet assessed" is an exact option of `2313SontheDDB` in the labs set export of 2026-11-29. Each basis starts "Convention for this scheme: " and gives the count of recent cases.
+- Nic's decision of 2026-11-30, added to this task: `dev-conventions/7452.json` (professional indemnity, 5 rows) and `dev-conventions/15070.json` (household, 3 rows), from the stored final answers of recent cases, and `dev-conventions/README.md`. The local source already read any `<schemeId>.json`. A test now reads both files and checks that a longer file name such as `17452.json` does not match 7452.
+- Tests: RED commits `be1a6b1` (11 failed of 152 in the four files) and `d104998` (1 failed of 8). The product-name test reads every file of `dev-conventions/` with `import.meta.glob`. It is in `src/ui/ingest/convention-sources.test.ts`, not in the domain tests, because `domain/imports.test.ts` refuses a glob of a folder outside `src/domain`.
+- Timing: the 9j test (200,000 places of the first piece, no fit) took about 200 ms before and about 215 ms after, alone on a loaded machine, against the limit of 300 ms. A new test with 50,000 places of the fold and no fit takes about 130 ms.
+
+**Deviations:**
+- The tick-mark test of Task 9n changed. "Have you had any losses in the last 5 years? [ ] [x]" against the line "Have you had any losses in the        [ ] [x]" and the next line "last 5 years?" is now accepted as one quote. It is the same reorder, and the plan names a tick-box declaration as a pub form. The same quote in pieces stays refused.
+- The test of Task 9p "refuses the value after the last line of the label" changed for the same reason: the one-piece form is now accepted. Its two forms in pieces stay refused.
+- Known limit: B can be one or two lines, so a label that wraps over three lines can match with its third line left out. A test records it. The value still stands on the first line of the label.
+- A dropped colon is refused: "Year business established (yyyy) 2019" does not match when B is "(yyyy):".
+- A next line with a column gap holds another column, so it is never B. A first line with more than one column gap is never A.
+- The plan names the product deny list "(Heron)". The test also denies "Acturis".
+- The worked-out number shows in a number box only. A text or date box keeps its earlier form.
+- The plan asks for one E3 run. The coordinator said not to run E3. No prompt changed.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.

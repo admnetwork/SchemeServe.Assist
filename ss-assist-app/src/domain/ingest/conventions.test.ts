@@ -102,15 +102,14 @@ describe("checkConventions", () => {
 });
 
 describe("dev-conventions/2313.json", () => {
-  it("holds the first rows of the plan, each with the condition no-answer and a basis", () => {
+  it("holds the rows of the 2313 data (Task 9x), each with the condition no-answer and a basis", () => {
     const rows = parseConventionRows(scheme2313);
     expect(rows?.map((item) => [item.question, item.value, item.condition])).toEqual([
-      ["2313AgeBuildDB", "Post 1850", "no-answer"],
+      ["2313yrstradeexpDB", "0", "no-answer"],
       ["2313grillesYN", "No", "no-answer"],
       ["2313shuttYN", "No", "no-answer"],
-      ["CCTVRecord", "No", "no-answer"],
-      ["CCTVOffsite", "No", "no-answer"],
-      ["2313yrstradeexpDB", "0", "no-answer"],
+      ["2313AgeBuildDB", "Post 1850", "no-answer"],
+      ["2313SontheDDB", "Not yet assessed", "no-answer"],
     ]);
     // A basis names a pattern, not a case or a client: no case id or other long number.
     for (const item of rows ?? []) {
