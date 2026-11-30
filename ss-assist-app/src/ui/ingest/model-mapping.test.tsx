@@ -67,14 +67,21 @@ const FILE_NAME = "synthetic-submission.md";
 const TRADE_LINE = "Trade: synthetic widget polishing";
 const SHOP_LINE = "Shop trade: synthetic glass blowing";
 const YEAR_LINE = "Year built: 1990";
-const SUBMISSION_TEXT = `${SAMPLE_SUBMISSION_TEXT}${TRADE_LINE}\n${SHOP_LINE}\n${YEAR_LINE}\n`;
+const DESIGN_LINE = "Design work: 60 %";
+const SUBMISSION_TEXT = `${SAMPLE_SUBMISSION_TEXT}${TRADE_LINE}\n${SHOP_LINE}\n${YEAR_LINE}\n${DESIGN_LINE}\n`;
+// Task 9y: a gate on a FileLookup question. The platform stores the label of the lookup row as the answer, and the
+// trigger tests that label, as the real sets do (EQUAL String on the label). The lookup id and labels are made up.
+const TRADE_LOOKUP_ID = 9060;
+const TRADE_LOOKUP_PATH = `/datalookups/${TRADE_LOOKUP_ID}`;
 
 // The sample set, and a last page of 41 extra questions with a long list. A page with more than 40 questions is a unit
 // of its own, so the job has two units: the three sample pages, then the extra page.
 // With late, the extra page also has a required gate, a kind that the gate shows with the default "Shop", and a shop
 // trade that the kind "Shop" shows. The shop trade comes into play only after the person answers the gate Yes.
 // With choice, the extra page also has a short drop-down, "Kind of glass work", that a fact can misfit.
-function questionSet(late = false, choice = false) {
+// With gate, the extra page also has a required FileLookup gate, Trade_Kind, and a percentage that its label "Designers"
+// shows (Task 9y).
+function questionSet(late = false, choice = false, gate = false) {
   const set = sampleReviewSet();
   const trades = Array.from({ length: 256 }, (_, index) => ({ key: `Trade ${index + 1}`, value: `Trade ${index + 1}` }));
   const extra = [
@@ -90,6 +97,13 @@ function questionSet(late = false, choice = false) {
     );
     triggers.push(show("Shop_Kind", rule("Shop_Gate", "EQUAL", "String", "Yes")), show("Shop_Trade", rule("Shop_Kind", "EQUAL", "String", "Shop")));
   }
+  if (gate) {
+    extra.push(
+      q("Trade_Kind", "FileLookup", { required: true, text: "Trade", fileLookup: String(TRADE_LOOKUP_ID) }),
+      q("Design_Share", "Percentage", { text: "Share of design work" }),
+    );
+    triggers.push(show("Design_Share", rule("Trade_Kind", "EQUAL", "String", "Designers")));
+  }
   if (choice) extra.push(q("Glass_Kind", "DropDown", { text: "Kind of glass work", options: [{ key: "Blown", value: "Blown" }, { key: "Stained", value: "Stained" }] }));
   set.questionPages.push(page("Extra", extra, triggers, { pageTitle: "Extra details" }));
   return { ...set, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
@@ -101,11 +115,10 @@ function scheme() {
 
 type Body = { answers: { questionName: string; value: string }[] };
 
-function checkReply(body: Body) {
+function checkReply(body: Body, gate = false) {
   const values = new Map(body.answers.map((answer) => [answer.questionName, answer.value]));
-  const questions: Record<string, unknown> = {
-    YearBuilt: (values.get("YearBuilt") ?? "") === "" ? { isVisible: true, isValid: false, validationError: "This question is required" } : { isVisible: true, isValid: true },
-  };
+  const required = (name: string) => ((values.get(name) ?? "") === "" ? { isVisible: true, isValid: false, validationError: "This question is required" } : { isVisible: true, isValid: true });
+  const questions: Record<string, unknown> = { YearBuilt: required("YearBuilt"), ...(gate ? { Trade_Kind: required("Trade_Kind") } : {}) };
   const valid = Object.values(questions).every((entry) => (entry as { isValid: boolean }).isValid);
   return { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, status: valid ? "Valid" : "Invalid", pages: {}, questions };
 }
@@ -140,6 +153,8 @@ type ActOptions = {
   late?: boolean;
   // The set with the short drop-down Glass_Kind (questionSet).
   choice?: boolean;
+  // The set with the FileLookup gate Trade_Kind (questionSet, Task 9y).
+  gate?: boolean;
   extract?: () => Response | Promise<Response>;
   // The reply of the unit whose first page is pageId.
   unit?: (pageId: string, body: ActBody) => Response | Promise<Response> | undefined;
@@ -195,12 +210,14 @@ function routes(options: ActOptions = {}) {
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${DEV}/schemes/`]: () => json(200, { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [scheme()] }),
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
-    [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, questionSet(options.late, options.choice)),
-    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, questionSet(options.late, options.choice)),
-    [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, questionSet(options.late, options.choice)),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, questionSet(options.late, options.choice, options.gate)),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, questionSet(options.late, options.choice, options.gate)),
+    [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, questionSet(options.late, options.choice, options.gate)),
     [`${DEV}${INITIALISE_PATH}`]: () =>
       json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: [...sampleReviewDefaults(), ...(options.late ? [{ questionName: "Shop_Kind", value: "Shop" }] : [])], quoteType: "First Premium", quoteStage: "Quote" }),
-    [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body)),
+    [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body, options.gate)),
+    [`${DEV}${TRADE_LOOKUP_PATH}`]: () =>
+      json(200, { dataLookupId: TRADE_LOOKUP_ID, rowCount: 3, rows: [{ items: ["Builders", "B"] }, { items: ["Designers", "D"] }, { items: ["Surveyors", "S"] }] }),
   };
   return fakeFetch((url, init) => {
     const parsed = new URL(url, "https://assist.invalid");
@@ -546,6 +563,48 @@ describe("the model in the UI", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ kind: "misfit", value: "synthetic glass blowing", options: ["Bakery", "Florist"] });
     expect(actBodies(api, "choose-option")).toHaveLength(4);
+  });
+
+  // Task 9y (Nic's labs run, 2026-11-30): the person answers a gate on a FileLookup question. The held answer goes to the
+  // body, its fact maps, and a message of a check before the answer does not show for the gate that the person answered.
+  it("releases the answer that waits for a FileLookup gate, and shows no message of an earlier check for the gate", async () => {
+    const designFact = { id: "fact-17", topic: "submission", label: "Design share", value: "60", source: "submission", quote: DESIGN_LINE };
+    const design: Disposition = { factId: "fact-17", state: "mapped", destination: { kind: "question", name: "Design_Share" }, value: "60" };
+    const api = await openReview(
+      routes({
+        gate: true,
+        extract: () => json(200, { facts: [...FACTS, designFact], dropped: [], model: GLM, durationMs: 12000, issues: [] }),
+        unit: (pageId) => (pageId === "Extra" ? unitReply(["Extra"], [...EXTRA_DISPOSITIONS, design], 30500) : undefined),
+      }),
+    );
+    const checks = () => api.calls.filter((call) => call.url === `${DEV}${CHECK_PATH}`).map((call) => (JSON.parse(String(call.init.body)) as Body).answers);
+    // The first check runs on the load, before the answer. Core then calls the gate required.
+    await waitFor(() => expect(checks()).toHaveLength(1));
+    expect(checks()[0]!.some((answer) => answer.questionName === "Trade_Kind")).toBe(false);
+    expect(checks()[0]!.some((answer) => answer.questionName === "Design_Share")).toBe(false);
+    const gateName = /^D\d+ Trade_Kind$/;
+    const gate = within(proposalPanel().getByRole("group", { name: gateName }));
+    expect(gate.getByText(/Waiting for this answer: Design_Share shows when the answer is Designers/)).toBeTruthy();
+    fireEvent.click(await gate.findByRole("button", { name: "Designers" }));
+    await settle();
+    // One decision for the gate, closed by the person. No message of the check before the answer shows for it.
+    const groups = proposalPanel().getAllByRole("group", { name: gateName });
+    expect(groups).toHaveLength(1);
+    expect(within(groups[0]!).getByText("Answered by you")).toBeTruthy();
+    expect(proposalPanel().queryByText("This question is required for Trade_Kind")).toBeNull();
+    // The fact that waited for the gate is a mapped fact now.
+    expect(proposalPanel().getByText("Extra details: 1 fact mapped")).toBeTruthy();
+    expect(proposalPanel().getByRole("group", { name: "Fact Design share" })).toBeTruthy();
+    // A check with the current answers sends the gate answer and the released answer, and Core calls nothing invalid
+    // for the gate.
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Check now anyway" }));
+    await waitFor(() => expect(checks()).toHaveLength(2));
+    const second = checks()[1]!;
+    expect(second).toContainEqual({ questionName: "Trade_Kind", value: "Designers" });
+    expect(second).toContainEqual({ questionName: "Design_Share", value: "60" });
+    await settle();
+    expect(proposalPanel().getAllByRole("group", { name: gateName })).toHaveLength(1);
+    expect(proposalPanel().queryByText("This question is required for Trade_Kind")).toBeNull();
   });
 
   it("aborts the calls in flight when the person removes the submission", async () => {
