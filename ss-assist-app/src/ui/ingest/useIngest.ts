@@ -320,7 +320,8 @@ export function decisionView(
     clef,
     derived,
     labels: decision.formName === null ? undefined : context.labels.get(fold(decision.formName)),
-    choices: decision.kind === "conflict" ? decision.values : undefined,
+    // A conflict of a misfit and a fitted answer has no values to offer, so the row shows every option (review R1 of 9q).
+    choices: decision.kind === "conflict" && decision.values.length > 0 ? decision.values : undefined,
   };
 }
 

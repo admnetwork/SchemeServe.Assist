@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import type { DecisionKind } from "../../domain/ingest/resolve";
 import type { IssueFact } from "../../domain/ingest/review";
 import { plural } from "../text";
@@ -89,6 +89,8 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   const [announcement, setAnnouncement] = useState("");
   // The outcome of the last copy of the review as text.
   const [copyOutcome, setCopyOutcome] = useState("");
+  // A copy status is for the review as it was. A change of the review clears it (review N2 of Task 9q).
+  useEffect(() => setCopyOutcome(""), [review]);
   if (review === null) return null;
   // The text is built from the review in memory at the click, and goes only to the clipboard (Task 9q, sub-task 3).
   const copy = () => {

@@ -63,8 +63,9 @@ export type IssueDetail =
     | { kind: "lookup-not-read"; name: string; lookupId: string }
     | { kind: "bad-form"; name: string; form: "date" | "number" | "postcode" }
     | { kind: "postcode-form-unreadable"; name: string; pattern: string }
-    // with is the other fact, or null for the person's answer.
-    | { kind: "conflict"; name: string; with: string | null }
+    // with is the other fact, or null for the person's answer. misfit is true when the fact has a misfit on the name and
+    // the other fact a fitted answer (review R1 of Task 9q).
+    | { kind: "conflict"; name: string; with: string | null; misfit?: true }
     | { kind: "not-in-play"; name: string }
     | { kind: "in-play-unknown"; name: string }
     | { kind: "gate"; name: string; gate: string; gateValue: string }
@@ -1012,6 +1013,22 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     }
   }
 
+  // A misfit fact and a fitted answer of another fact on one name conflict (review R1 of Task 9q, 2026-11-30). Before, the
+  // fitted answer went to the body beside the misfit decision, and the person's pick for the misfit replaced it unseen.
+  // Now the fitted answer leaves the body, and the conflict decision shows both facts and every option of the question.
+  const misfitOf = new Map<string, string>();
+  for (const issue of issues) if (issue.kind === "misfit" && issue.blocking && issue.factId !== null && !misfitOf.has(fold(issue.name))) misfitOf.set(fold(issue.name), issue.factId);
+  const misfitPairs = new Set<string>();
+  answers = answers.filter((answer) => {
+    const owner = misfitOf.get(fold(answer.name));
+    if (owner === undefined || owner === answer.factId) return true;
+    if (!misfitPairs.has(`${owner} ${answer.factId}`)) {
+      misfitPairs.add(`${owner} ${answer.factId}`);
+      issues.push({ kind: "conflict", factId: owner, with: answer.factId, blocking: true, name: answer.name, misfit: true });
+    }
+    return false;
+  });
+
   // In play: the defaults, then the mapped answers, then the person's answers, as the body lays them. An answer that
   // is not in play leaves the body. A rule can read that answer, and a cell answer adds its row, so code works out the
   // triggers again on the body without it. Then an answer can leave, or come back when its question is in play again.
@@ -1074,7 +1091,14 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       const name = fold(partName(target, target.part));
       // A derive issue waits for its question in the same way (T9f).
       const misfit = issues.findIndex((issue) => (issue.kind === "misfit" || issue.kind === "derive") && issue.factId === factId && fold(issue.name) === name);
-      if (misfit >= 0) issues.splice(misfit, 1);
+      if (misfit >= 0) {
+        issues.splice(misfit, 1);
+        // The conflict of the misfit with a fitted answer waits in the same way (review R1 of Task 9q).
+        for (let index = issues.length - 1; index >= 0; index -= 1) {
+          const item = issues[index]!;
+          if (item.kind === "conflict" && item.misfit === true && item.factId === factId && fold(item.name) === name) issues.splice(index, 1);
+        }
+      }
     }
   }
   const { inPlay } = pass;
