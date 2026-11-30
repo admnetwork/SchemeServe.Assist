@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { fieldName } from "./field-name";
 import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan, type ImportStep, type NeededId } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
 import type { EnvironmentName } from "../../domain/environments";
@@ -78,7 +79,7 @@ function StepRow({ step, edits, onEdit }: { step: ImportStep; edits: ImportEdits
       <div className="export-row">
         <input
           id={id}
-          name={`import step ${step.key}`}
+          name={fieldName("import-step", step.key)}
           type="checkbox"
           checked={ownChoice}
           onChange={(event) =>
@@ -155,7 +156,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
       </h3>
       <input
         id={nameId}
-        name="import scheme name"
+        name="import-scheme-name"
         type="text"
         className="mapping-row__category"
         value={edits.schemeName ?? plan.schemeName}
@@ -204,7 +205,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
           <label htmlFor={addId}>{`Add an insurer of ${environment}`}</label>
           <select
             id={addId}
-            name="import add insurer"
+            name="import-add-insurer"
             className="mapping-row__picker"
             value=""
             onChange={(event) => {

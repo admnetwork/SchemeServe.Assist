@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { fieldName } from "./field-name";
 import {
   INSURER_FIELDS,
   insurerFieldsOf,
@@ -127,7 +128,7 @@ function TargetPicker({
   return (
     <select
       className="mapping-row__picker"
-      name={`target ${mapping.key}`}
+      name={fieldName("target", mapping.key)}
       aria-label={label}
       value={value}
       onChange={(event) => {
@@ -159,7 +160,7 @@ function InsurerForm({ mapping, fields, onChoose }: { mapping: ReviewedMapping; 
             <label htmlFor={id}>{label}</label>
             <input
               id={id}
-              name={`insurer ${mapping.key} ${field}`}
+              name={fieldName("insurer", mapping.key, field)}
               type="text"
               value={fields[field] ?? ""}
               aria-invalid={problem ? true : undefined}
@@ -188,7 +189,7 @@ function CategoryInput({ mapping, environment, onChoose }: { mapping: ReviewedMa
         className="mapping-row__category"
         type="text"
         inputMode="numeric"
-        name={`category ${mapping.key}`}
+        name={fieldName("category", mapping.key)}
         aria-label={`Category id on ${environment}`}
         value={text}
         onChange={(event) => {
