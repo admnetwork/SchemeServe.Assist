@@ -23,6 +23,7 @@ export const STATE_TEXT: Readonly<Record<MappingState, string>> = {
   choice: "Needs a choice",
   create: "Create",
   unresolved: "Not resolved",
+  broken: "Broken on the source too",
 };
 
 // The label of one row by id kind.

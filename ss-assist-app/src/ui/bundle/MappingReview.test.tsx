@@ -35,7 +35,7 @@ describe("The uses of a mapping", () => {
         schemeName="Synth Home"
         sourceEnvironment="labs"
         environment="dev"
-        review={{ mappings: [lookupRow(13)], counts: { matched: 0, choice: 0, create: 1, unresolved: 0 } }}
+        review={{ mappings: [lookupRow(13)], counts: { matched: 0, choice: 0, create: 1, unresolved: 0, broken: 0 } }}
         insurers={[]}
         lookups={[]}
         onChoose={() => {}}

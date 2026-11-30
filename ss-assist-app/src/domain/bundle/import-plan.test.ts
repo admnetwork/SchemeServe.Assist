@@ -191,7 +191,7 @@ const BLOCKED_UNITS = [planUnitKey({ kind: "rule", sourceId: 45 }), planUnitKey(
 
 function plan(choices: [string, MappingChoice][] = [], edits: Partial<ImportEdits> = {}): ImportPlan {
   const review = reviewMappings(MAPPINGS, new Map(choices), TARGET);
-  return buildImportPlan({ manifest: MANIFEST, records: RECORDS, review, environment: "dev", edits: { ...NO_EDITS, ...edits } });
+  return buildImportPlan({ manifest: MANIFEST, records: RECORDS, review, environment: "dev", targetInsurers: TARGET.insurers, edits: { ...NO_EDITS, ...edits } });
 }
 
 function proposalOf(built: ImportPlan) {
