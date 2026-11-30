@@ -755,7 +755,7 @@ Status: done. Branch `feat/slice-7-template-export`, merged to `main` on 2026-11
 
 #### Task 14: Template import
 
-Status: built, branch `feat/slice-7-template-import`, not merged yet. Commits `cef683f` (RED), `be5953a`, `5b6d7f5` (RED), `e3d1086`. Nic's manual check on dev is open. The two criteria about template ids in the saved set and the rules moved to Task 11, which runs after this task and maps those ids. Facts from Core at `e4dafc793` (DTA is `SchemeServe.DocumentTemplatesApi`):
+Status: built and reviewed, branch `feat/slice-7-template-import`, not merged yet. Commits `cef683f` (RED), `be5953a`, `5b6d7f5` (RED), `e3d1086`, then the review fixes `c937e6d` (RED) and `d3a26f8`. Nic's manual check on dev is open. The two criteria about template ids in the saved set and the rules moved to Task 11, which runs after this task and maps those ids. Facts from Core at `e4dafc793` (DTA is `SchemeServe.DocumentTemplatesApi`):
 
 - **The create.** `POST /documenttemplates/` is `DocumentTemplateController.Post` on the root route (`DTA/Controllers/DocumentTemplateController.cs:13`, `:24-40`). The body is `DocumentTemplateInput` (`DTA/Models/DocumentTemplate.cs:60-102`). `Name` is required, up to 200 characters (`:65`). Core checks the access of the user to the scheme and the insurer, inserts the row, and reads it again (`DTA/BLL/DocumentTemplateService.cs:40-55`). The answer is 200 with the record. A null result gives 400 "Something went wrong".
 - **The type sets the file extension.** `FileType` has PDF, DOC, DOCX, and QSD only (`DocumentTemplate.cs:44-50`). The create stores the extension `pdf`, `doc`, `docx`, or `qsd` from the type (`DTA/BLL/DocumentTemplateTranslationService.cs:93-100`). A change of the type is refused after the create (`DocumentTemplateService.cs:86-93`).
@@ -775,6 +775,19 @@ Decisions made while building:
 - After a failed attach that may have been sent, the step reads the template. A file link means that the attach took effect. No file link gives "outcome unknown".
 - The read-back compares each field of the create body, the file extension, and the file link. A difference fails the step, and the message names the field with no value.
 - The import map holds one entry for each created template: the key `mappingKey("template", <source id>)`, the kind `template`, the source id, the name, the target id, and `created`. The step saves it before the attach. A template that a rule names by document name only has no entry: the rule keeps its `DocumentName`.
+Nic's answers of 2026-11-30, after the first build:
+
+- An upload that a failed create or attach leaves unused stays in the upload store of SchemeServe. This is accepted. The step message, and so the run result and its download, names each one by its correlation id and message id, so that someone can clean it up.
+- A template of the map with no file gets the upload and the attach again on the next Confirm, with no Confirm of its own. This is accepted.
+- The proposal checks each template file (manager's answer, by the CLAUDE.md rule "validate every proposal before the UI shows it as ready"). See review R1 below.
+
+Fixes after the review of 2026-11-30:
+
+- R1: `buildImportPlan` runs `templateFileOf` on each template record. A wrong type, a wrong file extension, no file, bytes that are not base64, or a size that does not match makes the template unit open, with the reason. The proposal is not ready until the person leaves out the template, which leaves out each unit that needs it. The step keeps the same check as a second guard.
+- R2: tests for the two writes that may have been sent. After a 500 or a timeout on the create, the read of the new scheme's templates keeps one new template in the map, and the next run uploads and attaches only. None or several give "outcome unknown". After a failure other than 400 on the attach, a file link on the read means done, and no link means "outcome unknown".
+- O3: a test proves that the outcome, the read-back rows, each saved map, and the result download hold no `sig=` and no `blob.core.windows.net`.
+- N4: after a failed attach, the read that finds the file link is also the read-back.
+
 - The proposal no longer leaves out a held template. A unit that names a held template depends on the template step. A template that the bundle does not hold blocks its units, unless it is broken on the source too. The mapping review gives it the reason "The bundle does not hold this template. Leave out each unit that needs it, or export the bundle again with the template."
 
 **Description:** Write routes for `POST upload` of FileUploadsApi, `POST /documenttemplates`, and `:uploaddocument`. The template step runs before the question set. It creates each template on the new scheme, uploads the file, and reads it back. The question-set and rules steps map each template id and keep each `DocumentName`.
@@ -782,6 +795,7 @@ Decisions made while building:
 **Acceptance criteria:**
 - [x] Each template exists on the new scheme with its settings and file, by read-back. Evidence: `import-steps.test.ts`, "uploads the file, creates the template on the new scheme under the mapped insurer, attaches the file, and reads it back", and the two read-back failure tests.
 - [x] An extension that does not match the template type is refused before the upload. Evidence: `import-steps.test.ts`, "refuses before the upload ...", four cases, with no write.
+- [x] A template file that the step would refuse blocks the proposal before Confirm (review R1). Evidence: `import-plan.test.ts`, "blocks a template with ..., and is ready when the person leaves it out", five cases.
 - [x] The import map holds the source key and the target id of each template, for Task 11. Evidence: `import-steps.test.ts`, "puts the source key and the new id of each template in the import map, at once, for Task 11".
 - Moved to Task 11 on 2026-11-30: "No source template id remains in the saved set or in a rule, by read-back" and "Template ids in the set and in the rules point at the new templates".
 
