@@ -290,6 +290,44 @@ describe("buildManifest", () => {
     expect(result.manifest.cut.riskGroups).toEqual([{ sourceId: 11, name: "Buildings" }]);
   });
 
+  it("keeps the secondary category, the fields, the settings, and the left-out items of the scheme (Task 10a)", async () => {
+    const plain = input();
+    const scheme = {
+      ...plain.scheme,
+      secondaryCategory: { sourceId: 9, name: "" },
+      fields: [
+        { name: "description", value: "Synthetic shop cover" },
+        { name: "emailOnCreation", value: true },
+      ],
+      settings: [{ key: "DaysQuoteValid", value: "30" }],
+      leftOut: [{ item: "field" as const, name: "schemeSetLiveById", code: "scheme:user-id" as const, reason: "Synth reason" }],
+    };
+    const { manifest } = await built({ scheme });
+    expect(manifest.scheme).toEqual(scheme);
+  });
+
+  it("copies only the known fields of the scheme fields, settings, and left-out items, and no field the create does not take", async () => {
+    const extra = { userName: "synth.user", account: 99, token: "synth-token" };
+    const plain = input();
+    const { manifest } = await built({
+      scheme: {
+        ...plain.scheme,
+        secondaryCategory: { sourceId: 9, name: "", ...extra },
+        fields: [
+          { name: "lcid", value: 2057, ...extra },
+          { name: "schemeSetLiveById", value: 70808 },
+          { name: "accountId", value: 70202 },
+        ],
+        settings: [{ key: "DaysQuoteValid", value: "30", ...extra }],
+        leftOut: [{ item: "field", name: "isSharedScheme", code: "scheme:shared-scheme", reason: "Synth reason", ...extra }],
+      },
+    } as unknown as Partial<BuildManifestInput>);
+    for (const key of Object.keys(extra)) expect(keysOf(manifest)).not.toContain(key);
+    expect(manifest.scheme.fields).toEqual([{ name: "lcid", value: 2057 }]);
+    expect(JSON.stringify(manifest)).not.toContain("70808");
+    expect(JSON.stringify(manifest)).not.toContain("70202");
+  });
+
   it.each([
     ["itself", [{ file: "a.json", dependsOn: ["a.json"] }], { kind: "dependency-order", file: "a.json", dependsOn: "a.json" }],
     [

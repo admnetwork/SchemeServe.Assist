@@ -6,6 +6,7 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { checkBundle } from "../../domain/bundle/check";
+import { SCHEME_LEFT_OUT_TEXT } from "../../domain/bundle/scheme-record";
 import type { Manifest } from "../../domain/bundle/types";
 import { App } from "../App";
 
@@ -50,7 +51,22 @@ function setWithBuildings(): Json {
 }
 
 function scheme() {
-  return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, primaryCategoryId: 4, insurers: [5] };
+  return {
+    schemeId: SCHEME_ID,
+    name: SCHEME_NAME,
+    description: "Test only",
+    lcid: 2057,
+    currencyCode: "GBP",
+    masterAccountId: 7,
+    primaryCategoryId: 4,
+    insurers: [5],
+    colourRef: "",
+    schemeSetLiveById: 70808,
+    schemeSettings: [
+      { key: "DaysQuoteValid", value: "30" },
+      { key: "DefaultStatusChangeAllEmailTo", value: "team@example.test" },
+    ],
+  };
 }
 
 function page(items: unknown[], size = SEARCH_SIZE) {
@@ -166,7 +182,20 @@ describe("Export a question set", () => {
       insurers: [
         { sourceId: 5, name: "Synth Insurer", prefix: "SYN", policyRefPrefix: "SYNP", fullname: "Synth Insurer Limited", regulator: null, tradeDeclaration: null },
       ],
+      // Task 10a: the base fields and the settings of the scheme, less the user id and the email setting.
+      fields: [
+        { name: "colourRef", value: "" },
+        { name: "description", value: "Test only" },
+        { name: "lcid", value: 2057 },
+      ],
+      settings: [{ key: "DaysQuoteValid", value: "30" }],
+      leftOut: [
+        { item: "field", name: "schemeSetLiveById", code: "scheme:user-id", reason: SCHEME_LEFT_OUT_TEXT["scheme:user-id"] },
+        { item: "setting", name: "DefaultStatusChangeAllEmailTo", code: "scheme:email-setting", reason: SCHEME_LEFT_OUT_TEXT["scheme:email-setting"] },
+      ],
     });
+    expect(new TextDecoder().decode(files["manifest.json"])).not.toContain("example.test");
+    expect(new TextDecoder().decode(files["summary.md"])).toContain("- 3 fields and 1 setting of the scheme.");
     expect(manifest.batches.map((batch) => batch.file)).toEqual(["question-set-1.json"]);
     expect((await checkBundle(new Map(Object.entries(files)))).problems).toEqual([]);
     expect(new TextDecoder().decode(files["summary.md"])).toContain("staff names");

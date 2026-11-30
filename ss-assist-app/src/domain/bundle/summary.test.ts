@@ -136,3 +136,42 @@ describe("bundleSummary counts of historic items", () => {
     expect(text).not.toContain(HISTORIC_TEXT["missing-question"]);
   });
 });
+
+describe("bundleSummary scheme fields and settings (Task 10a)", () => {
+  it("gives the count of fields and settings, the secondary category, and each item left out with the reason", () => {
+    const text = bundleSummary(
+      manifest({
+        scheme: {
+          primaryCategory: { sourceId: 4, name: "" },
+          insurers: [],
+          secondaryCategory: { sourceId: 9, name: "" },
+          fields: [
+            { name: "lcid", value: 2057 },
+            { name: "renewable", value: true },
+          ],
+          settings: [
+            { key: "DaysQuoteValid", value: "30" },
+            { key: "AllowZeroPremium", value: "True" },
+            { key: "RatingVersion", value: null },
+          ],
+          leftOut: [
+            { item: "field", name: "schemeSetLiveById", code: "scheme:user-id", reason: "Synth user reason." },
+            { item: "setting", name: "Synth_Key", code: "scheme:unknown-setting", reason: "Synth key reason." },
+          ],
+        },
+      }),
+    );
+    expect(text).toContain("## Scheme");
+    expect(text).toContain("- 2 fields and 3 settings of the scheme.");
+    expect(text).toContain("- Secondary category: source id 9.");
+    expect(text).toContain(SUMMARY_TEXT.settingsAccess);
+    expect(text).toContain("- Field schemeSetLiveById: Synth user reason.");
+    expect(text).toContain("- Setting Synth\\_Key: Synth key reason.");
+  });
+
+  it("says that a bundle from before Task 10a holds no fields and no settings of the scheme", () => {
+    const text = bundleSummary(manifest());
+    expect(text).toContain("## Scheme");
+    expect(text).toContain(SUMMARY_TEXT.noSchemeSettings);
+  });
+});
