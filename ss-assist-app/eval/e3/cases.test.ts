@@ -37,8 +37,8 @@ function readmeSection(file: string): string {
 }
 
 describe("the E3 cases", () => {
-  it("has one case for each of the eight submissions, each with a note", () => {
-    expect(cases.cases.map((c) => c.id)).toEqual(["e3-s1", "e3-s2", "e3-s3", "e3-s4", "e3-s5", "e3-s6", "e3-s7", "e3-s8"]);
+  it("has one case for each of the nine submissions, each with a note", () => {
+    expect(cases.cases.map((c) => c.id)).toEqual(["e3-s1", "e3-s2", "e3-s3", "e3-s4", "e3-s5", "e3-s6", "e3-s7", "e3-s8", "e3-s9"]);
     expect(cases.cases.map((c) => `./submissions/${c.submission}`).sort()).toEqual(Object.keys(submissions).sort());
     for (const c of cases.cases) {
       expect(c.note.trim(), c.id).not.toBe("");
@@ -70,9 +70,9 @@ describe("the E3 cases", () => {
   // So four gates became expected facts with the value Yes.
   // Nic's decision of 2026-11-29 (Task 9m, "Sum insured means Yes"): a sum insured for a cover is an explicit Yes to its
   // gate. So three more gates became expected facts with the value Yes.
-  const GATES: Record<string, number> = { "e3-s1": 2, "e3-s2": 0, "e3-s3": 1, "e3-s4": 1, "e3-s5": 0, "e3-s6": 1, "e3-s7": 0, "e3-s8": 0 };
+  const GATES: Record<string, number> = { "e3-s1": 2, "e3-s2": 0, "e3-s3": 1, "e3-s4": 1, "e3-s5": 0, "e3-s6": 1, "e3-s7": 0, "e3-s8": 0, "e3-s9": 0 };
   // s7, the PDF transcript (T18b), measures the ticks only. It has no misfit.
-  const MISFITS: Record<string, number> = { "e3-s7": 0, "e3-s8": 0 };
+  const MISFITS: Record<string, number> = { "e3-s7": 0, "e3-s8": 0, "e3-s9": 0 };
 
   it("lists the misfits and the implicit gates of README.md for each submission", () => {
     for (const c of cases.cases) {
@@ -175,6 +175,21 @@ describe("the E3 cases", () => {
     const section = readmeSection(c.submission);
     for (const name of ["MP_YearOfConstruction", "MP_MoreThanOneBusiness"]) expect(section).toContain(`\`${name}\``);
     expect(section).toContain("Same answer from two facts");
+  });
+
+  // Task 9r, sub-task 5 (2026-11-30): s9 measures the "of which" part in a second fact (rule 21), a trade fact beside an
+  // activity fact when no option of the trade question is the trade with activities (rule 22), and a sum insured that
+  // gives its gate Yes and its amount question in one unit (rule 11).
+  it("expects the whole less the part, the trade from the trade fact only, and both answers of the sum insured in s9", () => {
+    const c = cases.cases.find((entry) => entry.id === "e3-s9")!;
+    const answers = (name: string) => c.facts.filter((fact) => readmeName(fact.destination) === name).map((fact) => [fact.value, fact.quote]);
+    expect(answers("WagerollPropertyMaintenance")).toEqual([["22000", "Wageroll, property maintenance staff | £30,000"]]);
+    expect(answers("WagerollCaretaker")).toEqual([["8000", "Of which caretaker | £8,000"]]);
+    expect(answers("MP_Trade")).toEqual([["Public Houses", "Tenant's trade | Public Houses"]]);
+    expect(answers("MP_LoRYesNo")).toEqual([["Yes", "Loss of rent sum insured, each year | £36,000"]]);
+    expect(answers("MP_LORQ")).toEqual([["36000", "Loss of rent sum insured, each year | £36,000"]]);
+    const section = readmeSection(c.submission);
+    for (const name of ["WagerollPropertyMaintenance", "WagerollCaretaker", "MP_Trade", "MP_LoRYesNo", "MP_LORQ"]) expect(section).toContain(`\`${name}\``);
   });
 
   // T9e (Nic, 2026-11-27): a fact that answers two questions splits into one expected fact for each question. Each

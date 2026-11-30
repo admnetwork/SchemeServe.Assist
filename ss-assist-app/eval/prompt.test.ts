@@ -318,8 +318,11 @@ describe("e3PromptHash", () => {
     // run with it.
     expect(hash).not.toBe("0d929292c1912086d8759ed77330a39966462bce7be829f7e1bb6a48a19f0ba6");
     expect(hash).not.toBe("867736cbc30ef6a5d77ff83f6efeb021df94e7719f21c8c4fa63fdf188cdd5be");
-    // Task 9q: map rule 23, two facts with the same answer on one question, and the reply rule becomes rule 24. E3 has
-    // not run with this hash.
-    expect(hash).toBe("dea56ca4deb0918dcb54283f7402c59c80573207e191435a87f218b4bc387c54");
+    // Task 9q: map rule 23, two facts with the same answer on one question, and the reply rule becomes rule 24. The hash
+    // below is the hash before task 9r.
+    expect(hash).not.toBe("dea56ca4deb0918dcb54283f7402c59c80573207e191435a87f218b4bc387c54");
+    // Task 9r: rule 21 for an "of which" part in a second fact, the previous address in rules 18 and 22, the activity
+    // fact on the risk type in rules 14 and 22, and the example of rule 11. E3 has not run with this hash.
+    expect(hash).toBe("57bc484d9e61b3121f28351b698c7e7230321eb9518de1c69b29e259f0194099");
   });
 });

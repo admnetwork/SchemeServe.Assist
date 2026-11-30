@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { derive, DERIVATIONS, isYearQuestion, matchOption, parseDate, parseOptionLabel, wholeYears, type DeriveInput } from "./derived";
+import { derive, DERIVATIONS, isPreviousAddressQuestion, isYearQuestion, matchOption, parseDate, parseOptionLabel, wholeYears, type DeriveInput } from "./derived";
 
 // Derived values (T9f, Nic, 2026-11-27): an age or a number of years from a date. All values are synthetic.
 
@@ -159,6 +159,41 @@ describe("isYearQuestion", () => {
     expect(isYearQuestion("How many years have you owned the Property?")).toBe(false);
     expect(isYearQuestion("Proposer's Date of Birth")).toBe(false);
     expect(isYearQuestion(null)).toBe(false);
+  });
+});
+
+// Task 9r, sub-task 2 (Nic, 2026-11-30): code derived the years at a previous address from the year that the business
+// started. Code must not work out years for a question about a previous or former address, premises, or location.
+describe("isPreviousAddressQuestion", () => {
+  it("is true for a question about a previous or former address, premises, or location", () => {
+    expect(isPreviousAddressQuestion("Number of years trading at a previous address?")).toBe(true);
+    expect(isPreviousAddressQuestion("How many years at your former premises?")).toBe(true);
+    expect(isPreviousAddressQuestion("Years at the <b>previous</b> trading location")).toBe(true);
+    expect(isPreviousAddressQuestion("Number of years at prior business premises")).toBe(true);
+  });
+
+  it("is false for a question about this address, and for other questions", () => {
+    expect(isPreviousAddressQuestion("Number of years trading at this address?")).toBe(false);
+    expect(isPreviousAddressQuestion("Any previous claims?")).toBe(false);
+    expect(isPreviousAddressQuestion("Previous insurer")).toBe(false);
+    expect(isPreviousAddressQuestion(null)).toBe(false);
+  });
+});
+
+describe("derive: a question about a previous address (Task 9r)", () => {
+  const input: DeriveInput = {
+    derivation: "years since",
+    value: "2023",
+    quote: "Year business established | 2023",
+    reference: { date: "2026-12-19", source: "inception" },
+    options: [0, 1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) })).concat([{ value: "5+", label: "5+" }]),
+    yearQuestion: false,
+  };
+
+  it("refuses the derivation for a question about a previous address", () => {
+    expect(derive(input)).toMatchObject({ ok: true, value: "3" });
+    expect(derive({ ...input, previousAddress: true })).toEqual({ ok: false, reason: "previous-address" });
+    expect(derive({ ...input, options: null, previousAddress: true })).toEqual({ ok: false, reason: "previous-address" });
   });
 });
 

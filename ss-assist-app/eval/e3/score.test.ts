@@ -307,8 +307,8 @@ describe("scoreRun", () => {
     // fact (T9f).
     const quotes = facts + 18 + 1 - 1;
     expect(totals).toEqual({
-      cases: 8,
-      parsed: { count: 8, of: 8, rate: 1 },
+      cases: 9,
+      parsed: { count: 9, of: 9, rate: 1 },
       facts: {
         destination: { count: facts, of: facts, rate: 1 },
         value: { whereDestination: { count: facts, of: facts, rate: 1 }, overAll: { count: facts, of: facts, rate: 1 } },
@@ -338,7 +338,7 @@ describe("scoreRun", () => {
     const missing = expectedReplies();
     missing.delete("e3-s6");
     expect(() => scoreRun(cases, missing, submissions)).toThrow();
-    expect(() => scoreRun(cases, repliesWith("e3-s9", value({})), submissions)).toThrow();
+    expect(() => scoreRun(cases, repliesWith("e3-s99", value({})), submissions)).toThrow();
     expect(() => scoreRun(cases, expectedReplies(), new Map())).toThrow();
   });
 });

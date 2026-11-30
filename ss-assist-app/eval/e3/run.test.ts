@@ -441,8 +441,8 @@ describe("the eval Worker, POST /e3", () => {
 
   it.each([
     ["a case id with no part", () => ({ caseId: "e3-s1", method: "response_format", strict: true, submission: "x", context: plan.glm[0]!.context, facts: [] })],
-    ["a unit of an unknown case", () => ({ caseId: "e3-s9~unit-1", method: "json", submission: "x", context: plan.glm[0]!.context, facts: [] })],
-    ["an extract call of an unknown case", () => ({ caseId: "e3-s9~extract", method: "json", submission: "x" })],
+    ["a unit of an unknown case", () => ({ caseId: "e3-s99~unit-1", method: "json", submission: "x", context: plan.glm[0]!.context, facts: [] })],
+    ["an extract call of an unknown case", () => ({ caseId: "e3-s99~extract", method: "json", submission: "x" })],
     ["an extract call with a context", () => ({ caseId: "e3-s1~extract", method: "json", submission: "x", context: plan.glm[0]!.context })],
     ["a unit with no facts", () => ({ caseId: "e3-s1~unit-1", method: "json", submission: "x", context: plan.glm[0]!.context })],
     ["a context with an answer", () => ({ caseId: "e3-s1~unit-1", method: "json", submission: "x", context: { ...plan.glm[0]!.context, answers: {} }, facts: [] })],

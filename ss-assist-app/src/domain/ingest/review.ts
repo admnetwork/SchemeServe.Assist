@@ -1,7 +1,7 @@
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteDraft } from "../quote/quote-answers";
-import type { CheckedMapping } from "./check-mapping";
-import { QUOTE_PIECE_SEPARATOR, quotePieces, submissionFinder, submissionLocator, type Destination, type Disposition, type Fact, type MappedValue, type PieceSpan } from "./facts";
+import { GATE_YES_CONVERSION, isNumberControl, type CheckedMapping } from "./check-mapping";
+import { foldWhiteSpace, QUOTE_PIECE_SEPARATOR, quotePieces, submissionFinder, submissionLocator, type Destination, type Disposition, type Fact, type MappedValue, type PieceSpan } from "./facts";
 import type { RowPart } from "./manual-rows";
 import { visionMarkOf, type VisionMark, type VisionPage } from "./page-vision";
 import { closedOf, type Closed, type Decision } from "./resolve";
@@ -120,7 +120,13 @@ export type FactView = {
   // The labels of the other facts that give the same question the same value (Task 9q, sub-task 2). Present only when
   // such a fact exists. The rows of these facts stand together on the page.
   sameAnswer?: string[];
+  // True when the row is a gate Yes from a sum insured (the conversion of rule 11) and no disposition of the fact goes
+  // to a number question (Task 9r, sub-task 4). The note does not block.
+  noAmountQuestion?: true;
 };
+
+// The note of a gate Yes whose amount goes to no question (Task 9r, sub-task 4).
+export const NO_AMOUNT_NOTE = "The amount of this fact goes to no question.";
 
 export type PageGroup = { pageId: string; title: string; facts: FactView[] };
 
@@ -272,6 +278,8 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
       unused.push({ id: fact.id, label: fact.label, ...where(fact), state: "not in play", reason: NOT_IN_PLAY });
       continue;
     }
+    // Task 9r, sub-task 4: a gate Yes from a sum insured whose fact gives no number question its amount.
+    const toNumber = mapped.some((item) => isNumberControl(questionOf(item.destination, behaviours, byName)?.controlType ?? null));
     for (const part of split ? mapped : mapped.slice(0, 1)) {
       const question = questionOf(part.destination, behaviours, byName);
       // The name that the check gives a question that is not in play: the question, with the row of a cell.
@@ -294,6 +302,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
         value: shownValue(sent, question?.name ?? null, labels),
         conversion: part.conversion ?? null,
         changedByYou: changed.has(fact.id),
+        ...(!toNumber && part.conversion !== undefined && foldWhiteSpace(part.conversion) === GATE_YES_CONVERSION ? { noAmountQuestion: true as const } : {}),
       };
       group.facts.push(row);
       if (owner !== null && typeof sent === "string") answerOf.set(row, { owner, value: sent });

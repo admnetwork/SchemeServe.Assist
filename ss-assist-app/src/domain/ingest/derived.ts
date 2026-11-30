@@ -182,6 +182,16 @@ export function isYearQuestion(text: string | null): boolean {
   return /\b(?:what|which) year\b|\byear (?:of|built|first|when|was|did)\b/i.test(plain);
 }
 
+// True when the question asks about a previous, former, or prior address, premises, location, or site (Task 9r,
+// sub-task 2, Nic, 2026-11-30). Code derived the years at a previous address from the year that the business started,
+// so code now works out no value for such a question. At most two words stand between the two words, such as
+// "previous trading address".
+export function isPreviousAddressQuestion(text: string | null): boolean {
+  if (text === null) return false;
+  const plain = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  return /\b(?:previous|former|prior)\s+(?:[\p{L}-]+\s+){0,2}?(?:address(?:es)?|premises|locations?|sites?)\b/iu.test(plain);
+}
+
 // The date that code counts to: the inception date, or today when no inception date is known.
 export type ReferenceDate = { date: string; source: "inception" | "today" };
 
@@ -196,10 +206,14 @@ export type DeriveInput = {
   options: readonly LabelledOption[] | null;
   // True when the question asks a calendar year (isYearQuestion).
   yearQuestion: boolean;
+  // True when the question asks about a previous address (isPreviousAddressQuestion). Code then refuses (Task 9r).
+  previousAddress?: boolean;
 };
 
 // year-without-inception: a count from a year alone needs the inception year (review of Task 9p). Today is not used.
-export type DeriveRefusal = "value-unparsed" | "not-in-quote" | "after-reference" | "year-without-inception" | OptionRefusal;
+// previous-address: the question asks about a previous address, and the facts of the submission are about this address
+// or the business (Task 9r).
+export type DeriveRefusal = "value-unparsed" | "not-in-quote" | "after-reference" | "year-without-inception" | "previous-address" | OptionRefusal;
 
 // value is the option value, or the number for a number question. computed is the age, the years, or the year.
 export type DeriveResult = { ok: true; value: string; computed: number; note: string } | { ok: false; reason: DeriveRefusal };
@@ -223,6 +237,7 @@ function onText(reference: ReferenceDate): string {
 // Make the calculation, and pick the option that holds the result.
 export function derive(input: DeriveInput): DeriveResult {
   const reference = readIso(input.reference.date);
+  if (input.previousAddress === true) return { ok: false, reason: "previous-address" };
   let computed: number;
   let note: string;
   if (input.derivation === "age at inception") {

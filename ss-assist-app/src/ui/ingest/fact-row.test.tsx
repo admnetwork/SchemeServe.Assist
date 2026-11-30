@@ -54,3 +54,16 @@ describe("FactRow: another fact gives the same answer", () => {
     expect(row.queryByText(/Same answer from/)).toBeNull();
   });
 });
+
+// Task 9r, sub-task 4: a gate Yes from a sum insured whose amount goes to no question shows a note that does not block.
+describe("FactRow: the amount of a sum insured goes to no question", () => {
+  it("shows the note", () => {
+    const row = renderRow(fact({ noAmountQuestion: true }));
+    expect(row.getByText("The amount of this fact goes to no question.")).toBeTruthy();
+  });
+
+  it("shows no note on another row", () => {
+    const row = renderRow(fact());
+    expect(row.queryByText("The amount of this fact goes to no question.")).toBeNull();
+  });
+});

@@ -4443,6 +4443,135 @@
         }
       ],
       "note": "Condition facts (Task 9n, Nic 2026-11-29): a fact that states the thing that a Yes or No question asks about answers it, with a conversion that names the step. Positive: the roof fact \"Natural slate, 100% pitched\" answers MP_ConstructionRoof Slate and, as one condition answer beside it, MP_FlatRoof No, a nearest tree at 20 metres answers MP_SubsidenceTrees (within 5 metres) No, and one commercial tenant answers MP_MoreThanOneBusiness No. Negative (open): a High Street location does not settle MP_Flooding, and makes MP_AdjoiningPremises likely but not certain. A year built of 2019 makes a good state of repair likely, but does not settle MP_StateOfRepair (the kind of the negative example of rule 22, with another year). No misfit and no gate. Same answer from two facts (Task 9q, map rule 23): a survey summary gives the year built again and the number of commercial tenants, so MP_YearOfConstruction and MP_MoreThanOneBusiness each take two facts with the same answer."
+    },
+    {
+      "id": "e3-s9",
+      "submission": "s9-tenanted-public-house.md",
+      "schemeId": 71616,
+      "quoteType": "FirstPremium",
+      "facts": [
+        {
+          "label": "Start date",
+          "quote": "Start date: 1 May 2027",
+          "destination": {
+            "kind": "question",
+            "name": "Start_Date"
+          },
+          "value": "2027-05-01"
+        },
+        {
+          "label": "Proposer name",
+          "quote": "Proposer | Quillhaven Inns Ltd",
+          "destination": {
+            "kind": "question",
+            "name": "Insured_Name"
+          },
+          "value": "Quillhaven Inns Ltd"
+        },
+        {
+          "label": "Status of entity",
+          "quote": "Legal status | Limited",
+          "destination": {
+            "kind": "question",
+            "name": "StatusOfEntity"
+          },
+          "value": "Limited"
+        },
+        {
+          "label": "Rollover",
+          "quote": "Rollover agreement | No",
+          "destination": {
+            "kind": "question",
+            "name": "RolloverYN"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Property type",
+          "quote": "Property type | Commercial - Commercial (Detached)",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PropertyType",
+            "row": 0
+          },
+          "value": "Commercial - Commercial (Detached)"
+        },
+        {
+          "label": "Tenant's trade",
+          "quote": "Tenant's trade | Public Houses",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "Trade",
+            "row": 0
+          },
+          "value": "Public Houses"
+        },
+        {
+          "label": "Buildings sum insured",
+          "quote": "Buildings sum insured | £780,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingSIQ",
+            "row": 0
+          },
+          "value": "780000"
+        },
+        {
+          "label": "Loss of rent cover",
+          "quote": "Loss of rent sum insured, each year | £36,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LoRYesNo",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Loss of rent sum insured",
+          "quote": "Loss of rent sum insured, each year | £36,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORQ",
+            "row": 0
+          },
+          "value": "36000"
+        },
+        {
+          "label": "Employers liability limit",
+          "quote": "Employers liability limit | £10,000,000",
+          "destination": {
+            "kind": "question",
+            "name": "EL_Limit"
+          },
+          "value": "10000000"
+        },
+        {
+          "label": "Wageroll, property maintenance",
+          "quote": "Wageroll, property maintenance staff | £30,000",
+          "destination": {
+            "kind": "question",
+            "name": "WagerollPropertyMaintenance"
+          },
+          "value": "22000"
+        },
+        {
+          "label": "Wageroll, caretaker",
+          "quote": "Of which caretaker | £8,000",
+          "destination": {
+            "kind": "question",
+            "name": "WagerollCaretaker"
+          },
+          "value": "8000"
+        }
+      ],
+      "misfits": [],
+      "gates": [],
+      "note": "Task 9r (Nic, 2026-11-30). Rule 21 across two facts: the wageroll of the property maintenance staff and, on the next row, \"Of which caretaker\", so WagerollPropertyMaintenance takes 30000 less 8000 and WagerollCaretaker takes 8000. Rule 22 for an activity: the trade question MP_Trade has no option for a public house with activities, so the weekly disco does not change MP_Trade, which takes Public Houses from the trade fact alone. A disco value at MP_Trade is a conflict and a wrong value. Rule 11: the loss of rent sum insured gives MP_LoRYesNo Yes and MP_LORQ 36000 in the same unit. No misfit and no gate."
     }
   ]
 }
