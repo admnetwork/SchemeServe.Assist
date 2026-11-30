@@ -3,11 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syntheticPdf } from "../../../test/convert-fixtures";
 import { unreadBlock, type UnreadPage } from "../../domain/ingest/pdf-layout";
-import { submissionSource, type Submission } from "../../domain/ingest/submission";
+import { submissionSource, submissionSources, type Submission } from "../../domain/ingest/submission";
 import type { ConvertResult } from "./convert-file";
 import type { PageRead } from "./page-vision-run";
 import { CONVERT_REFUSAL, DROP_TEXT, SubmissionDrop } from "./SubmissionDrop";
 import { UnreadPagesNote, VISION_NOTE_TEXT } from "./UnreadPagesNote";
+import { VISION_MARK_TEXT, VisionMarks } from "./VisionMarks";
 
 // Slice 5 Task 18c (Nic's decisions of 2026-11-28): the note of the pages not read shows the progress of each page that
 // goes to the vision model. The source row names the pages that the vision model read. A PDF with no page read goes to
@@ -104,6 +105,72 @@ describe("UnreadPagesNote with the vision model", () => {
   it("keeps the note of Task 18b with no vision run", () => {
     render(<UnreadPagesNote pages={[OWN_LINE]} />);
     expect(lines()).toEqual([`Page 4: ${OWN_LINE.detail}`]);
+  });
+});
+
+// Task 18g: in a bundle, each line names the file and the page.
+describe("UnreadPagesNote for the PDF files of a bundle", () => {
+  it("names the file of each page, and the PDF files in the lead", () => {
+    render(
+      <UnreadPagesNote
+        pages={undefined}
+        reads={[
+          read(NO_TEXT, "unchecked", null, { unchecked: "no-text", file: "claims-statement.pdf" }),
+          read(NO_TEXT, "not-read", "failed", { file: "proposal.pdf" }),
+          read(OWN_LINE, "not-read", "file-header", { file: "proposal.pdf" }),
+        ]}
+      />,
+    );
+    expect(lines()).toEqual([
+      "claims-statement.pdf page 2: read by the vision model from an image. Assist could not check it, because the page has no text layer.",
+      `proposal.pdf page 2: ${NO_TEXT.detail} The vision model did not read it: the model call failed.`,
+      `proposal.pdf page 4: ${OWN_LINE.detail} The vision model did not read it: its text holds a line that looks like the header of a file of the bundle.`,
+    ]);
+    expect(screen.getByRole("alert").textContent).toBe(VISION_NOTE_TEXT.done(2, 1, true));
+    expect(VISION_NOTE_TEXT.done(2, 1, true)).toContain("2 pages of the PDF files");
+  });
+
+  it("says that the vision model reads the pages of the PDF files", () => {
+    render(<UnreadPagesNote pages={undefined} reads={[read(NO_TEXT, "reading", null, { file: "claims-statement.pdf" })]} />);
+    expect(screen.getByText(VISION_NOTE_TEXT.reading(1, true))).toBeTruthy();
+    expect(VISION_NOTE_TEXT.reading(1, true)).toContain("1 page of the PDF files");
+    expect(lines()).toEqual([`claims-statement.pdf page 2: ${NO_TEXT.detail} The vision model reads an image of the page.`]);
+  });
+});
+
+describe("the source row of a PDF of a bundle read in part by the vision model", () => {
+  it("names the pages that the vision model read, the pages not checked, and the pages not read", () => {
+    const submission: Submission = {
+      name: "Bundle of 1 file",
+      kind: "bundle",
+      text: "x",
+      characters: 1,
+      files: [
+        {
+          name: "claims-statement.pdf",
+          kind: "pdf",
+          characters: 1,
+          number: 1,
+          unreadPages: [OWN_LINE],
+          visionPages: [{ page: 2, start: 0, end: 1, checked: false, file: "claims-statement.pdf" }],
+        },
+      ],
+    };
+    expect(submissionSources(submission, "dev", "2026-11-30T10:00:00Z")[1]!.note).toBe(
+      "File 1. Converted from PDF. Read by the vision model from an image: 2. Not checked against a text layer: 2. Page not read: 4.",
+    );
+  });
+});
+
+describe("VisionMarks", () => {
+  it("names the file of the page in a bundle", () => {
+    render(<VisionMarks mark={{ page: 2, checked: true, file: "claims-statement.pdf" }} />);
+    expect(screen.getByText(VISION_MARK_TEXT.fromImage).getAttribute("title")).toBe("The vision model read claims-statement.pdf page 2 from an image.");
+  });
+
+  it("keeps the title of a single PDF", () => {
+    render(<VisionMarks mark={{ page: 2, checked: true }} />);
+    expect(screen.getByText(VISION_MARK_TEXT.fromImage).getAttribute("title")).toBe("The vision model read page 2 from an image.");
   });
 });
 

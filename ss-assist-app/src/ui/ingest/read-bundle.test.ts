@@ -166,6 +166,25 @@ describe("readBundle", () => {
     expect(result.submission.text).toContain("File 1: scan.pdf\nPage 1\n(Not read. The page has no text layer.)");
   });
 
+  // Task 18g: the vision model reads the pages not read of a PDF in a bundle, so the PDF keeps its file in memory.
+  it("keeps the file of a PDF with pages not read, dropped or attached, for the vision model, and no file of another PDF", async () => {
+    const unread = [{ page: 2, reason: "no-text" as const, detail: "The page has no text layer." }];
+    const convert = converter({
+      "scan.pdf": { ok: true, text: "Page 1\nText\n\nPage 2\n(Not read. The page has no text layer.)", unread },
+      "proposal.pdf": { ok: true, text: "Page 1\nText\n\nPage 2\n(Not read. The page has no text layer.)", unread },
+    });
+    const dropped = new File(["%PDF scan"], "scan.pdf");
+    const result = await readBundle({ files: [dropped, new File(["%PDF other"], "other.pdf"), eml()], convert });
+    if (!result.ok) throw new Error(result.text);
+    const files = result.submission.files!;
+    const byName = (name: string) => files.find((file) => file.name === name)!;
+    expect(byName("proposal.pdf").original?.name).toBe("proposal.pdf");
+    expect(byName("proposal.pdf").original?.size).toBe(PDF.length);
+    expect(byName("scan.pdf").original).toBe(dropped);
+    expect(byName("other.pdf").original).toBeUndefined();
+    expect(byName("16846058-email.eml").original).toBeUndefined();
+  });
+
   it("lists a PDF or a DOCX as not read when no converter is given", async () => {
     const result = await readBundle({ files: [new File(["%PDF"], "a.pdf"), new File(["Text"], "a.txt")] });
     if (!result.ok) throw new Error(result.text);

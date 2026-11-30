@@ -386,6 +386,12 @@ describe("visionMarkOf", () => {
     expect(visionMarkOf(pages, { start: 50, end: 60, line: 9 })).toEqual({ page: 3, checked: false });
   });
 
+  // Task 18g: a vision page of a PDF in a bundle names its file, and so does the mark.
+  it("gives the file of a page of a bundle", () => {
+    const bundled = [{ page: 2, start: 10, end: 40, checked: true, file: "claims-statement.pdf" }];
+    expect(visionMarkOf(bundled, { start: 12, end: 20, line: 3 })).toEqual({ page: 2, checked: true, file: "claims-statement.pdf" });
+  });
+
   it("marks a quote that starts on a page that code read and ends on a vision page (review O1)", () => {
     expect(visionMarkOf(pages, { start: 5, end: 11, line: 1 })).toEqual({ page: 2, checked: true });
   });

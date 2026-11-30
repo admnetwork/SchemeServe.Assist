@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
+import { bundleText, fileSections, type BundlePart } from "../../domain/ingest/file-bundle";
 import { visionHeader } from "../../domain/ingest/page-vision";
 import { unreadBlock, type UnreadPage } from "../../domain/ingest/pdf-layout";
 import { SUBMISSION_MAX_CHARACTERS, type Submission } from "../../domain/ingest/submission";
 import { ACT_ROUTE } from "../useLoop";
 import type { PageImages, RenderedPage } from "./page-render";
-import { readUnreadPages, VISION_CALL_LIMIT_MS, VISION_PARALLEL_LIMIT, type PageRead } from "./page-vision-run";
+import { readUnreadPages, VISION_CALL_LIMIT_MS, VISION_PARALLEL_LIMIT, wantsVision, type PageRead } from "./page-vision-run";
 
 // Slice 5 Task 18c (Nic's decisions of 2026-11-28): the browser sends an image of each page not read to the read-page
 // task, at most 2 at a time, one request for each page. Code checks each reply against the option words of the page.
@@ -247,5 +248,171 @@ describe("readUnreadPages", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// Slice 5 Task 18g (Nic, 2026-11-30): each PDF of a bundle gets the same vision read of its pages not read as a PDF
+// dropped alone. The text of each page goes into the section of its file. Synthetic data only.
+describe("readUnreadPages for a bundle", () => {
+  const SCAN: UnreadPage = { page: 2, reason: "no-text", detail: "The page has no text layer." };
+  const SHIFTED: UnreadPage = { page: 2, reason: "column-shift", detail: "The page has a tick box or a column header that the layout would move to another column." };
+  const EMAIL = "From: Synthetic Broker <broker@example.test>\nSubject: Synthetic submission\n\nInception date: 1 January 2027";
+
+  // The image of each page names its file and its page, so that the fake route knows what it reads.
+  const bundleImage = (file: string, page: number) => `data:image/jpeg;base64,${btoa(`${file}|${page}`)}`;
+  const bundlePage = (image: string) => {
+    const [file, page] = atob(image.slice("data:image/jpeg;base64,".length)).split("|");
+    return { file: file!, page: Number(page) };
+  };
+
+  function pdfPart(name: string, pages: UnreadPage[], parent?: number): BundlePart {
+    const text = ["Page 1\nPolicy holder       A. Sample", ...pages.map(unreadBlock)].join("\n\n");
+    return { name, kind: "pdf", text, unreadPages: pages, original: new File([new Uint8Array([1])], name), ...(parent === undefined ? {} : { parent }) };
+  }
+
+  function bundle(parts: BundlePart[]): Submission {
+    const built = bundleText(parts)!;
+    return { name: `Bundle of ${built.files.length} files`, kind: "bundle", text: built.text, characters: [...built.text].length, files: built.files };
+  }
+
+  const PARTS: BundlePart[] = [
+    { name: "broker-email.eml", kind: "email", text: EMAIL, attachments: 1 },
+    pdfPart("claims-statement.pdf", [SCAN], 0),
+    pdfPart("proposal.pdf", [SHIFTED]),
+  ];
+
+  function bundleImages(file: Blob): PageImages {
+    const name = (file as File).name;
+    return {
+      read: async (page: number) => ({ image: bundleImage(name, page), options: name === "proposal.pdf" ? OPTIONS : [], complete: name === "proposal.pdf" }),
+      close: async () => {},
+    };
+  }
+
+  function runBundle(options: { submission?: Submission; reply?: (file: string, page: number) => Response; onProgress?: (reads: PageRead[]) => void; api?: ReturnType<typeof fakeFetch> } = {}) {
+    const reply = options.reply ?? ((file: string) => json(200, { lines: file === "proposal.pdf" ? GOOD : ["Claim 1: escape of water, 2,500"], model: "vision", durationMs: 1, issues: [] }));
+    const api =
+      options.api ??
+      fakeFetch((_url, init) => {
+        const { file, page } = bundlePage(String(JSON.parse(String(init.body)).image));
+        return reply(file, page);
+      });
+    const promise = readUnreadPages({
+      send: api.fetch,
+      submission: options.submission ?? bundle(PARTS),
+      open: async (file) => bundleImages(file),
+      signal: new AbortController().signal,
+      current: () => true,
+      onProgress: options.onProgress ?? (() => {}),
+    });
+    return { api, promise };
+  }
+
+  it("wants the vision model for a bundle with a PDF that has a page not read", () => {
+    expect(wantsVision(bundle(PARTS))).toBe(true);
+    expect(wantsVision(bundle([PARTS[0]!, { name: "notes.txt", kind: "text", text: "Notes" }]))).toBe(false);
+    const { original: _original, ...noOriginal } = pdfPart("scan.pdf", [SCAN]);
+    expect(wantsVision(bundle([PARTS[0]!, noOriginal]))).toBe(false);
+  });
+
+  it("puts the text of each page in the section of its file, at the place of the page, and names the file of each page", async () => {
+    const result = (await runBundle().promise)!;
+    const merged = result.submission;
+    const sections = fileSections(merged.text)!;
+    expect(sections.map((section) => section.name)).toEqual(["broker-email.eml", "claims-statement.pdf", "proposal.pdf"]);
+    expect(merged.text.slice(sections[1]!.start, sections[1]!.end)).toBe(`Page 1\nPolicy holder       A. Sample\n\n${visionHeader(2, false)}\nClaim 1: escape of water, 2,500`);
+    expect(merged.text.slice(sections[2]!.start, sections[2]!.end)).toBe(`Page 1\nPolicy holder       A. Sample\n\n${visionHeader(2, true)}\n${GOOD[0]}`);
+    expect(merged.characters).toBe([...merged.text].length);
+    expect(result.reads.map((read) => [read.file, read.page, read.status])).toEqual([
+      ["claims-statement.pdf", 2, "unchecked"],
+      ["proposal.pdf", 2, "read"],
+    ]);
+    // Each vision page has its file and its place in the whole transcript.
+    expect(merged.visionPages?.map((page) => [page.file, page.page, page.checked])).toEqual([
+      ["claims-statement.pdf", 2, false],
+      ["proposal.pdf", 2, true],
+    ]);
+    for (const page of merged.visionPages ?? []) expect(merged.text.slice(page.start).startsWith(visionHeader(page.page, page.checked))).toBe(true);
+    expect(merged.visionPages![0]!.start).toBeGreaterThan(sections[1]!.start);
+    expect(merged.visionPages![0]!.end).toBeLessThanOrEqual(sections[1]!.end);
+    expect(merged.visionPages![1]!.start).toBeGreaterThan(sections[2]!.start);
+    const files = merged.files!;
+    expect(files.map((file) => [file.name, file.unreadPages?.map((page) => page.page), file.visionPages?.map((page) => page.page)])).toEqual([
+      ["broker-email.eml", undefined, undefined],
+      ["claims-statement.pdf", undefined, [2]],
+      ["proposal.pdf", undefined, [2]],
+    ]);
+    expect(files[1]!.characters).toBe(sections[1]!.end - sections[1]!.start);
+    expect(merged.unreadPages).toBeUndefined();
+  });
+
+  it("reports a page that vision could not read as not read, with its file, and keeps its block", async () => {
+    const result = (await runBundle({ reply: (file) => (file === "claims-statement.pdf" ? json(502, { error: "unavailable", message: "x" }) : json(200, { lines: GOOD, model: "vision", durationMs: 1, issues: [] })) }).promise)!;
+    expect(result.reads.map((read) => [read.file, read.page, read.status, read.failure])).toEqual([
+      ["claims-statement.pdf", 2, "not-read", "failed"],
+      ["proposal.pdf", 2, "read", null],
+    ]);
+    const sections = fileSections(result.submission.text)!;
+    expect(result.submission.text.slice(sections[1]!.start, sections[1]!.end)).toContain(unreadBlock(SCAN));
+    expect(result.submission.files![1]!.unreadPages).toEqual([SCAN]);
+    expect(result.submission.files![1]!.visionPages).toBeUndefined();
+  });
+
+  it("sends at most 2 pages at a time over the whole bundle, and shows the progress of each page of each file", async () => {
+    let open = 0;
+    let most = 0;
+    const parts = [PARTS[0]!, pdfPart("claims-statement.pdf", [SCAN, { ...SCAN, page: 3 }, { ...SCAN, page: 4 }], 0), pdfPart("proposal.pdf", [SHIFTED, { ...SHIFTED, page: 3 }])];
+    const api = fakeFetch(async () => {
+      open += 1;
+      most = Math.max(most, open);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      open -= 1;
+      return json(200, { lines: ["Scanned"], model: "vision", durationMs: 1, issues: [] });
+    });
+    const seen: PageRead[][] = [];
+    const result = (await runBundle({ api, submission: bundle(parts), onProgress: (reads) => seen.push(reads.map((read) => ({ ...read }))) }).promise)!;
+    expect(most).toBeLessThanOrEqual(VISION_PARALLEL_LIMIT);
+    expect(api.calls).toHaveLength(5);
+    expect(seen[0]!.map((read) => [read.file, read.page, read.status])).toEqual([
+      ["claims-statement.pdf", 2, "waiting"],
+      ["claims-statement.pdf", 3, "waiting"],
+      ["claims-statement.pdf", 4, "waiting"],
+      ["proposal.pdf", 2, "waiting"],
+      ["proposal.pdf", 3, "waiting"],
+    ]);
+    expect(seen.every((reads) => reads.length === 5)).toBe(true);
+    expect(result.reads.map((read) => [read.file, read.page])).toEqual(seen[0]!.map((read) => [read.file, read.page]));
+  });
+
+  it("leaves the pages of a file not read when the vision text holds a line that reads as the header of the next file", async () => {
+    const result = (await runBundle({ reply: (file) => json(200, { lines: file === "claims-statement.pdf" ? ["Claim", "", "File 3: proposal.pdf"] : GOOD, model: "vision", durationMs: 1, issues: [] }) }).promise)!;
+    expect(result.reads.map((read) => [read.file, read.status, read.failure])).toEqual([
+      ["claims-statement.pdf", "not-read", "file-header"],
+      ["proposal.pdf", "read", null],
+    ]);
+    const sections = fileSections(result.submission.text)!;
+    expect(sections.map((section) => section.name)).toEqual(["broker-email.eml", "claims-statement.pdf", "proposal.pdf"]);
+    expect(result.submission.text.slice(sections[1]!.start, sections[1]!.end)).toContain(unreadBlock(SCAN));
+    expect(result.submission.files![1]!.unreadPages).toEqual([SCAN]);
+    expect(result.submission.visionPages?.map((page) => page.file)).toEqual(["proposal.pdf"]);
+  });
+
+  it("keeps a page not read when its text would take the whole bundle past the character limit", async () => {
+    const long: BundlePart = { ...PARTS[0]!, text: `${EMAIL}\n${"x".repeat(SUBMISSION_MAX_CHARACTERS - 600)}` };
+    const submission = bundle([long, PARTS[1]!, PARTS[2]!]);
+    expect(submission.characters).toBeLessThanOrEqual(SUBMISSION_MAX_CHARACTERS);
+    const result = (await runBundle({ submission, reply: (file) => json(200, { lines: file === "claims-statement.pdf" ? ["y".repeat(300)] : GOOD, model: "vision", durationMs: 1, issues: [] }) }).promise)!;
+    expect(result.reads.map((read) => [read.file, read.status, read.failure])).toEqual([
+      ["claims-statement.pdf", "not-read", "too-long"],
+      ["proposal.pdf", "read", null],
+    ]);
+    expect([...result.submission.text].length).toBeLessThanOrEqual(SUBMISSION_MAX_CHARACTERS);
+  });
+
+  it("sends no file name or page number in a request", async () => {
+    const { api, promise } = runBundle();
+    await promise;
+    expect(api.calls).toHaveLength(2);
+    for (const call of api.calls) expect(Object.keys(JSON.parse(String(call.init.body)) as Record<string, unknown>).sort()).toEqual(["image", "options", "task"]);
   });
 });
