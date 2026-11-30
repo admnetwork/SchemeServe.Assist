@@ -629,7 +629,7 @@ Notes for Nic (no code change):
 
 Added by Nic on 2026-11-30, after Task 10. Task 10 creates the scheme with its name, primary category, insurers, and `colourRef: ""` only, because the bundle holds no other scheme field.
 
-Status: export half done, merged to `main` on 2026-11-30. Branch `feat/slice-7-scheme-settings-export`, commits `7d84b46` (RED), `17292e9`, `e455b68` (RED), `f4257fc`. Import half done on branch `feat/slice-7-scheme-settings-import`, commits `502f124` (RED), `be0af6b`, then the review fixes `8089bd7` (RED) and `717499a`, not merged yet. Nic's manual check on dev is open.
+Status: export half done, merged to `main` on 2026-11-30. Branch `feat/slice-7-scheme-settings-export`, commits `7d84b46` (RED), `17292e9`, `e455b68` (RED), `f4257fc`. Import half done on branch `feat/slice-7-scheme-settings-import`, commits `502f124` (RED), `be0af6b`, then the review fixes `8089bd7` (RED) and `717499a`, merged to `main` on 2026-11-30. Nic's manual check on dev is open.
 
 **Description:** `BundleScheme` gets the base fields and the settings of the scheme from `GET /schemes/{id}`, filtered to what `POST /schemes/` takes. `schemeRecord` in `src/domain/bundle/scheme-record.ts` builds it. `isSchemeField` and `isSchemeSetting` are the one test of what a bundle may hold; `checkBundle` and `buildManifest` use them. Each source id stays in its own field. The bundle holds scheme configuration only. Each field or setting that names a person or an account, or whose meaning is not known, is left out; the manifest lists it with a code, and `summary.md` gives the fixed text of that code. The import half: the scheme create sends the fields and settings, less every source id, and reads them back.
 
