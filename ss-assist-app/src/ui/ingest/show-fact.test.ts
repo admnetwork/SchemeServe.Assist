@@ -15,7 +15,7 @@ describe("showFactRow", () => {
         <li data-fact-id="f1"><button type="button">Show f1</button></li>
         <li data-fact-id="f2"><button type="button">Show f2</button></li>
       </ul></details>`;
-    showFactRow("f2");
+    showFactRow("f2", vi.fn());
     expect(document.querySelector("details")?.open).toBe(true);
     expect(document.activeElement?.textContent).toBe("Show f2");
   });

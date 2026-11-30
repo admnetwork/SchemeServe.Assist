@@ -1,6 +1,6 @@
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteDraft } from "../quote/quote-answers";
-import type { MappedAnswer } from "./check-mapping";
+import { firstAnswers, type MappedAnswer } from "./check-mapping";
 import { foldedAnswers, questionsInPlay } from "./in-play";
 import type { Decision } from "./resolve";
 import { upper as fold } from "./rule-match";
@@ -58,8 +58,8 @@ function sourceOf(name: string, value: string, input: ShownInput): ShownSource |
   let decided: { value: string; source: string } | undefined;
   for (const [key, answer] of input.draft) if (fold(key) === fold(name) && DECIDED.has(answer.source)) decided = answer;
   if (decided !== undefined) return decided.value === value ? ({ kind: decided.source } as ShownSource) : null;
-  let fact: MappedAnswer | undefined;
-  for (const answer of input.answers) if (fold(answer.name) === fold(name)) fact = answer;
+  // The first fact of a name gives the value of the body (review R1).
+  const fact: MappedAnswer | undefined = input.answers.find((answer) => fold(answer.name) === fold(name));
   if (fact !== undefined) return fact.value === value ? { kind: "fact", factId: fact.factId } : null;
   const fromDefaults = lookup(Object.entries(input.defaults), name);
   if (fromDefaults === undefined || fromDefaults !== value) return null;
@@ -74,7 +74,7 @@ export function shownBecauseOf(set: QuestionSet, quoteType: QuoteType, input: Sh
   const decided = [...input.draft].flatMap(([name, answer]) => (DECIDED.has(answer.source) ? [[name, answer.value] as const] : []));
   const body = foldedAnswers(
     input.defaults,
-    input.answers.map((answer) => [answer.name, answer.value] as const),
+    firstAnswers(input.answers).map((answer) => [answer.name, answer.value] as const),
     decided,
   );
   const result = questionsInPlay(set, body, quoteType, { now: input.now, reasons: true });
@@ -85,26 +85,37 @@ export function shownBecauseOf(set: QuestionSet, quoteType: QuoteType, input: Sh
   const reasons = new Map<string, ShownBecause>();
   for (const question of result.questions) {
     if (question.shownBy === undefined) continue;
-    reasons.set(
-      fold(question.name),
-      question.shownBy.map((branch) =>
-        branch.conditions.map((condition) => ({
-          name: condition.name,
-          text: texts.get(fold(condition.name.replace(ROW_SUFFIX, ""))) ?? null,
-          value: condition.value,
-          source: condition.value === "" ? null : sourceOf(condition.name, condition.value, input),
-        })),
-      ),
+    const because: ShownBecause = question.shownBy.map((branch) =>
+      branch.conditions.map((condition) => ({
+        name: condition.name,
+        text: texts.get(fold(condition.name.replace(ROW_SUFFIX, ""))) ?? null,
+        value: condition.value,
+        source: condition.value === "" ? null : sourceOf(condition.name, condition.value, input),
+      })),
     );
+    // A value with no certain source gives no line (review R2). An empty value is no answer, so it has no source.
+    if (because.some((branch) => branch.some((condition) => condition.value !== "" && condition.source === null))) continue;
+    reasons.set(fold(question.name), because);
   }
   return reasons;
 }
 
+export type WithShownOptions = {
+  // True when the answers have not changed since the check that gave Core's messages. Only then does an invalid
+  // decision get a line, because its message can come from other answers (review O2). The default is false.
+  checkCurrent?: boolean;
+};
+
 // The decisions with the current reasons. Only a required or an invalid decision gets one. A decision that the review
-// keeps from an earlier render loses an earlier reason, so no stale answer shows.
-export function withShownBecause(decisions: readonly Decision[], reasons: ReadonlyMap<string, ShownBecause>): Decision[] {
+// keeps from an earlier render loses an earlier reason, so no stale answer shows. While a conflict decision on a
+// controlling question is open, the person has not picked its value, so no line shows (review R1).
+export function withShownBecause(decisions: readonly Decision[], reasons: ReadonlyMap<string, ShownBecause>, options: WithShownOptions = {}): Decision[] {
+  const openConflicts = new Set(decisions.filter((decision) => decision.kind === "conflict" && decision.closed === null).map((decision) => fold(decision.name)));
+  const usable = (reason: ShownBecause | undefined) =>
+    reason !== undefined && !reason.some((branch) => branch.some((condition) => openConflicts.has(fold(condition.name)))) ? reason : undefined;
   return decisions.map((decision) => {
-    const reason = decision.kind === "required" || decision.kind === "invalid" ? reasons.get(fold(decision.name)) : undefined;
+    const wanted = decision.kind === "required" || (decision.kind === "invalid" && options.checkCurrent === true);
+    const reason = wanted ? usable(reasons.get(fold(decision.name))) : undefined;
     if (reason === undefined) {
       if (decision.shownBecause === undefined) return decision;
       const copy = { ...decision };
