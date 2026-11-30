@@ -612,6 +612,20 @@ One run at the effort high on branch `feat/slice-5-task-9n` (prompt hash `8ada4f
 - s8 scored all 12 facts, including the condition answers (flat roof No from a pitched roof, trees No from 20 m, one business No), and left the 3 negative questions open (flooding and adjoining premises from a High Street location, state of repair from the year built).
 - The gate guessed is s1 `MP_LISTEDPREMISES`, as in runs 10 and 11. The misfit guessed is s5 `MP_PROPERTYTYPE`.
 
+## E3 after Task 9p: 2026-11-30
+
+One run at the effort high on `main` after the merge of Task 9p (`fccbcf3`, prompt hash `867736cb…d5be`). Task 9p changed one sentence of extract-facts rule 11 (any value, not only tick marks, can stand in the middle of a wrapped label). The map prompt did not change.
+
+| Run | Destinations | Values | Misfits clarified | Gates | Open left open | Quotes dropped |
+|---|---|---|---|---|---|---|
+| Run 12 (9n) | 345 / 349 | 344 | 17 / 18 | 4 / 5 | 3 / 3 | 0 |
+| Run 13 (9p) | 340 / 349 | 339 | 15 / 18 | 4 / 5 | 3 / 3 | 0 |
+
+- "Statement of fact" was missed in s1, s2, s3, s5 and s6 (run 12: s3 only; run 11: s3 and s5). The extracted fact is the same in both runs ("… special terms | Confirmed"). The map model gave "needs clarification" in place of Yes to the statement-of-fact question. This item is unstable across runs 10 to 13, so it is variance at the edge of rule 22, not an effect of Task 9p. The person answers it in one click.
+- s2 lost the contact email at the extract step again (as in run 8).
+- Misfits guessed: s4 `MP_CONSTRUCTIONWALLS`, s5 `MP_PROPERTYTYPE`, s6 `MP_PREMISESHEATED`.
+- No quote was dropped (499 checked), and s8 scored all its facts and open questions.
+
 ## Vision read of wrapped-label pages: 2026-11-29 (watch only)
 
 Task 9m records a real labs run of a broker presentation of 8 pages. The transcript did not read 3 pages. The vision model then read 2 of them, and its reply gave no box mark for 7 option words. The check refused both pages, so they stayed not read.
