@@ -182,14 +182,30 @@ export function isYearQuestion(text: string | null): boolean {
   return /\b(?:what|which) year\b|\byear (?:of|built|first|when|was|did)\b/i.test(plain);
 }
 
-// True when the question asks about a previous, former, or prior address, premises, location, or site (Task 9r,
-// sub-task 2, Nic, 2026-11-30). Code derived the years at a previous address from the year that the business started,
-// so code now works out no value for such a question. At most two words stand between the two words, such as
-// "previous trading address".
+// True when the question asks about a previous place of the business (Task 9r, sub-task 2, Nic, 2026-11-30). Code
+// derived the years at a previous address from the year that the business started, so code now works out no value for
+// such a question. A word for an earlier place (previous, former, prior, last, old, earlier, previously) stands before
+// a noun for a place (address, premises, location, site, place of business, pub, property, shop, unit), with at most
+// two words between them, or "previously" follows the noun. Code decodes HTML entities and splits a camelCase name
+// first (review R3).
+const EARLIER = String.raw`(?:previous|former|prior|last|old|earlier|previously)`;
+const PLACE = String.raw`(?:address(?:es)?|premises|locations?|sites?|place\s+of\s+business|pubs?|propert(?:y|ies)|shops?|units?)`;
+const PREVIOUS_PLACE = new RegExp(String.raw`\b${EARLIER}\s+(?:[\p{L}'-]+\s+){0,2}?${PLACE}\b|\b${PLACE}\s+(?:[\p{L}'-]+\s+){0,2}?previously\b`, "iu");
+const NAMED_ENTITIES: Readonly<Record<string, string>> = { nbsp: " ", amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", rsquo: "’", lsquo: "‘" };
+
+function plainQuestion(text: string): string {
+  return text
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&#x([0-9a-f]+);/giu, (_match, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/gu, (_match, digits: string) => String.fromCodePoint(Number(digits)))
+    .replace(/&([a-z]+);/giu, (match, name: string) => NAMED_ENTITIES[name.toLowerCase()] ?? match)
+    .replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2")
+    .replace(/\s+/gu, " ");
+}
+
 export function isPreviousAddressQuestion(text: string | null): boolean {
   if (text === null) return false;
-  const plain = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
-  return /\b(?:previous|former|prior)\s+(?:[\p{L}-]+\s+){0,2}?(?:address(?:es)?|premises|locations?|sites?)\b/iu.test(plain);
+  return PREVIOUS_PLACE.test(plainQuestion(text));
 }
 
 // The date that code counts to: the inception date, or today when no inception date is known.

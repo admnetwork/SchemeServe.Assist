@@ -1,6 +1,6 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, provenSplit, splitPart, subLimitAcross, subLimitOf, type SubLimit } from "./conversions";
+import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, provenSplit, splitPart, subLimitAcross, subLimitOf, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
@@ -52,7 +52,8 @@ export type IssueDetail =
     | { kind: "split-value"; name: string }
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
     // less its "of which" part (review R3 of Task 9k).
-    | { kind: "sub-limit-value"; name: string }
+    // whole is true when the value is the whole amount of a fact that an "of which" part follows (review O2 of Task 9r).
+    | { kind: "sub-limit-value"; name: string; whole?: true }
     // A value that joins names with t/a, t/as, or trading as, that is not the fact value, and that code cannot prove as
     // the join of the proposer name and the trading name (Task 9n, sub-task 3).
     | { kind: "join-value"; name: string }
@@ -541,6 +542,7 @@ function messageOf(issue: Draft): string {
     case "join-value":
       return "The value joins two names with t/a or trading as. Code cannot prove the join from the facts.";
     case "sub-limit-value":
+      if (issue.whole === true) return 'The value is the whole amount, but the submission states an "of which" part of it right after. Take the part out, or answer the question yourself.';
       return 'The value is not an amount of the fact. Code cannot prove it as an amount less its "of which" part.';
     case "misfit":
       return "The value fits no option of the question.";
@@ -603,6 +605,7 @@ function gateYesOf(
   dispositions: readonly Disposition[],
   isYesNoQuestion: (destination: Destination) => boolean,
   isNumberQuestion: (destination: Destination) => boolean,
+  proven: ReadonlySet<Disposition> = new Set(),
 ): Disposition | null {
   const value = foldWhiteSpace(fact.value);
   // The fact value is model text, so it proves nothing alone (review R5). Only a quote piece that holds it counts.
@@ -625,7 +628,7 @@ function gateYesOf(
     if (other.state !== "mapped" || fold(destinationLabel(other.destination)) === gateName) return null;
   }
   const amount = others.some(
-    (other) => other.state === "mapped" && typeof other.value === "string" && isNumberQuestion(other.destination) && isAmountOf(other.value, texts),
+    (other) => other.state === "mapped" && typeof other.value === "string" && isNumberQuestion(other.destination) && (isAmountOf(other.value, texts) || proven.has(other)),
   );
   return amount ? gate : null;
 }
@@ -695,16 +698,24 @@ function subLimitParts(
 // Then the disposition of A must take the whole less the part. Its value and conversion come from code. Any other
 // value, also the whole itself, blocks with sub-limit-value. Known limit (as Task 9l, O2 of the fourth review of Task
 // 9k): code cannot prove that the two questions are related.
+// Review C1 (2026-11-30): a gate Yes of rule 11 beside the whole or the part does not count as a disposition here. The
+// gate check of checkMapping then accepts it beside the proven whole less the part.
+// Review R1: the backstop. When "of which" follows the last quote piece of a fact in the submission and code proves no
+// subtraction, each number disposition of that fact blocks with sub-limit-value, so the whole never goes to the body
+// unseen. A disposition of an "of which" fact on the question of a blocked whole blocks too. blocked holds true for a
+// value that is the whole amount (review O2).
 function subLimitsAcross(
   submission: string,
   facts: readonly Fact[],
   own: ReadonlyMap<string, Disposition[]>,
   isNumberQuestion: (destination: Destination) => boolean,
-): { remainders: Map<Disposition, SubLimit>; blocked: Set<Disposition> } {
+  isYesNoQuestion: (destination: Destination) => boolean,
+): { remainders: Map<Disposition, SubLimit>; blocked: Map<Disposition, boolean> } {
   const remainders = new Map<Disposition, SubLimit>();
-  const blocked = new Set<Disposition>();
-  const parts = facts.filter((fact) => /^\s*of\s+which\b/iu.test(quotePieces(fact)[0] ?? ""));
-  if (parts.length === 0) return { remainders, blocked };
+  const blocked = new Map<Disposition, boolean>();
+  if (!/of\s+which/iu.test(submission)) return { remainders, blocked };
+  const startsPart = (fact: Fact) => /^\s*of\s+which\b/iu.test(quotePieces(fact)[0] ?? "");
+  const parts = facts.filter(startsPart);
   const locate = quoteLocator(submission, true);
   const spansOf = new Map<string, { start: number; end: number }[] | null>();
   const spans = (fact: Fact) => {
@@ -716,8 +727,18 @@ function subLimitsAcross(
     const found = locate(piece);
     return found !== null && found.places === 1 && found.spans[0]!.start === span.start && found.spans[0]!.end === span.end;
   };
+  // A gate Yes of rule 11: mapped Yes, the fixed conversion, on a Yes or No question (review C1).
+  const gateLike = (disposition: Disposition) =>
+    disposition.state === "mapped" &&
+    typeof disposition.value === "string" &&
+    disposition.value.trim().toLowerCase() === "yes" &&
+    disposition.conversion !== undefined &&
+    foldWhiteSpace(disposition.conversion) === GATE_YES_CONVERSION &&
+    isYesNoQuestion(disposition.destination);
   const single = (fact: Fact): Extract<Disposition, { state: "mapped" }> | null => {
-    const list = own.get(fact.id) ?? [];
+    const all = own.get(fact.id) ?? [];
+    if (all.filter(gateLike).length > 1) return null;
+    const list = all.filter((disposition) => !gateLike(disposition));
     const only = list[0];
     return list.length === 1 && only !== undefined && only.state === "mapped" && typeof only.value === "string" && isNumberQuestion(only.destination) ? only : null;
   };
@@ -755,7 +776,29 @@ function subLimitsAcross(
     if (overlaps) continue;
     if (!isSplitValue(a.value, proof.whole) || !isSplitValue(b.value, proof.part) || !isSplitValue(partDisposition.value as string, proof.part)) continue;
     if (isSplitValue(wholeDisposition.value as string, proof.value)) remainders.set(wholeDisposition, proof);
-    else blocked.add(wholeDisposition);
+    else blocked.set(wholeDisposition, isSplitValue(wholeDisposition.value as string, proof.whole));
+  }
+  // The backstop (review R1).
+  const numbers = (fact: Fact) =>
+    (own.get(fact.id) ?? []).filter(
+      (disposition): disposition is Extract<Disposition, { state: "mapped" }> =>
+        disposition.state === "mapped" && typeof disposition.value === "string" && isNumberQuestion(disposition.destination),
+    );
+  for (const fact of facts) {
+    if (startsPart(fact)) continue;
+    const open = numbers(fact).filter((disposition) => !remainders.has(disposition) && !blocked.has(disposition));
+    if (open.length === 0) continue;
+    const pieces = quotePieces(fact);
+    const last = pieces[pieces.length - 1]!;
+    const found = spans(fact);
+    if (!ofWhichFollows(submission, last, found?.[found.length - 1] ?? null)) continue;
+    for (const disposition of open) blocked.set(disposition, isAmountOf(disposition.value as string, [last]));
+  }
+  const wholes = new Set([...blocked.keys()].map((disposition) => fold(destinationLabel((disposition as Extract<Disposition, { state: "mapped" }>).destination))));
+  for (const fact of parts) {
+    for (const disposition of numbers(fact)) {
+      if (!remainders.has(disposition) && !blocked.has(disposition) && wholes.has(fold(destinationLabel(disposition.destination)))) blocked.set(disposition, false);
+    }
   }
   return { remainders, blocked };
 }
@@ -951,7 +994,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const parts = new Map<Disposition, string>();
   // The subtraction of the disposition that takes the whole less an "of which" part (Task 9k), and of a part in a
   // second fact (Task 9r). blockedWholes holds each disposition of a whole whose value is not the proven remainder.
-  const across = subLimitsAcross(submission, facts, own, isNumberQuestion);
+  const across = subLimitsAcross(submission, facts, own, isNumberQuestion, isYesNoQuestion);
   const remainders = new Map<Disposition, SubLimit>(across.remainders);
   const blockedWholes = across.blocked;
   for (const fact of facts) {
@@ -962,7 +1005,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     if (list.length < 2) continue;
     // A gate Yes from a sum insured stands beside the other dispositions of the fact (Task 9m). The checks of a split
     // and of an "of which" part apply to the others.
-    const gate = gateYesOf(fact, list, isYesNoQuestion, isNumberQuestion);
+    const gate = gateYesOf(fact, list, isYesNoQuestion, isNumberQuestion, new Set(across.remainders.keys()));
     const others = gate === null ? list : list.filter((disposition) => disposition !== gate);
     if (others.length < 2) continue;
     const subLimit = subLimitParts(fact, others, isNumberQuestion);
@@ -1058,7 +1101,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
         }
         // The whole of a proven "of which" part in a second fact takes only the whole less the part (Task 9r).
         if (blockedWholes.has(disposition) && "target" in resolved) {
-          issues.push({ kind: "sub-limit-value", factId: fact.id, blocking: true, name: resolved.target.label });
+          issues.push({ kind: "sub-limit-value", factId: fact.id, blocking: true, name: resolved.target.label, ...(blockedWholes.get(disposition) === true ? { whole: true as const } : {}) });
           dispositions.push(disposition);
           break;
         }

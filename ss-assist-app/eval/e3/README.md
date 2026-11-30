@@ -375,6 +375,8 @@ Scheme 71616. Commercial. Task 9r (Nic, 2026-11-30) measures three map rules wit
 
 A trade and an activity (map rule 22). `MP_Trade` takes Public Houses from the trade fact. The entertainment fact, a disco one night each week, does not change it: no option of `MP_Trade` is a public house with activities. The trade lookup has "Discos and Dance Halls", but that is another trade. A disco value at `MP_Trade` is a conflict, so the trade fact scores a wrong value. Scheme 71616 has no risk type with an option for activities, so E3 does not measure the positive case of the rule. A unit test of `checkMapping` covers the conflict of two facts with different options.
 
-A sum insured with its gate (map rule 11). "Loss of rent sum insured, each year: £36,000" gives `MP_LoRYesNo` Yes and `MP_LORQ` 36000. Both questions are on one page, so one unit takes both.
+A sum insured with its gate and an "of which" part (map rules 11 and 21, review O1 and C1 of Task 9r). "Loss of rent sum insured, each year: £40,000" and the next row "Of which outstanding debit balances: £4,000" give `MP_LoRYesNo` Yes, `MP_LORQ` 36000, and `MP_OutstandingDebtBalances` 4000. All three questions are on one page, so one unit takes them. Code accepts the gate Yes beside the whole less the part (review C1). The pairing is synthetic: scheme 71616 has no other Yes or No gate with an amount question and a question for a part.
+
+The premises postcode goes to `MP_InsuredAddress`, as in s1 to s6.
 
 No misfit and no implicit gate.

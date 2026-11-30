@@ -186,10 +186,14 @@ describe("the E3 cases", () => {
     expect(answers("WagerollPropertyMaintenance")).toEqual([["22000", "Wageroll, property maintenance staff | £30,000"]]);
     expect(answers("WagerollCaretaker")).toEqual([["8000", "Of which caretaker | £8,000"]]);
     expect(answers("MP_Trade")).toEqual([["Public Houses", "Tenant's trade | Public Houses"]]);
-    expect(answers("MP_LoRYesNo")).toEqual([["Yes", "Loss of rent sum insured, each year | £36,000"]]);
-    expect(answers("MP_LORQ")).toEqual([["36000", "Loss of rent sum insured, each year | £36,000"]]);
+    // Review O1: the whole of an "of which" part also has a gate, so E3 measures the gate Yes beside the whole less the
+    // part (review C1).
+    expect(answers("MP_LoRYesNo")).toEqual([["Yes", "Loss of rent sum insured, each year | £40,000"]]);
+    expect(answers("MP_LORQ")).toEqual([["36000", "Loss of rent sum insured, each year | £40,000"]]);
+    expect(answers("MP_OutstandingDebtBalances")).toEqual([["4000", "Of which outstanding debit balances | £4,000"]]);
+    expect(answers("MP_InsuredAddress")).toEqual([["QX9 7RD", "Premises | The Lantern, 3 Wharf Lane, Ferncombe, QX9 7RD"]]);
     const section = readmeSection(c.submission);
-    for (const name of ["WagerollPropertyMaintenance", "WagerollCaretaker", "MP_Trade", "MP_LoRYesNo", "MP_LORQ"]) expect(section).toContain(`\`${name}\``);
+    for (const name of ["WagerollPropertyMaintenance", "WagerollCaretaker", "MP_Trade", "MP_LoRYesNo", "MP_LORQ", "MP_OutstandingDebtBalances"]) expect(section).toContain(`\`${name}\``);
   });
 
   // T9e (Nic, 2026-11-27): a fact that answers two questions splits into one expected fact for each question. Each
