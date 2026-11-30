@@ -126,7 +126,7 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
       }
       const notRead = [
         `Categories of ${environment}: Core has no route that lists the categories.`,
-        `Document templates of ${environment}: templates move in a later task.`,
+        `Document templates of ${environment}: Assist does not read them. The import creates each template that the bundle holds on the new scheme.`,
         ...(types ? [] : [`Condition and action types of ${environment}: Assist does not know the type table of ${environment} yet.`]),
       ];
       return { status: "ready", mappings, target, sources, notRead };
