@@ -11,6 +11,12 @@
   "sequentialId": 9449,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9449"
  },
+ "core-group:DataLookupsApi": {
+  "cardId": "e80297f053c04b9a3889178a",
+  "parent": "Sch-9443",
+  "sequentialId": 9502,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9502"
+ },
  "core-group:EndorsementsApi": {
   "cardId": "288cdee7f3585e6e0d88387f",
   "parent": "Sch-9443",
@@ -40,6 +46,12 @@
   "parent": "Sch-9443",
   "sequentialId": 9448,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9448"
+ },
+ "core-group:SitesApi": {
+  "cardId": "0ef54c8a7210e625dd31a3a2",
+  "parent": "Sch-9443",
+  "sequentialId": 9504,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9504"
  },
  "core:R1": {
   "cardId": "7abbb7fa0061cbc3a5378ff8",
@@ -88,6 +100,18 @@
   "parent": "core-group:InsurersApi",
   "sequentialId": 9476,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9476"
+ },
+ "core:R17": {
+  "cardId": "4ecf4466263af491721a51e4",
+  "parent": "core-group:DataLookupsApi",
+  "sequentialId": 9503,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9503"
+ },
+ "core:R18": {
+  "cardId": "92356eefb6e3aa2eeee07100",
+  "parent": "core-group:SitesApi",
+  "sequentialId": 9505,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9505"
  },
  "core:R2": {
   "cardId": "068b6dc2f0f42db79027e483",
