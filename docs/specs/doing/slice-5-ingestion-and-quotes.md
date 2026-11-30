@@ -112,7 +112,7 @@ Nic decided on 2026-11-27, after the first real E3 run failed. That run sent one
 3. The window check and the output reserve stay. A unit must fit both.
 4. Units run in parallel, at most 4 at one time. The E3 runner keeps `--interval-ms` between the starts of two calls, and up to 4 calls can be in flight.
 5. A FileLookup or a choice list with more than 255 options goes into the context as a long list, with no options. The prompt tells the model to give the value as the submission writes it. Code matches the value against the full list, with no regard to case or white space. A match maps to that option. No match gives a misfit with no Clef call, because Clef takes at most 255 options. Code never filters the list. The rows of a lookup stay in the browser and the E3 runner, and never go to the model.
-6. The coverage lists every page once. `joinUnits` joins the units. A failed unit leaves its pages not covered. Nothing is cut silently.
+6. The coverage lists every page once. `joinUnits` joins the units. A failed unit leaves its pages not covered. Nothing is cut silently. The browser job runner calls a failed unit once more after a wait, when the kind of the failure is `unavailable`, `rate-limited`, `failed`, or `bad-reply` (Task 9o, Nic, 2026-11-29). The first retry of a job waits 5 s, and each later retry waits 2 s more, up to 15 s. The wait and the retry count in the limit of 4. The model adapter still does not retry. A unit that fails again shows as failed, with "Try this unit again". The failure line shows the Workers AI error code as "platform error <code>" when the act route gave one. The adapter keeps only the HTTP status and the code, as numbers, and never the platform text.
 7. Merged units can give one fact more than one disposition. The rule is in "Extract once" below. It replaces the first rule of 2026-11-27, which matched the facts of two units by their quote and value.
 
 ### Extract once
@@ -445,7 +445,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 ### domain/ingest
 
 - `check-mapping.ts` runs every check in [The evidence contract](#the-evidence-contract). Each issue names the fact id and says whether it blocks Confirm.
-- `units.ts` gives units of at most 40 questions and a coverage list. Each page of the set is in exactly one unit. `runUnits` runs at most 4 unit calls at one time. `joinUnits` merges the dispositions by fact id. A unit that fails shows as not covered, and its pages show as not mapped. A page that never shows shows as never shown.
+- `units.ts` gives units of at most 40 questions and a coverage list. Each page of the set is in exactly one unit. `runUnits` runs at most 4 unit calls at one time. `joinUnits` merges the dispositions by fact id. A unit that fails shows as not covered, and its pages show as not mapped. The job runner in the browser (`mapping-run.ts`) retries a failed unit once before it shows it as failed. The model adapter does not retry. A page that never shows shows as never shown.
 - `extraction.ts` reads the facts of the extract-facts task, gives each fact its id, and reads the dispositions of one unit.
 - `never-show.ts` finds the questions and pages whose Show triggers can never hold.
 - `long-lists.ts` marks a list of more than 255 options as a long list in the context, and matches a long-list value against the full list.

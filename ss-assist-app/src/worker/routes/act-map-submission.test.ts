@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { FakeAi, choicesReply, platformError, type FakeAiStep } from "../../../test/fake-ai";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { OCCUPANCY_LOOKUP, propertyOwnersSet, q, page, setOf, RESIDENTIAL_LOOKUP } from "../../../test/property-owners-set";
@@ -174,6 +174,29 @@ describe("POST /apps/assist/api/act, task map-submission", () => {
     const response = await worker.fetch(post(DEV, mapBody()), env);
     expect(response.status).toBe(status);
     expect(await response.json()).toEqual({ error: kind, message: expect.any(String) });
+  });
+
+  // Task 9o (Nic, 2026-11-29): the body and the log keep the platform code as a number, and no platform text.
+  it("gives the Workers AI code in the body and logs the kind, the status, and the code only", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const { env } = makeEnv([{ error: platformError(500, "AiError: 5007: Synthetic platform text") }]);
+    const response = await worker.fetch(post(DEV, mapBody()), env);
+    expect(response.status).toBe(502);
+    const body = await response.json();
+    expect(body).toEqual({ error: "failed", message: expect.any(String), code: 5007 });
+    expect(JSON.stringify(body)).not.toContain("Synthetic platform text");
+    expect(warn.mock.calls.map((call) => JSON.parse(String(call[0])))).toEqual([{ event: "act.model_error", kind: "failed", status: 500, code: 5007 }]);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("Synthetic platform text");
+  });
+
+  it("gives no code field and logs the kind only when the error has no status and no code", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const { env } = makeEnv([{ error: new Error("Synthetic platform text") }]);
+    const response = await worker.fetch(post(DEV, mapBody()), env);
+    expect(await response.json()).toEqual({ error: "failed", message: expect.any(String) });
+    expect(warn.mock.calls.map((call) => JSON.parse(String(call[0])))).toEqual([{ event: "act.model_error", kind: "failed" }]);
   });
 
   it("gives 502 no-binding when env.AI is absent", async () => {

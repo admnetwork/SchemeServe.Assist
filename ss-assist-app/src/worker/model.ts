@@ -127,13 +127,21 @@ const ERROR_TEXT: Readonly<Record<ModelErrorKind, string>> = {
   failed: "The model call failed.",
 };
 
+// The numbers of a platform error that the adapter keeps (Task 9o, Nic, 2026-11-29). status is the HTTP status. code is
+// the Workers AI error code, such as 3040 or 5007. Each is a number only. The adapter never keeps the platform text.
+export type PlatformDetail = { status?: number; code?: number };
+
 export class ModelError extends Error {
   readonly kind: ModelErrorKind;
+  readonly status?: number;
+  readonly code?: number;
 
-  constructor(kind: ModelErrorKind) {
+  constructor(kind: ModelErrorKind, detail: PlatformDetail = {}) {
     super(ERROR_TEXT[kind]);
     this.name = "ModelError";
     this.kind = kind;
+    if (detail.status !== undefined) this.status = detail.status;
+    if (detail.code !== undefined) this.code = detail.code;
   }
 }
 
@@ -303,6 +311,33 @@ function errorKind(error: unknown): ModelErrorKind {
   return "failed";
 }
 
+// A Workers AI error code has 4 digits. The message gives it at the start, after at most one error name, as in
+// "AiError: 5007: ..." or "3040: ...". Digits at another place in the message can be model or request text, so the
+// adapter does not read them. "Error: Invalid: 2024: ..." gives no code.
+const LEADING_CODE = /^\s*(?:[A-Za-z]\w*:\s*)?([1-9]\d{3})\s*:/;
+
+function codeOf(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 1000 && value <= 9999) return value;
+  if (typeof value === "string" && /^[1-9]\d{3}$/.test(value)) return Number(value);
+  return undefined;
+}
+
+// The HTTP status and the Workers AI code of a thrown platform error, as numbers only. Keep no text.
+function platformDetail(error: unknown): PlatformDetail {
+  if (!isObject(error) && !(error instanceof Error)) return {};
+  const record = error as Record<string, unknown>;
+  const detail: PlatformDetail = {};
+  if (typeof record.status === "number" && Number.isInteger(record.status) && record.status >= 100 && record.status <= 599) detail.status = record.status;
+  const message = typeof record.message === "string" ? record.message : "";
+  const code = codeOf(record.code) ?? codeOf(LEADING_CODE.exec(message)?.[1]);
+  if (code !== undefined) detail.code = code;
+  return detail;
+}
+
+function platformError(error: unknown): ModelError {
+  return new ModelError(errorKind(error), platformDetail(error));
+}
+
 export function workersAiModel(env: ModelEnv, clock: () => number = Date.now): Model {
   return {
     async run({ messages, output, effort, model: named, maxTokens }: ModelRequest): Promise<ModelReply> {
@@ -319,7 +354,7 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now): M
         if (maxTokens !== undefined) inputs.max_tokens = maxTokens;
         reply = await ai.run(model, effort === undefined ? inputs : { ...inputs, reasoning_effort: effort });
       } catch (error) {
-        throw new ModelError(errorKind(error));
+        throw platformError(error);
       }
       const durationMs = Math.max(0, Math.round(clock() - started));
 
@@ -332,7 +367,8 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now): M
 
 // The Clef decision call. Code checks and measures the inputs before the call (decision.ts).
 // A 429, 502, or 504 gives rate-limited or unavailable, which the caller shows as a blocking issue.
-// The adapter does not retry, and it never picks a default answer.
+// The adapter does not retry, and it never picks a default answer. The browser job runner of the map-submission calls
+// retries a failed unit once (Task 9o). That retry is not in the adapter.
 // Clef has no output cap and no reasoning setting, so the inputs are only model, state, and questions.
 export function workersAiDecider(env: ModelEnv, clock: () => number = Date.now): Decider {
   return {
@@ -347,7 +383,7 @@ export function workersAiDecider(env: ModelEnv, clock: () => number = Date.now):
       try {
         reply = await ai.run(request.model, built.inputs);
       } catch (error) {
-        throw new ModelError(errorKind(error));
+        throw platformError(error);
       }
       const durationMs = Math.max(0, Math.round(clock() - started));
 

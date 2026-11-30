@@ -1,6 +1,6 @@
 import { formatDuration, MethodBadge } from "../parts/MethodBadge";
 import { plural } from "../text";
-import type { DroppedFact, MappingCall, MappingResult, UnitFailure, UnitFailureKind } from "./mapping-run";
+import { UNIT_RETRY_KINDS, type DroppedFact, type MappingCall, type MappingResult, type UnitFailure, type UnitFailureKind } from "./mapping-run";
 
 // The model job of a review (slice 5 Task 11): the notes before the review, and the coverage and the model calls after
 // it. Every text is fixed, with names and counts only. The one exception is the list of dropped facts in the notes
@@ -29,13 +29,28 @@ const FAILURE_REASON: Readonly<Record<UnitFailureKind, string | null>> = {
   failed: null,
 };
 
-// The kinds that a second call with the same body may fix. A too-large unit, 403, and 401 fail again.
-const RETRY_KINDS: ReadonlySet<UnitFailureKind> = new Set(["unavailable", "rate-limited", "bad-reply", "failed"]);
+// "after 2.500 s: rate limited", with ", platform error 3040" when the route gave a Workers AI code (Task 9o).
+function failureDetail(failure: UnitFailure): string {
+  const parts = [FAILURE_REASON[failure.kind], failure.code === undefined ? null : `platform error ${failure.code}`].filter((part) => part !== null);
+  return `after ${formatDuration(failure.durationMs)}${parts.length === 0 ? "" : `: ${parts.join(", ")}`}`;
+}
 
 // "The model call failed after 2.500 s: rate limited. Its pages are not covered."
 export function unitFailureText(failure: UnitFailure): string {
-  const reason = FAILURE_REASON[failure.kind];
-  return `The model call failed after ${formatDuration(failure.durationMs)}${reason === null ? "" : `: ${reason}`}. Its pages are not covered.`;
+  return `The model call failed ${failureDetail(failure)}. Its pages are not covered.`;
+}
+
+// The first call of a unit that the job called a second time (Task 9o).
+export function firstFailureText(failure: UnitFailure): string {
+  return `The first call failed ${failureDetail(failure)}. Assist tried once more.`;
+}
+
+// The units that wait for a retry, for the progress of the job. Empty text for no unit.
+export function retryingText(numbers: readonly number[]): string {
+  if (numbers.length === 0) return "";
+  if (numbers.length === 1) return `Unit ${numbers[0]} failed. Assist tries it once more.`;
+  const list = numbers.length === 2 ? `${numbers[0]} and ${numbers[1]}` : `${numbers.slice(0, -1).join(", ")}, and ${numbers.at(-1)}`;
+  return `Units ${list} failed. Assist tries them once more.`;
 }
 
 function notCoveredText(count: number): string {
@@ -117,7 +132,8 @@ function CallItem({ call, titles, onRetry, retrying }: { call: MappingCall; titl
           <MethodBadge method={{ kind: "model", model: call.model, task: call.task, durationMs: call.durationMs }} phrase={`mapped unit ${call.number}`} />
         )}
         {call.failure !== null && <p className="decision-row__note">{unitFailureText(call.failure)}</p>}
-        {call.failure !== null && RETRY_KINDS.has(call.failure.kind) && onRetry !== undefined && (
+        {call.firstFailure !== undefined && <p className="decision-row__note">{firstFailureText(call.firstFailure)}</p>}
+        {call.failure !== null && UNIT_RETRY_KINDS.has(call.failure.kind) && onRetry !== undefined && (
           <button type="button" className="small-button" disabled={retrying?.has(call.unitId) === true} onClick={() => onRetry(call.unitId)}>
             {RUN_TEXT.retry}
           </button>

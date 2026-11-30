@@ -45,6 +45,19 @@ describe("workersAiDecider", () => {
     ]);
   });
 
+  it("keeps the status and the Workers AI code of a platform error, and no text (Task 9o)", async () => {
+    const ai = new FakeAi([{ error: platformError(500, "AiError: 5007: Synthetic platform text") }]);
+    try {
+      await workersAiDecider({ AI: ai }).decide(request());
+    } catch (error) {
+      expect(error).toBeInstanceOf(ModelError);
+      expect({ kind: (error as ModelError).kind, status: (error as ModelError).status, code: (error as ModelError).code }).toEqual({ kind: "failed", status: 500, code: 5007 });
+      expect((error as ModelError).message).not.toContain("Synthetic");
+      return;
+    }
+    throw new Error("The call did not fail.");
+  });
+
   it("sends the clef-flash selector to Clef-flash", async () => {
     const ai = new FakeAi([{ reply: clefChoiceReply(PROBABILITIES, { model: "clef-flash" }) }]);
     await workersAiDecider({ AI: ai }).decide(request({ model: CLEF_FLASH }));

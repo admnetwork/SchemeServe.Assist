@@ -697,6 +697,34 @@ The 12 facts (from the check): client address; year business established; wall c
 
 **Dependencies:** Tasks 9j, 9k, 9m. **Files:** `worker/prompts/map-submission.ts`, `worker/prompts/extract-facts.ts`, `domain/ingest/check-mapping.ts`, `domain/ingest/pdf-layout.ts`, `ui/ingest/FactsReview.tsx`, `ui/ingest/useIngest.ts`, `eval/e3/`. **Size:** M.
 
+#### Task 9o: Retry a failed unit once, and show the platform error code
+
+Status: built on branch `fix/slice-5-unit-retry`, not merged. Planned and agreed by Nic on 2026-11-29 ("yes build it"). No prompt changed, so the E3 hash does not change.
+
+**Found in:** Nic's labs run of a submission on 2026-11-29. Units 1 to 4, the first batch, failed after 15.36 s, and unit 6 failed after 28 s. Units 5 and 7 to 10 then mapped. The kind was `failed`, so neither the UI nor the log gave the cause. The adapter mapped only 429 and 3040, 502 to 504 and time-outs, and the JSON Mode error to a kind.
+
+**Decisions of Nic, 2026-11-29:**
+1. Keep the platform error code. When Workers AI throws, the adapter keeps only the HTTP status and the Workers AI error code (4 digits, such as 3040 or 5007), as numbers. It never keeps, logs, or returns the error text. The act route logs `{ event, kind, status?, code? }` and gives `code` as a number field in the error body. The unit failure line adds "platform error <code>" after the reason of the kind, only when a code exists.
+2. Retry a failed unit once, automatically, in the browser job runner. The model adapter still does not retry. Only the kinds `unavailable`, `rate-limited`, `failed`, and `bad-reply` get a retry. `session-ended`, `forbidden`, and `too-large` get none. The waits are spread, and the abort signal ends a wait. The retry counts in the parallel limit. If the retry also fails, the unit fails as before, and "Try this unit again" stays.
+
+**What was built:**
+- `src/worker/model.ts`: `ModelError` has `status` and `code`, numbers only. The code comes from the `code` field of the error, or from the start of the message after at most one error name, such as `AiError: 5007:` or `5007:`. Digits at another place in the message are not read, because they can be request or model text. "Error: Invalid: 2024: ..." gives no code.
+- `src/worker/routes/act.ts`: the log line and the error body carry the numbers. A body has no `code` field when the error has no code.
+- `src/ui/ingest/mapping-run.ts`: `mapUnits` runs the unit calls. A unit call that failed with a retry kind waits, then gets one more call. The first retry of a job waits 5 s, and each later retry of the same job waits 2 s more, up to 15 s (`UNIT_RETRY`, frozen). A batch of 4 calls again at 5, 7, 9, and 11 s. `runMapping` and `mapUnits` take other waits through the optional input `retryWaits`, which the UI tests use. The unit keeps its place in the pool during the wait. The call of the unit holds the second call, and `firstFailure` holds the first failure. The progress lists the units that wait: "Unit 3 failed. Assist tries it once more."
+- `src/ui/ingest/MappingRunView.tsx`: "The model call failed after 15.369 s: platform error 5007. Its pages are not covered." A unit that got a second call also shows "The first call failed after <duration>: <reason>. Assist tried once more."
+- The extract-facts call does not go through the unit runner, so it gets no retry. It stays as it was.
+
+**Acceptance criteria:**
+- [x] Tests: the code from a code field and from a message, no code when there is none, and no text in any field of the error.
+- [x] Tests: the route body and the log line with and without a code.
+- [x] Tests: the unit line with and without a code, and the note of the first failure.
+- [x] Tests with fake timers: one retry for each retry kind, none for the other kinds, the spread waits, the cap of 15 s, the parallel limit, an abort during the wait, an abort during the first call, a job that stops during the wait, a retry that maps, a retry that fails, and a retry that gives 401.
+
+**Review follow-ups (2026-11-30):** the wait cap of 15 s, one error name before the code, a frozen `UNIT_RETRY` with the waits as an input, and three more tests.
+
+**Dependencies:** Task 11.
+**Estimated scope:** Small.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.

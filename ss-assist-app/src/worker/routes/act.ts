@@ -439,9 +439,13 @@ async function runCall<T>(call: () => Promise<T>): Promise<T | ActResult> {
     return await call();
   } catch (caught) {
     const failure = caught instanceof ModelError ? caught : new ModelError("failed");
-    // Log the kind only. The error holds no model text, but log no more than the kind.
-    console.warn(JSON.stringify({ event: "act.model_error", kind: failure.kind }));
-    return error(modelErrorStatus(failure.kind), failure.kind, failure.message);
+    // Log the kind, and the HTTP status and the Workers AI code when the platform gave them, as numbers only (Task 9o).
+    // The error holds no platform text and no model text.
+    const detail = { ...(failure.status === undefined ? {} : { status: failure.status }), ...(failure.code === undefined ? {} : { code: failure.code }) };
+    console.warn(JSON.stringify({ event: "act.model_error", kind: failure.kind, ...detail }));
+    const result = error(modelErrorStatus(failure.kind), failure.kind, failure.message);
+    // The body gives the code only, as a number, so that the UI can show it.
+    return failure.code === undefined ? result : { ...result, body: { ...(result.body as Record<string, unknown>), code: failure.code } };
   }
 }
 
