@@ -607,3 +607,45 @@ describe("parseMapping: the calculation of a clarification", () => {
     expect(parseMapping(mapping([fact()], [{ factId: "f1", state: "needs clarification", question: "q", conversion: "age now" }])).ok).toBe(false);
   });
 });
+
+describe("quoteFinder: a bundle of files (Task 18f)", () => {
+  // The transcript of a bundle has a header line "File <n>: <name>" before each file. A quote never spans two files,
+  // and never takes the text of a header, which code wrote.
+  const bundle = [
+    "File 1: broker-email.eml",
+    "From: broker@example.test",
+    "",
+    "Limit of indemnity: 2,000,000",
+    "",
+    "File 2: proposal.pdf",
+    "Page 1",
+    "Inception date   1 January 2027",
+  ].join("\n");
+
+  it("finds a quote in one file, with the global line and the file name", () => {
+    const spans = quoteFinder(bundle)("Inception date 1 January 2027")!;
+    expect(spans).toHaveLength(1);
+    expect(spans[0]!.line).toBe(8);
+    expect(spans[0]!.file).toBe("proposal.pdf");
+    expect(bundle.slice(spans[0]!.start, spans[0]!.end)).toBe("Inception date   1 January 2027");
+    expect(submissionFinder(bundle)("Limit of indemnity: 2,000,000")![0]).toMatchObject({ line: 4, file: "broker-email.eml" });
+  });
+
+  it("refuses a quote that crosses a file header", () => {
+    expect(quoteMatcher(bundle)("Limit of indemnity: 2,000,000 File 2: proposal.pdf Page 1")).toBe(false);
+    expect(quoteMatcher(bundle)("2,000,000 Page 1")).toBe(false);
+  });
+
+  it("refuses quote pieces in two files, though they fit the window", () => {
+    expect(quoteMatcher(bundle)(["Limit of indemnity: 2,000,000", "Inception date"])).toBe(false);
+    expect(quoteMatcher(bundle)(["Page 1", "Inception date"])).toBe(true);
+  });
+
+  it("refuses a quote of the header text", () => {
+    expect(quoteMatcher(bundle)("File 2: proposal.pdf")).toBe(false);
+  });
+
+  it("gives no file name for a text that is not a bundle", () => {
+    expect(quoteFinder("Page 1\nInception date 1 January 2027")("Inception date")![0]!.file).toBeUndefined();
+  });
+});
