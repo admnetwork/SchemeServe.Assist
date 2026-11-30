@@ -378,7 +378,9 @@ export function buildImportPlan({ manifest, records, review, environment, target
       case "endorsement":
         return mapping.sourceId === null ? undefined : planUnitKey({ kind: "endorsement", sourceId: mapping.sourceId });
       case "risk-group":
-        return questionSetUnit ? planUnitKey(questionSetUnit.unit) : undefined;
+        // With no question-set unit, nothing creates the risk group. The key names no unit, so the unit that needs it
+        // is left out, as for a held endorsement or lookup with no record.
+        return questionSetUnit ? planUnitKey(questionSetUnit.unit) : "question-set:absent";
       default:
         return undefined;
     }
