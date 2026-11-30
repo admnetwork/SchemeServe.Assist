@@ -255,8 +255,10 @@ export function buildImportPlan({ manifest, records, review, environment, target
     byName.set(key, [...(byName.get(key) ?? []), mapping]);
   }
   const endorsementInsurer = new Map<string, unknown>();
+  const templateInsurer = new Map<string, unknown>();
   for (const { unit, body } of records) {
     if (unit.kind === "endorsement") endorsementInsurer.set(mappingKey("endorsement", unit.sourceId), isObject(body) ? body.insurerId : undefined);
+    if (unit.kind === "template") templateInsurer.set(mappingKey("template", unit.sourceId), isObject(body) ? body.insurerId : undefined);
   }
   const units = new Map<string, PlanUnit>();
   const removed = new Set(edits.removedInsurers);
@@ -311,7 +313,12 @@ export function buildImportPlan({ manifest, records, review, environment, target
         ["template", named.templates],
       ] as const) {
         for (const name of names) {
-          const held = (byName.get(JSON.stringify([kind, name])) ?? []).filter((mapping) => kind !== "endorsement" || fitsInsurer(endorsementInsurer, mapping, ruleInsurer));
+          const all = byName.get(JSON.stringify([kind, name])) ?? [];
+          // A template by document name is matched within the insurer of the rule too (Nic, 2026-11-30): a case of the
+          // new scheme has an insurer of the scheme, so a template of another insurer is never the one it generates.
+          // When no template of the name fits, the rule needs every one, as before.
+          const fitting = all.filter((mapping) => fitsInsurer(kind === "endorsement" ? endorsementInsurer : templateInsurer, mapping, ruleInsurer));
+          const held = kind === "endorsement" || fitting.length > 0 ? fitting : all;
           for (const mapping of held) need(mapping.key);
           const named = byKey.get(mappingKey(kind, null, name));
           if (named && (held.length === 0 || named.state !== "broken")) need(named.key);

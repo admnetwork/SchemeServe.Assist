@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCKED_UNITS, extraRule, keyOf, MANIFEST, OFFSET, plan, RESOLVING, variantPlan } from "../../../test/import-plan";
+import { BLOCKED_UNITS, extraRule, keyOf, MANIFEST, OFFSET, plan, RESOLVING, TEMPLATE_31_BODY, variantPlan } from "../../../test/import-plan";
 import { validateProposal } from "../validate-proposal";
 import { importProposal, planUnitKey, type ImportPlan } from "./import-plan";
 import { SAME_ID_KINDS } from "./mapping";
@@ -43,6 +43,32 @@ describe("buildImportPlan: the steps", () => {
     expect(step(built, "empty-lookups").count).toBe(2);
     expect(built.steps.some(({ key }) => key === "lookups:lookups-2.json")).toBe(false);
     expect(built.steps.some(({ key }) => key === "lookups:lookups-1.json")).toBe(false);
+    expect(built.ready).toBe(true);
+  });
+
+  it("makes a rule need only the templates of its name that fit its insurer, so leaving out another insurer's template keeps the rule", () => {
+    const other: BundleRecord = {
+      unit: { kind: "template", sourceId: 32 },
+      sourceIds: [
+        { path: "documentTemplateId", idKind: "template", sourceId: 32 },
+        { path: "insurerId", idKind: "insurer", sourceId: 50 },
+      ],
+      body: { ...TEMPLATE_31_BODY, documentTemplateId: 32, insurerId: 50 },
+    };
+    const built = variantPlan(
+      {
+        records: (records) => [...records, other],
+        references: [
+          { kind: "template", sourceId: 32, name: "Schedule", held: true },
+          { kind: "insurer", sourceId: 50, name: "", held: false },
+        ],
+        units: [{ kind: "template", sourceId: 32, batch: "templates-1.json" }],
+      },
+      () => RESOLVING,
+      () => ({ leftOutUnits: [...BLOCKED_UNITS, planUnitKey({ kind: "template", sourceId: 32 })] }),
+    );
+    const rule46 = planUnitKey({ kind: "rule", sourceId: 46 });
+    expect(built.leftOut.some(({ key }) => key === rule46)).toBe(false);
     expect(built.ready).toBe(true);
   });
 
