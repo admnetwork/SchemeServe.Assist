@@ -114,6 +114,20 @@ describe("readExtract", () => {
   });
 });
 
+// Task 9ad: the model gave one fact twice in one extract reply. The browser keeps one copy before the units map the facts.
+describe("readExtract with a fact given twice", () => {
+  const SUBMISSION = "Disclosure\nhad an insurance cancelled        [ ]   [x]\nhad special terms imposed         [ ]   [x]\n";
+  const first = { id: "fact-1", label: "Insurance cancelled", value: "No", quote: "had an insurance cancelled        [ ]   [x]" };
+  const other = { id: "fact-2", label: "Special terms imposed", value: "No", quote: "had special terms imposed         [ ]   [x]" };
+
+  it("keeps the first copy only, and counts no drop", () => {
+    const read = readExtract({ facts: [first, other, { ...first, id: "fact-3" }], dropped: [], model: "@cf/zai-org/glm-5.3", durationMs: 1000 }, SUBMISSION);
+    expect(read?.facts.map((fact) => fact.id)).toEqual(["fact-1", "fact-2"]);
+    expect(read?.dropped).toBe(0);
+    expect(read?.merged).toBe(1);
+  });
+});
+
 // Task 18d: a PDF form whose field values Assist read. When the model still finds no facts, a new drop of the same file
 // gives the same text, so the message does not ask for one. All values are synthetic.
 describe("runMapping with no facts", () => {

@@ -320,29 +320,66 @@ describe("buildReview: a split fact", () => {
 });
 
 // Review of T9e (2026-11-27): code decides "not in play" for each part of a split, by the name of its question.
+// Task 9ad: a fact with a part in play shows no "not in play" row. A fact with no part in play shows one such row.
 describe("buildReview: a split fact with one part not in play", () => {
-  it("shows the part in play as a row, and the other part as not in play", () => {
-    const TEXT = "Synthetic.\nUplift on buildings and contents | 20% & 15%";
-    const QUOTE = "Uplift on buildings and contents | 20% & 15%";
-    const options = ["15", "20", "35"].map((value) => ({ key: value, value }));
-    const set = setOf([
-      page("P1", [q("Cnt_YN", "Radio", { options: yesNo() }), q("Bld_Uplift", "DropDown", { options }), q("Cnt_Uplift", "DropDown", { options })], [
-        show("Cnt_Uplift", rule("Cnt_YN", "EQUAL", "String", "Yes")),
-      ]),
-    ]);
-    const mapping: Mapping = {
-      facts: [{ id: "f1", topic: "submission", label: "Uplift", value: "20% & 15%", source: "submission", quote: QUOTE }],
-      dispositions: [
-        { factId: "f1", state: "mapped", destination: { kind: "question", name: "Bld_Uplift" }, value: "20", conversion: 'Part "20%" of the fact.' },
-        { factId: "f1", state: "mapped", destination: { kind: "question", name: "Cnt_Uplift" }, value: "15", conversion: 'Part "15%" of the fact.' },
-      ],
-    };
-    const checked = checkMapping(mapping, TEXT, set, "FirstPremium", { now: NOW, answers: { Cnt_YN: "No" } });
+  const TEXT = "Synthetic.\nUplift on buildings and contents | 20% & 15%";
+  const QUOTE = "Uplift on buildings and contents | 20% & 15%";
+  const options = ["15", "20", "35"].map((value) => ({ key: value, value }));
+  const set = setOf([
+    page("P1", [q("Cnt_YN", "Radio", { options: yesNo() }), q("Bld_YN", "Radio", { options: yesNo() }), q("Bld_Uplift", "DropDown", { options }), q("Cnt_Uplift", "DropDown", { options })], [
+      show("Cnt_Uplift", rule("Cnt_YN", "EQUAL", "String", "Yes")),
+      show("Bld_Uplift", rule("Bld_YN", "EQUAL", "String", "Yes")),
+    ]),
+  ]);
+  const mapping: Mapping = {
+    facts: [{ id: "f1", topic: "submission", label: "Uplift", value: "20% & 15%", source: "submission", quote: QUOTE }],
+    dispositions: [
+      { factId: "f1", state: "mapped", destination: { kind: "question", name: "Bld_Uplift" }, value: "20", conversion: 'Part "20%" of the fact.' },
+      { factId: "f1", state: "mapped", destination: { kind: "question", name: "Cnt_Uplift" }, value: "15", conversion: 'Part "15%" of the fact.' },
+    ],
+  };
+  const build = (answers: Record<string, string>) => {
+    const checked = checkMapping(mapping, TEXT, set, "FirstPremium", { now: NOW, answers });
     const decisions = resolveDecisions(checked, set, "FirstPremium", {});
-    const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: TEXT, decisions });
+    return { checked, model: buildReview({ checked, set, quoteType: "FirstPremium", submission: TEXT, decisions }) };
+  };
+
+  it("shows the part in play as a row, and no not-in-play row for the fact", () => {
+    const { checked, model } = build({ Cnt_YN: "No", Bld_YN: "Yes" });
     expect(checked.answers).toEqual([{ factId: "f1", name: "Bld_Uplift", value: "20" }]);
     expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.formName, fact.value])).toEqual([["Bld_Uplift", "20"]]);
+    expect(model.unused).toEqual([]);
+  });
+
+  it("shows one not-in-play row when no part is in play", () => {
+    const { model } = build({ Cnt_YN: "No", Bld_YN: "No" });
+    expect(model.pages.flatMap((group) => group.facts)).toEqual([]);
     expect(model.unused.map((item) => [item.id, item.state])).toEqual([["f1", "not in play"]]);
+  });
+});
+
+// Task 9ad: a fact mapped to a cover date shows the name of the cover field as its question, not an empty text.
+describe("buildReview: a fact mapped to a cover date", () => {
+  it("names the cover field as the question", () => {
+    const TEXT = "Synthetic.\nEffective Date   1 February 2027\nExpiry Date   31 January 2028";
+    const set = setOf([page("P1", [q("Trade", "Text", { text: "Trade" })])]);
+    const mapping: Mapping = {
+      facts: [
+        { id: "f1", topic: "submission", label: "Effective date", value: "1 February 2027", source: "submission", quote: "Effective Date   1 February 2027" },
+        { id: "f2", topic: "submission", label: "Expiry date", value: "31 January 2028", source: "submission", quote: "Expiry Date   31 January 2028" },
+      ],
+      dispositions: [
+        { factId: "f1", state: "mapped", destination: { kind: "cover", field: "inceptionDate" }, value: "2027-02-01", conversion: "The date in yyyy-MM-dd form." },
+        { factId: "f2", state: "mapped", destination: { kind: "cover", field: "expiryDate" }, value: "2028-01-31", conversion: "The date in yyyy-MM-dd form." },
+      ],
+    };
+    const checked = checkMapping(mapping, TEXT, set, "FirstPremium", { now: NOW });
+    const decisions = resolveDecisions(checked, set, "FirstPremium", {});
+    const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: TEXT, decisions });
+    expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.id, fact.questionText, fact.formName])).toEqual([
+      ["f1", "Inception date", null],
+      ["f2", "Expiry date", null],
+    ]);
   });
 });
 

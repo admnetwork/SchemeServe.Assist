@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldQuote, foldWhiteSpace, isDestination, parseMapping, QUOTE_WINDOW_LINES, quoteFinder, quoteMatcher, quotePieces, submissionFinder } from "./facts";
+import { foldQuote, foldWhiteSpace, isDestination, mergeSameFacts, parseMapping, QUOTE_WINDOW_LINES, quoteFinder, quoteMatcher, quotePieces, submissionFinder, type Fact } from "./facts";
 
 // Synthetic values only. No value comes from inputs/.
 
@@ -695,5 +695,42 @@ describe("quoteFinder: a bundle of files (Task 18f)", () => {
 
   it("gives no file name for a text that is not a bundle", () => {
     expect(quoteFinder("Page 1\nInception date 1 January 2027")("Inception date")![0]!.file).toBeUndefined();
+  });
+});
+
+// Task 9ad: the model can give one fact twice in one extract reply. Code merges two facts with the same quote at the same
+// place and the same value. Synthetic values only.
+describe("mergeSameFacts", () => {
+  const TEXT = "Disclosure\nhad an insurance cancelled        [ ]   [x]\nhad special terms imposed         [ ]   [x]\nPage 2\nTrade   Tea room\nPage 3\nTrade   Tea room\n";
+  const make = (id: string, label: string, value: string, quote: string): Fact => ({ id, topic: "submission", label, value, source: "submission", quote });
+
+  it("keeps one fact of two with the same quote at the same place and the same value, with the first label", () => {
+    const facts = [
+      make("fact-1", "Insurance cancelled", "No", "had an insurance cancelled        [ ]   [x]"),
+      make("fact-2", "Special terms imposed", "No", "had special terms imposed [ ] [x]"),
+      make("fact-3", "Cancelled insurance", "No", "had an insurance cancelled [ ] [x]"),
+      make("fact-4", "Special terms imposed", "No", "had special terms imposed         [ ]   [x]"),
+    ];
+    expect(mergeSameFacts(facts, TEXT).map((fact) => `${fact.id} ${fact.label}`)).toEqual(["fact-1 Insurance cancelled", "fact-2 Special terms imposed"]);
+  });
+
+  it("keeps two facts with the same quote at the same place and different values", () => {
+    const facts = [make("fact-1", "Insurance cancelled", "No", "had an insurance cancelled"), make("fact-2", "Insurance cancelled", "Yes", "had an insurance cancelled")];
+    expect(mergeSameFacts(facts, TEXT)).toHaveLength(2);
+  });
+
+  it("keeps two facts whose quote fits at more than one place", () => {
+    const facts = [make("fact-1", "Trade", "Tea room", "Trade   Tea room"), make("fact-2", "Trade", "Tea room", "Trade   Tea room")];
+    expect(mergeSameFacts(facts, TEXT)).toHaveLength(2);
+  });
+
+  it("keeps two facts at different places", () => {
+    const facts = [make("fact-1", "Trade", "Tea room", "Page 2\nTrade   Tea room"), make("fact-2", "Trade", "Tea room", "Page 3\nTrade   Tea room")];
+    expect(mergeSameFacts(facts, TEXT)).toHaveLength(2);
+  });
+
+  it("keeps a fact whose quote is not in the text", () => {
+    const facts = [make("fact-1", "Roof", "Slate", "Roof: slate"), make("fact-2", "Roof", "Slate", "Roof: slate")];
+    expect(mergeSameFacts(facts, TEXT)).toHaveLength(2);
   });
 });
