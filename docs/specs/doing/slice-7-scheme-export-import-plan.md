@@ -486,7 +486,7 @@ Status: done. Branch `feat/slice-7-mapping-review`, merged to `main` on 2026-11-
 
 #### Task 8: The import proposal
 
-Status: done. Branch `feat/slice-7-import-proposal`, not merged yet. Nic's manual check is open. `src/domain/bundle/import-plan.ts` builds the plan and the proposal. `src/ui/bundle/ImportProposal.tsx` shows it under the mapping review. Confirm stays off, also when the proposal is ready, because no step writes until Tasks 10 and 11. `design/README.md` lists where the build differs from E12 and E13. Decisions made while building:
+Status: done. Branch `feat/slice-7-import-proposal`, merged to `main` on 2026-11-30. Nic's manual check is open. `src/domain/bundle/import-plan.ts` builds the plan and the proposal. `src/ui/bundle/ImportProposal.tsx` shows it under the mapping review. Confirm stays off, also when the proposal is ready, because no step writes until Tasks 10 and 11. `design/README.md` lists where the build differs from E12 and E13. Decisions made while building:
 
 - A reference broken on the source too has the mapping state `broken`. The export reasons mark it: `REFERENCE_REASON.otherInsurer`, `noEndorsement`, and `noTemplate`, and `LOOKUP_UNMOVED_TEXT.forbidden` and `notFound` on the reference or in `unmoved`. A template name that the export did not check (`templatesUnread`) stays not resolved.
 - A broken lookup is an id, not a name, so it cannot move as it is. Each unit that needs it is left out, with the reason, and does not block. The person can pick a target lookup in the review to keep the unit. A source lookup id is never sent.
