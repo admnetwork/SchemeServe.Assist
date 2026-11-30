@@ -837,7 +837,7 @@ Status: merged to `main` as `7275a9f` (2026-11-30). The review fixes are built o
 
 #### Task 9s: Show the answer that puts a required question in play
 
-Status: merged to `main` as `4b5b6b7` on 2026-11-30. Planned 2026-11-30. Nic asked for it ("if this is caused by that answer we should make that link here for the user to see"). In his labs run, D4 "Employers Reference Number" (2313ERN) is Required only because 2313ERNexempt = No (mapped from "All employees … paid below PAYE threshold: No"). The decision does not say so, so the person cannot see that the ERN-exempt answer causes it.
+Status: merged to `main` as `4b5b6b7` on 2026-11-30. Review fixes built, not merged (branch `fix/slice-5-task-9s-review`). Planned 2026-11-30. Nic asked for it ("if this is caused by that answer we should make that link here for the user to see"). In his labs run, D4 "Employers Reference Number" (2313ERN) is Required only because 2313ERNexempt = No (mapped from "All employees … paid below PAYE threshold: No"). The decision does not say so, so the person cannot see that the ERN-exempt answer causes it.
 
 **Build:**
 1. `in-play.ts`: for each question in play that a question trigger or a page trigger shows, record the trigger: the controlling question name(s) and the answer value(s) that made the rule true, in the order Core evaluates them (VD/IVS). A question that is always visible has no trigger. A rule that code cannot evaluate gives no reason (never a guessed reason). Only conditions that are true for the current answers count; for an OR, name the branch or branches that are true; for an AND, name every condition.
@@ -866,6 +866,15 @@ Status: merged to `main` as `4b5b6b7` on 2026-11-30. Planned 2026-11-30. Nic ask
 **Open points.**
 - The manual form (no submission) shows no line on its Required and Invalid rows.
 - Nic checks the D4 line in his next labs run.
+
+**Review fixes (2026-11-30).**
+- R1: of two facts that give one name different values, the body sends the first until the person picks one (`sendDraft`). `checkMapping` read the last value for its triggers, so a Required decision could disagree with the body, and the line could name the wrong fact and value. Now `checkMapping` and the reasons read the first value of each name (`firstAnswers` in `check-mapping.ts`), as the body does. While a conflict decision on a controlling question is open, no line shows.
+- R2: the reasons use the answers of the body, without the facts that the person marked as not needed. A controlling value whose source code cannot name gives no line. Deviation 3 above no longer applies.
+- O1: a true Show trigger with no rules shows the question always, so the question gets no line. Page triggers with no rules give no line either.
+- O2: an Invalid decision shows its line only while the check that gave Core's message is for the current answers. Deviation 4 above no longer applies.
+- O3: a fact with no mapped row falls back to its row in the lists of open facts (`data-issue-fact-id`). A fact with neither row gives the announcement "The fact is not shown in the review."
+- N1: the default source reads "from the scheme default".
+- The R2 test checks `shownBecauseOf` on the answers of `withoutMarked`. The change in `useIngest` that passes those answers has no test of its own.
 
 #### Task 18c: Vision model for PDF pages that are not read
 
