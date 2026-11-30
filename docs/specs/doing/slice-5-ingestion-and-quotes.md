@@ -175,6 +175,7 @@ Nic decided on 2026-11-30 (Task 9u): a pattern of the underwriters, such as the 
 3. A Required, Invalid, or misfit decision with one part can show a convention. A conflict, a gate, and a derive decision never show one. A decision with a value that code derived, or with a proposal of Clef, shows no convention, because that value comes from the submission. The value must be an option of the decision's own control.
 4. The row shows "Convention: <value>. Basis: <basis>" and the state "Convention. Not accepted yet." An option list shows the value with a dashed outline. Another control shows an Accept button. The value goes into the draft, with the source `convention`, only when the person accepts it. "Accept the N choices Clef made" does not accept a convention. "Accept the N conventions" does. A convention never overwrites an answer.
 5. The context lists "Conventions: <source>" with the count of rows. "Copy the review as text" names the convention and its basis.
+6. A basis names no product, because the person must not see the name of another product (Nic, 2026-11-30, Task 9x). Each basis starts "Convention for this scheme: " and can give a count of recent cases. A test checks each local file against a deny list of product names.
 
 Sources (`ui/ingest/convention-sources.ts`):
 
@@ -183,6 +184,8 @@ Sources (`ui/ingest/convention-sources.ts`):
   ```
   VITE_ASSIST_LOCAL_CONVENTIONS=1
   ```
+
+  The source reads the file of any scheme in the folder. Task 9x has files for 2313 (pubs), 7452 (professional indemnity), and 15070 (household). `dev-conventions/README.md` says how the rows were made. The files are candidates for upload to the scheme lookup.
 
 - The scheme lookup is a data lookup named `AssistConventions <schemeId>`, with the columns Question, Value, Condition, and Basis in that order. A data lookup belongs to the account, not to a scheme (`DataLookupsApi/Models/DataLookup.cs:41-42`), so the name holds the scheme id. The browser finds the one lookup with that name and reads it with the lookup reader. The lookup reader keeps no column names, so code reads the columns by position. The source is off on each environment until Nic switches it on in `LOOKUP_CONVENTION_ENVIRONMENTS`. When the build flag is on, the local file replaces the lookup.
 
@@ -355,6 +358,13 @@ In the first case, only white space is between the two pieces, such as a label a
 In the second case, a column gap separates the skipped text from both pieces, such as two cells of a table row that wraps.
 A column gap is a tab, or 2 or more spaces, in the original submission text, right after the piece before and right before the next piece. A single space is no column gap.
 A quote of one piece matches as before, at any place in the submission.
+A quote or a quote piece can also match by the wrapped-label fold (Task 9x, Nic, 2026-11-30). In a PDF transcript in layout mode, a label can wrap with its value on the first line: "Year business established   2019", then "(yyyy):". The model quotes the whole label, then the value. Code proves this one reorder (`wrappedLabels` in `facts.ts`):
+- The first line has exactly two parts after a column gap: the start of the label A and the value V. A first line with a second column gap, such as two values, gives no fold.
+- The rest of the label B is the next line with text, or the next two lines with text. Each line has no column gap. Blank lines between them are skipped.
+- The quote or the piece is exactly "A B V" after the white-space fold, or "A B: V" when B does not end with a colon. No word of either line is left out or moved, and no other text is in the piece.
+- The span of the fact is from the start of A to the end of V. A next piece starts after the end of B.
+- Known limit: B can be one line or two lines, so a third line of a label that wraps over three lines can be left out. The value still stands on the first line of the label.
+The fold keeps the cost of the search near linear: one search of the text finds the lines with a column gap, once for each finder.
 The fact keeps the pieces in `quoteParts`, and `quote` holds the pieces joined with " … " for the display and for the map-submission prompt. Code checks and marks each piece, never the joined quote.
 When code reads a fact again, a fact with `quoteParts` must have two or more pieces, and its `quote` must be exactly the pieces joined with " … ". Any other form refuses the fact list.
 The note of dropped facts gives the count and lists each dropped fact with its quote and its value. The list is information only. The person cannot accept a dropped fact.
@@ -424,7 +434,7 @@ Nic decided on 2026-11-27, after a labs test (T9f). A real broker submission gav
 8. `Pre 1850` and `Post 1850` are calendar years. Code reads a year in a label as a calendar year only when the question asks a year, such as the year built. Then the value is the calendar year from the fact, not a count. In calendar mode, every bound of every option must be a four-digit year, so a set of counts such as "0-10 years" refuses. In count mode, a four-digit bound names a calendar year, so the set refuses (review of T9f).
 9. When exactly one option holds the value, the decision shows that option with the source "derived" and the calculation, for example "Age 54 on 2026-12-01, from the date of birth." A number question gets the number, as a decision of the kind `derive`.
 10. In every other case the decision stays a misfit, and Clef runs with the value and the quote (T9e). This covers a value that does not parse, a date that is not in the quote, a date after the inception date, an option set that does not parse, no option that fits, and two options that fit. A number question with no derived value waits for the person.
-11. A derived value is shown and can be changed, like a Clef choice. `DERIVED_NEEDS_ACCEPT` in `src/domain/ingest/resolve.ts` is one switch. At `true`, the value shows preselected and waits for the person's accept. At `false`, the derived value closes the decision with the source "derived". The build uses `true`. Nic decides the final value.
+11. A derived value is shown and can be changed, like a Clef choice. On a number question, the number box shows the value before the accept, with a dashed outline, the mark "Derived", and an Accept button (Task 9x). The answer stays empty until the person accepts it. An edit of the box is the person's own value. `DERIVED_NEEDS_ACCEPT` in `src/domain/ingest/resolve.ts` is one switch. At `true`, the value shows preselected and waits for the person's accept. At `false`, the derived value closes the decision with the source "derived". The build uses `true`. Nic decides the final value.
 12. An accepted derived value can go stale when the inception date changes later. Code works out the value again. When the new value differs, or code now works out no value, the decision opens again with the note "Worked out again: now <value>". For example, when the person removes the inception date, a count from a year alone gives no value (`year-without-inception`), so an accepted count opens again. The draft keeps the accepted value until the person accepts the new value or gives an answer (review of T9f).
 
 E3: scheme 71616 asks the years owned as a Number column, `MP_YearPurchased`, and has no age question. Submission s4 now gives the year of purchase, "Year purchased | 2019", in place of the years owned. The case expects `needs clarification` with the calculation `years since`. E3 cannot measure the age at inception or an option match on 71616. Unit tests cover them.
