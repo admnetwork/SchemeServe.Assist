@@ -688,3 +688,71 @@ describe("resolveDecisions: a Yes on a question with no Yes option", () => {
     expect(decision.control).toEqual({ kind: "options", options: ["Yes", "No", "Unknown"] });
   });
 });
+
+// Review of Task 9q (2026-11-30), R1 and O1. A misfit fact and another fact with a fitted answer on one question are a
+// conflict. The fitted answer stays out of the body, and the decision offers every option. The No option stays when
+// another fact of the question gives No. A filter that would leave no option keeps every option. Synthetic values.
+describe("resolveDecisions: a Yes misfit beside another fact of the question", () => {
+  const CAMERA = ["No", "Internal", "External"];
+  const TEXT = "Cameras: Yes\nCameras again: No\nCameras later: None\nAlarm: Yes";
+
+  function cameraSet() {
+    return setOf([
+      page("Page1", [
+        q("Cameras", "DropDown", { options: CAMERA.map((value) => ({ key: value, value })) }),
+        q("Alarm", "DropDown", { options: [{ key: "No", value: "No" }] }),
+      ]),
+    ]);
+  }
+
+  const a: Fact = { id: "a", topic: "risk", label: "Cameras", value: "Yes", source: "submission", quote: "Cameras: Yes" };
+  const b: Fact = { id: "b", topic: "risk", label: "Cameras again", value: "No", source: "submission", quote: "Cameras again: No" };
+  const c: Fact = { id: "c", topic: "risk", label: "Cameras later", value: "None", source: "submission", quote: "Cameras later: None" };
+  const on = (f: Fact, name = "Cameras"): Disposition => ({ factId: f.id, state: "mapped", destination: { kind: "question", name }, value: f.value });
+
+  function run(facts: Fact[], dispositions: Disposition[]) {
+    const checked = checkMapping({ facts, dispositions }, TEXT, cameraSet(), "FirstPremium", { now: NOW });
+    return { checked, decisions: resolveDecisions(checked, cameraSet(), "FirstPremium") };
+  }
+
+  it("makes a misfit and a fitted No one conflict, keeps the No out of the body, and offers every option", () => {
+    const { checked, decisions } = run([a, b], [on(a), on(b)]);
+    expect(checked.answers.filter((answer) => answer.name === "Cameras")).toEqual([]);
+    expect(checked.issues.filter((issue) => issue.kind === "conflict")).toEqual([expect.objectContaining({ factId: "a", with: "b", blocking: true, name: "Cameras" })]);
+    expect(decisions).toHaveLength(1);
+    const decision = decisions[0]!;
+    expect(decision.kind).toBe("conflict");
+    expect(decision.factIds.sort()).toEqual(["a", "b"]);
+    expect(decision.control).toEqual({ kind: "options", options: CAMERA });
+    expect(decision.parts.map((part) => part.control)).toEqual([{ kind: "options", options: CAMERA }]);
+    expect(decision.kind === "conflict" && decision.values).toEqual([]);
+    expect(answerDecision(new Map(), decision, "No").ok).toBe(true);
+    expect(answerDecision(new Map(), decision, "Internal").ok).toBe(true);
+  });
+
+  it("makes the same conflict when the fitted fact comes first", () => {
+    const { checked, decisions } = run([b, a], [on(b), on(a)]);
+    expect(checked.answers.filter((answer) => answer.name === "Cameras")).toEqual([]);
+    expect(decisions.map((decision) => decision.kind)).toEqual(["conflict"]);
+    expect(decisions[0]!.control).toEqual({ kind: "options", options: CAMERA });
+  });
+
+  it("still hides No for a single Yes misfit", () => {
+    const { decisions } = run([a], [on(a)]);
+    expect(one(decisions, "misfit").control).toEqual({ kind: "options", options: ["Internal", "External"] });
+  });
+
+  it("keeps No when another misfit fact of the question is not Yes", () => {
+    const { decisions } = run([a, c], [on(a), on(c)]);
+    const decision = one(decisions, "misfit");
+    expect(decision.factIds).toEqual(["a", "c"]);
+    expect(decision.control).toEqual({ kind: "options", options: CAMERA });
+  });
+
+  it("keeps every option when No is the only option", () => {
+    const alarm: Fact = { id: "d", topic: "risk", label: "Alarm", value: "Yes", source: "submission", quote: "Alarm: Yes" };
+    const decision = one(run([alarm], [on(alarm, "Alarm")]).decisions, "misfit");
+    expect(decision.control).toEqual({ kind: "options", options: ["No"] });
+    expect(decision.message).not.toBe("The question has no options, so no value can fit it.");
+  });
+});

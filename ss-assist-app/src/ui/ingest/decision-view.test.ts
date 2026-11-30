@@ -69,3 +69,21 @@ describe("decisionView: a quote on a page that the vision model read", () => {
     expect(decisionView(decision, context).quotes[0]).not.toHaveProperty("vision");
   });
 });
+
+// Review of Task 9q, R1: a conflict of a misfit fact and a fitted fact has no values of its own to offer. The row then
+// shows the question's own control with every option, and both quotes.
+describe("decisionView: a conflict of a misfit and a fitted answer", () => {
+  it("offers the question's own options, not a list of values, and shows both quotes", () => {
+    const text = "Cameras: Yes\nCameras again: No";
+    const cameras = () => setOf([page("Page1", [q("Cameras", "DropDown", { options: ["No", "Internal", "External"].map((value) => ({ key: value, value })) })])]);
+    const a: Fact = { id: "a", topic: "risk", label: "Cameras", value: "Yes", source: "submission", quote: "Cameras: Yes" };
+    const b: Fact = { id: "b", topic: "risk", label: "Cameras again", value: "No", source: "submission", quote: "Cameras again: No" };
+    const dispositions: Disposition[] = [a, b].map((f) => ({ factId: f.id, state: "mapped", destination: { kind: "question", name: "Cameras" }, value: f.value }));
+    const checked = checkMapping({ facts: [a, b], dispositions }, text, cameras(), "FirstPremium", { now: NOW });
+    const decision = resolveDecisions(checked, cameras(), "FirstPremium").find((item) => item.kind === "conflict")!;
+    const view = decisionView(decision, { text, facts: new Map([a, b].map((f) => [f.id, f])), labels: optionLabels(cameras()), invalid: new Map(), clefFailed: new Set() });
+    expect(view.choices).toBeUndefined();
+    expect(view.parts.map((part) => part.control)).toEqual([{ kind: "options", options: ["No", "Internal", "External"] }]);
+    expect(view.quotes.map((quote) => quote.text).sort()).toEqual(["Cameras again: No", "Cameras: Yes"]);
+  });
+});
