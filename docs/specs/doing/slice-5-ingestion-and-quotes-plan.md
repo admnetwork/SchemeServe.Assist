@@ -918,7 +918,7 @@ Status: merged to `main` as `ac08085` (2026-11-30). The review fixes are built o
 
 #### Task 9v: Code proves the column of a tick box
 
-Status: planned 2026-11-30. Nic's decision of 2026-11-30 on review point R3 of Task 9t ("Code proves the column"). Today a mapped value of a tick-box fact goes to the body when the model read the column header, such as Yes for "CCTV [x] [ ]" under a header "Yes No". Code does not check that reading.
+Status: built, not merged (branch `fix/slice-5-task-9t-review`, 2026-11-30). No prompt changed, so the E3 hash stays `ce41760e…749e`. Planned 2026-11-30. Nic's decision of 2026-11-30 on review point R3 of Task 9t ("Code proves the column"). Today a mapped value of a tick-box fact goes to the body when the model read the column header, such as Yes for "CCTV [x] [ ]" under a header "Yes No". Code does not check that reading.
 
 1. **When the proof applies.** A mapped disposition of a fact whose quote pieces hold a tick box of the transcript (`[x]` or `[ ]`), when the fact value is not itself in a quote piece as a whole token, and the fact value is not tick marks only (Task 9t).
 2. **The proof.** Code finds the fact's quote in the submission at one place only, and reads the line that holds its boxes. Exactly one box of the quote span is marked. Code goes up from that line, at most a fixed number of lines, to the nearest line with no box that holds at least two option words (Yes, No, Y, N, N/A, in any order). A page marker, a blank line, or a box line whose boxes do not stand under the header words ends the search with no header. Each box of the quote span must stand under its own header word: the nearest word of the header line by column centre, with no other word as near, and the box overlaps that word by column. The word above the marked box is the reading.
@@ -927,6 +927,20 @@ Status: planned 2026-11-30. Nic's decision of 2026-11-30 on review point R3 of T
 5. **Tests.** Synthetic layouts: a "Yes No" header on its own line with boxes on later lines; a wrapped label with boxes on the upper line; "No Yes"; a page break between the header and the boxes; two marks; a box between two words; a header word that is not the value; a two-column header; a negative statement with a condition answer.
 
 **Acceptance:** the full suite passes; in Nic's next labs run, each tick-box answer either is proven or waits for his accept.
+
+**Build notes (2026-11-30):**
+- `tick-column.ts` holds `needsTickProof`, `proveTickReading`, and `isTickMarks` (moved from `check-mapping.ts`, which exports it again). `MAX_LINES_UP` is 10. The tallest synthetic block of the tests needs 6. Code has no real layout in the tests, because the presentations in `inputs/` are not copied.
+- A word stands over a box when it is the nearest word of the header line by column centre, no other word is as near, it is an option word, and the box overlaps it with one column of slack on each side. Every word of the header line counts for "nearest", so a box under a label word fails.
+- Each box line between the header and the fact's line must also have each box under its own option word. A text line with no box between them is allowed, such as the second line of a wrapped label.
+- For a two-column header, only the boxes of the quote span count. A quote that spans both groups has two marks and fails.
+- `checkMapping` compares the reading with the fact value, folded. The plan says the mapped value. A plain answer maps the fact value, so the two are the same. For a negative statement the fact value is the box reading (No), and the mapped Yes comes through its conversion. A fact with more than one answer that code cannot prove blocks with `bad-value`.
+- Not proven: the answer is a misfit issue with `reading: true` and the model's value. `resolveDecisions` gives it the question's own control, no Clef call, and a derived view with `by: "model"`, `computed: null`, and the note. `DERIVED_NEEDS_ACCEPT` false does not close it. `acceptDerived` writes the answer with the source `person`, so the proposal never says that code worked it out.
+- UI: the row shows the mark "Model" and the status "The model read the tick box. Code cannot prove it. Not accepted yet." The button "Accept the N values that code worked out" leaves these rows out. Edits in `DecisionRow.tsx`, `useIngest.ts`, and `FactsReview.tsx` are one or two lines each.
+- Tests: RED commit `5a9fe42`. After it, the synthetic layout of the first resolve test was fixed: its boxes did not stand under the header, so the proven case failed for the layout, not for the code.
+
+**Open points:**
+- A header word "Y" or "N" proves only a fact value "Y" or "N". A fact value "Yes" under "Y" waits for the person.
+- Nic checks a real layout in his next labs run. When a real block needs more than 10 lines, the reading waits for the person.
 
 #### Task 18c: Vision model for PDF pages that are not read
 
