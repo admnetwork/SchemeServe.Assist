@@ -1201,7 +1201,7 @@ The real form after the second review (counts only): 2 of 5 pages read (3 and 4)
 
 #### Task 18e: Page 1 of the architects form
 
-Status: built on branch `fix/slice-5-form-page1`, not merged. Found 2026-11-30 with the real architects' proposal form of Task 18d (counts and coordinates only).
+Status: merged to `main` as `02ecdfe` on 2026-11-30. The vision pairing proposal is built on `fix/slice-5-vision-pairing` and merged with it.
 
 **Cause of page 1.** Page 1 was not read with `column-shift`. The cause is not a field value or a box. The page has 16 items of invisible text (render mode 3) in 2 fonts that the page draws only in that mode. 12 of them lie on visible headings and body text: on the same line, with nearly the same x range. `getTextContent` of pdf.js gives invisible text like visible text, so each line held two copies. On the grid of the page (character width 3.66 pt), the second copy starts in the column of the first. It is pushed past the end of the first copy, and the items after it are pushed too. 4 lines with no box gave a pushed item: the title (two items of 46 characters at column 0), a heading, and two body lines. With any one of the 7 boxes on the page, the guard of Task 18b refuses the page.
 
