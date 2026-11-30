@@ -110,6 +110,9 @@ export const DECISION_TEXT = {
   conflict: "Conflict",
   clefChose: "Clef chose. Not accepted yet.",
   derive: "Derived",
+  // Task 9w: a number answer that the "of which" check blocked.
+  ofWhich: "Of which",
+  noOfWhichPart: 'Code found no "of which" part to take out. Enter the value.',
   derivedChose: "Worked out by code. Not accepted yet.",
   derivedMark: "Derived",
   derivedHad: (value: string) => `Code had worked out ${value}.`,
@@ -219,6 +222,7 @@ export const KIND_LABEL: Record<DecisionKind, string> = {
   gate: DECISION_TEXT.gate,
   conflict: DECISION_TEXT.conflict,
   derive: DECISION_TEXT.derive,
+  "of-which": DECISION_TEXT.ofWhich,
 };
 
 export const STATUS_TEXT: Record<DecisionStatus, string> = {

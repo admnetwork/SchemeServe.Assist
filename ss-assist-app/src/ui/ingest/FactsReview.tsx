@@ -57,6 +57,7 @@ const KIND_WORDS: [DecisionKind, string, string][] = [
   ["required", "required", "required"],
   ["invalid", "invalid", "invalid"],
   ["derive", "derived value", "derived values"],
+  ["of-which", '"of which" amount', '"of which" amounts'],
 ];
 
 // The element id of decision row n. The validation status links to it.

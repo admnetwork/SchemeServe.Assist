@@ -1,8 +1,8 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, provenSplit, splitPart, subLimitAcross, subLimitOf, type SubLimit } from "./conversions";
+import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenSplit, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
-import { foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
+import { foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
 import { upper } from "./rule-match";
@@ -65,7 +65,9 @@ export type IssueDetail =
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
     // less its "of which" part (review R3 of Task 9k).
     // whole is true when the value is the whole amount of a fact that an "of which" part follows (review O2 of Task 9r).
-    | { kind: "sub-limit-value"; name: string; whole?: true }
+    // ofWhich is present when the "of which" check of two facts blocks the answer (Task 9w). resolve.ts then makes a
+    // decision of it.
+    | { kind: "sub-limit-value"; name: string; whole?: true; ofWhich?: OfWhichBlock }
     // A value that joins names with t/a, t/as, or trading as, that is not the fact value, and that code cannot prove as
     // the join of the proposer name and the trading name (Task 9n, sub-task 3).
     | { kind: "join-value"; name: string }
@@ -707,6 +709,17 @@ function subLimitParts(
   return null;
 }
 
+// A number answer that the "of which" check of two facts blocked (Task 9w, Nic, 2026-11-30). value is the model's
+// value. whole is the amount of the last quote piece of the fact, as the submission writes it, or null when code cannot
+// read one amount there. remainder is the whole less the part of the next fact, from the amounts of the submission,
+// or null. Code offers it only for the one number answer of the fact. proven is true when subLimitAcross proved the
+// layout. line is the line of the quote of the part, from 1.
+export type OfWhichBlock = {
+  value: string;
+  whole: string | null;
+  remainder: { value: string; whole: string; part: string; partFactId: string; line: number; proven: boolean } | null;
+};
+
 // The "of which" parts in a second fact (Task 9r, sub-task 1, Nic, 2026-11-30). Fact A gives the whole, and fact B,
 // right after it in the submission, starts with "of which" and gives the part. Code proves the subtraction only when
 // all of these are true, and else gives no proof, so the checks of the dispositions stay as before the task:
@@ -726,20 +739,23 @@ function subLimitParts(
 // subtraction, each number disposition of that fact blocks with sub-limit-value, so the whole never goes to the body
 // unseen. A disposition of an "of which" fact on the question of a blocked whole blocks too. blocked holds true for a
 // value that is the whole amount (review O2).
+// Task 9w: offers holds an OfWhichBlock for each blocked disposition, so the review shows a decision, not a fact with an
+// issue.
 function subLimitsAcross(
   submission: string,
   facts: readonly Fact[],
   own: ReadonlyMap<string, Disposition[]>,
   isNumberQuestion: (destination: Destination) => boolean,
   isYesNoQuestion: (destination: Destination) => boolean,
-): { remainders: Map<Disposition, SubLimit>; blocked: Map<Disposition, boolean> } {
+): { remainders: Map<Disposition, SubLimit>; blocked: Map<Disposition, boolean>; offers: Map<Disposition, OfWhichBlock> } {
   const remainders = new Map<Disposition, SubLimit>();
   const blocked = new Map<Disposition, boolean>();
-  if (!/of\s+which/iu.test(submission)) return { remainders, blocked };
+  const offers = new Map<Disposition, OfWhichBlock>();
+  if (!/of\s+which/iu.test(submission)) return { remainders, blocked, offers };
   const startsPart = (fact: Fact) => /^\s*of\s+which\b/iu.test(quotePieces(fact)[0] ?? "");
   const parts = facts.filter(startsPart);
   const locate = quoteLocator(submission, true);
-  const spansOf = new Map<string, { start: number; end: number }[] | null>();
+  const spansOf = new Map<string, PieceSpan[] | null>();
   const spans = (fact: Fact) => {
     if (!spansOf.has(fact.id)) spansOf.set(fact.id, locate(quotePieces(fact))?.spans ?? null);
     return spansOf.get(fact.id)!;
@@ -763,6 +779,35 @@ function subLimitsAcross(
     const list = all.filter((disposition) => !gateLike(disposition));
     const only = list[0];
     return list.length === 1 && only !== undefined && only.state === "mapped" && typeof only.value === "string" && isNumberQuestion(only.destination) ? only : null;
+  };
+  // The fact whose first piece starts nearest after the span, at one place only. Null for none or a tie.
+  const nextAfter = (a: Fact, span: { end: number }): { fact: Fact; span: PieceSpan } | null => {
+    let next: { fact: Fact; span: PieceSpan } | null = null;
+    let tie = false;
+    for (const other of facts) {
+      if (other.id === a.id) continue;
+      const first = spans(other)?.[0];
+      if (first === undefined || first.start < span.end) continue;
+      if (next === null || first.start < next.span.start) {
+        next = { fact: other, span: first };
+        tie = false;
+      } else if (first.start === next.span.start) tie = true;
+    }
+    return next === null || tie || !onlyAt(quotePieces(next.fact)[0]!, next.span) ? null : next;
+  };
+  // The decision data of a blocked disposition of fact A (Task 9w). alone is true when it is the one number answer of
+  // the fact, the only case that gets the whole less the part.
+  const offerOf = (a: Fact, disposition: Extract<Disposition, { state: "mapped" }>, alone: boolean, proven: boolean): OfWhichBlock => {
+    const value = disposition.value as string;
+    const found = spans(a);
+    const pieces = quotePieces(a);
+    const last = found?.[found.length - 1];
+    if (last === undefined || !onlyAt(pieces[pieces.length - 1]!, last)) return { value, whole: null, remainder: null };
+    const whole = wholeAmountAt(submission, last)?.text ?? null;
+    const next = alone ? nextAfter(a, last) : null;
+    const offer = next === null ? null : ofWhichRemainder(submission, last, next.span);
+    if (next === null || offer === null) return { value, whole, remainder: null };
+    return { value, whole, remainder: { ...offer, partFactId: next.fact.id, line: next.span.line, proven } };
   };
   for (const b of parts) {
     const partDisposition = single(b);
@@ -798,7 +843,10 @@ function subLimitsAcross(
     if (overlaps) continue;
     if (!isSplitValue(a.value, proof.whole) || !isSplitValue(b.value, proof.part) || !isSplitValue(partDisposition.value as string, proof.part)) continue;
     if (isSplitValue(wholeDisposition.value as string, proof.value)) remainders.set(wholeDisposition, proof);
-    else blocked.set(wholeDisposition, isSplitValue(wholeDisposition.value as string, proof.whole));
+    else {
+      blocked.set(wholeDisposition, isSplitValue(wholeDisposition.value as string, proof.whole));
+      offers.set(wholeDisposition, offerOf(a, wholeDisposition, true, true));
+    }
   }
   // The backstop (review R1).
   const numbers = (fact: Fact) =>
@@ -814,15 +862,28 @@ function subLimitsAcross(
     const last = pieces[pieces.length - 1]!;
     const found = spans(fact);
     if (!ofWhichFollows(submission, last, found?.[found.length - 1] ?? null)) continue;
-    for (const disposition of open) blocked.set(disposition, isAmountOf(disposition.value as string, [last]));
-  }
-  const wholes = new Set([...blocked.keys()].map((disposition) => fold(destinationLabel((disposition as Extract<Disposition, { state: "mapped" }>).destination))));
-  for (const fact of parts) {
-    for (const disposition of numbers(fact)) {
-      if (!remainders.has(disposition) && !blocked.has(disposition) && wholes.has(fold(destinationLabel(disposition.destination)))) blocked.set(disposition, false);
+    for (const disposition of open) {
+      blocked.set(disposition, isAmountOf(disposition.value as string, [last]));
+      offers.set(disposition, offerOf(fact, disposition, open.length === 1, false));
     }
   }
-  return { remainders, blocked };
+  // The decision data of each question of a blocked whole, for a part on the same question (Task 9w).
+  const wholes = new Map<string, OfWhichBlock | undefined>();
+  for (const disposition of blocked.keys()) {
+    const name = fold(destinationLabel((disposition as Extract<Disposition, { state: "mapped" }>).destination));
+    if (!wholes.has(name)) wholes.set(name, offers.get(disposition));
+  }
+  for (const fact of parts) {
+    for (const disposition of numbers(fact)) {
+      const name = fold(destinationLabel(disposition.destination));
+      if (!remainders.has(disposition) && !blocked.has(disposition) && wholes.has(name)) {
+        blocked.set(disposition, false);
+        const offer = wholes.get(name);
+        if (offer !== undefined) offers.set(disposition, { ...offer, value: disposition.value as string });
+      }
+    }
+  }
+  return { remainders, blocked, offers };
 }
 
 // The conversion of a join of the proposer name and the trading name (Task 9n, sub-task 3, Nic, 2026-11-29). Code fills
@@ -1123,7 +1184,15 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
         }
         // The whole of a proven "of which" part in a second fact takes only the whole less the part (Task 9r).
         if (blockedWholes.has(disposition) && "target" in resolved) {
-          issues.push({ kind: "sub-limit-value", factId: fact.id, blocking: true, name: resolved.target.label, ...(blockedWholes.get(disposition) === true ? { whole: true as const } : {}) });
+          const offer = across.offers.get(disposition);
+          issues.push({
+            kind: "sub-limit-value",
+            factId: fact.id,
+            blocking: true,
+            name: resolved.target.label,
+            ...(blockedWholes.get(disposition) === true ? { whole: true as const } : {}),
+            ...(offer === undefined ? {} : { ofWhich: offer }),
+          });
           dispositions.push(disposition);
           break;
         }

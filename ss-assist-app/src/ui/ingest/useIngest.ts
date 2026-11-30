@@ -281,6 +281,12 @@ export function decisionView(
     case "invalid":
       message = decision.coreMessage;
       break;
+    // Task 9w: the reason, the amount in the submission, and the model's value. The calculation is the derived note.
+    case "of-which":
+      notes.push(decision.message);
+      notes.push(`${decision.whole === null ? "" : `Amount in the submission: ${decision.whole}. `}Value from the model: ${decision.value}.`);
+      if (derived === null) notes.push(DECISION_TEXT.noOfWhichPart);
+      break;
   }
   // An accepted derived value that code now works out to another value opens again (review of T9f). The draft keeps
   // the accepted value until the person decides. The note shows the label of an option, as the row does.
