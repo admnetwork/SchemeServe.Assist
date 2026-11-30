@@ -129,7 +129,8 @@ export type UnusedFact = { id: string; label: string; excerpt: string; quote: Qu
 // it as plain text in its own field, never in the message.
 // issueKey names the blocking issues of the fact (issueKeyOf). A mark of the person holds it, so that a mark counts only
 // for the issue that it resolved (review R4 of Task 9n).
-export type IssueFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; message: string; issueKey: string; question?: string; vision?: VisionMark; places?: number };
+// reason is the model's reason of a replaced or not relevant fact that has a blocking issue (review of Task 9p).
+export type IssueFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; message: string; issueKey: string; question?: string; reason?: string; vision?: VisionMark; places?: number };
 
 // notMapped counts the facts that no question takes (Task 9n, sub-task 4). withIssue counts the other facts with an issue.
 export type ReviewCounts = { facts: number; mapped: number; needYou: number; notRelevant: number; withIssue: number; notMapped: number; unplaced: number };
@@ -241,13 +242,16 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
     if (!split && inDecision.has(fact.id)) continue;
     const disposition = own[0];
     if (disposition === undefined) continue;
-    if (disposition.state === "not relevant" || disposition.state === "replaced") {
+    const unusedState = disposition.state === "not relevant" || disposition.state === "replaced";
+    // A blocking issue comes first, so that a bad replacement is an open fact, not an unused one (review of Task 9p).
+    const issue = (split ? blockingOther : blocking).get(fact.id);
+    if (unusedState && issue === undefined) {
       unused.push({ id: fact.id, label: fact.label, ...where(fact), state: disposition.state, reason: disposition.reason });
       continue;
     }
-    const issue = (split ? blockingOther : blocking).get(fact.id);
     if (issue !== undefined) {
       const item: IssueFact = { id: fact.id, label: fact.label, ...where(fact), message: issue.message, issueKey: issueKeyOf(checked, fact.id) };
+      if (unusedState) item.reason = disposition.reason;
       if (issue.kind === "unresolved" && issue.state === "not mapped") {
         if (unitFailed) unplaced.push({ ...item, message: UNPLACED_MESSAGE });
         else notMapped.push(item);

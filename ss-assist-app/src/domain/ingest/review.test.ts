@@ -349,10 +349,11 @@ describe("buildReview: a split fact with one part not in play", () => {
 // T9f (Nic, 2026-11-27): a derived value is a decision of the review, with the source "derived" once accepted. All
 // values are synthetic.
 describe("the review: a derived value", () => {
-  const TEXT = "Synthetic.\nYear purchased | 2019";
+  // A full date: a year alone with no inception date gives no count (review of Task 9p).
+  const TEXT = "Synthetic.\nDate purchased | 01/03/2019";
   const set = () => setOf([page("Page1", [q("YearsOwned", "Number", { text: "How many years have you owned the property?" })])]);
   const mapping: Mapping = {
-    facts: [{ id: "f1", topic: "submission", label: "Year purchased", value: "2019", source: "submission", quote: "Year purchased | 2019" }],
+    facts: [{ id: "f1", topic: "submission", label: "Date purchased", value: "01/03/2019", source: "submission", quote: "Date purchased | 01/03/2019" }],
     dispositions: [{ factId: "f1", state: "needs clarification", question: "How many years?", destination: { kind: "question", name: "YearsOwned" }, conversion: "years since" }],
   };
   const build = (draft: QuoteDraft = new Map()) => {

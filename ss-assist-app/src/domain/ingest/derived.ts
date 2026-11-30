@@ -198,7 +198,8 @@ export type DeriveInput = {
   yearQuestion: boolean;
 };
 
-export type DeriveRefusal = "value-unparsed" | "not-in-quote" | "after-reference" | OptionRefusal;
+// year-without-inception: a count from a year alone needs the inception year (review of Task 9p). Today is not used.
+export type DeriveRefusal = "value-unparsed" | "not-in-quote" | "after-reference" | "year-without-inception" | OptionRefusal;
 
 // value is the option value, or the number for a number question. computed is the age, the years, or the year.
 export type DeriveResult = { ok: true; value: string; computed: number; note: string } | { ok: false; reason: DeriveRefusal };
@@ -247,8 +248,10 @@ export function derive(input: DeriveInput): DeriveResult {
       computed = wholeYears(date, reference);
       note = `${computed} ${computed === 1 ? "year" : "years"} ${onText(input.reference)}, from ${from}.`;
     } else {
-      // With a year alone, code uses the underwriter convention: the year of the reference date less the year (Nic,
-      // 2026-11-30, Task 9p). This replaces the year-only-on-edge refusal of the review of T9f.
+      // With a year alone, code uses the underwriter convention: the inception year less the year (Nic, 2026-11-30,
+      // Task 9p). This replaces the year-only-on-edge refusal of the review of T9f. With no inception date, code
+      // refuses, and the decision stays a misfit (review of Task 9p).
+      if (input.reference.source !== "inception") return { ok: false, reason: "year-without-inception" };
       computed = reference.year - year;
       note = `${computed} ${computed === 1 ? "year" : "years"} ${onText(input.reference)}, from ${from}: ${reference.year} less ${year}, the underwriter convention for a year alone.`;
     }

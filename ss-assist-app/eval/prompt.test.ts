@@ -314,6 +314,9 @@ describe("e3PromptHash", () => {
     // Task 9p, sub-task 2: rule 11 of extract-facts takes any value in the middle of a wrapped label, not only tick
     // marks. The hash below is the hash before task 9p. E3 has not run with the new hash.
     expect(hash).not.toBe("8ada4fc825848e94a1517b4ba47530e9720c3d5857c437de99bde5ba7029504e");
-    expect(hash).toBe("0d929292c1912086d8759ed77330a39966462bce7be829f7e1bb6a48a19f0ba6");
+    // Review of Task 9p: rule 11 names its exception to rule 3. The hash below is the first build of task 9p. E3 did not
+    // run with it.
+    expect(hash).not.toBe("0d929292c1912086d8759ed77330a39966462bce7be829f7e1bb6a48a19f0ba6");
+    expect(hash).toBe("867736cbc30ef6a5d77ff83f6efeb021df94e7719f21c8c4fa63fdf188cdd5be");
   });
 });

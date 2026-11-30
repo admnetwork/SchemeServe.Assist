@@ -891,8 +891,9 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     if (gate !== null || !isCondition(fact, others, isChoiceQuestion, isNumberQuestion, optionsOf)) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
   }
 
-  // True when the fact has a mapped disposition, or a replacement by a fact that has one (Task 9p, sub-task 1). Code
-  // follows the chain of replacements. A loop, or a chain that ends in no mapped fact, gives false.
+  // True when the fact has a mapped disposition, or a replacement by a later fact that has one (Task 9p, sub-task 1).
+  // Code follows the chain of replacements. Each step must name a later fact (review of Task 9p). A loop, or a chain
+  // that ends in no mapped fact, gives false.
   const endsMapped = (factId: string): boolean => {
     const seen = new Set<string>();
     const queue = [factId];
@@ -900,9 +901,10 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       const id = queue.shift()!;
       if (seen.has(id)) continue;
       seen.add(id);
+      const at = byId.get(id)?.index ?? -1;
       for (const disposition of own.get(id) ?? []) {
         if (disposition.state === "mapped") return true;
-        if (disposition.state === "replaced") queue.push(disposition.replacedBy);
+        if (disposition.state === "replaced" && (byId.get(disposition.replacedBy)?.index ?? -1) > at) queue.push(disposition.replacedBy);
       }
     }
     return false;
