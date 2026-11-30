@@ -114,7 +114,41 @@ export type BundleInsurer = {
 // The scheme record: the fields that import needs to create the scheme, apart from its name.
 // The source scheme id and name are in `source`.
 // The scheme and its insurers are in the manifest and are not units, because the person does not pick them for a cut.
-export type BundleScheme = { primaryCategory: NamedSourceId; insurers: BundleInsurer[] };
+// Task 10a adds the base fields and the settings of the scheme, as GET /schemes/{id} gives them, filtered to what
+// POST /schemes/ takes (schemeRecord in scheme-record.ts). Each is optional, so that a bundle from before Task 10a
+// still loads. The secondary category is a source id, so it stays in its own field, apart from `fields`.
+export type BundleScheme = {
+  primaryCategory: NamedSourceId;
+  insurers: BundleInsurer[];
+  secondaryCategory?: NamedSourceId;
+  fields?: SchemeField[];
+  settings?: SchemeSetting[];
+  leftOut?: SchemeLeftOut[];
+};
+
+// One base field of the scheme, by its camelCase name in Core's JSON. A list, not an object, so that the keys of the
+// manifest stay fixed and no field name such as `emailOnCreation` becomes a key.
+export type SchemeField = { name: string; value: string | number | boolean };
+
+// One scheme setting, as Core gives it on read and takes on create (SchemesApi/Models/Schemes/SchemeSetting.cs:10-15).
+export type SchemeSetting = { key: string; value: string | null };
+
+// Why the export left out a field or a setting of the scheme. SCHEME_LEFT_OUT_TEXT in scheme-record.ts gives the text.
+export const SCHEME_LEFT_OUT_CODES = [
+  "scheme:user-id",
+  "scheme:email-setting",
+  "scheme:template-setting",
+  "scheme:unknown-meaning",
+  "scheme:duplicate-setting",
+  "scheme:unknown-setting",
+  "scheme:email-value",
+  "scheme:unreadable-value",
+] as const;
+export type SchemeLeftOutCode = (typeof SCHEME_LEFT_OUT_CODES)[number];
+
+// A field or a setting of the scheme that the export left out. `name` is the field name or the setting key, never the
+// value. `reason` is fixed text from code.
+export type SchemeLeftOut = { item: "field" | "setting"; name: string; code: SchemeLeftOutCode; reason: string };
 
 // A risk group or an insurer that the person chose for the cut.
 export type CutItem = { sourceId: SourceId; name: string };

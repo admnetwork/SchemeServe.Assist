@@ -10,6 +10,9 @@ export type SessionIdentity = Readonly<{
   userId: number;
   revision: number;
   readOnly: boolean;
+  // The AccessGroup claim of the token, when the token has one. For a warning only (Task 10a). sameIdentity does not
+  // compare it, because the user and the account of a session do not change.
+  accessGroup?: string;
 }>;
 
 // A session ended or changed before a result could reach the page.
@@ -61,6 +64,7 @@ export function openSession(fields: {
   environment: EnvironmentName;
   accountId: number;
   userId: number;
+  accessGroup?: string;
 }): SessionState {
   const identity: SessionIdentity = Object.freeze({
     mode: fields.mode,
@@ -70,6 +74,7 @@ export function openSession(fields: {
     userId: fields.userId,
     revision: ++lastRevision,
     readOnly: fields.environment === "live",
+    ...(fields.accessGroup === undefined ? {} : { accessGroup: fields.accessGroup }),
   });
   let current: SessionIdentity | undefined = identity;
   return {

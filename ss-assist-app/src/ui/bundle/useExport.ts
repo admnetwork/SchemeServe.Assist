@@ -6,7 +6,7 @@ import { listSchemeInsurerRecords, type InsurerRecord } from "../../client/insur
 import { documentTemplatesPath, endorsementLibraryPath, getDocumentTemplates, getEndorsementRecords, readTemplate } from "../../client/library";
 import { pacedReads, READ_RETRIES, ReadStoppedError, type RetryReason } from "../../client/retry";
 import { getRule, getRules, rulesPath } from "../../client/rules";
-import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../../client/schemes";
+import { getQuestionSet, getScheme, type QuestionSetVersion } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
 import { batchOverLimit, DEFAULT_BATCH_LIMITS, type BatchLimits } from "../../domain/bundle/batch";
 import { riskGroupChoices } from "../../domain/bundle/cut";
@@ -25,6 +25,7 @@ import {
   type TemplateRead,
   type UnreadTemplate,
 } from "../../domain/bundle/scheme";
+import { schemeRecord } from "../../domain/bundle/scheme-record";
 import { DEFAULT_HISTORIC_CUT, historicLeftOut, type HistoricCut, type HistoricItem } from "../../domain/bundle/historic";
 import { BundleChangedError, bundleDownloads, recommendShape, type BundleShape } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
@@ -465,11 +466,11 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
 
       const record = scheme.data;
       const schemeName = typeof record.name === "string" ? record.name : "";
-      // Core has no route that gives the name of a category, so the name is empty. Import asks for a category.
-      const primaryCategory = { sourceId: isId(record.primaryCategoryId) ? record.primaryCategoryId : 0, name: "" };
       const input: ExportRead["input"] = {
         source: { environment, schemeId: id, schemeName, questionSetVersion: version, readAt },
-        scheme: { primaryCategory, insurers: insurers.data.map(toBundleInsurer) },
+        // The categories, the insurers, and the fields and settings of the scheme (Task 10a), less each id of a user
+        // or an account. schemeRecord gives the category name as empty: Core has no route that gives it.
+        scheme: schemeRecord(record, insurers.data.map(toBundleInsurer)),
         kinds: [...kinds],
         set: set.data,
         rules,

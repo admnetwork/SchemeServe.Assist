@@ -48,7 +48,7 @@ export function openCookieSession(page: { cookie: string; hostname: string }): C
   const ids = identityClaims(value);
   if (ids === undefined) return { ok: false, kind: "bad-token" };
 
-  const state = openSession({ mode: "cookie", environment, accountId: ids.accountId, userId: ids.userId });
+  const state = openSession({ mode: "cookie", environment, ...ids });
   // The token lives only here and in the token-access binding. Nothing writes it to storage.
   let token: string | undefined = value;
   const session: CookieSession = {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bundleSummary, SUMMARY_TEXT } from "./summary";
 import type { Manifest } from "./types";
 import { HISTORIC_TEXT } from "./historic";
+import { SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words.
 // Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3. Synthetic data only.
@@ -134,5 +135,71 @@ describe("bundleSummary counts of historic items", () => {
     expect(text).toContain(`- 1 item left out. ${HISTORIC_TEXT.disabled}`);
     expect(text).toContain(`- 1 item left out. ${HISTORIC_TEXT["other-insurer-endorsement"]}`);
     expect(text).not.toContain(HISTORIC_TEXT["missing-question"]);
+  });
+});
+
+describe("bundleSummary scheme fields and settings (Task 10a)", () => {
+  it("gives the count of fields and settings, the secondary category, and each item left out with the reason", () => {
+    const text = bundleSummary(
+      manifest({
+        scheme: {
+          primaryCategory: { sourceId: 4, name: "" },
+          insurers: [],
+          secondaryCategory: { sourceId: 9, name: "" },
+          fields: [
+            { name: "lcid", value: 2057 },
+            { name: "renewable", value: true },
+          ],
+          settings: [
+            { key: "DaysQuoteValid", value: "30" },
+            { key: "AllowZeroPremium", value: "True" },
+            { key: "RatingVersion", value: null },
+          ],
+          leftOut: [
+            { item: "field", name: "schemeSetLiveById", code: "scheme:user-id", reason: SCHEME_LEFT_OUT_TEXT["scheme:user-id"] },
+            // Review R2: a crafted reason never reaches summary.md. The summary writes the text of the code.
+            { item: "setting", name: "Synth_Key", code: "scheme:unknown-setting", reason: "**Click** <a href=x>here</a>" },
+          ],
+        },
+      }),
+    );
+    expect(text).toContain("## Scheme");
+    expect(text).toContain("- 2 fields and 3 settings of the scheme.");
+    expect(text).toContain("- Secondary category: source id 9.");
+    expect(text).toContain(SUMMARY_TEXT.settingsAccess);
+    expect(text).toContain(`- Field schemeSetLiveById: ${SCHEME_LEFT_OUT_TEXT["scheme:user-id"]}`);
+    expect(text).toContain(`- Setting Synth\\_Key: ${SCHEME_LEFT_OUT_TEXT["scheme:unknown-setting"]}`);
+    expect(text).not.toContain("Click");
+    expect(text).not.toContain("<a");
+  });
+
+  it("says plainly that an export by an Administrator holds at most the AddressLookup setting (review O6)", () => {
+    expect(SUMMARY_TEXT.settingsAccess).toContain("AddressLookup");
+    expect(SUMMARY_TEXT.settingsAccess).toContain("AdmSuperUsers");
+    expect(SUMMARY_TEXT.settingsAccess).toContain("Administrator");
+  });
+
+  it.each([
+    ["OnCoverUserMode", "Select_people", SUMMARY_TEXT.onCoverSelectPeople],
+    ["OnCoverUserMode", "Only_me", SUMMARY_TEXT.onCoverOnlyMe],
+    ["CustomSchemeVisibility", "True", SUMMARY_TEXT.customVisibility],
+  ])("adds a line when %s is %s, because a list of people does not move (review O4)", (key, value, line) => {
+    const scheme = { primaryCategory: { sourceId: 4, name: "" }, insurers: [], fields: [], settings: [{ key, value }], leftOut: [] };
+    expect(bundleSummary(manifest({ scheme }))).toContain(`- ${line}`);
+  });
+
+  it("adds no such line for another value", () => {
+    const settings = [
+      { key: "OnCoverUserMode", value: "Everyone" },
+      { key: "CustomSchemeVisibility", value: "False" },
+    ];
+    const text = bundleSummary(manifest({ scheme: { primaryCategory: { sourceId: 4, name: "" }, insurers: [], fields: [], settings, leftOut: [] } }));
+    for (const line of [SUMMARY_TEXT.onCoverSelectPeople, SUMMARY_TEXT.onCoverOnlyMe, SUMMARY_TEXT.customVisibility]) expect(text).not.toContain(line);
+  });
+
+  it("says that a bundle from before Task 10a holds no fields and no settings of the scheme", () => {
+    const text = bundleSummary(manifest());
+    expect(text).toContain("## Scheme");
+    expect(text).toContain(SUMMARY_TEXT.noSchemeSettings);
   });
 });

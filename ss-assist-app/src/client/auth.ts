@@ -30,7 +30,7 @@ export type SignInResult = { ok: true; session: OwnSession } | { ok: false; kind
 type Tokens = { access: string; refresh: string; expiry: string | undefined };
 
 type TokenAnswer =
-  | { ok: true; tokens: Tokens; userId: number; accountId: number }
+  | { ok: true; tokens: Tokens; userId: number; accountId: number; accessGroup?: string }
   | { ok: false; kind: "bad-credentials" | "extra-step" | "limited-token" | "network" | "unexpected" };
 
 function defaultFetch(url: string, init: RequestInit): Promise<Response> {
@@ -78,6 +78,7 @@ async function requestToken(send: FetchLike, url: string, init: RequestInit): Pr
     tokens: { access, refresh, expiry: typeof expiry === "string" ? expiry : undefined },
     userId: ids.userId,
     accountId: ids.accountId,
+    accessGroup: ids.accessGroup,
   };
 }
 
@@ -104,7 +105,7 @@ export async function signIn(input: SignInInput, options: { fetch?: FetchLike } 
   });
   if (!answer.ok) return answer;
   if (answer.accountId !== accountId) return { ok: false, kind: "unexpected" };
-  return { ok: true, session: ownSession(send, environment, answer.tokens, answer.accountId, answer.userId) };
+  return { ok: true, session: ownSession(send, environment, answer.tokens, answer.accountId, answer.userId, answer.accessGroup) };
 }
 
 function ownSession(
@@ -113,8 +114,9 @@ function ownSession(
   first: Tokens,
   accountId: number,
   userId: number,
+  accessGroup: string | undefined,
 ): OwnSession {
-  const state = openSession({ mode: "own", environment, accountId, userId });
+  const state = openSession({ mode: "own", environment, accountId, userId, accessGroup });
   const { base } = state.identity;
   // The tokens live only here. Nothing writes them to storage.
   let tokens: Tokens | undefined = first;

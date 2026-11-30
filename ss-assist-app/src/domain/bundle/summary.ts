@@ -1,5 +1,6 @@
 import { batchOverLimit } from "./batch";
 import { HISTORIC_SIGNALS, HISTORIC_TEXT } from "./historic";
+import { SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import type { BundleKind, CutItem, Manifest, ReferenceKind, SourceId, UnitKey, UnitKind, UnmovedItem } from "./types";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words, for a person who reviews a bundle
@@ -17,6 +18,19 @@ export const SUMMARY_TEXT = {
   deletedParameters:
     "Assist left out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter (Core request R9), so a rule in this bundle can keep one.",
   overLimit: "It is over the size limit, because one unit alone is larger than the limit, or because the question set does not split.",
+  // SchemeSettingsService.cs:27-37 gives only the settings that the reader's access group can see. Core marks every
+  // setting except AddressLookup for AdmSuperUsers (SchemeSettingsValidator.cs:162-275), and the create gives each new
+  // setting AdmSuperUsers (SchemeSetting.cs:14).
+  settingsAccess:
+    "SchemeServe gives only the scheme settings that the access group of the person who exports can see. SchemeServe marks every scheme setting except AddressLookup for AdmSuperUsers. So an export by an Administrator holds at most one setting, AddressLookup.",
+  // OnCoverUserMode: Select_people checks the user list of the scheme, and Only_me checks the user who created the
+  // scheme (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:2545-2559). Neither moves.
+  onCoverSelectPeople:
+    "OnCoverUserMode is Select_people. The list of people who can set a case on cover does not move. On the target, nobody can set a case on cover until someone sets that list again.",
+  onCoverOnlyMe: "OnCoverUserMode is Only_me. On the target, only the person who imports, who creates the scheme, can set a case on cover.",
+  // Without AllSchemeVisibility, Core uses the users allocated to the scheme (CaseRecordCreationService.cs:2160-2185).
+  customVisibility: "CustomSchemeVisibility is on. The users allocated to the scheme do not move. Allocate them again on the target.",
+  noSchemeSettings: "This bundle is from before Assist exported the fields and settings of the scheme. It holds none of them.",
   byName: "\"by name\" means that a rule names the item by name, and the bundle has no source id for it. Import must find it on the target by name.",
 } as const;
 
@@ -95,6 +109,25 @@ export function countUnits(units: readonly UnitKey[]): { counts: Map<UnitKind, n
   return { counts, parts };
 }
 
+// The fields and settings of the scheme (Task 10a): the counts, the secondary category, and each item left out.
+function schemeLines({ scheme }: Manifest): string[] {
+  const { fields, settings, secondaryCategory, leftOut } = scheme;
+  if (fields === undefined && settings === undefined) return [`- ${SUMMARY_TEXT.noSchemeSettings}`];
+  const lines = [`- ${plural(fields?.length ?? 0, ["field", "fields"])} and ${plural(settings?.length ?? 0, ["setting", "settings"])} of the scheme.`];
+  if (secondaryCategory !== undefined) lines.push(`- Secondary category: source id ${idText(secondaryCategory.sourceId)}.`);
+  lines.push(`- ${SUMMARY_TEXT.settingsAccess}`);
+  const valueOf = (key: string) => settings?.find((setting) => setting.key === key)?.value;
+  const onCover = valueOf("OnCoverUserMode");
+  if (onCover === "Select_people") lines.push(`- ${SUMMARY_TEXT.onCoverSelectPeople}`);
+  if (onCover === "Only_me") lines.push(`- ${SUMMARY_TEXT.onCoverOnlyMe}`);
+  if (valueOf("CustomSchemeVisibility")?.toLowerCase() === "true") lines.push(`- ${SUMMARY_TEXT.customVisibility}`);
+  // The reason is the fixed text of the code, never the text of the manifest.
+  for (const { item, name, code } of leftOut ?? []) {
+    lines.push(`- ${item === "field" ? "Field" : "Setting"} ${escapeMarkdown(name)}: ${SCHEME_LEFT_OUT_TEXT[code] ?? ""}`);
+  }
+  return lines;
+}
+
 // The text of summary.md for the manifest of a bundle.
 export function bundleSummary(manifest: Manifest): string {
   const { source, cut, units, batches, references, unmoved } = manifest;
@@ -112,6 +145,10 @@ export function bundleSummary(manifest: Manifest): string {
     `- Kinds: ${cut.kinds.map((kind) => KIND_TEXT[kind]).join(", ")}.`,
     cut.riskGroups.length === 0 ? "- Risk groups: all." : `- Risk groups: ${itemsText(cut.riskGroups)}. ${SUMMARY_TEXT.mainAlways}`,
     cut.insurers.length === 0 ? "- Insurers: all." : `- Insurers: ${itemsText(cut.insurers)}. Every rule under any insurer also goes.`,
+    "",
+    "## Scheme",
+    "",
+    ...schemeLines(manifest),
     "",
     "## Counts",
     "",

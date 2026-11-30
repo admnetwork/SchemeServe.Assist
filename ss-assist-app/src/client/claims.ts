@@ -31,13 +31,22 @@ export function idClaim(claims: Record<string, unknown>, name: string): number |
 }
 
 // The user id and the account id of a token, or undefined when either claim is missing or invalid.
-export function identityClaims(token: string): { userId: number; accountId: number } | undefined {
+// `accessGroup` is the AccessGroup claim when it is text. The Worker reads the same claim (src/worker/access.ts). The
+// UI uses it only for a warning, never for access: the Worker decides access on the server.
+export function identityClaims(token: string): { userId: number; accountId: number; accessGroup?: string } | undefined {
   const claims = claimsOf(token);
   if (claims === undefined) return undefined;
   const userId = idClaim(claims, "UserId");
   const accountId = idClaim(claims, "MasterAccountId");
   if (userId === undefined || accountId === undefined) return undefined;
-  return { userId, accountId };
+  const accessGroup = claims.AccessGroup ?? claims.accessGroup;
+  return typeof accessGroup === "string" ? { userId, accountId, accessGroup } : { userId, accountId };
+}
+
+// True when the access group names AdmSuperUsers, with the split of the Worker's access check.
+// SchemeServe gives every scheme setting except AddressLookup only to AdmSuperUsers (Task 10a).
+export function isAdmSuperUser(accessGroup: string | undefined): boolean {
+  return accessGroup !== undefined && accessGroup.split(/[,\s|]+/).includes("AdmSuperUsers");
 }
 
 // Only a FULL token gets the permissions of its access group. Core gives a GRACE token when the user has no

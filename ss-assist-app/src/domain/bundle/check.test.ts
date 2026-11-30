@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkBundle } from "./check";
 import { sha256Hex } from "./hash";
 import { buildManifest, MANIFEST_FILE } from "./manifest";
+import { SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { BUNDLE_FORMAT, KIND_OF_UNIT, type BatchFile, type BundleRecord, type Manifest } from "./types";
 
 // Synthetic bundle. No value comes from inputs/.
@@ -411,5 +412,66 @@ describe("reason codes", () => {
     }));
     expect((await checkBundle(files)).problems).toEqual([]);
     expect((await checkBundle(await wholeBundle())).problems).toEqual([]);
+  });
+});
+
+// Slice 7 Task 10a: the base fields and the settings of the scheme. They are optional, so that a version-1 bundle from
+// before Task 10a still loads.
+describe("the scheme fields and settings", () => {
+  const extras = {
+    secondaryCategory: { sourceId: 9, name: "" },
+    fields: [
+      { name: "description", value: "Synthetic shop cover" },
+      { name: "lcid", value: 2057 },
+      { name: "allowMonthly", value: true },
+    ],
+    settings: [
+      { key: "DaysQuoteValid", value: "30" },
+      { key: "RatingVersion", value: null },
+    ],
+    leftOut: [{ item: "field", name: "schemeSetLiveById", code: "scheme:user-id", reason: SCHEME_LEFT_OUT_TEXT["scheme:user-id"] }],
+  };
+
+  const withScheme = async (scheme: Record<string, unknown>) =>
+    withManifest(await wholeBundle(), (manifest) => ({ ...manifest, scheme: { ...manifest.scheme, ...scheme } }));
+
+  it("accepts the set-live date and the shared mark as fields (Nic, 2026-11-30)", async () => {
+    const fields = [
+      { name: "isSharedScheme", value: true },
+      { name: "schemeSetLiveDate", value: "2026-02-02T00:00:00" },
+    ];
+    expect((await checkBundle(await withScheme({ fields }))).problems).toEqual([]);
+  });
+
+  it("accepts a scheme with fields, settings, and left-out items, and a scheme with none", async () => {
+    expect((await checkBundle(await withScheme(extras))).problems).toEqual([]);
+    expect((await checkBundle(await wholeBundle())).problems).toEqual([]);
+  });
+
+  it.each([
+    ["a field that the create does not take", { fields: [{ name: "schemeSetLiveById", value: 70808 }] }],
+    ["the set-live date as a number", { fields: [{ name: "schemeSetLiveDate", value: 1 }] }],
+    ["a field that Core sets", { fields: [{ name: "accountId", value: 70202 }] }],
+    ["a field of the wrong type", { fields: [{ name: "lcid", value: "2057" }] }],
+    ["a text field as a number", { fields: [{ name: "description", value: 1 }] }],
+    ["a field twice", { fields: [{ name: "lcid", value: 2057 }, { name: "lcid", value: 1033 }] }],
+    ["fields as an object", { fields: { lcid: 2057 } }],
+    ["a setting value that is a number", { settings: [{ key: "DaysQuoteValid", value: 30 }] }],
+    ["a setting with no key", { settings: [{ value: "30" }] }],
+    ["a left-out item with an unknown code", { leftOut: [{ item: "field", name: "x", code: "scheme:other", reason: "Text." }] }],
+    ["a left-out item of an unknown kind", { leftOut: [{ item: "rule", name: "x", code: "scheme:user-id", reason: SCHEME_LEFT_OUT_TEXT["scheme:user-id"] }] }],
+    // Review R2: the reason must be the fixed text of its code, so that no record text reaches summary.md.
+    ["a left-out reason that is not the text of its code", { leftOut: [{ item: "field", name: "x", code: "scheme:user-id", reason: "**Click** <a href=x>here</a>" }] }],
+    // Review R1: checkBundle takes only what the export may write.
+    ["a setting key that Core does not define", { settings: [{ key: "SynthLegacyKey", value: "1" }] }],
+    ["the email setting", { settings: [{ key: "DefaultStatusChangeAllEmailTo", value: "x" }] }],
+    ["the template setting", { settings: [{ key: "DocumentTemplateForDD", value: "1" }] }],
+    ["the finance provider setting", { settings: [{ key: "FinanceProvider", value: "x" }] }],
+    ["a setting value with an email address", { settings: [{ key: "QuoteMetaDescription", value: "a synth.person@example.test" }] }],
+    ["a setting key twice", { settings: [{ key: "DaysQuoteValid", value: "30" }, { key: "DaysQuoteValid", value: "60" }] }],
+    ["a text field with an email address", { fields: [{ name: "description", value: "Ask synth.person@example.test" }] }],
+    ["a secondary category with no name", { secondaryCategory: { sourceId: 9 } }],
+  ])("refuses %s", async (_label, scheme) => {
+    expect(await checkBundle(await withScheme(scheme))).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
   });
 });
