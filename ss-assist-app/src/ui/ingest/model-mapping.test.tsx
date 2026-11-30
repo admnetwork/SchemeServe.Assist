@@ -334,6 +334,10 @@ describe("the model in the UI", () => {
     // The extract step reports the fact that it dropped.
     expect(proposalPanel().getByText("The model gave 1 fact whose quote is not in the submission. Assist dropped it.")).toBeTruthy();
     // Task 9j: the note lists the dropped fact with its quote and its value, for information only. It has no button.
+    // Task 9ac: the note folds to "1 fact dropped", collapsed, with the list inside.
+    const note = proposalPanel().getByText("1 fact dropped");
+    expect(note.tagName).toBe("SUMMARY");
+    expect((note.parentElement as HTMLDetailsElement).open).toBe(false);
     const lost = within(proposalPanel().getByRole("list", { name: "Dropped facts" }));
     expect(lost.getByText("Roof: synthetic slate")).toBeTruthy();
     expect(lost.getByText("synthetic slate")).toBeTruthy();
@@ -444,9 +448,8 @@ describe("the model in the UI", () => {
     expect(document.activeElement).toBe(proposalPanel().getByRole("heading", { name: "No question in this scheme takes these facts" }));
     expect(proposalPanel().getByRole("status", { name: "Fact marks" }).textContent).toBe("Marked 1 fact as not needed.");
     const done = within(proposalPanel().getByRole("group", { name: "Fact Trade" }));
-    expect(done.getByText("Not needed")).toBeTruthy();
-    // Review R3: the fact gives no value.
-    expect(done.getByText("This fact gives no value to the quote.")).toBeTruthy();
+    // Task 9ac: a marked fact is one line. "not needed" says that it gives no value (review R3).
+    expect(done.getByText("Trade synthetic widget polishing: not needed")).toBeTruthy();
     expect(done.queryByRole("button", { name: "Mark as not needed" })).toBeNull();
     expect(group.queryByRole("button", { name: "Mark all as not needed" })).toBeNull();
     // The person can take the resolution back, fact by fact.
@@ -467,7 +470,38 @@ describe("the model in the UI", () => {
     expect(item.getByText("A later line gives the start date.")).toBeTruthy();
     fireEvent.click(item.getByRole("button", { name: "Mark as not needed" }));
     await settle();
-    expect(within(issues.getByRole("group", { name: "Fact Start date" })).getByText("Not needed")).toBeTruthy();
+    expect(within(issues.getByRole("group", { name: "Fact Start date" })).getByText(/^Start date .*: not needed$/)).toBeTruthy();
+  });
+
+  // Task 9ac (Nic, 2026-11-30): each group below the decisions folds. A group starts open when a fact in it needs the
+  // person, and collapsed when none does. The summary gives the group name and the counts, and the counts update live.
+  // A group does not close under the person's cursor when its last open fact is resolved.
+  it("folds each group below the decisions, open when a fact needs the person, with live counts in the summary", async () => {
+    await openReview(routes({ unit: (pageId, body) => (pageId === "Extra" ? unitReply(pagesOf(body), [], 9000) : undefined) }));
+    const groupOf = (name: string) => proposalPanel().getByRole("region", { name }).querySelector("details")!;
+    const summaryOf = (name: string) => groupOf(name).querySelector(":scope > summary")!;
+    const notMapped = "No question in this scheme takes these facts";
+    expect(groupOf(notMapped).open).toBe(true);
+    expect(summaryOf(notMapped).textContent).toBe(`${notMapped} (1)`);
+    // Nothing in the mapped facts or in the unused facts needs the person.
+    expect(groupOf("Mapped facts").open).toBe(false);
+    expect(summaryOf("Mapped facts").textContent).toMatch(/^Mapped facts \(\d+\)$/);
+    expect(groupOf("Not relevant and replaced").open).toBe(false);
+    expect(summaryOf("Not relevant and replaced").textContent).toMatch(/^Not relevant and replaced \(\d+\)$/);
+    fireEvent.click(within(groupOf(notMapped)).getByRole("button", { name: "Mark all as not needed" }));
+    await settle();
+    expect(summaryOf(notMapped).textContent).toBe(`${notMapped} (1, 1 marked)`);
+    // The group stays open after its last open fact is resolved.
+    expect(groupOf(notMapped).open).toBe(true);
+    // A marked fact is one line, with its actions.
+    const line = within(proposalPanel().getByRole("group", { name: "Fact Trade" }));
+    expect(line.getByText("Trade synthetic widget polishing: not needed")).toBeTruthy();
+    expect(line.getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(line.getByRole("button", { name: "Show in the submission" })).toBeTruthy();
+    expect(line.queryByText("No question takes this fact.")).toBeNull();
+    // A summary link opens a collapsed group.
+    fireEvent.click(within(proposalPanel().getByRole("group", { name: "Summary" })).getByRole("button", { name: /mapped$/ }));
+    expect(groupOf("Mapped facts").open).toBe(true);
   });
 
   it("the facts that no question takes: no group when each fact has a question", async () => {
@@ -775,14 +809,27 @@ describe("Try this unit again", () => {
     expect(failed.queryByRole("button", { name: "Mark all as not needed" })).toBeNull();
     fireEvent.click(item.getByRole("button", { name: "Mark as not needed" }));
     await settle();
-    expect(within(proposalPanel().getByRole("group", { name: "Fact Trade" })).getByText("Not needed")).toBeTruthy();
+    expect(within(proposalPanel().getByRole("group", { name: "Fact Trade" })).getByText("Trade synthetic widget polishing: not needed")).toBeTruthy();
 
     fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
     expect(await coverage().findByText("Extra details: covered")).toBeTruthy();
     const group = within(proposalPanel().getByRole("region", { name: "No question in this scheme takes these facts" }));
     const after = within(group.getByRole("group", { name: "Fact Trade" }));
-    expect(after.queryByText("Not needed")).toBeNull();
+    expect(after.queryByText(/: not needed$/)).toBeNull();
     expect(after.getByRole("button", { name: "Mark as not needed" })).toBeTruthy();
+  });
+
+  // Task 9ac: a new mapping applies the open or collapsed rule again.
+  it("a new mapping applies the rule again: a group that the person opened starts collapsed", async () => {
+    await openReview(retryRoutes([unavailable, unavailable, () => unitReply(["Extra"], [], 6000)]));
+    const groupOf = (name: string) => proposalPanel().getByRole("region", { name }).querySelector("details")!;
+    expect(groupOf("Facts that a failed unit may take").open).toBe(true);
+    groupOf("Mapped facts").open = true;
+    fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
+    expect(await coverage().findByText("Extra details: covered")).toBeTruthy();
+    await settle();
+    expect(groupOf("Mapped facts").open).toBe(false);
+    expect(groupOf("No question in this scheme takes these facts").open).toBe(true);
   });
 
   it("a retry that fails again shows the new kind and duration", async () => {
