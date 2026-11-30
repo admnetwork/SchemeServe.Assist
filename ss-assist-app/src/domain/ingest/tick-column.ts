@@ -21,9 +21,10 @@ export function isTickMarks(value: string): boolean {
 const BOX = /\[[ xX]\]/gu;
 // The words of a header of tick box columns. A header line holds at least two of them.
 const OPTION_WORDS: ReadonlySet<string> = new Set(["yes", "no", "y", "n", "n/a"]);
-// The most lines that code goes up from the line of the boxes to the header. The tallest synthetic block of the tests
-// (a Yes and No table of a pub proposal, with wrapped labels) needs 6.
-export const MAX_LINES_UP = 10;
+// The most lines with text that code goes up from the line of the boxes to the header. A blank line does not count.
+// A real transcript in layout mode puts a blank line between rows. A block of 6 boxes with 2-line labels needs 12 lines
+// with text above its last box, and at least 15 is the measure of the coordinator (2026-11-30). So 18.
+export const MAX_LINES_UP = 18;
 // The marker line of a page of the transcript (pdf-layout.ts).
 const PAGE_MARKER = /^Page \d+$/u;
 
@@ -98,8 +99,8 @@ function underOwnWords(boxes: readonly Box[], words: readonly Word[]): boolean {
 // The header word above the one marked box of the fact's quote. Code needs all of these:
 // - the quote is at one place only in the text, and exactly one quote piece holds boxes, on one line;
 // - exactly one box of that piece is marked;
-// - going up from that line, at most MAX_LINES_UP lines, with no page marker and no blank line, the nearest line with
-//   no box that holds at least two option words is the header;
+// - going up from that line, at most MAX_LINES_UP lines with text, with no page marker, the nearest line with no box
+//   that holds at least two option words is the header. A blank line does not stop the search and does not count;
 // - each box of the piece, and each box of each box line between, stands under its own option word of the header.
 export function proveTickReading(text: string, fact: Pick<Fact, "quote" | "quoteParts">): TickReading {
   const found = quoteLocator(text, true)(quotePieces(fact));
@@ -115,9 +116,12 @@ export function proveTickReading(text: string, fact: Pick<Fact, "quote" | "quote
   if (boxes.filter((box) => box.marked).length !== 1) return { ok: false, reason: "box-count" };
   const between: Box[][] = [];
   let header: Word[] | null = null;
-  for (let index = lineIndex - 1; index >= 0 && index >= lineIndex - MAX_LINES_UP; index -= 1) {
+  let counted = 0;
+  for (let index = lineIndex - 1; index >= 0 && counted < MAX_LINES_UP; index -= 1) {
     const line = lines[index]!;
-    if (line.trim() === "" || PAGE_MARKER.test(line.trim())) break;
+    if (line.trim() === "") continue;
+    counted += 1;
+    if (PAGE_MARKER.test(line.trim())) break;
     const lineBoxes = boxesOf(line);
     if (lineBoxes.length > 0) {
       between.push(lineBoxes);
