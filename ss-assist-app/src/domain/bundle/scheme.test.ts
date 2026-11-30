@@ -12,6 +12,8 @@ import {
   LOOKUP_UNMOVED_TEXT,
   type UnreadLookup,
   LOOKUPS_BATCH,
+  REASON_TEXT,
+  reasonCodeOf,
   REFERENCE_REASON,
   RULE_UNMOVED_TEXT,
   RULES_BATCH,
@@ -20,7 +22,7 @@ import {
   type SchemeBundleInput,
 } from "./scheme";
 import { base64ToBytes, TEMPLATE_UNMOVED_TEXT, TEMPLATES_BATCH, type TemplateRead, type UnreadTemplate } from "./templates";
-import { REFERENCE_KINDS, type BatchFile, type BundleRecord, type Manifest, type ReferenceKind } from "./types";
+import { REASON_CODES, REFERENCE_KINDS, type BatchFile, type BundleRecord, type Manifest, type ReferenceKind } from "./types";
 
 // Rules, endorsements, and lookups in the export. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 4.
 // Synthetic data only. No value comes from inputs/. Each kind of id has its own range, so a leak shows:
@@ -822,5 +824,29 @@ describe("buildSchemeBundle and templates", () => {
   it("gives summary.md a line for an unmoved template", async () => {
     const { manifest } = await build(withTemplates({ templateReads: reads({ 8402: "file-unreadable" }) }));
     expect(bundleSummary(manifest)).toContain(TEMPLATE_UNMOVED_TEXT.fileUnreadable);
+  });
+});
+
+// The review of slice 7 Task 8: each reason has a machine code beside its text, so that import does not match text.
+describe("reason codes", () => {
+  it("writes the code of each reason on the references and on the unmoved items", async () => {
+    const { manifest } = await build({
+      lookups: new Map<number, LookupRead | null | UnreadLookup>([
+        [3301, lookup(3301, "Trades")],
+        [3302, "forbidden"],
+      ]),
+    });
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, reason: LOOKUP_UNMOVED_TEXT.forbidden, code: "lookup:forbidden" });
+    expect(reference(manifest, "lookup", 3302)).toMatchObject({ reason: LOOKUP_UNMOVED_TEXT.forbidden, code: "lookup:forbidden" });
+    for (const item of [...manifest.references, ...manifest.unmoved]) {
+      if (item.reason !== undefined) expect(item.code, item.reason).toBe(reasonCodeOf(item.reason));
+    }
+  });
+
+  it("has one code for each fixed reason text, and one text for each code", () => {
+    expect(new Set(Object.values(REASON_TEXT)).size).toBe(REASON_CODES.length);
+    for (const code of REASON_CODES) expect(reasonCodeOf(REASON_TEXT[code])).toBe(code);
+    expect(reasonCodeOf(REFERENCE_REASON.otherInsurer)).toBe("endorsement:other-insurer");
+    expect(reasonCodeOf("Some other text.")).toBeUndefined();
   });
 });

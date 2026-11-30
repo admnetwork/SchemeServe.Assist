@@ -601,3 +601,20 @@ describe("broken on the source too", () => {
     expect(item.target?.id).toBe(3 + OFFSET);
   });
 });
+
+// The review of slice 7 Task 8: the import reads the reason code, and matches the text only for a bundle with no codes.
+describe("broken on the source too, by reason code", () => {
+  const target = targetOf();
+  const state = (reference: Manifest["references"][number], unmoved: Manifest["unmoved"] = []) =>
+    buildMappings(manifestOf({ references: [reference], unmoved }), [], target).find((item) => item.idKind === reference.kind && item.name === reference.name)?.state;
+
+  it("takes the code over the text", () => {
+    expect(state({ kind: "endorsement", sourceId: null, byName: true, name: "END7", held: false, reason: "Changed text.", code: "endorsement:other-insurer" })).toBe("broken");
+    expect(state({ kind: "endorsement", sourceId: null, byName: true, name: "END7", held: false, reason: REFERENCE_REASON.otherInsurer, code: "endorsement:outside-cut" })).toBe("unresolved");
+    expect(state({ kind: "lookup", sourceId: 16, name: "L16", held: false }, [{ kind: "lookup", sourceId: 16, reason: "Changed text.", code: "lookup:not-found" }])).toBe("broken");
+  });
+
+  it("matches the text for a bundle with no codes", () => {
+    expect(state({ kind: "template", sourceId: null, byName: true, name: "Doc", held: false, reason: REFERENCE_REASON.noTemplate })).toBe("broken");
+  });
+});

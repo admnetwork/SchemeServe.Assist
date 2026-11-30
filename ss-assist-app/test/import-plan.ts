@@ -196,3 +196,30 @@ export function plan(choices: [string, MappingChoice][] = [], edits: Partial<Imp
 export function reviewOf(choices: [string, MappingChoice][] = []) {
   return reviewMappings(MAPPINGS, new Map(choices), TARGET);
 }
+
+// A variant of the fixture: changed records and references, mapped again against the same target.
+export function variantPlan(
+  change: { records?: (records: BundleRecord[]) => BundleRecord[]; references?: Manifest["references"]; units?: ManifestUnit[] },
+  choices: (keyOf: (idKind: string, sourceId: SourceId | null) => string) => [string, MappingChoice][] = () => [],
+  edits: (keyOf: (idKind: string, sourceId: SourceId | null) => string) => Partial<ImportEdits> = () => ({}),
+): ImportPlan {
+  const records = change.records ? change.records(RECORDS.map((record) => structuredClone(record))) : RECORDS;
+  const manifest: Manifest = {
+    ...MANIFEST,
+    units: [...MANIFEST.units, ...(change.units ?? [])],
+    references: [...MANIFEST.references, ...(change.references ?? [])],
+  };
+  const mappings = buildMappings(manifest, records, TARGET);
+  const key = (idKind: string, sourceId: SourceId | null) => {
+    const found = mappings.find((item) => item.idKind === idKind && item.sourceId === sourceId);
+    if (!found) throw new Error(`no mapping ${idKind} ${String(sourceId)}`);
+    return found.key;
+  };
+  const review = reviewMappings(mappings, new Map(choices(key)), TARGET);
+  return buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, edits: { ...NO_EDITS, ...edits(key) } });
+}
+
+// A rule of the variant fixtures, in rules-2.json.
+export function extraRule(id: number, insurerId: number, slots: BundleRecord["sourceIds"], body: Record<string, unknown>): { record: BundleRecord; unit: ManifestUnit } {
+  return { record: rule(id, insurerId, slots, body), unit: { kind: "rule", sourceId: id, batch: "rules-2.json" } };
+}

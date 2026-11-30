@@ -6,7 +6,7 @@ import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { unitKeyText } from "../../domain/bundle/types";
 import { importProposal, NO_EDITS, planUnitKey, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
 import { validateProposal } from "../../domain/validate-proposal";
-import { ImportPanel, mappingReply } from "./ImportPanel";
+import { ImportPanel, mappingReply, proposalReply } from "./ImportPanel";
 import { ImportProposal } from "./ImportProposal";
 import { MappingReview } from "./MappingReview";
 
@@ -169,5 +169,29 @@ describe("The import panel", () => {
     expect(fieldsWithoutName()).toEqual([]);
     const names = namesOf();
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+// The review of Task 8 (2026-11-30).
+describe("The import proposal: review fixes", () => {
+  it("gives a broken lookup its own note: its units are left out", () => {
+    renderProposal(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS });
+    const broken = within(screen.getByRole("list", { name: "References broken on the source too" }));
+    expect(broken.getByRole("listitem", { name: "Lookup 16" }).textContent).toMatch(/left out/);
+    expect(broken.getByRole("listitem", { name: "Endorsement END8" }).textContent).toMatch(/does not block/);
+  });
+
+  it("gives the real reason in the conversation line when the proposal is not ready for another reason", () => {
+    const text = proposalReply(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, schemeName: "" }), "dev");
+    expect(text).not.toMatch(/0 units/);
+    expect(text).toMatch(/name/);
+  });
+
+  it("does not offer the insurer of a removed insurer to add", () => {
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, removedInsurers: [keyOf("insurer", 7)] };
+    renderProposal(plan(RESOLVING, edits), edits);
+    const options = [...(screen.getByLabelText("Add an insurer of dev") as HTMLSelectElement).options].map(({ value }) => value);
+    expect(options).not.toContain(String(TARGET.insurers[0].id));
+    expect(screen.getByRole("button", { name: "Put back Synth Insurer" })).toBeTruthy();
   });
 });

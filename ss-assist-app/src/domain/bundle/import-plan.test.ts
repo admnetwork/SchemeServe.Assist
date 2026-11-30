@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { BLOCKED_UNITS, keyOf, MANIFEST, OFFSET, plan, RESOLVING } from "../../../test/import-plan";
+import { BLOCKED_UNITS, extraRule, keyOf, MANIFEST, OFFSET, plan, RESOLVING, variantPlan } from "../../../test/import-plan";
 import { validateProposal } from "../validate-proposal";
 import { importProposal, type ImportPlan } from "./import-plan";
 import { SAME_ID_KINDS } from "./mapping";
+import type { BundleRecord } from "./types";
 
 // Slice 7 Task 8: the import proposal. The fixture is in test/import-plan.ts.
 
@@ -252,5 +253,81 @@ describe("importProposal", () => {
     expect(included.get(7)).toBe(false);
     expect(included.get(9)).toBe(false);
     expect(included.get(2)).toBe(true);
+  });
+});
+
+// The review of Task 8 (2026-11-30).
+describe("buildImportPlan: review fixes", () => {
+  const withQuestionSetInsurer = (insurerId: number) => (records: BundleRecord[]) =>
+    records.map((record) =>
+      record.unit.kind === "question-set"
+        ? {
+            ...record,
+            sourceIds: [...record.sourceIds, { path: "riskGroups.0.defaultInsurer", idKind: "insurer" as const, sourceId: insurerId }],
+            body: { riskGroups: [{ name: "Buildings", defaultInsurer: insurerId }] },
+          }
+        : record,
+    );
+
+  it("blocks a unit that names a risk group that the bundle does not hold, and lets a held risk group wait for the question set", () => {
+    const missing = extraRule(47, 7, [{ path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 77, match: "77", at: 0 }], {
+      actions: [{ actionTypeId: 3, parameters: [{ name: "RiskGroup", value: "77" }] }],
+    });
+    const held = extraRule(49, 7, [{ path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 11, match: "11", at: 0 }], {
+      actions: [{ actionTypeId: 3, parameters: [{ name: "RiskGroup", value: "11" }] }],
+    });
+    const built = variantPlan(
+      { records: (records) => [...records, missing.record, held.record], units: [missing.unit, held.unit], references: [{ kind: "risk-group", sourceId: 77, name: "Contents", held: false }] },
+      () => RESOLVING,
+      () => ({ leftOutUnits: BLOCKED_UNITS }),
+    );
+    expect(built.ready).toBe(false);
+    expect(built.blocked.map(({ label, open }) => `${label}: ${open.map(({ idKind, sourceId }) => `${idKind} ${String(sourceId)}`).join(", ")}`)).toEqual(["Rule 47: risk-group 77"]);
+    expect(built.steps.find(({ key }) => key === "rules:rules-2.json")?.dependsOn).toContain(7);
+  });
+
+  for (const [label, insurerId, choices] of [
+    ["a created insurer", 9, RESOLVING],
+    ["a matched insurer", 7, RESOLVING],
+  ] as const) {
+    it(`blocks the question-set settings, and names the risk group, when the person removes ${label} that a risk group names as its default insurer`, () => {
+      const built = variantPlan(
+        { records: withQuestionSetInsurer(insurerId) },
+        () => [...choices],
+        (key) => ({ leftOutUnits: BLOCKED_UNITS, removedInsurers: [key("insurer", insurerId)] }),
+      );
+      expect(built.ready).toBe(false);
+      const settings = built.blocked.find(({ label: unit }) => unit === "The question-set settings");
+      expect(settings?.open[0].reason).toMatch(/Buildings/);
+      const leftOut = built.leftOut.map(({ label: unit }) => unit);
+      for (const unit of ["The question-set settings", "Page Property", "Page Main", "Rule 42"]) expect(leftOut, unit).not.toContain(unit);
+    });
+  }
+
+  it("never shows a raw key in a reason", () => {
+    const built = variantPlan(
+      { records: withQuestionSetInsurer(9) },
+      () => RESOLVING,
+      (key) => ({ leftOutUnits: BLOCKED_UNITS, removedInsurers: [key("insurer", 9)] }),
+    );
+    const texts = [...built.leftOut.map(({ reason }) => reason), ...built.blocked.flatMap(({ open }) => open.map(({ reason }) => reason ?? "")), ...built.checks.flatMap(({ findings }) => findings.map(({ message }) => message))];
+    for (const text of texts) expect(text).not.toMatch(/\["/);
+  });
+
+  it("warns, and does not block, when a kept rule tests a question on a left-out page", () => {
+    const tester = extraRule(48, 7, [{ path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 4, name: "Get Answer" }], {
+      conditions: [{ conditionTypeId: 4, parameters: [{ name: "QuestionName", value: "Zone" }] }],
+    });
+    const built = variantPlan({ records: (records) => [...records, tester.record], units: [tester.unit] }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS }));
+    expect(built.ready).toBe(true);
+    const check = built.checks.find(({ id }) => id === "import:left-out-questions");
+    expect(check?.level).toBe("warn");
+    expect(check?.state).toBe("failed");
+    expect(check?.findings.map(({ message }) => message).join(" ")).toMatch(/Rule 48.*Zone.*Flood/);
+  });
+
+  it("does not offer the target of a removed insurer as an insurer to add", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, removedInsurers: [keyOf("insurer", 7)] });
+    expect(built.removedInsurers.map(({ target }) => target?.id)).toEqual([7 + OFFSET]);
   });
 });
