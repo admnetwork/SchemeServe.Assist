@@ -1023,7 +1023,7 @@ Decide first, from the labs presentation and E3: vision for not-read pages only,
 
 #### Task 18d: PDF form fields
 
-Status: built on branch `feat/slice-5-task-18d`, not merged. Planned 2026-11-30. Nic agreed ("yes"). Found with Heron case 16846058 (scheme 7452, architects' professional indemnity): the broker's proposal form is a fillable PDF. Its page text holds only the labels; the 97 filled answers (of 141 fields: 103 text, 37 buttons, 1 signature) are AcroForm widget values. Assist reads only the page text, so the model found no facts and the review said "The model found no facts", which is misleading. A second form of the case has 45 filled fields of 245.
+Status: merged to `main` as `7d24c9b`. Review fixes on branch `fix/slice-5-task-18d-review`, not merged. Planned 2026-11-30. Nic agreed ("yes"). Found with Heron case 16846058 (scheme 7452, architects' professional indemnity): the broker's proposal form is a fillable PDF. Its page text holds only the labels; the 97 filled answers (of 141 fields: 103 text, 37 buttons, 1 signature) are AcroForm widget values. Assist reads only the page text, so the model found no facts and the review said "The model found no facts", which is misleading. A second form of the case has 45 filled fields of 245.
 
 **Build:**
 1. **Read the fields.** `pdf-text.ts` reads `page.getAnnotations()` for each page that has widgets (pdf.js; cite the pdf.js API used). For each Widget with a value: a text field (`Tx`, also a choice field `Ch`) gives a text item with the value at the widget's rectangle (x from the left edge, y from the baseline of the rectangle, the height of the rectangle as the text height, a font name that marks it as a form value). A check box (`Btn`, checkBox) gives a ticked or empty box item at its rectangle: ticked when the value is the export value (not "Off"). A radio group gives a box item for each button: ticked for the button whose export value is the group value. A push button and a signature field give nothing. Empty fields give nothing. A multi-line text value keeps its line breaks as separate items, one line under the other.
@@ -1049,6 +1049,38 @@ Status: built on branch `feat/slice-5-task-18d`, not merged. Planned 2026-11-30.
 **Open points:**
 - Nic's acceptance run on labs with the real form. Page 1 goes to the vision model.
 - Form field values on a vision page are in the image only. The source row count leaves them out.
+
+**Review fixes (2026-11-30, branch `fix/slice-5-task-18d-review`):**
+- C1: the width of a value is an estimate of its text, not the width of the widget. Two values that touch get one space between them. Two values that overlap make the page not read (`form-field`).
+- R1: a value whose first line joins no printed line makes the page not read. The next lines of a multi-line value can stand alone.
+- R2: when pdf.js gives the text of the appearance (`textContent`, `textPosition`), Assist uses its position when the text is the value, apart from white space. Other text, and a Format or Keystroke action, make the page not read.
+- R3: a value in a symbol font of /DA makes the page not read.
+- R4: a value without appearance text takes the x of its alignment (/Q). Printed text inside the widget on the line of the value makes the page not read.
+- R5: a field that is not multi-line removes each line break of its value. pdf.js removes the first one only (`pdf.worker.mjs` 60643).
+- O1: a radio group with a value and not exactly one ticked button on the page makes the page not read.
+- O2: Assist removes the C0 and C1 control characters and the bidi controls from a value.
+- O3: a list box makes the page not read.
+- O4: the automatic size of multiple lines follows pdf.js: (height - 2) / n / 1.35.
+- A test shows that a value "☒" reads as `[x]`, as page text does.
+
+The real form after the review fixes (counts only): code reads no page. All 5 pages are not read (`form-field`), so the vision model takes each one, and the source row counts no value.
+- Pages 1 to 4: 64 of the 97 values have a Format or Keystroke action (R2), and 62 of them show other appearance text than the value, such as a formatted amount.
+- Page 5: each of its 4 text values joins no printed line (R1). The label stands above the value.
+
+**Second review (2026-11-30), narrower R1 and R2:**
+- R2: the appearance text is what the page shows. pdf.js reads it only from an appearance stream with no NeedAppearances (`hasTextContent`, `pdf.worker.mjs` 60970), and with no stored value it draws that same stream (60608-60612, 60440-60442). So Assist writes the appearance text at its position, also when it differs from the value. A Format or Keystroke action is then no reason. Refusals: a Format or Keystroke action with no appearance text, and appearance text with no finite position.
+- R1: a value line with no printed text reads when it stands under the printed line that owns it. The nearest printed line above is within 1.6 text heights, its x range overlaps the value, and the nearest printed line below is further away by more than 0.25 text heights. The probe with the value midway between "Claims" and "Losses" still refuses.
+
+The real form after the second review (counts only): 2 of 5 pages read (3 and 4), and 51 values placed (35 and 16). 59 value lines share a line with printed text. None stands alone. 28 tick boxes show.
+- Page 1: `column-shift`, from the column guard of Task 18b on its printed text with any of its 7 boxes.
+- Page 2: `form-field`. One value stands 3.2 text heights under the nearest printed line (R1).
+- Page 5: `form-field`. Its 4 text values stand 2.6 to 3.3 text heights under the nearest printed line (R1).
+
+**Open points after the review:**
+- Pages 1, 2, and 5 of the real form go to the vision model. A larger owner distance of R1 would read pages 2 and 5. Nic decides.
+- O2 covers field values only. The page text of pdf.js can also hold control characters and bidi controls. No task removes them yet.
+- O1 counts the buttons of a group on one page. A group that spans two pages makes each page not read.
+- The width of a value is an estimate. A value with a wide font can still touch the next printed item.
 
 #### Task 9g: The part marker of a split breaks the JSON reply
 
