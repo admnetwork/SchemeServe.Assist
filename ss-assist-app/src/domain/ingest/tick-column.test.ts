@@ -67,7 +67,7 @@ describe("proveTickReading", () => {
   });
 
   it("proves nothing past the line limit or across a box line of another header", () => {
-    const far = ["Page 1", "Statement   Yes   No", ...Array.from({ length: 12 }, (_, index) => `Note line ${index + 1}`), "Listed      [ ]   [x]"].join("\n");
+    const far = ["Page 1", "Statement   Yes   No", ...Array.from({ length: 20 }, (_, index) => `Note line ${index + 1}`), "Listed      [ ]   [x]"].join("\n");
     expect(proveTickReading(far, fact("No", "Listed [ ] [x]")).ok).toBe(false);
     const shifted = ["Page 1", "Statement   Yes   No", "Other row [x]                  [ ]", "Listed      [ ]   [x]"].join("\n");
     expect(proveTickReading(shifted, fact("No", "Listed [ ] [x]")).ok).toBe(false);
@@ -76,5 +76,28 @@ describe("proveTickReading", () => {
   it("proves nothing for a quote at two places", () => {
     const text = ["Page 1", "Statement   Yes   No", "Listed      [ ]   [x]", "Listed      [ ]   [x]"].join("\n");
     expect(proveTickReading(text, fact("No", "Listed [ ] [x]")).ok).toBe(false);
+  });
+
+  // Coordinator, 2026-11-30: a real transcript in layout mode puts a blank line between rows, and the header can stand
+  // more than 10 physical lines above the last box of a block. A block of 6 boxes with 2-line labels is synthetic here.
+  const row = (label: string, boxes = "") => (boxes === "" ? label : `${label.padEnd(40)}${boxes}`);
+  const LABELS: [string, string, string][] = [
+    ["The business is not self contained", "with its own means of access", "[ ]     [x]"],
+    ["The premises is in an area with a", "history of flooding", "[ ]     [x]"],
+    ["The premises is used for any trade", "other than the one stated", "[ ]     [x]"],
+    ["The premises has a flat roof of", "felt on timber over a part", "[x]     [ ]"],
+    ["The proposer has been declared", "bankrupt in the last ten years", "[ ]     [x]"],
+    ["The premises is left empty for", "more than thirty days in a row", "[x]     [ ]"],
+  ];
+  const BLOCK = ["Page 3", "Material facts", "", row("", "Yes     No"), "", ...LABELS.flatMap(([upper, lower, boxes]) => [row(upper, boxes), "", lower, ""])].join("\n");
+
+  it("reads a block with blank lines between rows and 2-line labels, with the boxes on the upper line", () => {
+    expect(proveTickReading(BLOCK, fact("Yes", ["The premises is left empty for [x] [ ]", "more than thirty days in a row"]))).toEqual({ ok: true, word: "Yes" });
+    expect(proveTickReading(BLOCK, fact("No", ["The business is not self contained [ ] [x]", "with its own means of access"]))).toEqual({ ok: true, word: "No" });
+  });
+
+  it("proves nothing in that block when a page marker stands between the header and the box", () => {
+    const broken = BLOCK.replace("The proposer has been declared", "Page 4\nThe proposer has been declared");
+    expect(proveTickReading(broken, fact("Yes", ["The premises is left empty for [x] [ ]", "more than thirty days in a row"])).ok).toBe(false);
   });
 });
