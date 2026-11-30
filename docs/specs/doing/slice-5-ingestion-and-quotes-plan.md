@@ -862,7 +862,7 @@ Decide first, from the labs presentation and E3: vision for not-read pages only,
 
 #### Task 18d: PDF form fields
 
-Status: planned 2026-11-30. Nic agreed ("yes"). Found with Heron case 16846058 (scheme 7452, architects' professional indemnity): the broker's proposal form is a fillable PDF. Its page text holds only the labels; the 97 filled answers (of 141 fields: 103 text, 37 buttons, 1 signature) are AcroForm widget values. Assist reads only the page text, so the model found no facts and the review said "The model found no facts", which is misleading. A second form of the case has 45 filled fields of 245.
+Status: built on branch `feat/slice-5-task-18d`, not merged. Planned 2026-11-30. Nic agreed ("yes"). Found with Heron case 16846058 (scheme 7452, architects' professional indemnity): the broker's proposal form is a fillable PDF. Its page text holds only the labels; the 97 filled answers (of 141 fields: 103 text, 37 buttons, 1 signature) are AcroForm widget values. Assist reads only the page text, so the model found no facts and the review said "The model found no facts", which is misleading. A second form of the case has 45 filled fields of 245.
 
 **Build:**
 1. **Read the fields.** `pdf-text.ts` reads `page.getAnnotations()` for each page that has widgets (pdf.js; cite the pdf.js API used). For each Widget with a value: a text field (`Tx`, also a choice field `Ch`) gives a text item with the value at the widget's rectangle (x from the left edge, y from the baseline of the rectangle, the height of the rectangle as the text height, a font name that marks it as a form value). A check box (`Btn`, checkBox) gives a ticked or empty box item at its rectangle: ticked when the value is the export value (not "Off"). A radio group gives a box item for each button: ticked for the button whose export value is the group value. A push button and a signature field give nothing. Empty fields give nothing. A multi-line text value keeps its line breaks as separate items, one line under the other.
@@ -872,6 +872,22 @@ Status: planned 2026-11-30. Nic agreed ("yes"). Found with Heron case 16846058 (
 5. **E3:** none (E3 feeds text, not PDF). Nic's acceptance run on labs is the check.
 
 **Acceptance:** the full suite passes; Nic drops the architects' proposal form on scheme 7452 and the review opens with facts from the form fields.
+
+**Build notes (2026-11-30):**
+- pdf.js API, checked in the installed `pdfjs-dist` 6.5.438: `PDFPageProxy.getAnnotations({ intent })`, `rotate`, and `view` (`types/src/display/api.d.ts`). The field data and the drawing geometry are from `legacy/build/pdf.worker.mjs`: `WidgetAnnotation`, `TextWidgetAnnotation`, `ButtonWidgetAnnotation`, `ChoiceWidgetAnnotation`, `SignatureWidgetAnnotation`, and `_getAppearance`. The code comment of `pdf-text.ts` cites each one.
+- The local check on the real form (counts only, no value printed or kept): 97 field values on 5 pages, as found. Code placed all of them. Page 1 is not read (`column-shift`), so the source row counts 76 values, from pages 2 to 5. Before the change, no page was refused. 68 of the 80 text value lines that the transcript holds share a line with printed text, such as their label. One stands alone. 30 boxes show as `[x]` or `[ ]`, against 0 before.
+- Page 1: with any one of its 7 boxes, the page gives `column-shift`. The cause is the guard of Task 18b on the printed text of the page, not the place of a value. The vision model takes the page.
+
+**Deviations:**
+- The place of a text value. The plan put its baseline at the bottom of the rectangle, with the rectangle height as the text height. On the real form, the label baseline is about 8.3 pt above the bottom of a field of 22 pt, so only 15 of 80 values joined a label line. The build puts each value where pdf.js draws it, with the font size of /DA as the text height. The real form then gives 68 of 80. Multiple lines start at the top of the field, one line under the other, as pdf.js draws them. A check box keeps the rectangle, as planned.
+- Two more reasons not to place a value, which give `form-field`: lines of a multi-line value that do not fit in the rectangle, and annotations that pdf.js cannot give.
+- A page whose only text is field values is `no-text`, not read. A value with no label would mislead.
+- A password field and a hidden field give nothing. The display intent of pdf.js already leaves out a hidden field.
+- The no-facts message for a PDF with field values: "The model found no facts in the submission, so the review did not open. Assist read N form field values of the PDF, so a new drop of the same file gives the same text. Answer the required questions by hand."
+
+**Open points:**
+- Nic's acceptance run on labs with the real form. Page 1 goes to the vision model.
+- Form field values on a vision page are in the image only. The source row count leaves them out.
 
 #### Task 9g: The part marker of a split breaks the JSON reply
 
