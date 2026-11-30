@@ -567,6 +567,20 @@ Status: done. Branch `feat/slice-7-create-routes`, merged to `main` on 2026-11-2
 
 #### Task 10: Steps for insurers, the scheme, lookups, and endorsements
 
+Status: done. Branch `feat/slice-7-import-steps-1`, not merged yet. Nic's manual check on dev is open. The person's Confirm runs the steps for insurers, the scheme, lookups, and endorsements (`src/ui/bundle/import-steps.ts`, `useImportRun.ts`). The question set, Publish, and the rules write nothing and say that they come in a later task. `src/domain/bundle/import-map.ts` holds the import map: the mapping key, id kind, source id, name, target id, and `created` or `matched` of each item, under `assist.import-map.<env>.<bundleId>` in browser storage, and as a download. `src/domain/bundle/write-check.ts` checks each write body (rule 4). Facts from Core at `e4dafc793`:
+
+- **No route adds rows to a lookup.** `PUT /datalookups/{id}` reads the lookup, copies the input over it, and builds the whole table again from the input rows (`DataLookupsApi/Controllers/DataLookupsController.cs:288-319`, `BLL/DataLookupService.cs:163-182`, `DAL/DataLookupData.cs:62-74`, `DAL/DataLookupDb.cs:396-441`). So it replaces the rows, and its read-back after the write gives 400 above 250,000 rows (`DataLookupService.cs:145-149`). This answers contract question 24 in part. So a held lookup in parts cannot be written one part at a time. The lookup step refuses it before its first write, and the proposal warns about it (`import:split-lookups`). Nic decides how such a lookup moves. A whole held lookup is one `POST /datalookups/`, with a row-count read-back.
+- **The bundle holds no scheme settings.** `BundleScheme` has the primary category and the insurers only. So the scheme body is the name, `primaryCategoryId`, the target insurers, and `colourRef: ""`. `SchemeBase.ColourRef` has no default (`SchemesApi/Models/Schemes/Scheme.cs:30-31`), and the experiment's probe on dev found that a create without it fails on a NULL `ColourRef` (`ss-intent-assistant/docs/api-shape.md:415`). `schemeId`, `accountId`, and `masterAccountId` are refused by the write check.
+- **Read-back routes.** `GET /schemes/{id}` (`SchemesController.cs:52`), `GET /insurers/{id}` (`InsurersController.cs:61`), `GET /endorsements/{id}` (`BaseApi/Controllers/CrudController.cs:48-49`), and `GET /datalookups/{id}?Skip=0&Size=1` for the name, the columns, and the row count (`DataLookupsController.cs:105-131`). The insurer and endorsement creates compare the record that Core reads again after the create (`InsurersApi/BLL/InsurersService.cs:41-45`, `EndorsementsApi/BLL/EndorsementLibsService.cs:21-25`).
+- **Reads by name.** The lookup search is `DisplayName LIKE %text%` (`DataLookupsApi/DAL/DataLookupDb.cs:63`, `:95`). A name with `[` reads every lookup of the account, because `[` starts a set in LIKE.
+
+Decisions made while building:
+
+- The scheme step refuses to create a scheme when the target has a scheme of the same name, apart from case, and the map has none. After a failed create, the step reads the schemes by name, keeps the one that it finds in the map, and stops. It never sends the create again.
+- An item that the map has, and that a read does not find on the target, stops its step. Assist does not create it again by itself.
+- A read-back that differs from the bundle fails the step, so that no dependent step runs. Null, absent, and `""` compare as equal.
+- Creates in one step wait 1 second between them (`WRITE_PAUSE_MS`, the pace of the read queue). A write is never sent again.
+
 **Description:** The step functions for the first four kinds. Each create reads back its record and compares it with the bundle. Each new id joins the import map. The import map saves to browser storage and downloads as a file. After this task, Confirm creates a new scheme with its insurers and endorsements on dev.
 
 **Acceptance criteria:**
