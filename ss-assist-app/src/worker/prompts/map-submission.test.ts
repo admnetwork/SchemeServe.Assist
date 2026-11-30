@@ -235,15 +235,18 @@ describe("the map-submission prompt", () => {
   });
 
   // Task 9r, sub-task 2: no "years since" for a question about a previous address.
-  it("tells the model to answer a question about a previous address only from an explicit statement, or 0 when the business started at this address", () => {
+  // Review R4 (2026-11-30): the question of a previous address stays open. The rule of 0 years is removed until Nic
+  // decides.
+  it("tells the model to answer a question about a previous address only from an explicit statement", () => {
     const fixed = mapSubmissionFixedPart();
     for (const words of [
-      "A question about a previous or former address, premises, or location takes an answer only from an explicit statement of the submission, or as a condition answer of rule 22",
+      "A question about a previous or former address, premises, or location takes an answer only from an explicit statement of the submission.",
       'Do not give "years since" for it from a date or a year of this address or of the business',
-      "When the submission shows that the business started at this address in the same year as the business itself, a question of the years at a previous address takes 0",
     ]) {
       expect(fixed).toContain(words);
     }
+    expect(fixed).not.toContain("or as a condition answer of rule 22");
+    expect(fixed).not.toContain("a question of the years at a previous address takes 0");
   });
 
   // Task 9r, sub-task 3: an activity fact also maps to the risk type when an option names the activity, and a

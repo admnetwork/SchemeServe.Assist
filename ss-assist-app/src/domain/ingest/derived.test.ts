@@ -172,10 +172,31 @@ describe("isPreviousAddressQuestion", () => {
     expect(isPreviousAddressQuestion("Number of years at prior business premises")).toBe(true);
   });
 
+  // Review R3 (2026-11-30): more words for a previous place, HTML entities, and a camelCase name.
+  it("is true for the probes of the review", () => {
+    for (const text of [
+      "Years at last address",
+      "Years trading at old premises",
+      "Years in previous pub",
+      "How long at your former place of business",
+      "Previous&nbsp;address years",
+      "PreviousAddressYears",
+      "Years at earlier property",
+      "Years at the shop previously occupied",
+      "Prior unit: years trading",
+      "Years at previous&#160;site",
+    ]) {
+      expect(isPreviousAddressQuestion(text), text).toBe(true);
+    }
+  });
+
   it("is false for a question about this address, and for other questions", () => {
     expect(isPreviousAddressQuestion("Number of years trading at this address?")).toBe(false);
     expect(isPreviousAddressQuestion("Any previous claims?")).toBe(false);
     expect(isPreviousAddressQuestion("Previous insurer")).toBe(false);
+    expect(isPreviousAddressQuestion("Last year's turnover")).toBe(false);
+    expect(isPreviousAddressQuestion("Old policy number")).toBe(false);
+    expect(isPreviousAddressQuestion("YearsAtThisAddress")).toBe(false);
     expect(isPreviousAddressQuestion(null)).toBe(false);
   });
 });

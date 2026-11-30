@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { col, hide, page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { checkMapping, type CheckOptions, type MappingIssue } from "./check-mapping";
+import { subLimitOf } from "./conversions";
 import type { Destination, Disposition, Fact, Mapping } from "./facts";
 
 // A synthetic submission and a synthetic set. No value comes from inputs/.
@@ -1786,10 +1787,11 @@ describe("checkMapping: one condition answer beside the direct answers of a fact
 // A wrong value in the body is worse than an open decision, so any doubt gives no proof and the behaviour before the
 // task. Synthetic amounts and labels only. The layout copies the form of a PDF transcript in layout mode.
 describe('checkMapping: an "of which" part in a second fact (Task 9r)', () => {
-  const set = () => setOf([page("Page1", [q("Cnt_SI", "Money"), q("Elec_SI", "Money"), q("Stock_SI", "Money"), q("Cnt_Note", "TextBox")])]);
+  const set = () =>
+    setOf([page("Page1", [q("Cnt_SI", "Money"), q("Elec_SI", "Money"), q("Stock_SI", "Money"), q("Cnt_Note", "TextBox"), q("Cnt_YN", "Radio", { options: yesNo() }), q("Elec_YN", "Radio", { options: yesNo() })])]);
   const WHOLE = "Unspecified Contents, Sum insured (£) 31,450";
   const PART = "Of which electronic equipment (£) 3,000";
-  const LAYOUT = `Synthetic proposal\nUnspecified Contents, Sum insured (£)        31,450\nOf which electronic equipment (£)             3,000\nFloor area (sq m)                             120\n`;
+  const LAYOUT = `Synthetic proposal\nUnspecified Contents, Sum insured (£)        31,450\nOf which electronic equipment (£)             3,000\nDeclarations follow\n`;
   const facts = (wholeQuote = WHOLE, partQuote = PART, wholeValue = "31,450", partValue = "3,000") => {
     const a: Fact = { id: "fa", topic: "risk", label: "Contents", value: wholeValue, source: "submission", quote: wholeQuote };
     const b: Fact = { id: "fb", topic: "risk", label: "Electronic equipment", value: partValue, source: "submission", quote: partQuote };
@@ -1810,6 +1812,12 @@ describe('checkMapping: an "of which" part in a second fact (Task 9r)', () => {
   };
   // No proof: the whole amount goes to the question of the whole as before the task. A "£3k" part still gets the
   // sub-limit-value of Task 9k on its own question, because 3000 is no amount of its fact.
+  // Review R1 (2026-11-30): with no proof, the whole of a fact that "of which" follows in the submission blocks with
+  // sub-limit-value, so the whole never goes to the body unseen.
+  const blocked = (result: ReturnType<typeof run>, whole: string) => {
+    expect(only(result.issues, "sub-limit-value").filter((issue) => issue.factId === "fa")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
+    expect(result.answers).not.toContainEqual({ factId: "fa", name: "Cnt_SI", value: whole });
+  };
   const noProof = (result: ReturnType<typeof run>, whole: string) => {
     expect(only(result.issues, "sub-limit-value").filter((issue) => issue.factId === "fa")).toEqual([]);
     expect(result.answers).toContainEqual({ factId: "fa", name: "Cnt_SI", value: whole });
@@ -1866,40 +1874,45 @@ describe('checkMapping: an "of which" part in a second fact (Task 9r)', () => {
   });
 
   it("gives no proof when a blank line or other text stands between the whole and the part", () => {
-    noProof(run("31450", { text: LAYOUT.replace("31,450\n", "31,450\n\n") }), "31450");
-    noProof(run("31450", { text: LAYOUT.replace("31,450\n", "31,450   (see note)\n") }), "31450");
+    blocked(run("31450", { text: LAYOUT.replace("31,450\n", "31,450\n\n") }), "31450");
+    blocked(run("31450", { text: LAYOUT.replace("31,450\n", "31,450   (see note)\n") }), "31450");
   });
 
   it("gives no proof for different currencies", () => {
     const text = "Synthetic proposal\nContents sum insured £31,450\nOf which electronic equipment $3,000\n";
-    noProof(run("31450", { text, wholeQuote: "Contents sum insured £31,450", partQuote: "Of which electronic equipment $3,000", wholeFact: "£31,450", partFact: "$3,000" }), "31450");
+    blocked(run("31450", { text, wholeQuote: "Contents sum insured £31,450", partQuote: "Of which electronic equipment $3,000", wholeFact: "£31,450", partFact: "$3,000" }), "31450");
     const coded = "Synthetic proposal\nContents sum insured (USD) 31,450\nOf which electronic equipment (£) 3,000\n";
-    noProof(run("31450", { text: coded, wholeQuote: "Contents sum insured (USD) 31,450", partQuote: "Of which electronic equipment (£) 3,000" }), "31450");
+    blocked(run("31450", { text: coded, wholeQuote: "Contents sum insured (USD) 31,450", partQuote: "Of which electronic equipment (£) 3,000" }), "31450");
   });
 
   it("gives no proof when neither amount names a currency", () => {
     const text = "Synthetic proposal\nContents 31,450\nOf which electronic equipment 3,000\n";
-    noProof(run("31450", { text, wholeQuote: "Contents 31,450", partQuote: "Of which electronic equipment 3,000" }), "31450");
+    blocked(run("31450", { text, wholeQuote: "Contents 31,450", partQuote: "Of which electronic equipment 3,000" }), "31450");
   });
 
   it("gives no proof for a part that is not less than the whole", () => {
     const text = LAYOUT.replace("31,450", " 2,000");
-    noProof(run("2000", { text, wholeQuote: "Unspecified Contents, Sum insured (£) 2,000", wholeFact: "2,000" }), "2000");
+    blocked(run("2000", { text, wholeQuote: "Unspecified Contents, Sum insured (£) 2,000", wholeFact: "2,000" }), "2000");
   });
 
   it("gives no proof when the part goes to a question that is not a number", () => {
     const result = run("31450", { partDestination: "Cnt_Note", partValue: "3,000" });
-    noProof(result, "31450");
+    blocked(result, "31450");
   });
 
   it("gives no proof when the part goes to the question of the whole", () => {
+    // The part on the question of the whole blocks too, so neither amount goes to the body.
     const result = run("31450", { partDestination: "Cnt_SI" });
-    expect(only(result.issues, "sub-limit-value")).toEqual([]);
+    expect(only(result.issues, "sub-limit-value").map((issue) => [issue.factId, issue.name])).toEqual([
+      ["fa", "Cnt_SI"],
+      ["fb", "Cnt_SI"],
+    ]);
+    expect(result.answers.filter((answer) => answer.name === "Cnt_SI")).toEqual([]);
   });
 
   it("gives no proof when the fact values are not the amounts of the quotes", () => {
-    noProof(run("31450", { wholeFact: "31,000" }), "31450");
-    noProof(run("31450", { partFact: "2,000", partValue: "2000" }), "31450");
+    blocked(run("31450", { wholeFact: "31,000" }), "31450");
+    blocked(run("31450", { partFact: "2,000", partValue: "2000" }), "31450");
   });
 
   // The limits of Task 9k on the clause of the part.
@@ -1914,30 +1927,30 @@ describe('checkMapping: an "of which" part in a second fact (Task 9r)', () => {
     ];
     for (const [line, quote] of cases) {
       const text = `Synthetic proposal\nUnspecified Contents, Sum insured (£)        31,450\n${line}\n`;
-      noProof(run("31450", { text, partQuote: quote, partFact: quote.includes("£3k") ? "£3k" : "3,000" }), "31450");
+      blocked(run("31450", { text, partQuote: quote, partFact: quote.includes("£3k") ? "£3k" : "3,000" }), "31450");
     }
   });
 
   it("gives no proof when a second \"of which\" line follows the part", () => {
-    const text = `${LAYOUT.split("Floor")[0]}Of which stock (£)                            1,000\n`;
-    noProof(run("31450", { text }), "31450");
+    const text = `${LAYOUT.split("Declarations")[0]}Of which stock (£)                            1,000\n`;
+    blocked(run("31450", { text }), "31450");
   });
 
   it("gives no proof when the rest of the line of the part holds more text", () => {
     const text = LAYOUT.replace("3,000\n", "3,000    Buildings (£) 250,000\n");
-    noProof(run("31450", { text }), "31450");
+    blocked(run("31450", { text }), "31450");
   });
 
   it("gives no proof when the quote of the whole or of the part is at more than one place", () => {
     const text = `${LAYOUT}Summary\nUnspecified Contents, Sum insured (£)        31,450\n`;
-    noProof(run("31450", { text }), "31450");
+    blocked(run("31450", { text }), "31450");
     const twice = `${LAYOUT}Of which electronic equipment (£)             3,000\n`;
-    noProof(run("31450", { text: twice }), "31450");
+    blocked(run("31450", { text: twice }), "31450");
   });
 
   it("gives no proof when the whole has a second amount in its quote", () => {
     const text = "Synthetic proposal\nItem 2 Contents (£)        31,450\nOf which electronic equipment (£)             3,000\n";
-    noProof(run("31450", { text, wholeQuote: "Item 2 Contents (£) 31,450" }), "31450");
+    blocked(run("31450", { text, wholeQuote: "Item 2 Contents (£) 31,450" }), "31450");
   });
 
   it("gives no proof when a fact has a second disposition", () => {
@@ -1956,9 +1969,95 @@ describe('checkMapping: an "of which" part in a second fact (Task 9r)', () => {
       "FirstPremium",
       { now: NOW },
     );
-    expect(only(result.issues, "sub-limit-value")).toEqual([]);
+    expect(result.answers.filter((answer) => answer.factId === "fa")).toEqual([]);
+  });
+
+  it("gives the whole amount its own message, and any other value the message of sub-limit-value", () => {
+    const whole = only(run("31450").issues, "sub-limit-value");
+    expect(whole.map((issue) => issue.message)).toEqual(["The value is the whole amount, but the submission states an \"of which\" part of it right after. Take the part out, or answer the question yourself."]);
+    const other = only(run("30000").issues, "sub-limit-value");
+    expect(other.map((issue) => issue.message)).toEqual(['The value is not an amount of the fact. Code cannot prove it as an amount less its "of which" part.']);
+  });
+
+  // Review C1 (Critical): a gate Yes of rule 11 on the fact of the whole or of the part turned the proof off, and the
+  // whole went to the body with no issue.
+  it("ignores a gate Yes of rule 11 beside the whole or the part", () => {
+    const GATE = "A sum insured for the cover means that the cover is required.";
+    const [a, b] = facts();
+    const go = (whole: string, gateOn: "fa" | "fb") =>
+      checkMapping(
+        {
+          facts: [a, b],
+          dispositions: [
+            mapped(a, question("Cnt_SI"), whole, "The contents sum insured with no sign or comma."),
+            ...(gateOn === "fa" ? [mapped(a, question("Cnt_YN"), "Yes", GATE)] : []),
+            mapped(b, question("Elec_SI"), "3000", "The part with no sign or comma."),
+            ...(gateOn === "fb" ? [mapped(b, question("Elec_YN"), "Yes", GATE)] : []),
+          ],
+        },
+        LAYOUT,
+        set(),
+        "FirstPremium",
+        { now: NOW },
+      );
+    for (const gateOn of ["fa", "fb"] as const) {
+      const wrong = go("31450", gateOn);
+      expect(only(wrong.issues, "sub-limit-value"), gateOn).toEqual([expect.objectContaining({ factId: "fa", blocking: true, name: "Cnt_SI" })]);
+      expect(wrong.answers.filter((answer) => answer.name === "Cnt_SI"), gateOn).toEqual([]);
+      const right = go("28450", gateOn);
+      expect(right.issues.filter((issue) => issue.blocking), gateOn).toEqual([]);
+      expect(right.answers, gateOn).toContainEqual({ factId: "fa", name: "Cnt_SI", value: "28450" });
+      expect(right.answers, gateOn).toContainEqual({ factId: gateOn, name: gateOn === "fa" ? "Cnt_YN" : "Elec_YN", value: "Yes" });
+    }
+  });
+
+  // Review R1: probes of the backstop.
+  it("blocks the whole when the quote of the part leaves out the marker", () => {
+    blocked(run("31450", { partQuote: "electronic equipment (£) 3,000" }), "31450");
+  });
+
+  it("blocks the whole when no fact takes the \"of which\" line", () => {
+    const [a] = facts();
+    const result = checkMapping({ facts: [a], dispositions: [mapped(a, question("Cnt_SI"), "31450", "The sum with no sign or comma.")] }, LAYOUT, set(), "FirstPremium", { now: NOW });
+    expect(only(result.issues, "sub-limit-value")).toEqual([expect.objectContaining({ factId: "fa", name: "Cnt_SI" })]);
+    const same = "Synthetic\nContents £31,450 of which electronic £3,000\n";
+    const c: Fact = { id: "fa", topic: "risk", label: "Contents", value: "£31,450", source: "submission", quote: "Contents £31,450" };
+    const inline = checkMapping({ facts: [c], dispositions: [mapped(c, question("Cnt_SI"), "31450", "The sum with no sign or comma.")] }, same, set(), "FirstPremium", { now: NOW });
+    expect(only(inline.issues, "sub-limit-value")).toEqual([expect.objectContaining({ factId: "fa", name: "Cnt_SI" })]);
+  });
+
+  it("blocks the whole when the same lines stand under two locations", () => {
+    const text = `Location 1\n${LAYOUT.split("Declarations")[0]}Location 2\n${LAYOUT.split("Declarations")[0]}`;
+    blocked(run("31450", { text }), "31450");
+    blocked(run("28450", { text }), "28450");
+  });
+
+  // Review R2: the line after the part can add to the part or name a second part.
+  it("gives no proof when the next line adds to the part, and blocks the whole", () => {
+    for (const next of ["- stock (£) 5,000", "+ stock (£) 9,000", "including stock (£) 9,000", "Stock 5,000", "(each and every item)", "                 and tills", "& tills", "plus tills", "• tills", "Tills, including scanners"]) {
+      const text = `${LAYOUT.split("Declarations")[0]}${next}\n`;
+      blocked(run("28450", { text }), "28450");
+    }
+  });
+
+  // Review O3: a part that is excluded, uninsured, not insured, or not covered gives no proof.
+  it("gives no proof for a part that is excluded or not insured", () => {
+    for (const line of ["Of which excluded stock (£) 3,000", "Of which uninsured stock (£) 3,000", "Of which not insured (£) 3,000", "Of which stock not covered (£) 3,000"]) {
+      const text = `Synthetic proposal\nUnspecified Contents, Sum insured (£)        31,450\n${line}\n`;
+      blocked(run("28450", { text, partQuote: line }), "28450");
+    }
   });
 });
+
+describe("subLimitOf: review O3 of Task 9r", () => {
+  it("gives no proof for a part that is excluded, uninsured, not insured, or not covered", () => {
+    for (const text of ["£40,000 of which excluded stock £12,000", "£40,000 of which uninsured stock £12,000", "£40,000 of which stock £12,000 not covered", "£40,000 of which stock £12,000 is excluded"]) {
+      expect(subLimitOf(text, "28000", ["12000"]), text).toBeNull();
+    }
+    expect(subLimitOf("£40,000 of which stock £12,000", "28000", ["12000"])).not.toBeNull();
+  });
+});
+
 
 // Task 9r, sub-task 3 (Nic, 2026-11-30): a trade fact and an activity fact that give one risk type question different
 // options are a conflict for the person (the conflict path of Task 9q). Synthetic options only.
