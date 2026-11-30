@@ -95,6 +95,35 @@ describe("The import proposal", () => {
     expect(screen.getByText(/writes nothing yet/)).toBeTruthy();
   });
 
+  it("turns Confirm on for a ready proposal with a run, and calls the run only on a press (Task 10)", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const onConfirm = vi.fn();
+    const map = {
+      format: { name: "schemeserve-assist-import-map", version: 1 } as const,
+      bundleId: MANIFEST.bundleId,
+      environment: "dev" as const,
+      entries: [{ key: keyOf("insurer", 9), idKind: "insurer" as const, sourceId: 9, name: "Calder Re", targetId: 2009, how: "created" as const }],
+    };
+    const view = (status: "idle" | "running") => ({ state: { status }, map, saved: true, onConfirm, onDownload: vi.fn() });
+    const { rerender } = render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={view("idle")} />);
+    const confirm = screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(false);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(screen.getByText(/Confirm continues from it and creates nothing again/)).toBeTruthy();
+    fireEvent.click(confirm);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    rerender(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={view("running")} />);
+    expect((screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("keeps Confirm off for a blocked proposal with a run", () => {
+    const built = plan();
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={{ state: { status: "idle" }, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn() }} />);
+    expect((screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("lists each step with its count, its dependencies, and a control to leave it out", () => {
     const onEdit = renderProposal(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS });
     const steps = within(screen.getByRole("list", { name: "Steps" }));

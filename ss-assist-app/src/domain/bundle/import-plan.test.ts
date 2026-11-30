@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BLOCKED_UNITS, extraRule, keyOf, MANIFEST, OFFSET, plan, RESOLVING, variantPlan } from "../../../test/import-plan";
 import { validateProposal } from "../validate-proposal";
-import { importProposal, type ImportPlan } from "./import-plan";
+import { importProposal, PLAN_TEXT, planUnitKey, type ImportPlan } from "./import-plan";
 import { SAME_ID_KINDS } from "./mapping";
 import type { BundleRecord } from "./types";
 
@@ -366,5 +366,19 @@ describe("buildImportPlan: review fixes", () => {
   it("does not offer the target of a removed insurer as an insurer to add", () => {
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, removedInsurers: [keyOf("insurer", 7)] });
     expect(built.removedInsurers.map(({ target }) => target?.id)).toEqual([7 + OFFSET]);
+  });
+});
+
+describe("buildImportPlan: lookups in parts (Task 10)", () => {
+  it("warns about a kept held lookup in parts, because SchemeServe has no route that adds rows", () => {
+    const check = READY().checks.find(({ id }) => id === "import:split-lookups");
+    expect(check?.level).toBe("warn");
+    expect(check?.state).toBe("failed");
+    expect(check?.findings.map(({ message }) => message)).toEqual([PLAN_TEXT.splitLookup("Lookup Synth Towns", 2)]);
+  });
+
+  it("passes when the lookup in parts is left out", () => {
+    const built = plan(RESOLVING, { leftOutUnits: [...BLOCKED_UNITS, planUnitKey({ kind: "lookup", sourceId: 5 })] });
+    expect(built.checks.find(({ id }) => id === "import:split-lookups")?.state).toBe("passed");
   });
 });

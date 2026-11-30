@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { fakeFetch, json } from "../../../test/fake-fetch";
+import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { BLOCKED_UNITS, COLUMNS, MANIFEST, OFFSET, RECORDS, RESOLVING, TARGET } from "../../../test/import-plan";
 import { createApiClient } from "../../client/api";
-import { openSession, StaleSessionError, type Session } from "../../client/session";
-import { bindToken } from "../../client/token-access";
+import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
@@ -16,23 +15,14 @@ import { importRuns, STEP_TEXT } from "./import-steps";
 // So a leaked source id fails a test. Every value here is synthetic.
 
 type Row = Record<string, unknown>;
-type Failure = (method: string, path: string, body: unknown) => Response | undefined;
+type Failure = (method: string, path: string, body: Row | undefined) => Response | undefined;
 
 const SOURCE_IDS = new Set([0, 3, 5, 6, 7, 9, 11, 12, 14, 16, 21, 22, 31, 501, 900].filter((id) => id !== 0));
 
-function makeSession(): Session {
-  const state = openSession({ mode: "cookie", environment: "dev", accountId: 4471, userId: 42 });
-  const identity = state.identity;
-  const session: Session = {
-    identity,
-    current: () => identity,
-    assertCurrent: (seen) => {
-      if (seen !== identity) throw new StaleSessionError();
-    },
-    signOut: () => {},
-  };
-  bindToken(session, () => "t-1");
-  return session;
+function makeSession() {
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  if (!opened.ok) throw new Error("no session");
+  return opened.session;
 }
 
 // A fake Core with the target of the fixture: insurers 1007 and 1050, lookups 1003 and 1099.
@@ -138,12 +128,12 @@ async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map
     onProgress: (item) => progress.push(`${item.n} ${item.done}/${item.total}`),
   });
   if (!built.ok) throw new Error(built.reason);
-  const result = await runSteps(setupResult.proposal.change.steps, built.runs, (step) => step.included);
+  const { result } = await runSteps(setupResult.proposal.change.steps, built.runs, (step) => step.included);
   const stateOf = (key: string) => {
     const step = setupResult.plan.steps.find((item) => item.key === key);
-    return result.result.steps.find((item) => item.n === step?.n);
+    return result.steps.find((item) => item.n === step?.n);
   };
-  return { result, saved, progress, map: built.map(), stateOf };
+  return { result, saved, progress, map: built.map(), stateOf, runs: built.runs };
 }
 
 // Every id-like value of every POST body.
@@ -224,11 +214,14 @@ describe("importRuns: a whole run", () => {
 
   it("does not run the question set, Publish, or the rules, which come in a later task", async () => {
     const core = fakeCore();
-    const { stateOf } = await run(core);
+    const { stateOf, runs } = await run(core);
+    const { plan } = setup();
     for (const key of ["question-set:question-set-1.json", "rules:rules-1.json"]) {
       expect(stateOf(key)?.state, key).toBe("not run");
-      expect(stateOf(key)?.message, key).toBe(STEP_TEXT.laterTask);
+      const index = plan.steps.findIndex((step) => step.key === key);
+      expect(await runs[index].run(), key).toEqual({ state: "not run", message: STEP_TEXT.laterTask });
     }
+    expect(core.posts.some(({ path }) => path.startsWith("/questionsets") || path.startsWith("/rules"))).toBe(false);
   });
 });
 

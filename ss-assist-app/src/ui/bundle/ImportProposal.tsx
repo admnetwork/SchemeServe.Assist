@@ -3,16 +3,21 @@ import { fieldName } from "./field-name";
 import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan, type ImportStep, type NeededId } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
 import type { EnvironmentName } from "../../domain/environments";
+import type { ImportMap } from "../../domain/bundle/import-map";
 import type { Issue } from "../../domain/proposal";
 import { CheckList } from "../CheckList";
+import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
+import type { ImportRunState } from "./useImportRun";
 
 // The import proposal, slice 7 Task 8. Artboards E12 (blocked) and E13 (ready).
 // Code builds the proposal from the bundle and the reviewed mappings (buildImportPlan). The person renames the scheme,
 // removes or adds insurers, turns Publish on, leaves out a step, and leaves out the units that an open mapping blocks.
 // Each edit builds the plan again. The edits stay in React state.
-// No step runs in this task. Confirm stays off, also when the proposal is ready, and the text says so. Tasks 10 and 11
-// add the writes.
+// Slice 7 Task 10: with a run (useImportRun), Confirm runs the steps for insurers, the scheme, lookups, and endorsements
+// when the proposal is ready. The question set, Publish, and the rules come in a later task. The panel shows the
+// progress of each step, the result, and the import map, which the person can download. Without a run, Confirm stays
+// off and the text says that it writes nothing.
 
 export const IMPORT_PROPOSAL_TEXT = {
   noWrite: "Confirm writes nothing yet. The import steps come in a later task. Assist sends no write.",
@@ -21,7 +26,20 @@ export const IMPORT_PROPOSAL_TEXT = {
   brokenLookup:
     "Assist never sends its source id, so each unit that needs it is left out. It does not block. Pick a lookup in the mapping review to keep those units.",
   stepsNote: "Every item to create shows “new” until the target gives it an id.",
+  writes: (environment: string) =>
+    `Confirm writes to ${environment}: insurers, the scheme, lookups, and endorsements, in the order of the steps. The question set, Publish, and the rules come in a later task. A failure stops its step and each step that depends on it. Assist never sends a write again by itself.`,
+  continues: (count: number) => `An import map of an earlier run of this bundle is in this browser, with ${count === 1 ? "1 item" : `${count} items`}. Confirm continues from it and creates nothing again.`,
+  notSaved: "Browser storage refused the import map. Download it now, so that a later run can continue.",
 } as const;
+
+// The run of the proposal: its state, the import map, and the two actions of the person.
+export type ImportRunView = {
+  state: ImportRunState;
+  map: ImportMap | undefined;
+  saved: boolean;
+  onConfirm: () => void;
+  onDownload: () => void;
+};
 
 export type ImportProposalProps = {
   plan: ImportPlan;
@@ -31,6 +49,7 @@ export type ImportProposalProps = {
   targetInsurers: readonly TargetItem[];
   edits: ImportEdits;
   onEdit: (edits: ImportEdits) => void;
+  run?: ImportRunView;
 };
 
 function needText(need: NeededId): string {
@@ -133,7 +152,82 @@ function BlockedGroups({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan"
   );
 }
 
-export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit }: ImportProposalProps) {
+const STATE_TEXT: Readonly<Record<string, string>> = {
+  done: "Done",
+  failed: "Failed",
+  held: "Held",
+  "not run": "Not run",
+  "outcome unknown": "Outcome unknown",
+};
+
+function RunResult({ plan, run }: { plan: ImportPlan; run: ImportRunView }) {
+  const { state, map } = run;
+  const titleOf = (n: number) => plan.steps.find((step) => step.n === n)?.title ?? `Step ${n}`;
+  const created = map?.entries.filter(({ how }) => how === "created").length ?? 0;
+  const matched = map?.entries.filter(({ how }) => how === "matched").length ?? 0;
+  return (
+    <>
+      {state.status === "running" && (
+        <WorkingLine
+          text={state.progress ? `Step ${state.progress.n}, ${state.progress.title}: ${state.progress.done} of ${state.progress.total}.${state.progress.detail ? ` ${state.progress.detail}.` : ""}` : "Assist is starting the import."}
+          className="compare__note"
+        />
+      )}
+      {state.status === "refused" && (
+        <p className="error" role="alert">
+          {state.reason}
+        </p>
+      )}
+      {state.status === "finished" && (
+        <>
+          <h3 className="export-card__label">Result</h3>
+          <ol className="mapping-list" aria-label="Result">
+            {state.run.result.steps.map((step) => (
+              <li key={step.n} className={`mapping-row mapping-row--${step.state === "done" ? "matched" : step.state === "not run" ? "left-out" : "unresolved"}`} aria-label={`Result of step ${step.n}`}>
+                <div className="mapping-row__head">
+                  <span className="mono mapping-row__source">{step.n}</span>
+                  <span className="mapping-row__name">{titleOf(step.n)}</span>
+                  <span className="compare__note">{STATE_TEXT[step.state] ?? step.state}</span>
+                </div>
+                {step.message && <p className="compare__note">{step.message}</p>}
+              </li>
+            ))}
+          </ol>
+          <p className="compare__note">
+            {`Read-back: ${plural(state.run.result.readBack.length, "value", "values")} read back, ${state.run.result.readBack.filter(({ matches }) => !matches).length} differ from the bundle.`}
+          </p>
+          {state.run.result.readBack.some(({ matches }) => !matches) && (
+            <ul className="mapping-list" aria-label="Read-back differences">
+              {state.run.result.readBack
+                .filter(({ matches }) => !matches)
+                .slice(0, 20)
+                .map((row, index) => (
+                  <li key={index} className="mapping-row mapping-row--unresolved">
+                    <span className="mapping-row__name">{row.field}</span>
+                    <span className="compare__note">{` Intended ${JSON.stringify(row.intended)}, read back ${JSON.stringify(row.readBack)}.`}</span>
+                  </li>
+                ))}
+            </ul>
+          )}
+        </>
+      )}
+      {map && map.entries.length > 0 && (
+        <>
+          <h3 className="export-card__label">Import map</h3>
+          <p className="compare__note">{`${plural(map.entries.length, "item", "items")}: ${created} created, ${matched} matched. Ids and names only.${run.saved ? " Saved in this browser." : ""}`}</p>
+          {!run.saved && <p className="error">{IMPORT_PROPOSAL_TEXT.notSaved}</p>}
+          <div className="export-row">
+            <button type="button" className="small-button" onClick={run.onDownload}>
+              Download the import map
+            </button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, run }: ImportProposalProps) {
   const titleId = useId();
   const nameId = useId();
   const addId = useId();
@@ -274,14 +368,16 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
       <h3 className="export-card__label">Checks</h3>
       <CheckList results={plan.checks} />
 
+      {run && run.state.status === "idle" && run.map && run.map.entries.some(({ how }) => how === "created") && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.continues(run.map.entries.length)}</p>}
       <div className="export-row">
-        <button type="button" className="small-button" disabled aria-describedby={confirmNote}>
+        <button type="button" className="small-button" disabled={!ready || !run || run.state.status === "running"} aria-describedby={confirmNote} onClick={run?.onConfirm}>
           {`Confirm ${plural(included, "step", "steps")} on ${environment}`}
         </button>
       </div>
       <p id={confirmNote} className="compare__note">
-        {ready ? IMPORT_PROPOSAL_TEXT.noWrite : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.noWrite}`}
+        {run ? (ready ? IMPORT_PROPOSAL_TEXT.writes(environment) : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.writes(environment)}`) : ready ? IMPORT_PROPOSAL_TEXT.noWrite : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.noWrite}`}
       </p>
+      {run && <RunResult plan={plan} run={run} />}
     </section>
   );
 }

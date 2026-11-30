@@ -133,6 +133,8 @@ export const PLAN_TEXT = {
   you: "You left out this unit.",
   youStep: (n: number) => `You left out step ${n}.`,
   nothing: "No step is included, so the import has nothing to do.",
+  splitLookup: (label: string, parts: number) =>
+    `${label} is in ${parts} parts. SchemeServe has no route that adds rows to a lookup, so its step stops before it writes. Leave out the lookup, or pick a lookup of the target in the mapping review.`,
 } as const;
 
 // The kinds of unit that belong to the scheme. Each needs the scheme that the import creates. Lookups belong to the
@@ -658,6 +660,26 @@ export function buildImportPlan({ manifest, records, review, environment, target
     state: emptyFindings.length > 0 ? "failed" : "passed",
     findings: emptyFindings,
   });
+  // A held lookup in parts. Core has no route that adds rows to a lookup: PUT /datalookups/{id} replaces the whole table
+  // (DataLookupsApi/BLL/DataLookupService.cs:163-182, DAL/DataLookupData.cs:62-74, DAL/DataLookupDb.cs:396-441). So the
+  // lookup step refuses it before its first write (Task 10), and Nic decides how such a lookup moves.
+  const splitFindings: Finding[] = [];
+  const splitSeen = new Set<string>();
+  for (const record of records) {
+    if (record.unit.kind !== "lookup" || record.unit.parts === undefined || record.unit.parts < 2) continue;
+    const key = planUnitKey(record.unit);
+    if (left.has(key) || splitSeen.has(key) || byKey.get(units.get(key)?.own ?? "")?.state === "matched") continue;
+    splitSeen.add(key);
+    splitFindings.push({ target: key, message: PLAN_TEXT.splitLookup(units.get(key)?.label ?? "A lookup", record.unit.parts) });
+  }
+  checks.push({
+    id: "import:split-lookups",
+    level: "warn",
+    title: "Lookups in parts",
+    source: "DataLookupsApi/BLL/DataLookupService.cs:163-182: PUT replaces the whole lookup, and no route adds rows",
+    state: splitFindings.length > 0 ? "failed" : "passed",
+    findings: splitFindings,
+  });
   checks.push({
     id: "import:broken-on-source",
     level: "warn",
@@ -789,7 +811,7 @@ function pageQuestions(body: unknown, into: string[] = []): string[] {
 
 export type ImportProposalInput = { manifest: Manifest; accountId: number | string; sources: Source[]; notRead: string[] };
 
-const OPERATION: Readonly<Record<ImportStepKind, Step["operation"]>> = {
+export const IMPORT_OPERATION: Readonly<Record<ImportStepKind, Step["operation"]>> = {
   insurers: "create",
   scheme: "create",
   "empty-lookups": "create",
@@ -806,7 +828,7 @@ export function importProposal(plan: ImportPlan, { manifest, accountId, sources,
   const destination: Destination = { environment: plan.environment, base: ENVIRONMENTS[plan.environment].base, accountId: String(accountId) };
   const steps: Step[] = plan.steps.map((step) => ({
     n: step.n,
-    operation: OPERATION[step.kind],
+    operation: IMPORT_OPERATION[step.kind],
     target: step.title,
     destination,
     before: null,
