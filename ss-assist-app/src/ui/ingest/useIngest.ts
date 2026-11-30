@@ -9,7 +9,9 @@ import { checkMapping, isTickMarks } from "../../domain/ingest/check-mapping";
 import type { CoverField, Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
-import { acceptClef, acceptDerived, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
+import { acceptClef, acceptConvention, acceptDerived, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
+import { checkConventions } from "../../domain/ingest/conventions";
+import { conventionSourceFor, type ConventionRead } from "./convention-sources";
 import { shownBecauseOf, withShownBecause, type ShownBecause } from "../../domain/ingest/shown-because";
 import type { DeriveRefusal } from "../../domain/ingest/derived";
 import { buildReview, factLocation, keepDecisions, openFactIds, optionLabels, withoutMarked, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
@@ -290,7 +292,12 @@ export function decisionView(
   }
   if (derived !== null) notes.push(derived.note);
   else if (decision.derivedRefused !== null) notes.push(DERIVE_REFUSED_TEXT[decision.derivedRefused]);
-  const { clef, closed } = decision;
+  const { clef, closed, convention } = decision;
+  // A scheme convention shows its value and its basis (Task 9u). The note shows the label of an option, as the row does.
+  if (convention !== null) {
+    const label = decision.formName === null ? undefined : context.labels.get(fold(decision.formName))?.get(convention.value);
+    notes.push(DECISION_TEXT.conventionNote(label ?? convention.value, convention.basis));
+  }
   // Why a misfit or a gate has no proposal of Clef: a long list, or a Clef call that failed.
   if ((decision.kind === "misfit" || decision.kind === "gate") && clef === null) {
     if (decision.control.kind === "options" && isLongList(decision.control.options)) notes.push(DECISION_TEXT.longList);
@@ -300,9 +307,9 @@ export function decisionView(
   }
   if (clef !== null && !clef.preselected) notes.push(DECISION_TEXT.underThreshold(Math.round(CLEF_THRESHOLD * 100)));
   let status: DecisionView["status"];
-  const proposed = derived?.value ?? clef?.option ?? null;
-  if (closed === null) status = derived !== null ? "derived-chose" : clef?.preselected ? "clef-chose" : "needs-you";
-  else if (closed.source === "clef" || closed.source === "derived") status = "accepted";
+  const proposed = derived?.value ?? clef?.option ?? convention?.value ?? null;
+  if (closed === null) status = derived !== null ? "derived-chose" : clef?.preselected ? "clef-chose" : convention !== null ? "convention-chose" : "needs-you";
+  else if (closed.source === "clef" || closed.source === "derived" || closed.source === "convention") status = "accepted";
   else status = proposed !== null && closed.answers.some((answer) => fold(answer.value) !== fold(proposed)) ? "changed" : "answered";
   // A placeholder, such as "-select-", is never offered as an option.
   const parts: RowPart[] = decision.parts.map((part) =>
@@ -323,6 +330,7 @@ export function decisionView(
     quotes,
     clef,
     derived,
+    convention,
     labels: decision.formName === null ? undefined : context.labels.get(fold(decision.formName)),
     // A conflict of a misfit and a fitted answer has no values to offer, so the row shows every option (review R1 of 9q).
     choices: decision.kind === "conflict" && decision.values.length > 0 ? decision.values : undefined,
@@ -359,6 +367,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const [named, setNamed] = useState<ReadonlySet<string>>(() => new Set());
   const [lookups, setLookups] = useState<ReadonlyMap<number, LookupState>>(() => new Map());
   const [sources, setSources] = useState<Source[]>([]);
+  // The scheme conventions of the open scheme and the time of the read (Task 9u). Scheme configuration only.
+  const [conventionRead, setConventionRead] = useState<{ read: ConventionRead; readAt: string } | null>(null);
   const [notRead, setNotRead] = useState<string[]>([]);
   // The progress of each page of a PDF that goes to the vision model (Task 18c).
   const [pageReads, setPageReads] = useState<PageRead[]>([]);
@@ -414,6 +424,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     setNamed(new Set());
     setLookups(new Map());
     setSources([]);
+    setConventionRead(null);
     setNotRead([]);
     setPageReads([]);
     setSelected([]);
@@ -456,7 +467,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     [loaded, base, today, choiceOptions],
   );
   const decided = useMemo(
-    () => Object.fromEntries([...draft].filter(([, item]) => item.source === "person" || item.source === "clef" || item.source === "derived").map(([name, item]) => [name, item.value])),
+    () =>
+      Object.fromEntries(
+        [...draft].filter(([, item]) => item.source === "person" || item.source === "clef" || item.source === "derived" || item.source === "convention").map(([name, item]) => [name, item.value]),
+      ),
     [draft],
   );
   const mapped = useMemo(
@@ -468,9 +482,17 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   );
   // The decisions of the review. Each keeps its number, and a closed decision stays visible (review.ts).
   const latestResult = checked?.result ?? null;
+  // The scheme conventions that code can use, and the count of rows that it cannot use (Task 9u).
+  const conventions = useMemo(
+    () => (loaded && conventionRead ? checkConventions(conventionRead.read.rows, loaded.set, quoteType, reviewLookups) : null),
+    [loaded, conventionRead, quoteType, reviewLookups],
+  );
   const resolved = useMemo(
-    () => (loaded && reviewSource && mapped ? resolveDecisions(mapped, loaded.set, quoteType, { draft, clef: reviewSource.clef, dryRun: latestResult, today }) : []),
-    [loaded, reviewSource, mapped, draft, quoteType, latestResult, today],
+    () =>
+      loaded && reviewSource && mapped
+        ? resolveDecisions(mapped, loaded.set, quoteType, { draft, clef: reviewSource.clef, dryRun: latestResult, today, conventions: conventions?.usable, defaults })
+        : [],
+    [loaded, reviewSource, mapped, draft, quoteType, latestResult, today, conventions, defaults],
   );
   // With DERIVED_NEEDS_ACCEPT false, a derived value closes its decision with no draft entry, so it joins the body.
   // The text form keeps the body stable when a new check result gives new decision objects with the same answers.
@@ -854,6 +876,12 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
                 },
               ]),
         ]);
+        // The scheme conventions (Task 9u). A failed read gives none, and the review works without them.
+        const conventionRows = await conventionSourceFor(api)
+          .rows(environment, schemeId)
+          .catch(() => null);
+        if (!isCurrent(own)) return;
+        if (conventionRows !== null) setConventionRead({ read: conventionRows, readAt: new Date().toISOString() });
         const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set), quoteType, adjust };
         if (mode === "model") {
           let mapped = submission;
@@ -949,8 +977,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const acceptClefOf = useCallback((key: string) => {
     const decision = decisionsRef.current.find((item) => item.key === key);
     if (decision === undefined || decision.closed !== null) return;
-    // A value that code derived comes first, because Clef gives no proposal beside it (T9f).
-    const accept = decision.derived !== null ? acceptDerived : decision.clef?.preselected === true ? acceptClef : null;
+    // A value that code derived comes first, because Clef gives no proposal beside it (T9f). A convention comes only on a
+    // decision with neither (Task 9u).
+    const accept = decision.derived !== null ? acceptDerived : decision.clef?.preselected === true ? acceptClef : decision.convention !== null ? acceptConvention : null;
     if (accept === null) return;
     typed.current = false;
     setDraft((current) => {
@@ -1025,6 +1054,21 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     });
   }, []);
 
+  // "Accept the N conventions": each open decision that a scheme convention prefills (Task 9u). Clef's button does not
+  // accept them, so the person sees the two kinds apart.
+  const acceptAllConventions = useCallback(() => {
+    const open = decisionsRef.current.filter((item) => item.closed === null && item.convention !== null);
+    typed.current = false;
+    setDraft((current) => {
+      let next = current;
+      for (const decision of open) {
+        const result = acceptConvention(next, decision);
+        if (result.ok) next = result.draft;
+      }
+      return next;
+    });
+  }, []);
+
   const startSample = useCallback(() => void start(sampleSubmission(), { mapping: SAMPLE_MAPPING, clef: SAMPLE_CLEF }), [start]);
 
   // The manual form on the submission of a failed model step, with no model call.
@@ -1082,11 +1126,28 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     for (const decision of decisions) {
       for (const part of decision.parts) {
         const item = draftValue(draft, part.name);
-        record[part.name] = item !== undefined && (item.source === "person" || item.source === "clef" || item.source === "derived") ? item.value : "";
+        record[part.name] = item !== undefined && (item.source === "person" || item.source === "clef" || item.source === "derived" || item.source === "convention") ? item.value : "";
       }
     }
     return record;
   }, [body, rows, decisions, draft]);
+
+  // The source row of the conventions: "Conventions: <source>", the count of rows, and a note of the rows not used.
+  const allSources = useMemo(() => {
+    if (conventionRead === null) return sources;
+    const { read, readAt } = conventionRead;
+    const unused = (conventions?.unused ?? 0) + read.bad;
+    const row: Source = {
+      id: "ingest-conventions",
+      name: `Conventions: ${read.name}`,
+      environment,
+      path: read.path,
+      readAt,
+      size: { rows: read.rows.length + read.bad },
+      ...(unused === 0 ? {} : { note: `${unused} convention ${unused === 1 ? "row" : "rows"} not used` }),
+    };
+    return [...sources, row];
+  }, [sources, conventionRead, conventions, environment]);
 
   return {
     state,
@@ -1095,7 +1156,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     lookups,
     check,
     messageAt,
-    sources,
+    sources: allSources,
     notRead,
     pageReads,
     start,
@@ -1115,6 +1176,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     retrying,
     retryUnit: retry,
     acceptAllDerived,
+    acceptAllConventions,
     startSample,
     startByHand,
     convert,

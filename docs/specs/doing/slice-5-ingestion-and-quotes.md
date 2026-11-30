@@ -166,6 +166,26 @@ The evidence is the Clef score of E3 on 30 items: 18 misfits and 12 gates. One m
 
 At 0.80, Clef preselects 2 more items than at 0.85, and 1 of the 17 is wrong. The person always decides, and a preselected option stays editable. Clef-flash was worse than Clef on accuracy, and preselects fewer items at each threshold from 0.60. So Clef stays the model (model analysis, Clef rule 6). [Model Results](../../model-results.md#e3-run-2-small-units-2026-11-27) holds the full tables.
 
+### Scheme conventions
+
+Nic decided on 2026-11-30 (Task 9u): a pattern of the underwriters, such as the Heron answers on pub cases, stays a decision, prefilled like a Clef choice. A convention is a row of scheme configuration: a question name, a value, a condition, and a basis. It holds no case or client data.
+
+1. Code checks each row against the set before use (`checkConventions` in `domain/ingest/conventions.ts`). The value must be an option of a choice question, after the HTML entity rule of Task 9q, or valid for the control type: a number, a `yyyy-MM-dd` date, `checked` for a tick, or text. A FileLookup value needs the options of its lookup. Code does not use a row with an unknown question, an unknown condition, a value that is not valid, or a second row for the same question. The source row counts these rows as "convention rows not used".
+2. The only condition is `no-answer`: no fact, no default, no case answer, and no answer of the person, of Clef, or of code gives the question a value.
+3. A Required, Invalid, or misfit decision with one part can show a convention. A conflict, a gate, and a derive decision never show one. A decision with a value that code derived, or with a proposal of Clef, shows no convention, because that value comes from the submission. The value must be an option of the decision's own control.
+4. The row shows "Convention: <value>. Basis: <basis>" and the state "Convention. Not accepted yet." An option list shows the value with a dashed outline. Another control shows an Accept button. The value goes into the draft, with the source `convention`, only when the person accepts it. "Accept the N choices Clef made" does not accept a convention. "Accept the N conventions" does. A convention never overwrites an answer.
+5. The context lists "Conventions: <source>" with the count of rows. "Copy the review as text" names the convention and its basis.
+
+Sources (`ui/ingest/convention-sources.ts`):
+
+- The local file `ss-assist-app/dev-conventions/<schemeId>.json` is a JSON array of objects with the text fields `question`, `value`, `condition`, and `basis`. A build reads it only when the build-time flag `VITE_ASSIST_LOCAL_CONVENTIONS` is `1`. Vite puts the value of the flag in the code at build time, so a build without the flag holds no row. To turn it on for `pnpm dev` or for a local `pnpm build` that wrangler serves, put this line in `ss-assist-app/.env.local`. Git ignores the file. Do not commit it.
+
+  ```
+  VITE_ASSIST_LOCAL_CONVENTIONS=1
+  ```
+
+- The scheme lookup is a data lookup named `AssistConventions <schemeId>`, with the columns Question, Value, Condition, and Basis in that order. A data lookup belongs to the account, not to a scheme (`DataLookupsApi/Models/DataLookup.cs:41-42`), so the name holds the scheme id. The browser finds the one lookup with that name and reads it with the lookup reader. The lookup reader keeps no column names, so code reads the columns by position. The source is off on each environment until Nic switches it on in `LOOKUP_CONVENTION_ENVIRONMENTS`. When the build flag is on, the local file replaces the lookup.
+
 ### Mapping effort
 
 Nic decided on 2026-11-27, after the E3 runs at the effort `high` and `low`: the `extract-facts` and `map-submission` tasks run at the reasoning effort `high` on GLM 5.3. The act route sends `effort: "high"` on these two tasks only, through the one model adapter. Every other task sends no effort, so the model default `max` applies. A body cannot set the effort, and the route gives 400 for `effort` or `reasoning_effort` in a body.

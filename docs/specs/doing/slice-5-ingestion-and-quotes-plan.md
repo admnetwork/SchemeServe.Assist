@@ -906,6 +906,54 @@ Status: built, not merged (branch `fix/slice-5-task-9t`, 2026-11-30). New E3 has
 **Open points:**
 - A question about a previous address that is not required and that no fact maps to has no decision, so no 0 shows. Nic's labs run shows whether 2313yrstradeexpDB gets a decision.
 
+#### Task 9u: Scheme conventions
+
+Status: built on branch `feat/slice-5-conventions`, not merged. Planned 2026-11-30. Nic (2026-11-30): "If we can work out a pattern for Heron's approach let's keep it in decision but pre-fill it like it's a Clef store." Conventions live in a data lookup on the scheme ("we could use a lookup on the scheme easily"). Build and test against a local file first; wire the lookup to the environment last, so Nic can test on labs without uploading the lookup.
+
+**What a convention is.** A row of scheme configuration: a question name, a value, a condition, and a basis. It holds no case or client data. Example: `2313AgeBuildDB`, `Post 1850`, condition `no-answer`, basis "Heron pattern: Post 1850 on 2 of 2 pub cases with no year built".
+
+**Behaviour.**
+1. After the mapping and the scheme defaults, for each question in play that has no answer (no fact, no default, no person or Clef answer) and a convention row whose condition holds, the decision is prefilled with the convention value, like a Clef choice: not accepted, shown as "Convention: <value>" with the basis, and never sent until the person accepts it. A fact, a default, or the person's answer always wins over a convention; a convention never overwrites an answer.
+2. The value must be an exact option of the question for a choice question (after the HTML entity rule of Task 9q), or valid for its control type; otherwise the row is ignored and the source note counts it as "convention rows not used".
+3. Conditions in this task: `no-answer` only. The format leaves room for more (for example a condition on another question's value) later.
+4. Required, Invalid and misfit decisions can be prefilled; a conflict decision never is.
+5. "Accept the N choices Clef made" does not accept conventions; a separate "Accept the N conventions" button does, so the person sees the two kinds apart. Each prefilled decision keeps its own accept.
+6. The source row in the context lists "Conventions: <source>, N rows" (the local file or the lookup name).
+7. "Copy the review as text" names the convention and its basis.
+
+**Sources.**
+- `ConventionSource` interface: `rows(env, schemeId) -> ConventionRow[] | null`.
+- **Local file (now):** `ss-assist-app/dev-conventions/<schemeId>.json` (an array of rows), read only in a dev build (`import.meta.env.DEV`); it is not in a production bundle. It is committed: it holds scheme configuration only.
+- **Scheme lookup (later, last step):** a data lookup on the scheme named `AssistConventions` with columns `Question`, `Value`, `Condition`, `Basis`, read through the existing lookup reader. Built behind the same interface, off until Nic switches it on per environment.
+
+**First rows (2313, from the two pub cases; the larger Heron pull refines them):** `2313AgeBuildDB` Post 1850; `2313grillesYN` No; `2313shuttYN` No; `CCTVRecord` No; `CCTVOffsite` No; `2313yrstradeexpDB` 0. Not as conventions: wageroll (a placeholder 1.00, not a value), ERN exempt (Nic keeps it flagged), Scores on the Doors (varies between cases).
+
+**Tests:** prefill on a Required decision with no answer; no prefill when a fact, a default, the person or Clef answered; a value that is not an option is ignored and counted; the separate accept button; the accepted value goes to the body, an unaccepted one does not; the local source is not read in a production build (a test of the gate); the lookup source parses the four columns (fake lookup reply); copy text.
+
+**Acceptance:** the full suite passes; on labs with a dev build, Nic's pub drop shows "Convention: Post 1850" on building age, not accepted, with the basis.
+
+**Build notes (2026-11-30):**
+- `domain/ingest/conventions.ts`: `parseConventionRows` (the local file), `conventionRowsOfLookup` (the lookup), `checkConventions` (the rows against the set), and `conventionFor` (the prefill of one decision). `resolveDecisions` takes `conventions` and `defaults` and sets `convention` on each decision. `acceptConvention` writes the value with the new answer source `convention`. `closedOf` counts it, so an accepted convention closes the decision with the source `convention`.
+- `ui/ingest/convention-sources.ts`: `ConventionSource`, the local file source, the scheme lookup source, and `conventionSourceFor`. `useIngest` reads the source after the question set, and a failed read gives no conventions. The draft, the check body, the Shown because line, and the quote proposal ("Scheme convention") treat an accepted convention as a decided answer.
+- The row: the note "Convention: <value>. Basis: <basis>", the state "Convention. Not accepted yet.", a dashed option with the mark "Convention", or an Accept button ("Accept the convention <value>") for a text, number, date, or tick control. Enter on the row accepts it. "Accept the N conventions" accepts every open convention.
+- `dev-conventions/2313.json` holds the six first rows. Each value is an exact option of the 2313 labs set export of 2026-11-29.
+- The bundle: a `pnpm build` without the flag has no row (no "Heron pattern" or `2313AgeBuildDB` in `dist/`). With the flag in the environment, or in `.env.local`, the build has a chunk `2313-<hash>.js` with the rows.
+- Tests: RED commit `7802a34`. After it, one test set of `conventions.test.ts` changed the control type `Date` to `DatePicker`, because `Date` is not a date type of Assist.
+
+**Deviations:**
+1. The gate of the local file is the build-time flag `VITE_ASSIST_LOCAL_CONVENTIONS` (`1` turns it on), not `import.meta.env.DEV`. Nic serves a local `pnpm build` with wrangler, where `DEV` is false. The spec says how to turn it on.
+2. The lookup name is `AssistConventions <schemeId>`, not `AssistConventions`. A data lookup belongs to the account, not to a scheme (`DataLookupsApi/Models/DataLookup.cs:41-42`). The columns are read by position, because the lookup reader keeps no column names.
+3. `rows(env, schemeId)` gives `{ name, path, rows, bad }` or null, so that the source row can name the source and count the bad lookup rows.
+4. A decision with a Clef proposal or a derived value gets no convention, at any score. The value of Clef or of code comes from the submission. A Required or Invalid decision gets no Clef call, so the rule affects only a misfit.
+5. A convention applies only to a decision with one part whose name is the question name. A composite question or a row of a multi-row question gets none.
+6. A second row for the same question makes both rows not used.
+
+**Open points:**
+- Nic's acceptance run on labs with a local build and the flag.
+- `2313yrstradeexpDB` 0 is a convention, as planned. The review R4 of Task 9r keeps the question open until Nic decides. The convention shows the value, not accepted, so Nic still decides on each case.
+- `copy-to-workers.sh` copies `dev-conventions/`, because git tracks it. The Workers build has no flag, so the bundle holds no row.
+- The scheme lookup source has no UI test. Nic switches it on per environment in `LOOKUP_CONVENTION_ENVIRONMENTS` after the lookup exists.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
