@@ -203,7 +203,18 @@ function wholeToken(folded: string, at: number, length: number): boolean {
 
 // A place of the wrapped-label fold (Task 9x): the start of the first line of the label, the end of the value, the end
 // of the rest of the label, and the lines of the first line and of the last line of the rest.
-type WrappedPlace = { start: number; valueEnd: number; restEnd: number; line: number; restLine: number };
+// restStart is the start of the rest of the label, for the span of the second piece of the form "A … B V" (Task 9ac).
+type WrappedPlace = { start: number; valueEnd: number; restStart: number; restEnd: number; line: number; restLine: number };
+
+// The places of the wrapped-label fold (Task 9x), by their folded text, and the places of the form in two pieces
+// "A … B V" (Task 9ac), by the folded text of both pieces with PAIR_KEY between them.
+type WrappedFold = { whole: Map<string, WrappedPlace[]>; pairs: Map<string, WrappedPlace[]> };
+const PAIR_KEY = "\n";
+
+// A part of a line that holds only tick marks, each mark separated by a single space, such as "[ ]" or "[ ] [x]" (Task
+// 9ac). The marks are those of isTickMarks in tick-column.ts.
+const MARK = String.raw`(?:\[\s*[xX✓✔☐☑☒]?\s*\]|\(\s*[xX✓✔☐☑☒]?\s*\)|[✓✔☐☑☒])`;
+const MARK_PART = new RegExp(String.raw`^${MARK}(?: ${MARK})*$`, "u");
 
 // True for a white-space character. An ASCII character takes the fast path, because code reads each line once.
 function space(char: string): boolean {
@@ -250,13 +261,18 @@ function partText(text: string, part: { start: number; end: number }): string {
 // The wrapped-label fold (Task 9x, Nic, 2026-11-30). In a PDF transcript in layout mode, a label can wrap to the next
 // line with its value on the first line: "Year business established   2019", then "(yyyy):". The model quotes the
 // whole label, then the value: "Year business established (yyyy): 2019". Code proves this one reorder:
-// - the first line has exactly two parts after a column gap: the start of the label A, and the value V;
+// - the first line has exactly two parts after a column gap: the start of the label A, and the value V. Or the first
+//   line has A, then two or more parts that hold only tick marks: V is these marks, with a single space between parts
+//   (Task 9ac: "[ ]   [x]" gives "[ ] [x]"). A word between the marks is a part that is not marks, so it refuses;
 // - the rest of the label B is the next line with text, or the next two lines with text, each with one part only;
 // - the quote, or one quote piece, is exactly "A B V" after the white-space fold, or "A B: V" when B does not end with
 //   a colon. No word of either line is left out or moved, and nothing else is in the piece.
 // The key of each place is its folded text. The span of the place is from the start of A to the end of V.
-function wrappedLabels(text: string, lineStarts: readonly number[]): Map<string, WrappedPlace[]> {
+// The same proof holds for a quote of exactly two pieces "A" and "B V" (or "B: V"), the form "A … B V" (Task 9ac). The
+// first piece then spans A to V, and the second piece spans B.
+function wrappedLabels(text: string, lineStarts: readonly number[]): WrappedFold {
   const found = new Map<string, WrappedPlace[]>();
+  const pairs = new Map<string, WrappedPlace[]>();
   const lineEnd = (index: number): number => (index + 1 < lineStarts.length ? lineStarts[index + 1]! - 1 : text.length);
   // The next line with text after the line of the index, with its parts, or null.
   const nextText = (index: number): { index: number; parts: { start: number; end: number }[] } | null => {
@@ -266,9 +282,9 @@ function wrappedLabels(text: string, lineStarts: readonly number[]): Map<string,
     }
     return null;
   };
-  const add = (key: string, place: WrappedPlace) => {
-    const list = found.get(key);
-    if (list === undefined) found.set(key, [place]);
+  const add = (map: Map<string, WrappedPlace[]>, key: string, place: WrappedPlace) => {
+    const list = map.get(key);
+    if (list === undefined) map.set(key, [place]);
     else list.push(place);
   };
   // Only a line with a column gap can have two parts. One search of the whole text finds those lines.
@@ -287,25 +303,34 @@ function wrappedLabels(text: string, lineStarts: readonly number[]): Map<string,
     const from = lineStarts[index]!;
     const to = lineEnd(index);
     const parts = columnParts(text, from, to);
-    if (parts.length !== 2) continue;
-    const [label, value] = parts as [{ start: number; end: number }, { start: number; end: number }];
+    if (parts.length < 2) continue;
+    const label = parts[0]!;
+    const values = parts.slice(1);
+    // Two or more value parts are one value only when each part holds only tick marks (Task 9ac).
+    if (values.length > 1 && !values.every((part) => MARK_PART.test(partText(text, part)))) continue;
     const first = nextText(index);
     if (first === null || first.parts.length !== 1) continue;
     const a = partText(text, label);
-    const v = partText(text, value);
+    const v = values.map((part) => partText(text, part)).join(" ");
+    const valueEnd = values[values.length - 1]!.end;
+    const restStart = first.parts[0]!.start;
     const rests: { b: string; end: number; line: number }[] = [{ b: partText(text, first.parts[0]!), end: first.parts[0]!.end, line: first.index + 1 }];
     const second = nextText(first.index);
     if (second !== null && second.parts.length === 1) {
       rests.push({ b: `${rests[0]!.b} ${partText(text, second.parts[0]!)}`, end: second.parts[0]!.end, line: second.index + 1 });
     }
     for (const rest of rests) {
-      const place: WrappedPlace = { start: label.start, valueEnd: value.end, restEnd: rest.end, line: index + 1, restLine: rest.line };
+      const place: WrappedPlace = { start: label.start, valueEnd, restStart, restEnd: rest.end, line: index + 1, restLine: rest.line };
       // Each part has no white space at either end and no run of white space, so this text is already folded.
-      add(`${a} ${rest.b} ${v}`, place);
-      if (!rest.b.endsWith(":")) add(`${a} ${rest.b}: ${v}`, place);
+      add(found, `${a} ${rest.b} ${v}`, place);
+      add(pairs, `${a}${PAIR_KEY}${rest.b} ${v}`, place);
+      if (!rest.b.endsWith(":")) {
+        add(found, `${a} ${rest.b}: ${v}`, place);
+        add(pairs, `${a}${PAIR_KEY}${rest.b}: ${v}`, place);
+      }
     }
   }
-  return found;
+  return { whole: found, pairs };
 }
 
 // count is false on the paths that decide which quotes pass (quoteFinder, quoteMatcher). They then skip the whole-token
@@ -350,10 +375,16 @@ export function quoteLocator(text: string, count = true): (quote: string | reado
     return index < text.length && text[index] !== "\n" ? index : -1;
   };
   // The places of the wrapped-label fold, by their folded text. Code reads them once, at the first need.
-  let wrapped: Map<string, WrappedPlace[]> | null = null;
+  let wrapped: WrappedFold | null = null;
   const wrappedOf = (folded: string): readonly WrappedPlace[] => {
     wrapped ??= wrappedLabels(text, lineStarts);
-    return wrapped.get(folded) ?? [];
+    return wrapped.whole.get(folded) ?? [];
+  };
+  // The places of the form "A … B V": a quote of exactly two pieces (Task 9ac).
+  const pairOf = (first: string, second: string): readonly WrappedPlace[] => {
+    if (first.includes(PAIR_KEY) || second.includes(PAIR_KEY)) return [];
+    wrapped ??= wrappedLabels(text, lineStarts);
+    return wrapped.pairs.get(`${first}${PAIR_KEY}${second}`) ?? [];
   };
   return (quote) => {
     const pieces = typeof quote === "string" ? [quote] : quote;
@@ -383,6 +414,20 @@ export function quoteLocator(text: string, count = true): (quote: string | reado
         }
         const start = offsets[at]!;
         return { spans: [{ start, end: offsets[at + length - 1]! + 1, line: lineOf(start) }], places };
+      }
+      // Task 9ac: the form "A … B V" of the wrapped-label fold. Only a quote of exactly two pieces takes it.
+      if (wanted.length === 2) {
+        const hits = pairOf(wanted[0]!, wanted[1]!);
+        if (hits.length > 0) {
+          const hit = hits[0]!;
+          return {
+            spans: [
+              { start: hit.start, end: hit.valueEnd, line: hit.line },
+              { start: hit.restStart, end: hit.restEnd, line: lineOf(hit.restStart) },
+            ],
+            places: count ? hits.length : 1,
+          };
+        }
       }
       // Each place of each piece, in the order of the text, with its offsets and lines in the text.
       // end is where the next piece can start after: for a place of the wrapped-label fold, the end of the rest of the

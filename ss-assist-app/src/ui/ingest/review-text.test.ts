@@ -53,7 +53,7 @@ describe("reviewText", () => {
 
   it("lists each open fact with its issue, and says when the person marked it as not needed", () => {
     const { rows } = sample();
-    const item = { id: "x1", label: "Synthetic fact", excerpt: "Synthetic: 1", quote: { start: 0, end: 12, line: 3 }, message: "No question takes this fact.", issueKey: "unresolved:not mapped:" };
+    const item = { id: "x1", label: "Synthetic fact", value: "1", excerpt: "Synthetic: 1", quote: { start: 0, end: 12, line: 3 }, message: "No question takes this fact.", issueKey: "unresolved:not mapped:" };
     const review: ReviewModel = {
       counts: { facts: 1, mapped: 0, needYou: 0, notRelevant: 0, withIssue: 0, notMapped: 1, unplaced: 0 },
       pages: [],

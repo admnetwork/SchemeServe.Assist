@@ -144,7 +144,8 @@ export type UnusedFact = { id: string; label: string; excerpt: string; quote: Qu
 // issueKey names the blocking issues of the fact (issueKeyOf). A mark of the person holds it, so that a mark counts only
 // for the issue that it resolved (review R4 of Task 9n).
 // reason is the model's reason of a replaced or not relevant fact that has a blocking issue (review of Task 9p).
-export type IssueFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; message: string; issueKey: string; question?: string; reason?: string; vision?: VisionMark; places?: number };
+// value is the value that the model gave the fact. A fact marked as not needed shows it on its one line (Task 9ac).
+export type IssueFact = { id: string; label: string; value: string; excerpt: string; quote: QuoteSpan | null; message: string; issueKey: string; question?: string; reason?: string; vision?: VisionMark; places?: number };
 
 // notMapped counts the facts that no question takes (Task 9n, sub-task 4). withIssue counts the other facts with an issue.
 export type ReviewCounts = { facts: number; mapped: number; needYou: number; notRelevant: number; withIssue: number; notMapped: number; unplaced: number };
@@ -296,7 +297,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
       continue;
     }
     if (issue !== undefined) {
-      const item: IssueFact = { id: fact.id, label: fact.label, ...where(fact), message: issue.message, issueKey: issueKeyOf(checked, fact.id) };
+      const item: IssueFact = { id: fact.id, label: fact.label, value: fact.value, ...where(fact), message: issue.message, issueKey: issueKeyOf(checked, fact.id) };
       if (unusedState) item.reason = disposition.reason;
       if (issue.kind === "unresolved" && issue.state === "not mapped") {
         if (unitFailed) unplaced.push({ ...item, message: UNPLACED_MESSAGE });
