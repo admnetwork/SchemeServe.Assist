@@ -28,5 +28,11 @@
     "value": "Not yet assessed",
     "condition": "no-answer",
     "basis": "Convention for this scheme: Scores on the Doors Not yet assessed when the submission does not state it (17 of 22 recent cases)."
+  },
+  {
+    "question": "SOTDDetails",
+    "value": "None stated",
+    "condition": "no-answer",
+    "basis": "Convention for this scheme: Scores on the Doors details None stated when the submission does not give them (15 of 22 recent cases)."
   }
 ]
