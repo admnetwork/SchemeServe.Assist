@@ -928,7 +928,8 @@ describe("importRuns: templates (Task 14)", () => {
   });
 
   it("uploads and attaches the file on a second run when the template of the map has no file, and creates no template again", async () => {
-    const core = fakeCore((method, path) => (method === "POST" && path.endsWith(":uploaddocument") && core.posts.filter(({ path: item }) => item.endsWith(":uploaddocument")).length === 1 ? json(500, {}) : undefined));
+    let attaches = 0;
+    const core = fakeCore((method, path) => (method === "POST" && path.endsWith(":uploaddocument") && ++attaches === 1 ? json(500, {}) : undefined));
     const first = await run(core, withTemplates());
     expect(first.stateOf("templates:templates-1.json")?.state).toBe("outcome unknown");
     expect(entryOf(first.map, mappingKey("template", 31))).toBeDefined();

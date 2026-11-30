@@ -1,12 +1,27 @@
 import type { ApiClient, ApiFailureKind } from "../../client/api";
 import { createDataLookup, findDataLookups, readDataLookupSummary, type DataLookupCreateBody } from "../../client/data-lookups";
 import { createInsurer, getInsurer, listAccountInsurers, type InsurerCreateBody } from "../../client/insurers";
-import { createEndorsement, getEndorsement, getEndorsementRecords, type EndorsementCreateBody } from "../../client/library";
+import { uploadFile } from "../../client/documents";
+import {
+  attachTemplateFile,
+  createDocumentTemplate,
+  getDocumentTemplates,
+  getEndorsement,
+  getEndorsementRecords,
+  getTemplateRecord,
+  createEndorsement,
+  type EndorsementCreateBody,
+  type TemplateCreateBody,
+  type TemplateRecord,
+  type TemplateUploadIds,
+} from "../../client/library";
 import { createScheme, findSchemes, getScheme, type SchemeCreateBody } from "../../client/schemes";
 import type { CreateResult, SaveIssue } from "../../client/write-issues";
 import { joinLookupParts } from "../../domain/bundle/batch";
 import { IMPORT_OPERATION, PLAN_TEXT, planUnitKey, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
 import { isSchemeField, isSchemeSetting } from "../../domain/bundle/scheme-record";
+import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
+import type { DocumentTemplateItem } from "../../domain/rules/library";
 import { addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import type { BundleRecord, IdKind, Manifest, SourceId } from "../../domain/bundle/types";
@@ -14,13 +29,13 @@ import { checkWriteBody, sourceIdIndex, type SourceIdIndex, type WriteRefusal } 
 import type { ReadBackRow } from "../../domain/proposal";
 import type { StepFn, StepOutcome } from "../useConfirm";
 
-// The import steps for insurers, the scheme, lookups, and endorsements, slice 7 Task 10. Plan:
-// docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 10, "Id switching, for every task", and Task 9's facts.
-// Spec: Nic's answers of 2026-11-29 and 2026-11-30.
+// The import steps for insurers, the scheme, lookups, and endorsements, slice 7 Task 10, and for templates, Task 14.
+// Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 10 and 14, "Id switching, for every task", and
+// Task 9's facts. Spec: Nic's answers of 2026-11-29 and 2026-11-30.
 //
 // The person's Confirm runs the steps of the proposal in order, through runSteps (useConfirm.ts). importRuns gives one
-// StepFn for each step of the plan. The question set, Publish, and the rules come in a later task (Tasks 11 and 14):
-// their functions write nothing.
+// StepFn for each step of the plan. The question set, Publish, and the rules come in a later task (Task 11): their
+// functions write nothing.
 //
 // The rules of each step:
 // - Each target id comes from the import map. Before step 1, the matched insurers and lookups of the mapping review join
@@ -40,6 +55,12 @@ import type { StepFn, StepOutcome } from "../useConfirm";
 // - After a failed create that may have been sent, Assist reads by name again (by identifier for an endorsement),
 //   because the create may have left the item on the target (Task 9's facts). An item that it finds joins the map.
 // - Every create of the run waits writeGapMs from the last create of the run (review O4).
+// - A template (Task 14) goes in three writes: the upload of its file (POST /fileuploads/upload), the create of the
+//   template, and the attach of the upload (POST /documenttemplates/{id}:uploaddocument). Assist checks the type and the
+//   file extension before any write, and uploads first, so that a refused or too large file leaves no template. The
+//   read-back compares the settings, and checks that Core gives a file link, which proves that the file is in storage
+//   (DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85). Assist does not fetch the link. A template of the map
+//   that has no file gets the upload and the attach again on the next run, never a second template.
 // - A lookup in parts is joined in the browser and sent in one create (Nic, 2026-11-30: Core has no route that adds
 //   rows). Above 250,000 rows Core's read after the create gives 400, so Assist finds the lookup by name. The row count
 //   comes from one paged read: Core counts every row of the table for any page (DataLookupsApi/DAL/DataLookupDb.cs:164-176).
@@ -71,6 +92,12 @@ export const STEP_TEXT = {
     `The import map holds items that depend on ${label}: ${names.slice(0, 10).join(", ")}${names.length > 10 ? `, and ${names.length - 10} more` : ""}. A new ${label} would leave them pointing at the old one. Assist did not create it. Download the import map, then start a new import map.`,
   settingsAccess: PLAN_TEXT.settingsAccess,
   schemeDiffers: (names: readonly string[]) => `The read-back of the scheme differs from the bundle: ${names.join(", ")}.`,
+  lostTemplate: (name: string, id: number) =>
+    `The new scheme has a template ${name} of the same insurer already (id ${id}), and the import map does not have it. An earlier run may have created it and lost the save of the map. Assist wrote no template in this step. Check the templates of the new scheme.`,
+  fileTooLarge: (label: string, bytes: number, created: boolean) =>
+    `SchemeServe refused the file of ${label} as too large (status 413). The file was ${(bytes / (1024 * 1024)).toFixed(1)} MB. ${created ? "The template is on the target with no file." : "The template was not created."}`,
+  noFile: (label: string) => `The read-back of ${label} has no file. SchemeServe gave no file link for it.`,
+  templateDiffers: (names: readonly string[]) => `The read-back of the templates differs from the bundle: ${names.join(", ")}.`,
   tooLarge: (label: string, bytes: number) =>
     `SchemeServe refused ${label} as too large (status 413). The request was ${(bytes / (1024 * 1024)).toFixed(1)} MB. SchemeServe takes about 30 MB in one request. ${label.charAt(0).toUpperCase()}${label.slice(1)} was not created.`,
 } as const;
@@ -377,7 +404,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   };
 
   // The records of a step: the units of its batch and kind that the plan keeps.
-  const stepRecords = (step: ImportStep, kind: "lookup" | "endorsement") => {
+  const stepRecords = (step: ImportStep, kind: "lookup" | "endorsement" | "template") => {
     const units = new Set(manifest.units.filter((unit) => unit.batch === step.batch && unit.kind === kind).map((unit) => JSON.stringify([planUnitKey(unit), unit.part ?? null])));
     return records.filter((record) => record.unit.kind === kind && units.has(JSON.stringify([planUnitKey(record.unit), record.unit.part ?? null])) && !leftOut.has(planUnitKey(record.unit)));
   };
@@ -762,6 +789,148 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     return tally.outcome();
   };
 
+  // The fields of a template body that Core sets, or that hold a source id or the file. The write check refuses a body
+  // with any of them (DocumentTemplatesApi/Models/DocumentTemplate.cs:64, :133-186).
+  const TEMPLATE_SET_BY_CORE = ["documentTemplateId", "importTemplateId", "masterAccountId", "accountId", "fileLocationAccountId", "history", "fileExtension", "fileUrl", "file"];
+
+  // The read-back of one template: each field of the create body against Core's record, the file extension, and the
+  // file link. Gives the names of the fields that differ, with no value.
+  const compareTemplate = (tally: Tally, name: string, body: Json, read: TemplateRecord, extension: string): string[] => {
+    const differ: string[] = [];
+    const add = (field: string, intended: unknown, back: unknown, matches: boolean) => {
+      tally.row(`Template ${name}: ${field}`, intended, back, matches);
+      if (!matches) differ.push(`template ${name}: ${field}`);
+    };
+    for (const [field, value] of Object.entries(body)) add(field, value, read.record[field], same(value, read.record[field]));
+    add("file extension", extension, read.record.fileExtension, read.record.fileExtension === extension);
+    add("file", "stored", read.fileStored ? "stored" : "none", read.fileStored);
+    return differ;
+  };
+
+  const templatesStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
+    save();
+    const tally = new Tally();
+    const list = stepRecords(step, "template").filter((record) => want(mappingKey("template", record.unit.sourceId)));
+    if (list.length === 0 && only) return { state: "done", message: STEP_TEXT.onlyOther };
+    progress(step, 0, list.length);
+    const scheme = entryOf(map, schemeKey);
+    if (!scheme) return tally.outcome({ state: "failed", reason: "The import map has no scheme, so Assist created no template." });
+    const mapped = targetsOf("template");
+    const readOnScheme = async (): Promise<DocumentTemplateItem[] | Stop> => {
+      const found = await getDocumentTemplates(reads, scheme.targetId);
+      if (!found.ok) return { state: "failed", reason: `Assist could not read the templates of the new scheme. ${found.kind === "dropped" ? "" : failureText(found.kind, found.status)}`.trim() };
+      return found.data.items;
+    };
+    // The templates of the new scheme, read once, when the step has a template to create.
+    let onScheme: DocumentTemplateItem[] = [];
+    if (list.some((record) => !entryOf(map, mappingKey("template", record.unit.sourceId)))) {
+      const read = await readOnScheme();
+      if (!Array.isArray(read)) return tally.outcome(read);
+      onScheme = read;
+    }
+    const differ: string[] = [];
+
+    // The upload of the file. The file goes as raw bytes, so the request is the size of the file.
+    const upload = async (label: string, bytes: Uint8Array, extension: string, created: boolean): Promise<{ ok: true; ids: TemplateUploadIds } | { ok: false; stop: Stop }> => {
+      const sent = await write(() => uploadFile(writes, { name: `documenttemplate.${extension}`, content: new Blob([bytes as BlobPart]) }));
+      if (sent.ok) return { ok: true, ids: sent.data };
+      // FileUploadsApi sets no request size limit (FileUploadsApi/Startup.cs:33-41) and checks no size
+      // (BLL/FileUploadsService.cs:69-70, :198-210). So a 413 comes from a server in front of Core, before Core runs.
+      if (sent.kind === "http" && sent.status === 413) return { ok: false, stop: { state: "failed", reason: STEP_TEXT.fileTooLarge(label, bytes.byteLength, created) } };
+      const after = created ? "The template is on the target with no file. Run the import again to upload the file." : "The template was not created.";
+      return { ok: false, stop: { state: "failed", reason: `SchemeServe did not confirm the upload of the file of ${label}. ${failureText(sent.kind, "status" in sent ? sent.status : undefined)} ${after}` } };
+    };
+
+    // The attach of the upload, then the read-back. A failure that may have been sent reads the template: when Core
+    // gives a file link, the attach took effect.
+    const attachAndRead = async (label: string, name: string, id: number, ids: TemplateUploadIds, body: Json, extension: string): Promise<Stop | undefined> => {
+      const attached = await write(() => attachTemplateFile(writes, id, ids));
+      if (!attached.ok) {
+        const reason = `SchemeServe did not confirm the attach of the file of ${label} (id ${id}). ${createFailure(attached)}`;
+        if (attached.kind === "invalid" || notSent(attached)) return { state: "failed", reason: `${reason} The template has no file. Run the import again to upload the file.` };
+        const read = await getTemplateRecord(reads, id);
+        if (!read.ok || !read.data.fileStored) return { state: "outcome unknown", reason: `${reason} Assist found no file on the template. Run the import again: it reads the template, and uploads the file again only when the template has none.` };
+      }
+      const read = await getTemplateRecord(reads, id);
+      if (!read.ok) return { state: "outcome unknown", reason: `Assist attached the file of ${label} and could not read the template back. ${failureText(read.kind, "status" in read ? read.status : undefined)}` };
+      differ.push(...compareTemplate(tally, name, body, read.data, extension));
+      if (!read.data.fileStored) return { state: "failed", reason: STEP_TEXT.noFile(label) };
+      return undefined;
+    };
+
+    for (const [at, record] of list.entries()) {
+      const source = isObject(record.body) ? record.body : {};
+      const name = typeof source.name === "string" ? source.name : String(record.unit.sourceId);
+      const label = `template ${name}`;
+      const key = mappingKey("template", record.unit.sourceId);
+      const sourceInsurer = source.insurerId;
+      let insurerId = 0;
+      if (sourceInsurer !== 0 && sourceInsurer !== undefined && sourceInsurer !== null) {
+        const target = entryOf(map, mappingKey("insurer", sourceInsurer as SourceId))?.targetId;
+        if (target === undefined) return tally.outcome({ state: "failed", reason: `The import map has no target for insurer ${String(sourceInsurer)} of ${label}.` });
+        insurerId = target;
+      }
+      const body: Json = {};
+      for (const field of TEMPLATE_FIELDS) if (field !== "schemeId" && field !== "insurerId" && Object.hasOwn(source, field)) body[field] = source[field];
+      body.schemeId = scheme.targetId;
+      body.insurerId = insurerId;
+      const known = entryOf(map, key);
+      if (known) {
+        const read = await getTemplateRecord(reads, known.targetId);
+        if (!read.ok) return tally.outcome(read.kind === "http" && read.status === 404 ? missing(step, key, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, "status" in read ? read.status : undefined)}` });
+        tally.kept.push(`${name} (id ${known.targetId})`);
+        if (!read.data.fileStored) {
+          // An earlier run created the template, and its file did not reach it. Upload and attach the file again.
+          const file = templateFileOf(source, label);
+          if (!file.ok) return tally.outcome({ state: "failed", reason: file.reason });
+          const sent = await upload(label, file.bytes, file.extension, true);
+          if (!sent.ok) return tally.outcome(sent.stop);
+          const stop = await attachAndRead(label, name, known.targetId, sent.ids, body, file.extension);
+          if (stop) return tally.outcome(stop);
+        } else {
+          differ.push(...compareTemplate(tally, name, body, read.data, typeof source.file === "object" && source.file !== null ? String((source.file as Json).fileExtension) : ""));
+        }
+        progress(step, at + 1, list.length);
+        continue;
+      }
+      // The checks before any write of this template: the type and the file, then the write check of the body.
+      const file = templateFileOf(source, label);
+      if (!file.ok) return tally.outcome({ state: "failed", reason: file.reason });
+      const refused = refusedBody(label, body, record, TEMPLATE_SET_BY_CORE);
+      if (refused) return tally.outcome({ state: "failed", reason: refused });
+      const lost = onScheme.find((item) => item.name !== null && sameName(item.name, name) && item.insurerId === insurerId && !mapped.has(item.documentTemplateId));
+      if (lost) return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.lostTemplate(name, lost.documentTemplateId) });
+      const sent = await upload(label, file.bytes, file.extension, false);
+      if (!sent.ok) return tally.outcome(sent.stop);
+      const created = await write(() => createDocumentTemplate(writes, body as TemplateCreateBody));
+      if (!created.ok) {
+        const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(created)}`;
+        if (created.kind === "invalid" || notSent(created)) return tally.outcome({ state: "failed", reason: `${reason} It was not created.` });
+        // The create may have left the template. Read the templates of the new scheme for one of this name and insurer
+        // that neither the map nor the read before the create has.
+        const after = await readOnScheme();
+        if (!Array.isArray(after)) return tally.outcome({ state: "outcome unknown", reason: `${reason} ${after.reason} The template may exist on the target.` });
+        const seen = new Set(onScheme.map(({ documentTemplateId }) => documentTemplateId));
+        const added = after.filter((item) => item.name !== null && sameName(item.name, name) && item.insurerId === insurerId && !mapped.has(item.documentTemplateId) && !seen.has(item.documentTemplateId));
+        if (added.length === 1) {
+          const id = added[0].documentTemplateId;
+          keep({ key, idKind: "template", sourceId: record.unit.sourceId, name, targetId: id, how: "created" });
+          tally.exists.push(`${name} (id ${id})`);
+          return tally.outcome({ state: "outcome unknown", reason: `${reason} A template ${name} is now on the new scheme, id ${id}. Assist added it to the import map and did not attach the file. Run the import again to attach the file.` });
+        }
+        return tally.outcome({ state: "outcome unknown", reason: `${reason} ${added.length === 0 ? `Assist found no new template ${name} on the new scheme.` : `The new scheme has ${added.length} new templates of this name.`} Assist did not create ${name} or any later template of this step.` });
+      }
+      keep({ key, idKind: "template", sourceId: record.unit.sourceId, name, targetId: created.data.id, how: "created" });
+      mapped.add(created.data.id);
+      tally.exists.push(`${name} (id ${created.data.id})`);
+      const stop = await attachAndRead(label, name, created.data.id, sent.ids, body, file.extension);
+      if (stop) return tally.outcome(stop);
+      progress(step, at + 1, list.length);
+    }
+    if (differ.length > 0) return tally.outcome({ state: "failed", reason: STEP_TEXT.templateDiffers(differ) });
+    return tally.outcome();
+  };
+
   const laterTask = async (): Promise<StepOutcome> => ({ state: "not run", message: STEP_TEXT.laterTask });
 
   const runs: StepFn[] = plan.steps.map((step) => {
@@ -776,6 +945,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         return { operation, run: lookupsStep(step) };
       case "endorsements":
         return { operation, run: endorsementsStep(step) };
+      case "templates":
+        return { operation, run: templatesStep(step) };
       default:
         return { operation, run: laterTask };
     }

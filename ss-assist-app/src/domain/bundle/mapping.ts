@@ -591,7 +591,7 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
     case "template":
       return base.held
         ? { ...base, state: "create", reason: "The import creates it on the new scheme." }
-        : { ...base, state: "unresolved", reason: reason ?? "The bundle does not hold this template. Templates move in a later task." };
+        : { ...base, state: "unresolved", reason: reason ?? "The bundle does not hold this template. Leave out each unit that needs it, or export the bundle again with the template." };
     default:
       return { ...base, state: "unresolved", reason: reason ?? "Assist cannot map this id." };
   }
