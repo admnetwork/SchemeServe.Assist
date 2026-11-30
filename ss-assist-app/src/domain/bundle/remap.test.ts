@@ -47,6 +47,10 @@ function rawRule(insurerId = 5): Json {
     caseRecordType: "All",
     caseRecordStatus: "Quotation",
     ruleId: 4001,
+    masterAccountId: 7,
+    createdByIP: "0.0.0.0",
+    createdById: 1,
+    createdDate: "2026-01-01T00:00:00",
     conditions: [
       { conditionId: 5001, conditionTypeId: 52, conditionTypeName: "Formula", operator: "In_File", testValue: "3301", parameters: [parameter(7001, "ColumnIndex", "1")] },
       { conditionId: 5002, conditionTypeId: 52, conditionTypeName: "Formula", operator: "Not_In_File", testValue: "DATALOOKUP_ID_3302", parameters: [] },
