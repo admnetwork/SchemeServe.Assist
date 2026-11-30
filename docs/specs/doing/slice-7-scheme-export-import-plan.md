@@ -672,7 +672,7 @@ Nic's answers of 2026-11-30: import sends `isSharedScheme` as false and the sche
 
 #### Task 11: Steps for the question set and the rules
 
-Status: built and reviewed, branch `feat/slice-7-import-set-rules`, not merged yet. Commits `4812eec` (RED), `aaf5ffc`, `916fa23` (RED), `c3b5cd6`, `cca3865` (RED), `e7b2861`, `fdabe4a`, then Nic's answers and the review fixes `2372640` (RED) and `d032cf5`. Nic's manual check on dev is open. It must include a scheme whose set and rules name risk groups by id, to see the two passes on a real Core. Facts from Core at `e4dafc793` (QSA is `SchemeServe.QuestionSetsApi`, RA is `SchemeServe.RulesApi`):
+Status: built and reviewed, branch `feat/slice-7-import-set-rules`, not merged yet. Commits `4812eec` (RED), `aaf5ffc`, `916fa23` (RED), `c3b5cd6`, `cca3865` (RED), `e7b2861`, `fdabe4a`, then Nic's answers and the review fixes `2372640` (RED) and `d032cf5`, then the re-review fixes `ba513ae` (RED) and `404dcdb`. The re-review approved the task after these fixes. Nic's manual check on dev is open. It must include a scheme whose set and rules name risk groups by id, to see the two passes on a real Core. Facts from Core at `e4dafc793` (QSA is `SchemeServe.QuestionSetsApi`, RA is `SchemeServe.RulesApi`):
 
 - **The save creates no risk group.** `POST /questionsets/scheme/{id}/` (`QSA/Controllers/QuestionSetsController.cs:164-184`) writes the set file and reads it again (`QSA/DAL/QuestionSetsData.cs:123-131`). Only Publish creates a risk group record, with its new id, and the `RISKGROUP_ID_<id>_` question names (`:467-500`, called from Publish at `:87` and `:109`). Publish also deletes each other record but Main (`:520-531`). The read gives a risk group the id of the record with the same name, else 0 (`QSA/BLL/QuestionSetSerializerService.cs:146-178`). The writes of RiskGroupsApi are ServiceAuthorise (`RiskGroupsApi/Controllers/RiskGroupsController.cs:157-177`), so Assist cannot create a risk group directly. This corrects the plan's "the save creates risk groups" (Open question 1, Task 8).
 - **A new scheme has a saved default set and no published set.** The scheme create calls the save of the default set, not Publish (`SchemesApi/BLL/SchemesService.cs:41-51`). So the import saves over it.
@@ -707,6 +707,14 @@ Fixes after the review of 2026-11-30:
 - O5: the caller's save of the import map gives its result. When browser storage refuses the map, the rules step stops before its next create and asks the person to download the map.
 - O6: `dependsOnItem` compares ids as text, so a number and the same digits as text match.
 - O7: a test proves that a page left out for its lookup does not add the lookup steps to the question-set step.
+
+Fixes after the re-review of 2026-11-30:
+
+- R1: the import map holds the first save only after its read-back check passes. A later run then saves it again, and never publishes a first save that failed its check.
+- O1: the page `PageCalculation` never leaves the first save, because the save writes the risk groups only under it (`QuestionSetSerializerService.cs:1315-1334`). A risk-group id outside every list of that page stops the two passes with the reason. A first save with no page stops too. Any other page that the first save leaves out whole is named in the step message.
+- O2: the proposal runs the same check of the first save on the kept settings and pages, and blocks the question-set settings with the reason before Confirm.
+- N1: the settings count only by the fields that the save sends (`saveFieldsOf`).
+- N2: the first save removes the deepest list item that holds the id, such as one rule of a validator. Core drops a validator with no rules on the save (`QuestionSetSerializerService.cs:1294`).
 
 **Description:** The question set saves on the new scheme with lookup ids mapped. Assist reads back the saved set and resolves each risk group by name. Publish is a step that the person can choose. It is off by default (Nic, 2026-11-29). Then each rule is created with insurer, lookup, endorsement, and risk-group references mapped. A rule under any insurer that the target refuses does not move, and the result says why (R3).
 
