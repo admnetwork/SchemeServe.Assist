@@ -107,6 +107,8 @@ describe("workersAiModel", () => {
     ["a status only", platformError(504), "unavailable", 504, undefined],
     ["no status and no code", new Error("boom"), "failed", undefined, undefined],
     ["digits inside the message only", new Error("Synthetic text with 4105 and 2026 in it"), "failed", undefined, undefined],
+    ["digits after a name and a phrase", new Error("Error: Invalid input: 2024: Synthetic text"), "failed", undefined, undefined],
+    ["digits after two error names", new Error("Error: Invalid: 2024: Synthetic text"), "failed", undefined, undefined],
     ["a code field that is not 4 digits", Object.assign(new Error("x"), { code: 42, status: 99 }), "failed", undefined, undefined],
     ["a code field with text", Object.assign(new Error("x"), { code: "5007 Synthetic", status: "500" }), "failed", undefined, undefined],
     ["a thrown text", "AiError: 5007: Synthetic platform text", "failed", undefined, undefined],

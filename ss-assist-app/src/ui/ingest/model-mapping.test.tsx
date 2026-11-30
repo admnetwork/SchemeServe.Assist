@@ -12,13 +12,18 @@ import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 import { FIXTURE, presentationPdf, smallFormPdf } from "../../../test/pdf-fixture";
 import { INGEST_TEXT } from "./useIngest";
-import { UNIT_RETRY } from "./mapping-run";
 import { visionHeader } from "../../domain/ingest/page-vision";
 
 // The tests run the legacy build of pdf.js in Node (slice 5 Task 18b). Node has no canvas, so a fake draw makes the
 // image of each page (slice 5 Task 18c). The image names the page, so that the fake route knows the page. The option
 // words come from the real text layer. With readThrows set, the read of a page throws (review O2).
 const vision = vi.hoisted(() => ({ readThrows: false }));
+// The automatic retry of a failed unit waits 5 s (Task 9o). The tests here run with no wait: runMapping gets the waits 0
+// through its input. unit-retry.test.ts tests the real waits with fake timers.
+vi.mock("./mapping-run", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./mapping-run")>();
+  return { ...actual, runMapping: (input: Parameters<typeof actual.runMapping>[0]) => actual.runMapping({ ...input, retryWaits: { firstDelayMs: 0, stepMs: 0 } }) };
+});
 vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
 vi.mock("./page-render", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./page-render")>();
@@ -271,20 +276,13 @@ async function openReview(api = routes()) {
 
 let setItem: ReturnType<typeof vi.spyOn>;
 
-// The automatic retry of a failed unit waits 5 s (Task 9o). The tests here run with no wait. unit-retry.test.ts tests
-// the waits with fake timers.
-const RETRY_WAITS = { ...UNIT_RETRY };
-
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   setItem = vi.spyOn(Storage.prototype, "setItem");
-  UNIT_RETRY.firstDelayMs = 0;
-  UNIT_RETRY.stepMs = 0;
 });
 
 afterEach(() => {
-  Object.assign(UNIT_RETRY, RETRY_WAITS);
   cleanup();
   vi.restoreAllMocks();
   localStorage.clear();

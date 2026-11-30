@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fakeFetch, json } from "../../../test/fake-fetch";
+import { deferred, fakeFetch, json } from "../../../test/fake-fetch";
 import type { MappingContext } from "../../domain/ingest/mapping-context";
 import type { Unit } from "../../domain/ingest/units";
 import { firstFailureText, retryingText, unitFailureText } from "./MappingRunView";
@@ -50,7 +50,11 @@ function named(list: Unit[]): Unit[] {
   return list.map((unit) => ({ ...unit, context: { unitId: unit.id } as unknown as MappingContext }));
 }
 
-function run(send: ReturnType<typeof fakeFetch>["fetch"], list: Unit[], options: { controller?: AbortController; current?: () => boolean; progress?: MappingProgress[]; onSessionEnded?: () => void } = {}) {
+function run(
+  send: ReturnType<typeof fakeFetch>["fetch"],
+  list: Unit[],
+  options: { controller?: AbortController; current?: () => boolean; progress?: MappingProgress[]; onSessionEnded?: () => void; retryWaits?: { firstDelayMs: number; stepMs: number } } = {},
+) {
   const controller = options.controller ?? new AbortController();
   return mapUnits({
     send,
@@ -60,6 +64,7 @@ function run(send: ReturnType<typeof fakeFetch>["fetch"], list: Unit[], options:
     units: named(list),
     onProgress: (progress) => options.progress?.push(progress),
     onSessionEnded: options.onSessionEnded,
+    retryWaits: options.retryWaits,
   });
 }
 
@@ -76,8 +81,36 @@ describe("the automatic retry of a failed unit", () => {
     vi.useRealTimers();
   });
 
-  it("waits 5 s for the first retry and 2 s more for each later retry in the job", () => {
-    expect(UNIT_RETRY).toEqual({ firstDelayMs: 5000, stepMs: 2000 });
+  it("waits 5 s for the first retry and 2 s more for each later retry in the job, at most 15 s, and the waits are frozen", () => {
+    expect(UNIT_RETRY).toEqual({ firstDelayMs: 5000, stepMs: 2000, maxSteps: 5 });
+    expect(Object.isFrozen(UNIT_RETRY)).toBe(true);
+  });
+
+  it("caps the wait at 15 s: the seventh and eighth retries of a job wait 15 s", async () => {
+    const failOnce = [REPLIES.failed, done];
+    const replies = Object.fromEntries(Array.from({ length: 8 }, (_, index) => [`unit-${index + 1}`, failOnce]));
+    const { api, starts } = route(replies);
+    // A synthetic pool: 8 units fail at the start. Only 4 run at one time, so the retries are not all at once. The
+    // waits that the job gives are checked from the time of each failure.
+    const pending = run(api.fetch, units(8));
+    await vi.advanceTimersByTimeAsync(600_000);
+    await pending;
+    const firstCall = new Map<string, number>();
+    const waits: number[] = [];
+    for (const start of starts) {
+      const at = firstCall.get(start.unitId);
+      if (at === undefined) firstCall.set(start.unitId, start.at);
+      else waits.push(start.at - at);
+    }
+    expect(waits).toEqual([5000, 7000, 9000, 11000, 13000, 15000, 15000, 15000]);
+  });
+
+  it("uses the waits of the input in place of the default waits", async () => {
+    const { api, starts } = route({ "unit-1": [REPLIES.failed, done] });
+    const pending = run(api.fetch, units(1), { retryWaits: { firstDelayMs: 0, stepMs: 0 } });
+    await vi.advanceTimersByTimeAsync(0);
+    await pending;
+    expect(starts.map((start) => start.at)).toEqual([0, 0]);
   });
 
   for (const kind of ["unavailable", "rate-limited", "failed", "bad-reply"] as const) {
@@ -158,6 +191,45 @@ describe("the automatic retry of a failed unit", () => {
     expect(settled).toBe(true);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(starts).toHaveLength(1);
+  });
+
+  it("a job that stops during the wait, with no abort, sends no second call", async () => {
+    let live = true;
+    const { api, starts } = route({ "unit-1": [REPLIES.unavailable, done] });
+    const pending = run(api.fetch, units(1), { current: () => live });
+    await vi.advanceTimersByTimeAsync(1000);
+    live = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    await pending;
+    expect(starts).toHaveLength(1);
+  });
+
+  it("a second call that gives 401 ends the session once", async () => {
+    const ended = vi.fn();
+    const { api, starts } = route({ "unit-1": [REPLIES.unavailable, REPLIES["session-ended"]] });
+    const pending = run(api.fetch, units(1), { onSessionEnded: ended });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const { calls } = await pending;
+    expect(starts).toHaveLength(2);
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(unitCall(calls[0]).failure?.kind).toBe("session-ended");
+  });
+
+  it("an abort during the first call sends no retry", async () => {
+    const controller = new AbortController();
+    const held = deferred<Response>();
+    let calls = 0;
+    const api = fakeFetch(() => {
+      calls += 1;
+      return held.promise;
+    });
+    const pending = run(api.fetch, units(1), { controller });
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    held.resolve(REPLIES.unavailable());
+    await vi.advanceTimersByTimeAsync(60_000);
+    await pending;
+    expect(calls).toBe(1);
   });
 
   it("shows the units that wait for a retry in the progress", async () => {
