@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { fieldName } from "./field-name";
 import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan, type ImportStep, type NeededId } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
@@ -8,6 +8,8 @@ import type { Issue } from "../../domain/proposal";
 import { CheckList } from "../CheckList";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
+import type { MissingItem } from "./import-steps";
+import { STATE_TEXT } from "./import-result";
 import type { ImportRunState } from "./useImportRun";
 
 // The import proposal, slice 7 Task 8. Artboards E12 (blocked) and E13 (ready).
@@ -39,6 +41,12 @@ export type ImportRunView = {
   saved: boolean;
   onConfirm: () => void;
   onDownload: () => void;
+  // The items that the import map names and the target does not have. Each one can be created again behind its own
+  // Confirm (Nic, 2026-11-30).
+  missing: readonly MissingItem[];
+  onRecreate: (key: string) => void;
+  // The result as a markdown file.
+  onDownloadResult?: () => void;
 };
 
 export type ImportProposalProps = {
@@ -152,15 +160,38 @@ function BlockedGroups({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan"
   );
 }
 
-const STATE_TEXT: Readonly<Record<string, string>> = {
-  done: "Done",
-  failed: "Failed",
-  held: "Held",
-  "not run": "Not run",
-  "outcome unknown": "Outcome unknown",
-};
 
-function RunResult({ plan, run }: { plan: ImportPlan; run: ImportRunView }) {
+// One missing item, with its own Confirm. The first press asks, the second press creates.
+function MissingRow({ item, environment, disabled, onRecreate }: { item: MissingItem; environment: string; disabled: boolean; onRecreate: (key: string) => void }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <li className="mapping-row mapping-row--unresolved" aria-label={item.label}>
+      <div className="mapping-row__head">
+        <span className="mapping-row__name">{item.label}</span>
+        <span className="compare__note">{`The import map names id ${item.targetId}, and SchemeServe did not find it (step ${item.n}).`}</span>
+      </div>
+      <div className="export-row">
+        {asking ? (
+          <>
+            <button type="button" className="small-button" disabled={disabled} onClick={() => onRecreate(item.key)}>
+              {`Confirm: create ${item.label} on ${environment}`}
+            </button>
+            <button type="button" className="small-button" onClick={() => setAsking(false)}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button type="button" className="small-button" disabled={disabled} onClick={() => setAsking(true)}>
+            {`Create ${item.label} again`}
+          </button>
+        )}
+      </div>
+      {asking && <p className="compare__note">Assist reads the target by name first, checks the body, and creates only this item. The import map then gets the new id.</p>}
+    </li>
+  );
+}
+
+function RunResult({ plan, run, environment }: { plan: ImportPlan; run: ImportRunView; environment: string }) {
   const { state, map } = run;
   const titleOf = (n: number) => plan.steps.find((step) => step.n === n)?.title ?? `Step ${n}`;
   const created = map?.entries.filter(({ how }) => how === "created").length ?? 0;
@@ -187,7 +218,7 @@ function RunResult({ plan, run }: { plan: ImportPlan; run: ImportRunView }) {
                 <div className="mapping-row__head">
                   <span className="mono mapping-row__source">{step.n}</span>
                   <span className="mapping-row__name">{titleOf(step.n)}</span>
-                  <span className="compare__note">{STATE_TEXT[step.state] ?? step.state}</span>
+                  <span className="compare__note">{STATE_TEXT[step.state]}</span>
                 </div>
                 {step.message && <p className="compare__note">{step.message}</p>}
               </li>
@@ -210,6 +241,23 @@ function RunResult({ plan, run }: { plan: ImportPlan; run: ImportRunView }) {
             </ul>
           )}
         </>
+      )}
+      {run.missing.length > 0 && (
+        <>
+          <h3 className="export-card__label">Missing on the target</h3>
+          <ul className="mapping-list" aria-label="Missing on the target">
+            {run.missing.map((item) => (
+              <MissingRow key={item.key} item={item} environment={environment} disabled={state.status === "running"} onRecreate={run.onRecreate} />
+            ))}
+          </ul>
+        </>
+      )}
+      {state.status === "finished" && run.onDownloadResult && (
+        <div className="export-row">
+          <button type="button" className="small-button" onClick={run.onDownloadResult}>
+            Download the result
+          </button>
+        </div>
       )}
       {map && map.entries.length > 0 && (
         <>
@@ -377,7 +425,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
       <p id={confirmNote} className="compare__note">
         {run ? (ready ? IMPORT_PROPOSAL_TEXT.writes(environment) : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.writes(environment)}`) : ready ? IMPORT_PROPOSAL_TEXT.noWrite : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.noWrite}`}
       </p>
-      {run && <RunResult plan={plan} run={run} />}
+      {run && <RunResult plan={plan} run={run} environment={environment} />}
     </section>
   );
 }

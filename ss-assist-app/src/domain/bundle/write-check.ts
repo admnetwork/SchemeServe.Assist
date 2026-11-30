@@ -9,19 +9,21 @@ import type { BundleRecord, IdKind, Manifest, SourceId } from "./types";
 // refusal is not sent: the step stops with the reason.
 //
 // The check reads three places, because an id can hide in a body in more than one form:
-// 1. Each value under an id key: a key that ends in "Id" or "Ids", or the key "insurers" of a scheme body. A key that
-//    names its kind, such as insurerId, is checked against the source ids of that kind. Any other id key is checked
-//    against the source ids of every kind that is not in SAME_ID_KINDS, apart from a value that is a target id of the
-//    map. Insurer 0 means any insurer and stays 0, so 0 is never a source id here.
+// 1. Each value under an id key: the key "id", a key that ends in "Id" or "Ids", or the key "insurers" of a scheme body.
+//    A key that names its kind, such as insurerId, is checked against the source ids of that kind. Any other id key is
+//    checked against the source ids of every kind that is not in SAME_ID_KINDS. Such a value passes for a kind only
+//    when the map has an entry of that kind with this target id. Insurer 0 means any insurer and stays 0, so 0 is
+//    never a source id here.
 // 2. Each DATALOOKUP_ID_<n> and DOCUMENTTEMPLATE_ID_<n> token in a text.
 // 3. Each slot of the record that the write is for: the value at the slot path must not be the source value, unless the
 //    map declares it equal. A text slot is refused when the text at its path is the source text without change.
 // Numbers in other fields, such as the row items of a lookup, are not ids, so the check does not read them.
 
-// The source ids of a bundle by kind, each as text.
-export type SourceIdIndex = ReadonlyMap<IdKind, ReadonlySet<string>>;
+// The source ids of a bundle by kind, each as text, with the source name of the item ("" when the bundle has none).
+export type SourceIdIndex = ReadonlyMap<IdKind, ReadonlyMap<string, string>>;
 
-export type WriteRefusal = { path: string; idKind: IdKind; value: string };
+// A refused value: where it is, the kind and source id that it collides with, and the source name of that item.
+export type WriteRefusal = { path: string; idKind: IdKind; value: string; name: string };
 
 export type WriteCheckContext = {
   index: SourceIdIndex;
@@ -64,27 +66,27 @@ function idText(value: unknown): string | undefined {
 }
 
 function isIdKey(key: string): boolean {
-  return key === "insurers" || /(?:Id|Ids|ID)$/.test(key);
+  return key === "insurers" || key === "id" || /(?:Id|Ids|ID)$/.test(key);
 }
 
 // Every source id of the bundle: the source scheme, the insurers of the scheme, the references, the units, and the
 // slots of each record.
 export function sourceIdIndex(manifest: Manifest, records: readonly BundleRecord[]): SourceIdIndex {
-  const index = new Map<IdKind, Set<string>>();
-  const add = (idKind: IdKind, sourceId: SourceId | null) => {
+  const index = new Map<IdKind, Map<string, string>>();
+  const add = (idKind: IdKind, sourceId: SourceId | null, name = "") => {
     if (sourceId === null) return;
     const text = idText(sourceId) ?? String(sourceId);
     if (text === "0") return;
-    const set = index.get(idKind) ?? new Set<string>();
-    set.add(text);
-    index.set(idKind, set);
+    const names = index.get(idKind) ?? new Map<string, string>();
+    if (!names.get(text)) names.set(text, name);
+    index.set(idKind, names);
   };
-  add("scheme", manifest.source.schemeId);
-  add("primary-category", manifest.scheme.primaryCategory.sourceId);
-  for (const insurer of manifest.scheme.insurers) add("insurer", insurer.sourceId);
-  for (const reference of manifest.references) add(reference.kind, reference.sourceId);
-  for (const unit of manifest.units) add(unit.kind === "page" ? "page" : unit.kind, unit.sourceId);
-  for (const record of records) for (const slot of record.sourceIds) add(slot.idKind, slot.sourceId);
+  add("scheme", manifest.source.schemeId, manifest.source.schemeName);
+  add("primary-category", manifest.scheme.primaryCategory.sourceId, manifest.scheme.primaryCategory.name);
+  for (const insurer of manifest.scheme.insurers) add("insurer", insurer.sourceId, insurer.name);
+  for (const reference of manifest.references) add(reference.kind, reference.sourceId, reference.name);
+  for (const unit of manifest.units) add(unit.kind, unit.sourceId);
+  for (const record of records) for (const slot of record.sourceIds) add(slot.idKind, slot.sourceId, slot.name ?? "");
   return index;
 }
 
@@ -105,11 +107,11 @@ export function checkWriteBody(body: unknown, { index, map, record, forbidden = 
     const key = `${path}\u0000${idKind}\u0000${value}`;
     if (seen.has(key)) return;
     seen.add(key);
-    refusals.push({ path, idKind, value });
+    refusals.push({ path, idKind, value, name: index.get(idKind)?.get(value) ?? "" });
   };
   const isSource = (idKind: IdKind, value: string) => value !== "0" && index.get(idKind)?.has(value) === true;
   const allowed = (idKind: IdKind, value: string) => SAME_ID_KINDS.has(idKind) || declaresEqual(map, idKind, value);
-  const targetIds = new Set(map.entries.map(({ targetId }) => String(targetId)));
+  const isTargetOf = (idKind: IdKind, value: string) => map.entries.some((entry) => entry.idKind === idKind && String(entry.targetId) === value);
 
   if (isObject(body)) for (const key of forbidden) if (Object.hasOwn(body, key)) refuse(key, KEY_KINDS[key] ?? "scheme", "");
 
@@ -119,9 +121,8 @@ export function checkWriteBody(body: unknown, { index, map, record, forbidden = 
       if (isSource(known, value) && !allowed(known, value)) refuse(path, known, value);
       return;
     }
-    if (targetIds.has(value)) return;
-    for (const [idKind, set] of index) {
-      if (!SAME_ID_KINDS.has(idKind) && set.has(value) && !declaresEqual(map, idKind, value)) refuse(path, idKind, value);
+    for (const [idKind, names] of index) {
+      if (!SAME_ID_KINDS.has(idKind) && names.has(value) && !declaresEqual(map, idKind, value) && !isTargetOf(idKind, value)) refuse(path, idKind, value);
     }
   };
   const walk = (value: unknown, path: string, key: string) => {

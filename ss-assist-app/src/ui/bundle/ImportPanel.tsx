@@ -342,7 +342,7 @@ export type ImportPanelProps = {
   // Called once each time the person presses "Build the proposal".
   onBuilt?: (plan: ImportPlan) => void;
   // The run of the proposal (Task 10). Without it, Confirm stays off.
-  runner?: Pick<ImportRunner, "state" | "map" | "saved" | "show" | "start" | "download">;
+  runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "show" | "start" | "recreate" | "download" | "downloadResult">;
 } & MapProps;
 
 export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose, accountId = "", onBuilt, runner }: ImportPanelProps) {
@@ -477,14 +477,17 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
           targetInsurers={targetInsurers}
           edits={edits}
           onEdit={setEdits}
-          {...(runner && whole && review && proposal
+          {...(runner && whole && review && proposal && mapping.status === "ready"
             ? {
                 run: {
                   state: runner.state,
                   map: runner.map,
                   saved: runner.saved,
-                  onConfirm: () => void runner.start({ plan, proposal, manifest: whole, records, review }),
+                  missing: runner.missing,
+                  onConfirm: () => void runner.start({ plan, proposal, manifest: whole, records, review, target: { insurers: mapping.target.insurers, lookups: mapping.target.lookups } }),
                   onDownload: runner.download,
+                  onRecreate: (key: string) => void runner.recreate(key),
+                  onDownloadResult: runner.downloadResult,
                 },
               }
             : {})}
