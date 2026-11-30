@@ -700,7 +700,8 @@ describe("layoutPdf with form field values", () => {
   it("R1 refuses the page when the first line of a value joins no printed line, and keeps the next lines of a value", () => {
     const alone = layoutPdf([{ page: 1, items: [item("Claims", 40, 712), item("Losses", 40, 690), part("Synthetic", 150, 701, 60)], formFields: { values: 1, unplaced: false } }]);
     expect(alone.unread.map((page) => page.reason)).toEqual(["form-field"]);
-    const far = layoutPdf([{ page: 1, items: [item("Claims", 40, 712), part("Synthetic", 50, 694, 60), item("Losses", 40, 670)], formFields: { values: 1, unplaced: false } }]);
+    // Task 18e (Nic, 2026-11-30): the owner can stand up to 3.5 text heights above. 3.6 text heights is too far.
+    const far = layoutPdf([{ page: 1, items: [item("Claims", 40, 712), part("Synthetic", 50, 676, 60), item("Losses", 40, 630)], formFields: { values: 1, unplaced: false } }]);
     expect(far.unread.map((page) => page.reason)).toEqual(["form-field"]);
     const aside = layoutPdf([{ page: 1, items: [item("Claims", 40, 712), part("Synthetic", 200, 702, 60), item("Losses", 40, 680)], formFields: { values: 1, unplaced: false } }]);
     expect(aside.unread.map((page) => page.reason)).toEqual(["form-field"]);
@@ -715,5 +716,42 @@ describe("layoutPdf with form field values", () => {
     const { text, unread } = layoutPdf([{ page: 1, items: [item("Address of the firm", 40, 715), part("Synthetic Street", 45, 703, 80), item("Next question", 40, 680)], formFields: { values: 1, unplaced: false } }]);
     expect(unread).toEqual([]);
     expect(text.split("\n").map(fold)).toEqual(["Page 1", "Address of the firm", "Synthetic Street", "Next question"]);
+  });
+
+  it("R1 reads a value 3.2 text heights under the printed line that owns it (Task 18e)", () => {
+    const { text, unread } = layoutPdf([{ page: 1, items: [item("Address of the firm", 40, 712), part("Synthetic Street", 45, 680, 80), item("Next question", 40, 640)], formFields: { values: 1, unplaced: false } }]);
+    expect(unread).toEqual([]);
+    expect(text.split("\n").map(fold)).toEqual(["Page 1", "Address of the firm", "Synthetic Street", "Next question"]);
+  });
+});
+
+// Slice 5 Task 18e: invisible text (render mode 3 or 7) that lies on visible text. pdf-text.ts marks an item invisible
+// when its font draws only invisible text on the page. The geometry is that of page 1 of a real form (counts and
+// coordinates only). The text is synthetic.
+describe("layoutPdf with invisible text", () => {
+  const TITLE = "Synthetic proposal form for a design practice.";
+  const BODY = "Section";
+  const HIDDEN_BODY = "Section 1";
+  const shown = (text: string, x: number, y: number, width: number, height: number): PdfTextItem => ({ text, x, y, width, height, font: "Arial-BoldMT" });
+  const hidden = (text: string, x: number, y: number, width: number, height: number): PdfTextItem => ({ ...shown(text, x, y, width, height), font: "Hidden-Font", invisible: true });
+  const box = (glyph: string, x: number): PdfTextItem => ({ text: glyph, x, y: 340.3, width: 8.8, height: 8.7, font: FORM_FIELD_FONT });
+  const boxRow = [shown("Partnership", 36.8, 341.3, 47.1, 10), box(EMPTY, 89.5), shown("Sole trader", 170.7, 341.3, 46.1, 10), box(EMPTY, 224.4), shown("LLP", 299.2, 341.3, 12.5, 10), box(TICKED, 321.2)];
+  const measured = [shown(TITLE, 36.8, 751.4, 428.6, 21.96), hidden(TITLE, 37.1, 750.8, 493.4, 23.39), shown(BODY, 36.7, 697.4, 35.8, 10.07), hidden(HIDDEN_BODY, 36.8, 697.5, 37.2, 9.96), ...boxRow];
+
+  it("leaves out invisible text that lies on visible text, so the page with boxes reads", () => {
+    const { text, unread } = layoutPdf([{ page: 1, items: measured }]);
+    expect(unread).toEqual([]);
+    expect(text.split("\n").map(fold)).toEqual(["Page 1", TITLE, BODY, "Partnership [ ] Sole trader [ ] LLP [x]"]);
+  });
+
+  it("keeps invisible text that lies on no visible text, such as the text layer of a scan", () => {
+    const { text, unread } = layoutPdf([{ page: 1, items: [hidden("Synthetic scanned line", 40, 700, 110, 10), shown("Printed footer", 40, 60, 70, 10)] }]);
+    expect(unread).toEqual([]);
+    expect(text.split("\n").map(fold)).toEqual(["Page 1", "Synthetic scanned line", "Printed footer"]);
+  });
+
+  it("keeps the guard when the item on visible text is not invisible", () => {
+    const visible = measured.map((entry) => (entry.invisible === true ? { ...entry, invisible: false } : entry));
+    expect(layoutPdf([{ page: 1, items: visible }]).unread.map((entry) => entry.reason)).toEqual(["column-shift"]);
   });
 });

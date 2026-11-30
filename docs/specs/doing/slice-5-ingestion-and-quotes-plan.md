@@ -1199,6 +1199,38 @@ The real form after the second review (counts only): 2 of 5 pages read (3 and 4)
 - O1 counts the buttons of a group on one page. A group that spans two pages makes each page not read.
 - The width of a value is an estimate. A value with a wide font can still touch the next printed item.
 
+#### Task 18e: Page 1 of the architects form
+
+Status: built on branch `fix/slice-5-form-page1`, not merged. Found 2026-11-30 with the real architects' proposal form of Task 18d (counts and coordinates only).
+
+**Cause of page 1.** Page 1 was not read with `column-shift`. The cause is not a field value or a box. The page has 16 items of invisible text (render mode 3) in 2 fonts that the page draws only in that mode. 12 of them lie on visible headings and body text: on the same line, with nearly the same x range. `getTextContent` of pdf.js gives invisible text like visible text, so each line held two copies. On the grid of the page (character width 3.66 pt), the second copy starts in the column of the first. It is pushed past the end of the first copy, and the items after it are pushed too. 4 lines with no box gave a pushed item: the title (two items of 46 characters at column 0), a heading, and two body lines. With any one of the 7 boxes on the page, the guard of Task 18b refuses the page.
+
+**Cause of the vision failure.** One row of page 1 has the layout "word, box, word, box": an option word of 3 characters, a box 13.2 pt after it, an option word of 2 characters 8.4 pt after that box, and a second box. `optionItem` takes the nearest item for each box, so the first box takes the word on its right. The second box then takes the word on its left, 55 pt away. The image reads as "word [ ] word [x]", with each box after its word. The reply check pairs all marks of a line with the word before them, so the order and the states differ.
+
+**Fix (layout).**
+1. `pdf-text.ts` reads the render modes from the operator list that it already gets for the font names. A font that the page content draws only in render mode 3 or 7 marks its items `invisible`. Text inside an annotation appearance does not count, because the page text does not hold it. Save and restore, and a form XObject, restore the mode. A font that the page draws also in a visible mode is not marked.
+2. `layoutPdf` leaves out an invisible item that lies on a visible printed item of its line: within 0.3 text heights of its baseline, and with overlapping x ranges. An invisible item on no visible text stays, such as the text layer of a scan. A copy that is not marked invisible keeps the guard.
+3. Nic decided on 2026-11-30 to raise the R1 owner distance of Task 18d from 1.6 to 3.5 text heights. The other two conditions stay. A value 3.2 text heights under its label reads. The probe with the value midway between two labels, and a value 3.6 text heights under its label, still refuse.
+
+**Proposal (vision check, not built).** In `collect` of `page-vision.ts`, pair the boxes of one row as the reply check pairs the marks of a line: all with the word before them, or all with the word after them, whichever pairs more boxes. A tie gives the boxes no word, so the page is "not checked". With the fix above, page 1 no longer goes to the vision model.
+
+**The real form after the fix (counts only):**
+
+| Page | Before | After | Values placed | Boxes |
+|------|--------|-------|---------------|-------|
+| 1 | `column-shift` | read | 21 | 7 |
+| 2 | `form-field` (R1) | read | 20 | 0 |
+| 3 | read | read | 35 | 0 |
+| 4 | read | read | 16 | 28 |
+| 5 | `form-field` (R1) | read | 5 | 2 |
+
+All 5 pages read, and the source row counts 97 values, against 51 before. On page 1, 12 invisible items are left out, and 4 that lie on no visible text stay. Pages 4 and 5 keep their 5 and 3 invisible items, which lie on no visible text. All 19 first value lines of page 1 share a line with printed text. On page 5, the 4 text values stand under their labels (R1).
+
+**Open points:**
+- The vision proposal above. Nic decides.
+- Invisible text on no visible text stays in the transcript, as before. It can hold text that the page does not show. Nic decides whether to leave out all invisible text. A scan with a text layer would then go to the vision model.
+- The vision check still reads the option words from all items, the invisible ones too.
+
 #### Task 9g: The part marker of a split breaks the JSON reply
 
 Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. E3 run 5 confirmed it.

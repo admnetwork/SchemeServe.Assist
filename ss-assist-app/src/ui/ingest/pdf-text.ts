@@ -58,6 +58,13 @@ import { loadPdfJs } from "./pdf-js";
 //   { exportValue, displayValue } for each option. data.combo is false for a list box.
 // - class SignatureWidgetAnnotation: fieldValue is null.
 // The page text of pdf.js (getTextContent) does not hold the field values.
+//
+// Invisible text (Task 18e), pdfjs-dist 6.5.438. getTextContent gives text in render mode 3 (invisible) like visible
+// text: PartialEvaluator.getTextContent (41787) does not read the render mode. The operator list keeps it:
+// setTextRenderingMode (41426) is an operator with the mode as its argument, setFont has the loaded name of the font as
+// its first argument, the same name as fontName of a TextItem. The appearance of an annotation stands between
+// beginAnnotation and endAnnotation, and its text is not in the page text. The OPS numbers are those of OPS (5721).
+// Render modes 3 and 7 draw nothing (PDF 32000-1, 9.3.6, table 106).
 
 // The part of the pdf.js module that the read uses. The tests give the legacy build, which runs in Node.
 export type PdfJsLib = {
@@ -117,7 +124,51 @@ function numberAt(list: readonly unknown[], index: number): number {
   return typeof value === "number" ? value : 0;
 }
 
-function textItemsOf(page: PdfPage, items: readonly RawTextItem[]): PdfTextItem[] {
+// The numbers of the pdf.js operators that the render mode of the text depends on (OPS of pdf.js). Literals, so that
+// this module does not load pdf.js. A test checks them against the legacy build.
+export const TEXT_OPS = {
+  save: 10,
+  restore: 11,
+  setFont: 37,
+  setTextRenderingMode: 38,
+  showText: 44,
+  showSpacedText: 45,
+  nextLineShowText: 46,
+  nextLineSetSpacingShowText: 47,
+  paintFormXObjectBegin: 74,
+  paintFormXObjectEnd: 75,
+  beginAnnotation: 80,
+  endAnnotation: 81,
+} as const;
+
+const SHOW_TEXT: ReadonlySet<number> = new Set([TEXT_OPS.showText, TEXT_OPS.showSpacedText, TEXT_OPS.nextLineShowText, TEXT_OPS.nextLineSetSpacingShowText]);
+
+// The loaded names of the fonts that the page content draws only in an invisible render mode (3 or 7), outside the
+// appearances of the annotations. A font that the page draws also in a visible mode is not in the set. An operator list
+// of another form gives an empty set, so that no item is left out.
+function invisibleFonts(operatorList: unknown): Set<string> {
+  const modes = new Map<string, Set<number>>();
+  if (!isRecord(operatorList) || !Array.isArray(operatorList.fnArray) || !Array.isArray(operatorList.argsArray)) return new Set();
+  const { fnArray, argsArray } = operatorList as { fnArray: unknown[]; argsArray: unknown[] };
+  let font = "";
+  let mode = 0;
+  let annotation = 0;
+  const saved: number[] = [];
+  fnArray.forEach((op, index) => {
+    const args = argsArray[index];
+    const first = Array.isArray(args) ? args[0] : undefined;
+    if (op === TEXT_OPS.save || op === TEXT_OPS.paintFormXObjectBegin) saved.push(mode);
+    else if (op === TEXT_OPS.restore || op === TEXT_OPS.paintFormXObjectEnd) mode = saved.pop() ?? 0;
+    else if (op === TEXT_OPS.beginAnnotation) annotation += 1;
+    else if (op === TEXT_OPS.endAnnotation) annotation = Math.max(0, annotation - 1);
+    else if (op === TEXT_OPS.setFont && typeof first === "string") font = first;
+    else if (op === TEXT_OPS.setTextRenderingMode && typeof first === "number") mode = first;
+    else if (typeof op === "number" && SHOW_TEXT.has(op) && annotation === 0) modes.set(font, (modes.get(font) ?? new Set()).add(mode));
+  });
+  return new Set([...modes].filter(([, used]) => [...used].every((value) => (value & 3) === 3)).map(([name]) => name));
+}
+
+function textItemsOf(page: PdfPage, items: readonly RawTextItem[], invisible: ReadonlySet<string>): PdfTextItem[] {
   return items.map((item) => ({
     text: item.str,
     x: numberAt(item.transform, 4),
@@ -127,6 +178,7 @@ function textItemsOf(page: PdfPage, items: readonly RawTextItem[]): PdfTextItem[
     font: fontName(page, item.fontName),
     // The full matrix, so that the layout can find rotated or skewed text.
     transform: [0, 1, 2, 3, 4, 5].map((index) => numberAt(item.transform, index)),
+    ...(invisible.has(item.fontName) ? { invisible: true } : {}),
   }));
 }
 
@@ -385,9 +437,9 @@ async function formFieldsOf(page: PdfPage, printed: readonly PdfTextItem[]): Pro
 export async function readPageText(page: PdfPage, number: number): Promise<PdfPageText> {
   const content = await page.getTextContent();
   const items = content.items.filter(isTextItem);
-  // The operator list sends the font names. A page with no text needs none.
-  if (items.some((item) => item.str.trim() !== "")) await page.getOperatorList();
-  const printed = textItemsOf(page, items);
+  // The operator list sends the font names and gives the render modes (Task 18e). A page with no text needs none.
+  const operatorList = items.some((item) => item.str.trim() !== "") ? await page.getOperatorList() : null;
+  const printed = textItemsOf(page, items, invisibleFonts(operatorList));
   const fields = await formFieldsOf(page, printed);
   return { page: number, items: [...printed, ...fields.items], formFields: { values: fields.values, unplaced: fields.unplaced } };
 }
