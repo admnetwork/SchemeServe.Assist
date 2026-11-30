@@ -2,7 +2,8 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
-import { isNumberControl, isTickMarks, TICK_READING_NOTE, type CheckedMapping } from "./check-mapping";
+import { isNumberControl, isTickMarks, TICK_READING_NOTE, type CheckedMapping, type OfWhichBlock } from "./check-mapping";
+import { conventionFor, type Convention, type ConventionView } from "./conventions";
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
@@ -33,7 +34,8 @@ export const CLEF_THRESHOLD = 0.8;
 export const DERIVED_NEEDS_ACCEPT = true;
 
 // derive: a number question that takes a value only after a calculation from a date or a year (T9f).
-export type DecisionKind = "misfit" | "gate" | "conflict" | "required" | "invalid" | "derive";
+// of-which: a number answer that the "of which" check of two facts blocked (Task 9w).
+export type DecisionKind = "misfit" | "gate" | "conflict" | "required" | "invalid" | "derive" | "of-which";
 
 // The control of a decision is the control of a manual row, so both use one model. "no-options" is a DropDown or a
 // Radio with no options: no value can fit it, so the decision offers no list.
@@ -56,7 +58,8 @@ export type ClefRefusal = "not-in-list" | "placeholder" | "bad-score" | "no-opti
 // person's accept gives the person's answer, because code proved nothing.
 export type DerivedView = { value: string; computed: number | null; note: string; preselected: boolean; by?: "model" };
 
-export type ClosedBy = "clef" | "person" | "derived";
+// convention: the person accepted a scheme convention (Task 9u).
+export type ClosedBy = "clef" | "person" | "derived" | "convention";
 
 // A closed decision: the answers of its parts in the draft, and who gave them. The person's answer wins.
 export type Closed = { source: ClosedBy; answers: { name: string; value: string }[] };
@@ -73,7 +76,10 @@ export type DecisionDetail =
   | { kind: "conflict"; values: string[] }
   | { kind: "required"; inPlay: true | "unknown" }
   // coreMessage is Core's validation text. The UI renders it as plain text only, and no log gets it.
-  | { kind: "invalid"; coreMessage: string };
+  | { kind: "invalid"; coreMessage: string }
+  // value is the model's value. whole is the amount in the submission, or null. remainder is the whole less the part
+  // that code offers, from the amounts of the submission (Task 9w).
+  | { kind: "of-which"; value: string; whole: string | null; remainder: OfWhichBlock["remainder"] };
 
 export type Decision = {
   // A stable id of the decision, for Clef's proposals and for the UI.
@@ -100,6 +106,8 @@ export type Decision = {
   // change of the inception date (review of T9f). The decision opens again. The draft keeps the accepted value until
   // the person accepts the new value or gives an answer.
   derivedStale: boolean;
+  // The scheme convention that prefills the decision, or null (Task 9u). It stays after the person accepts it.
+  convention: ConventionView | null;
   closed: Closed | null;
   // Fixed text for the kind. The fields hold the names and values.
   message: string;
@@ -119,9 +127,13 @@ export type ResolveOptions = {
   today?: string;
   // DERIVED_NEEDS_ACCEPT, unless a test sets it.
   derivedNeedsAccept?: boolean;
+  // The scheme conventions that code checked, by question name in upper case (conventions.ts, Task 9u).
+  conventions?: ReadonlyMap<string, Convention>;
+  // The defaults of the body, with the case answers over them for an adjustment. A default answer stops a convention.
+  defaults?: Readonly<Record<string, string>>;
 };
 
-export type CloseRefusal = "no-clef" | "no-derived" | "closed-by-person" | "no-options" | "not-an-option" | "empty" | "unknown-part";
+export type CloseRefusal = "no-clef" | "no-derived" | "no-convention" | "closed-by-person" | "no-options" | "not-an-option" | "empty" | "unknown-part";
 
 export type CloseResult = { ok: true; draft: QuoteDraft } | { ok: false; reason: CloseRefusal };
 
@@ -157,6 +169,8 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
       return detail.inPlay === true ? "The question is required, is in play, and has no answer." : "The question is required, may be in play, and has no answer.";
     case "invalid":
       return "Core's check says that the answer to this question is not valid.";
+    case "of-which":
+      return 'The submission states an "of which" part right after this amount, and code could not prove the value of the question. Accept a value or enter one.';
   }
 }
 
@@ -213,7 +227,9 @@ export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed |
   let source: ClosedBy = "clef";
   const given = (part: RowPart) => {
     const answer = draftAnswer(draft, part.name);
-    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived") && answer.value.trim() !== "" ? answer : undefined;
+    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived" || answer.source === "convention") && answer.value.trim() !== ""
+      ? answer
+      : undefined;
   };
   const needed = parts.filter((part) => part.required);
   if (needed.length > 0 ? needed.some((part) => given(part) === undefined) : parts.every((part) => given(part) === undefined)) return null;
@@ -222,6 +238,7 @@ export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed |
     if (answer === undefined) continue;
     if (answer.source === "person") source = "person";
     else if (answer.source === "derived" && source !== "person") source = "derived";
+    else if (answer.source === "convention" && source === "clef") source = "convention";
     answers.push({ name: part.name, value: answer.value });
   }
   return { source, answers };
@@ -345,6 +362,20 @@ export function resolveDecisions(
           clefAllowed: false,
         });
         break;
+      case "sub-limit-value": {
+        // Only a block of the "of which" check of two facts is a decision (Task 9w). Any other stays a fact with an issue.
+        if (issue.ofWhich === undefined || earlierFor(issue.name, "of-which", factIds) !== undefined) break;
+        const { value, whole, remainder } = issue.ofWhich;
+        add({
+          key: `of-which:${fold(issue.name)}`,
+          name: issue.name,
+          shape: shapeOf(issue.name, behaviours, false),
+          factIds,
+          detail: { kind: "of-which", value, whole, remainder },
+          clefAllowed: false,
+        });
+        break;
+      }
       case "required":
         if (earlierFor(issue.name, "required", factIds) !== undefined) break;
         add({
@@ -401,6 +432,11 @@ export function resolveDecisions(
     if (closed === null && own.derived !== null && own.derived.by !== "model" && !needsAccept && item.shape.parts.length === 1) {
       closed = { source: "derived", answers: [{ name: item.shape.parts[0]!.name, value: own.derived.value }] };
     }
+    const convention = conventionFor(
+      { kind: item.detail.kind, name: item.name, parts: item.shape.parts, control },
+      { derived: own.derived, clef: clef.clef },
+      { conventions: options.conventions, answers: checked.answers, defaults: options.defaults, draft },
+    );
     return {
       key: item.key,
       number: index + 1,
@@ -411,6 +447,7 @@ export function resolveDecisions(
       ...clef,
       ...own,
       derivedStale,
+      convention,
       closed,
       message: messageOf(item.detail, control),
       ...item.detail,
@@ -488,6 +525,7 @@ function derivedOf(
   if (previous !== null) return previous;
   const { detail } = item;
   const none = { derived: null, derivedRefused: null };
+  if (detail.kind === "of-which") return ofWhichOf(detail, facts, item.shape.parts.length);
   if ((detail.kind !== "misfit" && detail.kind !== "derive") || detail.derivation === undefined) return none;
   const fact = facts.get(item.factIds[0] ?? "");
   if (fact === undefined) return none;
@@ -499,6 +537,25 @@ function derivedOf(
   const result = derive({ derivation: detail.derivation, value: detail.value, quote: fact.quote, reference, options, yearQuestion: isYearQuestion(item.shape.text), previousAddress: isPreviousAddressQuestion(item.shape.text) });
   if (!result.ok) return { derived: null, derivedRefused: result.reason };
   return { derived: { value: result.value, computed: result.computed, note: result.note, preselected: true }, derivedRefused: null };
+}
+
+// The whole less the "of which" part that code offers on a blocked answer (Task 9w). The value is preselected, and goes
+// to the draft only when the person accepts it. The amounts come from the submission (check-mapping.ts, offerOf).
+function ofWhichOf(detail: Extract<DecisionDetail, { kind: "of-which" }>, facts: ReadonlyMap<string, YearFact>, parts: number): Pick<Decision, "derived" | "derivedRefused"> {
+  const { remainder } = detail;
+  const fact = remainder === null ? undefined : facts.get(remainder.partFactId);
+  if (remainder === null || fact === undefined || parts !== 1) return { derived: null, derivedRefused: null };
+  const shown = remainder.whole.includes(",") ? grouped(remainder.value) : remainder.value;
+  const proof = remainder.proven ? "Code proved the layout from the submission, so accept it or enter another value." : "Code could not prove the layout, so accept it or enter another value.";
+  const note = `${remainder.whole} less the "of which" part ${remainder.part} (${fact.label}, line ${remainder.line}) = ${shown}. ${proof}`;
+  return { derived: { value: remainder.value, computed: Number(remainder.value), note, preselected: true }, derivedRefused: null };
+}
+
+// A number in plain digits with thousands commas, as the submission writes the whole.
+function grouped(value: string): string {
+  const [whole, fraction] = value.split(".");
+  const digits = whole!.replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
+  return fraction === undefined ? digits : `${digits}.${fraction}`;
 }
 
 // The draft with name set to the answer. An entry whose name differs only in case leaves, so the name goes out once.
@@ -515,6 +572,14 @@ export function acceptClef(draft: QuoteDraft, decision: Decision): CloseResult {
   if (decision.clef === null || decision.parts.length !== 1) return { ok: false, reason: "no-clef" };
   if (decision.closed?.source === "person" || draftAnswer(draft, decision.parts[0].name)?.source === "person") return { ok: false, reason: "closed-by-person" };
   return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.clef.option, "clef") };
+}
+
+// Accept the scheme convention (Task 9u). The answer goes into the draft with the source "convention". The person's
+// answer always wins, as for acceptClef.
+export function acceptConvention(draft: QuoteDraft, decision: Decision): CloseResult {
+  if (decision.convention === null || decision.parts.length !== 1) return { ok: false, reason: "no-convention" };
+  if (decision.closed?.source === "person" || draftAnswer(draft, decision.parts[0].name)?.source === "person") return { ok: false, reason: "closed-by-person" };
+  return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.convention.value, "convention") };
 }
 
 // Accept the value that code derived. The answer goes into the draft with the source "derived". The person's answer

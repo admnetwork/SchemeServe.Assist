@@ -8,6 +8,14 @@ import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 import { SAMPLE_SUBMISSION_NAME, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
+import type { ConventionRead } from "./convention-sources";
+
+// Task 9u: the scheme conventions of a test. null gives no source, as a build without VITE_ASSIST_LOCAL_CONVENTIONS.
+const conventionMock = vi.hoisted(() => ({ read: null as ConventionRead | null }));
+vi.mock("./convention-sources", async (original) => ({
+  ...(await original<typeof import("./convention-sources")>()),
+  conventionSourceFor: () => ({ rows: () => Promise.resolve(conventionMock.read) }),
+}));
 
 // Slice 5 Task 10: the facts review on the sample mapping, artboards S03 and S04. No model call. Synthetic data only.
 
@@ -547,5 +555,77 @@ describe("the facts review: a conflict on the controlling question", () => {
 
     fireEvent.click(row("D3 Target_Premium").getByRole("button", { name: "4500" }));
     await waitFor(() => expect(decisionNames()).not.toContain("D6 PremiumNotes"));
+  });
+});
+
+describe("the facts review with scheme conventions (Task 9u)", () => {
+  const BASIS = "Synthetic pattern: 1990 on 2 of 2 test cases with no year built.";
+  beforeEach(() => {
+    conventionMock.read = {
+      name: "dev-conventions/71616.json",
+      path: "dev-conventions/71616.json",
+      rows: [
+        { question: "YearBuilt", value: "1990", condition: "no-answer", basis: BASIS },
+        // Not an option of the question, so the row is not used.
+        { question: "PolicyholderType", value: "Not an option", condition: "no-answer", basis: "Synthetic." },
+      ],
+      bad: 0,
+    };
+  });
+  afterEach(() => {
+    conventionMock.read = null;
+  });
+
+  function lastBody(api: ReturnType<typeof routes>): Map<string, string> {
+    const bodies = checkBodies(api);
+    return new Map(bodies[bodies.length - 1].answers.map((answer) => [answer.questionName, answer.value]));
+  }
+
+  it("prefills a required decision like a Clef choice: not accepted, with the basis, and the source row counts the rows", async () => {
+    await openSample();
+    const d5 = row("D5 YearBuilt");
+    expect(d5.getByText("Convention. Not accepted yet.")).toBeTruthy();
+    expect(d5.getByText(`Convention: 1990. Basis: ${BASIS}`)).toBeTruthy();
+    // To show the convention is not to answer: the control stays empty, and the decision stays open.
+    expect((d5.getByLabelText("In what year was the building built?") as HTMLInputElement).value).toBe("");
+    expect(summary().getByRole("button", { name: "5 need you" })).toBeTruthy();
+    expect(contextPanel().getByText("Conventions: dev-conventions/71616.json")).toBeTruthy();
+    expect(contextPanel().getByText("2 rows")).toBeTruthy();
+    expect(contextPanel().getByText("1 convention row not used")).toBeTruthy();
+  });
+
+  it("accepts conventions only with their own button, and only an accepted convention goes to the body", async () => {
+    const api = await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 2 choices Clef made" }));
+    expect(row("D5 YearBuilt").getByText("Convention. Not accepted yet.")).toBeTruthy();
+    fireEvent.click(await proposalPanel().findByRole("button", { name: "Check now anyway" }));
+    await waitFor(() => expect(checkBodies(api).length).toBeGreaterThan(1));
+    expect(lastBody(api).get("YearBuilt") ?? "").not.toBe("1990");
+    const before = checkBodies(api).length;
+
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 1 convention" }));
+    expect(row("D5 YearBuilt").getByText("Accepted")).toBeTruthy();
+    expect((row("D5 YearBuilt").getByLabelText("In what year was the building built?") as HTMLInputElement).value).toBe("1990");
+    expect(proposalPanel().queryByRole("button", { name: /^Accept the \d+ conventions?$/ })).toBeNull();
+    fireEvent.click(await proposalPanel().findByRole("button", { name: "Check now anyway" }));
+    await waitFor(() => expect(checkBodies(api).length).toBeGreaterThan(before));
+    expect(lastBody(api).get("YearBuilt")).toBe("1990");
+  });
+
+  it("accepts one convention with the Accept button of its row", async () => {
+    await openSample();
+    fireEvent.click(row("D5 YearBuilt").getByRole("button", { name: "Accept the convention 1990" }));
+    expect(row("D5 YearBuilt").getByText("Accepted")).toBeTruthy();
+  });
+
+  it("names the convention and its basis in the copy of the review", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Copy the review as text" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const text = (writeText.mock.calls[0] as unknown as [string])[0];
+    expect(text).toContain("D5 Required: YearBuilt (In what year was the building built?). State: Convention. Not accepted yet. Value: 1990 (convention, not accepted).");
+    expect(text).toContain(`  Note: Convention: 1990. Basis: ${BASIS}`);
   });
 });

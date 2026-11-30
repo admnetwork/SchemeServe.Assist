@@ -943,6 +943,85 @@ Status: built, not merged (branch `fix/slice-5-task-9t-review`, 2026-11-30). No 
 - A header word "Y" or "N" proves only a fact value "Y" or "N". A fact value "Yes" under "Y" waits for the person.
 - Nic checks a real layout in his next labs run. When a real block needs more than 18 lines with text, the reading waits for the person.
 
+#### Task 9u: Scheme conventions
+
+Status: built on branch `feat/slice-5-conventions`, not merged. Planned 2026-11-30. Nic (2026-11-30): "If we can work out a pattern for Heron's approach let's keep it in decision but pre-fill it like it's a Clef store." Conventions live in a data lookup on the scheme ("we could use a lookup on the scheme easily"). Build and test against a local file first; wire the lookup to the environment last, so Nic can test on labs without uploading the lookup.
+
+**What a convention is.** A row of scheme configuration: a question name, a value, a condition, and a basis. It holds no case or client data. Example: `2313AgeBuildDB`, `Post 1850`, condition `no-answer`, basis "Heron pattern: Post 1850 on 2 of 2 pub cases with no year built".
+
+**Behaviour.**
+1. After the mapping and the scheme defaults, for each question in play that has no answer (no fact, no default, no person or Clef answer) and a convention row whose condition holds, the decision is prefilled with the convention value, like a Clef choice: not accepted, shown as "Convention: <value>" with the basis, and never sent until the person accepts it. A fact, a default, or the person's answer always wins over a convention; a convention never overwrites an answer.
+2. The value must be an exact option of the question for a choice question (after the HTML entity rule of Task 9q), or valid for its control type; otherwise the row is ignored and the source note counts it as "convention rows not used".
+3. Conditions in this task: `no-answer` only. The format leaves room for more (for example a condition on another question's value) later.
+4. Required, Invalid and misfit decisions can be prefilled; a conflict decision never is.
+5. "Accept the N choices Clef made" does not accept conventions; a separate "Accept the N conventions" button does, so the person sees the two kinds apart. Each prefilled decision keeps its own accept.
+6. The source row in the context lists "Conventions: <source>, N rows" (the local file or the lookup name).
+7. "Copy the review as text" names the convention and its basis.
+
+**Sources.**
+- `ConventionSource` interface: `rows(env, schemeId) -> ConventionRow[] | null`.
+- **Local file (now):** `ss-assist-app/dev-conventions/<schemeId>.json` (an array of rows), read only in a dev build (`import.meta.env.DEV`); it is not in a production bundle. It is committed: it holds scheme configuration only.
+- **Scheme lookup (later, last step):** a data lookup on the scheme named `AssistConventions` with columns `Question`, `Value`, `Condition`, `Basis`, read through the existing lookup reader. Built behind the same interface, off until Nic switches it on per environment.
+
+**First rows (2313, from the two pub cases; the larger Heron pull refines them):** `2313AgeBuildDB` Post 1850; `2313grillesYN` No; `2313shuttYN` No; `CCTVRecord` No; `CCTVOffsite` No; `2313yrstradeexpDB` 0. Not as conventions: wageroll (a placeholder 1.00, not a value), ERN exempt (Nic keeps it flagged), Scores on the Doors (varies between cases).
+
+**Tests:** prefill on a Required decision with no answer; no prefill when a fact, a default, the person or Clef answered; a value that is not an option is ignored and counted; the separate accept button; the accepted value goes to the body, an unaccepted one does not; the local source is not read in a production build (a test of the gate); the lookup source parses the four columns (fake lookup reply); copy text.
+
+**Acceptance:** the full suite passes; on labs with a dev build, Nic's pub drop shows "Convention: Post 1850" on building age, not accepted, with the basis.
+
+**Build notes (2026-11-30):**
+- `domain/ingest/conventions.ts`: `parseConventionRows` (the local file), `conventionRowsOfLookup` (the lookup), `checkConventions` (the rows against the set), and `conventionFor` (the prefill of one decision). `resolveDecisions` takes `conventions` and `defaults` and sets `convention` on each decision. `acceptConvention` writes the value with the new answer source `convention`. `closedOf` counts it, so an accepted convention closes the decision with the source `convention`.
+- `ui/ingest/convention-sources.ts`: `ConventionSource`, the local file source, the scheme lookup source, and `conventionSourceFor`. `useIngest` reads the source after the question set, and a failed read gives no conventions. The draft, the check body, the Shown because line, and the quote proposal ("Scheme convention") treat an accepted convention as a decided answer.
+- The row: the note "Convention: <value>. Basis: <basis>", the state "Convention. Not accepted yet.", a dashed option with the mark "Convention", or an Accept button ("Accept the convention <value>") for a text, number, date, or tick control. Enter on the row accepts it. "Accept the N conventions" accepts every open convention.
+- `dev-conventions/2313.json` holds the six first rows. Each value is an exact option of the 2313 labs set export of 2026-11-29.
+- The bundle: a `pnpm build` without the flag has no row (no "Heron pattern" or `2313AgeBuildDB` in `dist/`). With the flag in the environment, or in `.env.local`, the build has a chunk `2313-<hash>.js` with the rows.
+- Tests: RED commit `7802a34`. After it, one test set of `conventions.test.ts` changed the control type `Date` to `DatePicker`, because `Date` is not a date type of Assist.
+
+**Deviations:**
+1. The gate of the local file is the build-time flag `VITE_ASSIST_LOCAL_CONVENTIONS` (`1` turns it on), not `import.meta.env.DEV`. Nic serves a local `pnpm build` with wrangler, where `DEV` is false. The spec says how to turn it on.
+2. The lookup name is `AssistConventions <schemeId>`, not `AssistConventions`. A data lookup belongs to the account, not to a scheme (`DataLookupsApi/Models/DataLookup.cs:41-42`). The columns are read by position, because the lookup reader keeps no column names.
+3. `rows(env, schemeId)` gives `{ name, path, rows, bad }` or null, so that the source row can name the source and count the bad lookup rows.
+4. A decision with a Clef proposal or a derived value gets no convention, at any score. The value of Clef or of code comes from the submission. A Required or Invalid decision gets no Clef call, so the rule affects only a misfit.
+5. A convention applies only to a decision with one part whose name is the question name. A composite question or a row of a multi-row question gets none.
+6. A second row for the same question makes both rows not used.
+
+**Open points:**
+- Nic's acceptance run on labs with a local build and the flag.
+- `2313yrstradeexpDB` 0 is a convention, as planned. The review R4 of Task 9r keeps the question open until Nic decides. The convention shows the value, not accepted, so Nic still decides on each case.
+- `copy-to-workers.sh` copies `dev-conventions/`, because git tracks it. The Workers build has no flag, so the bundle holds no row.
+- The scheme lookup source has no UI test. Nic switches it on per environment in `LOOKUP_CONVENTION_ENVIRONMENTS` after the lookup exists.
+
+#### Task 9w: A blocked "of which" whole becomes a decision with the remainder to accept
+
+Status: built, not merged (branch `fix/slice-5-task-9w`, 2026-11-30). Planned 2026-11-30. Nic agreed ("yes build it"). In Nic's labs run, the contents fact "Unspecified Contents … Sum insured (£) 27,132" showed under "Facts with an issue" with "The value is not an amount of the fact. Code cannot prove it as an amount less its "of which" part." The row named neither the question (2313TradeContM), nor the model's value, nor the part, and its only action, "Mark as not needed", would drop the contents value with no decision (the question is not required). The proof was refused only because the next text line is the page footer, which holds numbers (Task 9r review R2).
+
+**Build:**
+1. When a number answer of a fact is blocked by `sub-limit-value` (the Task 9r backstop or the whole-equals-A case), the review does not show the fact as a fact with an issue. It gives a decision on the question of the whole: the question name and text, the whole amount from the submission, the model's value, and the reason.
+2. When the fact right after the whole is an "of which" part with one amount in the same currency (or a bare amount), and the part is smaller than the whole, the decision preselects whole − part as a value worked out by code, not accepted, with the note "<whole> less the "of which" part <part> (<part fact label>, line n) = <value>. Code could not prove the layout, so accept it or enter another value." The value goes to the body only after the person accepts it.
+3. When no such part is found, the decision shows the number field empty, with the whole amount and the reason; the person enters the value.
+4. A fact whose number answer is blocked this way never offers "Mark as not needed".
+5. "Copy the review as text" shows the decision and its note.
+
+**Tests:** the pub layout with a footer after the part (decision with 25,132 preselected; nothing in the body before accept; accepted value in the body); no part (empty field); a part in another currency or larger than the whole (empty field); no "Mark as not needed" on the blocked fact; copy text.
+
+**Acceptance:** the full suite passes; Nic's labs run shows a decision on 2313TradeContM with 25,132 to accept.
+
+**Build notes (2026-11-30):**
+- The existing mechanism of a value worked out by code fits, so no new mechanism was added. The new decision kind `of-which` ("Of which") uses `DerivedView`, `acceptDerived`, and `DERIVED_NEEDS_ACCEPT`, as "years since" does. The value is preselected, waits for the accept, and goes to the body only from the draft.
+- `check-mapping.ts`: `subLimitsAcross` gives an `OfWhichBlock` for each disposition that it blocks, the backstop included. The issue `sub-limit-value` carries it as `ofWhich`. The block holds the model's value, the whole amount, and the offered remainder with the part, the fact of the part, and the line of its quote. `conversions.ts`: `wholeAmountAt` and `ofWhichRemainder` read the amounts from the submission at the spans of the quotes.
+- `resolve.ts` makes a decision of each `sub-limit-value` with `ofWhich`. A `sub-limit-value` of the one-fact check of Task 9k stays a fact with an issue. `review.ts` counts the issue as a decision, so the fact is not under "Facts with an issue" and gets no mark.
+- The row notes: the reason, "Amount in the submission: <whole>. Value from the model: <value>.", and the note of the calculation, or "Code found no "of which" part to take out. Enter the value." The copy of the review holds them.
+- Tests: `src/ui/ingest/of-which-decision.test.ts`, 12 tests.
+
+**Deviations:**
+- Code offers the remainder only when the blocked answer is the one number answer of the fact of the whole, and when the last piece of the whole and the first piece of the part are each at one place of the submission. The whole amount shows only when that piece holds exactly one number and is at one place.
+- A part with a currency against a whole with none gives no offer. The plan allows the part to have no currency, and says nothing about the other case.
+- When the two-fact proof of Task 9r held and the model gave another value, the note says "Code proved the layout from the submission, so accept it or enter another value." The plan text says that code could not prove it, which is not true then.
+- A fact of the whole with a gate Yes beside it shows its gate row only. The row of the blocked answer, with the model's value, does not show, because that value does not go to the body.
+- An answer of the "of which" fact on the question of the whole joins the same decision.
+- A number field shows no value in its input. As for "years since" on a number question, the row says "Worked out by code. Not accepted yet." with the note, and Enter or "Accept the N values that code worked out" accepts it.
+- The test of "no Mark as not needed" is on the review model: the fact is in none of the lists that show the mark. No render test.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
@@ -981,7 +1060,7 @@ Decide first, from the labs presentation and E3: vision for not-read pages only,
 
 #### Task 18d: PDF form fields
 
-Status: built on branch `feat/slice-5-task-18d`, not merged. Planned 2026-11-30. Nic agreed ("yes"). Found with Heron case 16846058 (scheme 7452, architects' professional indemnity): the broker's proposal form is a fillable PDF. Its page text holds only the labels; the 97 filled answers (of 141 fields: 103 text, 37 buttons, 1 signature) are AcroForm widget values. Assist reads only the page text, so the model found no facts and the review said "The model found no facts", which is misleading. A second form of the case has 45 filled fields of 245.
+Status: merged to `main` as `7d24c9b`. Review fixes on branch `fix/slice-5-task-18d-review`, not merged. Planned 2026-11-30. Nic agreed ("yes"). Found with Heron case 16846058 (scheme 7452, architects' professional indemnity): the broker's proposal form is a fillable PDF. Its page text holds only the labels; the 97 filled answers (of 141 fields: 103 text, 37 buttons, 1 signature) are AcroForm widget values. Assist reads only the page text, so the model found no facts and the review said "The model found no facts", which is misleading. A second form of the case has 45 filled fields of 245.
 
 **Build:**
 1. **Read the fields.** `pdf-text.ts` reads `page.getAnnotations()` for each page that has widgets (pdf.js; cite the pdf.js API used). For each Widget with a value: a text field (`Tx`, also a choice field `Ch`) gives a text item with the value at the widget's rectangle (x from the left edge, y from the baseline of the rectangle, the height of the rectangle as the text height, a font name that marks it as a form value). A check box (`Btn`, checkBox) gives a ticked or empty box item at its rectangle: ticked when the value is the export value (not "Off"). A radio group gives a box item for each button: ticked for the button whose export value is the group value. A push button and a signature field give nothing. Empty fields give nothing. A multi-line text value keeps its line breaks as separate items, one line under the other.
@@ -1007,6 +1086,38 @@ Status: built on branch `feat/slice-5-task-18d`, not merged. Planned 2026-11-30.
 **Open points:**
 - Nic's acceptance run on labs with the real form. Page 1 goes to the vision model.
 - Form field values on a vision page are in the image only. The source row count leaves them out.
+
+**Review fixes (2026-11-30, branch `fix/slice-5-task-18d-review`):**
+- C1: the width of a value is an estimate of its text, not the width of the widget. Two values that touch get one space between them. Two values that overlap make the page not read (`form-field`).
+- R1: a value whose first line joins no printed line makes the page not read. The next lines of a multi-line value can stand alone.
+- R2: when pdf.js gives the text of the appearance (`textContent`, `textPosition`), Assist uses its position when the text is the value, apart from white space. Other text, and a Format or Keystroke action, make the page not read.
+- R3: a value in a symbol font of /DA makes the page not read.
+- R4: a value without appearance text takes the x of its alignment (/Q). Printed text inside the widget on the line of the value makes the page not read.
+- R5: a field that is not multi-line removes each line break of its value. pdf.js removes the first one only (`pdf.worker.mjs` 60643).
+- O1: a radio group with a value and not exactly one ticked button on the page makes the page not read.
+- O2: Assist removes the C0 and C1 control characters and the bidi controls from a value.
+- O3: a list box makes the page not read.
+- O4: the automatic size of multiple lines follows pdf.js: (height - 2) / n / 1.35.
+- A test shows that a value "☒" reads as `[x]`, as page text does.
+
+The real form after the review fixes (counts only): code reads no page. All 5 pages are not read (`form-field`), so the vision model takes each one, and the source row counts no value.
+- Pages 1 to 4: 64 of the 97 values have a Format or Keystroke action (R2), and 62 of them show other appearance text than the value, such as a formatted amount.
+- Page 5: each of its 4 text values joins no printed line (R1). The label stands above the value.
+
+**Second review (2026-11-30), narrower R1 and R2:**
+- R2: the appearance text is what the page shows. pdf.js reads it only from an appearance stream with no NeedAppearances (`hasTextContent`, `pdf.worker.mjs` 60970), and with no stored value it draws that same stream (60608-60612, 60440-60442). So Assist writes the appearance text at its position, also when it differs from the value. A Format or Keystroke action is then no reason. Refusals: a Format or Keystroke action with no appearance text, and appearance text with no finite position.
+- R1: a value line with no printed text reads when it stands under the printed line that owns it. The nearest printed line above is within 1.6 text heights, its x range overlaps the value, and the nearest printed line below is further away by more than 0.25 text heights. The probe with the value midway between "Claims" and "Losses" still refuses.
+
+The real form after the second review (counts only): 2 of 5 pages read (3 and 4), and 51 values placed (35 and 16). 59 value lines share a line with printed text. None stands alone. 28 tick boxes show.
+- Page 1: `column-shift`, from the column guard of Task 18b on its printed text with any of its 7 boxes.
+- Page 2: `form-field`. One value stands 3.2 text heights under the nearest printed line (R1).
+- Page 5: `form-field`. Its 4 text values stand 2.6 to 3.3 text heights under the nearest printed line (R1).
+
+**Open points after the review:**
+- Pages 1, 2, and 5 of the real form go to the vision model. A larger owner distance of R1 would read pages 2 and 5. Nic decides.
+- O2 covers field values only. The page text of pdf.js can also hold control characters and bidi controls. No task removes them yet.
+- O1 counts the buttons of a group on one page. A group that spans two pages makes each page not read.
+- The width of a value is an estimate. A value with a wide font can still touch the next printed item.
 
 #### Task 9g: The part marker of a split breaks the JSON reply
 

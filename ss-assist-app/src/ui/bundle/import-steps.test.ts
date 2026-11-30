@@ -624,6 +624,8 @@ describe("importRuns: the fields and settings of the scheme (Task 10a)", () => {
       secondaryCategoryId: 3,
       insurers: [7 + OFFSET, created],
       ...Object.fromEntries(SCHEME_FIELDS_10A.map(({ name, value }) => [name, value])),
+      // Shared on the source, sent as not shared (Nic, 2026-11-30).
+      isSharedScheme: false,
       schemeSettings: SCHEME_SETTINGS_10A,
     });
     for (const key of ["schemeId", "accountId", "masterAccountId", "currencyCode", "salesTypeComputed", "sharedToMasterAccountId", "schemeSetLiveById", "createdById", "createdDate"]) {

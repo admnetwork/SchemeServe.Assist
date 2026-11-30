@@ -20,7 +20,8 @@ export type ShownSource =
   | { kind: "case" }
   | { kind: "person" }
   | { kind: "clef" }
-  | { kind: "derived" };
+  | { kind: "derived" }
+  | { kind: "convention" };
 
 // One true condition: the answer name with any row suffix, the question text from the set, the value that the rule
 // read, and its source. source is null when code cannot name the source, for example for no answer.
@@ -41,7 +42,7 @@ export type ShownInput = {
   now?: Date;
 };
 
-const DECIDED = new Set(["person", "clef", "derived"]);
+const DECIDED = new Set(["person", "clef", "derived", "convention"]);
 
 const ROW_SUFFIX = /_Row#?\d+$/i;
 

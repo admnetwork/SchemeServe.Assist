@@ -1,0 +1,38 @@
+[
+  {
+    "question": "2313AgeBuildDB",
+    "value": "Post 1850",
+    "condition": "no-answer",
+    "basis": "Heron pattern: Post 1850 on 2 of 2 pub cases with no year built."
+  },
+  {
+    "question": "2313grillesYN",
+    "value": "No",
+    "condition": "no-answer",
+    "basis": "Heron pattern: No on 2 of 2 pub cases with no answer about grilles."
+  },
+  {
+    "question": "2313shuttYN",
+    "value": "No",
+    "condition": "no-answer",
+    "basis": "Heron pattern: No on 2 of 2 pub cases with no answer about shutters."
+  },
+  {
+    "question": "CCTVRecord",
+    "value": "No",
+    "condition": "no-answer",
+    "basis": "Heron pattern: No on 2 of 2 pub cases with no answer about CCTV recording."
+  },
+  {
+    "question": "CCTVOffsite",
+    "value": "No",
+    "condition": "no-answer",
+    "basis": "Heron pattern: No on 2 of 2 pub cases with no answer about off-site CCTV."
+  },
+  {
+    "question": "2313yrstradeexpDB",
+    "value": "0",
+    "condition": "no-answer",
+    "basis": "Heron pattern: 0 on 2 of 2 pub cases with no years of trade at a previous address."
+  }
+]

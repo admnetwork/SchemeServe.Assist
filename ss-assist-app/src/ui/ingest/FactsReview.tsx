@@ -57,6 +57,7 @@ const KIND_WORDS: [DecisionKind, string, string][] = [
   ["required", "required", "required"],
   ["invalid", "invalid", "invalid"],
   ["derive", "derived value", "derived values"],
+  ["of-which", '"of which" amount', '"of which" amounts'],
 ];
 
 // The element id of decision row n. The validation status links to it.
@@ -113,6 +114,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   });
   const clefChoices = open.filter((item) => item.decision.clef?.preselected === true).length;
   const derivedChoices = open.filter((item) => item.decision.derived !== null && item.decision.derived.by !== "model").length;
+  const conventionChoices = open.filter((item) => item.decision.convention !== null).length;
   const pageCount = review.pages.length;
   // The facts of the group that no question takes and that the person did not mark (Task 9n).
   const notMappedOpen = review.notMapped.filter((item) => ingest.notNeeded.get(item.id) !== item.issueKey).map((item) => item.id);
@@ -126,7 +128,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   };
   const rowActions = { mark: (id: string) => mark([id]), undo };
 
-  // Up and Down move between decision rows. Enter on a row accepts the derived value or Clef's preselected option. A key that a control
+  // Up and Down move between decision rows. Enter on a row accepts the derived value, Clef's preselected option, or a convention. A key that a control
   // inside the row gets, such as Down in a drop-down, stays with that control.
   const onKeyDown = (key: string, index: number) => (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
@@ -202,6 +204,11 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
         {derivedChoices > 0 && (
           <button type="button" className="small-button" onClick={ingest.acceptAllDerived}>
             {`Accept the ${derivedChoices} ${derivedChoices === 1 ? "value" : "values"} that code worked out`}
+          </button>
+        )}
+        {conventionChoices > 0 && (
+          <button type="button" className="small-button" onClick={ingest.acceptAllConventions}>
+            {`Accept the ${conventionChoices} ${conventionChoices === 1 ? "convention" : "conventions"}`}
           </button>
         )}
       </div>
