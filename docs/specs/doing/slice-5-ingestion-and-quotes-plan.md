@@ -939,6 +939,8 @@ Status: built, not merged (branch `fix/slice-5-task-9t-review`, 2026-11-30). No 
 - UI: the row shows the mark "Model" and the status "The model read the tick box. Code cannot prove it. Not accepted yet." The button "Accept the N values that code worked out" leaves these rows out. Edits in `DecisionRow.tsx`, `useIngest.ts`, and `FactsReview.tsx` are one or two lines each.
 - Tests: RED commit `5a9fe42`. After it, the synthetic layout of the first resolve test was fixed: its boxes did not stand under the header, so the proven case failed for the layout, not for the code.
 
+- Merge with main (Tasks 9u, 9w, 18d review), 2026-11-30: a tick reading has a derived view, so `conventionFor` gives it no convention, and a test checks it. "Accept the N values that code worked out" counts the of-which decisions and leaves the tick readings out. "Copy the review as text" called a tick reading "worked out by code". It now says "(the model's reading, not proven by code)" and copies the state of the row. RED commit `7f9c140`.
+
 **Open points:**
 - A header word "Y" or "N" proves only a fact value "Y" or "N". A fact value "Yes" under "Y" waits for the person.
 - Nic checks a real layout in his next labs run. When a real block needs more than 18 lines with text, the reading waits for the person.
