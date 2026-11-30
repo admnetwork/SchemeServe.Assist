@@ -629,7 +629,7 @@ Notes for Nic (no code change):
 
 Added by Nic on 2026-11-30, after Task 10. Task 10 creates the scheme with its name, primary category, insurers, and `colourRef: ""` only, because the bundle holds no other scheme field.
 
-Status: export half done, merged to `main` on 2026-11-30. Branch `feat/slice-7-scheme-settings-export`, commits `7d84b46` (RED), `17292e9`, `e455b68` (RED), `f4257fc`. The import half is open.
+Status: export half done, merged to `main` on 2026-11-30. Branch `feat/slice-7-scheme-settings-export`, commits `7d84b46` (RED), `17292e9`, `e455b68` (RED), `f4257fc`. Import half done on branch `feat/slice-7-scheme-settings-import`, commits `502f124` (RED) and `be0af6b`, not merged yet. Nic's manual check on dev is open.
 
 **Description:** `BundleScheme` gets the base fields and the settings of the scheme from `GET /schemes/{id}`, filtered to what `POST /schemes/` takes. `schemeRecord` in `src/domain/bundle/scheme-record.ts` builds it. `isSchemeField` and `isSchemeSetting` are the one test of what a bundle may hold; `checkBundle` and `buildManifest` use them. Each source id stays in its own field. The bundle holds scheme configuration only. Each field or setting that names a person or an account, or whose meaning is not known, is left out; the manifest lists it with a code, and `summary.md` gives the fixed text of that code. The import half: the scheme create sends the fields and settings, less every source id, and reads them back.
 
@@ -640,6 +640,8 @@ Facts from Core at `e4dafc793`:
 - The read gives only the settings that the reader's access group can see (`BLL/SchemeSettingsService.cs:27-37`). Core marks every setting except `AddressLookup` for AdmSuperUsers (`SchemeSettingsValidator.cs:162-275`). The create gives each setting AdmSuperUsers (`SchemeSetting.cs:14`). So an export by an Administrator holds at most `AddressLookup`. The Read card warns about this, and so does `summary.md`.
 - `OnCoverUserMode` `Select_people` and `Only_me` check a user list and the creator of the scheme (`QuoteApi/BLL/CaseRecordCreationService.cs:2545-2559`). `CustomSchemeVisibility` uses the users allocated to the scheme (`:2160-2185`). None of these lists move, and `summary.md` says so.
 - For the import half: a field that is absent on read gets the create default, false, 0, or null, but `LCID` gets 2057 (`Scheme.cs:57-58`). Import must send `colourRef`, as `""` when absent (experiment `docs/api-shape.md`, `POST /schemes`). Import adds `secondary-category` to `SAME_ID_KINDS` and sends it only when present (Nic, 2026-11-30).
+- The create keeps `isSharedScheme` and `schemeSetLiveDate`. Core maps `SchemeInput` to `DboScheme` by name (`BaseApi/Services/TranslationService.cs:18`, `SchemesApi/Startup.cs:84`), and `DboScheme` has every field of `SchemeBase` (`Scheme.cs:113`). The insert writes the whole row (`SchemeServe.Core.Data/DataMapper/Db.cs:511-547`). `IsSharedScheme` and `IsPremiumFinance` have no `DefaultValueHandling.Ignore` (`Scheme.cs:53-54`), so the read always holds them.
+- The read-back of the settings: the create gives each setting the access group AdmSuperUsers (`SchemeSetting.cs:14`), and the read filters by the access group of the reader (`SchemeSettingsService.cs:27-37`, `BaseApi/Models/Settings.cs:75-81`). So an importer who is not an AdmSuperUser reads back no setting, not even `AddressLookup`. The step then says that the settings were not read back, and does not fail on them.
 
 Nic's answers of 2026-11-30: the secondary category keeps its id; setting keys that Core does not define are left out and listed; `schemeSetLiveDate` and `isSharedScheme` go as fields; the Read card warns a user who is not an AdmSuperUser. The manager left out `FinanceProvider` (`scheme:unknown-meaning`), because no Core code reads it; Nic can overrule.
 
@@ -650,12 +652,12 @@ Nic's answers of 2026-11-30: the secondary category keeps its id; setting keys t
 - [x] `checkBundle` refuses an unknown or left-out setting key, an email value, a key or a field twice, a field that the create does not take, and a left-out reason that is not the text of its code. The new parts are optional, so a version-1 bundle still loads.
 - [x] The manifest still has no field for a user name, an account, or a token.
 - [x] `summary.md` gives the counts, each item left out with the text of its code, the access-group note, and the `OnCoverUserMode` and `CustomSchemeVisibility` notes. The Read card warns a user who is not an AdmSuperUser.
-- [ ] Import half: the scheme create sends the fields and settings and `colourRef`, maps the secondary category by the same id, and the write check finds no source id in the body. A test with offset target ids proves it.
-- [ ] Import half: the read-back compares each field and each setting with the bundle.
+- [x] Import half: the scheme create sends the fields and settings and `colourRef`, maps the secondary category by the same id, and the write check finds no source id in the body. A test with offset target ids proves it. Evidence: `import-steps.test.ts`, "sends each field and setting of the bundle, colourRef, and the secondary category by the same id, and no source id" and "sends no field outside the create's fields". The secondary category of the fixture is 3, the source id of lookup 3, so only the same-id rule lets it pass. The write check refuses each field that Core sets and `schemeSetLiveById`.
+- [x] Import half: the read-back compares each field and each setting with the bundle. Evidence: `import-steps.test.ts`, the four read-back tests: an absent read value equals false, 0, null, or `""`, and an absent `lcid` means 2057. A difference fails the step and names the field or key with no value. An absent setting fails for an AdmSuperUser, and gives a note for any other user. The proposal shows the counts and each left-out item (`import-proposal.test.tsx`).
 
 **Verification:**
-- [ ] Tests pass: `pnpm test`
-- [ ] Build succeeds: `pnpm build`
+- [x] Tests pass: `pnpm test` (the timing test of `facts.test.ts` fails under load and passes alone)
+- [x] Build succeeds: `pnpm build`
 - [ ] Manual check: Nic imports a scheme on dev and compares its settings with the source.
 
 **Dependencies:** Task 10. Before Task 11.
