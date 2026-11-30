@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import invalidRaw from "../../../test/fixtures/quote/validate-invalid.json?raw";
-import { readDryRun } from "./dry-run";
+import { readDryRun, withoutAnsweredSince } from "./dry-run";
 
 // The fixture copies the shape of the failed :validate-all reply on dev of 2026-11-27, request 6: 19 visible invalid
 // questions, keyed questions and pages, and each multi-page cell in both the _Row0 and the _Row#0 form. Its names
@@ -99,5 +99,40 @@ describe("readDryRun", () => {
     ["a message that is not text", (reply) => ({ ...reply, questions: { ...questionsOf(reply), A: { isVisible: true, isValid: false, validationError: 3 } } })],
   ])("gives null for %s", (_name, change) => {
     expect(readDryRun(change(invalidReply()))).toBeNull();
+  });
+});
+
+// Task 9y: a message of Core is for the answers of its check. Synthetic names and values.
+describe("withoutAnsweredSince", () => {
+  const result = {
+    status: "Invalid" as const,
+    questions: [
+      { name: "Trade_Kind", message: "This question is required for Trade_Kind" },
+      { name: "Limit", message: "Value is not a valid option for Limit" },
+      { name: "Area_Row#1", message: "This question is required for Area_Row#1" },
+    ],
+    pages: ["P1"],
+  };
+
+  it("keeps each message when the person gave no answer, or the answer that the check sent", () => {
+    const sent = [{ questionName: "Limit", value: "5" }];
+    expect(withoutAnsweredSince(result, sent, {})).toEqual(result);
+    expect(withoutAnsweredSince(result, sent, { LIMIT: "5" })).toEqual(result);
+  });
+
+  it("drops the message of a question that the person answered after a check that sent no answer for it", () => {
+    expect(withoutAnsweredSince(result, [], { trade_kind: "Designers" })).toEqual({ ...result, questions: result.questions.slice(1) });
+  });
+
+  it("drops the message of a question whose answer the person changed", () => {
+    const sent = [
+      { questionName: "Limit", value: "5" },
+      { questionName: "Area_Row#1", value: "x" },
+    ];
+    expect(withoutAnsweredSince(result, sent, { Limit: "6", "Area_Row#1": "" })).toEqual({ ...result, questions: [result.questions[0]] });
+  });
+
+  it("keeps a Valid result", () => {
+    expect(withoutAnsweredSince({ status: "Valid" }, [], { Trade_Kind: "Designers" })).toEqual({ status: "Valid" });
   });
 });

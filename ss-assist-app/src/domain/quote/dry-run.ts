@@ -57,3 +57,21 @@ export function readDryRun(reply: unknown): DryRun | null {
   if (reply.status === "Valid" && invalid.length === 0) return { status: "Valid" };
   return { status: "Invalid", questions: invalid, pages: pages.map((page) => page.name) };
 }
+
+type SentAnswer = { questionName: string; value: string };
+
+// The result without the messages that an answer of the person made stale (Task 9y). A message is for the answers of
+// its check. When the person gives a question an answer that differs from the answer that the check sent, or gives an
+// answer to a question that the check sent with none, the message of that question leaves. given holds the answers of
+// the person by name. Core matches a name with no regard to case. Any other message stays, also when another answer
+// changed, because code cannot tell whether that change affects it.
+export function withoutAnsweredSince(result: DryRun, sent: readonly SentAnswer[], given: Readonly<Record<string, string>>): DryRun {
+  if (result.status === "Valid") return result;
+  const before = new Map(sent.map((answer) => [answer.questionName.toUpperCase(), answer.value]));
+  const now = new Map(Object.entries(given).map(([name, value]) => [name.toUpperCase(), value]));
+  const questions = result.questions.filter((question) => {
+    const key = question.name.toUpperCase();
+    return !now.has(key) || now.get(key) === before.get(key);
+  });
+  return questions.length === result.questions.length ? result : { ...result, questions };
+}

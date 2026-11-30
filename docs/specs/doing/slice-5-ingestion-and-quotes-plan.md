@@ -1024,6 +1024,27 @@ Status: built, not merged (branch `fix/slice-5-task-9w`, 2026-11-30). Planned 20
 - A number field shows no value in its input. As for "years since" on a number question, the row says "Worked out by code. Not accepted yet." with the note, and Enter or "Accept the N values that code worked out" accepts it.
 - The test of "no Mark as not needed" is on the review model: the fact is in none of the lists that show the mark. No render test.
 
+#### Task 9y: A gate answer on a lookup question
+
+Status: built, not merged (branch `fix/slice-5-gate-lookup-answer`, 2026-11-30).
+
+**Bug fix.** In Nic's labs run on scheme 7452, D1 was a gate on `PITrade`, a FileLookup question. About 25 facts waited for it. Nic answered "Architects". D1 then showed "Answered by you", but it still listed the facts as waiting. A new decision, "Invalid: PITrade", showed "This question is required for PITrade", and the mapped count went only from 2 to 3.
+
+**Cause.** The answer was not lost. `checkMapping` read it, the in-play check showed the questions, and the held answers went to the body. A test with a synthetic FileLookup gate proved this. Two faults of the review hid the result:
+1. The check runs by itself only when no decision is open. So the last result was the check from before the answer, and it called `PITrade` required. After the answer, the gate decision left the current list, so no decision held the name `PITrade` any more. `resolveDecisions` then made an "Invalid" decision from that old message, and the gate row showed the same message.
+2. `buildReview` hid each fact of a decision, also of a closed gate decision. The answer of a gate goes to the gate question, not to the questions of its facts. So the released facts were not counted as mapped and did not show. The gate row also kept its note "Waiting for this answer".
+
+**Fix.**
+- `dry-run.ts`: `withoutAnsweredSince` removes the message of each question that the person answered after the check, with a value other than the value that the check sent. `useIngest` applies it to the result that gives the review decisions and their messages. A row of the manual form keeps an old message with the time of its check, as before. The check keeps the answers that it sent, in memory only.
+- `review.ts`: a closed gate decision does not hold its facts. Each fact shows as the check places it: mapped, not in play, or with an issue.
+- `useIngest`: a closed gate decision has no note "Waiting for this answer".
+
+**Tests:** `src/ui/ingest/model-mapping.test.tsx`, "releases the answer that waits for a FileLookup gate, and shows no message of an earlier check for the gate". `src/domain/quote/dry-run.test.ts`, `withoutAnsweredSince`, 4 tests.
+
+**Open points:**
+- The real triggers on a FileLookup question test the label with `EQUAL` and the data type String, as the 7452 trigger does. `findGate` asks for a gate only on an `EQUAL` rule. A `LOOKUP_EQUAL` rule, which Core also matches as `EQUAL` on the answer, gives no gate decision. One exported set has two such rules. This task does not change that.
+- A message whose own answer did not change stays, also when another answer changed. Code cannot tell whether that change affects it.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.

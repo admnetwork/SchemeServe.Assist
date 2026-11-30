@@ -591,6 +591,7 @@ describe("the model in the UI", () => {
     const groups = proposalPanel().getAllByRole("group", { name: gateName });
     expect(groups).toHaveLength(1);
     expect(within(groups[0]!).getByText("Answered by you")).toBeTruthy();
+    expect(within(groups[0]!).queryByText(/Waiting for this answer/)).toBeNull();
     expect(proposalPanel().queryByText("This question is required for Trade_Kind")).toBeNull();
     // The fact that waited for the gate is a mapped fact now.
     expect(proposalPanel().getByText("Extra details: 1 fact mapped")).toBeTruthy();
