@@ -92,7 +92,9 @@ export type ImportStep = {
 
 // The fields and settings of the new scheme, from the bundle (Task 10a). Each passed isSchemeField or isSchemeSetting
 // again, so that the create can send only what the export may hold. Each setting key is here once.
-export type PlanScheme = { fields: SchemeField[]; settings: SchemeSetting[]; secondaryCategory?: TargetItem; notes: string[] };
+// `shared` holds the note of a scheme that the create marks shared (isSharedScheme true), so that the proposal shows it
+// apart from the other notes.
+export type PlanScheme = { fields: SchemeField[]; settings: SchemeSetting[]; secondaryCategory?: TargetItem; notes: string[]; shared?: string };
 
 export type SchemeInsurer = { key: string; name: string; target?: TargetItem; create?: true; added?: true; open: boolean };
 
@@ -122,6 +124,10 @@ export type ImportPlanInput = {
   // The insurers that Assist read from the target. The person can add one of these to the new scheme.
   targetInsurers: readonly TargetItem[];
   edits: ImportEdits;
+  // True when the user can read every scheme setting: an AdmSuperUser (Task 10a, review R2). Core gives each new
+  // setting the access group AdmSuperUsers (SchemesApi/Models/Schemes/SchemeSetting.cs:14), so no other user can read
+  // the settings back. A bundle with settings then blocks Confirm, unless the person leaves out the scheme step.
+  settingsReadable: boolean;
 };
 
 // One key for each unit, without the part, so that the parts of a split lookup are one unit.
@@ -143,6 +149,10 @@ export const PLAN_TEXT = {
   youStep: (n: number) => `You left out step ${n}.`,
   nothing: "No step is included, so the import has nothing to do.",
   noSchemeSettings: "The bundle does not hold the fields and settings of the source scheme, because an older export made it. The new scheme gets the defaults of SchemeServe.",
+  settingsAccess:
+    "Only an AdmSuperUser can import scheme settings: SchemeServe gives each new setting to AdmSuperUsers only, so an Administrator cannot read them back. Leave out the scheme step, or ask an AdmSuperUser to run the import.",
+  shared: (environment: string) =>
+    `The new scheme shows in the shared schemes list of every account on ${environment}. No other account can use it without an approved sharing request.`,
   schemeCounts: (fields: number, settings: number) => `${plural(fields, "field", "fields")} and ${plural(settings, "setting", "settings")} from the source.`,
 } as const;
 
@@ -219,7 +229,7 @@ type Draft = { key: string; kind: ImportStepKind; batch: string | null; units: s
 
 type LeftState = { by: LeftOutBy; reason: string; causes: number[] };
 
-export function buildImportPlan({ manifest, records, review, environment, targetInsurers, edits }: ImportPlanInput): ImportPlan {
+export function buildImportPlan({ manifest, records, review, environment, targetInsurers, edits, settingsReadable }: ImportPlanInput): ImportPlan {
   const byKey = new Map(review.mappings.map((mapping) => [mapping.key, mapping]));
   // The endorsement and template mappings with a source id, by kind and name, and the insurer of each held endorsement.
   const byName = new Map<string, ReviewedMapping[]>();
@@ -551,7 +561,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
   const category = categoryKey ? byKey.get(categoryKey) : undefined;
   const primaryCategory = category?.state === "matched" ? category.target : undefined;
   const secondary = secondaryKey ? byKey.get(secondaryKey) : undefined;
-  const scheme = planScheme(manifest, secondary?.state === "matched" ? secondary.target : undefined);
+  const scheme = planScheme(manifest, secondary?.state === "matched" ? secondary.target : undefined, environment, settingsReadable);
   const firstPart = (unit: PlanUnit, index: number) => unit.steps[0] === index;
   steps.forEach((step, index) => {
     const draft = drafts[index];
@@ -729,6 +739,9 @@ export function buildImportPlan({ manifest, records, review, environment, target
   });
 
   const issues: Issue[] = [];
+  if (!settingsReadable && scheme.settings.length > 0 && steps.some(({ included, kind }) => included && kind === "scheme")) {
+    issues.push({ id: "import:settings-access", title: "Scheme settings need an AdmSuperUser", reason: PLAN_TEXT.settingsAccess, blocking: true });
+  }
   if (!steps.some(({ included, kind }) => included && kind !== "publish")) issues.push({ id: "import:nothing", title: "Nothing to import", reason: PLAN_TEXT.nothing, blocking: true });
   const ready = issues.length === 0 && checks.every(({ level, state }) => level !== "fail" || state === "passed");
   return {
@@ -758,7 +771,7 @@ function hasSchemeRecord(manifest: Manifest): boolean {
 // checked the bundle. Each item goes through isSchemeField or isSchemeSetting again, so that no field outside
 // SCHEME_FIELDS, and no setting that the export may not hold, can reach the create. A second value of a field or a
 // key is not kept. The note of each left-out item gives the fixed text of its code, never text from the bundle.
-function planScheme(manifest: Manifest, secondaryCategory: TargetItem | undefined): PlanScheme {
+function planScheme(manifest: Manifest, secondaryCategory: TargetItem | undefined, environment: EnvironmentName, settingsReadable: boolean): PlanScheme {
   const { fields = [], settings = [], leftOut = [] } = manifest.scheme;
   const keptFields: SchemeField[] = [];
   for (const field of fields) {
@@ -774,7 +787,11 @@ function planScheme(manifest: Manifest, secondaryCategory: TargetItem | undefine
         ...leftOut.map(({ item, name, code }) => `${item === "field" ? "Field" : "Setting"} ${name} left out: ${SCHEME_LEFT_OUT_TEXT[code]}`),
       ]
     : [PLAN_TEXT.noSchemeSettings];
-  return { fields: keptFields, settings: keptSettings, ...(secondaryCategory ? { secondaryCategory } : {}), notes };
+  if (!settingsReadable && keptSettings.length > 0) notes.push(PLAN_TEXT.settingsAccess);
+  // A shared scheme shows in the shared list of every account (SchemesApi/DAL/SchemesDb.cs:179). Another account can
+  // use it only after an approved sharing request (SchemesDb.cs:221-246, SchemesController.cs:65-71, :126-150).
+  const shared = keptFields.some(({ name, value }) => name === "isSharedScheme" && value === true);
+  return { fields: keptFields, settings: keptSettings, ...(secondaryCategory ? { secondaryCategory } : {}), notes, ...(shared ? { shared: PLAN_TEXT.shared(environment) } : {}) };
 }
 
 function needLabel(need: NeededId): string {

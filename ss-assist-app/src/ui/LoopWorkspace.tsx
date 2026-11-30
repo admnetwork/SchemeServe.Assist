@@ -669,6 +669,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     proposal = (
       <ImportPanel
         environment={environment}
+        settingsReadable={isAdmSuperUser(session.identity.accessGroup)}
         state={importState}
         onLoad={(files) => {
           // A new bundle drops the mappings of the last one.

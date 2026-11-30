@@ -5,7 +5,8 @@ import { createEndorsement, getEndorsement, getEndorsementRecords, type Endorsem
 import { createScheme, findSchemes, getScheme, type SchemeCreateBody } from "../../client/schemes";
 import type { CreateResult, SaveIssue } from "../../client/write-issues";
 import { joinLookupParts } from "../../domain/bundle/batch";
-import { IMPORT_OPERATION, planUnitKey, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
+import { IMPORT_OPERATION, PLAN_TEXT, planUnitKey, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
+import { isSchemeField, isSchemeSetting } from "../../domain/bundle/scheme-record";
 import { addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import type { BundleRecord, IdKind, Manifest, SourceId } from "../../domain/bundle/types";
@@ -68,8 +69,7 @@ export const STEP_TEXT = {
   onlyOther: "Assist created only the item that you asked for. This step had nothing to do.",
   recreateBlocked: (label: string, names: readonly string[]) =>
     `The import map holds items that depend on ${label}: ${names.slice(0, 10).join(", ")}${names.length > 10 ? `, and ${names.length - 10} more` : ""}. A new ${label} would leave them pointing at the old one. Assist did not create it. Download the import map, then start a new import map.`,
-  settingsHidden: (count: number) =>
-    `Assist could not read back ${count === 1 ? "the 1 setting" : `the ${count} settings`} of the new scheme, because SchemeServe shows scheme settings to AdmSuperUsers only, and you are not one. An AdmSuperUser can check them on the target.`,
+  settingsAccess: PLAN_TEXT.settingsAccess,
   schemeDiffers: (names: readonly string[]) => `The read-back of the scheme differs from the bundle: ${names.join(", ")}.`,
   tooLarge: (label: string, bytes: number) =>
     `SchemeServe refused ${label} as too large (status 413). The request was ${(bytes / (1024 * 1024)).toFixed(1)} MB. SchemeServe takes about 30 MB in one request. ${label.charAt(0).toUpperCase()}${label.slice(1)} was not created.`,
@@ -100,8 +100,9 @@ export type ImportRunInput = {
   onMissing?: (item: MissingItem) => void;
   // True when the user can read every scheme setting: an AdmSuperUser. Core gives the settings that the access group
   // of the reader can see (SchemesApi/BLL/SchemeSettingsService.cs:27-37), and the create gives each setting the
-  // access group AdmSuperUsers (Models/Schemes/SchemeSetting.cs:14). When false, a setting that the read leaves out is
-  // reported as not read back, not as a difference.
+  // access group AdmSuperUsers (Models/Schemes/SchemeSetting.cs:14). When false, the scheme step of a bundle with
+  // settings stops before any write: Core inserts the scheme before its settings, not in one transaction, so a user
+  // who cannot read the settings back cannot tell a scheme with its settings from one without (review R2).
   settingsReadable: boolean;
   // The map keys of the only items to create: a create of a missing item again. Their entries leave the map first.
   // Every other item is skipped with no read.
@@ -236,19 +237,23 @@ const SCHEME_SET_BY_CORE = [
   "deletedDate",
 ] as const;
 
-// The value that Core gives on read for a field of SchemeBase that the read leaves out. Most fields have
-// DefaultValueHandling.Ignore (SchemesApi/Models/Schemes/Scheme.cs:13-94), so the read leaves out a false flag, a 0
-// number, and a null text. LCID has the create default 2057 (:56-57).
+// The fields of SchemeBase that are nullable decimals (SchemesApi/Models/Schemes/Scheme.cs:51-52, :59-60). Their
+// default is null, so DefaultValueHandling.Ignore leaves out null only, and a 0 is in the read (review O4).
+const NULLABLE_FIELDS: ReadonlySet<string> = new Set(["initialMonthlyPercentage", "monthlyMaxPremium"]);
+
+// The read value of a field, or undefined when the read leaves it out. Newtonsoft's DefaultValueHandling.Ignore
+// compares with the default of the type, not with the initializer of the property, so an absent lcid is 0, not the
+// create default 2057 (Scheme.cs:56-57, review R1).
 function readValue(name: string, read: Json): unknown {
   const value = read[name];
-  if (value !== undefined && value !== null) return value;
-  return name === "lcid" ? 2057 : undefined;
+  return value === null ? undefined : value;
 }
 
-// One field of the scheme against its read. An absent read value equals false, 0, null, and "". A date compares as a
-// time when both sides parse, so that Core's form of the text does not count as a difference.
-function sameField(sent: unknown, back: unknown): boolean {
-  if (back === undefined) return sent === false || sent === 0 || sent === null || sent === "";
+// One field of the scheme against its read. An absent read value equals false, 0, null, and "", but for a nullable
+// decimal it equals null only. A date compares as a time when both sides parse, so that Core's form of the text does
+// not count as a difference.
+function sameField(name: string, sent: unknown, back: unknown): boolean {
+  if (back === undefined) return NULLABLE_FIELDS.has(name) ? sent === null : sent === false || sent === 0 || sent === null || sent === "";
   if (typeof sent === "string" && typeof back === "string" && /^\d{4}-\d{2}-\d{2}T/.test(sent)) {
     const a = Date.parse(sent);
     const b = Date.parse(back);
@@ -461,8 +466,19 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const rest: Json = {};
     if (plan.scheme.secondaryCategory) rest.secondaryCategoryId = plan.scheme.secondaryCategory.id;
     rest.colourRef = "";
-    for (const { name, value } of plan.scheme.fields) rest[name] = value;
-    if (plan.scheme.settings.length > 0) rest.schemeSettings = plan.scheme.settings.map(({ key, value }) => ({ key, value }));
+    // Each field and setting passes isSchemeField or isSchemeSetting again here, as a second guard (review O5). The
+    // first value of a name or a key wins.
+    const named = new Set<string>();
+    for (const { name, value } of plan.scheme.fields) {
+      if (named.has(name) || !isSchemeField(name, value)) continue;
+      named.add(name);
+      rest[name] = value;
+    }
+    const settings: { key: string; value: string | null }[] = [];
+    for (const setting of plan.scheme.settings) {
+      if (isSchemeSetting(setting) && !settings.some(({ key }) => key === setting.key)) settings.push({ key: setting.key, value: setting.value });
+    }
+    if (settings.length > 0) rest.schemeSettings = settings;
     return { ...rest, name: plan.schemeName, primaryCategoryId, insurers };
   };
 
@@ -484,22 +500,16 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         continue;
       }
       const back = readValue(name, read);
-      add(`Scheme: ${name}`, value, back, sameField(value, back));
+      add(`Scheme: ${name}`, value, back, sameField(name, value, back));
     }
     const readSettings = Array.isArray(read.schemeSettings) ? read.schemeSettings.filter(isObject) : [];
-    let hidden = 0;
-    for (const { key, value } of plan.scheme.settings) {
+    const sent = Array.isArray(body.schemeSettings) ? (body.schemeSettings as { key: string; value: string | null }[]) : [];
+    for (const { key, value } of sent) {
       const found = readSettings.find((item) => item.key === key);
-      if (!found && !input.settingsReadable) {
-        hidden += 1;
-        continue;
-      }
       add(`Scheme setting: ${key}`, value, found ? found.value : undefined, found !== undefined && same(value, found.value));
     }
-    const notes = hidden > 0 ? STEP_TEXT.settingsHidden(hidden) : undefined;
-    if (differ.length > 0) return tally.outcome({ state: "failed", reason: [STEP_TEXT.schemeDiffers(differ), notes].filter(Boolean).join(" ") });
-    const outcome = tally.outcome();
-    return notes ? { ...outcome, message: [outcome.message, notes].filter(Boolean).join(" ") } : outcome;
+    if (differ.length > 0) return tally.outcome({ state: "failed", reason: STEP_TEXT.schemeDiffers(differ) });
+    return tally.outcome();
   };
 
   const schemeStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
@@ -514,6 +524,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       insurers.push(id);
     }
     if (!plan.primaryCategory) return tally.outcome({ state: "failed", reason: "The scheme has no primary category." });
+    if (plan.scheme.settings.length > 0 && !input.settingsReadable) return tally.outcome({ state: "failed", reason: STEP_TEXT.settingsAccess });
     if (manifest.scheme.secondaryCategory && !plan.scheme.secondaryCategory) return tally.outcome({ state: "failed", reason: "The secondary category of the scheme has no target id." });
     const body = schemeBody(insurers, plan.primaryCategory.id);
     const label = `the scheme ${plan.schemeName}`;
