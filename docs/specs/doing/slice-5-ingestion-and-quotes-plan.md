@@ -1243,6 +1243,25 @@ Status: built, not merged (branch `feat/slice-5-review-collapse`, 2026-11-30). P
 - A marked fact no longer shows "This fact gives no value to the quote.". The text "not needed" on its line says the same. Three tests of Task 9n changed for the one line.
 - The counts omit "0 marked": a group with no mark shows "(N)".
 
+#### Task 9ad: review duplicates, cover field labels, in-play rows
+
+Status: built, not merged (branch `feat/slice-5-review-duplicates`, 2026-11-30). Nic's pub run (scheme 2313) and a bundle run showed five defects in the review and its copy as text.
+
+**What and why:**
+1. **Duplicate facts.** The one extract-facts call gave some facts twice: the same quote at the same line, with the same value. `readExtract` kept both, so each copy was mapped and shown, and each mapped copy said "Same answer from: <its own label>". `mergeSameFacts` (`facts.ts`) now keeps the first fact of each set of copies, before the units map the facts. So no disposition names a removed id. A copy has the same value, with white space folded, and the same span of each quote piece (`submissionLocator`). A quote that fits at more than one place stays, because code cannot prove one place. The first label stays. The extract call counts the copies in `merged`. The "Same answer from" list names each label once and never the fact of its own row.
+2. **Empty question label.** A fact mapped to a cover date showed "Question: ." `questionOf` (`review.ts`) gave no question for a cover destination. It now finds the question of control type InceptionDate or ExpiryDate, as `checkMapping` does. With no such question, the row shows `COVER_FIELD_LABELS`: "Inception date" or "Expiry date". The UI row and the copy both read `questionText`.
+3. **Mapped and "Not in play" together.** A split fact with one part in play and one part not in play showed a mapped row and a "Not in play" row. A split fact now shows one "Not in play" row only when no part is in play and no open decision holds the fact. A "Replaced" disposition beside a mapped one is already a blocking `many-dispositions` issue, so it needs no change.
+4. **Repeated "Shown because".** A rule can test one answer more than once, and the triggers of a page form one branch. `shownBecauseOf` (`shown-because.ts`) now removes a repeat of a condition (same name, value, and source) in a branch, and a repeat of a branch, in order.
+5. **Copy as text.** The copy now has a "Sources" section after the summary: each file of a bundle with its number, its parent email, its characters, and its not-read reason or pages not read; one file with its pages not read; the extract counts (given, kept, dropped, merged); and each failed unit with its pages. A "Dropped facts" section at the end lists each fact dropped at the quote check. Each unused fact also shows its value, so two facts of one quote can be told apart.
+
+**Files:** `facts.ts`, `review.ts`, `shown-because.ts`, `mapping-run.ts`, `review-text.ts`, `FactsReview.tsx`.
+
+**Tests:** `mergeSameFacts`: copies merge with the first label, different values stay, a quote at two places stays, two places stay, a quote not in the text stays. `readExtract` merges a copy and counts it. `buildReview`: a split fact with one part in play has no "Not in play" row, a split fact with no part in play has one, and a cover date names its field. `shownBecauseOf` names a repeated condition and a repeated branch once. `reviewText` copies the bundle files, the extract counts, a failed unit, the dropped facts, the pages not read of one file, and the value of an unused fact.
+
+**Deviations:**
+- The test of the review of T9e "shows the part in play as a row, and the other part as not in play" changed. It expected both rows. Defect 3 asks for the mapped row only.
+- In the bundle run, the four "Attachment" rows under "Not relevant" were four facts. The copy did not show their values. When the values are the same, the merge removes the copies. When each has its own value, such as one file name each, they are four facts and stay. The copy now shows the value of each.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.

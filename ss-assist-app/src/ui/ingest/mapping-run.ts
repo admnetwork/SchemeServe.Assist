@@ -1,7 +1,7 @@
 import type { FetchLike } from "../../client/auth";
 import { checkMapping } from "../../domain/ingest/check-mapping";
 import { parseUnitReply } from "../../domain/ingest/extraction";
-import { quoteMatcher, quotePieces, readFactQuote, type Disposition, type Fact, type Mapping } from "../../domain/ingest/facts";
+import { mergeSameFacts, quoteMatcher, quotePieces, readFactQuote, type Disposition, type Fact, type Mapping } from "../../domain/ingest/facts";
 import { curatedContext } from "../../domain/ingest/mapping-context";
 import { resolveDecisions, wantsClef, type ClefProposal, type ClefRefusal, type Decision } from "../../domain/ingest/resolve";
 import { isPlaceholder, setBehaviour, type QuoteType } from "../../domain/ingest/set-behaviour";
@@ -81,9 +81,10 @@ export function retryWait(waits: RetryWaits, retries: number): number {
 export type DroppedFact = { quote: string; value: string; label?: string };
 
 // One model call of the job, for the method badges. label is fixed text with names of the set only. dropped is the
-// count of dropped facts. droppedFacts lists each dropped fact that has a quote and a value.
+// count of dropped facts. droppedFacts lists each dropped fact that has a quote and a value. merged is the count of the
+// copies of a fact that code removed (Task 9ad).
 export type MappingCall =
-  | { kind: "extract"; model: string; task: "extract-facts"; durationMs: number; facts: number; dropped: number; droppedFacts: DroppedFact[] }
+  | { kind: "extract"; model: string; task: "extract-facts"; durationMs: number; facts: number; dropped: number; merged: number; droppedFacts: DroppedFact[] }
   | {
       kind: "unit";
       unitId: string;
@@ -236,8 +237,12 @@ function droppedFactOf(item: unknown): DroppedFact | null {
 
 // The reply of extract-facts, read strictly. Code checks each quote again, also each quote piece, and drops a fact whose
 // quote is not in the submission. dropped counts each drop of the route and of the browser. droppedFacts lists each one
-// with a quote and a value. Null when the reply is not one list of facts.
-export function readExtract(body: unknown, submission: string): { facts: Fact[]; dropped: number; droppedFacts: DroppedFact[]; model: string; durationMs: number } | null {
+// with a quote and a value. Code keeps one fact of each set of copies (mergeSameFacts). Null when the reply is not one
+// list of facts.
+export function readExtract(
+  body: unknown,
+  submission: string,
+): { facts: Fact[]; dropped: number; merged: number; droppedFacts: DroppedFact[]; model: string; durationMs: number } | null {
   if (!isObject(body) || !Array.isArray(body.facts) || !Array.isArray(body.dropped) || !isModel(body.model) || !isDuration(body.durationMs)) return null;
   const found = quoteMatcher(submission);
   const ids = new Set<string>();
@@ -267,7 +272,9 @@ export function readExtract(body: unknown, submission: string): { facts: Fact[];
     }
     facts.push(fact);
   }
-  return { facts, dropped, droppedFacts, model: body.model, durationMs: body.durationMs };
+  // Task 9ad: a copy of a fact goes before the units map the facts, so no disposition names it. A copy is no drop.
+  const kept = mergeSameFacts(facts, submission);
+  return { facts: kept, dropped, merged: facts.length - kept.length, droppedFacts, model: body.model, durationMs: body.durationMs };
 }
 
 // The reply of map-submission. dispositions is null when the route says that the model reply did not parse, when the
@@ -482,7 +489,7 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
     const fields = input.formFieldValues ?? 0;
     return { ok: false, text: fields > 0 ? MAPPING_TEXT.noFactsFromFields(fields) : MAPPING_TEXT.noFacts };
   }
-  calls.push({ kind: "extract", model: extract.model, task: "extract-facts", durationMs: extract.durationMs, facts: facts.length, dropped: extract.dropped, droppedFacts: extract.droppedFacts });
+  calls.push({ kind: "extract", model: extract.model, task: "extract-facts", durationMs: extract.durationMs, facts: facts.length, dropped: extract.dropped, merged: extract.merged, droppedFacts: extract.droppedFacts });
 
   const behaviour = setBehaviour(set, quoteType);
   const titles = new Map(behaviour.pages.map((page) => [page.pageId, page.title?.trim() || page.pageId]));

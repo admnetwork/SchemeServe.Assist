@@ -1,7 +1,7 @@
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteDraft } from "../quote/quote-answers";
 import { GATE_YES_CONVERSION, isNumberControl, type CheckedMapping } from "./check-mapping";
-import { foldWhiteSpace, QUOTE_PIECE_SEPARATOR, quotePieces, submissionFinder, submissionLocator, type Destination, type Disposition, type Fact, type MappedValue, type PieceSpan } from "./facts";
+import { COVER_FIELD_LABELS, foldWhiteSpace, QUOTE_PIECE_SEPARATOR, quotePieces, submissionFinder, submissionLocator, type Destination, type Disposition, type Fact, type MappedValue, type PieceSpan } from "./facts";
 import type { RowPart } from "./manual-rows";
 import { visionMarkOf, type VisionMark, type VisionPage } from "./page-vision";
 import { closedOf, type Closed, type Decision } from "./resolve";
@@ -147,7 +147,8 @@ export type DecidedFact = { id: string; label: string; value: string; decision: 
 export type PageGroup = { pageId: string; title: string; facts: FactView[]; decided?: DecidedFact[] };
 
 // A fact that is not relevant, replaced, or not in play, with its reason.
-export type UnusedFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; state: "not relevant" | "replaced" | "not in play"; reason: string; vision?: VisionMark; places?: number };
+// value is the value that the model gave the fact, so that the copy can tell two facts of one quote apart (Task 9ad).
+export type UnusedFact = { id: string; label: string; value?: string; excerpt: string; quote: QuoteSpan | null; state: "not relevant" | "replaced" | "not in play"; reason: string; vision?: VisionMark; places?: number };
 
 // A fact with a blocking issue that is not a decision. The message is fixed text from check-mapping.ts. question is the
 // model's question of a clarification that stays unresolved (Task 9n, sub-task 5). It is model text, so the review shows
@@ -186,7 +187,8 @@ const COVER_PAGE = { pageId: "cover", title: "Cover dates" };
 
 const NOT_IN_PLAY = "The question is not in play for these answers, so Core's check does not ask it.";
 
-// The question of a destination: its own name, the table of a cell, or the question of a client type.
+// The question of a destination: its own name, the table of a cell, the question of a client type, or the question of
+// the control type of a cover date. checkMapping sends a cover date to such a question when the set has one (Task 9ad).
 function questionOf(destination: Destination, behaviours: readonly QuestionBehaviour[], byName: ReadonlyMap<string, QuestionBehaviour>): QuestionBehaviour | null {
   switch (destination.kind) {
     case "question":
@@ -196,8 +198,10 @@ function questionOf(destination: Destination, behaviours: readonly QuestionBehav
       return byName.get(fold(`${destination.table}_${destination.column}`)) ?? byName.get(fold(destination.table)) ?? null;
     case "client":
       return behaviours.find((item) => item.controlType !== null && fold(item.controlType) === fold(`Client.${destination.type}`)) ?? null;
-    case "cover":
-      return null;
+    case "cover": {
+      const type = destination.field === "inceptionDate" ? "InceptionDate" : "ExpiryDate";
+      return behaviours.find((item) => item.controlType !== null && fold(item.controlType) === fold(type)) ?? null;
+    }
   }
 }
 
@@ -321,7 +325,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
     // A blocking issue comes first, so that a bad replacement is an open fact, not an unused one (review of Task 9p).
     const issue = (split ? blockingOther : blocking).get(fact.id);
     if (unusedState && issue === undefined) {
-      unused.push({ id: fact.id, label: fact.label, ...where(fact), state: disposition.state, reason: disposition.reason });
+      unused.push({ id: fact.id, label: fact.label, value: fact.value, ...where(fact), state: disposition.state, reason: disposition.reason });
       continue;
     }
     if (issue !== undefined) {
@@ -339,19 +343,28 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
     const mapped = own.filter((item): item is Extract<Disposition, { state: "mapped" }> => item.state === "mapped");
     if (mapped.length === 0) continue;
     if (!split && notInPlay.has(fact.id)) {
-      unused.push({ id: fact.id, label: fact.label, ...where(fact), state: "not in play", reason: NOT_IN_PLAY });
+      unused.push({ id: fact.id, label: fact.label, value: fact.value, ...where(fact), state: "not in play", reason: NOT_IN_PLAY });
       continue;
     }
     // Task 9r, sub-task 4: a gate Yes from a sum insured whose fact gives no number question its amount.
     const toNumber = mapped.some((item) => isNumberControl(questionOf(item.destination, behaviours, byName)?.controlType ?? null));
+    // The name that the check gives a question that is not in play: the question, with the row of a cell.
+    const ownerOf = (part: (typeof mapped)[number], question: QuestionBehaviour | null) =>
+      question === null ? null : fold(question.name + (part.destination.kind === "cell" ? `_Row#${part.destination.row}` : ""));
+    const outOfPlay = (part: (typeof mapped)[number]) => {
+      const owner = ownerOf(part, questionOf(part.destination, behaviours, byName));
+      return owner !== null && notInPlayNames.get(fact.id)?.has(owner) === true;
+    };
+    // Task 9ad: a split fact shows one "not in play" row only when no part is in play and no decision holds the fact. A
+    // part in play is a mapped row or a part of an open decision, so the fact is used.
+    if (split && mapped.every(outOfPlay)) {
+      if (!inDecision.has(fact.id)) unused.push({ id: fact.id, label: fact.label, value: fact.value, ...where(fact), state: "not in play", reason: NOT_IN_PLAY });
+      continue;
+    }
     for (const part of split ? mapped : mapped.slice(0, 1)) {
       const question = questionOf(part.destination, behaviours, byName);
-      // The name that the check gives a question that is not in play: the question, with the row of a cell.
-      const owner = question === null ? null : fold(question.name + (part.destination.kind === "cell" ? `_Row#${part.destination.row}` : ""));
-      if (split && owner !== null && notInPlayNames.get(fact.id)?.has(owner)) {
-        unused.push({ id: fact.id, label: fact.label, ...where(fact), state: "not in play", reason: NOT_IN_PLAY });
-        continue;
-      }
+      const owner = ownerOf(part, question);
+      if (split && outOfPlay(part)) continue;
       if (!answered.has(fact.id) && !changed.has(fact.id)) continue;
       if (owner !== null && ofWhich.has(`${fact.id} ${owner}`)) continue;
       const page = question === null ? COVER_PAGE : { pageId: question.pageId, title: titles.get(question.pageId) ?? question.pageId };
@@ -363,7 +376,8 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
         label: fact.label,
         ...where(fact),
         formName: question?.name ?? null,
-        questionText: question?.text ?? null,
+        // A cover date that no question takes shows the name of its field (Task 9ad).
+        questionText: question?.text ?? (part.destination.kind === "cover" ? COVER_FIELD_LABELS[part.destination.field] : null),
         value: shownValue(sent, question?.name ?? null, labels),
         conversion: part.conversion ?? null,
         changedByYou: changed.has(fact.id),
@@ -414,7 +428,8 @@ function withSameAnswers(rows: readonly FactView[], answerOf: ReadonlyMap<FactVi
     for (const item of together) {
       placed.add(item);
       const own = answerOf.get(item);
-      const others = together.filter((other) => other.id !== item.id && own !== undefined && answerOf.get(other)?.value === own.value).map((other) => other.label);
+      // The list never names the fact of the row (Task 9ad), and names each label once.
+      const others = [...new Set(together.filter((other) => other.id !== item.id && own !== undefined && answerOf.get(other)?.value === own.value).map((other) => other.label))];
       ordered.push(others.length === 0 ? item : { ...item, sameAnswer: others });
     }
   }

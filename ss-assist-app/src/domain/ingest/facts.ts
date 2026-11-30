@@ -38,6 +38,10 @@ export type ClientType = (typeof CLIENT_TYPES)[number];
 export const COVER_FIELDS = ["inceptionDate", "expiryDate"] as const;
 export type CoverField = (typeof COVER_FIELDS)[number];
 
+// The name of each cover date as the review shows it, when no question of the set takes the date (Task 9ad). The names
+// follow the fields of the request.
+export const COVER_FIELD_LABELS: Readonly<Record<CoverField, string>> = { inceptionDate: "Inception date", expiryDate: "Expiry date" };
+
 // Where a mapped value goes.
 // - question: a question by its FormName.
 // - part: one part of a composite question, such as "Surname" of a contact name (CRCS:539).
@@ -605,6 +609,23 @@ export function submissionLocator(text: string): (quote: string | readonly strin
 
 export function submissionFinder(text: string): (quote: string | readonly string[]) => PieceSpan[] | null {
   return lastOf(text).find;
+}
+
+// The facts with each copy of a fact removed (Task 9ad). The model can give one fact twice in one extract reply. A copy
+// has the same value, with white space folded, and its quote fits at the same place of the text: the same span of each
+// piece. The first fact stays, with its label and its id. A quote that fits at more than one place gives no proof of
+// one place, so such facts stay. A quote that is not in the text stays too.
+export function mergeSameFacts(facts: readonly Fact[], text: string): Fact[] {
+  const locate = submissionLocator(text);
+  const seen = new Set<string>();
+  return facts.filter((fact) => {
+    const location = locate(quotePieces(fact));
+    if (location === null || location.places !== 1) return true;
+    const key = `${location.spans.map((span) => `${span.start}-${span.end}`).join(",")} ${foldWhiteSpace(fact.value)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 // The quote check of the extract step, checkMapping, and the E3 scorer: true when quoteFinder finds the quote, or each

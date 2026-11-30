@@ -70,6 +70,23 @@ function sourceOf(name: string, value: string, input: ShownInput): ShownSource |
   return { kind: "default" };
 }
 
+// The key of a condition: the answer name, the value, and the source. Two conditions with one key say the same thing.
+function conditionKey(condition: ShownCondition): string {
+  return JSON.stringify([fold(condition.name), condition.value, condition.source]);
+}
+
+// The items with each repeat of a key removed, in order (Task 9ad). A rule can test the same answer more than once, and
+// the triggers of a page form one branch, so the same condition or branch can come more than once.
+function unique<T>(items: readonly T[], key: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const value = key(item);
+    if (seen.has(value)) return false;
+    seen.add(value);
+    return true;
+  });
+}
+
 // The reason of each question in play that a Show trigger brings into play, by its answer name in upper case.
 export function shownBecauseOf(set: QuestionSet, quoteType: QuoteType, input: ShownInput): Map<string, ShownBecause> {
   const decided = [...input.draft].flatMap(([name, answer]) => (DECIDED.has(answer.source) ? [[name, answer.value] as const] : []));
@@ -86,13 +103,19 @@ export function shownBecauseOf(set: QuestionSet, quoteType: QuoteType, input: Sh
   const reasons = new Map<string, ShownBecause>();
   for (const question of result.questions) {
     if (question.shownBy === undefined) continue;
-    const because: ShownBecause = question.shownBy.map((branch) =>
-      branch.conditions.map((condition) => ({
-        name: condition.name,
-        text: texts.get(fold(condition.name.replace(ROW_SUFFIX, ""))) ?? null,
-        value: condition.value,
-        source: condition.value === "" ? null : sourceOf(condition.name, condition.value, input),
-      })),
+    const because: ShownBecause = unique(
+      question.shownBy.map((branch) =>
+        unique(
+          branch.conditions.map((condition) => ({
+            name: condition.name,
+            text: texts.get(fold(condition.name.replace(ROW_SUFFIX, ""))) ?? null,
+            value: condition.value,
+            source: condition.value === "" ? null : sourceOf(condition.name, condition.value, input),
+          })),
+          conditionKey,
+        ),
+      ),
+      (branch) => branch.map(conditionKey).join("|"),
     );
     // A value with no certain source gives no line (review R2). An empty value is no answer, so it has no source.
     if (because.some((branch) => branch.some((condition) => condition.value !== "" && condition.source === null))) continue;

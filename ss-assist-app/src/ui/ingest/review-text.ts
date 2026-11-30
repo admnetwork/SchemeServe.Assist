@@ -1,6 +1,10 @@
 import type { ClosedBy, Decision } from "../../domain/ingest/resolve";
 import { closedValue, lineText, NO_AMOUNT_NOTE, type DecidedFact, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
+import { NOT_READ_TEXT, type BundleFile } from "../../domain/ingest/file-bundle";
+import type { UnreadPage } from "../../domain/ingest/pdf-layout";
+import type { Submission } from "../../domain/ingest/submission";
 import { plainText } from "../plain-text";
+import type { DroppedFact, MappingCall } from "./mapping-run";
 import { becauseLines, DECISION_TEXT, KIND_LABEL, STATUS_TEXT, type DecisionView, type PickRow } from "./DecisionRow";
 
 // The facts review as plain text (Task 9q, sub-task 3, 2026-11-30), so that a person can compare a run with a case
@@ -114,9 +118,64 @@ function section(title: string, lines: readonly string[]): string[] {
   return lines.length === 0 ? [] : ["", title, ...lines];
 }
 
+// What the copy names beside the review (Task 9ad): the submission with its files and its pages not read, the calls of
+// the model job, and the titles of the pages by page id.
+export type ReviewTextSources = { submission?: Submission; calls?: readonly MappingCall[]; titles?: ReadonlyMap<string, string> };
+
+// The most characters of a dropped quote in the copy.
+const DROPPED_QUOTE_MAX = 120;
+
+function unreadLines(pages: readonly UnreadPage[] | undefined): string[] {
+  return (pages ?? []).map((page) => `  Page ${page.page} not read: ${page.detail}`);
+}
+
+function fileLines(file: BundleFile): string[] {
+  const parts = [file.number === undefined ? `- ${file.name}.` : `- File ${file.number}: ${file.name}.`];
+  if (file.parent !== undefined) parts.push(`Attachment of file ${file.parent}.`);
+  if (file.notRead !== undefined) return [`${parts.join(" ")} Not read: ${NOT_READ_TEXT[file.notRead]}`];
+  parts.push(`${file.characters} characters.`);
+  return [parts.join(" "), ...unreadLines(file.unreadPages)];
+}
+
+// The Sources section: each file with what code read, the counts of the extract call, and each unit that failed.
+function sourceLines({ submission, calls = [], titles }: ReviewTextSources): string[] {
+  const lines: string[] = [];
+  if (submission !== undefined) {
+    if (submission.kind === "bundle") lines.push(...(submission.files ?? []).flatMap(fileLines));
+    else lines.push(`- ${submission.name}. ${submission.characters} characters.`, ...unreadLines(submission.unreadPages));
+    const vision = submission.visionPages ?? [];
+    if (vision.length > 0) lines.push(`  Pages read by the vision model: ${vision.map((page) => page.page).join(", ")}.`);
+  }
+  for (const call of calls) {
+    if (call.kind === "extract") {
+      const given = call.facts + call.dropped + call.merged;
+      lines.push(`- Extract: ${given} facts from the model. ${call.facts} kept. ${call.dropped} dropped at the quote check. ${call.merged} ${call.merged === 1 ? "copy" : "copies"} merged.`);
+    }
+    if (call.kind === "unit" && call.failure !== null) {
+      const pages = call.pageIds.map((id) => titles?.get(id) ?? id).join(", ");
+      lines.push(`- Unit ${call.number} failed (${call.failure.kind}). Pages: ${pages}.`);
+    }
+  }
+  return lines;
+}
+
+function short(text: string): string {
+  const folded = text.replace(/\s+/gu, " ").trim();
+  return folded.length <= DROPPED_QUOTE_MAX ? folded : `${folded.slice(0, DROPPED_QUOTE_MAX - 1)}…`;
+}
+
+function droppedLine(fact: DroppedFact): string {
+  return `- ${fact.label ?? "Fact"}: "${short(fact.quote)}". Value: ${fact.value}. Reason: The quote is not in the submission.`;
+}
+
 // The review as text. rows are the decisions as the review shows them. marks holds the issue key of each mark of the
-// person, by fact id (useIngest, notNeeded).
-export function reviewText(review: ReviewModel, rows: readonly { decision: Decision; view: DecisionView }[], marks: ReadonlyMap<string, string>): string {
+// person, by fact id (useIngest, notNeeded). sources adds the Sources and the Dropped facts sections (Task 9ad).
+export function reviewText(
+  review: ReviewModel,
+  rows: readonly { decision: Decision; view: DecisionView }[],
+  marks: ReadonlyMap<string, string>,
+  sources: ReviewTextSources = {},
+): string {
   const { counts } = review;
   let summary = `Summary: ${counts.facts} ${counts.facts === 1 ? "fact" : "facts"}. ${counts.mapped} mapped. ${counts.needYou} need you. ${counts.notRelevant} not relevant.`;
   if (counts.withIssue > 0) summary += ` ${counts.withIssue} with an issue.`;
@@ -128,10 +187,11 @@ export function reviewText(review: ReviewModel, rows: readonly { decision: Decis
     const line = doneLine(decision, view);
     return line === null ? [] : [`${line}.`, ...pickLines(view)];
   });
-  const unused = review.unused.map((item) => `- ${item.label}: ${where(item.excerpt, item.quote)}. State: ${UNUSED_STATE[item.state]}. Reason: ${item.reason}`);
+  const unused = review.unused.map((item) => `- ${item.label}: ${where(item.excerpt, item.quote)}.${item.value === undefined ? "" : ` Value: ${item.value}.`} State: ${UNUSED_STATE[item.state]}. Reason: ${item.reason}`);
   return [
     "Assist facts review",
     summary,
+    ...section("Sources", sourceLines(sources)),
     "",
     "Decisions",
     ...decisionLines(rows.filter(({ decision }) => decision.closed === null)),
@@ -141,5 +201,6 @@ export function reviewText(review: ReviewModel, rows: readonly { decision: Decis
     ...section("Facts that a failed unit may take", review.unplaced.map((item) => openLine(item, marks))),
     ...section("Mapped facts", mapped),
     ...section("Not relevant and replaced", unused),
+    ...section("Dropped facts", (sources.calls ?? []).flatMap((call) => (call.kind === "extract" ? call.droppedFacts.map(droppedLine) : []))),
   ].join("\n");
 }

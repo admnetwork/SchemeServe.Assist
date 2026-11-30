@@ -6,6 +6,8 @@ import { buildReview, type ReviewModel } from "../../domain/ingest/review";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
 import { optionLabels } from "../../domain/ingest/set-behaviour";
 import { quoteAnswers } from "../../domain/quote/quote-answers";
+import type { Submission } from "../../domain/ingest/submission";
+import type { MappingCall } from "./mapping-run";
 import { reviewText } from "./review-text";
 import { decisionView } from "./useIngest";
 
@@ -49,6 +51,8 @@ describe("reviewText", () => {
     // Two facts of the sample have the label "Start date": the mapped one and the replaced one.
     expect(lines.filter((line) => line.startsWith("- Start date:")).some((line) => line.includes("State: Replaced. Reason: A later line gives the start date."))).toBe(true);
     expect(lines.find((line) => line.startsWith("- Office hours:"))).toContain("State: Not relevant.");
+    // Task 9ad: an unused fact names its value, so that two facts of one quote can be told apart.
+    expect(lines.find((line) => line.startsWith("- Office hours:"))).toContain(". Value: closes at 5pm on Fridays. State:");
   });
 
   it("lists each open fact with its issue, and says when the person marked it as not needed", () => {
@@ -103,6 +107,50 @@ describe("reviewText", () => {
     expect(line).toContain("State: The model read the tick box. Code cannot prove it. Not accepted yet.");
     expect(line).toContain("Value: Yes (the model's reading, not proven by code).");
     expect(line).not.toContain("worked out by code");
+  });
+
+  // Task 9ad: the copy names the sources, the extract counts, the failed units, and the facts dropped at the quote check,
+  // so that a person can find the cause of a missing fact from the copy alone. Synthetic names and values only.
+  it("copies the files of a bundle, the extract counts, the failed units, and the dropped facts", () => {
+    const { review, rows } = sample();
+    const submission: Submission = {
+      name: "2 files",
+      kind: "bundle",
+      text: "File 1: note.eml\nSynthetic",
+      characters: 900,
+      files: [
+        { name: "note.eml", kind: "email", characters: 400, number: 1, attachments: 2 },
+        { name: "form.pdf", kind: "pdf", characters: 500, number: 2, parent: 1, unreadPages: [{ page: 3, reason: "rotated-text", detail: "The page has rotated or skewed text." }] },
+        { name: "plan.dwg", kind: "other", characters: 0, parent: 1, notRead: "kind" },
+      ],
+    };
+    const calls: MappingCall[] = [
+      { kind: "extract", model: "m", task: "extract-facts", durationMs: 1, facts: 14, dropped: 1, merged: 2, droppedFacts: [{ quote: "Roof: slate", value: "slate", label: "Roof" }] },
+      { kind: "unit", unitId: "u1", number: 1, pageIds: ["P1"], model: "m", task: "map-submission", durationMs: 1, failure: null },
+      { kind: "unit", unitId: "u2", number: 2, pageIds: ["P2", "P3"], model: null, task: "map-submission", durationMs: null, failure: { kind: "unavailable", durationMs: 1 } },
+    ];
+    const titles = new Map([["P2", "Cover"], ["P3", "Claims"]]);
+    const text = reviewText(review, rows, new Map(), { submission, calls, titles });
+    expect(text).toContain(
+      [
+        "Sources",
+        "- File 1: note.eml. 400 characters.",
+        "- File 2: form.pdf. Attachment of file 1. 500 characters.",
+        "  Page 3 not read: The page has rotated or skewed text.",
+        "- plan.dwg. Attachment of file 1. Not read: Assist cannot read this kind of file.",
+        "- Extract: 17 facts from the model. 14 kept. 1 dropped at the quote check. 2 copies merged.",
+        "- Unit 2 failed (unavailable). Pages: Cover, Claims.",
+      ].join("\n"),
+    );
+    expect(text.endsWith('Dropped facts\n- Roof: "Roof: slate". Value: slate. Reason: The quote is not in the submission.')).toBe(true);
+  });
+
+  it("copies the pages not read of one file", () => {
+    const { review, rows } = sample();
+    const submission: Submission = { name: "form.pdf", kind: "pdf", text: "Synthetic", characters: 9, unreadPages: [{ page: 2, reason: "no-text", detail: "The page has no text layer." }] };
+    const text = reviewText(review, rows, new Map(), { submission });
+    expect(text).toContain("Sources\n- form.pdf. 9 characters.\n  Page 2 not read: The page has no text layer.\n");
+    expect(text).not.toContain("Dropped facts");
   });
 });
 

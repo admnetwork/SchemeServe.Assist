@@ -62,6 +62,26 @@ describe("shownBecauseOf", () => {
     expect(reasons.get("REFNUMBER")?.[0]?.[0]?.source).toEqual({ kind: "clef" });
   });
 
+  // Task 9ad: a rule can test the same answer more than once. The reason names each condition once, in order.
+  it("names a repeated condition once, and a repeated branch once", () => {
+    const repeated = setOf([
+      page(
+        "Page1",
+        [q("Exempt", "Radio", { text: EXEMPT_TEXT, options: yesNo() }), q("Trade", "Text"), q("RefNumber", "Text", { required: true, text: "Reference number" })],
+        [
+          show("RefNumber", rule("Exempt", "EQUAL", "String", "No"), rule("Trade", "EQUAL", "String", "Tea room"), rule("Exempt", "EQUAL", "String", "No")),
+          show("RefNumber", rule("Exempt", "EQUAL", "String", "No"), rule("Trade", "EQUAL", "String", "Tea room")),
+        ],
+      ),
+    ]);
+    const answers = [
+      { factId: "f2", name: "Exempt", value: "No" },
+      { factId: "f3", name: "Trade", value: "Tea room" },
+    ];
+    const reasons = shownBecauseOf(repeated, "FirstPremium", { defaults: {}, answers, draft: NONE, now: NOW });
+    expect(reasons.get("REFNUMBER")?.map((branch) => branch.map((condition) => condition.name))).toEqual([["Exempt", "Trade"]]);
+  });
+
   it("gives no reason when the controlling answer changes and the question leaves play", () => {
     const draft: QuoteDraft = new Map([["Exempt", { value: "Yes", source: "person" }]]);
     const reasons = shownBecauseOf(set(), "FirstPremium", { defaults: {}, answers: [{ factId: "f2", name: "Exempt", value: "No" }], draft, now: NOW });
