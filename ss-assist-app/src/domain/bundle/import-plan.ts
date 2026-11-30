@@ -152,7 +152,7 @@ export const PLAN_TEXT = {
   settingsAccess:
     "Only an AdmSuperUser can import scheme settings: SchemeServe gives each new setting to AdmSuperUsers only, so an Administrator cannot read them back. Leave out the scheme step, or ask an AdmSuperUser to run the import.",
   shared: (environment: string) =>
-    `The new scheme shows in the shared schemes list of every account on ${environment}. No other account can use it without an approved sharing request.`,
+    `Shared on the source. Import creates the new scheme as not shared, because a shared scheme shows in the shared schemes list of every account on ${environment}. Tick Shared scheme on ${environment} by hand if this copy must be shared.`,
   schemeCounts: (fields: number, settings: number) => `${plural(fields, "field", "fields")} and ${plural(settings, "setting", "settings")} from the source.`,
 } as const;
 
@@ -774,8 +774,18 @@ function hasSchemeRecord(manifest: Manifest): boolean {
 function planScheme(manifest: Manifest, secondaryCategory: TargetItem | undefined, environment: EnvironmentName, settingsReadable: boolean): PlanScheme {
   const { fields = [], settings = [], leftOut = [] } = manifest.scheme;
   const keptFields: SchemeField[] = [];
+  let shared = false;
   for (const field of fields) {
-    if (isSchemeField(field.name, field.value) && !keptFields.some(({ name }) => name === field.name)) keptFields.push({ name: field.name, value: field.value });
+    if (!isSchemeField(field.name, field.value) || keptFields.some(({ name }) => name === field.name)) continue;
+    // Nic, 2026-11-30: a copy is created as not shared. A shared scheme shows in the shared list of every account
+    // (SchemesApi/DAL/SchemesDb.cs:179); another account can use it only after an approved sharing request
+    // (SchemesDb.cs:221-246, SchemesController.cs:65-71, :126-150).
+    if (field.name === "isSharedScheme" && field.value === true) {
+      shared = true;
+      keptFields.push({ name: field.name, value: false });
+      continue;
+    }
+    keptFields.push({ name: field.name, value: field.value });
   }
   const keptSettings: SchemeSetting[] = [];
   for (const setting of settings) {
@@ -788,9 +798,6 @@ function planScheme(manifest: Manifest, secondaryCategory: TargetItem | undefine
       ]
     : [PLAN_TEXT.noSchemeSettings];
   if (!settingsReadable && keptSettings.length > 0) notes.push(PLAN_TEXT.settingsAccess);
-  // A shared scheme shows in the shared list of every account (SchemesApi/DAL/SchemesDb.cs:179). Another account can
-  // use it only after an approved sharing request (SchemesDb.cs:221-246, SchemesController.cs:65-71, :126-150).
-  const shared = keptFields.some(({ name, value }) => name === "isSharedScheme" && value === true);
   return { fields: keptFields, settings: keptSettings, ...(secondaryCategory ? { secondaryCategory } : {}), notes, ...(shared ? { shared: PLAN_TEXT.shared(environment) } : {}) };
 }
 
