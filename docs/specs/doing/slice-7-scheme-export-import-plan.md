@@ -486,6 +486,15 @@ Status: done. Branch `feat/slice-7-mapping-review`, merged to `main` on 2026-11-
 
 #### Task 8: The import proposal
 
+Status: done. Branch `feat/slice-7-import-proposal`, not merged yet. Nic's manual check is open. `src/domain/bundle/import-plan.ts` builds the plan and the proposal. `src/ui/bundle/ImportProposal.tsx` shows it under the mapping review. Confirm stays off, also when the proposal is ready, because no step writes until Tasks 10 and 11. `design/README.md` lists where the build differs from E12 and E13. Decisions made while building:
+
+- A reference broken on the source too has the mapping state `broken`. The export reasons mark it: `REFERENCE_REASON.otherInsurer`, `noEndorsement`, and `noTemplate`, and `LOOKUP_UNMOVED_TEXT.forbidden` and `notFound` on the reference or in `unmoved`. A template name that the export did not check (`templatesUnread`) stays not resolved.
+- A broken lookup is an id, not a name, so it cannot move as it is. Each unit that needs it is left out, with the reason, and does not block. The person can pick a target lookup in the review to keep the unit. A source lookup id is never sent.
+- Templates have no step until Task 14. Each template unit is left out. Each unit that needs a template, by id or by document name, is blocked until the person leaves it out. A document name broken on the source does not block.
+- The insurer step lists only the insurers to create. An insurer of the new scheme that is not resolved blocks the scheme step. Removing an insurer leaves out each unit whose `insurerId` is that insurer. An added insurer must be one that Assist read from the target.
+- Pages and rules need the question-set settings unit, so leaving out the question-set step leaves out the rules too. A step that holds a part of a split lookup leaves out the whole lookup when it is left out.
+- The checks: the scheme name (`SchemesApi/Models/Schemes/Scheme.cs:62-63`, `[Required][MaxLength(64)]`), every id that a kept unit needs has a mapping, and three notes: empty lookups, references broken on the source, and units left out.
+
 **Description:** Code builds the proposal from the bundle and the mappings: the scheme name, the primary category, the insurers, and one step per kind per batch in this order: insurers, scheme, lookups, endorsements, question set save, optional Publish, rules. The person can rename the scheme, add or remove insurers, and leave out parts. Checks run. Confirm stays blocked while a check fails or a mapping is not resolved. No step runs yet.
 
 **Acceptance criteria:**
