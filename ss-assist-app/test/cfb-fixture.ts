@@ -26,13 +26,13 @@ export function utf16(text: string): Uint8Array {
   return out;
 }
 
-export function ascii(text: string): Uint8Array {
+export function ascii(text: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(text, (char) => char.charCodeAt(0) & 0xff);
 }
 
 // Writes a CFB file whose root storage holds the nodes. A node with damaged true gets a start sector past the end of
 // the file, so its stream cannot be read.
-export function buildCfb(nodes: CfbNode[]): Uint8Array {
+export function buildCfb(nodes: CfbNode[]): Uint8Array<ArrayBuffer> {
   const entries: Entry[] = [{ name: "Root Entry", type: 5, data: new Uint8Array(0), children: [], damaged: false, start: END, size: 0 }];
   const add = (node: CfbNode): number => {
     const index = entries.length;
@@ -139,7 +139,7 @@ function pad(bytes: Uint8Array): Uint8Array {
   return out;
 }
 
-function concat(chunks: readonly Uint8Array[]): Uint8Array {
+function concat(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
   let at = 0;
   for (const chunk of chunks) {

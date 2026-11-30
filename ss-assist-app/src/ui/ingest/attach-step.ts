@@ -35,8 +35,13 @@ export const ATTACH_STEP_TEXT = {
 // The file that the upload sends, under the submission's own name. With the original bytes of a dropped file, such as a
 // PDF or a DOCX, it sends those bytes under the dropped name. Without them it sends the text as Assist read it, in
 // UTF-8: a dropped .txt or .md keeps its name, and pasted text has the fixed name.
+// The file name of the transcript of a bundle (Task 18f). A bundle has no original file, so the attach uploads its
+// transcript, with the file headers, in UTF-8.
+export const BUNDLE_FILE_NAME = "submission-bundle.txt";
+
 export function submissionFile(submission: Submission, original?: OriginalFile): UploadFile {
   if (original !== undefined) return { name: uploadFileName(original.name), content: original };
+  if (submission.kind === "bundle") return { name: BUNDLE_FILE_NAME, content: new Blob([submission.text], { type: "text/plain" }) };
   const name = submission.kind === "pasted" ? PASTED_FILE_NAME : uploadFileName(submission.name);
   return { name, content: new Blob([submission.text], { type: "text/plain" }) };
 }

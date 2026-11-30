@@ -27,7 +27,7 @@ describe("cleanFileName", () => {
 
 describe("bundleText", () => {
   it("writes each file that code read under its header, in order, and numbers only those", () => {
-    const { text, files } = bundleText(parts);
+    const { text, files } = bundleText(parts)!;
     expect(text).toBe(
       [
         fileHeader(1, "broker-email.eml"),
