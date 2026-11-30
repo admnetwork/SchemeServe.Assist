@@ -26,7 +26,7 @@ import type { BundleRecord, SourceIdSlot } from "./types";
 export const TEMPLATES_BATCH = "templates-1.json";
 
 // The fields of the create body, DocumentTemplateInput (DTA/Models/DocumentTemplate.cs:62-111).
-const TEMPLATE_FIELDS = [
+export const TEMPLATE_FIELDS = [
   "schemeId",
   "insurerId",
   "name",
@@ -133,4 +133,39 @@ export function templateRecord({ documentTemplateId, record, file }: TemplateRea
   if (isPositiveInteger(body.schemeId)) slots.push({ path: "schemeId", idKind: "scheme", sourceId: body.schemeId });
   if (isPositiveInteger(body.insurerId)) slots.push({ path: "insurerId", idKind: "insurer", sourceId: body.insurerId });
   return { unit: { kind: "template", sourceId: documentTemplateId }, sourceIds: slots, body };
+}
+
+// The file extension of each template type. Core sets the extension of a template from its type on create
+// (DTA/BLL/DocumentTemplateTranslationService.cs:93-100), and the attach of a file refuses a file whose extension is not
+// that extension, by an exact compare, so in lower case (DTA/BLL/DocumentTemplateService.cs:207-213). FileType has these
+// four values only (DTA/Models/DocumentTemplate.cs:44-50).
+export const TEMPLATE_TYPE_EXTENSION: Readonly<Record<string, string>> = { PDF: "pdf", DOC: "doc", DOCX: "docx", QSD: "qsd" };
+
+// The file of a template record for Task 14, or why Assist does not upload it. Fixed text and names of the
+// bundle only. Assist checks it before any write of the template, so a refused file leaves nothing on the target.
+export type TemplateFile = { ok: true; extension: string; bytes: Uint8Array } | { ok: false; reason: string };
+
+export function templateFileOf(body: Record<string, unknown>, label: string): TemplateFile {
+  const type = body.type;
+  const file = body.file;
+  const expected = typeof type === "string" && Object.hasOwn(TEMPLATE_TYPE_EXTENSION, type) ? TEMPLATE_TYPE_EXTENSION[type] : undefined;
+  if (expected === undefined) {
+    const what = typeof type === "string" ? `the template type ${type} has no file extension in SchemeServe` : "the template has no type, so Assist cannot check the file extension";
+    return { ok: false, reason: `Assist cannot upload the file of ${label}: ${what}. SchemeServe takes the types PDF, DOC, DOCX, and QSD.` };
+  }
+  if (typeof file !== "object" || file === null || Array.isArray(file)) return { ok: false, reason: `Assist cannot upload the file of ${label}: the bundle holds no file for it.` };
+  const { fileExtension, size, base64 } = file as Record<string, unknown>;
+  if (fileExtension !== expected) {
+    return { ok: false, reason: `Assist cannot upload the file of ${label}: the template type ${type as string} needs the file extension ${expected}, and the file has the extension ${typeof fileExtension === "string" ? fileExtension : "none"}.` };
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = typeof base64 === "string" ? base64ToBytes(base64) : new Uint8Array();
+  } catch {
+    return { ok: false, reason: `Assist cannot upload the file of ${label}: its bytes in the bundle are not base64.` };
+  }
+  if (typeof base64 !== "string" || bytes.byteLength === 0 || bytes.byteLength !== size) {
+    return { ok: false, reason: `Assist cannot upload the file of ${label}: its bytes in the bundle do not match its size.` };
+  }
+  return { ok: true, extension: expected, bytes };
 }

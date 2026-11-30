@@ -39,6 +39,11 @@ export const MAX_ID = 2_147_483_647;
 // RulesApi/Controllers/RulesController.cs:16-18. Each one makes a record on the target, so it is a business write.
 // Only the create functions in schemes.ts, insurers.ts, data-lookups.ts, library.ts, and rules.ts send them.
 // POST /datalookups/fromfile and POST /insurers/{id}:uploadlogo are not here.
+// Template import (slice 7 Task 14): POST /documenttemplates/ creates a template. It is DocumentTemplateController.Post on
+// the root route (DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:13, :24-40, prefix from
+// RoutePrefixes.cs:39), so the route has the slash. POST /documenttemplates/{id}:uploaddocument moves an uploaded file
+// to the template (:125-160, DocumentTemplatesApi/BLL/DocumentTemplateService.cs:171-236). The file goes first through
+// POST /fileuploads/upload above. Only library.ts sends them. :uploadimage is not here.
 // A route with id true captures the id in group 1, and the id must be at most MAX_ID. A route with id false has no
 // capture group. allowlist.test.ts checks that each route with a capture group has id true.
 export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; id: boolean }>[] = Object.freeze([
@@ -57,6 +62,8 @@ export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; 
   Object.freeze({ method: "POST", pattern: /^\/datalookups\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/endorsements\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/rules\/$/, id: false }),
+  Object.freeze({ method: "POST", pattern: /^\/documenttemplates\/$/, id: false }),
+  Object.freeze({ method: "POST", pattern: /^\/documenttemplates\/([1-9][0-9]{0,9}):uploaddocument$/, id: true }),
 ]);
 
 // The check routes. A check is not a business write, so it is allowed on every environment, live included.

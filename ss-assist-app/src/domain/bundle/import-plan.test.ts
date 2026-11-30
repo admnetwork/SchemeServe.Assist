@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BLOCKED_UNITS, extraRule, keyOf, MANIFEST, OFFSET, plan, RESOLVING, variantPlan } from "../../../test/import-plan";
 import { validateProposal } from "../validate-proposal";
-import { importProposal, type ImportPlan } from "./import-plan";
+import { importProposal, planUnitKey, type ImportPlan } from "./import-plan";
 import { SAME_ID_KINDS } from "./mapping";
 import type { BundleRecord } from "./types";
 
@@ -20,7 +20,7 @@ function step(built: ImportPlan, key: string) {
 }
 
 describe("buildImportPlan: the steps", () => {
-  it("has one step per kind per batch, in the order insurers, scheme, lookups, endorsements, question set, Publish, rules", () => {
+  it("has one step per kind per batch, in the order insurers, scheme, lookups, endorsements, templates, question set, Publish, rules", () => {
     const built = READY();
     expect(built.steps.map(({ key }) => key)).toEqual([
       "insurers",
@@ -29,12 +29,13 @@ describe("buildImportPlan: the steps", () => {
       "lookups:lookups-1.json",
       "lookups:lookups-2.json",
       "endorsements:endorsements-1.json",
+      "templates:templates-1.json",
       "question-set:question-set-1.json",
       "publish",
       "rules:rules-1.json",
       "rules:rules-2.json",
     ]);
-    expect(built.steps.map(({ n }) => n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(built.steps.map(({ n }) => n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
   it("has no insurer step when no insurer is created", () => {
@@ -50,7 +51,9 @@ describe("buildImportPlan: the steps", () => {
     expect(lookups.count).toBe(1);
     expect(lookups.reused).toBe(1);
     expect(step(built, "endorsements:endorsements-1.json").count).toBe(2);
+    expect(step(built, "templates:templates-1.json").count).toBe(1);
     expect(step(built, "rules:rules-1.json").count).toBe(3);
+    expect(step(built, "rules:rules-2.json").count).toBe(1);
   });
 
   it("names the dependencies of each step by step number", () => {
@@ -58,10 +61,14 @@ describe("buildImportPlan: the steps", () => {
     expect(step(built, "scheme").dependsOn).toEqual([1]);
     expect(step(built, "lookups:lookups-2.json").dependsOn).toEqual([4]);
     expect(step(built, "endorsements:endorsements-1.json").dependsOn).toEqual([1, 2]);
-    expect(step(built, "question-set:question-set-1.json").dependsOn).toEqual([2, 4, 5]);
-    expect(step(built, "publish").dependsOn).toEqual([7]);
+    expect(step(built, "templates:templates-1.json").dependsOn).toEqual([2]);
+    // Page Documents names template 31, so the question set waits for the template step (Task 14).
+    expect(step(built, "question-set:question-set-1.json").dependsOn).toEqual([2, 4, 5, 7]);
+    expect(step(built, "publish").dependsOn).toEqual([8]);
     // Lookup 3 is reused, so rule 42 does not wait for a lookup step. Rule 44 needs the empty lookup.
-    expect(step(built, "rules:rules-1.json").dependsOn).toEqual([1, 2, 3, 6, 7]);
+    expect(step(built, "rules:rules-1.json").dependsOn).toEqual([1, 2, 3, 6, 8]);
+    // Rule 46 names template 31 by its document name.
+    expect(step(built, "rules:rules-2.json").dependsOn).toEqual([2, 7, 8]);
   });
 
   it("lists the source ids that each step needs", () => {
@@ -87,19 +94,74 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(open("scheme")).toEqual(["insurer 9"]);
     expect(open("endorsements:endorsements-1.json")).toEqual(["insurer 9"]);
     expect(open("rules:rules-1.json")).toEqual(["insurer 9", "lookup 14"]);
-    expect(open("rules:rules-2.json")).toEqual(["insurer 12", "template 31"]);
-    expect(open("question-set:question-set-1.json")).toEqual(["template 31"]);
+    expect(open("rules:rules-2.json")).toEqual(["insurer 12"]);
+    expect(open("question-set:question-set-1.json")).toEqual([]);
     const ids = validateProposal(proposalOf(built)).map(({ id }) => id);
     expect(ids).toContain("check:import:mappings");
     expect(ids.some((id) => id.startsWith("validate:"))).toBe(false);
   });
 
-  it("blocks a unit that needs a template, because template import comes in a later task", () => {
+  it("does not block a unit that needs a template that the bundle holds: the template step creates it (Task 14)", () => {
     const built = plan(RESOLVING);
+    expect(built.blocked.map(({ label }) => label)).toEqual(["Rule 45"]);
+    expect(built.leftOut.some(({ label }) => label === "Template Schedule")).toBe(false);
+    const need = step(built, "rules:rules-2.json").needs.find(({ idKind, sourceId }) => idKind === "template" && sourceId === 31);
+    expect(need).toMatchObject({ state: "create", open: false });
+  });
+
+  it("blocks a unit that names a template that the bundle does not hold, as before Task 14", () => {
+    const named = extraRule(53, 7, [{ path: "actions.0.parameters.0.value", idKind: "template", sourceId: 63, match: "DOCUMENTTEMPLATE_ID_63", at: 0 }], {
+      actions: [{ actionTypeId: 23, parameters: [{ name: "Template", value: "DOCUMENTTEMPLATE_ID_63" }] }],
+    });
+    const built = variantPlan(
+      { records: (records) => [...records, named.record], units: [named.unit], references: [{ kind: "template", sourceId: 63, name: "Old Schedule", held: false }] },
+      () => RESOLVING,
+      () => ({ leftOutUnits: BLOCKED_UNITS }),
+    );
     expect(built.ready).toBe(false);
-    const blocked = built.blocked.map(({ label }) => label);
-    expect(blocked).toEqual(expect.arrayContaining(["Rule 45", "Rule 46", "Page Documents"]));
-    expect(built.blocked.find(({ label }) => label === "Rule 46")?.open[0].reason).toMatch(/template/i);
+    const open = built.blocked.find(({ label }) => label === "Rule 53")?.open ?? [];
+    expect(open.map(({ idKind, sourceId }) => `${idKind} ${String(sourceId)}`)).toEqual(["template 63"]);
+    expect(open[0].reason).not.toMatch(/later task/i);
+  });
+
+  it("leaves out each unit that needs a template when the person leaves out the template step", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, leftOutSteps: ["templates:templates-1.json"] });
+    expect(step(built, "templates:templates-1.json").included).toBe(false);
+    const leftOut = new Map(built.leftOut.map(({ label, by, reason }) => [label, { by, reason }]));
+    expect(leftOut.get("Template Schedule")?.by).toBe("you");
+    for (const label of ["Page Documents", "Rule 46"]) {
+      expect(leftOut.get(label)?.by, label).toBe("dependency");
+      expect(leftOut.get(label)?.reason, label).toMatch(/Template Schedule/);
+    }
+    expect(built.ready).toBe(true);
+  });
+
+  // Review R1 of Task 14: a template whose file the step would refuse blocks the proposal before Confirm.
+  const badTemplate = (change: Record<string, unknown>) => (records: BundleRecord[]) =>
+    records.map((record) => (record.unit.kind === "template" ? { ...record, body: { ...(record.body as Record<string, unknown>), ...change } } : record));
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a type that does not match the file extension", { type: "DOCX" }],
+    ["a type that SchemeServe does not know", { type: "XLSX" }],
+    ["no file", { file: undefined }],
+    ["bytes that are not base64", { file: { fileExtension: "pdf", size: 3, base64: "%%%" } }],
+    ["bytes that do not match the size", { file: { fileExtension: "pdf", size: 99, base64: "QUJD" } }],
+  ])("blocks a template with %s, and is ready when the person leaves it out", (_name, change) => {
+    const built = variantPlan({ records: badTemplate(change) }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS }));
+    expect(built.ready).toBe(false);
+    const blocked = built.blocked.find(({ label }) => label === "Template Schedule");
+    expect(blocked?.open[0].reason).toMatch(/Schedule/);
+    const out = variantPlan({ records: badTemplate(change) }, () => RESOLVING, () => ({ leftOutUnits: [...BLOCKED_UNITS, planUnitKey({ kind: "template", sourceId: 31 })] }));
+    expect(out.ready).toBe(true);
+    const by = new Map(out.leftOut.map(({ label, by: reason }) => [label, reason]));
+    expect(by.get("Page Documents")).toBe("dependency");
+    expect(by.get("Rule 46")).toBe("dependency");
+  });
+
+  it("titles the template step with its count and batch, and lists the template names", () => {
+    const templates = step(READY(), "templates:templates-1.json");
+    expect(templates.title).toBe("Create 1 template from templates-1.json");
+    expect(templates.after).toEqual({ templates: ["Schedule"] });
   });
 
   it("is ready when the person leaves out each unit that needs an open mapping, and lists each unit left out with the reason", () => {
@@ -109,8 +171,8 @@ describe("buildImportPlan: blocked, then ready", () => {
     const proposal = proposalOf(built);
     expect(validateProposal(proposal)).toEqual([]);
     const leftOut = new Map(built.leftOut.map(({ label, by, reason }) => [label, { by, reason }]));
-    for (const label of ["Rule 45", "Rule 46", "Page Documents"]) expect(leftOut.get(label)?.by, label).toBe("you");
-    expect(leftOut.get("Template Schedule")?.reason).toMatch(/later task/i);
+    expect(leftOut.get("Rule 45")?.by).toBe("you");
+    for (const label of ["Rule 46", "Page Documents", "Template Schedule"]) expect(leftOut.has(label), label).toBe(false);
     for (const { reason } of built.leftOut) expect(reason).not.toBe("");
   });
 
@@ -132,7 +194,7 @@ describe("buildImportPlan: leaving out a part", () => {
       const item = step(built, key);
       expect(item.included, key).toBe(false);
       expect(item.leftOut?.by, key).toBe("dependency");
-      expect(item.leftOut?.reason, key).toMatch(/step 7/);
+      expect(item.leftOut?.reason, key).toMatch(/step 8/);
     }
     expect(built.ready).toBe(true);
     expect(validateProposal(proposalOf(built))).toEqual([]);
@@ -239,6 +301,7 @@ describe("importProposal", () => {
       "create",
       "create",
       "create",
+      "create",
       "question-set.save",
       "question-set.publish",
       "create",
@@ -250,8 +313,8 @@ describe("importProposal", () => {
   it("marks each left-out step as not included", () => {
     const proposal = proposalOf(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, leftOutSteps: ["question-set:question-set-1.json"] }));
     const included = new Map(proposal.change.steps.map(({ n, included }) => [n, included]));
-    expect(included.get(7)).toBe(false);
-    expect(included.get(9)).toBe(false);
+    expect(included.get(8)).toBe(false);
+    expect(included.get(10)).toBe(false);
     expect(included.get(2)).toBe(true);
   });
 });
@@ -283,7 +346,7 @@ describe("buildImportPlan: review fixes", () => {
     );
     expect(built.ready).toBe(false);
     expect(built.blocked.map(({ label, open }) => `${label}: ${open.map(({ idKind, sourceId }) => `${idKind} ${String(sourceId)}`).join(", ")}`)).toEqual(["Rule 47: risk-group 77"]);
-    expect(built.steps.find(({ key }) => key === "rules:rules-2.json")?.dependsOn).toContain(7);
+    expect(built.steps.find(({ key }) => key === "rules:rules-2.json")?.dependsOn).toContain(8);
   });
 
   it("shows the id when two open mappings share a name, such as one template of each insurer", () => {

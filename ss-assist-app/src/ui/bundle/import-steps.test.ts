@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
-import { BLOCKED_UNITS, COLUMNS, MANIFEST, OFFSET, RECORDS, RESOLVING, SCHEME_10A, SCHEME_FIELDS_10A, SCHEME_SETTINGS_10A, TARGET } from "../../../test/import-plan";
+import { BLOCKED_UNITS, COLUMNS, MANIFEST, OFFSET, RECORDS, RESOLVING, SCHEME_10A, SCHEME_FIELDS_10A, SCHEME_SETTINGS_10A, TARGET, TEMPLATE_31_BODY, TEMPLATE_BYTES } from "../../../test/import-plan";
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
@@ -8,6 +8,7 @@ import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/imp
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
+import { importResultMarkdown } from "./import-result";
 import { importRuns, STEP_TEXT, type MissingItem } from "./import-steps";
 
 // Slice 7 Task 10: the steps for insurers, the scheme, lookups, and endorsements. A fake Core on dev gives every new
@@ -25,6 +26,14 @@ function makeSession() {
   return opened.session;
 }
 
+// The two ids of an upload in the fake, as Guids. A counter makes each one new.
+function guid(n: number): string {
+  return `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+}
+
+// The extension that Core gives each template type (DocumentTemplateTranslationService.cs:93-100).
+const TYPE_EXTENSION: Record<string, string> = { PDF: "pdf", DOC: "doc", DOCX: "docx", QSD: "qsd" };
+
 // A fake Core with the target of the fixture: insurers 1007 and 1050, lookups 1003 and 1099.
 function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: () => number } = {}) {
   const insurers = new Map<number, Row>([
@@ -37,16 +46,39 @@ function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: ()
     [99 + OFFSET, { dataLookupId: 99 + OFFSET, displayName: "Synth Other", columns: COLUMNS, rows: [] }],
   ]);
   const endorsements = new Map<number, Row>();
+  // The templates, each with its file name when a file is attached. The file name is never a signed link here.
+  const templates = new Map<number, Row>();
+  // The uploads by message id: the file-name header and the bytes.
+  const uploads = new Map<string, { name: string; bytes: Uint8Array }>();
   let next = 70001;
+  let uploadCount = 0;
   const posts: { path: string; body: Row; at: number }[] = [];
   const page = (items: Row[]) => json(200, { skip: 0, size: 100, totalItemCount: items.length, items });
   const fake = fakeFetch(async (url, init) => {
     const { pathname, searchParams } = new URL(url);
     const method = init.method ?? "GET";
-    const body = init.body === undefined ? undefined : (JSON.parse(String(init.body)) as Row);
+    const raw = init.body instanceof Blob ? init.body : undefined;
+    const body = init.body === undefined ? undefined : raw ? { fileName: new Headers(init.headers).get("file-name"), size: raw.size } : (JSON.parse(String(init.body)) as Row);
     const failed = fail(method, pathname, body);
     if (method === "POST" && body) posts.push({ path: pathname, body, at: now() });
     if (failed) return failed;
+    let found: RegExpExecArray | null;
+    if (method === "POST" && pathname === "/fileuploads/upload" && raw) {
+      uploadCount += 1;
+      const ids = { correlationId: guid(uploadCount), messageId: guid(500 + uploadCount) };
+      uploads.set(ids.messageId, { name: String(body?.fileName), bytes: new Uint8Array(await raw.arrayBuffer()) });
+      return json(202, { ...ids, correlationUri: "https://api.dev.schemeserve.com/logs/status/x", messageUri: "https://api.dev.schemeserve.com/logs/status/x/y" });
+    }
+    if (method === "POST" && (found = /^\/documenttemplates\/(\d+):uploaddocument$/.exec(pathname))) {
+      const template = templates.get(Number(found[1]));
+      if (!template) return json(404, {});
+      const upload = uploads.get(String(body?.fileUploadMessageId));
+      if (!upload) return json(404, {});
+      if (!upload.name.endsWith(`.${String(template.fileExtension)}`)) return json(400, { title: "Invalid file upload for Document ID", status: 400 });
+      const history = Number(template.history) + 1;
+      templates.set(template.documentTemplateId as number, { ...template, history, file: upload.bytes });
+      return json(202, { status: "Complete" });
+    }
     const one = (store: Map<number, Row>, id: string) => {
       const record = store.get(Number(id));
       return record ? json(200, record) : json(404, {});
@@ -59,13 +91,24 @@ function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: ()
       else if (pathname === "/schemes/") schemes.set(id, { ...body, schemeId: id, accountId: 4471 });
       else if (pathname === "/datalookups/") lookups.set(id, { ...body, dataLookupId: id });
       else if (pathname === "/endorsements/") endorsements.set(id, { ...body, endorsementLibId: id });
+      else if (pathname === "/documenttemplates/") templates.set(id, { ...body, documentTemplateId: id, fileExtension: TYPE_EXTENSION[String(body.type)], history: 0, masterAccountId: 4471 });
       else return json(404, {});
-      const store = { "/insurers/": insurers, "/schemes/": schemes, "/datalookups/": lookups, "/endorsements/": endorsements }[pathname];
+      const store = { "/insurers/": insurers, "/schemes/": schemes, "/datalookups/": lookups, "/endorsements/": endorsements, "/documenttemplates/": templates }[pathname];
       return json(200, store?.get(id));
     }
     if ((match = /^\/insurers\/(\d+)$/.exec(pathname))) return one(insurers, match[1]);
     if ((match = /^\/schemes\/(\d+)$/.exec(pathname))) return one(schemes, match[1]);
     if ((match = /^\/endorsements\/(\d+)$/.exec(pathname))) return one(endorsements, match[1]);
+    if ((match = /^\/documenttemplates\/(\d+)$/.exec(pathname))) {
+      const record = templates.get(Number(match[1]));
+      if (!record) return json(404, {});
+      const { file, ...rest } = record;
+      return json(200, { ...rest, ...(file ? { fileUrl: `https://schemeservedevuk.blob.core.windows.net/archive/t_${String(record.history)}.pdf?sig=synthetic` } : {}) });
+    }
+    if (pathname === "/documenttemplates/") {
+      const scheme = Number(searchParams.get("Schemes"));
+      return page([...templates.values()].filter((item) => item.schemeId === scheme).map(({ documentTemplateId, name, insurerId, type }) => ({ documentTemplateId, name, insurerId, type })));
+    }
     if ((match = /^\/datalookups\/(\d+)$/.exec(pathname))) {
       const record = lookups.get(Number(match[1]));
       if (!record) return json(404, {});
@@ -90,7 +133,7 @@ function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: ()
   });
   const session = makeSession();
   const api = createApiClient(session, { fetch: fake.fetch });
-  return { api, fake, posts, insurers, schemes, lookups, endorsements, session };
+  return { api, fake, posts, insurers, schemes, lookups, endorsements, templates, uploads, session };
 }
 
 // The fixture of Task 8 with a whole held lookup 6 in lookups-1.json. The split lookup 5 is left out, with the units
@@ -106,7 +149,10 @@ const MANIFEST_6: Manifest = {
   units: [{ kind: "lookup", sourceId: 6, batch: "lookups-1.json" } as ManifestUnit, ...MANIFEST.units],
   references: [...MANIFEST.references, { kind: "lookup", sourceId: 6, name: "Synth Rates", held: true }],
 };
-const LEFT_OUT = [...BLOCKED_UNITS, planUnitKey({ kind: "lookup", sourceId: 5 })];
+// Template 31 is left out here, so that the tests of Task 10 keep their writes. The tests of Task 14 put it back.
+const TEMPLATE_31 = planUnitKey({ kind: "template", sourceId: 31 });
+const LEFT_OUT = [...BLOCKED_UNITS, planUnitKey({ kind: "lookup", sourceId: 5 }), TEMPLATE_31];
+const WITH_TEMPLATES = LEFT_OUT.filter((key) => key !== TEMPLATE_31);
 
 function setup(
   edits: Partial<ImportEdits> = {},
@@ -768,5 +814,252 @@ describe("importRuns: the fields and settings of the scheme (Task 10a)", () => {
     expect(step?.after).toMatchObject({ secondaryCategoryId: 3, fields: 10, settings: 3 });
     const older = setup().plan.steps.find(({ kind }) => kind === "scheme");
     expect(older?.notes).toEqual([PLAN_TEXT.noSchemeSettings]);
+  });
+});
+
+// Slice 7 Task 14: the template step. The template of the fixture is template 31 under insurer 7, with a small
+// synthetic file. Core gives each new template an id far from every source id.
+describe("importRuns: templates (Task 14)", () => {
+  const withTemplates = (edits: Partial<ImportEdits> = {}, records: BundleRecord[] = RECORDS_6) => setup({ leftOutUnits: WITH_TEMPLATES, ...edits }, records);
+  const templateRecord = (change: Record<string, unknown>) => RECORDS_6.map((record) => (record.unit.kind === "template" ? { ...record, body: { ...TEMPLATE_31_BODY, ...change } } : record));
+  const templatePosts = (core: ReturnType<typeof fakeCore>) => core.posts.filter(({ path }) => path.startsWith("/documenttemplates") || path === "/fileuploads/upload");
+
+  it("runs the template step after the endorsements and before the question set", () => {
+    const keys = withTemplates().plan.steps.map(({ key }) => key);
+    expect(keys.indexOf("templates:templates-1.json")).toBe(keys.indexOf("endorsements:endorsements-1.json") + 1);
+    expect(keys.indexOf("question-set:question-set-1.json")).toBe(keys.indexOf("templates:templates-1.json") + 1);
+  });
+
+  it("uploads the file, creates the template on the new scheme under the mapped insurer, attaches the file, and reads it back", async () => {
+    const core = fakeCore();
+    const { stateOf, map, result } = await run(core, withTemplates());
+    const schemeId = entryOf(map, mappingKey("scheme", 501))?.targetId;
+    expect(templatePosts(core).map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/fileuploads/upload", "/documenttemplates/", "/documenttemplates/{id}:uploaddocument"]);
+    const [upload, create, attach] = templatePosts(core);
+    expect(upload.body).toEqual({ fileName: "documenttemplate.pdf", size: TEMPLATE_BYTES.byteLength });
+    const { file: _file, schemeId: _scheme, insurerId: _insurer, ...settings } = TEMPLATE_31_BODY;
+    expect(create.body).toEqual({ ...settings, schemeId, insurerId: 7 + OFFSET });
+    const id = entryOf(map, mappingKey("template", 31))?.targetId;
+    expect(id).toBeDefined();
+    expect(attach.path).toBe(`/documenttemplates/${String(id)}:uploaddocument`);
+    expect([...(core.uploads.values())][0].bytes).toEqual(TEMPLATE_BYTES);
+    expect(stateOf("templates:templates-1.json")?.state).toBe("done");
+    const rows = result.readBack.filter(({ field }) => field.startsWith("Template Schedule"));
+    expect(rows.map(({ field }) => field)).toEqual(expect.arrayContaining(["Template Schedule: name", "Template Schedule: type", "Template Schedule: file"]));
+    expect(rows.filter(({ matches }) => !matches)).toEqual([]);
+  });
+
+  it("puts the source key and the new id of each template in the import map, at once, for Task 11", async () => {
+    const core = fakeCore();
+    const { map, saved } = await run(core, withTemplates());
+    const entry = entryOf(map, mappingKey("template", 31));
+    expect(entry).toMatchObject({ idKind: "template", sourceId: 31, name: "Schedule", how: "created" });
+    expect(entry?.targetId).not.toBe(31);
+    // The map with the template is saved before the attach.
+    const attachAt = core.fake.calls.findIndex(({ url }) => url.includes(":uploaddocument"));
+    expect(attachAt).toBeGreaterThan(-1);
+    expect(saved.some((item) => entryOf(item, mappingKey("template", 31)) !== undefined)).toBe(true);
+  });
+
+  it("sends no source id in a template write body, and keeps insurer 0 as 0", async () => {
+    const core = fakeCore();
+    await run(core, withTemplates({}, templateRecord({ insurerId: 0 }).map((record) => (record.unit.kind === "template" ? { ...record, sourceIds: record.sourceIds.filter(({ idKind }) => idKind !== "insurer") } : record))));
+    const create = core.posts.find(({ path }) => path === "/documenttemplates/");
+    expect(create?.body.insurerId).toBe(0);
+    for (const { path, body } of core.posts) for (const id of idValues(body)) expect(SOURCE_IDS.has(id) && id !== 4, `${path} ${id}`).toBe(false);
+    expect(create?.body).not.toHaveProperty("documentTemplateId");
+    expect(create?.body).not.toHaveProperty("file");
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a type of DOCX with a pdf file", { type: "DOCX" }],
+    ["a type that Core does not know", { type: "XLSX" }],
+    ["no type", { type: undefined }],
+    ["a file extension in capitals", { file: { ...TEMPLATE_31_BODY.file, fileExtension: "PDF" } }],
+  ])("refuses before the upload %s, and creates no template", async (_name, change) => {
+    const core = fakeCore();
+    const { stateOf, map } = await run(core, withTemplates({}, templateRecord(change)));
+    expect(templatePosts(core)).toEqual([]);
+    const step = stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/Schedule/);
+    expect(step?.message).toMatch(/extension/);
+    expect(entryOf(map, mappingKey("template", 31))).toBeUndefined();
+    expect(stateOf("question-set:question-set-1.json")?.state).toBe("not run");
+  });
+
+  it("refuses before the upload a file whose bytes do not match its size", async () => {
+    const core = fakeCore();
+    const { stateOf } = await run(core, withTemplates({}, templateRecord({ file: { ...TEMPLATE_31_BODY.file, size: 99 } })));
+    expect(templatePosts(core)).toEqual([]);
+    expect(stateOf("templates:templates-1.json")?.state).toBe("failed");
+  });
+
+  it("fails as not created, and names the size, when the upload gets 413", async () => {
+    const core = fakeCore((method, path) => (method === "POST" && path === "/fileuploads/upload" ? new Response("", { status: 413 }) : undefined));
+    const { stateOf, map } = await run(core, withTemplates());
+    expect(core.posts.some(({ path }) => path === "/documenttemplates/")).toBe(false);
+    const step = stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/413/);
+    expect(step?.message).toMatch(/MB/);
+    expect(step?.message).toMatch(/not created/);
+    expect(entryOf(map, mappingKey("template", 31))).toBeUndefined();
+  });
+
+  it("stops before any template write when the new scheme has a template of the same name and insurer that the map does not have", async () => {
+    const core = fakeCore();
+    const first = await run(core);
+    const schemeId = entryOf(first.map, mappingKey("scheme", 501))?.targetId ?? 0;
+    core.templates.set(80010, { documentTemplateId: 80010, schemeId, insurerId: 7 + OFFSET, name: "Schedule", type: "PDF", fileExtension: "pdf", history: 0 });
+    const second = await run(core, withTemplates(), first.map);
+    expect(templatePosts(core)).toEqual([]);
+    expect(second.stateOf("templates:templates-1.json")?.state).toBe("outcome unknown");
+    expect(second.stateOf("templates:templates-1.json")?.message).toMatch(/80010/);
+  });
+
+  it("continues from the import map on a second run: it creates no template again, and reads the template and its file", async () => {
+    const core = fakeCore();
+    const first = await run(core, withTemplates());
+    const before = core.posts.length;
+    const second = await run(core, withTemplates(), first.map);
+    expect(core.posts.slice(before)).toEqual([]);
+    expect(second.stateOf("templates:templates-1.json")?.state).toBe("done");
+    expect(second.stateOf("templates:templates-1.json")?.message).toMatch(/Already on the target/);
+  });
+
+  it("uploads and attaches the file on a second run when the template of the map has no file, and creates no template again", async () => {
+    let attaches = 0;
+    const core = fakeCore((method, path) => (method === "POST" && path.endsWith(":uploaddocument") && ++attaches === 1 ? json(500, {}) : undefined));
+    const first = await run(core, withTemplates());
+    expect(first.stateOf("templates:templates-1.json")?.state).toBe("outcome unknown");
+    expect(entryOf(first.map, mappingKey("template", 31))).toBeDefined();
+    const before = core.posts.length;
+    const second = await run(core, withTemplates(), first.map);
+    expect(core.posts.slice(before).map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/fileuploads/upload", "/documenttemplates/{id}:uploaddocument"]);
+    expect(second.stateOf("templates:templates-1.json")?.state).toBe("done");
+  });
+
+  it("names a template of the map that is not on the target as missing, and does not create it again", async () => {
+    const core = fakeCore();
+    const first = await run(core, withTemplates());
+    const id = entryOf(first.map, mappingKey("template", 31))?.targetId ?? 0;
+    core.templates.delete(id);
+    const before = core.posts.length;
+    const second = await run(core, withTemplates(), first.map);
+    expect(core.posts.slice(before)).toEqual([]);
+    expect(second.stateOf("templates:templates-1.json")?.state).toBe("failed");
+    expect(second.missing).toEqual([expect.objectContaining({ key: mappingKey("template", 31), targetId: id })]);
+  });
+
+  it("fails the step when the read-back of the settings differs, and names the field with no value", async () => {
+    const core = fakeCore((method, path) => {
+      if (method !== "GET" || !/^\/documenttemplates\/\d+$/.test(path)) return undefined;
+      const record = core.templates.get(Number(path.split("/")[2]));
+      return record ? json(200, { ...record, file: undefined, enabled: false, fileUrl: "https://schemeservedevuk.blob.core.windows.net/archive/t.pdf?sig=s" }) : undefined;
+    });
+    const { stateOf } = await run(core, withTemplates());
+    const step = stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/enabled/);
+    expect(stateOf("question-set:question-set-1.json")?.state).toBe("not run");
+  });
+
+  it("fails the step when the read-back has no file", async () => {
+    const core = fakeCore((method, path) => (method === "POST" && path.endsWith(":uploaddocument") ? json(202, {}) : undefined));
+    const { stateOf } = await run(core, withTemplates());
+    const step = stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/no file/);
+  });
+
+  // Review R2 of Task 14: the two writes that may have been sent when Core gives no clear answer.
+  const timeout = () => {
+    throw new DOMException("The write took too long.", "TimeoutError");
+  };
+  const leftBy = (core: ReturnType<typeof fakeCore>, ids: number[]) => (_method: string, _path: string, body: Row | undefined) => {
+    for (const id of ids) core.templates.set(id, { ...body, documentTemplateId: id, fileExtension: "pdf", history: 0 });
+  };
+
+  it("keeps the one template that a failed create left, names the unused upload, and attaches only on the next run", async () => {
+    let creates = 0;
+    const core: ReturnType<typeof fakeCore> = fakeCore((method, path, body) => {
+      if (method !== "POST" || path !== "/documenttemplates/" || ++creates !== 1) return undefined;
+      leftBy(core, [80020])(method, path, body);
+      return json(500, {});
+    });
+    const first = await run(core, withTemplates());
+    const step = first.stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("outcome unknown");
+    expect(step?.message).toMatch(/80020/);
+    // The upload of the first run is not used. The message names its ids, so that someone can clean it up.
+    expect(step?.message).toContain(guid(1));
+    expect(step?.message).toContain(guid(501));
+    expect(entryOf(first.map, mappingKey("template", 31))?.targetId).toBe(80020);
+    const before = core.posts.length;
+    const second = await run(core, withTemplates(), first.map);
+    expect(core.posts.slice(before).map(({ path }) => path)).toEqual(["/fileuploads/upload", "/documenttemplates/80020:uploaddocument"]);
+    expect(second.stateOf("templates:templates-1.json")?.state).toBe("done");
+  });
+
+  it.each<[string, number[], () => Response]>([
+    ["a timeout that left no template", [], timeout],
+    ["a 500 that left no template", [], () => json(500, {})],
+    ["a 500 that left two templates", [80021, 80022], () => json(500, {})],
+  ])("gives outcome unknown after %s, puts no template in the map, and names the unused upload", async (_name, left, answer) => {
+    const core: ReturnType<typeof fakeCore> = fakeCore((method, path, body) => {
+      if (method !== "POST" || path !== "/documenttemplates/") return undefined;
+      leftBy(core, left)(method, path, body);
+      return answer();
+    });
+    const { stateOf, map } = await run(core, withTemplates());
+    const step = stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("outcome unknown");
+    expect(step?.message).toContain(guid(501));
+    expect(entryOf(map, mappingKey("template", 31))).toBeUndefined();
+    expect(core.posts.some(({ path }) => path.endsWith(":uploaddocument"))).toBe(false);
+  });
+
+  it("is done when a failed attach took effect: the read gives a file link", async () => {
+    const core: ReturnType<typeof fakeCore> = fakeCore((method, path) => {
+      const found = /^\/documenttemplates\/(\d+):uploaddocument$/.exec(path);
+      if (method !== "POST" || !found) return undefined;
+      const template = core.templates.get(Number(found[1]));
+      if (template) core.templates.set(Number(found[1]), { ...template, history: 1, file: TEMPLATE_BYTES });
+      return json(502, {});
+    });
+    const { stateOf, result } = await run(core, withTemplates());
+    expect(stateOf("templates:templates-1.json")?.state).toBe("done");
+    expect(result.readBack.filter(({ matches }) => !matches)).toEqual([]);
+  });
+
+  it("gives outcome unknown when a timeout on the attach left no file, and names the unused upload", async () => {
+    const core = fakeCore((method, path) => (method === "POST" && path.endsWith(":uploaddocument") ? timeout() : undefined));
+    const { stateOf, map } = await run(core, withTemplates());
+    const step = stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("outcome unknown");
+    expect(step?.message).toContain(guid(501));
+    expect(entryOf(map, mappingKey("template", 31))).toBeDefined();
+  });
+
+  it("keeps the signed file link out of the outcome, the read-back, the saved maps, and the result download (review O3)", async () => {
+    const core = fakeCore();
+    const setupResult = withTemplates();
+    const { result, saved, map, stateOf } = await run(core, setupResult);
+    expect(stateOf("templates:templates-1.json")?.state).toBe("done");
+    const texts = [JSON.stringify(result), JSON.stringify(result.readBack), ...saved.map((item) => JSON.stringify(item)), importResultMarkdown(setupResult.plan, { result, loadAgain: false }, map)];
+    for (const text of texts) {
+      expect(text).not.toContain("sig=");
+      expect(text).not.toContain("blob.core.windows.net");
+    }
+  });
+
+  it("waits the write gap before the upload, the create, and the attach", async () => {
+    let clock = 0;
+    const core = fakeCore(() => undefined, { now: () => clock });
+    await run(core, withTemplates(), undefined, { writeGapMs: 1000, now: () => clock, sleep: async (ms) => void (clock += ms) });
+    const times = core.posts.map(({ at }) => at);
+    expect(times).toHaveLength(9);
+    for (let at = 1; at < times.length; at += 1) expect(times[at] - times[at - 1]).toBeGreaterThanOrEqual(1000);
   });
 });

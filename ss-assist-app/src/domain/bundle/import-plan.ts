@@ -4,17 +4,19 @@ import type { Destination, Issue, Proposal, RecordValues, Source, Step } from ".
 import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
+import { templateFileOf } from "./templates";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
 // The import proposal, slice 7 Task 8. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 8, and
 // "Id switching, for every task". Spec: "The loop" (import), and Nic's answers of 2026-11-29 and 2026-11-30.
 // Code builds the proposal from the bundle and the reviewed mappings. It has one step per kind per batch, in this order:
-// insurers, the scheme, lookups, endorsements, the question-set save, Publish (off by default), and rules.
-// Templates have no step yet. Task 14 adds the template step before the question set. Until then each template unit is
-// left out, and each unit that needs a template is blocked, so that the person can leave it out (Nic, 2026-11-30).
+// insurers, the scheme, lookups, endorsements, templates, the question-set save, Publish (off by default), and rules.
+// Task 14 added the template step before the question set (Nic, 2026-11-30). A held template is created there. A unit
+// that names a template that the bundle does not hold is blocked, or does not block when the reference is broken on
+// the source too, as Task 8 decided.
 // The person can rename the scheme, add or remove insurers, leave out a step, and leave out single units. A unit that
 // needs an item that is left out is left out too, with the reason. A unit that needs an id with no mapping is blocked.
-// No step runs in this task. Tasks 10 and 11 add the writes. The plan holds ids and names only.
+// The plan writes nothing. Tasks 10, 14, and 11 add the writes. The plan holds ids and names only.
 
 export type ImportEdits = {
   // Undefined keeps the name of the source scheme.
@@ -36,7 +38,7 @@ export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], l
 // Core's check of the scheme name: [Required][MaxLength(64)] (SchemesApi/Models/Schemes/Scheme.cs:62-63).
 export const SCHEME_NAME_MAX = 64;
 
-export type ImportStepKind = "insurers" | "scheme" | "empty-lookups" | "lookups" | "endorsements" | "question-set" | "publish" | "rules";
+export type ImportStepKind = "insurers" | "scheme" | "empty-lookups" | "lookups" | "endorsements" | "templates" | "question-set" | "publish" | "rules";
 
 // A source id that a step needs, with its mapping. `open` is true when it has no mapping that the import can use.
 export type NeededId = {
@@ -56,8 +58,7 @@ export type NeededId = {
 // - dependency: the unit needs an item that is left out.
 // - insurer: the person removed the insurer of the unit from the new scheme.
 // - broken: the unit needs an id that is broken on the source too. A source id is never sent.
-// - later-task: a template. Template import comes in Task 14.
-export type LeftOutBy = "you" | "dependency" | "insurer" | "broken" | "later-task";
+export type LeftOutBy = "you" | "dependency" | "insurer" | "broken";
 
 export type LeftOutUnit = { key: string; label: string; by: LeftOutBy; reason: string };
 
@@ -136,9 +137,8 @@ export function planUnitKey(unit: Pick<UnitKey, "kind" | "sourceId">): string {
 }
 
 export const PLAN_TEXT = {
-  template: "Template import comes in a later task (Task 14). Leave out this unit, or wait for that task.",
-  templateUnit: "Template import comes in a later task (Task 14).",
   missing: "The mapping review has no mapping for this id.",
+  badTemplate: "Leave out this template and each unit that needs it, or export the template again.",
   brokenLookup: (label: string) =>
     `Needs ${label}, which is broken on the source too. Assist never sends a source id, and no lookup of the target is picked for it. Pick a lookup in the mapping review to keep this unit.`,
   insurer: (name: string) => `The new scheme does not get the insurer ${name}.`,
@@ -364,6 +364,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
   const stepKinds: [ImportStepKind, UnitKind[]][] = [
     ["lookups", ["lookup"]],
     ["endorsements", ["endorsement"]],
+    ["templates", ["template"]],
     ["question-set", ["question-set", "page"]],
     ["rules", ["rule"]],
   ];
@@ -399,6 +400,8 @@ export function buildImportPlan({ manifest, records, review, environment, target
         return mapping.create?.kind === "empty-lookup" ? `empty-lookup:${mapping.key}` : mapping.sourceId === null ? undefined : planUnitKey({ kind: "lookup", sourceId: mapping.sourceId });
       case "endorsement":
         return mapping.sourceId === null ? undefined : planUnitKey({ kind: "endorsement", sourceId: mapping.sourceId });
+      case "template":
+        return mapping.sourceId === null ? undefined : planUnitKey({ kind: "template", sourceId: mapping.sourceId });
       case "risk-group":
         // With no question-set unit, nothing creates the risk group. The key names no unit, so the unit that needs it
         // is left out, as for a held endorsement or lookup with no record.
@@ -413,8 +416,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
   const leftSteps = new Set(edits.leftOutSteps);
   const leftUnits = new Set(edits.leftOutUnits);
   for (const unit of units.values()) {
-    if (unit.kind === "template") left.set(unit.key, { by: "later-task", reason: PLAN_TEXT.templateUnit, causes: [] });
-    else if (leftUnits.has(unit.key)) left.set(unit.key, { by: "you", reason: PLAN_TEXT.you, causes: [] });
+    if (leftUnits.has(unit.key)) left.set(unit.key, { by: "you", reason: PLAN_TEXT.you, causes: [] });
     else {
       const step = unit.steps.find((index) => leftSteps.has(drafts[index].key));
       if (step !== undefined) left.set(unit.key, { by: "you", reason: PLAN_TEXT.youStep(step + 1), causes: [step + 1] });
@@ -459,7 +461,6 @@ export function buildImportPlan({ manifest, records, review, environment, target
       return { key, idKind, sourceId, name: "", state: "missing", open: true, reason: PLAN_TEXT.missing };
     }
     const base = { key, idKind: mapping.idKind, sourceId: mapping.sourceId, name: mapping.name, state: mapping.state };
-    if (mapping.idKind === "template" && mapping.state !== "broken") return { ...base, open: true, reason: PLAN_TEXT.template };
     const open = mapping.state === "choice" || mapping.state === "unresolved";
     return { ...base, ...(mapping.target ? { target: mapping.target } : {}), open, ...(mapping.reason ? { reason: mapping.reason } : {}) };
   };
@@ -485,6 +486,19 @@ export function buildImportPlan({ manifest, records, review, environment, target
     }
     return list;
   };
+  // The template units whose file the template step would refuse (review R1 of Task 14): the type, the file extension,
+  // the base64, and the size. Each one is open on the unit itself, so the proposal is not ready until the person leaves
+  // it out. The step runs the same check again before any write.
+  const badFiles = new Map<string, NeededId>();
+  for (const record of records) {
+    if (record.unit.kind !== "template") continue;
+    const body = isObject(record.body) ? record.body : {};
+    const name = textOf(body.name) ?? String(record.unit.sourceId);
+    const file = templateFileOf(body, `template ${name}`);
+    if (file.ok) continue;
+    const key = planUnitKey(record.unit);
+    badFiles.set(key, { key: `template-file:${key}`, idKind: "template", sourceId: record.unit.sourceId, name, state: "unresolved", open: true, reason: `${file.reason} ${PLAN_TEXT.badTemplate}` });
+  }
   const openOf = (unit: PlanUnit): NeededId[] => {
     const removedList = removedNeeds(unit);
     const list = [...removedList, ...unit.needs.filter((key) => !removedList.some((item) => item.key === key)).map(neededId).filter(({ open }) => open)];
@@ -492,6 +506,8 @@ export function buildImportPlan({ manifest, records, review, environment, target
       const own = neededId(unit.own);
       if (own.open) list.unshift(own);
     }
+    const bad = badFiles.get(unit.key);
+    if (bad) list.unshift(bad);
     return list;
   };
   const order = new Map(review.mappings.map((mapping, index) => [mapping.key, index]));
@@ -567,7 +583,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
     const draft = drafts[index];
     const members = draft.units.map((key) => units.get(key)).filter((unit): unit is PlanUnit => unit !== undefined);
     const shown = step.leftOut ? members : members.filter(({ key }) => !left.has(key));
-    const names = shown.map(({ label }) => label.replace(/^(Insurer|Lookup|Endorsement) /, ""));
+    const names = shown.map(({ label }) => label.replace(/^(Insurer|Lookup|Endorsement|Template) /, ""));
     const from = draft.batch ? ` from ${draft.batch}` : "";
     switch (draft.kind) {
       case "insurers":
@@ -600,6 +616,10 @@ export function buildImportPlan({ manifest, records, review, environment, target
       case "endorsements":
         step.title = `Create ${plural(step.count, "endorsement", "endorsements")}${from}`;
         step.after = { endorsements: names };
+        break;
+      case "templates":
+        step.title = `Create ${plural(step.count, "template", "templates")}${from}`;
+        step.after = { templates: names };
         break;
       case "question-set": {
         const pages = shown.filter(({ kind }) => kind === "page").length;
@@ -865,6 +885,7 @@ export const IMPORT_OPERATION: Readonly<Record<ImportStepKind, Step["operation"]
   "empty-lookups": "create",
   lookups: "create",
   endorsements: "create",
+  templates: "create",
   "question-set": "question-set.save",
   publish: "question-set.publish",
   rules: "create",

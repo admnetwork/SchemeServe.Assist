@@ -130,6 +130,9 @@ Nic's answers of 2026-11-30, before Task 8:
 | Scheme record contents | The scheme record holds the base fields and the settings of the scheme. It leaves out the user id of the person who set the scheme live, email addresses, the template and finance-provider settings, and setting keys that Core does not define; `leftOut` in the manifest names each one with its code. The secondary category keeps its id, like the primary category. `schemeSetLiveDate` and `isSharedScheme` go as fields. Import creates the copy as not shared and says so (Nic, 2026-11-30), because a shared scheme shows in the shared schemes list of every account on the target. An export by a user who is not an AdmSuperUser holds at most the `AddressLookup` setting, and the export panel warns about this. |
 | Pace of writes | Keep 1 second from the last create of the run before each create. |
 | A mapped item missing on the target | Assist offers to create that one item again, behind its own Confirm, and updates the import map. The create goes through every check of a create: the read by name first and the write check. |
+| Unused template uploads | Accepted (Task 14). An upload whose template create or attach fails stays in the upload store of SchemeServe. The run result names each one by its correlation id and message id, so that someone can clean it up. |
+| A mapped template with no file | Accepted (Task 14). The next Confirm uploads and attaches the file again, with no Confirm of its own. It never creates the template again. |
+| A template file that the step would refuse | The proposal blocks the template before Confirm (manager's answer, by the rule "validate every proposal before the UI shows it as ready"). The person leaves it out, with each unit that needs it. |
 
 ## Changes to the slice order
 

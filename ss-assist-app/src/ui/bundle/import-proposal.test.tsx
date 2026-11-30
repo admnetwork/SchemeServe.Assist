@@ -112,6 +112,9 @@ describe("The import proposal", () => {
     expect(confirm.disabled).toBe(false);
     expect(onConfirm).not.toHaveBeenCalled();
     expect(screen.getByText(/Confirm continues from it and creates nothing again/)).toBeTruthy();
+    // Task 14: Confirm writes the templates too, and no note says that templates have no step.
+    expect(screen.getByText(/lookups, endorsements, and templates/)).toBeTruthy();
+    expect(screen.queryByText(/Templates have no step/)).toBeNull();
     fireEvent.click(confirm);
     expect(onConfirm).toHaveBeenCalledTimes(1);
     rerender(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={view("running")} />);
@@ -178,10 +181,10 @@ describe("The import proposal", () => {
   it("lists each step with its count, its dependencies, and a control to leave it out", () => {
     const onEdit = renderProposal(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS });
     const steps = within(screen.getByRole("list", { name: "Steps" }));
-    const rules = within(steps.getByRole("listitem", { name: "Step 9" }));
+    const rules = within(steps.getByRole("listitem", { name: "Step 10" }));
     expect(rules.getByText("Create 3 rules from rules-1.json")).toBeTruthy();
-    expect(rules.getByText(/depends on steps 1, 2, 3, 6 and 7/)).toBeTruthy();
-    fireEvent.click(rules.getByRole("checkbox", { name: "Include step 9" }));
+    expect(rules.getByText(/depends on steps 1, 2, 3, 6 and 8/)).toBeTruthy();
+    fireEvent.click(rules.getByRole("checkbox", { name: "Include step 10" }));
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ leftOutSteps: ["rules:rules-1.json"] }));
   });
 
@@ -201,7 +204,8 @@ describe("The import proposal", () => {
     renderProposal(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS });
     const left = within(screen.getByRole("list", { name: "Units left out" }));
     expect(left.getByText(/Page Flood/)).toBeTruthy();
-    expect(left.getAllByRole("button", { name: /Put back/ }).length).toBe(3);
+    // Rule 45 only. Page Documents and rule 46 need template 31, which the template step now creates (Task 14).
+    expect(left.getAllByRole("button", { name: /Put back/ }).length).toBe(1);
     const broken = within(screen.getByRole("list", { name: "References broken on the source too" }));
     expect(broken.getByText(/END8/)).toBeTruthy();
   });

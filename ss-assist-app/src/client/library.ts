@@ -4,7 +4,8 @@ import type { DocumentTemplateItem, LibraryEndorsement } from "../domain/rules/l
 import type { ApiClient, ApiResult } from "./api";
 import type { FetchLike } from "./auth";
 import { isId } from "./schemes";
-import { isInsurerIdOrAny, postCreate, type CreateResult } from "./write-issues";
+import { REQUEST_ID } from "../domain/quote/quote-answers";
+import { isInsurerIdOrAny, postCreate, saveIssuesOf, type CreateResult, type SaveRefused } from "./write-issues";
 
 // Read the endorsement library and the document templates of one scheme, with GET only.
 // Source: ../SchemeServe.Core at 247c7db46.
@@ -309,4 +310,55 @@ export async function getEndorsement(api: ApiClient, id: number): Promise<ApiRes
   if (!result.ok) return result;
   if (!isObject(result.data) || result.data.endorsementLibId !== id) return { ok: false, kind: "bad-json", status: result.status };
   return { ok: true, status: result.status, data: result.data };
+}
+
+// The template writes of an import, slice 7 Task 14. Source: ../SchemeServe.Core at e4dafc793. DTA is
+// SchemeServe.DocumentTemplatesApi. Each one is a business write in WRITE_ROUTES, so canWrite refuses it on live, on a
+// read-only session, and on an unknown base. The browser sends each one once, with the user's own token.
+
+// The body of POST /documenttemplates/: DocumentTemplateInput (DTA/Models/DocumentTemplate.cs:60-102). Name is required,
+// up to 200 (:65). Type is PDF, DOC, DOCX, or QSD (:44-50, :96), and sets the file extension of the template
+// (DTA/BLL/DocumentTemplateTranslationService.cs:93-100). The caller gives target ids and leaves out every source id.
+export type TemplateCreateBody = { schemeId: number; insurerId: number; name: string; type: string } & Record<string, unknown>;
+
+// POST /documenttemplates/: create one template (DocumentTemplateController.cs:24-40). Core checks the access of the user
+// to the scheme and the insurer, inserts the row, and reads it again (DTA/BLL/DocumentTemplateService.cs:40-55). The
+// 200 body is DocumentTemplate (DTA/Models/DocumentTemplate.cs:133-186), with the new id in documentTemplateId. A
+// scheme that is not an id, or an insurer that is not 0 or an id, sends nothing. Insurer 0 means any insurer.
+export async function createDocumentTemplate(api: ApiClient, body: TemplateCreateBody): Promise<CreateResult> {
+  if (!isId(body.schemeId) || !isInsurerIdOrAny(body.insurerId)) return { ok: false, kind: "bad-path" };
+  const result = await postCreate(api, "/documenttemplates", body, "documentTemplateId");
+  if (!result.ok) return result;
+  // A new template has no file, so Core gives no signed link. Drop one all the same, so that it never stays in memory.
+  const { fileUrl: _link, ...record } = result.data.record;
+  return { ok: true, status: result.status, data: { id: result.data.id, record } };
+}
+
+export type TemplateUploadIds = { correlationId: string; messageId: string };
+
+// POST /documenttemplates/{id}:uploaddocument: move the file of an upload to the template (DocumentTemplateController.cs:
+// 125-160). The body is DocumentTemplateUpload (DTA/Models/DocumentTemplate.cs:188-194). Core reads the status row of
+// the upload, refuses a file whose extension is not the extension of the template with 400 and deletes it, moves the
+// file to the archive, adds 1 to the history of the template, and updates the row, all before it answers 202
+// (DTA/BLL/DocumentTemplateService.cs:171-236). Assist keeps nothing of the 202 body.
+export async function attachTemplateFile(api: ApiClient, id: number, upload: TemplateUploadIds): Promise<ApiResult<undefined> | SaveRefused> {
+  if (!isId(id) || !REQUEST_ID.test(upload.correlationId) || !REQUEST_ID.test(upload.messageId)) return { ok: false, kind: "bad-path" };
+  const result = await api.post(`/documenttemplates/${id}:uploaddocument`, { fileUploadCorrelationId: upload.correlationId, fileUploadMessageId: upload.messageId }, { errorBody: true });
+  if (result.ok) return { ok: true, status: result.status, data: undefined };
+  if (result.kind === "bad-request") return { ok: false, kind: "invalid", status: 400, issues: saveIssuesOf(result.body) };
+  return result;
+}
+
+// One template for the read-back of an import: the record without the signed link, and whether Core gave one. Core
+// gives fileUrl only when the file of the current history is in storage (DTA/DAL/DocumentTemplateData.cs:81-85). So
+// fileStored proves that the file exists, and Assist never fetches the link here.
+export type TemplateRecord = { record: Record<string, unknown>; fileStored: boolean };
+
+export async function getTemplateRecord(api: ApiClient, id: number): Promise<ApiResult<TemplateRecord>> {
+  if (!isId(id)) return { ok: false, kind: "bad-path" };
+  const result = await api.get(documentTemplatePath(id));
+  if (!result.ok) return result;
+  if (!isObject(result.data) || result.data.documentTemplateId !== id) return { ok: false, kind: "bad-json", status: result.status };
+  const { fileUrl, ...record } = result.data;
+  return { ok: true, status: result.status, data: { record, fileStored: typeof fileUrl === "string" && fileUrl.trim() !== "" } };
 }
