@@ -19,7 +19,7 @@ function testSet() {
         q("Rating_Detail", "TextArea", { required: true, text: "Details of the rating" }),
       ],
       [
-        // Core reads no data lookup for a Decimal rule (RES:162-165, IsDecimalMatch), so the lookup column has no effect.
+        // Core reads no data lookup for a Decimal rule (IsDecimalMatch, RES:378-416), so the lookup column has no effect.
         show("Prev_Work", rule("Years_Here", "EQUAL", "Decimal", "0", "DATALOOKUP_ID_9001")),
         show("Rating_Detail", rule("Hygiene_Rating", "EQUAL", "Decimal", "0")),
       ],

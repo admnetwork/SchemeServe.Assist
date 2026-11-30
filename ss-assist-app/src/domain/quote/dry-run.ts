@@ -1,3 +1,8 @@
+import type { QuestionSet } from "../question-set/types";
+import { foldedAnswers, questionsInPlay } from "../ingest/in-play";
+import { upper as fold } from "../ingest/rule-match";
+import type { QuoteType } from "../ingest/set-behaviour";
+
 // The result of the validation check, POST /quote/{requestId}:validate-all.
 // The reply is a QuoteResponse (QA/Models/Validation/QuoteResponse.cs:20-38). Its questions and pages are objects
 // keyed by name, not lists. A question is a QuestionResponse with isVisible, isValid, and validationError
@@ -72,6 +77,34 @@ export function withoutAnsweredSince(result: DryRun, sent: readonly SentAnswer[]
   const questions = result.questions.filter((question) => {
     const key = question.name.toUpperCase();
     return !now.has(key) || now.get(key) === before.get(key);
+  });
+  return questions.length === result.questions.length ? result : { ...result, questions };
+}
+
+// The result without the messages of questions that left play since the check (Task 9ab). The check runs by itself
+// only when no decision is open, so an answer can put a question out of play after the check. Core does not ask a
+// question that is not in play, so its old message is stale. A message leaves only when code is certain: the local
+// in-play check puts its question in play, or possibly in play, for the answers that the check sent, and puts it out
+// of play for the current answers. When code called the question not in play also for the sent answers, code and
+// Core disagree, and the message of Core stays. A name that is not a question of the set stays.
+export function withoutLeftPlay(
+  result: DryRun,
+  set: QuestionSet,
+  quoteType: QuoteType,
+  sent: readonly SentAnswer[],
+  current: Readonly<Record<string, string>>,
+  now?: Date,
+): DryRun {
+  if (result.status === "Valid") return result;
+  const playing = (answers: Readonly<Record<string, string>>) => {
+    const inPlay = questionsInPlay(set, answers, quoteType, { now });
+    return new Set([...inPlay.questions, ...inPlay.unknown].map((question) => fold(question.name)));
+  };
+  const before = playing(foldedAnswers(sent.map((answer) => [answer.questionName, answer.value] as const)));
+  const after = playing(current);
+  const questions = result.questions.filter((question) => {
+    const key = fold(question.name);
+    return !before.has(key) || after.has(key);
   });
   return questions.length === result.questions.length ? result : { ...result, questions };
 }
