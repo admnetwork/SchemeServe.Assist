@@ -700,8 +700,20 @@ describe("layoutPdf with form field values", () => {
   it("R1 refuses the page when the first line of a value joins no printed line, and keeps the next lines of a value", () => {
     const alone = layoutPdf([{ page: 1, items: [item("Claims", 40, 712), item("Losses", 40, 690), part("Synthetic", 150, 701, 60)], formFields: { values: 1, unplaced: false } }]);
     expect(alone.unread.map((page) => page.reason)).toEqual(["form-field"]);
+    const far = layoutPdf([{ page: 1, items: [item("Claims", 40, 712), part("Synthetic", 50, 694, 60), item("Losses", 40, 670)], formFields: { values: 1, unplaced: false } }]);
+    expect(far.unread.map((page) => page.reason)).toEqual(["form-field"]);
+    const aside = layoutPdf([{ page: 1, items: [item("Claims", 40, 712), part("Synthetic", 200, 702, 60), item("Losses", 40, 680)], formFields: { values: 1, unplaced: false } }]);
+    expect(aside.unread.map((page) => page.reason)).toEqual(["form-field"]);
+    const tie = layoutPdf([{ page: 1, items: [item("Claims", 40, 714), part("Synthetic", 50, 702, 60), item("Losses", 40, 689)], formFields: { values: 1, unplaced: false } }]);
+    expect(tie.unread.map((page) => page.reason)).toEqual(["form-field"]);
     const lines = layoutPdf([{ page: 1, items: [item("Details", 40, 700), part("One", 150, 700, 20), part("Two", 150, 686, 20, 1)], formFields: { values: 1, unplaced: false } }]);
     expect(lines.unread).toEqual([]);
     expect(lines.text.split("\n").map(fold)).toEqual(["Page 1", "Details One", "Two"]);
+  });
+
+  it("R1 reads a value under the printed line that owns it: near, overlapping, and clearly nearer than the line below", () => {
+    const { text, unread } = layoutPdf([{ page: 1, items: [item("Address of the firm", 40, 715), part("Synthetic Street", 45, 703, 80), item("Next question", 40, 680)], formFields: { values: 1, unplaced: false } }]);
+    expect(unread).toEqual([]);
+    expect(text.split("\n").map(fold)).toEqual(["Page 1", "Address of the firm", "Synthetic Street", "Next question"]);
   });
 });

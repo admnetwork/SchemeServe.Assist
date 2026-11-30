@@ -407,6 +407,14 @@ describe("readPdf with form fields", () => {
       await refused({ items: [text("Claims", 40, 712), text("Losses", 40, 700)], annotations: [textField("Synthetic", [150, 700, 300, 714])] });
     });
 
+    // Second review: a value under its label, as on a form with the label above the field.
+    it("R1 reads a value that stands under the printed line that owns it", async () => {
+      const result = await read([
+        { items: [text("Address of the firm", 40, 715), text("Next question", 40, 680)], annotations: [textField("Synthetic Street", [40, 700, 300, 712], { textContent: ["Synthetic Street"], textPosition: [2, 3], defaultAppearanceData: { fontSize: 10, fontName: "Helv" } })] },
+      ]);
+      expect(lines(result.text)).toEqual(["Page 1", "Address of the firm", "Synthetic Street", "Next question"]);
+    });
+
     it("R2 places a value at the text position of its appearance when its text is the value", async () => {
       const result = await read([
         { items: [text("Name of firm", 40, 703.5)], annotations: [textField("Synthetic Studio", [150, 698, 400, 722], { defaultAppearanceData: { fontSize: 9, fontName: "Helv" }, textContent: ["Synthetic  Studio"], textPosition: [2, 5.5] })] },
@@ -414,11 +422,25 @@ describe("readPdf with form fields", () => {
       expect(lines(result.text)).toEqual(["Page 1", "Name of firm Synthetic Studio"]);
     });
 
-    it("R2 refuses the page when the appearance shows other text than the value", async () => {
-      await refused({ items: label, annotations: [textField("150000", [150, 698, 400, 714], { textContent: ["150,000.00"], textPosition: [2, 4] })] });
+    // Second review: the appearance text is what the page shows, so Assist writes it, also when a Format action made it.
+    it("R2 writes the appearance text when it differs from the value, also with a Format action", async () => {
+      const actions = new Map([["Format", ["AFNumber_Format(2, 0, 0, 0, \"\", true);"]]]);
+      const result = await read([
+        { items: [text("Limit", 40, 700), text("Excess", 40, 670)], annotations: [
+          textField("150000", [150, 696, 400, 714], { textContent: ["150,000.00"], textPosition: [2, 4], actions }),
+          textField("0.15", [150, 666, 400, 684], { textContent: ["15%"], textPosition: [2, 4], actions: { Keystroke: ["AFPercent_Keystroke(0, 0);"] } }),
+        ] },
+      ]);
+      expect(lines(result.text)).toEqual(["Page 1", "Limit 150,000.00", "Excess 15%"]);
+      expect(result.formFieldValues).toBe(2);
     });
 
-    it("R2 refuses the page when the field has a Format or Keystroke action", async () => {
+    it("R2 refuses the page when the appearance text has no finite position", async () => {
+      await refused({ items: label, annotations: [textField("150000", [150, 698, 400, 714], { textContent: ["150,000.00"] })] });
+      await refused({ items: label, annotations: [textField("150000", [150, 698, 400, 714], { textContent: ["150,000.00"], textPosition: [2, Number.NaN] })] });
+    });
+
+    it("R2 refuses the page when the field has a Format or Keystroke action and no appearance text", async () => {
       await refused({ items: label, annotations: [textField("150000", [150, 698, 400, 714], { actions: new Map([["Format", ["AFNumber_Format(2, 0, 0, 0, \"\", true);"]]]) })] });
       await refused({ items: label, annotations: [textField("150000", [150, 698, 400, 714], { actions: { Keystroke: ["AFNumber_Keystroke(2);"] } })] });
     });
