@@ -34,5 +34,17 @@
     "value": "None stated",
     "condition": "no-answer",
     "basis": "Convention for this scheme: Scores on the Doors details None stated when the submission does not give them (15 of 22 recent cases)."
+  },
+  {
+    "question": "2313HSassess",
+    "value": "Yes",
+    "condition": "no-answer",
+    "basis": "Convention for this scheme: a Health & Safety risk assessment is in place when the submission does not state it (16 of 16 recent cases that show the question)."
+  },
+  {
+    "question": "2313HSPolicy",
+    "value": "Yes",
+    "condition": "no-answer",
+    "basis": "Convention for this scheme: a Health & Safety policy is in place when the submission does not state it (16 of 16 recent cases that show the question)."
   }
 ]

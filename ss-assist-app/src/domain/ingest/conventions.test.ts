@@ -111,6 +111,8 @@ describe("dev-conventions/2313.json", () => {
       ["2313AgeBuildDB", "Post 1850", "no-answer"],
       ["2313SontheDDB", "Not yet assessed", "no-answer"],
       ["SOTDDetails", "None stated", "no-answer"],
+      ["2313HSassess", "Yes", "no-answer"],
+      ["2313HSPolicy", "Yes", "no-answer"],
     ]);
     // A basis names a pattern, not a case or a client: no case id or other long number.
     for (const item of rows ?? []) {
