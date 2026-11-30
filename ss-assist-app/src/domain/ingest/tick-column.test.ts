@@ -79,9 +79,10 @@ describe("proveTickReading", () => {
     expect(proveTickReading(shifted, fact("No", "Listed [ ] [x]")).ok).toBe(false);
   });
 
-  it("proves nothing for a quote at two places", () => {
+  it("reads a quote at two places that give the same reading", () => {
+    // Before follow-up 2 of Task 9v, code refused a quote at two places. The refusals are in the follow-up 2 tests.
     const text = ["Page 1", "Statement   Yes   No", "Listed      [ ]   [x]", "Listed      [ ]   [x]"].join("\n");
-    expect(proveTickReading(text, fact("No", "Listed [ ] [x]")).ok).toBe(false);
+    expect(proveTickReading(text, fact("No", "Listed [ ] [x]"))).toEqual({ ok: true, word: "No" });
   });
 
   // Coordinator, 2026-11-30: a real transcript in layout mode puts a blank line between rows, and the header can stand

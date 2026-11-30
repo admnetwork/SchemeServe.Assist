@@ -1,4 +1,4 @@
-import { foldWhiteSpace, quoteLocator, quotePieces, type Fact } from "./facts";
+import { foldWhiteSpace, quoteLocator, quotePieces, type Fact, type PieceSpan, type QuoteLocation } from "./facts";
 
 // True when the value holds only tick marks and white space, with at least one mark (Task 9t, sub-task 2, review O2
 // and N1). A mark is a bracket pair "[...]" or "(...)" with white space and at most one of x, X, ✓, ✔, ☐, ☑, ☒
@@ -109,43 +109,88 @@ function readByOrder(lineBoxes: readonly Box[], between: readonly Box[][], heade
   return options[lineBoxes.indexOf(marked[0]!)]!.text;
 }
 
-// The header word above the one marked box of the fact's quote. Code needs all of these:
-// - the quote is at one place only in the text, and exactly one quote piece holds boxes, on one line;
-// - exactly one box of that piece is marked;
-// - going up from that line, at most MAX_LINES_UP lines with text, with no page marker, the nearest line with no box
-//   that holds at least two option words is the header. A blank line does not stop the search and does not count;
-// - each box of the piece, and each box of each box line between, stands under its own option word of the header (the
-//   position proof), or the order proof above holds.
-export function proveTickReading(text: string, fact: Pick<Fact, "quote" | "quoteParts">): TickReading {
-  const found = quoteLocator(text, true)(quotePieces(fact));
-  if (found === null || found.places !== 1) return { ok: false, reason: "quote-place" };
-  const withBoxes = found.spans.filter((span) => /\[[ xX]\]/u.test(text.slice(span.start, span.end)));
+// The repeated page lines of the text: the key of each line whose text is on at least REPEATED_PAGES pages, such as a
+// page footer "Page 4 of 8" or a page header (Task 9v follow-up 2). The key folds white space and puts "#" for each run
+// of digits, so the page number does not change it. A page marker is not a repeated page line.
+const REPEATED_PAGES = 3;
+let lastRepeated: { text: string; keys: ReadonlySet<string> } | null = null;
+
+function pageLineKey(line: string): string {
+  return foldWhiteSpace(line).replace(/\d+/gu, "#");
+}
+
+function repeatedPageLines(text: string): ReadonlySet<string> {
+  if (lastRepeated?.text === text) return lastRepeated.keys;
+  const pages = new Map<string, Set<number>>();
+  let page = 0;
+  for (const line of text.split("\n")) {
+    if (PAGE_MARKER.test(line.trim())) {
+      page += 1;
+      continue;
+    }
+    if (line.trim() === "") continue;
+    const key = pageLineKey(line);
+    const set = pages.get(key) ?? new Set<number>();
+    set.add(page);
+    pages.set(key, set);
+  }
+  const keys = new Set([...pages].filter(([, set]) => set.size >= REPEATED_PAGES).map(([key]) => key));
+  lastRepeated = { text, keys };
+  return keys;
+}
+
+// The reading at one place of the quote, from the spans of its pieces in the text.
+function readAtPlace(text: string, spans: readonly PieceSpan[]): TickReading {
+  const withBoxes = spans.filter((span) => /\[[ xX]\]/u.test(text.slice(span.start, span.end)));
   if (withBoxes.length !== 1) return { ok: false, reason: "box-count" };
   const span = withBoxes[0]!;
-  if (text.slice(span.start, span.end).includes("\n")) return { ok: false, reason: "box-count" };
-  const lineStart = text.lastIndexOf("\n", span.start - 1) + 1;
   const lines = text.split("\n");
-  const lineIndex = text.slice(0, lineStart).split("\n").length - 1;
+  // The line of the span that holds its boxes (follow-up 2). A piece can wrap over more lines than the line of the
+  // boxes, such as a label of 4 lines with its boxes on the second line. Exactly one line of the span holds boxes.
+  const firstLine = text.slice(0, span.start).split("\n").length - 1;
+  const spanLines = text.slice(span.start, span.end).split("\n").length;
+  let lineIndex = -1;
+  for (let index = firstLine; index < firstLine + spanLines; index += 1) {
+    if (!/\[[ xX]\]/u.test(lines[index]!)) continue;
+    if (lineIndex !== -1) return { ok: false, reason: "box-count" };
+    lineIndex = index;
+  }
+  const lineStart = lines.slice(0, lineIndex).reduce((offset, line) => offset + line.length + 1, 0);
   const lineBoxes = boxesOf(lines[lineIndex]!);
   const boxes = lineBoxes.filter((box) => box.start >= span.start - lineStart && box.end <= span.end - lineStart);
   if (boxes.filter((box) => box.marked).length !== 1) return { ok: false, reason: "box-count" };
+  const repeated = repeatedPageLines(text);
   const between: Box[][] = [];
   let header: Word[] | null = null;
   let counted = 0;
+  // Follow-up 2: the search crosses one page marker when each line with text from the last box line seen to the marker,
+  // and from the marker to the header, is a repeated page line.
+  let crossed = false;
+  let onlyRepeated = true;
   for (let index = lineIndex - 1; index >= 0 && counted < MAX_LINES_UP; index -= 1) {
     const line = lines[index]!;
     if (line.trim() === "") continue;
     counted += 1;
-    if (PAGE_MARKER.test(line.trim())) break;
+    if (PAGE_MARKER.test(line.trim())) {
+      if (crossed || !onlyRepeated) break;
+      crossed = true;
+      continue;
+    }
     const lineBoxes = boxesOf(line);
     if (lineBoxes.length > 0) {
+      if (crossed) break;
       between.push(lineBoxes);
+      onlyRepeated = true;
       continue;
     }
     const words = wordsOf(line);
     if (words.filter((word) => word.option).length >= 2) {
       header = words;
       break;
+    }
+    if (!repeated.has(pageLineKey(line))) {
+      onlyRepeated = false;
+      if (crossed) break;
     }
   }
   if (header === null) return { ok: false, reason: "no-header" };
@@ -154,10 +199,50 @@ export function proveTickReading(text: string, fact: Pick<Fact, "quote" | "quote
     : !underOwnWords(boxes, header)
       ? "not-under-word"
       : null;
-  if (refusal !== null) {
+  // Across a page break, the columns of two pages can differ, so only the order proof applies.
+  if (refusal !== null || crossed) {
     const word = readByOrder(lineBoxes, between, header);
-    return word === null ? { ok: false, reason: refusal } : { ok: true, word };
+    return word === null ? { ok: false, reason: refusal ?? "not-under-word" } : { ok: true, word };
   }
   const marked = boxes.find((box) => box.marked)!;
   return { ok: true, word: header[wordOver(marked, header)!]!.text };
+}
+
+// The spans of each place of the quote, in the order that the finder gives them, or null. The finder gives the first
+// place and the count of places. Code masks the first piece of each place found, with the same offsets, and finds the
+// next place. Each step must find one place less than the step before.
+function placesOf(text: string, pieces: readonly string[], first: QuoteLocation): PieceSpan[][] | null {
+  const places: PieceSpan[][] = [first.spans];
+  let masked = text;
+  for (let left = first.places - 1; left > 0; left -= 1) {
+    const span = places[places.length - 1]![0]!;
+    masked = masked.slice(0, span.start) + masked.slice(span.start, span.end).replace(/\S/gu, "\u0000") + masked.slice(span.end);
+    const next = quoteLocator(masked, true)(pieces);
+    if (next === null || next.places !== left) return null;
+    places.push(next.spans);
+  }
+  return places;
+}
+
+// The header word above the one marked box of the fact's quote. Code needs all of these:
+// - the quote is at one place in the text, or at more places that each give the same proven reading (follow-up 2);
+// - exactly one quote piece holds boxes, and exactly one line of that piece holds boxes;
+// - exactly one box of that piece on that line is marked;
+// - going up from that line, at most MAX_LINES_UP lines with text, the nearest line with no box that holds at least two
+//   option words is the header. A blank line does not stop the search and does not count. A page marker stops it,
+//   except one marker with only repeated page lines between the box lines and the header (follow-up 2);
+// - each box of the piece, and each box of each box line between, stands under its own option word of the header (the
+//   position proof), or the order proof above holds. Across a page marker, only the order proof applies.
+export function proveTickReading(text: string, fact: Pick<Fact, "quote" | "quoteParts">): TickReading {
+  const pieces = quotePieces(fact);
+  const found = quoteLocator(text, true)(pieces);
+  if (found === null || found.places < 1) return { ok: false, reason: "quote-place" };
+  if (found.places === 1) return readAtPlace(text, found.spans);
+  // A quote at more places, such as a disclosure block that repeats for the proposer and a director (follow-up 2).
+  const places = placesOf(text, pieces, found);
+  if (places === null) return { ok: false, reason: "quote-place" };
+  const readings = places.map((spans) => readAtPlace(text, spans));
+  const words = new Set(readings.map((reading) => (reading.ok ? reading.word.toLowerCase() : null)));
+  const reading = readings[0]!;
+  return reading.ok && words.size === 1 && !words.has(null) ? reading : { ok: false, reason: "quote-place" };
 }
