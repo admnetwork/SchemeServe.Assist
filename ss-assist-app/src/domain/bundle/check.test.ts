@@ -463,7 +463,8 @@ describe("the scheme fields and settings", () => {
     // Review R2: the reason must be the fixed text of its code, so that no record text reaches summary.md.
     ["a left-out reason that is not the text of its code", { leftOut: [{ item: "field", name: "x", code: "scheme:user-id", reason: "**Click** <a href=x>here</a>" }] }],
     // Review R1: checkBundle takes only what the export may write.
-    ["a setting key that Core does not define", { settings: [{ key: "SynthLegacyKey", value: "1" }] }],
+    // A key that SchemesApi does not define is kept (Nic, 2026-11-30), but only as a plain name.
+    ["a setting key that is not a plain name", { settings: [{ key: "Synth key; drop", value: "1" }] }],
     ["the email setting", { settings: [{ key: "DefaultStatusChangeAllEmailTo", value: "x" }] }],
     ["the template setting", { settings: [{ key: "DocumentTemplateForDD", value: "1" }] }],
     ["the finance provider setting", { settings: [{ key: "FinanceProvider", value: "x" }] }],
