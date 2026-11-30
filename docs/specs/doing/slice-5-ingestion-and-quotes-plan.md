@@ -860,6 +860,19 @@ Decide first, from the labs presentation and E3: vision for not-read pages only,
 **Dependencies:** Task 18b.
 **Estimated scope:** Large.
 
+#### Task 18d: PDF form fields
+
+Status: planned 2026-11-30. Nic agreed ("yes"). Found with Heron case 16846058 (scheme 7452, architects' professional indemnity): the broker's proposal form is a fillable PDF. Its page text holds only the labels; the 97 filled answers (of 141 fields: 103 text, 37 buttons, 1 signature) are AcroForm widget values. Assist reads only the page text, so the model found no facts and the review said "The model found no facts", which is misleading. A second form of the case has 45 filled fields of 245.
+
+**Build:**
+1. **Read the fields.** `pdf-text.ts` reads `page.getAnnotations()` for each page that has widgets (pdf.js; cite the pdf.js API used). For each Widget with a value: a text field (`Tx`, also a choice field `Ch`) gives a text item with the value at the widget's rectangle (x from the left edge, y from the baseline of the rectangle, the height of the rectangle as the text height, a font name that marks it as a form value). A check box (`Btn`, checkBox) gives a ticked or empty box item at its rectangle: ticked when the value is the export value (not "Off"). A radio group gives a box item for each button: ticked for the button whose export value is the group value. A push button and a signature field give nothing. Empty fields give nothing. A multi-line text value keeps its line breaks as separate items, one line under the other.
+2. **The layout reads them like printed text.** The items go into `layoutPdf` with the page text items, so each value stands beside its label in the transcript; the boxes use the tick-box rules (Tasks 18b, 9m). A field that code cannot place (a rotated page or widget, a zero-size rectangle, a rectangle outside the page) makes the page "not read" with a new reason `form-field`, so the vision model takes it. A field value is untrusted text: it is written as text only, never as markup, and it goes through the same character checks as page text.
+3. **The note.** The source row says how many form field values Assist read ("97 form field values read"). When the model still finds no facts, the message does not tell the person to drop the file again when the file has filled fields that were read; it says so.
+4. **Tests:** synthetic pages with widgets: a text field beside its label; a check box ticked and empty; a radio group; a multi-line value; an empty field (nothing); a signature and a push button (nothing); a rotated widget (page not read); the count in the note. Fake pdf.js objects only; no real form in the fixtures.
+5. **E3:** none (E3 feeds text, not PDF). Nic's acceptance run on labs is the check.
+
+**Acceptance:** the full suite passes; Nic drops the architects' proposal form on scheme 7452 and the review opens with facts from the form fields.
+
 #### Task 9g: The part marker of a split breaks the JSON reply
 
 Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. E3 run 5 confirmed it.
