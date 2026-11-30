@@ -698,6 +698,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       const outcome = await runMapping({
         send: fetch,
         submission: submission.text,
+        formFieldValues: submission.formFieldValues,
         set,
         quoteType: target.quoteType,
         defaults,

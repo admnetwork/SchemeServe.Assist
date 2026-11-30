@@ -39,6 +39,7 @@ export type OriginalFile = Blob & { readonly name: string };
 // facts from them. The source row and the review notes name them.
 // visionPages lists the pages that the vision model read from an image (Task 18c), with their place in the text. The
 // review marks each fact whose quote is on such a page. unreadPages then lists only the pages still not read.
+// formFieldValues is the count of the form field values of a PDF that Assist read from the pages read (Task 18d).
 export type Submission = {
   name: string;
   kind: SubmissionKind;
@@ -47,6 +48,7 @@ export type Submission = {
   original?: OriginalFile;
   unreadPages?: UnreadPage[];
   visionPages?: VisionPage[];
+  formFieldValues?: number;
 };
 
 export type SubmissionRefusal = "kind" | "empty" | "too-long";
@@ -124,10 +126,12 @@ function sourcePath(kind: SubmissionKind): string {
   return "(local file)";
 }
 
-// The note of a converted file: its kind, the numbers of the pages that the vision model read and of those that code
-// could not check, and the numbers of the pages not read.
+// The note of a converted file: its kind, the count of the form field values read, the numbers of the pages that the
+// vision model read and of those that code could not check, and the numbers of the pages not read.
 function convertedNote(submission: Submission & { kind: ConvertKind }): string {
   const parts = [`Converted from ${CONVERT_LABEL[submission.kind]}.`];
+  const fields = submission.formFieldValues ?? 0;
+  if (fields > 0) parts.push(`${fields} form field ${fields === 1 ? "value" : "values"} read.`);
   const vision = submission.visionPages ?? [];
   if (vision.length > 0) {
     parts.push(`Read by the vision model from an image: ${vision.map((page) => page.page).join(", ")}.`);

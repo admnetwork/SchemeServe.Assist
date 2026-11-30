@@ -30,6 +30,9 @@ export const MAPPING_TEXT = {
   tooLarge: "The submission and the question set are too large for the model, so the review did not open. Answer the required questions by hand.",
   noFacts:
     "The model found no facts in the submission, so the review did not open. Remove the submission and drop it again, or answer the required questions by hand.",
+  // Task 18d: a new drop of a PDF whose form field values Assist read gives the same text.
+  noFactsFromFields: (count: number) =>
+    `The model found no facts in the submission, so the review did not open. Assist read ${count} form field ${count === 1 ? "value" : "values"} of the PDF, so a new drop of the same file gives the same text. Answer the required questions by hand.`,
   clefFailed: "The Clef call failed, so this decision has no proposal.",
 } as const;
 
@@ -145,6 +148,8 @@ export type MappingInput = {
   onSessionEnded?: () => void;
   // The waits before the retry of a unit. UNIT_RETRY when absent. A test can give shorter waits.
   retryWaits?: RetryWaits;
+  // The count of the form field values that Assist read from a PDF (Task 18d), for the message when no fact is found.
+  formFieldValues?: number;
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -473,7 +478,10 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
   if (extract === null) return { ok: false, text: MAPPING_TEXT.extractFailed };
   const { facts } = extract;
   // No fact gives no mapping. No unit call goes out.
-  if (facts.length === 0) return { ok: false, text: MAPPING_TEXT.noFacts };
+  if (facts.length === 0) {
+    const fields = input.formFieldValues ?? 0;
+    return { ok: false, text: fields > 0 ? MAPPING_TEXT.noFactsFromFields(fields) : MAPPING_TEXT.noFacts };
+  }
   calls.push({ kind: "extract", model: extract.model, task: "extract-facts", durationMs: extract.durationMs, facts: facts.length, dropped: extract.dropped, droppedFacts: extract.droppedFacts });
 
   const behaviour = setBehaviour(set, quoteType);

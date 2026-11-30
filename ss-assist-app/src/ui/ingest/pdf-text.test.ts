@@ -286,9 +286,29 @@ describe("readPdf with form fields", () => {
 
   it("writes each line of a multi-line value as its own line, one under the other", async () => {
     const result = await read([
-      { items: [text("Details", 40, 580), text("Next heading", 40, 520)], annotations: [textField("First line\r\nSecond line\nThird line", [150, 540, 400, 600], { multiLine: true })] },
+      { items: [text("Details", 40, 587), text("Next heading", 40, 520)], annotations: [textField("First line\r\nSecond line\nThird line", [150, 540, 400, 600], { multiLine: true })] },
     ]);
     expect(lines(result.text)).toEqual(["Page 1", "Details First line", "Second line", "Third line", "Next heading"]);
+  });
+
+  // pdf.js centres a single line in its rectangle, and starts multiple lines at the top, with the font size of /DA.
+  it("places a value where pdf.js draws it, with the font size of the field", async () => {
+    const da = (fontSize: number) => ({ defaultAppearanceData: { fontSize } });
+    const result = await read([
+      {
+        items: [text("Name of firm", 40, 708.4), text("Description of work", 40, 652), text("Next heading", 40, 600)],
+        annotations: [textField("Synthetic Studio", [150, 700, 400, 723], da(9)), textField("Line one\nLine two", [150, 610, 400, 662], { multiLine: true, ...da(9) })],
+      },
+    ]);
+    expect(lines(result.text)).toEqual(["Page 1", "Name of firm Synthetic Studio", "Description of work Line one", "Line two", "Next heading"]);
+  });
+
+  it("marks a page as not read when the lines of a multi-line value do not fit in the field", async () => {
+    const value = Array.from({ length: 8 }, (_, index) => `Line ${index + 1}`).join("\n");
+    const result = await readPdf(new Blob(["%PDF"]), async () =>
+      fakeLib([{ items: [text("Details", 40, 587)], annotations: [textField(value, [150, 560, 400, 600], { multiLine: true, defaultAppearanceData: { fontSize: 9 } })] }]),
+    );
+    expect(result).toMatchObject({ ok: false, unread: [{ page: 1, reason: "form-field" }] });
   });
 
   it("gives nothing for an empty field, a signature field, a push button, and a hidden field", async () => {

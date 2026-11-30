@@ -41,6 +41,13 @@ import { boxGlyph, codePointName, safeFontName, type TickState } from "./pdf-gly
 // on a page with a box. Reading order needs upright text. An italic shear keeps the baseline, so it reads. Code never
 // moves a box to another line. A page not read has its marker, a "(Not read. ...)" line, and an UnreadPage entry. The
 // vision fallback (Task 18c) takes that list.
+//
+// The values of the form fields of a page (Task 18d). pdf-text.ts reads them with page.getAnnotations() and gives each
+// one as an item in FORM_FIELD_FONT, at the rectangle of its widget. They go through the same rules and the same
+// character checks as the page text, so each value stands beside its label. A page with a value that code cannot place
+// is not read (form-field). A page whose only text is field values has no text layer: a value with no label is not a
+// transcript of the page, so the page goes to the vision model with the reason no-text. formFieldValues counts the
+// values of the pages read.
 
 export type PdfTextItem = {
   text: string;
@@ -55,14 +62,20 @@ export type PdfTextItem = {
   transform?: readonly number[];
 };
 
-export type PdfPageText = { page: number; items: readonly PdfTextItem[] };
+// formFields (Task 18d): values is the count of the field values of the page, such as a text value or a ticked box.
+// unplaced is true when code could not place a field value of the page.
+export type PdfPageText = { page: number; items: readonly PdfTextItem[]; formFields?: { values: number; unplaced: boolean } };
 
-export type UnreadReason = "no-text" | "unknown-glyph" | "rotated-text" | "box-own-line" | "box-between-lines" | "column-shift" | "column-cap";
+// The font name of an item that holds a form field value (Task 18d). It is not the name of a font of the file.
+export const FORM_FIELD_FONT = "Assist form field";
+
+export type UnreadReason = "no-text" | "unknown-glyph" | "rotated-text" | "box-own-line" | "box-between-lines" | "column-shift" | "column-cap" | "form-field";
 
 // A page that code could not read, with a fixed reason. The detail names a code point and a safe font name at most.
 export type UnreadPage = { page: number; reason: UnreadReason; detail: string };
 
-export type PdfLayout = { text: string; unread: UnreadPage[] };
+// formFieldValues is the count of the form field values of the pages read (Task 18d).
+export type PdfLayout = { text: string; unread: UnreadPage[]; formFieldValues: number };
 
 export const UNREAD_TEXT = {
   noText: "The page has no text layer.",
@@ -73,11 +86,13 @@ export const UNREAD_TEXT = {
   boxBetweenLines: "The page has a tick box between two lines of text.",
   columnShift: "The page has a tick box or a column header that the layout would move to another column.",
   columnCap: "The page has a tick box and text past column 300.",
+  formField: "The page has a form field value that Assist cannot place.",
 } as const;
 
 // One item of a line, with its text as the transcript writes it. chars is the count of characters of the item in the
 // PDF, for the character width. box is true for an item that is one tick box. marks is true for an item with a box.
-type Cell = { text: string; x: number; right: number; y: number; h: number; chars: number; box: boolean; marks: boolean };
+// field is true for a form field value (Task 18d): its width and height are those of the widget, not of its text.
+type Cell = { text: string; x: number; right: number; y: number; h: number; chars: number; box: boolean; marks: boolean; field: boolean };
 
 type PageRead = { ok: true; lines: string[] } | { ok: false; unread: UnreadPage };
 
@@ -153,7 +168,8 @@ function cellsOf(page: PdfPageText): { ok: true; cells: Cell[] } | { ok: false; 
     }
     const chars = [...item.text].length;
     const box = boxes > 0 && boxes === [...trimmed].length;
-    cells.push({ text: text.replace(/\s+/gu, " "), x: item.x, right: item.x + item.width, y: item.y, h: heightOf(item), chars, box, marks: boxes > 0 });
+    const field = item.font === FORM_FIELD_FONT;
+    cells.push({ text: text.replace(/\s+/gu, " "), x: item.x, right: item.x + item.width, y: item.y, h: heightOf(item), chars, box, marks: boxes > 0, field });
   }
   return { ok: true, cells };
 }
@@ -221,20 +237,20 @@ function linesOf(cells: readonly Cell[], charWidth: number): { ok: true; lines: 
 }
 
 // The 10th percentile of the points per character of the text items of the page. Boxes do not count, because "[x]"
-// is not their width in the PDF.
+// is not their width in the PDF. Form field values do not count, because their width is that of the widget.
 function charWidthOf(cells: readonly Cell[]): number {
   const widths = cells
-    .filter((cell) => !cell.box && cell.chars > 0 && cell.right > cell.x)
+    .filter((cell) => !cell.box && !cell.field && cell.chars > 0 && cell.right > cell.x)
     .map((cell) => (cell.right - cell.x) / cell.chars)
     .sort((a, b) => a - b);
   const low = widths[Math.floor(CHAR_PERCENTILE * (widths.length - 1))];
   return low !== undefined && low > 0 ? low : DEFAULT_CHAR_WIDTH;
 }
 
-// The median text height of the text items of the page. Boxes do not count.
+// The median text height of the text items of the page. Boxes and form field values do not count.
 function medianHeight(cells: readonly Cell[]): number {
   const heights = cells
-    .filter((cell) => !cell.box)
+    .filter((cell) => !cell.box && !cell.field)
     .map((cell) => cell.h)
     .sort((a, b) => a - b);
   const middle = heights.length >> 1;
@@ -281,10 +297,12 @@ function lineText(cells: readonly Cell[], left: number, charWidth: number): Line
 }
 
 function readPage(page: PdfPageText): PageRead {
+  if (page.formFields?.unplaced === true) return unread(page.page, "form-field", UNREAD_TEXT.formField);
   const read = cellsOf(page);
   if (!read.ok) return read.read;
   const { cells } = read;
-  if (cells.length === 0) return unread(page.page, "no-text", UNREAD_TEXT.noText);
+  // A page whose only text is form field values has no text layer (Task 18d).
+  if (cells.every((cell) => cell.field)) return unread(page.page, "no-text", UNREAD_TEXT.noText);
   const charWidth = charWidthOf(cells);
   const grouped = linesOf(cells, charWidth);
   if (!grouped.ok) {
@@ -322,13 +340,16 @@ export function unreadBlock(unread: UnreadPage): string {
 export function layoutPdf(pages: readonly PdfPageText[]): PdfLayout {
   const notRead: UnreadPage[] = [];
   const blocks: string[] = [];
+  let formFieldValues = 0;
   for (const page of pages) {
     const read = readPage(page);
-    if (read.ok) blocks.push([`Page ${page.page}`, ...read.lines].join("\n"));
-    else {
+    if (read.ok) {
+      blocks.push([`Page ${page.page}`, ...read.lines].join("\n"));
+      formFieldValues += page.formFields?.values ?? 0;
+    } else {
       notRead.push(read.unread);
       blocks.push(unreadBlock(read.unread));
     }
   }
-  return { text: blocks.join("\n\n"), unread: notRead };
+  return { text: blocks.join("\n\n"), unread: notRead, formFieldValues };
 }
