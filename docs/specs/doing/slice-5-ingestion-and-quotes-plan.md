@@ -724,6 +724,13 @@ Status: built, not merged (branch `fix/slice-5-task-9p`, 2026-11-30). Sub-task 3
   - Tests on 0 to 5 and 5+ at inception 2026-12-19: 2023 gives "3", 2021 gives "5", 2020 gives "5+", 2015 gives "5+", 2027 refuses, and 20/12/2023 gives the exact count 2. The T9f band-edge test now expects the band of the convention.
   - Still unknown: whether the model gave "years since" in the labs run, or mapped "2023" as a plain misfit with no calculation. A plain misfit still goes to Clef. Nic's next labs run shows it.
 
+**Review fixes (2026-11-30):**
+- 1 (Critical): `buildReview` put each `replaced` fact in the unused group before it looked at the blocking issues. So a `bad-replacement` never reached the open facts, and Confirm stayed enabled. Now a blocking issue comes first. The fact shows under "Facts with an issue", with the model's reason ("The model's reason:", new field `reason` of `IssueFact`), counts as open, and a mark resolves it. Tests: a review test with `openFactIds`, and a UI test in `model-mapping.test.tsx` that shows the fact, the reason, and the mark. The block of Confirm itself comes from `openFacts` and `quote:open-facts`, which existing tests cover. No UI test reaches a Valid check with a model mapping, so no new test presses Confirm.
+- 2 (Required): a year alone with no inception date gives no count, the new refusal `year-without-inception`, and the decision stays a misfit. Today is not used for a year alone. A full date keeps today as the reference (spec item 5). A calendar year question keeps the year itself. Two T9f review tests used a year alone with no inception date. They now use a full date.
+- 3: each step of a replacement chain must name a later fact. A step back to an earlier fact ends the chain, even when that fact is mapped.
+- 4: known limit, recorded in the spec: the check tests the state of the replacing fact, not that its destination is the question of the replaced fact.
+- 5: rule 11 now starts "A value, such as an amount or tick marks, can stand in the middle of a label that runs on to the next line", and says that it is the one exception to rule 3. New E3 hash `867736cb…d5be`. The first-build hash `0d929292…0ba6` stays as a `not.toBe`, as the file does for each earlier hash. E3 has not run with the new hash.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
