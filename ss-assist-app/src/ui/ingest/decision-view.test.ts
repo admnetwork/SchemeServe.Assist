@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { page, q, setOf } from "../../../test/property-owners-set";
+import { page, q, rule, setOf, show } from "../../../test/property-owners-set";
 import type { QuoteDraft } from "../../domain/quote/quote-answers";
 import { checkMapping } from "../../domain/ingest/check-mapping";
 import type { Disposition, Fact } from "../../domain/ingest/facts";
 import { resolveDecisions } from "../../domain/ingest/resolve";
 import { optionLabels } from "../../domain/ingest/set-behaviour";
+import { shownBecauseOf, withShownBecause } from "../../domain/ingest/shown-because";
+import { becauseLines } from "./DecisionRow";
 import { decisionView } from "./useIngest";
 
 // Review of T9f: an accepted derived value can go stale when the inception date changes after the accept. The row
@@ -85,5 +87,63 @@ describe("decisionView: a conflict of a misfit and a fitted answer", () => {
     expect(view.choices).toBeUndefined();
     expect(view.parts.map((part) => part.control)).toEqual([{ kind: "options", options: ["No", "Internal", "External"] }]);
     expect(view.quotes.map((quote) => quote.text).sort()).toEqual(["Cameras again: No", "Cameras: Yes"]);
+  });
+});
+
+// Task 9s (Nic, 2026-11-30): the row of a required or invalid decision says which answer puts its question in play.
+describe("decisionView: the answer that puts a required question in play", () => {
+  const text = "Synthetic proposal form\nAll employees paid below the threshold: No";
+  const exempt: Fact = { id: "f2", topic: "employees", label: "Below threshold", value: "No", source: "submission", quote: "All employees paid below the threshold: No" };
+  const exemptText = "Are all employees paid below the threshold?";
+
+  function gatedSet() {
+    return setOf([
+      page(
+        "Page1",
+        [q("Exempt", "Radio", { text: exemptText, options: [{ key: "Yes", value: "Yes" }, { key: "No", value: "No" }] }), q("RefNumber", "Text", { required: true, text: "Reference number" })],
+        [show("RefNumber", rule("Exempt", "EQUAL", "String", "No"))],
+      ),
+    ]);
+  }
+
+  function requiredView(reasons: Parameters<typeof withShownBecause>[1]) {
+    const checked = { answers: [], issues: [{ kind: "required" as const, factId: null, blocking: true, name: "RefNumber", inPlay: true as const, message: "" }] };
+    const [decision] = withShownBecause(resolveDecisions(checked, gatedSet(), "FirstPremium"), reasons);
+    return decisionView(decision!, { text, facts: new Map([[exempt.id, exempt]]), labels: optionLabels(gatedSet()), invalid: new Map(), clefFailed: new Set() });
+  }
+
+  it("names the fact, its label, and its line", () => {
+    const reasons = shownBecauseOf(gatedSet(), "FirstPremium", { defaults: {}, answers: [{ factId: "f2", name: "Exempt", value: "No" }], draft: new Map(), now: NOW });
+    const view = requiredView(reasons);
+    expect(view.because).toEqual([[{ name: "Exempt", text: exemptText, value: "No", source: { kind: "fact", factId: "f2", label: "Below threshold", line: 2 } }]]);
+    expect(becauseLines(view.because!)).toEqual([`Shown because ${exemptText} (Exempt) is No, from the fact Below threshold (line 2).`]);
+  });
+
+  it("names the scheme default", () => {
+    const reasons = shownBecauseOf(gatedSet(), "FirstPremium", { defaults: { Exempt: "No" }, answers: [], draft: new Map(), now: NOW });
+    expect(becauseLines(requiredView(reasons).because!)).toEqual([`Shown because ${exemptText} (Exempt) is No, the scheme default.`]);
+  });
+
+  it("names the person's answer", () => {
+    const reasons = shownBecauseOf(gatedSet(), "FirstPremium", { defaults: {}, answers: [], draft: new Map([["Exempt", { value: "No", source: "person" }]]), now: NOW });
+    expect(becauseLines(requiredView(reasons).because!)).toEqual([`Shown because ${exemptText} (Exempt) is No, from your answer.`]);
+  });
+
+  it("has no line when code gives no reason", () => {
+    expect(requiredView(new Map()).because).toBeUndefined();
+  });
+
+  it("lists each condition of an AND, and each true branch of an OR on its own line", () => {
+    const lines = becauseLines([
+      [
+        { name: "A", text: "Question A", value: "x", source: { kind: "default" } },
+        { name: "B", text: null, value: "", source: null },
+      ],
+      [{ name: "C", text: "Question C", value: "y", source: { kind: "clef" } }],
+    ]);
+    expect(lines).toEqual([
+      "Shown because Question A (A) is x, the scheme default, and B has no answer.",
+      "Also shown because Question C (C) is y, from Clef's choice.",
+    ]);
   });
 });

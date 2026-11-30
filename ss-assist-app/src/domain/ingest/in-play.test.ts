@@ -254,3 +254,99 @@ describe("questionsInPlay reports what it cannot work out", () => {
     expect(result.questions).toEqual([]);
   });
 });
+
+// Task 9s (Nic, 2026-11-30): the reason of a question in play. Each branch is a Show trigger, or the Show triggers of
+// a page, whose conditions are all true for the current answers. A reason is given only when code is certain.
+describe("questionsInPlay gives the reason of a question that a trigger shows", () => {
+  function shownBy(result: InPlayResult, name: string) {
+    return result.questions.find((question) => question.name === name)?.shownBy;
+  }
+
+  const options = { now: NOW, reasons: true };
+
+  it("names the question and the answer of a question trigger, and gives no reason for an always-visible question", () => {
+    const set = setOf([
+      page("Page1", [q("Exempt", "Radio", { options: yesNo() }), q("RefNumber", "Text", { required: true })], [show("RefNumber", rule("Exempt", "EQUAL", "String", "No"))]),
+    ]);
+    const result = questionsInPlay(set, { Exempt: "No" }, "FirstPremium", options);
+    expect(shownBy(result, "RefNumber")).toEqual([{ via: "question", conditions: [{ name: "Exempt", value: "No" }] }]);
+    expect(names(result)).toContain("Exempt");
+    expect(shownBy(result, "Exempt")).toBeUndefined();
+  });
+
+  it("gives no reason unless the caller asks for the reasons", () => {
+    const set = setOf([page("Page1", [q("Exempt", "Text"), q("RefNumber", "Text")], [show("RefNumber", rule("Exempt", "EQUAL", "String", "No"))])]);
+    expect(shownBy(questionsInPlay(set, { Exempt: "No" }, "FirstPremium", { now: NOW }), "RefNumber")).toBeUndefined();
+  });
+
+  it("names the condition of a page trigger for a question of that page", () => {
+    const set = setOf(
+      [page("Page1", [q("Legal", "Radio", { options: yesNo() })]), page("Page2", [q("LegalNotes", "Text", { required: true })])],
+      [{ action: "Show", pageName: "Page2", rules: [rule("Legal", "EQUAL", "String", "Yes")] }],
+    );
+    const result = questionsInPlay(set, { Legal: "Yes" }, "FirstPremium", options);
+    expect(shownBy(result, "LegalNotes")).toEqual([{ via: "page", conditions: [{ name: "Legal", value: "Yes" }] }]);
+  });
+
+  it("names every condition of an AND, in the order of the rules", () => {
+    const set = setOf([
+      page("Page1", [q("A", "Text"), q("B", "Text"), q("Target", "Text")], [show("Target", rule("A", "EQUAL", "String", "x"), rule("B", "NOT_EQUAL", "String", "y"))]),
+    ]);
+    const result = questionsInPlay(set, { A: "x", B: "z" }, "FirstPremium", options);
+    expect(shownBy(result, "Target")).toEqual([{ via: "question", conditions: [{ name: "A", value: "x" }, { name: "B", value: "z" }] }]);
+  });
+
+  it("names only the true branch of an OR of two Show triggers", () => {
+    const set = setOf([
+      page("Page1", [q("A", "Text"), q("B", "Text"), q("Target", "Text")], [show("Target", rule("A", "EQUAL", "String", "x")), show("Target", rule("B", "EQUAL", "String", "y"))]),
+    ]);
+    const one = questionsInPlay(set, { A: "no", B: "y" }, "FirstPremium", options);
+    expect(shownBy(one, "Target")).toEqual([{ via: "question", conditions: [{ name: "B", value: "y" }] }]);
+    const both = questionsInPlay(set, { A: "x", B: "y" }, "FirstPremium", options);
+    expect(shownBy(both, "Target")).toEqual([
+      { via: "question", conditions: [{ name: "A", value: "x" }] },
+      { via: "question", conditions: [{ name: "B", value: "y" }] },
+    ]);
+  });
+
+  it("gives no reason for a question that a rule that code cannot evaluate controls", () => {
+    const set = setOf([
+      page("Page1", [q("Kind", "Text"), q("Target", "Text", { required: true })], [show("Target", rule("Kind", "EQUAL", "Lookup", "a", "DATALOOKUP_ID_77"))]),
+    ]);
+    const result = questionsInPlay(set, { Kind: "a" }, "FirstPremium", options);
+    expect(result.unknown.map((question) => question.name)).toEqual(["Target"]);
+    expect(result.unknown[0]?.shownBy).toBeUndefined();
+  });
+
+  it("names the true branch when the other branch has a rule that code cannot evaluate", () => {
+    const set = setOf([
+      page("Page1", [q("Kind", "Text"), q("B", "Text"), q("Target", "Text")], [
+        show("Target", rule("Kind", "EQUAL", "Lookup", "a", "DATALOOKUP_ID_77")),
+        show("Target", rule("B", "EQUAL", "String", "y")),
+      ]),
+    ]);
+    const result = questionsInPlay(set, { Kind: "a", B: "y" }, "FirstPremium", options);
+    expect(shownBy(result, "Target")).toEqual([{ via: "question", conditions: [{ name: "B", value: "y" }] }]);
+  });
+
+  it("gives no reason for a question that a Hide trigger does not hide", () => {
+    const set = setOf([page("Page1", [q("A", "Text"), q("Target", "Text")], [hide("Target", rule("A", "EQUAL", "String", "x"))])]);
+    const result = questionsInPlay(set, { A: "y" }, "FirstPremium", options);
+    expect(names(result)).toContain("Target");
+    expect(shownBy(result, "Target")).toBeUndefined();
+  });
+
+  it("names the cell of the same row for a column trigger", () => {
+    const answers = { "MP_PropertyType_Row#0": "Residential - Flats", "MP_AdditionalTradesYesNo_Row#0": "Yes" };
+    const result = questionsInPlay(propertyOwnersSet(), answers, "FirstPremium", options);
+    expect(shownBy(result, "MP_AdditionalTradeDescription_Row#0")).toEqual([{ via: "question", conditions: [{ name: "MP_AdditionalTradesYesNo_Row#0", value: "Yes" }] }]);
+  });
+
+  it("gives no reason after a trigger loop", () => {
+    const set = setOf([
+      page("Page1", [q("A", "Text"), q("B", "Text")], [show("A", rule("B", "EQUAL", "String", "")), hide("B", rule("A", "EQUAL", "String", ""))]),
+    ]);
+    const result = questionsInPlay(set, {}, "FirstPremium", options);
+    expect([...result.questions, ...result.unknown].every((question) => question.shownBy === undefined)).toBe(true);
+  });
+});
