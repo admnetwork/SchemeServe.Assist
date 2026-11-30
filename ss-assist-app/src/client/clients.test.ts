@@ -48,12 +48,12 @@ function recordPage(): Node {
 }
 
 describe("searchClients", () => {
-  it("reads one page of 100 with GET /clients?search=<text>", async () => {
+  it("reads one page of 100 with GET /clients/?search=<text>", async () => {
     const { api, fake } = client(() => json(200, clientPage()));
     const result = await searchClients(api, "Pemb");
     expect(fake.calls).toHaveLength(1);
     expect(fake.calls[0].init.method).toBe("GET");
-    expect(fake.calls[0].url).toBe(`${DEV}/clients?search=Pemb&Size=100&Skip=0`);
+    expect(fake.calls[0].url).toBe(`${DEV}/clients/?search=Pemb&Size=100&Skip=0`);
     expect(CLIENT_SEARCH_PAGE_SIZE).toBe(100);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -63,15 +63,15 @@ describe("searchClients", () => {
   });
 
   it("encodes the text, and removes the spaces at the two ends", async () => {
-    expect(clientSearchPath("  Pemberton & Row  ")).toBe("/clients?search=Pemberton%20%26%20Row&Size=100&Skip=0");
-    expect(clientSearchPath("a?b=c#d")).toBe("/clients?search=a%3Fb%3Dc%23d&Size=100&Skip=0");
+    expect(clientSearchPath("  Pemberton & Row  ")).toBe("/clients/?search=Pemberton%20%26%20Row&Size=100&Skip=0");
+    expect(clientSearchPath("a?b=c#d")).toBe("/clients/?search=a%3Fb%3Dc%23d&Size=100&Skip=0");
   });
 
   // Core puts the text in a LIKE pattern (CL/DAL/ClientsDb.cs:60-64). In SQL Server, %, _ and [ are wildcards there.
   it("escapes the LIKE wildcards, so that each one matches as a literal character", async () => {
-    expect(clientSearchPath("50%")).toBe("/clients?search=50%5B%25%5D&Size=100&Skip=0");
-    expect(clientSearchPath("a_b")).toBe("/clients?search=a%5B_%5Db&Size=100&Skip=0");
-    expect(clientSearchPath("[x]")).toBe("/clients?search=%5B%5B%5Dx%5D&Size=100&Skip=0");
+    expect(clientSearchPath("50%")).toBe("/clients/?search=50%5B%25%5D&Size=100&Skip=0");
+    expect(clientSearchPath("a_b")).toBe("/clients/?search=a%5B_%5Db&Size=100&Skip=0");
+    expect(clientSearchPath("[x]")).toBe("/clients/?search=%5B%5B%5Dx%5D&Size=100&Skip=0");
     const { api, fake } = client(() => json(200, clientPage()));
     await searchClients(api, "%");
     expect(new URL(fake.calls[0].url).searchParams.get("search")).toBe("[%]");

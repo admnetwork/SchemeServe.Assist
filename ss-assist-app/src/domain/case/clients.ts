@@ -1,7 +1,7 @@
 import { boolean, integer, object, readPage, text } from "./read";
 import type { ParsedPage } from "./read";
 
-// One item of GET /clients?search={text} (CL/Models/ClientListItem.cs:6-19). CL is SchemeServe.ClientsApi.
+// One item of GET /clients/?search={text} (CL/Models/ClientListItem.cs:6-19). CL is SchemeServe.ClientsApi.
 // The names stay in memory. They never go into a log line, browser storage, or a request to the Worker.
 export type ClientRow = {
   clientId: number;
@@ -23,7 +23,7 @@ const clientRow = object<ClientRow>({
   badClient: boolean,
 });
 
-// Checks one page of GET /clients?search={text} (CL/Controllers/ClientsController.cs:34-62). It never throws.
+// Checks one page of GET /clients/?search={text} (CL/Controllers/ClientsController.cs:34-62). It never throws.
 export function parseClientPage(json: unknown): ParsedPage<ClientRow> {
   return readPage(json, clientRow, "clientId");
 }

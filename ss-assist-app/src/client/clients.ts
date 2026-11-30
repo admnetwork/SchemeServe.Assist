@@ -32,7 +32,9 @@ export function escapeLike(text: string): string {
 export function clientSearchPath(text: string): string | null {
   const search = text.trim();
   if (search === "") return null;
-  return `/clients?search=${encodeURIComponent(escapeLike(search))}&Size=${CLIENT_SEARCH_PAGE_SIZE}&Skip=0`;
+  // The trailing slash matters: the gateway redirects /clients?… to /clients/?…, and a browser refuses a redirect on
+  // a CORS preflight (Nic's labs run, 2026-11-30). The other list routes, such as /rules/?, have the slash.
+  return `/clients/?search=${encodeURIComponent(escapeLike(search))}&Size=${CLIENT_SEARCH_PAGE_SIZE}&Skip=0`;
 }
 
 // more is true when more clients match than the page holds.

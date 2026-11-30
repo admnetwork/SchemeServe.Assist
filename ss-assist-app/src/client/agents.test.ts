@@ -46,8 +46,8 @@ function agentPage(items: unknown[], total = items.length) {
 
 describe("agentsPath", () => {
   it("asks for the first page, and puts the text in the search with LIKE wildcards escaped", () => {
-    expect(agentsPath("")).toBe(`/agents?Size=${AGENT_PAGE_SIZE}&Skip=0`);
-    expect(agentsPath("  Synthetic 50%_ [x] ")).toBe(`/agents?search=${encodeURIComponent("Synthetic 50[%][_] [[]x]")}&Size=${AGENT_PAGE_SIZE}&Skip=0`);
+    expect(agentsPath("")).toBe(`/agents/?Size=${AGENT_PAGE_SIZE}&Skip=0`);
+    expect(agentsPath("  Synthetic 50%_ [x] ")).toBe(`/agents/?search=${encodeURIComponent("Synthetic 50[%][_] [[]x]")}&Size=${AGENT_PAGE_SIZE}&Skip=0`);
   });
 });
 

@@ -114,7 +114,7 @@ function server(env: Env = "dev", start: Partial<CaseState> = {}) {
       json(200, { ...page([historyRow(OLDER_RECORD_ID, "On Cover"), historyRow(RECORD_ID, state.status)], 100), sortBy: "CaseRecordId", sortDirection: "DESC" }),
     [`${base}${CASE_PATH}/referrals`]: () => json(200, []),
     [`${base}${CASE_PATH}/answers`]: () => json(200, JSON.parse(answersRaw)),
-    [`${base}/clients`]: () => json(200, { ...page([clientItem(CLIENT_ID, CLIENT_NAME), clientItem(6, "Synthetic Other Ltd")], 100), sortDirection: "DESC" }),
+    [`${base}/clients/`]: () => json(200, { ...page([clientItem(CLIENT_ID, CLIENT_NAME), clientItem(6, "Synthetic Other Ltd")], 100), sortDirection: "DESC" }),
     [`${base}/clients/${CLIENT_ID}`]: () => json(200, { clientId: CLIENT_ID, clientRef: "SYN-0005", name: CLIENT_NAME, badClient: false }),
   };
   const api = fakeFetch((url, init) => {
@@ -292,7 +292,7 @@ describe("a client search request", () => {
     expect(proposalPanel().getByRole("button", { name: "Client name" }).getAttribute("aria-pressed")).toBe("true");
     expect((proposalPanel().getByLabelText("Client name") as HTMLInputElement).value).toBe(SEARCH_TEXT);
     await proposalPanel().findByText(CLIENT_NAME);
-    expect(api.calls.some((call) => call.url.startsWith(`${api.base}/clients?search=${SEARCH_TEXT}&`))).toBe(true);
+    expect(api.calls.some((call) => call.url.startsWith(`${api.base}/clients/?search=${SEARCH_TEXT}&`))).toBe(true);
     expect(lastReplyText()).toBe(
       "I searched the clients by the name in your request. The Client name tab shows the clients that match. Pick a client to see its case records.",
     );
@@ -300,7 +300,7 @@ describe("a client search request", () => {
     // The box stays editable. A new search uses the person's text.
     fireEvent.change(proposalPanel().getByLabelText("Client name"), { target: { value: "Other" } });
     fireEvent.click(proposalPanel().getByRole("button", { name: "Search" }));
-    await waitFor(() => expect(api.calls.some((call) => call.url.startsWith(`${api.base}/clients?search=Other&`))).toBe(true));
+    await waitFor(() => expect(api.calls.some((call) => call.url.startsWith(`${api.base}/clients/?search=Other&`))).toBe(true));
   });
 });
 
