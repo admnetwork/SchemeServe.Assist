@@ -759,6 +759,20 @@ Status: built, not merged (branch `fix/slice-5-task-9p`, 2026-11-30). Sub-task 3
 - 4: known limit, recorded in the spec: the check tests the state of the replacing fact, not that its destination is the question of the replaced fact.
 - 5: rule 11 now starts "A value, such as an amount or tick marks, can stand in the middle of a label that runs on to the next line", and says that it is the one exception to rule 3. New E3 hash `867736cb…d5be`. The first-build hash `0d929292…0ba6` stays as a `not.toBe`, as the file does for each earlier hash. E3 has not run with the new hash.
 
+#### Task 9q: Values that fit no option, a second fact with the same answer, and a copy of the review
+
+Status: planned 2026-11-30. Nic agreed ("yes go"). Found in Nic's fourth labs run of the Heron pub presentation (case 16837811), after Task 9p, and in a review of that run that Nic pasted.
+
+1. **A mapped value that fits no option.** Today only the platform check finds it, and the decision shows "Invalid" with no help (Signs and Property in the Open got plain numbers against "£2,500"-style options; E3 run 12 had the same slip on `MP_PROPERTYTYPE`). Code does this before the check:
+   - **Money format.** When the destination is a choice question whose option labels are money amounts (a currency sign and a number, thousands separators allowed), and the mapped value is a plain number or a money amount, code picks the option whose amount is equal. The conversion names the format change. No equal amount: step 2.
+   - **Misfit fallback.** Any other mapped value that fits no option of a choice question becomes a misfit (the existing misfit path: Clef, then the person), with the fact beside it, not a mapped answer.
+   - **A Yes with no Yes option.** When the fact value is Yes (or the misfit value is Yes) and the option set has no Yes but has a No, the decision does not offer No: it offers only the other options, and Clef chooses among them. A No value keeps the No option.
+2. **A second fact with the same answer.** Each unit gives one answer for each question, so a fact that says the same thing as the fact that answered a question gets no disposition and shows under "No question in this scheme takes these facts" (wall construction percentage, the non-standard tick, fee charged, year business established). New map-submission rule: when two facts give the same answer to one question, map both. Code accepts two facts on one question only when their values are equal (folded); different values stay a conflict as today. The review shows both facts under the question.
+3. **Copy the review as text.** A button in the facts review copies a plain-text listing of every fact (label, value, quote line) with its state and question and value, and every decision with its question and state, so that a run can be compared with a case offline. It copies what the review shows, from memory only; nothing is stored.
+4. **E3.** Cases for a money-option question with a plain number in the submission, and for two facts that support one question.
+
+**Acceptance:** the full suite passes; one E3 run is not worse than run 12; Nic's next labs run shows no "Invalid" decision for a value that has an equal money option, CCTV offers only the yes options, and the supporting facts map under their questions.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
