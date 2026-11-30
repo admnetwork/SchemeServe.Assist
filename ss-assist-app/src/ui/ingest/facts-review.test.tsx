@@ -260,8 +260,10 @@ describe("the facts review", () => {
     expect(row("D1 PolicyholderType").getByRole("button", { name: "Micro Enterprise customer" }).getAttribute("aria-pressed")).toBe("true");
     expect(row("D4 Legal_Expenses_Required").getByText("Accepted")).toBeTruthy();
     // The Yes of the gate brings LegalNotes into play. It takes the next number, and no number moves.
+    // Task 9z: the accepted rows move to the Done group, after the open rows. Each keeps its number.
+    const byNumber = (a: string, b: string) => Number(a.slice(1, a.indexOf(" "))) - Number(b.slice(1, b.indexOf(" ")));
     await waitFor(() =>
-      expect(decisionNames()).toEqual([
+      expect(decisionNames().sort(byNumber)).toEqual([
         "D1 PolicyholderType",
         "D2 POL_Required",
         "D3 Target_Premium",
@@ -627,5 +629,106 @@ describe("the facts review with scheme conventions (Task 9u)", () => {
     const text = (writeText.mock.calls[0] as unknown as [string])[0];
     expect(text).toContain("D5 Required: YearBuilt (In what year was the building built?). State: Convention. Not accepted yet. Value: 1990 (convention, not accepted).");
     expect(text).toContain(`  Note: Convention: 1990. Basis: ${BASIS}`);
+  });
+});
+
+// Task 9z (Nic, 2026-11-30): a closed decision moves to a group "Done" at the end of the decisions, with its number.
+// Its fact shows once under "Mapped facts", as a short line that links to the decision. Synthetic data only.
+describe("the facts review: the Done group", () => {
+  function openList() {
+    return within(proposalPanel().getByRole("list", { name: "Open decisions" }));
+  }
+
+  function openNames(): string[] {
+    return openList()
+      .queryAllByRole("group", { name: /^D\d+ / })
+      .map((item) => item.getAttribute("aria-label") ?? "");
+  }
+
+  function doneGroup(summaryText: string | RegExp) {
+    return proposalPanel().getByText(summaryText).closest("details") as HTMLDetailsElement;
+  }
+
+  it("moves an answered decision to Done with the same number, collapsed, and counts open decisions only", async () => {
+    await openSample();
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Commercial SME customer" }));
+    expect(openNames()).toEqual(["D2 POL_Required", "D3 Target_Premium", "D4 Legal_Expenses_Required", "D5 YearBuilt"]);
+    const done = doneGroup("Done: 1 decision");
+    expect(done.open).toBe(false);
+    const line = within(done).getByText("D1 Policyholder type (PolicyholderType): Commercial SME customer (you)");
+    expect(line.tagName).toBe("SUMMARY");
+    // The line opens to the full row, so that the person can change the answer.
+    expect(within(line.closest("details")!).getByRole("group", { name: "D1 PolicyholderType", hidden: true })).toBeTruthy();
+    expect(summary().getByRole("button", { name: "4 need you" })).toBeTruthy();
+    expect(proposalPanel().getByText("4 open: 1 misfit, 1 conflict, 1 gate, 1 required")).toBeTruthy();
+    // Clef's accept names Clef as the source.
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 1 choice Clef made" }));
+    expect(within(doneGroup("Done: 2 decisions")).getByText("D4 Do you require legal expenses cover? (Legal_Expenses_Required): Yes (Clef)")).toBeTruthy();
+  });
+
+  it("keeps a typed answer in place until the focus leaves the row, and a cleared answer moves back to the open list", async () => {
+    await openSample();
+    const year = row("D5 YearBuilt").getByLabelText("In what year was the building built?") as HTMLInputElement;
+    act(() => year.focus());
+    fireEvent.change(year, { target: { value: "1984" } });
+    // The row is closed, but stays in the open list while the person types.
+    expect(openNames()).toContain("D5 YearBuilt");
+    expect(document.activeElement).toBe(year);
+    act(() => proposalPanel().getByRole("group", { name: "D1 PolicyholderType" }).focus());
+    expect(openNames()).not.toContain("D5 YearBuilt");
+    // The answer also closes the invalid decision that the last check gave for YearBuilt, so Done holds two rows.
+    const done = doneGroup(/^Done: /);
+    done.open = true;
+    const line = within(done).getByText("D5 In what year was the building built? (YearBuilt): 1984 (you)").closest("details")!;
+    line.open = true;
+    const moved = within(line).getByLabelText("In what year was the building built?") as HTMLInputElement;
+    act(() => moved.focus());
+    fireEvent.change(moved, { target: { value: "" } });
+    expect(openNames()).not.toContain("D5 YearBuilt");
+    act(() => moved.blur());
+    expect(openNames().slice(0, 5)).toEqual(["D1 PolicyholderType", "D2 POL_Required", "D3 Target_Premium", "D4 Legal_Expenses_Required", "D5 YearBuilt"]);
+    expect(proposalPanel().queryByText(/^D5 In what year/)).toBeNull();
+  });
+
+  it("moves the focus to the next open decision when the answered row moves, and announces the move", async () => {
+    await openSample();
+    const option = row("D2 POL_Required").getByRole("button", { name: "£5,000,000" });
+    act(() => option.focus());
+    fireEvent.click(option);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("D3 Target_Premium");
+    expect(proposalPanel().getByRole("status", { name: "Fact marks" }).textContent).toBe("D2 moved to Done.");
+    // Up and Down move between open decisions only.
+    const d1 = proposalPanel().getByRole("group", { name: "D1 PolicyholderType" });
+    act(() => d1.focus());
+    fireEvent.keyDown(d1, { key: "ArrowDown" });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("D3 Target_Premium");
+  });
+
+  it("shows the fact of a closed decision once under Mapped facts, as a short line that links to the decision", async () => {
+    await openSample();
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Commercial SME customer" }));
+    fireEvent.click(proposalPanel().getByText("Proposer details: 5 facts mapped"));
+    const mapped = within(proposalPanel().getByRole("region", { name: "Mapped facts" }));
+    expect(mapped.queryByRole("group", { name: "Fact Policyholder type" })).toBeNull();
+    const short = mapped.getByText((_, element) => element?.tagName === "LI" && element.textContent === "Policyholder type: Commercial SME customer, from D1");
+    fireEvent.click(within(short).getByRole("button", { name: "Show the decision D1" }));
+    expect(doneGroup("Done: 1 decision").open).toBe(true);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("D1 PolicyholderType");
+    expect((document.activeElement!.closest("details") as HTMLDetailsElement).open).toBe(true);
+  });
+
+  it("copies the open decisions, then the done decisions with their values and sources", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await openSample();
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Commercial SME customer" }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Copy the review as text" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const text = (writeText.mock.calls[0] as unknown as [string])[0];
+    expect(text).toContain("Summary: 14 facts. 8 mapped. 4 need you.");
+    expect(text).toMatch(/\nDecisions\nD2 Misfit: POL_Required/);
+    expect(text).toContain("\n\nDone\nD1 Policyholder type (PolicyholderType): Commercial SME customer (you).\n");
+    expect(text).toContain("\n- Policyholder type: Commercial SME customer, from D1.");
+    expect(text.indexOf("D1 Misfit")).toBe(-1);
   });
 });

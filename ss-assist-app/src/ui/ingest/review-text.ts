@@ -1,5 +1,5 @@
-import type { Decision } from "../../domain/ingest/resolve";
-import { NO_AMOUNT_NOTE, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
+import type { ClosedBy, Decision } from "../../domain/ingest/resolve";
+import { closedValue, NO_AMOUNT_NOTE, type DecidedFact, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
 import { plainText } from "../plain-text";
 import { becauseLines, DECISION_TEXT, KIND_LABEL, STATUS_TEXT, type DecisionView } from "./DecisionRow";
 
@@ -31,6 +31,24 @@ function decisionValue(decision: Decision, view: DecisionView): string | null {
   if (view.clef !== null) return `${view.clef.option} (Clef, ${Math.round(view.clef.score * 100)}%)`;
   if (view.convention) return `${view.convention.value} (convention, not accepted)`;
   return null;
+}
+
+// Who gave the value of a closed decision (Task 9z).
+export const DONE_SOURCE: Record<ClosedBy, string> = { person: "you", clef: "Clef", convention: "convention", derived: "worked out by code" };
+
+// The one line of a closed decision in the Done group (Task 9z): the number, the question text and name, the value,
+// and who gave it. Null for an open decision.
+export function doneLine(decision: Decision, view: DecisionView): string | null {
+  if (decision.closed === null) return null;
+  const text = plainText(view.text);
+  const name = text === "" ? view.name : `${text} (${view.name})`;
+  const value = closedValue(decision.closed, view.labels);
+  return `D${decision.number} ${name}: ${value} (${DONE_SOURCE[decision.closed.source]})`;
+}
+
+// The short line of a fact whose value came from a closed decision (Task 9z).
+export function decidedLine(fact: DecidedFact): string {
+  return `${fact.label}: ${fact.value}, from D${fact.decision}`;
 }
 
 function decisionLines(rows: readonly { decision: Decision; view: DecisionView }[]): string[] {
@@ -78,14 +96,20 @@ export function reviewText(review: ReviewModel, rows: readonly { decision: Decis
   if (counts.withIssue > 0) summary += ` ${counts.withIssue} with an issue.`;
   if (counts.notMapped > 0) summary += ` ${counts.notMapped} with no question.`;
   if (counts.unplaced > 0) summary += ` ${counts.unplaced} that a failed unit may take.`;
-  const mapped = review.pages.flatMap((page) => [`Page: ${page.title}`, ...page.facts.map(factLine)]);
+  const mapped = review.pages.flatMap((page) => [`Page: ${page.title}`, ...page.facts.map(factLine), ...(page.decided ?? []).map((fact) => `- ${decidedLine(fact)}.`)]);
+  // Task 9z: the open decisions, then the done decisions with their values and sources.
+  const done = rows.flatMap(({ decision, view }) => {
+    const line = doneLine(decision, view);
+    return line === null ? [] : [`${line}.`];
+  });
   const unused = review.unused.map((item) => `- ${item.label}: ${where(item.excerpt, item.quote)}. State: ${UNUSED_STATE[item.state]}. Reason: ${item.reason}`);
   return [
     "Assist facts review",
     summary,
     "",
     "Decisions",
-    ...decisionLines(rows),
+    ...decisionLines(rows.filter(({ decision }) => decision.closed === null)),
+    ...section("Done", done),
     ...section("Facts with an issue", review.withIssue.map((item) => openLine(item, marks))),
     ...section("No question in this scheme takes these facts", review.notMapped.map((item) => openLine(item, marks))),
     ...section("Facts that a failed unit may take", review.unplaced.map((item) => openLine(item, marks))),

@@ -624,3 +624,38 @@ describe("buildReview: a gate Yes from a sum insured with no amount question", (
     expect(model.pages.flatMap((group) => group.facts).map((row) => row.noAmountQuestion)).toEqual([undefined]);
   });
 });
+
+// Task 9z (Nic, 2026-11-30): a fact whose value came from a closed decision shows once under its question, as a short
+// line that names the decision. A fact in an open decision shows only in the decision. Synthetic data only.
+describe("buildReview: a fact settled by a closed decision", () => {
+  function closedReview(answers: Record<string, string>, source: "person" | "clef" = "person") {
+    const first = keepDecisions(new Map(), review().decisions, new Map());
+    const draft: QuoteDraft = new Map(Object.entries(answers).map(([name, value]) => [name, { value, source }]));
+    const { set, checked, decisions } = review(answers, draft);
+    const kept = keepDecisions(first.registry, decisions, draft);
+    return buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions: kept.decisions });
+  }
+
+  it("shows the fact of an answered misfit as a short line from its decision, not as a full row", () => {
+    const model = closedReview({ PolicyholderType: "Commercial SME customer" });
+    const proposer = model.pages.find((page) => page.title === "Proposer details")!;
+    expect(proposer.facts.map((fact) => fact.id)).toEqual(["f1", "f2", "f3", "f6"]);
+    expect(proposer.decided).toEqual([{ id: "f4", label: "Policyholder type", value: "Commercial SME customer", decision: 1 }]);
+    expect(model.counts.needYou).toBe(4);
+    expect(model.counts.mapped).toBe(8);
+  });
+
+  it("shows each fact of an answered conflict as a short line with the value of the decision", () => {
+    const model = closedReview({ Target_Premium: "4500" });
+    const premium = model.pages.find((page) => page.title === "Premium and claims")!;
+    expect(premium.decided).toEqual([
+      { id: "f11", label: "Target premium", value: "4500", decision: 3 },
+      { id: "f12", label: "Target premium", value: "4500", decision: 3 },
+    ]);
+  });
+
+  it("gives no short line for a fact of an open decision", () => {
+    const model = closedReview({});
+    expect(model.pages.flatMap((page) => page.decided ?? [])).toEqual([]);
+  });
+});
