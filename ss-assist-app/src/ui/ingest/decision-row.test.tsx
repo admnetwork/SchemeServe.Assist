@@ -374,6 +374,59 @@ describe("DecisionRow with a derived value", () => {
   });
 });
 
+// Task 9x, sub-task 2: a value that code worked out for a number question shows in the number box before the accept,
+// marked as not accepted. An edit of the box is the person's own value.
+describe("DecisionRow with a worked-out number", () => {
+  function view(status: "derived-chose" | "accepted" | "changed") {
+    const row = makeRow({ name: "ContentsSum", text: "Contents sum insured" });
+    return {
+      ...manualRowView(row),
+      kind: "misfit" as const,
+      status,
+      open: status === "derived-chose",
+      notes: ["40,000 less the \"of which\" part 12,000 = 28000."],
+      derived: { value: "28000", computed: 28000, note: "40,000 less the \"of which\" part 12,000 = 28000.", preselected: true },
+    };
+  }
+
+  it("shows the value in the box with a dashed outline and the mark Derived, and gives no answer", () => {
+    const onAnswer = vi.fn();
+    render(<DecisionRow number={1} view={view("derived-chose")} values={{}} onAnswer={onAnswer} onAcceptClef={vi.fn()} />);
+    const row = within(screen.getByRole("group", { name: "D1 ContentsSum" }));
+    const input = row.getByLabelText("Contents sum insured") as HTMLInputElement;
+    expect(input.value).toBe("28000");
+    expect(input.className).toContain("decision-row__input--clef");
+    expect(row.getByText("Derived").className).toContain("clef-mark");
+    expect(row.getByText("Worked out by code. Not accepted yet.")).toBeTruthy();
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("accepts the value with its Accept button, not as an answer of the person", () => {
+    const onAnswer = vi.fn();
+    const onAcceptClef = vi.fn();
+    render(<DecisionRow number={1} view={view("derived-chose")} values={{}} onAnswer={onAnswer} onAcceptClef={onAcceptClef} />);
+    fireEvent.click(screen.getByRole("button", { name: "Accept the value that code worked out, 28000" }));
+    expect(onAcceptClef).toHaveBeenCalledTimes(1);
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("gives an edit of the box as the person's own value", () => {
+    const onAnswer = vi.fn();
+    render(<DecisionRow number={1} view={view("derived-chose")} values={{}} onAnswer={onAnswer} onAcceptClef={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Contents sum insured"), { target: { value: "27000" } });
+    expect(onAnswer).toHaveBeenCalledWith("ContentsSum", "27000");
+  });
+
+  it("shows the person's value with no dashed outline and no Accept button", () => {
+    render(<DecisionRow number={1} view={view("changed")} values={{ ContentsSum: "27000" }} onAnswer={vi.fn()} onAcceptClef={vi.fn()} />);
+    const input = screen.getByLabelText("Contents sum insured") as HTMLInputElement;
+    expect(input.value).toBe("27000");
+    expect(input.className).not.toContain("decision-row__input--clef");
+    expect(screen.queryByRole("button", { name: /^Accept/ })).toBeNull();
+    expect(screen.getByText("Code had worked out 28000.")).toBeTruthy();
+  });
+});
+
 // Task 9s (Nic, 2026-11-30): the row says which answer puts its question in play, with a link to the fact.
 describe("DecisionRow: the answer that puts the question in play", () => {
   it("shows the line, and the fact link shows the fact without a select of the row", () => {

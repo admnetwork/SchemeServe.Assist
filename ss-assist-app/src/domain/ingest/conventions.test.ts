@@ -102,20 +102,39 @@ describe("checkConventions", () => {
 });
 
 describe("dev-conventions/2313.json", () => {
-  it("holds the first rows of the plan, each with the condition no-answer and a basis", () => {
+  it("holds the rows of the 2313 data (Task 9x), each with the condition no-answer and a basis", () => {
     const rows = parseConventionRows(scheme2313);
     expect(rows?.map((item) => [item.question, item.value, item.condition])).toEqual([
-      ["2313AgeBuildDB", "Post 1850", "no-answer"],
+      ["2313yrstradeexpDB", "0", "no-answer"],
       ["2313grillesYN", "No", "no-answer"],
       ["2313shuttYN", "No", "no-answer"],
-      ["CCTVRecord", "No", "no-answer"],
-      ["CCTVOffsite", "No", "no-answer"],
-      ["2313yrstradeexpDB", "0", "no-answer"],
+      ["2313AgeBuildDB", "Post 1850", "no-answer"],
+      ["2313SontheDDB", "Not yet assessed", "no-answer"],
     ]);
     // A basis names a pattern, not a case or a client: no case id or other long number.
     for (const item of rows ?? []) {
       expect(item.basis.trim()).not.toBe("");
       expect(item.basis).not.toMatch(/\d{5,}/);
+    }
+  });
+});
+
+// Task 9x, sub-task 3 (Nic, 2026-11-30): a person must not see the name of another product. No basis of a local
+// convention file names a product of the deny list.
+const PRODUCT_NAMES = ["Heron", "Acturis"];
+const localFiles = import.meta.glob<unknown>("../../../dev-conventions/*.json", { eager: true, import: "default" });
+
+describe("dev-conventions: neutral basis texts", () => {
+  it("has at least one file to check", () => {
+    expect(Object.keys(localFiles).length).toBeGreaterThan(0);
+  });
+
+  it.each(Object.entries(localFiles))("%s names no product in a basis", (_path, json) => {
+    const rows = parseConventionRows(json);
+    expect(rows).not.toBeNull();
+    for (const item of rows ?? []) {
+      for (const name of PRODUCT_NAMES) expect(item.basis.toLowerCase()).not.toContain(name.toLowerCase());
+      expect(item.basis).toMatch(/^Convention for this scheme: /);
     }
   });
 });

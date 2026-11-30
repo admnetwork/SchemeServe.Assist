@@ -247,10 +247,110 @@ describe("quoteMatcher: a value in the middle of a wrapped label", () => {
     expect(quoteMatcher(TRANSCRIPT)(["Annual takings (coming 75,500", "year) (£):"])).toBe(true);
   });
 
-  it("refuses the value after the last line of the label", () => {
-    expect(quoteMatcher(TRANSCRIPT)("Annual takings (coming year) (£): 75,500")).toBe(false);
+  // Task 9x accepts the whole label, then the value, as one quote (the wrapped-label fold). Pieces stay refused.
+  it("refuses the value after the last line of the label in pieces", () => {
     expect(quoteMatcher(TRANSCRIPT)(["Annual takings (coming", "year) (£):", "75,500"])).toBe(false);
     expect(quoteMatcher(TRANSCRIPT)(["Annual takings (coming year) (£):", "75,500"])).toBe(false);
+  });
+});
+
+// Task 9x, sub-task 1: the wrapped-label fold. The submission has a line "<A> <gap> <V>" and the next text line "<B>"
+// (or B over two lines). The quote "<A> <B> <V>" proves V. Nothing of either line may be left out or moved. Synthetic text.
+describe("quoteFinder: the wrapped-label fold", () => {
+  const PAGE = [
+    "Page 2",
+    "Year business established       2019",
+    "(yyyy):",
+    "Turnover (next twelve           180,000",
+    "months) (£):",
+    "All staff (inc. casual,         No",
+    "trainees, apprentices) paid",
+    "below the tax threshold:",
+    "Loss of Licence",
+    "Sum insured                     75,000",
+    "(£)",
+    "Footer line",
+  ].join("\n");
+  const find = quoteFinder(PAGE);
+  const match = quoteMatcher(PAGE);
+
+  it("accepts the whole label, then the value", () => {
+    expect(match("Year business established (yyyy): 2019")).toBe(true);
+    expect(match("Turnover (next twelve months) (£): 180,000")).toBe(true);
+  });
+
+  it("accepts the rest of the label over two lines", () => {
+    expect(match("All staff (inc. casual, trainees, apprentices) paid below the tax threshold: No")).toBe(true);
+  });
+
+  it("accepts a colon that the model adds between the label and the value", () => {
+    expect(match("Sum insured (£) 75,000")).toBe(true);
+    expect(match("Sum insured (£): 75,000")).toBe(true);
+  });
+
+  it("accepts the fold as one piece of a quote in pieces", () => {
+    expect(match(["Loss of Licence", "Sum insured (£): 75,000"])).toBe(true);
+    expect(match(["Loss of Licence", "Sum insured (£) 75,000"])).toBe(true);
+    // The next piece starts after the rest of the label, not after the value.
+    expect(match(["Year business established (yyyy): 2019", "Turnover (next twelve"])).toBe(true);
+    expect(match(["Year business established (yyyy): 2019", "(yyyy):"])).toBe(false);
+  });
+
+  it("gives the span from the start of the label to the end of the value", () => {
+    const start = PAGE.indexOf("Year business established");
+    const end = PAGE.indexOf("2019") + "2019".length;
+    expect(find("Year business established (yyyy): 2019")).toEqual([{ start, end, line: 2 }]);
+    const pieces = find(["Loss of Licence", "Sum insured (£): 75,000"]);
+    expect(pieces?.[1]).toEqual({ start: PAGE.indexOf("Sum insured"), end: PAGE.indexOf("75,000") + "75,000".length, line: 10 });
+  });
+
+  it("refuses a word of the first or the next line that is left out", () => {
+    expect(match("Year business (yyyy): 2019")).toBe(false);
+    expect(match("Year business established: 2019")).toBe(false);
+    expect(match("Turnover (next twelve) (£): 180,000")).toBe(false);
+    expect(match("All staff (inc. casual, trainees, apprentices) paid: No")).toBe(false);
+    expect(match("Year business established (yyyy) 2019")).toBe(false);
+  });
+
+  it("refuses another value or another order", () => {
+    expect(match("Year business established (yyyy): 2018")).toBe(false);
+    expect(match("(yyyy): Year business established 2019")).toBe(false);
+    expect(match("Year business established 2019 (yyyy): 2019")).toBe(false);
+    // Text before or after the fold in the same piece.
+    expect(match("Page 2 Year business established (yyyy): 2019")).toBe(false);
+    expect(match("Year business established (yyyy): 2019 Turnover")).toBe(false);
+  });
+
+  it("refuses a value that is not on the first line of the label", () => {
+    const text = ["Year business established", "(yyyy):", "Other year                      2019"].join("\n");
+    expect(quoteMatcher(text)("Year business established (yyyy): 2019")).toBe(false);
+  });
+
+  it("refuses a first line with two values", () => {
+    const text = ["Turnover (next twelve     150,000     180,000", "months) (£):"].join("\n");
+    expect(quoteMatcher(text)("Turnover (next twelve months) (£): 180,000")).toBe(false);
+    expect(quoteMatcher(text)("Turnover (next twelve 150,000 months) (£): 180,000")).toBe(false);
+  });
+
+  it("refuses a value after a single space, with no column gap", () => {
+    const text = ["Year business established 2019", "(yyyy):"].join("\n");
+    expect(quoteMatcher(text)("Year business established (yyyy): 2019")).toBe(false);
+  });
+
+  it("refuses the rest of the label when it is not the next text line", () => {
+    const text = ["Year business established       2019", "Trade: Cafe", "(yyyy):"].join("\n");
+    expect(quoteMatcher(text)("Year business established (yyyy): 2019")).toBe(false);
+    // A next line with a column gap holds another column, so it is not the rest of the label.
+    const columns = ["Year business established       2019", "(yyyy):     Trade   Cafe"].join("\n");
+    expect(quoteMatcher(columns)("Year business established (yyyy): 2019")).toBe(false);
+    // Three lines of the rest of the label are too many.
+    const long = ["All staff (inc.         No", "casual,", "trainees)", "paid:"].join("\n");
+    expect(quoteMatcher(long)("All staff (inc. casual, trainees) paid: No")).toBe(false);
+  });
+
+  it("skips blank lines between the first line and the rest of the label", () => {
+    const text = ["Year business established       2019", "   ", "(yyyy):"].join("\n");
+    expect(quoteMatcher(text)("Year business established (yyyy): 2019")).toBe(true);
   });
 });
 
@@ -376,6 +476,15 @@ describe("quoteMatcher: a quote in pieces", () => {
     const find = quoteFinder(text);
     const started = performance.now();
     expect(find(["a", "ZZZ"])).toBeNull();
+    expect(performance.now() - started).toBeLessThan(300);
+  });
+
+  // Task 9x: the wrapped-label fold adds places, but keeps the search near linear.
+  it("finds no fit in a long text with many places of a wrapped-label fold, in a short time", () => {
+    const text = `${"Label      1\n(x):\n".repeat(100000)}${"b\n".repeat(10)}ZZZ`;
+    const find = quoteFinder(text);
+    const started = performance.now();
+    expect(find(["Label (x): 1", "ZZZ"])).toBeNull();
     expect(performance.now() - started).toBeLessThan(300);
   });
 
