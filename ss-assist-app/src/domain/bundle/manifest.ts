@@ -1,4 +1,5 @@
 import { sha256Hex } from "./hash";
+import { isSchemeFieldValue } from "./scheme-record";
 import { slotProblems } from "./slots";
 import {
   BUNDLE_FORMAT,
@@ -152,8 +153,17 @@ function copyInsurer(insurer: BundleInsurer): BundleInsurer {
   return { sourceId, name, prefix, policyRefPrefix, fullname, regulator, tradeDeclaration };
 }
 
-function copyScheme({ primaryCategory, insurers }: BundleScheme): BundleScheme {
-  return { primaryCategory: copyNamed(primaryCategory), insurers: insurers.map(copyInsurer) };
+// Task 10a: copy the secondary category, the fields, the settings, and the left-out items by name. A field that the
+// create of a scheme does not take, or whose value has the wrong type, never reaches the manifest.
+function copyScheme({ primaryCategory, insurers, secondaryCategory, fields, settings, leftOut }: BundleScheme): BundleScheme {
+  return {
+    primaryCategory: copyNamed(primaryCategory),
+    insurers: insurers.map(copyInsurer),
+    ...(secondaryCategory === undefined ? {} : { secondaryCategory: copyNamed(secondaryCategory) }),
+    ...(fields === undefined ? {} : { fields: fields.filter(({ name, value }) => isSchemeFieldValue(name, value)).map(({ name, value }) => ({ name, value })) }),
+    ...(settings === undefined ? {} : { settings: settings.map(({ key, value }) => ({ key, value })) }),
+    ...(leftOut === undefined ? {} : { leftOut: leftOut.map(({ item, name, code, reason }) => ({ item, name, code, reason })) }),
+  };
 }
 
 function copyCut({ kinds, riskGroups, insurers }: BundleCut): BundleCut {

@@ -1,6 +1,7 @@
 import { isEnvironmentName } from "../environments";
 import { sha256Hex } from "./hash";
 import { batchListProblems, kindsOf, partProblems, unitsInTwoBatches } from "./manifest";
+import { isSchemeFieldValue } from "./scheme-record";
 import { slotProblems } from "./slots";
 import {
   BUNDLE_FORMAT,
@@ -9,6 +10,7 @@ import {
   MANIFEST_FILE,
   REASON_CODES,
   REFERENCE_KINDS,
+  SCHEME_LEFT_OUT_CODES,
   UNIT_KINDS,
   UNMOVED_ITEMS,
   unitKeyOf,
@@ -93,8 +95,33 @@ function isInsurer(value: unknown): boolean {
   );
 }
 
+// Task 10a: the secondary category, the fields, the settings, and the left-out items are optional, so that a bundle
+// from before Task 10a still loads. A field must be one that the create of a scheme takes, once, with its type.
+function isSchemeFields(value: unknown): boolean {
+  if (!isArrayOf(value, (field) => isObject(field) && isString(field.name) && isSchemeFieldValue(field.name, field.value))) return false;
+  const names = value.map((field) => (field as Fields).name);
+  return new Set(names).size === names.length;
+}
+
 function isScheme(value: unknown): boolean {
-  return isObject(value) && isCutItem(value.primaryCategory) && isArrayOf(value.insurers, isInsurer);
+  return (
+    isObject(value) &&
+    isCutItem(value.primaryCategory) &&
+    isArrayOf(value.insurers, isInsurer) &&
+    (value.secondaryCategory === undefined || isCutItem(value.secondaryCategory)) &&
+    (value.fields === undefined || isSchemeFields(value.fields)) &&
+    (value.settings === undefined || isArrayOf(value.settings, (setting) => isObject(setting) && isString(setting.key) && isNullableString(setting.value))) &&
+    (value.leftOut === undefined ||
+      isArrayOf(
+        value.leftOut,
+        (item) =>
+          isObject(item) &&
+          (item.item === "field" || item.item === "setting") &&
+          isString(item.name) &&
+          isOneOf(SCHEME_LEFT_OUT_CODES, item.code) &&
+          isString(item.reason),
+      ))
+  );
 }
 
 function isSlot(value: unknown): boolean {
