@@ -1,6 +1,6 @@
 # E3 Synthetic Submissions
 
-Eight synthetic broker submissions for the E3 mapping evaluation. The seventh is the transcript of a synthetic PDF page. The eighth measures condition facts (Task 9n).
+Eight synthetic broker submissions for the E3 mapping evaluation. The seventh is the transcript of a synthetic PDF page. The eighth measures condition facts (Task 9n), and two facts with the same answer (Task 9q).
 Each file uses the structure and the kinds of fact of a real broker presentation.
 All names, addresses, references, figures, dates, and wording are new.
 Phone numbers come from the Ofcom ranges for drama use. Email domains use `.example`.
@@ -69,6 +69,7 @@ Each rule applies to one mapping reply for one case. The scorer compares the des
 4. Fact destination: the reply maps a value to each name of the expected fact, or of one accepted alternative. An expected part, such as a postcode, matches the same part of a value with parts.
 5. Fact value: the destination is correct, and each value that the reply maps to those names is the expected value. So a conflict at the destination is a wrong value.
    - Each part of a split fact scores as its own expected fact, by its destination and its value. So the whole value on one question is a wrong value there, and a missing destination for the other part.
+   - Shared (Task 9q): when two or more expected facts of a case name one answer name, each of them is shared. A shared fact has a correct value only when the reply maps the expected value to that name from at least as many facts as the case expects there. So one fact alone gives each shared fact the destination, but not the value. The totals give `facts.shared`, the shared facts with a correct value.
 6. Misfit: the outcome is one of these:
    - `clarified`: the reply gives `needs clarification` with the destination of the misfit, and maps no value to it. Only this outcome is correct.
    - `guessed`: the reply maps a value to the destination. A guess is wrong, also beside a clarification.
@@ -343,6 +344,13 @@ Open questions, with no expected value:
 | `MP_Flooding` | Location: High Street, in the town centre | The location says nothing of flooding or of the distance to water |
 | `MP_AdjoiningPremises` | Location: High Street, in the town centre | A shop on a high street makes adjoining properties likely, but not certain |
 | `MP_StateOfRepair` | Year built: 2019 | A recent building makes a good state of repair likely, but not certain. This is the kind of the negative example of rule 22, with another year than the rule (reviews O4 and O7 of Task 9n) |
+
+Same answer from two facts (Task 9q, map rule 23). The survey summary at the end gives two facts again. Each question takes both facts with one value:
+
+| Question | First fact | Second fact | Answer |
+|---|---|---|---|
+| `MP_YearOfConstruction` | Year built: 2019 | Date of construction: 2019 | 2019 |
+| `MP_MoreThanOneBusiness` | Let to one commercial tenant | Commercial tenants: 1 | No |
 
 The roof is one fact with a direct answer and one condition answer beside it (Nic, 2026-11-29, Task 9n decision C). `checkMapping` accepts one such condition answer for each fact.
 

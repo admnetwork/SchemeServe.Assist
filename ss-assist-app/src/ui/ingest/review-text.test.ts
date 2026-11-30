@@ -46,7 +46,8 @@ describe("reviewText", () => {
     expect(insured).toContain("(Insured_Name)");
     expect(insured).toContain("Value: Larchmont Lettings Ltd.");
     expect(lines).toContain("Not relevant and replaced");
-    expect(lines.find((line) => line.startsWith("- Start date:"))).toContain("State: Replaced. Reason: A later line gives the start date.");
+    // Two facts of the sample have the label "Start date": the mapped one and the replaced one.
+    expect(lines.filter((line) => line.startsWith("- Start date:")).some((line) => line.includes("State: Replaced. Reason: A later line gives the start date."))).toBe(true);
     expect(lines.find((line) => line.startsWith("- Office hours:"))).toContain("State: Not relevant.");
   });
 

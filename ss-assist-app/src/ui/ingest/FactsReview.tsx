@@ -5,6 +5,7 @@ import { plural } from "../text";
 import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
 import { QuotePlaces } from "./QuotePlaces";
+import { reviewText } from "./review-text";
 import { VisionMarks } from "./VisionMarks";
 import type { Ingest } from "./useIngest";
 
@@ -25,6 +26,11 @@ export const REVIEW_TEXT = {
   markAll: "Mark all as not needed",
   mark: "Mark as not needed",
   notNeeded: "Not needed",
+  // Task 9q, sub-task 3: the copy of the review as text. It goes to the clipboard only on the click.
+  copy: "Copy the review as text",
+  copyStatus: "Copy of the review",
+  copied: "Copied the review as text.",
+  copyFailed: "Assist could not copy the review. The browser refused the clipboard.",
   undo: "Undo",
   noValue: "This fact gives no value to the quote.",
   unplaced: "Facts that a failed unit may take",
@@ -81,7 +87,21 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   };
   // The polite announcement of the last mark or undo (review N1 of Task 9n).
   const [announcement, setAnnouncement] = useState("");
+  // The outcome of the last copy of the review as text.
+  const [copyOutcome, setCopyOutcome] = useState("");
   if (review === null) return null;
+  // The text is built from the review in memory at the click, and goes only to the clipboard (Task 9q, sub-task 3).
+  const copy = () => {
+    const done = () => setCopyOutcome(REVIEW_TEXT.copied);
+    const failed = () => setCopyOutcome(REVIEW_TEXT.copyFailed);
+    try {
+      const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+      if (clipboard === undefined) return failed();
+      clipboard.writeText(reviewText(review, reviewRows, ingest.notNeeded)).then(done, failed);
+    } catch {
+      failed();
+    }
+  };
   const { counts } = review;
   const open = reviewRows.filter((item) => item.view.open);
   const byKind = KIND_WORDS.flatMap(([kind, one, many]) => {
@@ -155,6 +175,15 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
             .
           </>
         )}
+      </div>
+
+      <div className="review-decisions__bar">
+        <button type="button" className="small-button" onClick={copy}>
+          {REVIEW_TEXT.copy}
+        </button>
+        <span role="status" aria-live="polite" aria-label={REVIEW_TEXT.copyStatus} className="proposal-part__text">
+          {copyOutcome}
+        </span>
       </div>
 
       <h3 id={ids.decisions} tabIndex={-1} className="manual-form__heading">

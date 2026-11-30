@@ -1,0 +1,87 @@
+import type { Decision } from "../../domain/ingest/resolve";
+import type { FactView, IssueFact, QuoteSpan, ReviewModel, UnusedFact } from "../../domain/ingest/review";
+import { plainText } from "../plain-text";
+import { KIND_LABEL, STATUS_TEXT, type DecisionView } from "./DecisionRow";
+
+// The facts review as plain text (Task 9q, sub-task 3, 2026-11-30), so that a person can compare a run with a case
+// offline. Code builds it from the review in memory, in the order of the review. The text holds case data, so it goes
+// to the clipboard only on the person's click, and never to storage, a log line, or a Source.
+
+const UNUSED_STATE: Record<UnusedFact["state"], string> = { replaced: "Replaced", "not relevant": "Not relevant", "not in play": "Not in play" };
+
+function where(excerpt: string, quote: QuoteSpan | null): string {
+  return `"${excerpt}"${quote === null ? "" : ` (line ${quote.line})`}`;
+}
+
+function question(text: string | null, formName: string | null): string {
+  const shown = plainText(text);
+  if (shown === "") return formName ?? "";
+  return formName === null ? shown : `${shown} (${formName})`;
+}
+
+// The value of a decision: the answers that close it, else the value that code worked out or Clef's option.
+function decisionValue(decision: Decision, view: DecisionView): string | null {
+  if (decision.closed !== null) return decision.closed.answers.map((answer) => (decision.closed!.answers.length > 1 ? `${answer.name} = ${answer.value}` : answer.value)).join(", ");
+  if (view.derived) return `${view.derived.value} (worked out by code)`;
+  if (view.clef !== null) return `${view.clef.option} (Clef, ${Math.round(view.clef.score * 100)}%)`;
+  return null;
+}
+
+function decisionLines(rows: readonly { decision: Decision; view: DecisionView }[]): string[] {
+  if (rows.length === 0) return ["None."];
+  return rows.flatMap(({ decision, view }) => {
+    const name = view.text === null ? view.name : `${view.name} (${plainText(view.text)})`;
+    const value = decisionValue(decision, view);
+    const status = STATUS_TEXT[view.status];
+    const lines = [`D${decision.number} ${KIND_LABEL[view.kind]}: ${name}. State: ${status}${status.endsWith(".") ? "" : "."}${value === null ? "" : ` Value: ${value}.`}`];
+    for (const quote of view.quotes) lines.push(`  Fact: "${quote.text}"${quote.locator === null ? "" : ` (${quote.locator})`}`);
+    if (view.choices !== undefined && view.choices.length > 0) lines.push(`  Values of the facts: ${view.choices.join(", ")}`);
+    if (view.message !== null) lines.push(`  Message from the platform: ${view.message}`);
+    for (const note of view.notes) lines.push(`  Note: ${note}`);
+    return lines;
+  });
+}
+
+function factLine(fact: FactView): string {
+  let line = `- ${fact.label}: ${where(fact.excerpt, fact.quote)}. Question: ${question(fact.questionText, fact.formName)}. Value: ${fact.value}.`;
+  if (fact.conversion !== null) line += ` Conversion: ${fact.conversion}`;
+  if (fact.changedByYou) line += " Changed by you.";
+  if (fact.sameAnswer !== undefined && fact.sameAnswer.length > 0) line += ` Same answer from: ${fact.sameAnswer.join(", ")}.`;
+  return line;
+}
+
+function openLine(item: IssueFact, marks: ReadonlyMap<string, string>): string {
+  let line = `- ${item.label}: ${where(item.excerpt, item.quote)}. Issue: ${item.message}`;
+  if (item.question !== undefined) line += ` The model asks: ${item.question}`;
+  if (item.reason !== undefined) line += ` The model's reason: ${item.reason}`;
+  if (marks.get(item.id) === item.issueKey) line += " Marked as not needed.";
+  return line;
+}
+
+function section(title: string, lines: readonly string[]): string[] {
+  return lines.length === 0 ? [] : ["", title, ...lines];
+}
+
+// The review as text. rows are the decisions as the review shows them. marks holds the issue key of each mark of the
+// person, by fact id (useIngest, notNeeded).
+export function reviewText(review: ReviewModel, rows: readonly { decision: Decision; view: DecisionView }[], marks: ReadonlyMap<string, string>): string {
+  const { counts } = review;
+  let summary = `Summary: ${counts.facts} ${counts.facts === 1 ? "fact" : "facts"}. ${counts.mapped} mapped. ${counts.needYou} need you. ${counts.notRelevant} not relevant.`;
+  if (counts.withIssue > 0) summary += ` ${counts.withIssue} with an issue.`;
+  if (counts.notMapped > 0) summary += ` ${counts.notMapped} with no question.`;
+  if (counts.unplaced > 0) summary += ` ${counts.unplaced} that a failed unit may take.`;
+  const mapped = review.pages.flatMap((page) => [`Page: ${page.title}`, ...page.facts.map(factLine)]);
+  const unused = review.unused.map((item) => `- ${item.label}: ${where(item.excerpt, item.quote)}. State: ${UNUSED_STATE[item.state]}. Reason: ${item.reason}`);
+  return [
+    "Assist facts review",
+    summary,
+    "",
+    "Decisions",
+    ...decisionLines(rows),
+    ...section("Facts with an issue", review.withIssue.map((item) => openLine(item, marks))),
+    ...section("No question in this scheme takes these facts", review.notMapped.map((item) => openLine(item, marks))),
+    ...section("Facts that a failed unit may take", review.unplaced.map((item) => openLine(item, marks))),
+    ...section("Mapped facts", mapped),
+    ...section("Not relevant and replaced", unused),
+  ].join("\n");
+}

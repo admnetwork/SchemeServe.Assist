@@ -317,6 +317,9 @@ describe("e3PromptHash", () => {
     // Review of Task 9p: rule 11 names its exception to rule 3. The hash below is the first build of task 9p. E3 did not
     // run with it.
     expect(hash).not.toBe("0d929292c1912086d8759ed77330a39966462bce7be829f7e1bb6a48a19f0ba6");
-    expect(hash).toBe("867736cbc30ef6a5d77ff83f6efeb021df94e7719f21c8c4fa63fdf188cdd5be");
+    expect(hash).not.toBe("867736cbc30ef6a5d77ff83f6efeb021df94e7719f21c8c4fa63fdf188cdd5be");
+    // Task 9q: map rule 23, two facts with the same answer on one question, and the reply rule becomes rule 24. E3 has
+    // not run with this hash.
+    expect(hash).toBe("dea56ca4deb0918dcb54283f7402c59c80573207e191435a87f218b4bc387c54");
   });
 });

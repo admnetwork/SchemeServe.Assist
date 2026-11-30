@@ -117,6 +117,9 @@ export type FactView = {
   vision?: VisionMark;
   // Present only when the quote fits at more than one place of the submission (Task 9m).
   places?: number;
+  // The labels of the other facts that give the same question the same value (Task 9q, sub-task 2). Present only when
+  // such a fact exists. The rows of these facts stand together on the page.
+  sameAnswer?: string[];
 };
 
 export type PageGroup = { pageId: string; title: string; facts: FactView[] };
@@ -231,6 +234,8 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
   };
 
   const groups = new Map<string, PageGroup>();
+  // The answer name and the sent value of each mapped row, for the rows of two facts with the same answer (Task 9q).
+  const answerOf = new Map<FactView, { owner: string; value: string }>();
   const unused: UnusedFact[] = [];
   const withIssue: IssueFact[] = [];
   const notMapped: IssueFact[] = [];
@@ -279,18 +284,22 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
       const page = question === null ? COVER_PAGE : { pageId: question.pageId, title: titles.get(question.pageId) ?? question.pageId };
       const group = groups.get(page.pageId) ?? { ...page, facts: [] };
       groups.set(page.pageId, group);
-      group.facts.push({
+      const sent = sentValue(checked.answers, fact.id, owner, part.value);
+      const row: FactView = {
         id: fact.id,
         label: fact.label,
         ...where(fact),
         formName: question?.name ?? null,
         questionText: question?.text ?? null,
-        value: shownValue(sentValue(checked.answers, fact.id, owner, part.value), question?.name ?? null, labels),
+        value: shownValue(sent, question?.name ?? null, labels),
         conversion: part.conversion ?? null,
         changedByYou: changed.has(fact.id),
-      });
+      };
+      group.facts.push(row);
+      if (owner !== null && typeof sent === "string") answerOf.set(row, { owner, value: sent });
     }
   }
+  for (const group of groups.values()) group.facts = withSameAnswers(group.facts, answerOf);
   // The pages in set order, then the cover dates.
   const order = [...pages.map((page) => page.pageId), COVER_PAGE.pageId];
   const grouped = [...groups.values()].sort((a, b) => order.indexOf(a.pageId) - order.indexOf(b.pageId));
@@ -311,6 +320,31 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
     notMapped,
     unplaced,
   };
+}
+
+// The rows of a page with the facts of one answer together (Task 9q, sub-task 2). Two facts that give one question the
+// same value both pass the check (checkMapping keeps a conflict only for different values). Each such row names the
+// other facts, and a later row moves up to stand after the first row of its question. The other rows keep their order.
+function withSameAnswers(rows: readonly FactView[], answerOf: ReadonlyMap<FactView, { owner: string; value: string }>): FactView[] {
+  const byOwner = new Map<string, FactView[]>();
+  for (const row of rows) {
+    const answer = answerOf.get(row);
+    if (answer !== undefined) byOwner.set(answer.owner, [...(byOwner.get(answer.owner) ?? []), row]);
+  }
+  const ordered: FactView[] = [];
+  const placed = new Set<FactView>();
+  for (const row of rows) {
+    if (placed.has(row)) continue;
+    const answer = answerOf.get(row);
+    const together = answer === undefined ? [row] : byOwner.get(answer.owner)!;
+    for (const item of together) {
+      placed.add(item);
+      const own = answerOf.get(item);
+      const others = together.filter((other) => other.id !== item.id && own !== undefined && answerOf.get(other)?.value === own.value).map((other) => other.label);
+      ordered.push(others.length === 0 ? item : { ...item, sameAnswer: others });
+    }
+  }
+  return ordered;
 }
 
 // The key of the blocking issues of a fact: each blocking issue of the fact, with its kind, state, and name, in the

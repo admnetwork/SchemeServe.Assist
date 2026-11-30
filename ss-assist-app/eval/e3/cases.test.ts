@@ -93,11 +93,16 @@ describe("the E3 cases", () => {
     }
   });
 
-  it("names each destination once in a case, and never a misfit or a gate as an expected fact", () => {
+  it("names each destination once in a case, unless two facts give it the same answer, and never a misfit or a gate as an expected fact", () => {
     for (const c of cases.cases) {
       const aliases = cases.schemes[String(c.schemeId)];
-      const facts = c.facts.map((fact) => JSON.stringify(fact.destination));
-      expect(new Set(facts).size, c.id).toBe(facts.length);
+      // Task 9q, map rule 23: a destination repeats only for facts with the same answer.
+      const values = new Map<string, Set<string>>();
+      for (const fact of c.facts) {
+        const key = JSON.stringify(fact.destination);
+        values.set(key, (values.get(key) ?? new Set()).add(JSON.stringify(fact.value)));
+      }
+      for (const [key, set] of values) expect(set.size, `${c.id} ${key}`).toBe(1);
       const factKeys = new Set(c.facts.map((fact) => destinationKey(fact.destination, aliases)));
       for (const item of [...c.misfits, ...c.gates]) expect(factKeys.has(destinationKey(item.destination, aliases)), `${c.id} ${readmeName(item.destination)}`).toBe(false);
     }

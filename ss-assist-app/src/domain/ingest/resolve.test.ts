@@ -660,7 +660,7 @@ describe("resolveDecisions: a Yes on a question with no Yes option", () => {
     const decision = decide("Yes", "Cameras: Yes");
     expect(decision.control).toEqual({ kind: "options", options: ["Internal", "External", "Internal and External"] });
     expect(decision.parts.map((part) => part.control)).toEqual([{ kind: "options", options: ["Internal", "External", "Internal and External"] }]);
-    expect(decision.value).toBe("Yes");
+    expect(decision.kind === "misfit" && decision.value).toBe("Yes");
     expect(decision.closed).toBeNull();
     expect(wantsClef(decision)).toBe(true);
   });
