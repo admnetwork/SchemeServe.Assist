@@ -1024,6 +1024,16 @@ Status: built, not merged (branch `fix/slice-5-task-9w`, 2026-11-30). Planned 20
 - A number field shows no value in its input. As for "years since" on a number question, the row says "Worked out by code. Not accepted yet." with the note, and Enter or "Accept the N values that code worked out" accepts it.
 - The test of "no Mark as not needed" is on the review model: the fact is in none of the lists that show the mark. No render test.
 
+#### Task 9x: A value on the first line of a wrapped label, the worked-out number in its box, and neutral convention texts
+
+Status: planned 2026-11-30. Nic: build it; hold all merges until he says.
+
+1. **Quote fold for a value on line 1 of a wrapped label.** In Nic's labs run the model dropped 12 facts. Each is a label that wraps to a second line, with its value on the first line: the transcript has "Year business established   2023" then "(yyyy):"; the model quoted "Year business established (yyyy): 2023" (the whole label, then the value). The quote check refuses it, because the text is not in that order. Code accepts this one reorder as a fold that it proves: the quote (or one quote piece) equals, after the existing white-space and colon folds, "<A> <B> <V>" where the submission has a line "<A> <gap> <V>" and the next line with text "<B>" (or B over two lines at most), V is the last item of line A's text (after a column gap), and nothing else of either line is left out or moved. Optional punctuation the model adds between B and V (":" or ": ") is the existing colon fold. The fact's location is the span from A to V. Tests: the pub forms ("Year business established 2023" / "(yyyy):", "Turnover (next twelve 200,000" / "months) (£):", "All employees (inc. LOSC, No" / "trainees, apprentices) paid" / "below PAYE threshold:", "Loss of Licence" ... "Sum insured (£) 100,000" across lines), refusals (V not on line A, a word of A or B left out, two values on line A, B not the next text line).
+2. **The worked-out number shows in its box.** A worked-out value on a number question (years since, of-which remainder) shows in the number input before acceptance, marked as not accepted; editing it is the person's own value. Today the box stays empty and only the note shows the value.
+3. **Neutral convention texts.** Nic: users must not see the name of another product. The basis texts in `dev-conventions/2313.json` name no product: for example "Convention for this scheme: building age is taken as Post 1850 when the submission does not state it." Add a test that no convention basis in `dev-conventions/` contains a product name from a small deny list (Heron).
+
+**Acceptance:** the full suite passes; one E3 run; Nic's next labs run drops none of the 12 facts, shows 25,132 in the contents box, and shows no product name.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
