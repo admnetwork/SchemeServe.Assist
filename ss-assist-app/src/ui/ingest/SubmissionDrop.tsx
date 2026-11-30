@@ -186,7 +186,8 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, ad
     if (!read.ok) return setRefusal(REFUSAL[read.reason]);
     // The attach uploads the original file of a converted drop, not the converted text (Nic, 2026-11-27).
     const unreadPages = result.unread !== undefined && result.unread.length > 0 ? { unreadPages: result.unread } : {};
-    onSubmission({ ...read.submission, original: file, ...unreadPages }, mode, purpose);
+    const fields = (result.formFieldValues ?? 0) > 0 ? { formFieldValues: result.formFieldValues } : {};
+    onSubmission({ ...read.submission, original: file, ...unreadPages, ...fields }, mode, purpose);
   }
 
   function usePasted() {

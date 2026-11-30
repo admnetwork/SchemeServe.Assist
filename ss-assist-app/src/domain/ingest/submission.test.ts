@@ -159,4 +159,16 @@ describe("submissionSource of a converted file", () => {
     expect(submissionSource(submission, "dev", "2026-11-27T10:00:00.000Z").note).toBe("Converted from PDF. Pages not read: 4, 5.");
     expect(submissionSource({ ...submission, unreadPages: [submission.unreadPages[0]!] }, "dev", "2026-11-27T10:00:00.000Z").note).toBe("Converted from PDF. Page not read: 4.");
   });
+
+  // Task 18d: the note says how many form field values Assist read.
+  it("says how many form field values Assist read", () => {
+    const pdf = convertedSubmission("broker.pdf", "pdf", TEXT);
+    if (!pdf.ok) throw new Error("The text must read.");
+    const at = "2026-11-27T10:00:00.000Z";
+    expect(submissionSource({ ...pdf.submission, formFieldValues: 97 }, "dev", at).note).toBe("Converted from PDF. 97 form field values read.");
+    expect(submissionSource({ ...pdf.submission, formFieldValues: 1 }, "dev", at).note).toBe("Converted from PDF. 1 form field value read.");
+    expect(submissionSource({ ...pdf.submission, formFieldValues: 0 }, "dev", at).note).toBe("Converted from PDF");
+    const unreadPages = [{ page: 2, reason: "form-field" as const, detail: "x" }];
+    expect(submissionSource({ ...pdf.submission, formFieldValues: 4, unreadPages }, "dev", at).note).toBe("Converted from PDF. 4 form field values read. Page not read: 2.");
+  });
 });
