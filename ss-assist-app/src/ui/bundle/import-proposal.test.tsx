@@ -295,7 +295,10 @@ describe("The scheme step of the import proposal (Task 10a)", () => {
     expect(values.getByText("defaultCommissionPercentage: 12.5")).toBeTruthy();
     expect(values.getByText("Setting DaysQuoteValid: \"30\"")).toBeTruthy();
     expect(values.getByText("Setting RatingVersion: null")).toBeTruthy();
+    // Shared on the source: the create sends false, and the step says so (Nic, 2026-11-30).
+    expect(values.getByText("isSharedScheme: false")).toBeTruthy();
     expect(step.getByText(PLAN_TEXT.shared("dev"))).toBeTruthy();
+    expect(PLAN_TEXT.shared("dev")).toMatch(/^Shared on the source\./);
     expect(step.getByText(/^Field schemeSetLiveById left out:/)).toBeTruthy();
     expect(step.getByText(/^Setting FinanceProvider left out:/)).toBeTruthy();
   });
