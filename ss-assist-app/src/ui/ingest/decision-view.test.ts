@@ -121,7 +121,7 @@ describe("decisionView: the answer that puts a required question in play", () =>
 
   it("names the scheme default", () => {
     const reasons = shownBecauseOf(gatedSet(), "FirstPremium", { defaults: { Exempt: "No" }, answers: [], draft: new Map(), now: NOW });
-    expect(becauseLines(requiredView(reasons).because!)).toEqual([`Shown because ${exemptText} (Exempt) is No, the scheme default.`]);
+    expect(becauseLines(requiredView(reasons).because!)).toEqual([`Shown because ${exemptText} (Exempt) is No, from the scheme default.`]);
   });
 
   it("names the person's answer", () => {
@@ -142,7 +142,7 @@ describe("decisionView: the answer that puts a required question in play", () =>
       [{ name: "C", text: "Question C", value: "y", source: { kind: "clef" } }],
     ]);
     expect(lines).toEqual([
-      "Shown because Question A (A) is x, the scheme default, and B has no answer.",
+      "Shown because Question A (A) is x, from the scheme default, and B has no answer.",
       "Also shown because Question C (C) is y, from Clef's choice.",
     ]);
   });

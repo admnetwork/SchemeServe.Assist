@@ -342,6 +342,15 @@ describe("questionsInPlay gives the reason of a question that a trigger shows", 
     expect(shownBy(result, "MP_AdditionalTradeDescription_Row#0")).toEqual([{ via: "question", conditions: [{ name: "MP_AdditionalTradesYesNo_Row#0", value: "Yes" }] }]);
   });
 
+  it("gives no reason when a Show trigger with no rules always shows the question (review O1)", () => {
+    const set = setOf([page("Page1", [q("A", "Text"), q("Target", "Text")], [show("Target"), show("Target", rule("A", "EQUAL", "String", "x"))])]);
+    const result = questionsInPlay(set, { A: "x" }, "FirstPremium", options);
+    expect(names(result)).toContain("Target");
+    expect(shownBy(result, "Target")).toBeUndefined();
+    const pageSet = setOf([page("Page1", [q("A", "Text")]), page("Page2", [q("Target", "Text")])], [{ action: "Show", pageName: "Page2", rules: [] }]);
+    expect(shownBy(questionsInPlay(pageSet, {}, "FirstPremium", options), "Target")).toBeUndefined();
+  });
+
   it("gives no reason after a trigger loop", () => {
     const set = setOf([
       page("Page1", [q("A", "Text"), q("B", "Text")], [show("A", rule("B", "EQUAL", "String", "")), hide("B", rule("A", "EQUAL", "String", ""))]),

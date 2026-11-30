@@ -221,7 +221,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
               onAcceptClef={() => ingest.acceptClef(decision.key)}
               onShowFact={(factId) => {
                 ingest.select([factId]);
-                showFactRow(factId);
+                showFactRow(factId, setAnnouncement);
               }}
               selected={sameIds(decision.factIds, selected)}
             />
@@ -236,7 +236,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
           </h3>
           <ul className="manual-form__rows">
             {review.withIssue.map((item) => (
-              <li key={item.id}>
+              <li key={item.id} data-issue-fact-id={item.id}>
                 <OpenFactRow item={item} ingest={ingest} actions={rowActions} note={REVIEW_TEXT.issueNote} />
               </li>
             ))}
@@ -267,7 +267,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
           </div>
           <ul className="manual-form__rows">
             {review.notMapped.map((item) => (
-              <li key={item.id}>
+              <li key={item.id} data-issue-fact-id={item.id}>
                 <OpenFactRow item={item} ingest={ingest} actions={rowActions} />
               </li>
             ))}
@@ -283,7 +283,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
           <p className="proposal-part__text">{REVIEW_TEXT.unplacedNote}</p>
           <ul className="manual-form__rows">
             {review.unplaced.map((item) => (
-              <li key={item.id}>
+              <li key={item.id} data-issue-fact-id={item.id}>
                 <OpenFactRow item={item} ingest={ingest} actions={rowActions} />
               </li>
             ))}

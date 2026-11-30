@@ -514,12 +514,14 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // keepDecisions is pure. The same inputs give the same numbers, so the numbers of this render are the ones saved.
   const kept = useMemo(() => keepDecisions(registry, resolved, draft), [registry, resolved, draft]);
   // Task 9s: the answers that put the question of a required or an invalid decision in play. Code works them out from
-  // the answers that checkMapping uses for the decisions: the defaults, the mapped facts, and the decided answers.
+  // the answers of the body: the defaults, the first answer of each name of the facts that the person did not mark as
+  // not needed, and the decided answers (review R1 and R2).
   const shown = useMemo(
-    () => (loaded && reviewSource && mapped ? shownBecauseOf(loaded.set, quoteType, { defaults, caseAnswers: base, answers: mapped.answers, draft }) : null),
-    [loaded, reviewSource, mapped, quoteType, defaults, base, draft],
+    () => (loaded && reviewSource && unmarked ? shownBecauseOf(loaded.set, quoteType, { defaults, caseAnswers: base, answers: unmarked.answers, draft }) : null),
+    [loaded, reviewSource, unmarked, quoteType, defaults, base, draft],
   );
-  const decisions = useMemo(() => (shown === null ? kept.decisions : withShownBecause(kept.decisions, shown)), [kept, shown]);
+  // An invalid decision gets a line only while the check that gave Core's message is for the current answers (review O2).
+  const decisions = useMemo(() => (shown === null ? kept.decisions : withShownBecause(kept.decisions, shown, { checkCurrent: current })), [kept, shown, current]);
   useEffect(() => {
     // Save only when a decision is new. A closed decision that leaves the resolved list shows in its saved form, and
     // keepDecisions works out its closed state from the draft again.

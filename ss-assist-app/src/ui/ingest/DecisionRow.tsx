@@ -132,7 +132,7 @@ export const DECISION_TEXT = {
 
 // The source of an answer of the reason line, after a comma. A fact has its own form, so that the row can link it.
 const SOURCE_TEXT: Record<Exclude<BecauseSource["kind"], "fact">, string> = {
-  default: "the scheme default",
+  default: "from the scheme default",
   case: "from the case",
   person: "from your answer",
   clef: "from Clef's choice",

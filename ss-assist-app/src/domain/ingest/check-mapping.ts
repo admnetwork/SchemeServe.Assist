@@ -29,6 +29,18 @@ export type CheckOptions = {
 // One answer that a mapped fact gives, with the name that the body sends.
 export type MappedAnswer = { factId: string; name: string; value: string };
 
+// The first answer of each name, with no regard to case, in order. The body sends the first of two facts that
+// conflict until the person picks one (useIngest, sendDraft).
+export function firstAnswers<T extends { name: string }>(answers: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return answers.filter((answer) => {
+    const key = fold(answer.name);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 // An issue before code adds its message.
 type Draft = { factId: string | null; blocking: boolean } & IssueDetail;
 
@@ -1172,7 +1184,9 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // Code repeats until the hidden answers do not change. A repeated set of hidden answers stops the loop, so it ends.
   type Pass = { inPlay: ReturnType<typeof questionsInPlay>; shown: Set<string>; maybe: Set<string>; given: Map<string, string> };
   const evaluate = (hidden: ReadonlySet<MappedAnswer>): Pass => {
-    const sent = answers.filter((answer) => !hidden.has(answer));
+    // Of two facts that give one name different values, the body sends the first until the person picks one (useIngest,
+    // sendDraft). So the triggers read the first value too (review R1 of Task 9s).
+    const sent = firstAnswers(answers.filter((answer) => !hidden.has(answer)));
     const bodyAnswers = foldedAnswers(
       options.defaults,
       sent.map((answer) => [answer.name, answer.value] as const),

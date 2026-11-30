@@ -399,7 +399,10 @@ class Visibility {
     const branches: InPlayReason[] = [];
     for (const { trigger, suffix } of writers) {
       const conditions: InPlayCondition[] = [];
-      if (this.calculate(trigger, suffix, conditions) === true) branches.push({ via: "question", conditions });
+      if (this.calculate(trigger, suffix, conditions) !== true) continue;
+      // A true trigger with no rules shows the question always, so no answer is the reason (review O1 of Task 9s).
+      if (conditions.length === 0) return undefined;
+      branches.push({ via: "question", conditions });
     }
     return branches.length > 0 ? branches : undefined;
   }
@@ -413,7 +416,8 @@ class Visibility {
     for (const trigger of triggers) {
       if (this.calculate(trigger, null, conditions) !== true) return undefined;
     }
-    return [{ via: "page", conditions }];
+    // Page triggers with no rules show the page always (review O1 of Task 9s).
+    return conditions.length > 0 ? [{ via: "page", conditions }] : undefined;
   }
 
   stateKey(): string {
