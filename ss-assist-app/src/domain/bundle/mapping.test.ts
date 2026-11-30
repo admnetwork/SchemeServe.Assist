@@ -450,6 +450,17 @@ describe("reviewMappings", () => {
     expect(empty.create).toEqual({ kind: "empty-lookup", columns: [{ position: 0, name: "Postcode", dataType: "nvarchar" }] });
   });
 
+  it("creates a held lookup empty, with its columns, when the person asks (a lookup too large for Core)", () => {
+    // Lookup 3 matched by name. The person creates it empty instead.
+    const empty = find(review([[keyOf("lookup", 3), { kind: "create", empty: true }]]).mappings, "lookup", 3);
+    expect(empty.state).toBe("create");
+    expect(empty.create).toEqual({ kind: "empty-lookup", columns: [{ position: 0, name: "Postcode", dataType: "nvarchar" }] });
+    expect(empty.target).toBeUndefined();
+    // Lookup 5 has no record in the bundle, so no columns: it is not created empty.
+    const none = find(review([[keyOf("lookup", 5), { kind: "create", empty: true }]]).mappings, "lookup", 5);
+    expect(none.create?.kind).not.toBe("empty-lookup");
+  });
+
   it("checks the columns of a lookup that the person picks for a reference-only lookup", () => {
     const key = keyOf("lookup", 14);
     // Columns not read yet: the choice waits for the read.

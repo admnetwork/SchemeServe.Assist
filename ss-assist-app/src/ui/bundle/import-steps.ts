@@ -739,7 +739,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const items: LookupItem[] = [];
     for (const record of stepRecords(step, "lookup")) {
       const key = mappingKey("lookup", record.unit.sourceId);
-      if (byKey.get(key)?.state === "matched" || !want(key)) continue;
+      if (byKey.get(key)?.state === "matched" || byKey.get(key)?.create?.kind === "empty-lookup" || !want(key)) continue;
       const source = isObject(record.body) ? record.body : {};
       const name = typeof source.displayName === "string" ? source.displayName : String(record.unit.sourceId);
       let body: Json = source;

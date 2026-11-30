@@ -316,6 +316,17 @@ describe("importRuns: a whole run", () => {
     expect(result.readBack.filter(({ matches }) => !matches)).toEqual([]);
   });
 
+  it("creates a held lookup that the person empties with its columns and no rows, in one write", async () => {
+    const core = fakeCore();
+    const { stateOf } = await run(core, setup({}, RECORDS_6, MANIFEST_6, { choices: [[mappingKey("lookup", 5), { kind: "create", empty: true }]] }));
+    const lookups = core.posts.filter(({ path }) => path === "/datalookups/");
+    expect(lookups.map(({ body }) => (body as { displayName: string }).displayName).sort()).toEqual(["Synth Flood", "Synth Rates", "Synth Towns"]);
+    const towns = lookups.find(({ body }) => (body as { displayName: string }).displayName === "Synth Towns")?.body as { columns: unknown; rows: unknown[] };
+    expect(towns.columns).toEqual(COLUMNS);
+    expect(towns.rows).toEqual([]);
+    expect(stateOf("empty-lookups")?.state).toBe("done");
+  });
+
   it("creates the scheme with the chosen insurers, the same primary category, and no source id", async () => {
     const core = fakeCore();
     const { map } = await run(core);

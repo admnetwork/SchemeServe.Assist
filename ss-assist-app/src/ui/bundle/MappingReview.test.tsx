@@ -47,4 +47,30 @@ describe("The uses of a mapping", () => {
     const more = within(row.getByRole("group", { name: "3 more uses" }));
     expect(more.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Rule 11", "Rule 12", "Rule 13"]);
   });
+
+  it("offers Create it empty for a held lookup with columns, and sends the choice with empty", () => {
+    const chosen: unknown[] = [];
+    const { chosen: _chosen, ...row } = lookupRow(1);
+    const held: ReviewedMapping = {
+      ...row,
+      held: true,
+      referenceOnly: undefined,
+      columns: [{ position: 0, name: "Postcode", dataType: "NVarChar" }],
+      create: { kind: "lookup" },
+      choice: undefined,
+    };
+    render(
+      <MappingReview
+        schemeName="Synth Home"
+        sourceEnvironment="labs"
+        environment="dev"
+        review={{ mappings: [held], counts: { matched: 0, choice: 0, create: 1, unresolved: 0, broken: 0 } }}
+        insurers={[]}
+        lookups={[]}
+        onChoose={(key, choice) => chosen.push([key, choice])}
+      />,
+    );
+    within(screen.getByRole("listitem", { name: "Lookup Synth Flood" })).getByRole("button", { name: "Create it empty, with its columns" }).click();
+    expect(chosen).toEqual([["lookup-14", { kind: "create", empty: true }]]);
+  });
 });

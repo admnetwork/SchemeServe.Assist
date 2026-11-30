@@ -38,6 +38,14 @@ describe("buildImportPlan: the steps", () => {
     expect(built.steps.map(({ n }) => n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
+  it("creates a held lookup that the person empties in the empty-lookups step, and sends none of its parts", () => {
+    const built = plan([...RESOLVING, [keyOf("lookup", 5), { kind: "create", empty: true }]], { leftOutUnits: BLOCKED_UNITS });
+    expect(step(built, "empty-lookups").count).toBe(2);
+    expect(built.steps.some(({ key }) => key === "lookups:lookups-2.json")).toBe(false);
+    expect(built.steps.some(({ key }) => key === "lookups:lookups-1.json")).toBe(false);
+    expect(built.ready).toBe(true);
+  });
+
   it("has no insurer step when no insurer is created", () => {
     expect(plan().steps.some(({ key }) => key === "insurers")).toBe(false);
   });
