@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { MANIFEST, OFFSET, RECORDS } from "../../../test/import-plan";
+import { addEntry, emptyImportMap } from "./import-map";
+import { mappingKey } from "./mapping";
+import { checkWriteBody, sourceIdIndex } from "./write-check";
+
+// Slice 7 Task 10: rule 4 of "Id switching, for every task". Every target id differs from its source id by OFFSET.
+
+const index = sourceIdIndex(MANIFEST, RECORDS);
+const map = emptyImportMap(MANIFEST.bundleId, "dev");
+const endorsement = RECORDS.find(({ unit }) => unit.kind === "endorsement" && unit.sourceId === 21);
+if (!endorsement) throw new Error("no endorsement 21");
+
+describe("checkWriteBody", () => {
+  it("passes a scheme body with target ids and the same primary category", () => {
+    const body = { name: "Synth Home", primaryCategoryId: 4, insurers: [7 + OFFSET, 9 + OFFSET], colourRef: "" };
+    expect(checkWriteBody(body, { index, map })).toEqual([]);
+  });
+
+  it("refuses a source insurer id in the insurer list", () => {
+    const refused = checkWriteBody({ name: "x", primaryCategoryId: 4, insurers: [7 + OFFSET, 9] }, { index, map });
+    expect(refused).toEqual([{ path: "insurers.1", idKind: "insurer", value: "9" }]);
+  });
+
+  it("passes a source id when the import map says that the target id is equal", () => {
+    const equal = addEntry(map, { key: mappingKey("insurer", 9), idKind: "insurer", sourceId: 9, name: "Calder Re", targetId: 9, how: "matched" });
+    expect(checkWriteBody({ insurers: [9] }, { index, map: equal })).toEqual([]);
+  });
+
+  it("refuses a source scheme id in an endorsement body, by the slot of its record", () => {
+    const body = { schemeId: 501, insurerId: 7 + OFFSET, identifier: "END1" };
+    const refused = checkWriteBody(body, { index, map, record: endorsement });
+    expect(refused.map(({ path, idKind }) => `${idKind} ${path}`)).toContain("scheme schemeId");
+    expect(checkWriteBody({ ...body, schemeId: 501 + OFFSET }, { index, map, record: endorsement })).toEqual([]);
+  });
+
+  it("keeps insurer 0, which means any insurer", () => {
+    expect(checkWriteBody({ schemeId: 501 + OFFSET, insurerId: 0 }, { index, map })).toEqual([]);
+  });
+
+  it("refuses a source lookup id in a DATALOOKUP_ID_ token of a text", () => {
+    const refused = checkWriteBody({ body: "See DATALOOKUP_ID_3 for the list." }, { index, map });
+    expect(refused).toEqual([{ path: "body", idKind: "lookup", value: "3" }]);
+    expect(checkWriteBody({ body: `See DATALOOKUP_ID_${3 + OFFSET}.` }, { index, map })).toEqual([]);
+  });
+
+  it("refuses a source id under an id key that it does not know, and a field that Core sets", () => {
+    expect(checkWriteBody({ ownerId: 501 }, { index, map }).map(({ path }) => path)).toEqual(["ownerId"]);
+    const refused = checkWriteBody({ name: "x", schemeId: 77, accountId: 4471 }, { index, map, forbidden: ["schemeId", "accountId"] });
+    expect(refused.map(({ path }) => path)).toEqual(["schemeId", "accountId"]);
+  });
+
+  it("does not read numbers in row data or in other fields as ids", () => {
+    const body = { displayName: "Synth Rates", columns: [{ position: 0, name: "Code", dataType: "nvarchar" }], rows: [{ rowNumber: 7, items: ["9", "501"] }] };
+    expect(checkWriteBody(body, { index, map })).toEqual([]);
+  });
+});
