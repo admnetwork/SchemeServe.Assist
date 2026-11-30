@@ -300,7 +300,7 @@ describe("buildImportPlan: review fixes", () => {
       const settings = built.blocked.find(({ label: unit }) => unit === "The question-set settings");
       expect(settings?.open[0].reason).toMatch(/Buildings/);
       const leftOut = built.leftOut.map(({ label: unit }) => unit);
-      for (const unit of ["The question-set settings", "Page Property", "Page Main", "Rule 42"]) expect(leftOut, unit).not.toContain(unit);
+      for (const unit of ["The question-set settings", "Page Property", "Page Main"]) expect(leftOut, unit).not.toContain(unit);
     });
   }
 

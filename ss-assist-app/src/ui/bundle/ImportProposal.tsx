@@ -16,6 +16,9 @@ import { plural } from "../text";
 export const IMPORT_PROPOSAL_TEXT = {
   noWrite: "Confirm writes nothing yet. The import steps come in a later task. Assist sends no write.",
   ready: "Ready. Every id that a kept unit needs has a mapping, and every check passed.",
+  brokenByName: "It moves as the source text, with no id mapped for it. It does not block.",
+  brokenLookup:
+    "Assist never sends its source id, so each unit that needs it is left out. It does not block. Pick a lookup in the mapping review to keep those units.",
   stepsNote: "Every item to create shows “new” until the target gives it an id.",
 } as const;
 
@@ -136,7 +139,8 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
   const confirmNote = useId();
   const ready = issues.length === 0 && plan.ready;
   const included = plan.steps.filter(({ included: on }) => on).length;
-  const onScheme = new Set(plan.insurers.flatMap(({ target }) => (target ? [target.id] : [])));
+  // A removed insurer comes back with "Put back", not as an added insurer.
+  const onScheme = new Set([...plan.insurers, ...plan.removedInsurers].flatMap(({ target }) => (target ? [target.id] : [])));
   const addable = targetInsurers.filter(({ id }) => !onScheme.has(id));
   const blockedText = issues.map(({ title }) => title).join(". ");
   return (
@@ -251,14 +255,17 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
       {plan.broken.length > 0 && (
         <>
           <h3 className="export-card__label">References broken on the source too</h3>
-          <p className="compare__note">Each moves as it is, with no id mapped for it. It does not block.</p>
           <ul className="mapping-list" aria-label="References broken on the source too">
-            {plan.broken.map((item) => (
-              <li key={item.key} className="mapping-row mapping-row--broken">
-                <span className="mapping-row__name">{`${item.idKind === "lookup" ? "Lookup" : item.idKind === "endorsement" ? "Endorsement" : "Template"} ${item.name || String(item.sourceId)}`}</span>
-                {item.uses.length > 0 && <span className="compare__note">{` Used by ${item.uses.slice(0, 10).join(", ")}${item.uses.length > 10 ? `, and ${item.uses.length - 10} more` : ""}.`}</span>}
-              </li>
-            ))}
+            {plan.broken.map((item) => {
+              const label = `${item.idKind === "lookup" ? "Lookup" : item.idKind === "endorsement" ? "Endorsement" : "Template"} ${item.name || String(item.sourceId)}`;
+              return (
+                <li key={item.key} className="mapping-row mapping-row--broken" aria-label={label}>
+                  <span className="mapping-row__name">{label}</span>
+                  <span className="compare__note">{` ${item.idKind === "lookup" ? IMPORT_PROPOSAL_TEXT.brokenLookup : IMPORT_PROPOSAL_TEXT.brokenByName}`}</span>
+                  {item.uses.length > 0 && <span className="compare__note">{` Used by ${item.uses.slice(0, 10).join(", ")}${item.uses.length > 10 ? `, and ${item.uses.length - 10} more` : ""}.`}</span>}
+                </li>
+              );
+            })}
           </ul>
         </>
       )}

@@ -7,6 +7,7 @@ import {
   BUNDLE_KINDS,
   ID_KINDS,
   MANIFEST_FILE,
+  REASON_CODES,
   REFERENCE_KINDS,
   UNIT_KINDS,
   UNMOVED_ITEMS,
@@ -146,6 +147,7 @@ function isManifest(value: Fields): value is Manifest {
         isString(reference.name) &&
         typeof reference.held === "boolean" &&
         (reference.reason === undefined || isString(reference.reason)) &&
+        (reference.code === undefined || isOneOf(REASON_CODES, reference.code)) &&
         // A reference-only lookup has its columns and its row count (Task 5b).
         (reference.lookup === undefined ||
           (reference.kind === "lookup" && isObject(reference.lookup) && Array.isArray(reference.lookup.columns) && isCount(reference.lookup.rowCount))),
@@ -158,7 +160,8 @@ function isManifest(value: Fields): value is Manifest {
         isSourceId(item.sourceId) &&
         (item.item === undefined || isOneOf(UNMOVED_ITEMS, item.item)) &&
         (item.name === undefined || isString(item.name)) &&
-        isString(item.reason),
+        isString(item.reason) &&
+        (item.code === undefined || isOneOf(REASON_CODES, item.code)),
     )
   );
 }

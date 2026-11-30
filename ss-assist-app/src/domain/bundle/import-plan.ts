@@ -95,7 +95,7 @@ export type ImportPlan = {
   primaryCategory?: TargetItem;
   insurers: SchemeInsurer[];
   // The insurers of the source scheme that the person removed, so that the panel can put them back.
-  removedInsurers: { key: string; name: string }[];
+  removedInsurers: { key: string; name: string; target?: TargetItem }[];
   steps: ImportStep[];
   leftOut: LeftOutUnit[];
   blocked: BlockedUnit[];
@@ -127,6 +127,8 @@ export const PLAN_TEXT = {
   brokenLookup: (label: string) =>
     `Needs ${label}, which is broken on the source too. Assist never sends a source id, and no lookup of the target is picked for it. Pick a lookup in the mapping review to keep this unit.`,
   insurer: (name: string) => `The new scheme does not get the insurer ${name}.`,
+  removedNamed: (name: string, where: string, questionSet: boolean) =>
+    `The new scheme does not get the insurer ${name}, but ${where}. Put the insurer back, or leave out ${questionSet ? "the question-set step" : "this unit"}.`,
   needs: (label: string) => `Needs ${label}, which is left out.`,
   you: "You left out this unit.",
   youStep: (n: number) => `You left out step ${n}.`,
@@ -193,6 +195,9 @@ type PlanUnit = {
   units: string[];
   // The mapping keys of the insurers of the unit, from its insurerId slot.
   insurers: string[];
+  // The other insurer slots of the unit, such as the default insurer of a risk group: the mapping key, and the name of
+  // the risk group when the slot is inside one.
+  otherInsurers: { key: string; riskGroup?: string }[];
   // The steps that hold the unit, by step index.
   steps: number[];
   // For a lookup: the key of its own mapping.
@@ -205,6 +210,17 @@ type LeftState = { by: LeftOutBy; reason: string; causes: number[] };
 
 export function buildImportPlan({ manifest, records, review, environment, targetInsurers, edits }: ImportPlanInput): ImportPlan {
   const byKey = new Map(review.mappings.map((mapping) => [mapping.key, mapping]));
+  // The endorsement and template mappings with a source id, by kind and name, and the insurer of each held endorsement.
+  const byName = new Map<string, ReviewedMapping[]>();
+  for (const mapping of review.mappings) {
+    if ((mapping.idKind !== "endorsement" && mapping.idKind !== "template") || mapping.sourceId === null) continue;
+    const key = JSON.stringify([mapping.idKind, mapping.name]);
+    byName.set(key, [...(byName.get(key) ?? []), mapping]);
+  }
+  const endorsementInsurer = new Map<string, unknown>();
+  for (const { unit, body } of records) {
+    if (unit.kind === "endorsement") endorsementInsurer.set(mappingKey("endorsement", unit.sourceId), isObject(body) ? body.insurerId : undefined);
+  }
   const units = new Map<string, PlanUnit>();
   const removed = new Set(edits.removedInsurers);
 
@@ -224,7 +240,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
     const key = planUnitKey(record.unit);
     let unit = units.get(key);
     if (!unit) {
-      unit = { key, label: unitLabel(record), kind: record.unit.kind, needs: [], units: [], insurers: [], steps: [] };
+      unit = { key, label: unitLabel(record), kind: record.unit.kind, needs: [], units: [], insurers: [], otherInsurers: [], steps: [] };
       if (record.unit.kind === "lookup") unit.own = mappingKey("lookup", record.unit.sourceId);
       if (SCHEME_UNITS.has(record.unit.kind)) unit.needs.push(schemeKey);
       if (questionSetUnit && (record.unit.kind === "page" || record.unit.kind === "rule")) unit.units.push(planUnitKey(questionSetUnit.unit));
@@ -234,12 +250,14 @@ export function buildImportPlan({ manifest, records, review, environment, target
       if (!unit.needs.includes(mapping)) unit.needs.push(mapping);
     };
     for (const slot of record.sourceIds) {
-      if (CORE_SET_IDS.has(slot.idKind) || !REFERENCE_KIND_SET.has(slot.idKind)) continue;
+      // A risk group is a need: a held one comes from the question-set save, and one that the bundle does not hold blocks.
+      if ((CORE_SET_IDS.has(slot.idKind) && slot.idKind !== "risk-group") || !REFERENCE_KIND_SET.has(slot.idKind)) continue;
       // The id slot of the unit itself names the unit.
       if (slot.idKind === record.unit.kind && slot.sourceId === record.unit.sourceId) continue;
       const mapping = mappingKey(slot.idKind, slot.sourceId);
       need(mapping);
       if (slot.idKind === "insurer" && slot.path === "insurerId" && !unit.insurers.includes(mapping)) unit.insurers.push(mapping);
+      else if (slot.idKind === "insurer") unit.otherInsurers.push({ key: mapping, ...riskGroupOf(record.body, slot.path) });
     }
     if (record.unit.kind === "rule") {
       // Endorsements by identifier within the insurer of the rule, and templates by document name, as the export found
@@ -251,10 +269,10 @@ export function buildImportPlan({ manifest, records, review, environment, target
         ["template", named.templates],
       ] as const) {
         for (const name of names) {
-          const held = review.mappings.filter((mapping) => mapping.idKind === kind && mapping.sourceId !== null && mapping.name === name && fitsInsurer(mapping, ruleInsurer, records));
+          const held = (byName.get(JSON.stringify([kind, name])) ?? []).filter((mapping) => kind !== "endorsement" || fitsInsurer(endorsementInsurer, mapping, ruleInsurer));
           for (const mapping of held) need(mapping.key);
-          const byName = byKey.get(mappingKey(kind, null, name));
-          if (byName && (held.length === 0 || byName.state !== "broken")) need(byName.key);
+          const named = byKey.get(mappingKey(kind, null, name));
+          if (named && (held.length === 0 || named.state !== "broken")) need(named.key);
         }
       }
     }
@@ -266,7 +284,8 @@ export function buildImportPlan({ manifest, records, review, environment, target
   for (const insurer of manifest.scheme.insurers) {
     const key = mappingKey("insurer", insurer.sourceId);
     if (removed.has(key)) {
-      removedInsurers.push({ key, name: insurer.name || String(insurer.sourceId) });
+      const mapping = byKey.get(key);
+      removedInsurers.push({ key, name: insurer.name || String(insurer.sourceId), ...(mapping?.state === "matched" && mapping.target ? { target: mapping.target } : {}) });
       continue;
     }
     const mapping = byKey.get(key);
@@ -279,7 +298,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
       ...(create ? { create: true as const } : {}),
       open: !mapping || !(mapping.state === "matched" || create),
     });
-    if (create) units.set(`insurer:${key}`, { key: `insurer:${key}`, label: `Insurer ${name}`, kind: "insurer", needs: [], units: [], insurers: [], steps: [] });
+    if (create) units.set(`insurer:${key}`, { key: `insurer:${key}`, label: `Insurer ${name}`, kind: "insurer", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
   }
   const targetIds = new Set(insurers.flatMap(({ target }) => (target ? [target.id] : [])));
   // An added insurer must be an insurer that Assist read from the target. Any other id is refused, so that no source
@@ -299,13 +318,14 @@ export function buildImportPlan({ manifest, records, review, environment, target
     needs: [...(categoryKey ? [categoryKey] : []), ...insurers.filter(({ added }) => !added).map(({ key }) => key)],
     units: [],
     insurers: [],
+    otherInsurers: [],
     steps: [],
   });
   // Each reference-only lookup that the person creates empty.
   for (const mapping of review.mappings) {
     if (mapping.state === "create" && mapping.create?.kind === "empty-lookup") {
       const key = `empty-lookup:${mapping.key}`;
-      units.set(key, { key, label: `Lookup ${mapping.name}`, kind: "empty-lookup", needs: [], units: [], insurers: [], steps: [] });
+      units.set(key, { key, label: `Lookup ${mapping.name}`, kind: "empty-lookup", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
     }
   }
 
@@ -389,19 +409,20 @@ export function buildImportPlan({ manifest, records, review, environment, target
     changed = false;
     for (const unit of units.values()) {
       if (left.has(unit.key)) continue;
-      const needed = [
+      // A removed insurer that the unit names outside its insurerId blocks the unit (openOf), so it is not followed here.
+      const needed: { key: string; label: string }[] = [
         ...unit.needs.flatMap((key) => {
           const mapping = byKey.get(key);
-          const creator = mapping ? creatorOf(mapping) : undefined;
-          return creator !== undefined && creator !== unit.key ? [creator] : [];
+          if (!mapping || removed.has(key)) return [];
+          const creator = creatorOf(mapping);
+          return creator !== undefined && creator !== unit.key ? [{ key: creator, label: units.get(creator)?.label ?? mappingLabel(mapping) }] : [];
         }),
-        ...unit.units,
+        ...unit.units.map((key) => ({ key, label: units.get(key)?.label ?? "an item of the bundle" })),
       ];
-      const gone = needed.find((key) => left.has(key) || !units.has(key));
+      const gone = needed.find(({ key }) => left.has(key) || !units.has(key));
       if (gone === undefined) continue;
-      const cause = left.get(gone);
-      const label = units.get(gone)?.label ?? gone;
-      left.set(unit.key, { by: "dependency", reason: PLAN_TEXT.needs(label), causes: cause ? cause.causes : [] });
+      const cause = left.get(gone.key);
+      left.set(unit.key, { by: "dependency", reason: PLAN_TEXT.needs(gone.label), causes: cause ? cause.causes : [] });
       changed = true;
     }
   }
@@ -418,8 +439,31 @@ export function buildImportPlan({ manifest, records, review, environment, target
     const open = mapping.state === "choice" || mapping.state === "unresolved";
     return { ...base, ...(mapping.target ? { target: mapping.target } : {}), open, ...(mapping.reason ? { reason: mapping.reason } : {}) };
   };
+  // A removed insurer that the unit names outside its insurerId, such as the default insurer of a risk group. The unit
+  // cannot go without it, so the person puts the insurer back or leaves out the unit (manager's decision, 2026-11-30).
+  const removedNeeds = (unit: PlanUnit): NeededId[] => {
+    const list: NeededId[] = [];
+    for (const key of new Set(unit.otherInsurers.map((item) => item.key))) {
+      if (!removed.has(key)) continue;
+      const mapping = byKey.get(key);
+      const name = mapping ? mapping.name || String(mapping.sourceId) : "";
+      const groups = [...new Set(unit.otherInsurers.filter((item) => item.key === key && item.riskGroup !== undefined).map((item) => item.riskGroup as string))];
+      const where = groups.length > 0 ? `${groups.length === 1 ? "Risk group" : "Risk groups"} ${and(groups)} ${groups.length === 1 ? "names" : "name"} it as the default insurer or in an insurer value` : `${unit.label} names it`;
+      list.push({
+        key,
+        idKind: "insurer",
+        sourceId: mapping?.sourceId ?? null,
+        name,
+        state: mapping?.state ?? "missing",
+        open: true,
+        reason: PLAN_TEXT.removedNamed(name, where, unit.kind === "question-set"),
+      });
+    }
+    return list;
+  };
   const openOf = (unit: PlanUnit): NeededId[] => {
-    const list = unit.needs.map(neededId).filter(({ open }) => open);
+    const removedList = removedNeeds(unit);
+    const list = [...removedList, ...unit.needs.filter((key) => !removedList.some((item) => item.key === key)).map(neededId).filter(({ open }) => open)];
     if (unit.own) {
       const own = neededId(unit.own);
       if (own.open) list.unshift(own);
@@ -611,12 +655,45 @@ export function buildImportPlan({ manifest, records, review, environment, target
     id: "import:broken-on-source",
     level: "warn",
     title: "References broken on the source too",
-    source: "Nic, 2026-11-30: a reference broken on the source moves as it is and does not block",
+    source: "Nic, 2026-11-30: a reference broken on the source moves as it is and does not block. A broken lookup id never moves",
     state: broken.length > 0 ? "failed" : "passed",
     findings: broken.map((item) => ({
       target: item.key,
-      message: `${item.idKind === "lookup" ? "Lookup" : item.idKind === "endorsement" ? "Endorsement" : "Template"} ${item.name || String(item.sourceId)}${item.uses.length > 0 ? `, used by ${item.uses.join(", ")}` : ""}.`,
+      message: `${item.idKind === "lookup" ? "Lookup" : item.idKind === "endorsement" ? "Endorsement" : "Template"} ${item.name || String(item.sourceId)}${item.uses.length > 0 ? `, used by ${item.uses.join(", ")}` : ""}. ${item.idKind === "lookup" ? "Each unit that needs it is left out, because a source id is never sent." : "It moves as the source text and does not block."}`,
     })),
+  });
+  // A kept rule that tests a question of a left-out page goes with a warning, as the export keeps a rule with the
+  // missing-question signal by default (manager's decision, 2026-11-30).
+  const keptQuestions = new Set<string>();
+  const leftQuestions = new Map<string, string>();
+  for (const record of records) {
+    if (record.unit.kind !== "page") continue;
+    const unit = units.get(planUnitKey(record.unit));
+    if (!unit) continue;
+    for (const name of pageQuestions(record.body)) {
+      if (left.has(unit.key)) leftQuestions.set(name, unit.label.replace(/^Page /, ""));
+      else keptQuestions.add(name);
+    }
+  }
+  const questionFindings: Finding[] = [];
+  for (const record of records) {
+    if (record.unit.kind !== "rule") continue;
+    const key = planUnitKey(record.unit);
+    if (left.has(key)) continue;
+    for (const name of ruleQuestions(record.body)) {
+      const page = leftQuestions.get(name);
+      if (page !== undefined && !keptQuestions.has(name)) {
+        questionFindings.push({ target: key, message: `${units.get(key)?.label ?? "A rule"} tests question ${name} on page ${page}, which is left out. After import the rule tests a question that does not exist.` });
+      }
+    }
+  }
+  checks.push({
+    id: "import:left-out-questions",
+    level: "warn",
+    title: "Rules that test a question on a left-out page",
+    source: "Manager's decision of 2026-11-30, as the export keeps a rule with the missing-question signal (historic.ts)",
+    state: questionFindings.length > 0 ? "failed" : "passed",
+    findings: questionFindings,
   });
   checks.push({
     id: "import:left-out",
@@ -653,14 +730,54 @@ function needLabel(need: NeededId): string {
 }
 
 // True when a held endorsement fits the insurer of the rule that names it: the rule is under any insurer, the
-// endorsement is under any insurer, or both have the same insurer. Other mappings fit.
-function fitsInsurer(mapping: ReviewedMapping, ruleInsurer: unknown, records: readonly BundleRecord[]): boolean {
-  if (mapping.idKind !== "endorsement") return true;
+// endorsement is under any insurer, or both have the same insurer. An endorsement that the bundle does not hold fits a
+// rule under any insurer only.
+function fitsInsurer(insurers: ReadonlyMap<string, unknown>, mapping: ReviewedMapping, ruleInsurer: unknown): boolean {
   if (ruleInsurer === 0) return true;
-  const record = records.find(({ unit }) => unit.kind === "endorsement" && unit.sourceId === mapping.sourceId);
-  if (!record) return false;
-  const insurer = isObject(record.body) ? record.body.insurerId : undefined;
+  if (!insurers.has(mapping.key)) return false;
+  const insurer = insurers.get(mapping.key);
   return insurer === 0 || insurer === undefined || insurer === null || insurer === ruleInsurer;
+}
+
+// The name of the risk group that holds a slot path such as "riskGroups.0.defaultInsurer", from the record body.
+function riskGroupOf(body: unknown, path: string): { riskGroup?: string } {
+  const match = /^riskGroups\.(\d+)\./.exec(path);
+  if (!match || !isObject(body) || !Array.isArray(body.riskGroups)) return {};
+  const group: unknown = body.riskGroups[Number(match[1])];
+  const name = isObject(group) ? textOf(group.name) : undefined;
+  return name === undefined ? {} : { riskGroup: name };
+}
+
+// The question names that a rule tests, from the QuestionName parameters of its conditions and actions.
+function ruleQuestions(body: unknown): string[] {
+  const names = new Set<string>();
+  if (!isObject(body)) return [];
+  for (const list of [body.conditions, body.actions]) {
+    if (!Array.isArray(list)) continue;
+    for (const part of list) {
+      const parameters = isObject(part) && Array.isArray(part.parameters) ? part.parameters : [];
+      for (const parameter of parameters) {
+        if (isObject(parameter) && typeof parameter.name === "string" && /^QuestionName\d*$/.test(parameter.name) && typeof parameter.value === "string" && parameter.value !== "") {
+          names.add(parameter.value);
+        }
+      }
+    }
+  }
+  return [...names];
+}
+
+// The names of the questions of a page body, at any depth of its "questions" lists.
+function pageQuestions(body: unknown, into: string[] = []): string[] {
+  if (Array.isArray(body)) for (const item of body) pageQuestions(item, into);
+  else if (isObject(body)) {
+    for (const [key, value] of Object.entries(body)) {
+      if (key === "questions" && Array.isArray(value)) {
+        for (const question of value) if (isObject(question) && typeof question.name === "string") into.push(question.name);
+      }
+      if (typeof value === "object" && value !== null) pageQuestions(value, into);
+    }
+  }
+  return into;
 }
 
 export type ImportProposalInput = { manifest: Manifest; accountId: number | string; sources: Source[]; notRead: string[] };

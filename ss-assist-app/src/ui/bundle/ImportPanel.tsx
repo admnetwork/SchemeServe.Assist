@@ -322,7 +322,13 @@ export function proposalReply(plan: ImportPlan, environment: EnvironmentName): s
   const included = plan.steps.filter(({ included: on }) => on).length;
   const base = `I built the import proposal: ${plural(plan.steps.length, "step", "steps")}, ${included} included, on ${environment}.`;
   if (plan.ready) return `${base} Every id that a kept unit needs has a mapping. Confirm writes nothing yet. I wrote nothing.`;
-  return `${base} ${plural(plan.blocked.length, "unit is", "units are")} blocked by a mapping that is not resolved. Resolve it, or leave out those units. I wrote nothing.`;
+  const reasons: string[] = [];
+  if (plan.blocked.length > 0) reasons.push(`${plural(plan.blocked.length, "unit is", "units are")} blocked by a mapping that is not resolved. Resolve it, or leave out those units.`);
+  for (const check of plan.checks) {
+    if (check.level === "fail" && check.state === "failed" && check.id !== "import:mappings") reasons.push(`${check.title}: ${check.findings.map(({ message }) => message).join(" ")}`);
+  }
+  for (const issue of plan.issues) if (issue.blocking) reasons.push(issue.reason);
+  return `${base} Confirm is blocked. ${reasons.join(" ")} I wrote nothing.`;
 }
 
 export type ImportPanelProps = {

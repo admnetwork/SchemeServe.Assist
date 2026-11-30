@@ -161,7 +161,7 @@ function copyCut({ kinds, riskGroups, insurers }: BundleCut): BundleCut {
   return { kinds: [...kinds], riskGroups: items(riskGroups), insurers: items(insurers) };
 }
 
-function copyReference({ kind, sourceId, byName, name, held, reason, lookup }: Reference): Reference {
+function copyReference({ kind, sourceId, byName, name, held, reason, code, lookup }: Reference): Reference {
   return {
     kind,
     sourceId,
@@ -169,17 +169,19 @@ function copyReference({ kind, sourceId, byName, name, held, reason, lookup }: R
     name,
     held,
     ...(reason === undefined ? {} : { reason }),
+    ...(code === undefined ? {} : { code }),
     ...(lookup === undefined ? {} : { lookup: { columns: [...lookup.columns], rowCount: lookup.rowCount } }),
   };
 }
 
-function copyUnmoved({ kind, sourceId, item, name, reason }: Unmoved): Unmoved {
+function copyUnmoved({ kind, sourceId, item, name, reason, code }: Unmoved): Unmoved {
   return {
     kind,
     sourceId,
     ...(item === undefined ? {} : { item }),
     ...(name === undefined ? {} : { name }),
     reason,
+    ...(code === undefined ? {} : { code }),
   };
 }
 

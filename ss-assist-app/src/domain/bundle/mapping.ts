@@ -11,6 +11,7 @@ import {
   type IdKind,
   type Manifest,
   type Reference,
+  type ReasonCode,
   type ReferenceLookup,
   type SourceId,
   type UnitKey,
@@ -294,7 +295,15 @@ type Found = { idKind: IdKind; sourceId: SourceId | null; name: string; referenc
 
 // The reasons of the export that say a reference is broken on the source too (Nic, 2026-11-30): an endorsement
 // identifier that exists only under another insurer or not in the library, a document name that no template of the
-// scheme has, and a lookup that the export could not read (403 or 404).
+// scheme has, and a lookup that the export could not read (403 or 404). Import reads the reason code. It matches the
+// text only for a bundle from before the codes, which has no code.
+const BROKEN_CODES: ReadonlySet<ReasonCode> = new Set<ReasonCode>([
+  "endorsement:other-insurer",
+  "endorsement:no-endorsement",
+  "template:no-template",
+  "lookup:forbidden",
+  "lookup:not-found",
+]);
 const BROKEN_BY_NAME: ReadonlyMap<IdKind, ReadonlySet<string>> = new Map<IdKind, ReadonlySet<string>>([
   ["endorsement", new Set([REFERENCE_REASON.otherInsurer, REFERENCE_REASON.noEndorsement])],
   ["template", new Set([REFERENCE_REASON.noTemplate])],
@@ -309,11 +318,16 @@ export const BROKEN_TEXT = {
 
 // The reason of the export when a reference is broken on the source too, or undefined.
 function brokenReason(item: Found, manifest: Manifest): string | undefined {
-  const reason = item.reference?.reason;
-  if (item.sourceId === null) return reason !== undefined && BROKEN_BY_NAME.get(item.idKind)?.has(reason) ? reason : undefined;
+  const broken = (entry: { reason?: string; code?: ReasonCode } | undefined, texts: ReadonlySet<string> | undefined): boolean => {
+    if (!entry || entry.reason === undefined) return false;
+    if (entry.code !== undefined) return BROKEN_CODES.has(entry.code) && entry.code.startsWith(`${item.idKind}:`);
+    return texts?.has(entry.reason) === true;
+  };
+  const reference = item.reference;
+  if (item.sourceId === null) return broken(reference, BROKEN_BY_NAME.get(item.idKind)) ? reference?.reason : undefined;
   if (item.idKind !== "lookup" || item.held) return undefined;
-  if (reason !== undefined && BROKEN_LOOKUP.has(reason)) return reason;
-  return manifest.unmoved.find((entry) => entry.kind === "lookup" && entry.sourceId === item.sourceId && BROKEN_LOOKUP.has(entry.reason))?.reason;
+  if (broken(reference, BROKEN_LOOKUP)) return reference?.reason;
+  return manifest.unmoved.find((entry) => entry.kind === "lookup" && entry.sourceId === item.sourceId && broken(entry, BROKEN_LOOKUP))?.reason;
 }
 
 const REFERENCE_KIND_SET: ReadonlySet<string> = new Set(REFERENCE_KINDS);

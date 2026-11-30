@@ -242,7 +242,7 @@ describe("buildSchemeBundle", () => {
       sourceId: 2202,
       name: "END6",
       held: false,
-      reason: REFERENCE_REASON.outsideCut,
+      reason: REFERENCE_REASON.outsideCut, code: reasonCodeOf(REFERENCE_REASON.outsideCut),
     });
   });
 
@@ -254,13 +254,13 @@ describe("buildSchemeBundle", () => {
       byName: true,
       name: "OTHER6",
       held: false,
-      reason: REFERENCE_REASON.otherInsurer,
+      reason: REFERENCE_REASON.otherInsurer, code: reasonCodeOf(REFERENCE_REASON.otherInsurer),
     });
   });
 
   it("lists a rule whose In_File test value is not a lookup id as unmoved", async () => {
     const { manifest } = await build();
-    expect(manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4006, reason: RULE_UNMOVED_TEXT.lookupTestValue });
+    expect(manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4006, reason: RULE_UNMOVED_TEXT.lookupTestValue, code: reasonCodeOf(RULE_UNMOVED_TEXT.lookupTestValue) });
   });
 
   it("lists the risk group of a commission name in a rule, and the rules batch depends on the question set", async () => {
@@ -289,7 +289,7 @@ describe("buildSchemeBundle", () => {
 
   it("lists a document name with no template, and says when Assist could not read the template list", async () => {
     const none = await build({ templates: [] });
-    expect(none.manifest.references).toContainEqual({ kind: "template", sourceId: null, byName: true, name: "Schedule", held: false, reason: REFERENCE_REASON.noTemplate });
+    expect(none.manifest.references).toContainEqual({ kind: "template", sourceId: null, byName: true, name: "Schedule", held: false, reason: REFERENCE_REASON.noTemplate, code: reasonCodeOf(REFERENCE_REASON.noTemplate) });
     const unread = await build({ templates: undefined });
     expect(unread.manifest.references).toContainEqual({
       kind: "template",
@@ -297,7 +297,7 @@ describe("buildSchemeBundle", () => {
       byName: true,
       name: "Schedule",
       held: false,
-      reason: REFERENCE_REASON.templatesUnread,
+      reason: REFERENCE_REASON.templatesUnread, code: reasonCodeOf(REFERENCE_REASON.templatesUnread),
     });
   });
 
@@ -311,7 +311,7 @@ describe("buildSchemeBundle", () => {
 
   it("lists a rule that SchemeServe did not find as unmoved", async () => {
     const { manifest } = await build();
-    expect(manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4004, reason: RULE_UNMOVED_TEXT.notFound });
+    expect(manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4004, reason: RULE_UNMOVED_TEXT.notFound, code: reasonCodeOf(RULE_UNMOVED_TEXT.notFound) });
   });
 
   it("puts no deleted condition in a batch, and no reference of one", async () => {
@@ -358,7 +358,7 @@ describe("buildSchemeBundle", () => {
       byName: true,
       name: "MISSING",
       held: false,
-      reason: REFERENCE_REASON.noEndorsement,
+      reason: REFERENCE_REASON.noEndorsement, code: reasonCodeOf(REFERENCE_REASON.noEndorsement),
     });
   });
 
@@ -377,7 +377,7 @@ describe("buildSchemeBundle", () => {
       sourceId: 3302,
       name: "Postcodes",
       held: false,
-      reason: LOOKUP_UNMOVED_TEXT.referenceOnly,
+      reason: LOOKUP_UNMOVED_TEXT.referenceOnly, code: reasonCodeOf(LOOKUP_UNMOVED_TEXT.referenceOnly),
       lookup: { columns: [{ position: 0, name: "Code", dataType: "NVarChar" }], rowCount: 1 },
     });
     expect(reference(manifest, "endorsement", 2201)).toEqual({ kind: "endorsement", sourceId: 2201, name: "END5", held: false });
@@ -494,8 +494,8 @@ describe("buildSchemeBundle batches", () => {
       ]),
     });
     expect(unitIds(manifest, "lookup")).toEqual([3301]);
-    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, reason: LOOKUP_UNMOVED_TEXT.unstableOrder });
-    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false, reason: LOOKUP_UNMOVED_TEXT.unstableOrder });
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, reason: LOOKUP_UNMOVED_TEXT.unstableOrder, code: reasonCodeOf(LOOKUP_UNMOVED_TEXT.unstableOrder) });
+    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false, reason: LOOKUP_UNMOVED_TEXT.unstableOrder, code: reasonCodeOf(LOOKUP_UNMOVED_TEXT.unstableOrder) });
     expect(choices.some((item) => item.kind === "lookup" && item.sourceId === 3302)).toBe(false);
     expect(LOOKUP_UNMOVED_TEXT.unstableOrder).toBe(
       "The lookup has more rows than one SchemeServe page holds. Two rows have the same first value, or a row has no first value. SchemeServe does not keep the order of the rows between pages, so Assist could not prove that it read each row once.",
@@ -510,8 +510,8 @@ describe("buildSchemeBundle batches", () => {
       ]),
     });
     expect(unitIds(manifest, "lookup")).toEqual([3301]);
-    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, reason: LOOKUP_UNMOVED_TEXT.forbidden });
-    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false, reason: LOOKUP_UNMOVED_TEXT.forbidden });
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, reason: LOOKUP_UNMOVED_TEXT.forbidden, code: reasonCodeOf(LOOKUP_UNMOVED_TEXT.forbidden) });
+    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false, reason: LOOKUP_UNMOVED_TEXT.forbidden, code: reasonCodeOf(LOOKUP_UNMOVED_TEXT.forbidden) });
     expect(choices.some((item) => item.kind === "lookup" && item.sourceId === 3302)).toBe(false);
     expect(LOOKUP_UNMOVED_TEXT.forbidden).toBe(
       "SchemeServe refused the read of this lookup (403). The lookup may belong to another account, and that account did not share it with this account.",
@@ -526,8 +526,8 @@ describe("buildSchemeBundle batches", () => {
       ]),
     });
     expect(unitIds(manifest, "lookup")).toEqual([3301]);
-    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, reason: LOOKUP_UNMOVED_TEXT.notFound });
-    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false, reason: LOOKUP_UNMOVED_TEXT.notFound });
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, reason: LOOKUP_UNMOVED_TEXT.notFound, code: reasonCodeOf(LOOKUP_UNMOVED_TEXT.notFound) });
+    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false, reason: LOOKUP_UNMOVED_TEXT.notFound, code: reasonCodeOf(LOOKUP_UNMOVED_TEXT.notFound) });
     expect(LOOKUP_UNMOVED_TEXT.notFound).toBe("SchemeServe did not find this lookup (404). It may have been deleted.");
   });
 });
@@ -536,7 +536,7 @@ describe("buildSchemeBundle and the lookups that the cut does not need", () => {
   it("lists a lookup that only a rule outside the insurer cut names", async () => {
     const { manifest } = await build({ insurers: [6] });
     expect(unitIds(manifest, "lookup")).toEqual([3301]);
-    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", reason: LOOKUP_UNMOVED_TEXT.notNamed });
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", reason: LOOKUP_UNMOVED_TEXT.notNamed, code: reasonCodeOf(LOOKUP_UNMOVED_TEXT.notNamed) });
     expectEveryLookupAccounted(manifest, input().lookups ?? new Map());
   });
 
@@ -562,10 +562,10 @@ describe("buildSchemeBundle and historic items", () => {
     const result = await build({ ...ONE_INSURER, historic: DEFAULT_HISTORIC_CUT });
     const { manifest } = result;
     expect(unitIds(manifest, "rule")).toEqual([4001, 4002, 4005]);
-    expect(manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4003, reason: HISTORIC_TEXT["other-insurer"] });
+    expect(manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4003, reason: HISTORIC_TEXT["other-insurer"], code: reasonCodeOf(HISTORIC_TEXT["other-insurer"]) });
     // Rule 4002, under any insurer, names END6, so 2202 stays. No kept rule uses OTHER6.
     expect(unitIds(manifest, "endorsement")).toEqual([2201, 2202, 2204]);
-    expect(manifest.unmoved).toContainEqual({ kind: "endorsement", sourceId: 2203, reason: HISTORIC_TEXT["other-insurer-endorsement"] });
+    expect(manifest.unmoved).toContainEqual({ kind: "endorsement", sourceId: 2203, reason: HISTORIC_TEXT["other-insurer-endorsement"], code: reasonCodeOf(HISTORIC_TEXT["other-insurer-endorsement"]) });
     expect(result.historic).toContainEqual({ kind: "endorsement", sourceId: 2203, signal: "other-insurer-endorsement", name: "OTHER6", insurer: "insurer 6", leftOut: true });
     expect(result.choices.some((item) => item.kind === "endorsement" && item.sourceId === 2203)).toBe(false);
   });
@@ -574,7 +574,7 @@ describe("buildSchemeBundle and historic items", () => {
     const historicRules = rules().map((read) => (read.ruleId === 4003 ? { ...read, raw: rule(4003, 6, { conditions: [inFile(5003, 3303)] }) } : read));
     const lookups = new Map<number, LookupRead | null>([...(input().lookups ?? new Map()), [3303, lookup(3303, "Old flood list")]] as [number, LookupRead | null][]);
     const { manifest } = await build({ ...ONE_INSURER, rules: historicRules, lookups, historic: DEFAULT_HISTORIC_CUT });
-    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3303, name: "Old flood list", reason: LOOKUP_UNMOVED_TEXT.notNamed });
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3303, name: "Old flood list", reason: LOOKUP_UNMOVED_TEXT.notNamed, code: reasonCodeOf(LOOKUP_UNMOVED_TEXT.notNamed) });
     expectEveryLookupAccounted(manifest, lookups);
     // With the historic rule put back, the lookup is held.
     const kept = await build({ ...ONE_INSURER, rules: historicRules, lookups });
@@ -598,7 +598,7 @@ describe("buildSchemeBundle and historic items", () => {
     const disabled = rules().map((read) => (read.ruleId === 4005 ? { ...read, raw: { ...(read.raw as Json), enabled: false } } : read));
     const out = await build({ rules: disabled, historic: DEFAULT_HISTORIC_CUT });
     expect(unitIds(out.manifest, "rule")).toEqual([4001, 4002, 4003]);
-    expect(out.manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4005, reason: HISTORIC_TEXT.disabled });
+    expect(out.manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4005, reason: HISTORIC_TEXT.disabled, code: reasonCodeOf(HISTORIC_TEXT.disabled) });
     // Template 8402 is named only by rule 4005, so it is no longer a reference.
     expect(reference(out.manifest, "template", 8402)).toBeUndefined();
     const back = await build({ rules: disabled, historic: { leftOut: ["other-insurer", "other-insurer-endorsement"], kept: [] } });
@@ -730,22 +730,22 @@ describe("buildSchemeBundle and templates", () => {
   it("lists a template whose file Assist could not read as unmoved, with the reason, and its references as not held", async () => {
     const { manifest } = await build(withTemplates({ templateReads: reads({ 8402: "file-unreadable", 8404: "no-file" }) }));
     expect(unitIds(manifest, "template")).toEqual([8401, 8403]);
-    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8402, name: "Schedule", reason: TEMPLATE_UNMOVED_TEXT.fileUnreadable });
-    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8404, name: "Spare letter", reason: TEMPLATE_UNMOVED_TEXT.noFile });
-    expect(reference(manifest, "template", 8402)).toEqual({ kind: "template", sourceId: 8402, name: "Schedule", held: false, reason: TEMPLATE_UNMOVED_TEXT.fileUnreadable });
+    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8402, name: "Schedule", reason: TEMPLATE_UNMOVED_TEXT.fileUnreadable, code: reasonCodeOf(TEMPLATE_UNMOVED_TEXT.fileUnreadable) });
+    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8404, name: "Spare letter", reason: TEMPLATE_UNMOVED_TEXT.noFile, code: reasonCodeOf(TEMPLATE_UNMOVED_TEXT.noFile) });
+    expect(reference(manifest, "template", 8402)).toEqual({ kind: "template", sourceId: 8402, name: "Schedule", held: false, reason: TEMPLATE_UNMOVED_TEXT.fileUnreadable, code: reasonCodeOf(TEMPLATE_UNMOVED_TEXT.fileUnreadable) });
   });
 
   it("lists a template that SchemeServe did not find or refused as unmoved, with the reason", async () => {
     const { manifest } = await build(withTemplates({ templateReads: reads({ 8401: "not-found", 8402: "forbidden" }) }));
-    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8401, name: "Privacy", reason: TEMPLATE_UNMOVED_TEXT.notFound });
-    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8402, name: "Schedule", reason: TEMPLATE_UNMOVED_TEXT.forbidden });
+    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8401, name: "Privacy", reason: TEMPLATE_UNMOVED_TEXT.notFound, code: reasonCodeOf(TEMPLATE_UNMOVED_TEXT.notFound) });
+    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8402, name: "Schedule", reason: TEMPLATE_UNMOVED_TEXT.forbidden, code: reasonCodeOf(TEMPLATE_UNMOVED_TEXT.forbidden) });
     expect(manifest.batches.find((item) => item.file === QUESTION_SET_BATCH)?.dependsOn).toEqual([LOOKUPS_BATCH]);
   });
 
   it("lets the person clear a template: it is not held, and it goes in unmoved", async () => {
     const { manifest, choices } = await build(withTemplates({ excluded: [{ kind: "template", sourceId: 8404 }] }));
     expect(unitIds(manifest, "template")).toEqual([8401, 8402, 8403]);
-    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8404, name: "Spare letter", reason: TEMPLATE_UNMOVED_TEXT.excluded });
+    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8404, name: "Spare letter", reason: TEMPLATE_UNMOVED_TEXT.excluded, code: reasonCodeOf(TEMPLATE_UNMOVED_TEXT.excluded) });
     expect(choices).toContainEqual({ kind: "template", sourceId: 8404, name: "Spare letter", insurer: "Synth Insurer", excluded: true, bytes: 4 });
     expect(choices).toContainEqual({ kind: "template", sourceId: 8401, name: "Privacy", insurer: "every insurer", excluded: false, bytes: 4 });
   });
@@ -759,13 +759,13 @@ describe("buildSchemeBundle and templates", () => {
     const { manifest } = await build(withTemplates({ insurers: [5] }));
     // Rule 4003 is under insurer 6, outside the cut, so nothing held names template 8403.
     expect(unitIds(manifest, "template")).toEqual([8401, 8402, 8404]);
-    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8403, name: "Old schedule", reason: TEMPLATE_UNMOVED_TEXT.outsideCut });
+    expect(manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8403, name: "Old schedule", reason: TEMPLATE_UNMOVED_TEXT.outsideCut, code: reasonCodeOf(TEMPLATE_UNMOVED_TEXT.outsideCut) });
   });
 
   it("leaves out a template under an insurer that is not on the scheme that only a left-out rule names, and holds it when put back", async () => {
     const out = await build(withTemplates({ ...ONE_INSURER, historic: DEFAULT_HISTORIC_CUT }));
     expect(unitIds(out.manifest, "template")).toEqual([8401, 8402, 8404]);
-    expect(out.manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8403, name: "Old schedule", reason: HISTORIC_TEXT["other-insurer-template"] });
+    expect(out.manifest.unmoved).toContainEqual({ kind: "template", sourceId: 8403, name: "Old schedule", reason: HISTORIC_TEXT["other-insurer-template"], code: reasonCodeOf(HISTORIC_TEXT["other-insurer-template"]) });
     expect(out.historic).toContainEqual({ kind: "template", sourceId: 8403, signal: "other-insurer-template", name: "Old schedule", insurer: "insurer 6", leftOut: true });
     expect(out.choices.some((item) => item.kind === "template" && item.sourceId === 8403)).toBe(false);
     // With the historic rule put back, the rule names the template, so it is held.
@@ -798,7 +798,7 @@ describe("buildSchemeBundle and templates", () => {
     const set = rawSet();
     set.downloadDocumentTemplateId = "8499";
     const { manifest } = await build(withTemplates({ set }));
-    expect(reference(manifest, "template", 8499)).toEqual({ kind: "template", sourceId: 8499, name: "", held: false, reason: REFERENCE_REASON.noTemplateId });
+    expect(reference(manifest, "template", 8499)).toEqual({ kind: "template", sourceId: 8499, name: "", held: false, reason: REFERENCE_REASON.noTemplateId, code: reasonCodeOf(REFERENCE_REASON.noTemplateId) });
   });
 
   it("holds no template without the Templates kind, as before", async () => {
