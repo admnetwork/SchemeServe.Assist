@@ -32,6 +32,8 @@ export const IMPORT_PROPOSAL_TEXT = {
     `Confirm writes to ${environment}: insurers, the scheme, lookups, and endorsements, in the order of the steps. The question set, Publish, and the rules come in a later task. A failure stops its step and each step that depends on it. Assist never sends a write again by itself.`,
   continues: (count: number) => `An import map of an earlier run of this bundle is in this browser, with ${count === 1 ? "1 item" : `${count} items`}. Confirm continues from it and creates nothing again.`,
   notSaved: "Browser storage refused the import map. Download it now, so that a later run can continue.",
+  forget:
+    "Download the import map first. A new import map knows none of the items that earlier runs created, so the next Confirm creates them again, and each read by name stops on an item that it does not know.",
 } as const;
 
 // The run of the proposal: its state, the import map, and the two actions of the person.
@@ -47,6 +49,8 @@ export type ImportRunView = {
   onRecreate: (key: string) => void;
   // The result as a markdown file.
   onDownloadResult?: () => void;
+  // Start a new import map: the stored map becomes empty (re-review 2).
+  onForget?: () => void;
 };
 
 export type ImportProposalProps = {
@@ -193,6 +197,7 @@ function MissingRow({ item, environment, disabled, onRecreate }: { item: Missing
 
 function RunResult({ plan, run, environment }: { plan: ImportPlan; run: ImportRunView; environment: string }) {
   const { state, map } = run;
+  const [forgetting, setForgetting] = useState(false);
   const titleOf = (n: number) => plan.steps.find((step) => step.n === n)?.title ?? `Step ${n}`;
   const created = map?.entries.filter(({ how }) => how === "created").length ?? 0;
   const matched = map?.entries.filter(({ how }) => how === "matched").length ?? 0;
@@ -268,7 +273,31 @@ function RunResult({ plan, run, environment }: { plan: ImportPlan; run: ImportRu
             <button type="button" className="small-button" onClick={run.onDownload}>
               Download the import map
             </button>
+            {run.onForget &&
+              (forgetting ? (
+                <>
+                  <button
+                    type="button"
+                    className="small-button"
+                    disabled={state.status === "running"}
+                    onClick={() => {
+                      setForgetting(false);
+                      run.onForget?.();
+                    }}
+                  >
+                    Confirm: forget this import map in this browser
+                  </button>
+                  <button type="button" className="small-button" onClick={() => setForgetting(false)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="small-button" disabled={state.status === "running"} onClick={() => setForgetting(true)}>
+                  Start a new import map
+                </button>
+              ))}
           </div>
+          {forgetting && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.forget}</p>}
         </>
       )}
     </>

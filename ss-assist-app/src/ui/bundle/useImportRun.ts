@@ -12,6 +12,7 @@ import type { ConfirmRun, useConfirm } from "../useConfirm";
 import { downloadFile } from "./download";
 import { importResultMarkdown } from "./import-result";
 import { importRuns, type ImportProgress, type MissingItem } from "./import-steps";
+import { browserLocks, withRunLock, type LockManagerLike } from "./run-lock";
 
 // The run of an import proposal, slice 7 Task 10. Only the person's Confirm calls start. It loads the import map of
 // the bundle and the environment from browser storage, builds the step functions (import-steps.ts), and runs them with
@@ -47,13 +48,16 @@ type Options = {
   storage: MapStorage | null;
   // Tests give no wait.
   pauseMs?: number;
+  // Tests give a lock manager. The page uses navigator.locks where the browser has it.
+  locks?: LockManagerLike;
 };
 
 export const RUN_TEXT = {
   busy: "Another run is going, or Assist refused the proposal. Assist wrote nothing.",
+  otherTab: "Another tab of this browser runs this import on this environment. Assist did not start. Wait for it to finish, or close it.",
 } as const;
 
-export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRITE_PAUSE_MS }: Options) {
+export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRITE_PAUSE_MS, locks = browserLocks() }: Options) {
   const writes = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const queue = useMemo(() => pacedReads(writes), [writes]);
   const [state, setState] = useState<ImportRunState>({ status: "idle" });
@@ -62,6 +66,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   // False after browser storage refused a save of the map. The panel then asks for the download.
   const [saved, setSaved] = useState(true);
   const runs = useRef(0);
+  const savedRef = useRef(true);
   // A ref, so that a second click before the next render finds the first run (review O6).
   const running = useRef(false);
   const mapRef = useRef<ImportMap | undefined>(undefined);
@@ -69,6 +74,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   // The last start, so that recreate can run the same proposal for one item.
   const last = useRef<ImportStart | undefined>(undefined);
   const lastPlan = useRef<ImportPlan | undefined>(undefined);
+  // The time of the last create of this session, so that a run right after another still waits (re-review 5).
+  const lastWrite = useRef<{ at?: number }>({});
 
   // The map of an earlier run for this bundle and environment, so that the panel can say that Confirm continues it.
   const show = useCallback(
@@ -85,55 +92,72 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
       running.current = true;
       try {
         const { plan, proposal, manifest, records, review, target } = start;
-        const held = mapRef.current;
-        const current = (held && held.bundleId === manifest.bundleId && held.environment === plan.environment ? held : undefined) ??
-          loadImportMap(storage, manifest.bundleId, plan.environment) ??
-          emptyImportMap(manifest.bundleId, plan.environment);
-        const found: MissingItem[] = [];
-        const built = importRuns({
-          writes,
-          // The reads go on when the person leaves the view. Each write still needs the session: after a sign-out the
-          // client sends no write (api.ts).
-          reads: queue.reads({ isCurrent: () => true }),
-          plan,
-          manifest,
-          records,
-          review,
-          target,
-          map: current,
-          onMap: (next) => {
-            mapRef.current = next;
-            setMap(next);
-            setSaved(saveImportMap(storage, next));
-          },
-          onProgress: (progress) => setState({ status: "running", progress }),
-          onMissing: (item) => found.push(item),
-          ...(only ? { only } : {}),
-          writeGapMs: pauseMs,
+        // One run of one import at a time across the tabs of the browser (re-review 4).
+        const locked = await withRunLock(`assist.import-run.${plan.environment}.${manifest.bundleId}`, { locks, storage }, async (touch) => {
+          // The map is read inside the lock, so that a run of another tab that ended before is in it. The map in memory
+          // wins only when browser storage refused a save of it.
+          const held = mapRef.current;
+          const own = held && held.bundleId === manifest.bundleId && held.environment === plan.environment ? held : undefined;
+          const stored = loadImportMap(storage, manifest.bundleId, plan.environment);
+          const current = (savedRef.current ? (stored ?? own) : (own ?? stored)) ?? emptyImportMap(manifest.bundleId, plan.environment);
+          const found: MissingItem[] = [];
+          const built = importRuns({
+            writes,
+            // The reads go on when the person leaves the view. Each write still needs the session: after a sign-out the
+            // client sends no write (api.ts).
+            reads: queue.reads({ isCurrent: () => true }),
+            plan,
+            manifest,
+            records,
+            review,
+            target,
+            map: current,
+            onMap: (next) => {
+              touch();
+              mapRef.current = next;
+              setMap(next);
+              const ok = saveImportMap(storage, next);
+              savedRef.current = ok;
+              setSaved(ok);
+            },
+            onProgress: (progress) => {
+              touch();
+              setState({ status: "running", progress });
+            },
+            onMissing: (item) => found.push(item),
+            ...(only ? { only } : {}),
+            writeGapMs: pauseMs,
+            lastWrite: lastWrite.current,
+          });
+          if (!built.ok) {
+            setState({ status: "refused", reason: built.reason });
+            return undefined;
+          }
+          last.current = start;
+          lastPlan.current = plan;
+          runs.current += 1;
+          setState({ status: "running" });
+          // Each run is a new proposal of the runner, because the runner never runs one proposal twice.
+          const result = await confirmer.confirm({ ...proposal, id: `${proposal.id}:run-${runs.current}` }, built.runs, (step) => step.included);
+          if (!result) {
+            setState({ status: "refused", reason: RUN_TEXT.busy });
+            return undefined;
+          }
+          setMap(built.map());
+          setMissing(found);
+          setState({ status: "finished", run: result });
+          return result;
         });
-        if (!built.ok) {
-          setState({ status: "refused", reason: built.reason });
+        if (!locked.ok) {
+          setState({ status: "refused", reason: RUN_TEXT.otherTab });
           return undefined;
         }
-        last.current = start;
-        lastPlan.current = plan;
-        runs.current += 1;
-        setState({ status: "running" });
-        // Each run is a new proposal of the runner, because the runner never runs one proposal twice.
-        const result = await confirmer.confirm({ ...proposal, id: `${proposal.id}:run-${runs.current}` }, built.runs, (step) => step.included);
-        if (!result) {
-          setState({ status: "refused", reason: RUN_TEXT.busy });
-          return undefined;
-        }
-        setMap(built.map());
-        setMissing(found);
-        setState({ status: "finished", run: result });
-        return result;
+        return locked.value;
       } finally {
         running.current = false;
       }
     },
-    [storage, writes, queue, confirmer, pauseMs],
+    [storage, writes, queue, confirmer, pauseMs, locks],
   );
 
   const start = useCallback((input: ImportStart) => run(input), [run]);
@@ -161,15 +185,31 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     downloadFile(`import-result-${plan.bundleId.replace(/[^A-Za-z0-9_-]/g, "_")}-${plan.environment}.md`, new TextEncoder().encode(text), "text/markdown");
   }, [state, map]);
 
+  // Start a new import map for the bundle and the environment: the stored map becomes empty. The panel asks for a
+  // download first, and calls it only after the person's own Confirm (re-review 2).
+  const forget = useCallback(() => {
+    const held = mapRef.current;
+    if (!held || running.current) return;
+    const next = emptyImportMap(held.bundleId, held.environment);
+    mapRef.current = next;
+    setMap(next);
+    setMissing([]);
+    const ok = saveImportMap(storage, next);
+    savedRef.current = ok;
+    setSaved(ok);
+    setState({ status: "idle" });
+  }, [storage]);
+
   const clear = useCallback(() => {
     setState({ status: "idle" });
     setMap(undefined);
     setMissing([]);
     setSaved(true);
+    savedRef.current = true;
     last.current = undefined;
   }, []);
 
-  return { state, map, saved, missing, show, start, recreate, download, downloadResult, clear };
+  return { state, map, saved, missing, show, start, recreate, download, downloadResult, forget, clear };
 }
 
 export type ImportRunner = ReturnType<typeof useImportRun>;

@@ -66,6 +66,10 @@ export const STEP_TEXT = {
   sending: (name: string, rows: number) => `Lookup ${name}: sending ${rows} rows in one request`,
   counting: (name: string) => `Lookup ${name}: reading back the row count`,
   onlyOther: "Assist created only the item that you asked for. This step had nothing to do.",
+  recreateBlocked: (label: string, names: readonly string[]) =>
+    `The import map holds items that depend on ${label}: ${names.slice(0, 10).join(", ")}${names.length > 10 ? `, and ${names.length - 10} more` : ""}. A new ${label} would leave them pointing at the old one. Assist did not create it. Download the import map, then start a new import map.`,
+  tooLarge: (label: string, bytes: number) =>
+    `SchemeServe refused ${label} as too large (status 413). The request was ${(bytes / (1024 * 1024)).toFixed(1)} MB. SchemeServe takes about 30 MB in one request. ${label.charAt(0).toUpperCase()}${label.slice(1)} was not created.`,
 } as const;
 
 export type ImportProgress = { n: number; title: string; done: number; total: number; detail?: string };
@@ -94,8 +98,10 @@ export type ImportRunInput = {
   // The map keys of the only items to create: a create of a missing item again. Their entries leave the map first.
   // Every other item is skipped with no read.
   only?: ReadonlySet<string>;
-  // The wait from the last create of the run before the next create. The default waits no time.
+  // The wait from the last create before the next create. The default waits no time.
   writeGapMs?: number;
+  // The time of the last create. The caller can share it between runs, so that a run right after another waits too.
+  lastWrite?: { at?: number };
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
 };
@@ -146,6 +152,21 @@ function notSent(result: Exclude<CreateResult, { ok: true }>): boolean {
 
 // Core's 400 after the create of a lookup of more than 250,000 rows (DataLookupsApi/BLL/DataLookupService.cs:145-149).
 const ROWS_MESSAGE = "More than 250000 rows";
+
+// Core's 400s of a lookup create that come before the insert (DataLookupService.cs:99-107). Model validation gives a
+// 400 with field names before the service runs. Any other 400 can come after the insert: the duplicate-key 400 of the
+// table build comes after the DataLookups row exists (DAL/DataLookupData.cs:48-58, DAL/DataLookupDb.cs:409-428).
+const BEFORE_INSERT_MESSAGES = ["Column names cannot contain", "DisplayName cannot be null"];
+
+// The items of the map that depend on an item of each kind. Each holds the target id of the item, so a new copy would
+// leave them pointing at the old one (re-review 2).
+const DEPENDENT_KINDS: Partial<Record<IdKind, readonly IdKind[]>> = {
+  scheme: ["endorsement", "template", "rule", "risk-group", "question-set", "page"],
+  insurer: ["scheme", "endorsement", "template", "rule"],
+  lookup: ["question-set", "page", "rule"],
+  endorsement: ["rule"],
+  template: ["question-set", "page", "rule"],
+};
 
 // What one step did, for its message.
 class Tally {
@@ -200,6 +221,15 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const index: SourceIdIndex = sourceIdIndex(manifest, records);
   const want = (key: string) => only === undefined || only.has(key);
 
+  // A create again needs a map with no created item that depends on the missing item.
+  for (const key of only ?? []) {
+    const entry = entryOf(input.map, key);
+    if (!entry) continue;
+    const kinds = DEPENDENT_KINDS[entry.idKind] ?? [];
+    const dependents = input.map.entries.filter((item) => item.how === "created" && kinds.includes(item.idKind));
+    if (dependents.length > 0) return { ok: false, reason: STEP_TEXT.recreateBlocked(`${entry.idKind} ${entry.name}`, dependents.map((item) => `${item.idKind} ${item.name}`)) };
+  }
+
   // The items to create again leave the map first, so that their create goes through every check of a create.
   let prepared: ImportMap = only ? { ...input.map, entries: input.map.entries.filter(({ key }) => !only.has(key)) } : input.map;
   // The matched insurers and lookups join the map before step 1. Another target in the map for one of them stops.
@@ -234,17 +264,18 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     return { state: "failed", reason: STEP_TEXT.notOnTarget(label, id) };
   };
 
-  // One wait for the whole run: each create waits writeGapMs from the last create of the run.
-  let lastWriteAt: number | undefined;
+  // One wait for the whole run, and across runs when the caller shares lastWrite: each create waits writeGapMs from
+  // the last create.
+  const lastWrite = input.lastWrite ?? {};
   const write = async <T>(send: () => Promise<T>): Promise<T> => {
-    if (lastWriteAt !== undefined) {
-      const wait = lastWriteAt + gap - now();
+    if (lastWrite.at !== undefined) {
+      const wait = lastWrite.at + gap - now();
       if (wait > 0) await sleep(wait);
     }
     try {
       return await send();
     } finally {
-      lastWriteAt = now();
+      lastWrite.at = now();
     }
   };
 
@@ -258,6 +289,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     create: () => Promise<CreateResult>;
     // True to read by name after a 400 too. Core can refuse a lookup with 400 after the create.
     readAfterInvalid: boolean;
+    // The size of the body, for the reason of a 413. Counted only then, because a large body takes time and memory.
+    bytes?: () => number;
   }): Promise<Guarded> => {
     const before = await spec.readNamed();
     if (!before.ok) return { kind: "stop", stop: { state: "failed", reason: before.reason } };
@@ -266,8 +299,13 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     if (unknown.length > 0) return { kind: "stop", stop: { state: "outcome unknown", reason: STEP_TEXT.unmapped(spec.label, unknown) } };
     const result = await write(spec.create);
     if (result.ok) return { kind: "created", id: result.data.id, record: result.data.record };
+    // A 413 comes from the server before the API runs: DataLookupsApi sets no request size limit, so the default of
+    // the server applies. Only FileUploadsApi raises it (FileUploadsApi/Startup.cs:33-41).
+    if (result.kind === "http" && result.status === 413) return { kind: "stop", stop: { state: "failed", reason: STEP_TEXT.tooLarge(spec.label, spec.bytes?.() ?? 0) } };
     const reason = `SchemeServe did not confirm the create of ${spec.label}. ${createFailure(result)}`;
-    if (notSent(result) || (result.kind === "invalid" && !spec.readAfterInvalid)) return { kind: "stop", stop: { state: "failed", reason } };
+    const beforeInsert =
+      result.kind === "invalid" && (!spec.readAfterInvalid || result.issues.some(({ name }) => name !== undefined) || result.issues.some(({ message }) => BEFORE_INSERT_MESSAGES.some((text) => message.includes(text))));
+    if (notSent(result) || beforeInsert) return { kind: "stop", stop: { state: "failed", reason: `${reason} It was not created.` } };
     const after = await spec.readNamed();
     if (!after.ok) return { kind: "stop", stop: { state: "outcome unknown", reason: `${reason} ${after.reason} It may exist on the target.` } };
     const added = after.ids.filter((id) => !before.ids.includes(id));
@@ -455,6 +493,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       seen: new Set(input.target.lookups.map(({ id }) => id)),
       create: () => createDataLookup(writes, body),
       readAfterInvalid: true,
+      bytes: () => new TextEncoder().encode(JSON.stringify(body)).length,
     });
     if (done.kind === "stop") return done.stop;
     keep({ key: item.key, idKind: "lookup", sourceId: item.sourceId, name: item.name, targetId: done.id, how: "created" });

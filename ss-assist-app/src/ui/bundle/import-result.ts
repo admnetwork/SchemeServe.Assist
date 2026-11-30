@@ -7,7 +7,7 @@ import { plural } from "../text";
 // The result of an import run as a markdown file, slice 7 Task 10 (review R2). The person can keep it with the import
 // map. It holds the step titles, the states, the fixed messages of the steps, the read-back counts, and the ids and
 // names of the import map. The messages name each lookup created empty and each unit that uses it. No record body
-// goes in it.
+// goes in it: a differing read-back value shows by its field name only (re-review 1).
 
 export const STATE_TEXT: Readonly<Record<StepState, string>> = {
   done: "Done",
@@ -29,7 +29,8 @@ export function importResultMarkdown(plan: ImportPlan, run: ConfirmRun, map: Imp
   }
   const differ = run.result.readBack.filter(({ matches }) => !matches);
   lines.push("", "## Read-back", "", `${plural(run.result.readBack.length, "value", "values")} read back, ${differ.length} differ from the bundle.`);
-  for (const row of differ) lines.push(`- ${row.field}: intended ${JSON.stringify(row.intended)}, read back ${JSON.stringify(row.readBack)}.`);
+  // The field name only. A value can be record text, such as the body of an endorsement, so it stays out of the file.
+  for (const row of differ) lines.push(`- ${row.field}: differs.`);
   if (map && map.entries.length > 0) {
     lines.push("", "## Import map", "", "| Kind | Source id | Name | Target id | How |", "|---|---|---|---|---|");
     for (const entry of map.entries) lines.push(`| ${entry.idKind} | ${entry.sourceId === null ? "" : cell(String(entry.sourceId))} | ${cell(entry.name)} | ${entry.targetId} | ${entry.how} |`);
