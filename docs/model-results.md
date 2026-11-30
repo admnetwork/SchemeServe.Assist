@@ -626,6 +626,19 @@ One run at the effort high on `main` after the merge of Task 9p (`fccbcf3`, prom
 - Misfits guessed: s4 `MP_CONSTRUCTIONWALLS`, s5 `MP_PROPERTYTYPE`, s6 `MP_PREMISESHEATED`.
 - No quote was dropped (499 checked), and s8 scored all its facts and open questions.
 
+## E3 after Tasks 9q to 9ac and 18d to 18f: 2026-11-30
+
+One run at the effort high on `main` after the merge of Task 9ac (`11a69d62`, prompt hash `f28c0e4c…6be0`). The tasks after run 13 changed extract-facts rules 10 to 12 and map rules 11 and 19 to 23. Case s9 (16 facts) was added, so the fact count is 365. One map unit (s2 unit 3) failed with `unavailable` after its retries. A resume of the same folder ran it again, and the run is complete.
+
+| Run | Destinations | Values | Misfits clarified | Gates | Open left open | Quotes dropped |
+|---|---|---|---|---|---|---|
+| Run 13 (9p) | 340 / 349 | 339 | 15 / 18 | 4 / 5 | 3 / 3 | 0 |
+| Run 14 (all) | 357 / 365 | 356 | 16 / 18 | 4 / 5 | 3 / 3 | 9 |
+
+- The earlier runs on branches gave: 9t (`afa86cc3…`) 358 / 365 with 0 drops, and `main` at `02ecdfe` (same prompt as run 14) 356 / 365 with 2 drops. The run on 9r did not complete.
+- All 9 dropped quotes are rows of a claims table. In s2 the model wrote a column header and a cell as one quote ("Paid (£) | 3,465.00"), which is not in the text. In s6 the model quoted one table row twice in one quote, for 6 facts. Rule 10 (a label and a short value as one quote on one line) is the probable cause: in a table the label is the column header, on another line. Watch item: if it repeats, add to rule 10 that a table cell is quoted with its row, not with its column header.
+- Clef on the 23 items: 15 / 23 at the default effort, 13 / 23 with the flash model, about the same as before.
+
 ## Vision read of wrapped-label pages: 2026-11-29 (watch only)
 
 Task 9m records a real labs run of a broker presentation of 8 pages. The transcript did not read 3 pages. The vision model then read 2 of them, and its reply gave no box mark for 7 option words. The check refused both pages, so they stayed not read.
