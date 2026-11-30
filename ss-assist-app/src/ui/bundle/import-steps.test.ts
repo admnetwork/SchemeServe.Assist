@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
-import { BLOCKED_UNITS, COLUMNS, MANIFEST, OFFSET, RECORDS, RESOLVING, TARGET } from "../../../test/import-plan";
+import { BLOCKED_UNITS, COLUMNS, MANIFEST, OFFSET, RECORDS, RESOLVING, SCHEME_10A, SCHEME_FIELDS_10A, SCHEME_SETTINGS_10A, TARGET } from "../../../test/import-plan";
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
-import { buildImportPlan, importProposal, NO_EDITS, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
+import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
@@ -120,7 +120,7 @@ function setup(
   return { review, plan, proposal, manifest, records, target };
 }
 
-type RunOptions = { only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number } };
+type RunOptions = { only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
 
 async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map: ImportMap = emptyImportMap(MANIFEST.bundleId, "dev"), options: RunOptions = {}) {
   const saved: ImportMap[] = [];
@@ -142,6 +142,7 @@ async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map
       if (item.detail) details.push(item.detail);
     },
     onMissing: (item) => missing.push(item),
+    settingsReadable: true,
     ...options,
   });
   if (!built.ok) throw new Error(built.reason);
@@ -577,5 +578,139 @@ describe("importRuns: the checks before a write", () => {
     const { plan, manifest, records, review } = setup();
     const built = importRuns({ writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map: emptyImportMap(MANIFEST.bundleId, "labs"), onMap: () => {} });
     expect(built.ok).toBe(false);
+  });
+});
+
+// Task 10a: the fields and the settings of the source scheme go in the scheme create, and the read-back compares them.
+describe("importRuns: the fields and settings of the scheme (Task 10a)", () => {
+  const MANIFEST_10A: Manifest = { ...MANIFEST_6, scheme: SCHEME_10A };
+  // The fields of SchemeBase that Core leaves out of the read when they hold the default of their type
+  // (DefaultValueHandling.Ignore, SchemesApi/Models/Schemes/Scheme.cs:13-94). isPremiumFinance and isSharedScheme have
+  // no such attribute (:53-54).
+  const ALWAYS_READ = new Set(["isPremiumFinance", "isSharedScheme", "name", "insurers", "schemeId", "accountId", "primaryCategoryId", "schemeSettings"]);
+  // Core's read of a created scheme: a false flag, a 0 number, a null text, and "" leave the read, and the settings go
+  // only to a reader that can see them (BLL/SchemeSettingsService.cs:27-37).
+  function coreRead(record: Row, { settings = true, change = {} }: { settings?: boolean; change?: Row } = {}): Row {
+    const read: Row = {};
+    for (const [key, value] of Object.entries({ ...record, ...change })) {
+      if (!ALWAYS_READ.has(key) && (value === false || value === 0 || value === null || value === "")) continue;
+      read[key] = value;
+    }
+    read.schemeSettings = settings ? (record.schemeSettings ?? []) : [];
+    return read;
+  }
+  function coreWith(view: (record: Row) => Row) {
+    const holder: { core?: ReturnType<typeof fakeCore> } = {};
+    holder.core = fakeCore((method, path) => {
+      const match = /^\/schemes\/(\d+)$/.exec(path);
+      const record = match ? holder.core?.schemes.get(Number(match[1])) : undefined;
+      return method === "GET" && record ? json(200, view(record)) : undefined;
+    });
+    return holder.core;
+  }
+  const schemeBody = (core: ReturnType<typeof fakeCore>) => core.posts.find(({ path }) => path === "/schemes/")?.body;
+
+  it("sends each field and setting of the bundle, colourRef, and the secondary category by the same id, and no source id", async () => {
+    const core = coreWith((record) => coreRead(record));
+    const setupResult = setup({}, RECORDS_6, MANIFEST_10A);
+    const { stateOf, map } = await run(core, setupResult);
+    const body = schemeBody(core);
+    const created = entryOf(map, mappingKey("insurer", 9))?.targetId;
+    expect(body).toEqual({
+      name: "Synth Home",
+      primaryCategoryId: 4,
+      secondaryCategoryId: 3,
+      insurers: [7 + OFFSET, created],
+      ...Object.fromEntries(SCHEME_FIELDS_10A.map(({ name, value }) => [name, value])),
+      schemeSettings: SCHEME_SETTINGS_10A,
+    });
+    for (const key of ["schemeId", "accountId", "masterAccountId", "currencyCode", "salesTypeComputed", "sharedToMasterAccountId", "schemeSetLiveById", "createdById", "createdDate"]) {
+      expect(body).not.toHaveProperty(key);
+    }
+    expect(stateOf("scheme")?.state).toBe("done");
+  });
+
+  it("reads back each field and setting, and takes a value that Core leaves out of the read as its default", async () => {
+    const core = coreWith((record) => {
+      const read = coreRead(record);
+      // LCID 2057 is the default of the create (Scheme.cs:57), so a read with no lcid means 2057.
+      delete read.lcid;
+      return read;
+    });
+    const { result, stateOf } = await run(core, setup({}, RECORDS_6, MANIFEST_10A));
+    expect(stateOf("scheme")?.state).toBe("done");
+    const fields = result.readBack.filter(({ field }) => field.startsWith("Scheme")).map(({ field }) => field);
+    for (const { name } of SCHEME_FIELDS_10A) expect(fields).toContain(`Scheme: ${name}`);
+    for (const { key } of SCHEME_SETTINGS_10A) expect(fields).toContain(`Scheme setting: ${key}`);
+    expect(fields).toContain("Scheme: secondaryCategoryId");
+    expect(result.readBack.filter(({ matches }) => !matches)).toEqual([]);
+  });
+
+  it("fails the step on a field or a setting that differs, and names the field and the key with no value", async () => {
+    const core = coreWith((record) => {
+      const read = coreRead(record, { change: { allowMonthly: false, description: "Changed text" } });
+      read.schemeSettings = [{ key: "DaysQuoteValid", value: "60" }, ...SCHEME_SETTINGS_10A.slice(1)];
+      return read;
+    });
+    const { stateOf } = await run(core, setup({}, RECORDS_6, MANIFEST_10A));
+    const step = stateOf("scheme");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toContain("allowMonthly");
+    expect(step?.message).toContain("description");
+    expect(step?.message).toContain("DaysQuoteValid");
+    expect(step?.message).not.toContain("Changed text");
+    expect(step?.message).not.toContain("60");
+  });
+
+  it("fails the step when a setting is absent on read and the user can read every setting", async () => {
+    const core = coreWith((record) => coreRead(record, { settings: false }));
+    const { stateOf } = await run(core, setup({}, RECORDS_6, MANIFEST_10A));
+    expect(stateOf("scheme")?.state).toBe("failed");
+    expect(stateOf("scheme")?.message).toContain("DaysQuoteValid");
+  });
+
+  it("says that the settings were not read back, and does not fail, when the user is not an AdmSuperUser", async () => {
+    const core = coreWith((record) => coreRead(record, { settings: false }));
+    const { stateOf, result } = await run(core, setup({}, RECORDS_6, MANIFEST_10A), undefined, { settingsReadable: false });
+    expect(stateOf("scheme")?.state).toBe("done");
+    expect(stateOf("scheme")?.message).toContain(STEP_TEXT.settingsHidden(3));
+    expect(result.readBack.filter(({ matches }) => !matches)).toEqual([]);
+  });
+
+  it("sends no field outside the create's fields, and no setting that the export may not hold", async () => {
+    const core = coreWith((record) => coreRead(record));
+    const rogue: Manifest = {
+      ...MANIFEST_10A,
+      scheme: {
+        ...SCHEME_10A,
+        fields: [...SCHEME_FIELDS_10A, { name: "accountId", value: 4471 }, { name: "schemeSetLiveById", value: 77 }, { name: "schemeRef", value: "synth.person@example.test" }],
+        settings: [...SCHEME_SETTINGS_10A, { key: "FinanceProvider", value: "x" }, { key: "SynthLegacyKey", value: "1" }],
+      },
+    };
+    await run(core, setup({}, RECORDS_6, rogue));
+    const body = schemeBody(core);
+    expect(body).not.toHaveProperty("accountId");
+    expect(body).not.toHaveProperty("schemeSetLiveById");
+    expect(body).not.toHaveProperty("schemeRef");
+    expect((body?.schemeSettings as { key: string }[]).map(({ key }) => key)).toEqual(SCHEME_SETTINGS_10A.map(({ key }) => key));
+  });
+
+  it("creates a scheme from a bundle with no fields or settings as before, with colourRef empty", async () => {
+    const core = fakeCore();
+    await run(core);
+    expect(Object.keys(schemeBody(core) ?? {}).sort()).toEqual(["colourRef", "insurers", "name", "primaryCategoryId"]);
+    expect(schemeBody(core)?.colourRef).toBe("");
+  });
+
+  it("shows the counts and each item left out on the scheme step of the proposal, and a note for an older bundle", () => {
+    const step = setup({}, RECORDS_6, MANIFEST_10A).plan.steps.find(({ kind }) => kind === "scheme");
+    expect(step?.notes).toEqual([
+      "10 fields and 3 settings from the source.",
+      `Field schemeSetLiveById left out: ${SCHEME_10A.leftOut?.[0].reason}`,
+      `Setting FinanceProvider left out: ${SCHEME_10A.leftOut?.[1].reason}`,
+    ]);
+    expect(step?.after).toMatchObject({ secondaryCategoryId: 3, fields: 10, settings: 3 });
+    const older = setup().plan.steps.find(({ kind }) => kind === "scheme");
+    expect(older?.notes).toEqual([PLAN_TEXT.noSchemeSettings]);
   });
 });

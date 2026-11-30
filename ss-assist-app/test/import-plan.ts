@@ -1,7 +1,8 @@
 import { buildImportPlan, NO_EDITS, planUnitKey, type ImportEdits, type ImportPlan } from "../src/domain/bundle/import-plan";
 import { buildMappings, reviewMappings, type MappingChoice, type MappingTarget } from "../src/domain/bundle/mapping";
 import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "../src/domain/bundle/scheme";
-import type { BundleRecord, Manifest, ManifestUnit, SourceId, UnitKey } from "../src/domain/bundle/types";
+import { SCHEME_LEFT_OUT_TEXT } from "../src/domain/bundle/scheme-record";
+import type { BundleRecord, BundleScheme, Manifest, ManifestUnit, SourceId, UnitKey } from "../src/domain/bundle/types";
 
 // A synthetic bundle and target for the import proposal tests, slice 7 Task 8. No value comes from inputs/.
 // Every target id differs from its source id by a fixed offset, so that a leaked source id fails a test. The exceptions
@@ -225,3 +226,33 @@ export function variantPlan(
 export function extraRule(id: number, insurerId: number, slots: BundleRecord["sourceIds"], body: Record<string, unknown>): { record: BundleRecord; unit: ManifestUnit } {
   return { record: rule(id, insurerId, slots, body), unit: { kind: "rule", sourceId: id, batch: "rules-2.json" } };
 }
+
+// Task 10a: the fields, the settings, the left-out items, and the secondary category of the source scheme. The
+// secondary category is 3, the same number as the source id of lookup 3, so that only the same-id rule lets it pass.
+export const SCHEME_FIELDS_10A: NonNullable<BundleScheme["fields"]> = [
+  { name: "allowMonthly", value: true },
+  { name: "colourRef", value: "#336699" },
+  { name: "defaultCommissionPercentage", value: 12.5 },
+  { name: "description", value: "Synth home cover" },
+  { name: "isPremiumFinance", value: false },
+  { name: "isSharedScheme", value: true },
+  { name: "lcid", value: 2057 },
+  { name: "policyLengthInMonths", value: 12 },
+  { name: "schemeSetLiveDate", value: "2026-01-01T00:00:00" },
+  { name: "taxName", value: "" },
+];
+export const SCHEME_SETTINGS_10A: NonNullable<BundleScheme["settings"]> = [
+  { key: "DaysQuoteValid", value: "30" },
+  { key: "AddressLookup", value: "Synth" },
+  { key: "RatingVersion", value: null },
+];
+export const SCHEME_10A: BundleScheme = {
+  ...MANIFEST.scheme,
+  secondaryCategory: { sourceId: 3, name: "" },
+  fields: SCHEME_FIELDS_10A,
+  settings: SCHEME_SETTINGS_10A,
+  leftOut: [
+    { item: "field", name: "schemeSetLiveById", code: "scheme:user-id", reason: SCHEME_LEFT_OUT_TEXT["scheme:user-id"] },
+    { item: "setting", name: "FinanceProvider", code: "scheme:unknown-meaning", reason: SCHEME_LEFT_OUT_TEXT["scheme:unknown-meaning"] },
+  ],
+};
