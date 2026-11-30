@@ -8,6 +8,7 @@ import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/imp
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
+import { importResultMarkdown } from "./import-result";
 import { importRuns, STEP_TEXT, type MissingItem } from "./import-steps";
 
 // Slice 7 Task 10: the steps for insurers, the scheme, lookups, and endorsements. A fake Core on dev gives every new
@@ -970,6 +971,87 @@ describe("importRuns: templates (Task 14)", () => {
     const step = stateOf("templates:templates-1.json");
     expect(step?.state).toBe("failed");
     expect(step?.message).toMatch(/no file/);
+  });
+
+  // Review R2 of Task 14: the two writes that may have been sent when Core gives no clear answer.
+  const timeout = () => {
+    throw new DOMException("The write took too long.", "TimeoutError");
+  };
+  const leftBy = (core: ReturnType<typeof fakeCore>, ids: number[]) => (_method: string, _path: string, body: Row | undefined) => {
+    for (const id of ids) core.templates.set(id, { ...body, documentTemplateId: id, fileExtension: "pdf", history: 0 });
+  };
+
+  it("keeps the one template that a failed create left, names the unused upload, and attaches only on the next run", async () => {
+    let creates = 0;
+    const core: ReturnType<typeof fakeCore> = fakeCore((method, path, body) => {
+      if (method !== "POST" || path !== "/documenttemplates/" || ++creates !== 1) return undefined;
+      leftBy(core, [80020])(method, path, body);
+      return json(500, {});
+    });
+    const first = await run(core, withTemplates());
+    const step = first.stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("outcome unknown");
+    expect(step?.message).toMatch(/80020/);
+    // The upload of the first run is not used. The message names its ids, so that someone can clean it up.
+    expect(step?.message).toContain(guid(1));
+    expect(step?.message).toContain(guid(501));
+    expect(entryOf(first.map, mappingKey("template", 31))?.targetId).toBe(80020);
+    const before = core.posts.length;
+    const second = await run(core, withTemplates(), first.map);
+    expect(core.posts.slice(before).map(({ path }) => path)).toEqual(["/fileuploads/upload", "/documenttemplates/80020:uploaddocument"]);
+    expect(second.stateOf("templates:templates-1.json")?.state).toBe("done");
+  });
+
+  it.each<[string, number[], () => Response]>([
+    ["a timeout that left no template", [], timeout],
+    ["a 500 that left no template", [], () => json(500, {})],
+    ["a 500 that left two templates", [80021, 80022], () => json(500, {})],
+  ])("gives outcome unknown after %s, puts no template in the map, and names the unused upload", async (_name, left, answer) => {
+    const core: ReturnType<typeof fakeCore> = fakeCore((method, path, body) => {
+      if (method !== "POST" || path !== "/documenttemplates/") return undefined;
+      leftBy(core, left)(method, path, body);
+      return answer();
+    });
+    const { stateOf, map } = await run(core, withTemplates());
+    const step = stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("outcome unknown");
+    expect(step?.message).toContain(guid(501));
+    expect(entryOf(map, mappingKey("template", 31))).toBeUndefined();
+    expect(core.posts.some(({ path }) => path.endsWith(":uploaddocument"))).toBe(false);
+  });
+
+  it("is done when a failed attach took effect: the read gives a file link", async () => {
+    const core: ReturnType<typeof fakeCore> = fakeCore((method, path) => {
+      const found = /^\/documenttemplates\/(\d+):uploaddocument$/.exec(path);
+      if (method !== "POST" || !found) return undefined;
+      const template = core.templates.get(Number(found[1]));
+      if (template) core.templates.set(Number(found[1]), { ...template, history: 1, file: TEMPLATE_BYTES });
+      return json(502, {});
+    });
+    const { stateOf, result } = await run(core, withTemplates());
+    expect(stateOf("templates:templates-1.json")?.state).toBe("done");
+    expect(result.readBack.filter(({ matches }) => !matches)).toEqual([]);
+  });
+
+  it("gives outcome unknown when a timeout on the attach left no file, and names the unused upload", async () => {
+    const core = fakeCore((method, path) => (method === "POST" && path.endsWith(":uploaddocument") ? timeout() : undefined));
+    const { stateOf, map } = await run(core, withTemplates());
+    const step = stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("outcome unknown");
+    expect(step?.message).toContain(guid(501));
+    expect(entryOf(map, mappingKey("template", 31))).toBeDefined();
+  });
+
+  it("keeps the signed file link out of the outcome, the read-back, the saved maps, and the result download (review O3)", async () => {
+    const core = fakeCore();
+    const setupResult = withTemplates();
+    const { result, saved, map, stateOf } = await run(core, setupResult);
+    expect(stateOf("templates:templates-1.json")?.state).toBe("done");
+    const texts = [JSON.stringify(result), JSON.stringify(result.readBack), ...saved.map((item) => JSON.stringify(item)), importResultMarkdown(setupResult.plan, { result, loadAgain: false }, map)];
+    for (const text of texts) {
+      expect(text).not.toContain("sig=");
+      expect(text).not.toContain("blob.core.windows.net");
+    }
   });
 
   it("waits the write gap before the upload, the create, and the attach", async () => {

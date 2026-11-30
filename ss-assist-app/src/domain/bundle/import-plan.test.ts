@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BLOCKED_UNITS, extraRule, keyOf, MANIFEST, OFFSET, plan, RESOLVING, variantPlan } from "../../../test/import-plan";
 import { validateProposal } from "../validate-proposal";
-import { importProposal, type ImportPlan } from "./import-plan";
+import { importProposal, planUnitKey, type ImportPlan } from "./import-plan";
 import { SAME_ID_KINDS } from "./mapping";
 import type { BundleRecord } from "./types";
 
@@ -134,6 +134,28 @@ describe("buildImportPlan: blocked, then ready", () => {
       expect(leftOut.get(label)?.reason, label).toMatch(/Template Schedule/);
     }
     expect(built.ready).toBe(true);
+  });
+
+  // Review R1 of Task 14: a template whose file the step would refuse blocks the proposal before Confirm.
+  const badTemplate = (change: Record<string, unknown>) => (records: BundleRecord[]) =>
+    records.map((record) => (record.unit.kind === "template" ? { ...record, body: { ...(record.body as Record<string, unknown>), ...change } } : record));
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a type that does not match the file extension", { type: "DOCX" }],
+    ["a type that SchemeServe does not know", { type: "XLSX" }],
+    ["no file", { file: undefined }],
+    ["bytes that are not base64", { file: { fileExtension: "pdf", size: 3, base64: "%%%" } }],
+    ["bytes that do not match the size", { file: { fileExtension: "pdf", size: 99, base64: "QUJD" } }],
+  ])("blocks a template with %s, and is ready when the person leaves it out", (_name, change) => {
+    const built = variantPlan({ records: badTemplate(change) }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS }));
+    expect(built.ready).toBe(false);
+    const blocked = built.blocked.find(({ label }) => label === "Template Schedule");
+    expect(blocked?.open[0].reason).toMatch(/Schedule/);
+    const out = variantPlan({ records: badTemplate(change) }, () => RESOLVING, () => ({ leftOutUnits: [...BLOCKED_UNITS, planUnitKey({ kind: "template", sourceId: 31 })] }));
+    expect(out.ready).toBe(true);
+    const by = new Map(out.leftOut.map(({ label, by: reason }) => [label, reason]));
+    expect(by.get("Page Documents")).toBe("dependency");
+    expect(by.get("Rule 46")).toBe("dependency");
   });
 
   it("titles the template step with its count and batch, and lists the template names", () => {
