@@ -795,6 +795,20 @@ Status: merged to `main` as `bd9019e` (2026-11-30). The review fixes are built o
 - Known limit: a derive issue beside a fitted answer of another fact on one number question still sends the fitted answer. The review did not name it, and it is not changed.
 - No prompt changed, so the E3 hash stays `dea56ca4…7c54`.
 
+#### Task 9s: Show the answer that puts a required question in play
+
+Status: planned 2026-11-30. Nic asked for it ("if this is caused by that answer we should make that link here for the user to see"). In his labs run, D4 "Employers Reference Number" (2313ERN) is Required only because 2313ERNexempt = No (mapped from "All employees … paid below PAYE threshold: No"). The decision does not say so, so the person cannot see that the ERN-exempt answer causes it.
+
+**Build:**
+1. `in-play.ts`: for each question in play that a question trigger or a page trigger shows, record the trigger: the controlling question name(s) and the answer value(s) that made the rule true, in the order Core evaluates them (VD/IVS). A question that is always visible has no trigger. A rule that code cannot evaluate gives no reason (never a guessed reason). Only conditions that are true for the current answers count; for an OR, name the branch or branches that are true; for an AND, name every condition.
+2. The decision of a Required (and Invalid) question shows one line: "Shown because <question text> (<name>) is <value>." When the controlling answer came from a fact, add "from the fact <label> (line n)" with a link to the fact row; when it came from a default, say "the scheme default"; when it came from the person or Clef, say so. More than one condition: list them.
+3. The line updates when the controlling answer changes (the decision goes away when the question leaves play, as today).
+4. "Copy the review as text" includes the line.
+
+**Tests:** in-play reasons for a question trigger, a page trigger, an AND, an OR with one true branch, an unknown rule (no reason), an always-visible question (no reason); the decision line for a fact, a default, a person answer; the copy text.
+
+**Acceptance:** the full suite passes; in Nic's next labs run D4 says that it shows because 2313ERNexempt is No, from the PAYE fact.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
