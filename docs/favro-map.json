@@ -302,7 +302,7 @@
   "cardId": "0055aee1629a444d871e0f03",
   "column": "Doing",
   "deps": [],
-  "hash": "0b9ca1fce3b100e9",
+  "hash": "d67b94e77c50aa9b",
   "path": "docs/specs/doing/slice-7-scheme-export-import.md",
   "sequentialId": 9450,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9450"
@@ -1493,7 +1493,7 @@
    "task:slice-7-scheme-export-import-plan.md#8",
    "task:slice-7-scheme-export-import-plan.md#9"
   ],
-  "hash": "c66b7acd0351f88d",
+  "hash": "9b385298d4fe5d7f",
   "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
   "sequentialId": 9460,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9460"
@@ -1615,18 +1615,18 @@
   "deps": [
    "task:slice-7-scheme-export-import-plan.md#6"
   ],
-  "hash": "131be295a07575ae",
+  "hash": "6f2e2b3acb6c2285",
   "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
   "sequentialId": 9457,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9457"
  },
  "task:slice-7-scheme-export-import-plan.md#8": {
   "cardId": "14224c60e4074b301fbd089b",
-  "column": null,
+  "column": "Done",
   "deps": [
    "task:slice-7-scheme-export-import-plan.md#7"
   ],
-  "hash": "fb943a161ba65fca",
+  "hash": "90fc53fdc46c99b9",
   "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
   "sequentialId": 9458,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9458"
