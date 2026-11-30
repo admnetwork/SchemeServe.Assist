@@ -223,3 +223,35 @@ export type DataLookupCreateBody = Omit<DataLookupRecord, "dataLookupId">;
 export function createDataLookup(api: ApiClient, body: DataLookupCreateBody): Promise<CreateResult> {
   return postCreate(api, "/datalookups", body, "dataLookupId");
 }
+
+// The lookups of the account whose name holds the text, page by page, for the import (slice 7 Task 10): the read by name
+// before and after a create. Core's search is DisplayName LIKE %text% (DataLookupsController.cs:57-58,
+// DataLookupsApi/DAL/DataLookupDb.cs:63, :95). The caller keeps the exact names. In LIKE, "[" starts a set of
+// characters, so a name with "[" can fail to match itself. For such a name the read takes every lookup of the account.
+export function findDataLookups(api: ApiClient, text: string, isCurrent?: () => boolean): Promise<DataLookupsResult> {
+  const search = encodeURIComponent(text.includes("[") ? "" : text).replace(/[!'()*]/g, (mark) => `%${mark.charCodeAt(0).toString(16).toUpperCase()}`);
+  return readAllPages(api, {
+    path: (skip) => `/datalookups?search=${search}&Skip=${skip}&Size=${LOOKUP_PAGE_SIZE}&SortBy=DataLookupId&SortDirection=ASC`,
+    toItem: toLookup,
+    idOf: (lookup) => lookup.dataLookupId,
+    isCurrent,
+  });
+}
+
+// The name, the columns, and the row count of one lookup, with one GET of one row, for the read-back of an import
+// (slice 7 Task 10). Route: DataLookupsController.cs:105-131. Core gives the count of all rows with any page
+// (DataLookupDb.cs:166-176), and leaves it out when it is 0 (DataLookup.cs:76-77). A 404 means that the lookup is not on
+// the target.
+export type DataLookupSummary = { dataLookupId: number; displayName: string; columns: unknown[]; rowCount: number };
+
+export async function readDataLookupSummary(api: ApiClient, id: number): Promise<ApiResult<DataLookupSummary> | { ok: false; kind: "bad-id" }> {
+  if (!isId(id)) return { ok: false, kind: "bad-id" };
+  const result = await api.get(`/datalookups/${id}?Skip=0&Size=1&SortDirection=ASC`);
+  if (!result.ok) return result;
+  const { status, data } = result;
+  if (!isObject(data) || data.dataLookupId !== id || !Array.isArray(data.columns) || !data.columns.every(isColumnShape)) return { ok: false, kind: "bad-json", status };
+  const displayName = data.displayName ?? "";
+  const rowCount = data.rowCount ?? 0;
+  if (typeof displayName !== "string" || typeof rowCount !== "number" || !Number.isInteger(rowCount) || rowCount < 0) return { ok: false, kind: "bad-json", status };
+  return { ok: true, status, data: { dataLookupId: id, displayName, columns: data.columns, rowCount } };
+}

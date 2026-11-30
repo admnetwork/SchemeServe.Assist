@@ -789,7 +789,7 @@ function pageQuestions(body: unknown, into: string[] = []): string[] {
 
 export type ImportProposalInput = { manifest: Manifest; accountId: number | string; sources: Source[]; notRead: string[] };
 
-const OPERATION: Readonly<Record<ImportStepKind, Step["operation"]>> = {
+export const IMPORT_OPERATION: Readonly<Record<ImportStepKind, Step["operation"]>> = {
   insurers: "create",
   scheme: "create",
   "empty-lookups": "create",
@@ -806,7 +806,7 @@ export function importProposal(plan: ImportPlan, { manifest, accountId, sources,
   const destination: Destination = { environment: plan.environment, base: ENVIRONMENTS[plan.environment].base, accountId: String(accountId) };
   const steps: Step[] = plan.steps.map((step) => ({
     n: step.n,
-    operation: OPERATION[step.kind],
+    operation: IMPORT_OPERATION[step.kind],
     target: step.title,
     destination,
     before: null,

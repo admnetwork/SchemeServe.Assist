@@ -30,6 +30,7 @@ import { useMapping } from "./bundle/useMapping";
 import { ImportPanel, IMPORT_TEXT, importReply, importSource, mappingReply, proposalReply } from "./bundle/ImportPanel";
 import { reviewMappings } from "../domain/bundle/mapping";
 import { useImport } from "./bundle/useImport";
+import { useImportRun } from "./bundle/useImportRun";
 import { IngestColumn } from "./ingest/IngestColumn";
 import { adjustmentOffer } from "./ingest/adjustment-offer";
 import { renewalOffer } from "./ingest/renewal-offer";
@@ -208,16 +209,29 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The mapping review of the loaded bundle (slice 7 Task 7). It reads the target with GET only. The mappings and the
   // choices hold ids and names, in its React state only.
   const mapper = useMapping({ session, fetch, onSessionEnded });
+  // The run of the import proposal (slice 7 Task 10). Only its Confirm writes. It keeps the import map in browser
+  // storage, ids and names only.
+  const mapStorage = useMemo(() => {
+    if (storage !== undefined) return storage;
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  }, [storage]);
+  const importRun = useImportRun({ session, fetch, confirmer, storage: mapStorage });
   // The loaded bundle and its mappings go when the person leaves the import view.
   const clearImport = importer.clear;
   const clearMapping = mapper.clear;
+  const clearRun = importRun.clear;
   const importShown = loop.view.kind === "import";
   useEffect(() => {
     if (!importShown) {
       clearImport();
       clearMapping();
+      clearRun();
     }
-  }, [importShown, clearImport, clearMapping]);
+  }, [importShown, clearImport, clearMapping, clearRun]);
   // The Client name tab of the find panel. The client names and the search text stay in its React state.
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
   // The tab of the find panel. It stays when the find panel shows again.
@@ -675,6 +689,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         onChoose={mapper.choose}
         accountId={session.identity.accountId}
         onBuilt={(built) => loop.say("assist", proposalReply(built, environment))}
+        runner={importRun}
       />
     );
   } else if (view.kind === "rules" && rules.data) {

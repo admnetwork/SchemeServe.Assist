@@ -15,12 +15,14 @@ import { ImportProposal } from "./ImportProposal";
 import { blockedText, MappingReview } from "./MappingReview";
 import type { MappingRead } from "./useMapping";
 import { WorkingLine } from "../parts/WorkingLine";
+import type { ImportRunner } from "./useImportRun";
 
 // The import panel, slice 7 Task 6. Artboards E07 (entry and drop), E08 (bundle refused), and E09 (bundle summary).
 // The person drops a zip or the JSON files of a bundle. Assist checks the whole bundle against its manifest. A whole
 // bundle shows its source, cut, counts, and batches. Each problem shows with what to do, and blocks the next step.
 // "Map to <env>" opens the mapping review of Task 7 (MappingReview.tsx). "Build the proposal" opens the import proposal
-// of Task 8 (ImportProposal.tsx) under it. The proposal builds again on each choice and each edit. It writes nothing.
+// of Task 8 (ImportProposal.tsx) under it. The proposal builds again on each choice and each edit. With a runner
+// (Task 10), the person's Confirm runs the steps of the proposal. Nothing else writes.
 // The panel shows on dev, labs, and beta only. LoopWorkspace does not offer it on live.
 
 export const IMPORT_TEXT = {
@@ -321,7 +323,7 @@ function ProblemList({ checked }: { checked: ImportChecked }) {
 export function proposalReply(plan: ImportPlan, environment: EnvironmentName): string {
   const included = plan.steps.filter(({ included: on }) => on).length;
   const base = `I built the import proposal: ${plural(plan.steps.length, "step", "steps")}, ${included} included, on ${environment}.`;
-  if (plan.ready) return `${base} Every id that a kept unit needs has a mapping. Confirm writes nothing yet. I wrote nothing.`;
+  if (plan.ready) return `${base} Every id that a kept unit needs has a mapping. Your Confirm writes the insurers, the scheme, lookups, and endorsements. The question set and the rules come in a later task. I wrote nothing.`;
   const reasons: string[] = [];
   if (plan.blocked.length > 0) reasons.push(`${plural(plan.blocked.length, "unit is", "units are")} blocked by a mapping that is not resolved. Resolve it, or leave out those units.`);
   for (const check of plan.checks) {
@@ -339,9 +341,11 @@ export type ImportPanelProps = {
   accountId?: number | string;
   // Called once each time the person presses "Build the proposal".
   onBuilt?: (plan: ImportPlan) => void;
+  // The run of the proposal (Task 10). Without it, Confirm stays off.
+  runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "show" | "start" | "recreate" | "download" | "downloadResult" | "forget">;
 } & MapProps;
 
-export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose, accountId = "", onBuilt }: ImportPanelProps) {
+export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose, accountId = "", onBuilt, runner }: ImportPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -379,10 +383,14 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
   const planFor = (next: ImportEdits): ImportPlan | undefined =>
     whole && review && targetInsurers ? buildImportPlan({ manifest: whole, records, review, environment, targetInsurers, edits: next }) : undefined;
   const plan = useMemo(() => (built ? planFor(edits) : undefined), [built, edits, whole, records, review, environment, targetInsurers]);
-  const issues = useMemo(
-    () => (plan && whole ? validateProposal(importProposal(plan, { manifest: whole, accountId, sources: [], notRead: [] })) : []),
-    [plan, whole, accountId],
-  );
+  const proposal = useMemo(() => (plan && whole ? importProposal(plan, { manifest: whole, accountId, sources: [], notRead: [] }) : undefined), [plan, whole, accountId]);
+  const issues = useMemo(() => (proposal ? validateProposal(proposal) : []), [proposal]);
+  // The import map of an earlier run of this bundle on this environment, so that the proposal can say so.
+  const show = runner?.show;
+  const bundleId = whole?.bundleId;
+  useEffect(() => {
+    if (show && bundleId && built) show(bundleId, environment);
+  }, [show, bundleId, environment, built]);
   const refused = state.status === "refused";
   // The loop strip of E08 and E09. Load ends with the check. Act and Apply wait for the mapping review (Task 7).
   const loadStatus =
@@ -405,7 +413,23 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
   const stages: Stage[] = [
     { name: "Load", status: loadStatus, done: whole !== undefined, current: !whole },
     { name: "Act", status: actStatus, done: plan !== undefined, current: whole !== undefined && plan === undefined },
-    { name: "Apply", status: plan ? (ready ? "ready, Confirm writes nothing yet" : "blocked") : "nothing to apply", done: false, current: plan !== undefined },
+    {
+      name: "Apply",
+      status:
+        runner?.state.status === "running"
+          ? "running"
+          : runner?.state.status === "finished"
+            ? "run finished"
+            : plan
+              ? ready
+                ? runner
+                  ? "ready"
+                  : "ready, Confirm writes nothing yet"
+                : "blocked"
+              : "nothing to apply",
+      done: runner?.state.status === "finished",
+      current: plan !== undefined,
+    },
   ];
   const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over", refused && "submission-drop__zone--refused"].filter(Boolean).join(" ");
 
@@ -446,7 +470,29 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
         />
       )}
       {plan && targetInsurers && (
-        <ImportProposal plan={plan} issues={issues} environment={environment} targetInsurers={targetInsurers} edits={edits} onEdit={setEdits} />
+        <ImportProposal
+          plan={plan}
+          issues={issues}
+          environment={environment}
+          targetInsurers={targetInsurers}
+          edits={edits}
+          onEdit={setEdits}
+          {...(runner && whole && review && proposal && mapping.status === "ready"
+            ? {
+                run: {
+                  state: runner.state,
+                  map: runner.map,
+                  saved: runner.saved,
+                  missing: runner.missing,
+                  onConfirm: () => void runner.start({ plan, proposal, manifest: whole, records, review, target: { insurers: mapping.target.insurers, lookups: mapping.target.lookups } }),
+                  onDownload: runner.download,
+                  onRecreate: (key: string) => void runner.recreate(key),
+                  onDownloadResult: runner.downloadResult,
+                  onForget: runner.forget,
+                },
+              }
+            : {})}
+        />
       )}
       {checked && !whole && <ProblemList checked={checked} />}
       <div

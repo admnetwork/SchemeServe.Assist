@@ -368,3 +368,9 @@ describe("buildImportPlan: review fixes", () => {
     expect(built.removedInsurers.map(({ target }) => target?.id)).toEqual([7 + OFFSET]);
   });
 });
+
+describe("buildImportPlan: lookups in parts (Task 10)", () => {
+  it("has no check that blocks or warns about a lookup in parts: import joins the parts and sends them once (Nic, 2026-11-30)", () => {
+    expect(READY().checks.some(({ id }) => id === "import:split-lookups")).toBe(false);
+  });
+});

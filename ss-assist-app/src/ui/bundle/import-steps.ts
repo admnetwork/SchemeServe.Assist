@@ -1,0 +1,666 @@
+import type { ApiClient, ApiFailureKind } from "../../client/api";
+import { createDataLookup, findDataLookups, readDataLookupSummary, type DataLookupCreateBody } from "../../client/data-lookups";
+import { createInsurer, getInsurer, listAccountInsurers, type InsurerCreateBody } from "../../client/insurers";
+import { createEndorsement, getEndorsement, getEndorsementRecords, type EndorsementCreateBody } from "../../client/library";
+import { createScheme, findSchemes, getScheme } from "../../client/schemes";
+import type { CreateResult, SaveIssue } from "../../client/write-issues";
+import { joinLookupParts } from "../../domain/bundle/batch";
+import { IMPORT_OPERATION, planUnitKey, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
+import { addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
+import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
+import type { BundleRecord, IdKind, Manifest, SourceId } from "../../domain/bundle/types";
+import { checkWriteBody, sourceIdIndex, type SourceIdIndex, type WriteRefusal } from "../../domain/bundle/write-check";
+import type { ReadBackRow } from "../../domain/proposal";
+import type { StepFn, StepOutcome } from "../useConfirm";
+
+// The import steps for insurers, the scheme, lookups, and endorsements, slice 7 Task 10. Plan:
+// docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 10, "Id switching, for every task", and Task 9's facts.
+// Spec: Nic's answers of 2026-11-29 and 2026-11-30.
+//
+// The person's Confirm runs the steps of the proposal in order, through runSteps (useConfirm.ts). importRuns gives one
+// StepFn for each step of the plan. The question set, Publish, and the rules come in a later task (Tasks 11 and 14):
+// their functions write nothing.
+//
+// The rules of each step:
+// - Each target id comes from the import map. Before step 1, the matched insurers and lookups of the mapping review join
+//   the map. Each create adds its new id to the map at once, before the next write, and the map is saved each time.
+// - An item that the map has already is not created again. A read confirms that it is still on the target. If it is
+//   not, the step stops and names the item as missing. The person can create that one item again behind its own
+//   Confirm (Nic, 2026-11-30): a run with `only`, which goes through every check of a create.
+// - Before each create of an insurer, a lookup, or the scheme, Assist reads the target by name. An item of that name
+//   that is not in the map, and not in the lists that the mapping review read, can be a copy that an earlier run left
+//   after an unknown outcome. The step then stops (review R1). For an endorsement, Assist reads the endorsements of the
+//   new scheme once at the start of the step, and stops on an endorsement of the same identifier and insurer that the
+//   map does not have (review O1).
+// - checkWriteBody checks each body before it goes (rule 4). A refusal stops the step, and the body is not sent.
+// - Each create reads back its record and compares it with the bundle. The before and after values come from the
+//   bundle and the record, never from model text.
+// - A write is never sent again. A failure stops the step. runSteps then runs no step that depends on it.
+// - After a failed create that may have been sent, Assist reads by name again (by identifier for an endorsement),
+//   because the create may have left the item on the target (Task 9's facts). An item that it finds joins the map.
+// - Every create of the run waits writeGapMs from the last create of the run (review O4).
+// - A lookup in parts is joined in the browser and sent in one create (Nic, 2026-11-30: Core has no route that adds
+//   rows). Above 250,000 rows Core's read after the create gives 400, so Assist finds the lookup by name. The row count
+//   comes from one paged read: Core counts every row of the table for any page (DataLookupsApi/DAL/DataLookupDb.cs:164-176).
+
+export const STEP_TEXT = {
+  laterTask: "This step comes in a later task. Assist did not run it.",
+  refused: (label: string, refusals: readonly WriteRefusal[]) =>
+    `Assist did not send ${label}. Its body holds a source id that the import map does not map: ${refusals
+      .map(({ idKind, value, path, name }) => (value === "" ? `the field ${path}, which Core sets` : `${idKind} ${value}${name ? ` (${name})` : ""} at ${path}`))
+      .join(", ")}.`,
+  notOnTarget: (label: string, id: number) =>
+    `The import map names ${label} as id ${id}, and SchemeServe did not find it. Assist did not create it again. You can create it again below, with its own Confirm.`,
+  sameName: (name: string, ids: readonly number[]) =>
+    `A scheme named ${name} is already on the target (id ${ids.join(", ")}), and the import map has no scheme. Assist did not create the scheme. Rename the new scheme, or load the import map of the earlier run.`,
+  unmapped: (label: string, ids: readonly number[]) =>
+    `The target has ${label} already (id ${ids.join(", ")}), and neither the import map nor the mapping review knows it. An earlier run may have created it with an unknown outcome. Assist did not create it again. Check the target, then pick it in the mapping review or remove it.`,
+  lostSave: (identifier: string, id: number) =>
+    `The new scheme has an endorsement ${identifier} of the same insurer already (id ${id}), and the import map does not have it. An earlier run may have created it and lost the save of the map. Assist created no endorsement in this step. Check the endorsements of the new scheme.`,
+  tooMany: (name: string) => `More than 100 schemes match the name ${name}, so Assist cannot check that the name is new. Assist did not create the scheme.`,
+  digitsOnly: (name: string) => `Assist cannot read the schemes of the target by the name ${name}, because it is digits only. Rename the new scheme.`,
+  bracket: (name: string) => `Assist cannot read the schemes of the target by the name ${name}, because it starts with "[". Rename the new scheme.`,
+  matchedChanged: (label: string) => `The import map names another target for ${label} than the mapping review. Assist did not start. Use the mapping of the earlier run, or start again with a new import map.`,
+  otherMap: "The import map is for another bundle or environment. Assist did not start.",
+  noJoin: (name: string) => `The parts of lookup ${name} do not join. Assist did not send it.`,
+  sending: (name: string, rows: number) => `Lookup ${name}: sending ${rows} rows in one request`,
+  counting: (name: string) => `Lookup ${name}: reading back the row count`,
+  onlyOther: "Assist created only the item that you asked for. This step had nothing to do.",
+  recreateBlocked: (label: string, names: readonly string[]) =>
+    `The import map holds items that depend on ${label}: ${names.slice(0, 10).join(", ")}${names.length > 10 ? `, and ${names.length - 10} more` : ""}. A new ${label} would leave them pointing at the old one. Assist did not create it. Download the import map, then start a new import map.`,
+  tooLarge: (label: string, bytes: number) =>
+    `SchemeServe refused ${label} as too large (status 413). The request was ${(bytes / (1024 * 1024)).toFixed(1)} MB. SchemeServe takes about 30 MB in one request. ${label.charAt(0).toUpperCase()}${label.slice(1)} was not created.`,
+} as const;
+
+export type ImportProgress = { n: number; title: string; done: number; total: number; detail?: string };
+
+// An item that the import map names and the target does not have. The panel offers to create it again.
+export type MissingItem = { key: string; label: string; targetId: number; n: number };
+
+export type ImportRunInput = {
+  // The client for the creates. It never sends a write again.
+  writes: ApiClient;
+  // The client for the reads. It can wait and retry a read (retry.ts).
+  reads: ApiClient;
+  plan: ImportPlan;
+  manifest: Manifest;
+  records: readonly BundleRecord[];
+  review: MappingReview;
+  // The insurers and lookups that the mapping review read from the target. A target item of the same name in these
+  // lists is one that the person saw, so it does not stop a create.
+  target: { insurers: readonly TargetItem[]; lookups: readonly TargetItem[] };
+  // The import map from an earlier run, or an empty map.
+  map: ImportMap;
+  // Called with the map after each change. The caller saves it to browser storage.
+  onMap: (map: ImportMap) => void;
+  onProgress?: (progress: ImportProgress) => void;
+  onMissing?: (item: MissingItem) => void;
+  // The map keys of the only items to create: a create of a missing item again. Their entries leave the map first.
+  // Every other item is skipped with no read.
+  only?: ReadonlySet<string>;
+  // The wait from the last create before the next create. The default waits no time.
+  writeGapMs?: number;
+  // The time of the last create. The caller can share it between runs, so that a run right after another waits too.
+  lastWrite?: { at?: number };
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+};
+
+export type ImportRuns = { ok: true; runs: StepFn[]; map: () => ImportMap } | { ok: false; reason: string };
+
+type Json = Record<string, unknown>;
+
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function and(items: readonly string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+// A text field: null, undefined, and "" are the same value for the compare.
+function same(a: unknown, b: unknown): boolean {
+  const empty = (value: unknown) => value === null || value === undefined || value === "";
+  if (empty(a) && empty(b)) return true;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function sameName(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+function failureText(kind: ApiFailureKind | "invalid" | "bad-id" | "incomplete" | "stopped", status: number | undefined, issues?: readonly SaveIssue[]): string {
+  if (kind === "invalid") return `SchemeServe refused it: ${(issues ?? []).map(({ name, message }) => (name ? `${name}: ${message}` : message)).join(" ")}`;
+  if (kind === "http" && status !== undefined) return `SchemeServe returned status ${status}.`;
+  if (kind === "network") return "Assist could not connect to SchemeServe.";
+  if (kind === "timeout") return "SchemeServe did not answer in time.";
+  if (kind === "bad-json") return "The answer is not JSON that Assist can read.";
+  if (kind === "incomplete") return "SchemeServe sent the list in parts that do not agree.";
+  if (kind === "session-ended" || kind === "signed-out") return "The session ended.";
+  return `The call failed (${kind}).`;
+}
+
+function createFailure(result: Exclude<CreateResult, { ok: true }>): string {
+  return result.kind === "invalid" ? failureText("invalid", 400, result.issues) : failureText(result.kind, result.status);
+}
+
+// A create that the client did not send: the item is not on the target.
+function notSent(result: Exclude<CreateResult, { ok: true }>): boolean {
+  return result.kind === "bad-path" || result.kind === "read-only" || result.kind === "unknown-base" || result.kind === "signed-out" || result.kind === "no-token";
+}
+
+// Core's 400 after the create of a lookup of more than 250,000 rows (DataLookupsApi/BLL/DataLookupService.cs:145-149).
+const ROWS_MESSAGE = "More than 250000 rows";
+
+// Core's 400s of a lookup create that come before the insert (DataLookupService.cs:99-107). Model validation gives a
+// 400 with field names before the service runs. Any other 400 can come after the insert: the duplicate-key 400 of the
+// table build comes after the DataLookups row exists (DAL/DataLookupData.cs:48-58, DAL/DataLookupDb.cs:409-428).
+const BEFORE_INSERT_MESSAGES = ["Column names cannot contain", "DisplayName cannot be null"];
+
+// The items of the map that depend on an item of each kind. Each holds the target id of the item, so a new copy would
+// leave them pointing at the old one (re-review 2).
+const DEPENDENT_KINDS: Partial<Record<IdKind, readonly IdKind[]>> = {
+  scheme: ["endorsement", "template", "rule", "risk-group", "question-set", "page"],
+  insurer: ["scheme", "endorsement", "template", "rule"],
+  lookup: ["question-set", "page", "rule"],
+  endorsement: ["rule"],
+  template: ["question-set", "page", "rule"],
+};
+
+// What one step did, for its message.
+class Tally {
+  readonly exists: string[] = [];
+  readonly empties: string[] = [];
+  readonly kept: string[] = [];
+  readonly rows: ReadBackRow[] = [];
+  differs = false;
+
+  compare(label: string, intended: Json, record: Json) {
+    for (const [field, value] of Object.entries(intended)) {
+      const back = record[field];
+      const matches = Array.isArray(value) && Array.isArray(back) ? JSON.stringify([...value].sort()) === JSON.stringify([...back].sort()) : same(value, back);
+      if (!matches) this.differs = true;
+      this.rows.push({ field: `${label}: ${field}`, intended: value, readBack: back, matches });
+    }
+  }
+
+  summary(): string {
+    const parts: string[] = [];
+    if (this.exists.length > 0) parts.push(`Created: ${and(this.exists)}.`);
+    if (this.empties.length > 0) parts.push(`Created empty, with its columns and no rows: ${this.empties.join("; ")}. A test against an empty lookup gives a different result, with no error.`);
+    if (this.kept.length > 0) parts.push(`Already on the target from the import map: ${and(this.kept)}.`);
+    return parts.join(" ");
+  }
+
+  outcome(stop?: { state: StepOutcome["state"]; reason: string }): StepOutcome {
+    const summary = this.summary();
+    if (stop) return { state: stop.state, message: [stop.reason, summary].filter(Boolean).join(" "), readBack: this.rows, ...(this.differs ? { check: "differs" as const } : {}) };
+    if (this.differs) return { state: "failed", message: ["The read-back differs from the bundle.", summary].filter(Boolean).join(" "), readBack: this.rows, check: "differs" };
+    return { state: "done", ...(summary ? { message: summary } : {}), readBack: this.rows, check: "matches" };
+  }
+}
+
+type Named = { ok: true; ids: number[] } | { ok: false; reason: string };
+type Stop = { state: StepOutcome["state"]; reason: string };
+
+// The result of one guarded create:
+// - created: the create gave the new id and Core's record.
+// - found: the create failed, and the read by name after it found one new item. It joins the map. The step stops.
+// - stop: the step stops with the state and the reason.
+type Guarded = { kind: "created"; id: number; record: Json } | { kind: "found"; id: number; result: Exclude<CreateResult, { ok: true }>; reason: string } | { kind: "stop"; stop: Stop };
+
+export function importRuns(input: ImportRunInput): ImportRuns {
+  const { writes, reads, plan, manifest, records, review, onMap, onProgress, onMissing, only } = input;
+  const gap = input.writeGapMs ?? 0;
+  const now = input.now ?? (() => Date.now());
+  const sleep = input.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  if (input.map.bundleId !== manifest.bundleId || input.map.environment !== plan.environment) return { ok: false, reason: STEP_TEXT.otherMap };
+  const byKey = new Map(review.mappings.map((mapping) => [mapping.key, mapping]));
+  const leftOut = new Set(plan.leftOut.map(({ key }) => key));
+  const index: SourceIdIndex = sourceIdIndex(manifest, records);
+  const want = (key: string) => only === undefined || only.has(key);
+
+  // A create again needs a map with no created item that depends on the missing item.
+  for (const key of only ?? []) {
+    const entry = entryOf(input.map, key);
+    if (!entry) continue;
+    const kinds = DEPENDENT_KINDS[entry.idKind] ?? [];
+    const dependents = input.map.entries.filter((item) => item.how === "created" && kinds.includes(item.idKind));
+    if (dependents.length > 0) return { ok: false, reason: STEP_TEXT.recreateBlocked(`${entry.idKind} ${entry.name}`, dependents.map((item) => `${item.idKind} ${item.name}`)) };
+  }
+
+  // The items to create again leave the map first, so that their create goes through every check of a create.
+  let prepared: ImportMap = only ? { ...input.map, entries: input.map.entries.filter(({ key }) => !only.has(key)) } : input.map;
+  // The matched insurers and lookups join the map before step 1. Another target in the map for one of them stops.
+  for (const mapping of review.mappings) {
+    if (mapping.state !== "matched" || !mapping.target || (mapping.idKind !== "insurer" && mapping.idKind !== "lookup")) continue;
+    if (mapping.idKind === "insurer" && mapping.sourceId === 0) continue;
+    const found = entryOf(prepared, mapping.key);
+    if (found && found.targetId !== mapping.target.id) return { ok: false, reason: STEP_TEXT.matchedChanged(`${mapping.idKind} ${mapping.name || String(mapping.sourceId)}`) };
+    prepared = addEntry(prepared, { key: mapping.key, idKind: mapping.idKind, sourceId: mapping.sourceId, name: mapping.name, targetId: mapping.target.id, how: "matched" });
+  }
+  let preparedSaved = prepared === input.map;
+  let map = prepared;
+
+  const keep = (entry: ImportMapEntry) => {
+    map = addEntry(map, entry);
+    onMap(map);
+  };
+  const save = () => {
+    if (!preparedSaved) {
+      preparedSaved = true;
+      onMap(map);
+    }
+  };
+  const targetsOf = (idKind: IdKind) => new Set(map.entries.filter((entry) => entry.idKind === idKind).map(({ targetId }) => targetId));
+  const progress = (step: ImportStep, done: number, total: number, detail?: string) => onProgress?.({ n: step.n, title: step.title, done, total, ...(detail ? { detail } : {}) });
+  const refusedBody = (label: string, body: unknown, record?: BundleRecord, forbidden?: readonly string[]) => {
+    const refusals = checkWriteBody(body, { index, map, ...(record ? { record } : {}), ...(forbidden ? { forbidden } : {}) });
+    return refusals.length > 0 ? STEP_TEXT.refused(label, refusals) : undefined;
+  };
+  const missing = (step: ImportStep, key: string, label: string, id: number): Stop => {
+    onMissing?.({ key, label, targetId: id, n: step.n });
+    return { state: "failed", reason: STEP_TEXT.notOnTarget(label, id) };
+  };
+
+  // One wait for the whole run, and across runs when the caller shares lastWrite: each create waits writeGapMs from
+  // the last create.
+  const lastWrite = input.lastWrite ?? {};
+  const write = async <T>(send: () => Promise<T>): Promise<T> => {
+    if (lastWrite.at !== undefined) {
+      const wait = lastWrite.at + gap - now();
+      if (wait > 0) await sleep(wait);
+    }
+    try {
+      return await send();
+    } finally {
+      lastWrite.at = now();
+    }
+  };
+
+  // A create of an insurer or a lookup with the read by name before and after it.
+  const guardedCreate = async (spec: {
+    label: string;
+    idKind: IdKind;
+    readNamed: () => Promise<Named>;
+    // The target ids of this name that the mapping review read.
+    seen: ReadonlySet<number>;
+    create: () => Promise<CreateResult>;
+    // True to read by name after a 400 too. Core can refuse a lookup with 400 after the create.
+    readAfterInvalid: boolean;
+    // The size of the body, for the reason of a 413. Counted only then, because a large body takes time and memory.
+    bytes?: () => number;
+  }): Promise<Guarded> => {
+    const before = await spec.readNamed();
+    if (!before.ok) return { kind: "stop", stop: { state: "failed", reason: before.reason } };
+    const known = targetsOf(spec.idKind);
+    const unknown = before.ids.filter((id) => !spec.seen.has(id) && !known.has(id));
+    if (unknown.length > 0) return { kind: "stop", stop: { state: "outcome unknown", reason: STEP_TEXT.unmapped(spec.label, unknown) } };
+    const result = await write(spec.create);
+    if (result.ok) return { kind: "created", id: result.data.id, record: result.data.record };
+    // A 413 comes from the server before the API runs: DataLookupsApi sets no request size limit, so the default of
+    // the server applies. Only FileUploadsApi raises it (FileUploadsApi/Startup.cs:33-41).
+    if (result.kind === "http" && result.status === 413) return { kind: "stop", stop: { state: "failed", reason: STEP_TEXT.tooLarge(spec.label, spec.bytes?.() ?? 0) } };
+    const reason = `SchemeServe did not confirm the create of ${spec.label}. ${createFailure(result)}`;
+    const beforeInsert =
+      result.kind === "invalid" && (!spec.readAfterInvalid || result.issues.some(({ name }) => name !== undefined) || result.issues.some(({ message }) => BEFORE_INSERT_MESSAGES.some((text) => message.includes(text))));
+    if (notSent(result) || beforeInsert) return { kind: "stop", stop: { state: "failed", reason: `${reason} It was not created.` } };
+    const after = await spec.readNamed();
+    if (!after.ok) return { kind: "stop", stop: { state: "outcome unknown", reason: `${reason} ${after.reason} It may exist on the target.` } };
+    const added = after.ids.filter((id) => !before.ids.includes(id));
+    if (added.length === 1) return { kind: "found", id: added[0], result, reason };
+    if (added.length > 1) return { kind: "stop", stop: { state: "outcome unknown", reason: `${reason} The target now has ${added.length} new items of this name (id ${added.join(", ")}).` } };
+    return { kind: "stop", stop: { state: result.kind === "invalid" ? "failed" : "outcome unknown", reason: `${reason} Assist found no new item of this name on the target.` } };
+  };
+
+  // The records of a step: the units of its batch and kind that the plan keeps.
+  const stepRecords = (step: ImportStep, kind: "lookup" | "endorsement") => {
+    const units = new Set(manifest.units.filter((unit) => unit.batch === step.batch && unit.kind === kind).map((unit) => JSON.stringify([planUnitKey(unit), unit.part ?? null])));
+    return records.filter((record) => record.unit.kind === kind && units.has(JSON.stringify([planUnitKey(record.unit), record.unit.part ?? null])) && !leftOut.has(planUnitKey(record.unit)));
+  };
+
+  const insurersNamed = async (name: string): Promise<Named> => {
+    // The whole list of the account. Core's insurer search puts the text in the SQL (InsurersApi/DAL/InsurersDb.cs:59-63),
+    // so Assist does not send a name as a search.
+    const found = await listAccountInsurers(reads);
+    if (!found.ok) return { ok: false, reason: `Assist could not read the insurers of the target. ${failureText(found.kind, "status" in found ? found.status : undefined)}` };
+    return { ok: true, ids: found.data.filter((item) => sameName(item.name, name)).map((item) => item.insurerId) };
+  };
+
+  const insurersStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
+    save();
+    const tally = new Tally();
+    const creates = plan.insurers.filter((insurer) => insurer.create && !leftOut.has(`insurer:${insurer.key}`) && want(insurer.key));
+    progress(step, 0, creates.length);
+    for (const [at, insurer] of creates.entries()) {
+      const mapping = byKey.get(insurer.key);
+      if (mapping?.create?.kind !== "insurer") return tally.outcome({ state: "failed", reason: `Insurer ${insurer.name} has no create in the mapping review.` });
+      const fields = mapping.create.fields;
+      const body: InsurerCreateBody = {
+        name: fields.name,
+        prefix: fields.prefix,
+        policyRefPrefix: fields.policyRefPrefix,
+        fullname: fields.fullname,
+        regulator: fields.regulator,
+        tradeDeclaration: fields.tradeDeclaration,
+      };
+      const label = `insurer ${fields.name}`;
+      const known = entryOf(map, insurer.key);
+      if (known) {
+        const read = await getInsurer(reads, known.targetId);
+        if (!read.ok) return tally.outcome(read.kind === "http" && read.status === 404 ? missing(step, insurer.key, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, read.status)}` });
+        tally.compare(`Insurer ${fields.name}`, body, read.data);
+        tally.kept.push(`${fields.name} (id ${known.targetId})`);
+        progress(step, at + 1, creates.length);
+        continue;
+      }
+      const refused = refusedBody(label, body);
+      if (refused) return tally.outcome({ state: "failed", reason: refused });
+      const done = await guardedCreate({
+        label,
+        idKind: "insurer",
+        readNamed: () => insurersNamed(fields.name),
+        seen: new Set(input.target.insurers.map(({ id }) => id)),
+        create: () => createInsurer(writes, body),
+        readAfterInvalid: false,
+      });
+      if (done.kind === "stop") return tally.outcome(done.stop);
+      keep({ key: insurer.key, idKind: "insurer", sourceId: mapping.sourceId, name: fields.name, targetId: done.id, how: "created" });
+      tally.exists.push(`${fields.name} (id ${done.id})`);
+      if (done.kind === "found") {
+        return tally.outcome({ state: "outcome unknown", reason: `${done.reason} An insurer of this name is now on the target, id ${done.id}. Assist added it to the import map and did not create it again. Check it on the target, then run the import again.` });
+      }
+      tally.compare(`Insurer ${fields.name}`, body, done.record);
+      progress(step, at + 1, creates.length);
+    }
+    return tally.outcome();
+  };
+
+  const schemeKey = mappingKey("scheme", manifest.source.schemeId);
+
+  // The schemes of the target with this exact name, apart from case.
+  const schemesNamed = async (name: string): Promise<Named> => {
+    // findSchemes reads a scheme by id for a text of digits only, so such a name cannot be checked by name.
+    if (/^\s*[0-9]+\s*$/.test(name)) return { ok: false, reason: STEP_TEXT.digitsOnly(name) };
+    // Core's search is Name LIKE %text%, and "[" starts a set of characters in LIKE.
+    if (name.trim().startsWith("[")) return { ok: false, reason: STEP_TEXT.bracket(name) };
+    const found = await findSchemes(reads, name.split("[")[0]);
+    if (!found.ok) return { ok: false, reason: `Assist could not read the schemes of the target by name. ${failureText(found.kind, found.status)}` };
+    if (found.data.full) return { ok: false, reason: STEP_TEXT.tooMany(name) };
+    return { ok: true, ids: found.data.items.filter((item) => sameName(item.name, name)).map((item) => item.schemeId) };
+  };
+
+  const schemeStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
+    save();
+    const tally = new Tally();
+    if (!want(schemeKey)) return { state: "done", message: STEP_TEXT.onlyOther };
+    progress(step, 0, 1);
+    const insurers: number[] = [];
+    for (const insurer of plan.insurers) {
+      const id = insurer.target?.id ?? entryOf(map, insurer.key)?.targetId;
+      if (id === undefined) return tally.outcome({ state: "failed", reason: `Insurer ${insurer.name} has no target id in the import map.` });
+      insurers.push(id);
+    }
+    if (!plan.primaryCategory) return tally.outcome({ state: "failed", reason: "The scheme has no primary category." });
+    // colourRef must be sent: without it the insert fails on a NULL ColourRef, and "" is accepted (the experiment's
+    // probe on dev, ss-intent-assistant/docs/api-shape.md:415). SchemeBase.ColourRef has no default
+    // (SchemesApi/Models/Schemes/Scheme.cs:31). The bundle holds no other scheme settings yet (Task 10a).
+    const body = { name: plan.schemeName, primaryCategoryId: plan.primaryCategory.id, insurers, colourRef: "" };
+    const intended = { name: body.name, primaryCategoryId: body.primaryCategoryId, insurers: body.insurers };
+    const label = `the scheme ${plan.schemeName}`;
+    const known = entryOf(map, schemeKey);
+    if (known) {
+      const read = await getScheme(reads, known.targetId);
+      if (!read.ok) return tally.outcome(read.kind === "http" && read.status === 404 ? missing(step, schemeKey, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, read.status)}` });
+      tally.compare("Scheme", intended, read.data);
+      tally.kept.push(`${plan.schemeName} (id ${known.targetId})`);
+      progress(step, 1, 1);
+      return tally.outcome();
+    }
+    const refused = refusedBody(label, body, undefined, ["schemeId", "accountId", "masterAccountId"]);
+    if (refused) return tally.outcome({ state: "failed", reason: refused });
+    const before = await schemesNamed(plan.schemeName);
+    if (!before.ok) return tally.outcome({ state: "failed", reason: before.reason });
+    if (before.ids.length > 0) return tally.outcome({ state: "failed", reason: STEP_TEXT.sameName(plan.schemeName, before.ids) });
+    const result = await write(() => createScheme(writes, body));
+    if (!result.ok) {
+      // The create is not one transaction (SchemesApi/BLL/SchemesService.cs:41-51). Read by name before anything else.
+      const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(result)}`;
+      if (notSent(result)) return tally.outcome({ state: "failed", reason });
+      const after = await schemesNamed(plan.schemeName);
+      if (!after.ok) return tally.outcome({ state: "outcome unknown", reason: `${reason} ${after.reason} The scheme may exist on the target.` });
+      if (after.ids.length === 1) {
+        const [id] = after.ids;
+        keep({ key: schemeKey, idKind: "scheme", sourceId: manifest.source.schemeId, name: plan.schemeName, targetId: id, how: "created" });
+        tally.exists.push(`${plan.schemeName} (id ${id})`);
+        return tally.outcome({
+          state: "failed",
+          reason: `${reason} A scheme of this name is now on the target, id ${id}. Assist added it to the import map and did not create it again. Check its insurers on the target, then run the import again.`,
+        });
+      }
+      if (after.ids.length > 1) return tally.outcome({ state: "outcome unknown", reason: `${reason} The target now has ${after.ids.length} schemes of this name (id ${after.ids.join(", ")}).` });
+      return tally.outcome({ state: "failed", reason: `${reason} Assist found no scheme of this name on the target.` });
+    }
+    keep({ key: schemeKey, idKind: "scheme", sourceId: manifest.source.schemeId, name: plan.schemeName, targetId: result.data.id, how: "created" });
+    tally.exists.push(`${plan.schemeName} (id ${result.data.id})`);
+    const read = await getScheme(reads, result.data.id);
+    if (!read.ok) return tally.outcome({ state: "outcome unknown", reason: `Assist created ${label} and could not read it back. ${failureText(read.kind, read.status)}` });
+    tally.compare("Scheme", intended, read.data);
+    progress(step, 1, 1);
+    return tally.outcome();
+  };
+
+  // The lookups of the target with this name, apart from case.
+  const lookupsNamed = async (name: string): Promise<Named> => {
+    const found = await findDataLookups(reads, name);
+    if (!found.ok) return { ok: false, reason: `Assist could not read the lookups of the target by name. ${found.kind === "stopped" ? "" : failureText(found.kind, "status" in found ? found.status : undefined)}`.trim() };
+    return { ok: true, ids: found.data.filter((item) => sameName(item.displayName, name)).map((item) => item.dataLookupId) };
+  };
+
+  // A lookup to write. A later part of a lookup in parts has no body: the step of part 0 sent the whole lookup.
+  type LookupItem = { key: string; sourceId: SourceId | null; name: string; body?: DataLookupCreateBody; uses?: string[] };
+
+  const writeLookup = async (step: ImportStep, item: LookupItem, tally: Tally, at: number, total: number): Promise<Stop | undefined> => {
+    const label = `lookup ${item.name}`;
+    const known = entryOf(map, item.key);
+    const readBack = async (id: number) => {
+      const read = await readDataLookupSummary(reads, id);
+      if (!read.ok || !item.body) return read;
+      const names = (columns: readonly unknown[]) => columns.map((column) => (isObject(column) ? column.name : column));
+      tally.compare(
+        `Lookup ${item.name}`,
+        { displayName: item.body.displayName, rowCount: item.body.rows.length, columns: names(item.body.columns) },
+        { displayName: read.data.displayName, rowCount: read.data.rowCount, columns: names(read.data.columns) },
+      );
+      return read;
+    };
+    if (known) {
+      const read = await readBack(known.targetId);
+      if (!read.ok) return read.kind === "http" && read.status === 404 ? missing(step, item.key, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, "status" in read ? read.status : undefined)}` };
+      tally.kept.push(`${item.name} (id ${known.targetId})`);
+      return undefined;
+    }
+    const body = item.body;
+    if (!body) return { state: "failed", reason: `The import map has no id for ${label}, which the step of its first part creates.` };
+    const refused = refusedBody(label, body);
+    if (refused) return { state: "failed", reason: refused };
+    progress(step, at, total, STEP_TEXT.sending(item.name, body.rows.length));
+    const done = await guardedCreate({
+      label,
+      idKind: "lookup",
+      readNamed: () => lookupsNamed(item.name),
+      seen: new Set(input.target.lookups.map(({ id }) => id)),
+      create: () => createDataLookup(writes, body),
+      readAfterInvalid: true,
+      bytes: () => new TextEncoder().encode(JSON.stringify(body)).length,
+    });
+    if (done.kind === "stop") return done.stop;
+    keep({ key: item.key, idKind: "lookup", sourceId: item.sourceId, name: item.name, targetId: done.id, how: "created" });
+    const shown = item.uses ? `${item.name} (id ${done.id}), used by ${item.uses.length > 0 ? and(item.uses) : "no unit of the bundle"}` : `${item.name} (id ${done.id})`;
+    (item.uses ? tally.empties : tally.exists).push(shown);
+    progress(step, at, total, STEP_TEXT.counting(item.name));
+    const read = await readBack(done.id);
+    if (done.kind === "found") {
+      const rowsOnly = done.result.kind === "invalid" && done.result.issues.some(({ message }) => message.includes(ROWS_MESSAGE));
+      if (read.ok && rowsOnly && read.data.rowCount === body.rows.length) return undefined;
+      return { state: "failed", reason: `${done.reason} A lookup of this name is now on the target, id ${done.id}. Assist added it to the import map and did not create it again. Check its rows on the target, then run the import again.` };
+    }
+    if (!read.ok) return { state: "outcome unknown", reason: `Assist created ${label} and could not read it back.` };
+    return undefined;
+  };
+
+  const lookupItems = (step: ImportStep): LookupItem[] | { noJoin: string } => {
+    if (step.kind === "empty-lookups") {
+      return review.mappings
+        .filter((mapping): mapping is ReviewedMapping & { create: { kind: "empty-lookup"; columns: unknown[] } } => mapping.state === "create" && mapping.create?.kind === "empty-lookup")
+        .filter((mapping) => !leftOut.has(`empty-lookup:${mapping.key}`) && want(mapping.key))
+        .map((mapping) => ({
+          key: mapping.key,
+          sourceId: mapping.sourceId,
+          name: mapping.name,
+          body: { displayName: mapping.name, organiseDirectory: null, columns: mapping.create.columns, rows: [] },
+          uses: mapping.uses.map(({ label }) => label),
+        }));
+    }
+    const items: LookupItem[] = [];
+    for (const record of stepRecords(step, "lookup")) {
+      const key = mappingKey("lookup", record.unit.sourceId);
+      if (byKey.get(key)?.state === "matched" || !want(key)) continue;
+      const source = isObject(record.body) ? record.body : {};
+      const name = typeof source.displayName === "string" ? source.displayName : String(record.unit.sourceId);
+      let body: Json = source;
+      if (record.unit.parts !== undefined) {
+        // A later part: the step of part 0 sent the whole lookup.
+        if (record.unit.part !== 0) {
+          items.push({ key, sourceId: record.unit.sourceId, name });
+          continue;
+        }
+        const joined = joinLookupParts(records.filter((other) => other.unit.kind === "lookup" && other.unit.sourceId === record.unit.sourceId));
+        if (!joined.ok || !isObject(joined.body)) return { noJoin: name };
+        body = joined.body;
+      }
+      items.push({
+        key,
+        sourceId: record.unit.sourceId,
+        name,
+        body: {
+          displayName: name,
+          organiseDirectory: typeof body.organiseDirectory === "string" ? body.organiseDirectory : null,
+          columns: Array.isArray(body.columns) ? body.columns : [],
+          rows: Array.isArray(body.rows) ? body.rows : [],
+        },
+      });
+    }
+    return items;
+  };
+
+  const lookupsStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
+    save();
+    const tally = new Tally();
+    const items = lookupItems(step);
+    if (!Array.isArray(items)) return tally.outcome({ state: "failed", reason: STEP_TEXT.noJoin(items.noJoin) });
+    if (items.length === 0 && only) return { state: "done", message: STEP_TEXT.onlyOther };
+    progress(step, 0, items.length);
+    for (const [at, item] of items.entries()) {
+      const stop = await writeLookup(step, item, tally, at, items.length);
+      if (stop) return tally.outcome(stop);
+      progress(step, at + 1, items.length);
+    }
+    return tally.outcome();
+  };
+
+  const ENDORSEMENT_TEXT = ["title", "body", "type", "identifier"] as const;
+
+  const endorsementsStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
+    save();
+    const tally = new Tally();
+    const list = stepRecords(step, "endorsement").filter((record) => want(mappingKey("endorsement", record.unit.sourceId)));
+    if (list.length === 0 && only) return { state: "done", message: STEP_TEXT.onlyOther };
+    progress(step, 0, list.length);
+    const scheme = entryOf(map, schemeKey);
+    if (!scheme) return tally.outcome({ state: "failed", reason: "The import map has no scheme, so Assist created no endorsement." });
+    const mapped = targetsOf("endorsement");
+    // The endorsements of the new scheme, read once, when the step has an endorsement to create (review O1).
+    let onScheme: Json[] | undefined;
+    if (list.some((record) => !entryOf(map, mappingKey("endorsement", record.unit.sourceId)))) {
+      const found = await getEndorsementRecords(reads, scheme.targetId);
+      if (!found.ok) return tally.outcome({ state: "failed", reason: `Assist could not read the endorsements of the new scheme. ${found.kind === "dropped" ? "" : failureText(found.kind, found.status)}`.trim() });
+      onScheme = found.data.items;
+    }
+    for (const [at, record] of list.entries()) {
+      const source = isObject(record.body) ? record.body : {};
+      const identifier = typeof source.identifier === "string" ? source.identifier : String(record.unit.sourceId);
+      const label = `endorsement ${identifier}`;
+      const key = mappingKey("endorsement", record.unit.sourceId);
+      const sourceInsurer = source.insurerId;
+      let insurerId = 0;
+      if (sourceInsurer !== 0 && sourceInsurer !== undefined && sourceInsurer !== null) {
+        const target = entryOf(map, mappingKey("insurer", sourceInsurer as SourceId))?.targetId;
+        if (target === undefined) return tally.outcome({ state: "failed", reason: `The import map has no target for insurer ${String(sourceInsurer)} of ${label}.` });
+        insurerId = target;
+      }
+      const body: Json = { schemeId: scheme.targetId, insurerId };
+      for (const field of ENDORSEMENT_TEXT) if (Object.hasOwn(source, field)) body[field] = source[field];
+      const known = entryOf(map, key);
+      if (known) {
+        const read = await getEndorsement(reads, known.targetId);
+        if (!read.ok) return tally.outcome(read.kind === "http" && read.status === 404 ? missing(step, key, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, read.status)}` });
+        tally.compare(`Endorsement ${identifier}`, body, read.data);
+        tally.kept.push(`${identifier} (id ${known.targetId})`);
+        progress(step, at + 1, list.length);
+        continue;
+      }
+      const same = (onScheme ?? []).find((item) => item.identifier === identifier && item.insurerId === insurerId && !mapped.has(item.endorsementLibId as number));
+      if (same) return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.lostSave(identifier, same.endorsementLibId as number) });
+      const refused = refusedBody(label, body, record);
+      if (refused) return tally.outcome({ state: "failed", reason: refused });
+      const result = await write(() => createEndorsement(writes, body as EndorsementCreateBody));
+      if (!result.ok) {
+        const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(result)}`;
+        if (result.kind === "invalid" || notSent(result)) return tally.outcome({ state: "failed", reason });
+        // Core does not keep identifiers unique, so read the endorsements of the new scheme for this identifier and
+        // insurer that the map does not have.
+        const found = await getEndorsementRecords(reads, scheme.targetId);
+        if (!found.ok) return tally.outcome({ state: "outcome unknown", reason: `${reason} Assist could not read the endorsements of the new scheme. The endorsement may exist on the target.` });
+        const added = found.data.items.filter((item) => item.identifier === identifier && item.insurerId === insurerId && !mapped.has(item.endorsementLibId as number));
+        if (added.length === 1) {
+          const id = added[0].endorsementLibId as number;
+          keep({ key, idKind: "endorsement", sourceId: record.unit.sourceId, name: identifier, targetId: id, how: "created" });
+          tally.exists.push(`${identifier} (id ${id})`);
+          return tally.outcome({ state: "outcome unknown", reason: `${reason} An endorsement ${identifier} is now on the new scheme, id ${id}. Assist added it to the import map and did not create it again.` });
+        }
+        return tally.outcome({
+          state: "outcome unknown",
+          reason: `${reason} ${added.length === 0 ? `Assist found no endorsement ${identifier} on the new scheme that the map does not have.` : `The new scheme has ${added.length} such endorsements.`} Assist did not create ${identifier} or any later endorsement of this step.`,
+        });
+      }
+      keep({ key, idKind: "endorsement", sourceId: record.unit.sourceId, name: identifier, targetId: result.data.id, how: "created" });
+      mapped.add(result.data.id);
+      tally.exists.push(`${identifier} (id ${result.data.id})`);
+      tally.compare(`Endorsement ${identifier}`, body, result.data.record);
+      progress(step, at + 1, list.length);
+    }
+    return tally.outcome();
+  };
+
+  const laterTask = async (): Promise<StepOutcome> => ({ state: "not run", message: STEP_TEXT.laterTask });
+
+  const runs: StepFn[] = plan.steps.map((step) => {
+    const operation = IMPORT_OPERATION[step.kind];
+    switch (step.kind) {
+      case "insurers":
+        return { operation, run: insurersStep(step) };
+      case "scheme":
+        return { operation, run: schemeStep(step) };
+      case "empty-lookups":
+      case "lookups":
+        return { operation, run: lookupsStep(step) };
+      case "endorsements":
+        return { operation, run: endorsementsStep(step) };
+      default:
+        return { operation, run: laterTask };
+    }
+  });
+  return { ok: true, runs, map: () => map };
+}

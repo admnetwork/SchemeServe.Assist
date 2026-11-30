@@ -41,12 +41,22 @@ type Columns = Record<number, { position: number; name: string; dataType: string
 
 function routes(environment: EnvironmentName, insurers: Item[], lookups: Item[], columns: Columns = {}) {
   const base = BASES[environment];
+  const created = new Map<number, Record<string, unknown>>();
   return fakeFetch((url, init) => {
     if (url === SESSION_URL) return json(200, { environment, accessGroup: "Administrators", userId: 42 });
     if (url === `${base}/users/self`) return json(200, { firstname: "Test", surname: "Person" });
     const { pathname } = new URL(url, "https://assist.test");
     if (url.startsWith(base) && pathname === "/insurers/") return json(200, page(insurers.map(({ id, name }) => ({ insurerId: id, name }))));
     if (url.startsWith(base) && pathname === "/datalookups/") return json(200, page(lookups.map(({ id, name }) => ({ dataLookupId: id, displayName: name }))));
+    // Slice 7 Task 10: the scheme create of a Confirm, and its reads by name and by id.
+    if (url.startsWith(base) && pathname === "/schemes/" && (init.method ?? "GET") === "GET") return json(200, page([...created.values()].map(({ schemeId, name }) => ({ schemeId, name }))));
+    if (url.startsWith(base) && pathname === "/schemes/" && init.method === "POST") {
+      const record = { ...(JSON.parse(String(init.body)) as Record<string, unknown>), schemeId: 90001 };
+      created.set(90001, record);
+      return json(200, record);
+    }
+    const scheme = /^\/schemes\/([0-9]+)$/.exec(pathname);
+    if (url.startsWith(base) && scheme && created.has(Number(scheme[1]))) return json(200, created.get(Number(scheme[1])));
     const one = /^\/datalookups\/([0-9]+)$/.exec(pathname);
     if (url.startsWith(base) && one && columns[Number(one[1])]) return json(200, { dataLookupId: Number(one[1]), columns: columns[Number(one[1])], rows: [], rowCount: 0 });
     const handler: FetchHandler = () => json(404, { error: "not_found" });
@@ -99,17 +109,39 @@ describe("The mapping review", () => {
     expect(lookup.getByText("dev 1003")).toBeTruthy();
     expect(row("Primary category Synth Category").getByText("Matched")).toBeTruthy();
     expect(row("Risk group Buildings").getByText("Create")).toBeTruthy();
-    // Slice 7 Task 8: "Build the proposal" is on. The proposal writes nothing, and Confirm stays off.
+    // Slice 7 Task 8: "Build the proposal" is on. The proposal writes nothing. Slice 7 Task 10: Confirm is on for a
+    // ready proposal, and only a press of it writes.
     const build = proposalPanel().getByRole("button", { name: "Build the proposal" });
     expect(build.hasAttribute("disabled")).toBe(false);
     fireEvent.click(build);
-    expect(proposalPanel().getByRole("button", { name: /^Confirm/ }).hasAttribute("disabled")).toBe(true);
+    expect(proposalPanel().getByRole("button", { name: /^Confirm/ })).toBeTruthy();
     const methods = api.calls.map((call) => (call.init.method ?? "GET").toUpperCase());
     expect(methods.every((method) => method === "GET")).toBe(true);
     expect(api.calls.some((call) => call.url.includes("/insurers/"))).toBe(true);
     expect(api.calls.some((call) => call.url.includes("/datalookups/"))).toBe(true);
     expect(setItem).not.toHaveBeenCalled();
     expect(await screen.findByText(/^I mapped \d+ mappings to dev by name\. On this first mapping, \d+ (match|matches)\./)).toBeTruthy();
+  });
+
+  it("runs the scheme step on Confirm, shows the result, and keeps the import map in browser storage", async () => {
+    const { api } = await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], [{ id: 1003, name: "Synth Postcodes" }], { columns: { 1003: SYNTH_COLUMNS } });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Build the proposal" }));
+    const confirm = proposalPanel().getByRole("button", { name: /^Confirm/ });
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+    expect(api.calls.some((call) => (call.init.method ?? "GET") !== "GET")).toBe(false);
+    // A double click sends one write (review O6).
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    const result = within(await proposalPanel().findByRole("list", { name: "Result" }));
+    expect(within(result.getByRole("listitem", { name: "Result of step 1" })).getByText("Done")).toBeTruthy();
+    const posts = api.calls.filter((call) => call.init.method === "POST");
+    expect(posts.map((call) => new URL(call.url).pathname)).toEqual(["/schemes/"]);
+    const body = JSON.parse(String(posts[0].init.body)) as Record<string, unknown>;
+    expect(body).toEqual({ name: BUNDLE_SCHEME, primaryCategoryId: 4, insurers: [1007], colourRef: "" });
+    const stored = Object.keys(localStorage).filter((key) => key.startsWith("assist.import-map.dev."));
+    expect(stored).toHaveLength(1);
+    expect(localStorage.getItem(stored[0])).toContain('"targetId":90001');
+    expect(proposalPanel().getByRole("button", { name: "Download the import map" })).toBeTruthy();
   });
 
   it("lists the reads of the target in Context, and what Assist cannot read", async () => {

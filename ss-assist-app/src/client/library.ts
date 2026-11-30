@@ -299,3 +299,14 @@ export async function readTemplate(
   const { fileUrl: _link, ...kept } = record;
   return { ok: true, data: { documentTemplateId: id, record: kept, file: { fileExtension: record.fileExtension, bytes: file.bytes } } };
 }
+
+// GET /endorsements/{id}: one endorsement, for the read-back and the resume of an import (slice 7 Task 10). Route:
+// CrudController.GetSingle (BaseApi/Controllers/CrudController.cs:48-49) on EndorsementsController. A 404 means that the
+// endorsement is not on the target.
+export async function getEndorsement(api: ApiClient, id: number): Promise<ApiResult<Record<string, unknown>>> {
+  if (!isId(id)) return { ok: false, kind: "bad-path" };
+  const result = await api.get(`/endorsements/${id}`);
+  if (!result.ok) return result;
+  if (!isObject(result.data) || result.data.endorsementLibId !== id) return { ok: false, kind: "bad-json", status: result.status };
+  return { ok: true, status: result.status, data: result.data };
+}

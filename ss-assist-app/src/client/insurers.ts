@@ -1,5 +1,5 @@
 import type { SchemeInsurer } from "../domain/change/insurers";
-import type { ApiClient } from "./api";
+import type { ApiClient, ApiResult } from "./api";
 import { postCreate, type CreateResult } from "./write-issues";
 import { MAX_PAGE_SIZE, readAllPages, type PagedListResult } from "./paged-list";
 import { isId } from "./schemes";
@@ -122,4 +122,14 @@ export type InsurerCreateBody = Omit<InsurerRecord, "insurerId">;
 // with the new id in insurerId (Insurer.cs:79-82).
 export function createInsurer(api: ApiClient, body: InsurerCreateBody): Promise<CreateResult> {
   return postCreate(api, "/insurers", body, "insurerId");
+}
+
+// GET /insurers/{id}: one insurer of the user's master account, for the read-back and the resume of an import (slice 7
+// Task 10). Route: InsurersApi/Controllers/InsurersController.cs:61. A 404 means that the insurer is not on the target.
+export async function getInsurer(api: ApiClient, id: number): Promise<ApiResult<Record<string, unknown>>> {
+  if (!isId(id)) return { ok: false, kind: "bad-path" };
+  const result = await api.get(`/insurers/${id}`);
+  if (!result.ok) return result;
+  if (!isObject(result.data) || result.data.insurerId !== id) return { ok: false, kind: "bad-json", status: result.status };
+  return { ok: true, status: result.status, data: result.data };
 }
