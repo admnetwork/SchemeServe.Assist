@@ -60,16 +60,20 @@ describe("proveTickReading", () => {
     expect(proveTickReading(text, fact("No", "Listed building [ ] [x]")).ok).toBe(false);
   });
 
-  it("proves nothing with no header, two marks, or a box between two words", () => {
+  it("proves nothing with no header or two marks", () => {
     expect(proveTickReading(["Page 1", "Listed building   [ ]   [x]"].join("\n"), fact("No", "Listed building [ ] [x]")).ok).toBe(false);
     expect(proveTickReading(["Page 1", "Statement        Yes   No", "Listed building  [x]   [x]"].join("\n"), fact("No", "Listed building [x] [x]")).ok).toBe(false);
-    expect(proveTickReading(["Page 1", "Statement        Yes      No", "Listed building      [x]     [ ]"].join("\n"), fact("No", "Listed building [x] [ ]")).ok).toBe(false);
+  });
+
+  it("reads a box between two words by order when the header and the box line have the same count", () => {
+    // Before the order proof (Task 9v follow-up), code refused this layout.
+    expect(proveTickReading(["Page 1", "Statement        Yes      No", "Listed building      [x]     [ ]"].join("\n"), fact("No", "Listed building [x] [ ]"))).toEqual({ ok: true, word: "Yes" });
   });
 
   it("proves nothing past the line limit or across a box line of another header", () => {
     const far = ["Page 1", "Statement   Yes   No", ...Array.from({ length: 20 }, (_, index) => `Note line ${index + 1}`), "Listed      [ ]   [x]"].join("\n");
     expect(proveTickReading(far, fact("No", "Listed [ ] [x]")).ok).toBe(false);
-    const shifted = ["Page 1", "Statement   Yes   No", "Other row [x]                  [ ]", "Listed      [ ]   [x]"].join("\n");
+    const shifted = ["Page 1", "Statement   Yes   No", "Other row [x]       [ ]        [ ]", "Listed      [ ]   [x]"].join("\n");
     expect(proveTickReading(shifted, fact("No", "Listed [ ] [x]")).ok).toBe(false);
   });
 
@@ -99,5 +103,48 @@ describe("proveTickReading", () => {
   it("proves nothing in that block when a page marker stands between the header and the box", () => {
     const broken = BLOCK.replace("The proposer has been declared", "Page 4\nThe proposer has been declared");
     expect(proveTickReading(broken, fact("Yes", ["The premises is left empty for [x] [ ]", "more than thirty days in a row"])).ok).toBe(false);
+  });
+
+  // Task 9v follow-up (Nic's labs run, 2026-11-30): the header of a real presentation is one text item "Yes No". The PDF
+  // spreads its two words over the two box columns, but the transcript writes the item with one space. So the header
+  // starts one column left of the first box, and "No" ends left of the second box. The position proof finds no word over
+  // the second box. Code proves the reading by order: box i stands for option word i of the header.
+  const narrow = (label: string, boxes = "") => (boxes === "" ? label : `${label.padEnd(45)}${boxes}`);
+  const ROWS: [string, string, string][] = [
+    ["The premises has a flat roof of", "felt on timber over a part", "[ ]   [x]"],
+    ["The premises is in an area with a", "history of flooding", "[ ]   [x]"],
+    ["The premises is left empty for", "more than thirty days in a row", "[x]   [ ]"],
+  ];
+  const narrowBlock = (rows: [string, string, string][]) =>
+    ["Page 5", "Material facts", "", `${"".padEnd(44)}Yes No`, "", ...rows.flatMap(([upper, lower, boxes]) => [narrow(upper, boxes), "", lower, ""])].join("\n");
+  const NARROW = narrowBlock(ROWS);
+  const left = fact("Yes", ["The premises is left empty for [x] [ ]", "more than thirty days in a row"]);
+
+  it("reads by order a header that is narrower than its box columns and left of them", () => {
+    expect(proveTickReading(NARROW, fact("No", ["The premises has a flat roof of [ ] [x]", "felt on timber over a part"]))).toEqual({ ok: true, word: "No" });
+    expect(proveTickReading(NARROW, fact("No", ["The premises is in an area with a [ ] [x]", "history of flooding"]))).toEqual({ ok: true, word: "No" });
+    expect(proveTickReading(NARROW, left)).toEqual({ ok: true, word: "Yes" });
+  });
+
+  it("reads by order a header in the order No Yes", () => {
+    expect(proveTickReading(NARROW.replace("Yes No", "No Yes"), left)).toEqual({ ok: true, word: "No" });
+  });
+
+  it("proves nothing by order when a box line of the block has another count of boxes than the header has words", () => {
+    const three: [string, string, string][] = [ROWS[0]!, ["The premises has a basement", "used for storage", "[ ]   [x]   [ ]"], ROWS[2]!];
+    expect(proveTickReading(narrowBlock(three), left)).toEqual({ ok: false, reason: "other-block" });
+    const factThree = narrowBlock([ROWS[0]!, ROWS[1]!, ["The premises is left empty for", "more than thirty days in a row", "[x]   [ ]   [ ]"]]);
+    expect(proveTickReading(factThree, fact("Yes", ["The premises is left empty for [x] [ ] [ ]", "more than thirty days in a row"])).ok).toBe(false);
+  });
+
+  it("proves nothing by order for a header with another count of option words", () => {
+    expect(proveTickReading(NARROW.replace("    Yes No", "N/A Yes No"), left).ok).toBe(false);
+  });
+
+  it("proves nothing by order with two marks, or with a page marker between the header and the box", () => {
+    const twoMarks = NARROW.replace("[x]   [ ]", "[x]   [x]");
+    expect(proveTickReading(twoMarks, fact("Yes", ["The premises is left empty for [x] [x]", "more than thirty days in a row"]))).toEqual({ ok: false, reason: "box-count" });
+    const broken = NARROW.replace("The premises is in an area with a", "Page 6\nThe premises is in an area with a");
+    expect(proveTickReading(broken, left)).toEqual({ ok: false, reason: "no-header" });
   });
 });

@@ -96,12 +96,26 @@ function underOwnWords(boxes: readonly Box[], words: readonly Word[]): boolean {
   return true;
 }
 
+// The order proof (Task 9v follow-up, Nic, 2026-11-30). A real header can be one text item "Yes No" whose words the PDF
+// spreads over the box columns. The transcript writes it with one space, so a word can stand left of its box. When the
+// header holds exactly N option words, and each box line from the header down to the fact's line, that line included,
+// has exactly N boxes, box i stands for option word i, from left to right. The fact's line has exactly one mark.
+function readByOrder(lineBoxes: readonly Box[], between: readonly Box[][], header: readonly Word[]): string | null {
+  const options = header.filter((word) => word.option);
+  const count = options.length;
+  if (lineBoxes.length !== count || !between.every((boxes) => boxes.length === count)) return null;
+  const marked = lineBoxes.filter((box) => box.marked);
+  if (marked.length !== 1) return null;
+  return options[lineBoxes.indexOf(marked[0]!)]!.text;
+}
+
 // The header word above the one marked box of the fact's quote. Code needs all of these:
 // - the quote is at one place only in the text, and exactly one quote piece holds boxes, on one line;
 // - exactly one box of that piece is marked;
 // - going up from that line, at most MAX_LINES_UP lines with text, with no page marker, the nearest line with no box
 //   that holds at least two option words is the header. A blank line does not stop the search and does not count;
-// - each box of the piece, and each box of each box line between, stands under its own option word of the header.
+// - each box of the piece, and each box of each box line between, stands under its own option word of the header (the
+//   position proof), or the order proof above holds.
 export function proveTickReading(text: string, fact: Pick<Fact, "quote" | "quoteParts">): TickReading {
   const found = quoteLocator(text, true)(quotePieces(fact));
   if (found === null || found.places !== 1) return { ok: false, reason: "quote-place" };
@@ -112,7 +126,8 @@ export function proveTickReading(text: string, fact: Pick<Fact, "quote" | "quote
   const lineStart = text.lastIndexOf("\n", span.start - 1) + 1;
   const lines = text.split("\n");
   const lineIndex = text.slice(0, lineStart).split("\n").length - 1;
-  const boxes = boxesOf(lines[lineIndex]!).filter((box) => box.start >= span.start - lineStart && box.end <= span.end - lineStart);
+  const lineBoxes = boxesOf(lines[lineIndex]!);
+  const boxes = lineBoxes.filter((box) => box.start >= span.start - lineStart && box.end <= span.end - lineStart);
   if (boxes.filter((box) => box.marked).length !== 1) return { ok: false, reason: "box-count" };
   const between: Box[][] = [];
   let header: Word[] | null = null;
@@ -134,8 +149,15 @@ export function proveTickReading(text: string, fact: Pick<Fact, "quote" | "quote
     }
   }
   if (header === null) return { ok: false, reason: "no-header" };
-  if (!between.every((lineBoxes) => underOwnWords(lineBoxes, header))) return { ok: false, reason: "other-block" };
-  if (!underOwnWords(boxes, header)) return { ok: false, reason: "not-under-word" };
+  const refusal: TickRefusal | null = !between.every((other) => underOwnWords(other, header))
+    ? "other-block"
+    : !underOwnWords(boxes, header)
+      ? "not-under-word"
+      : null;
+  if (refusal !== null) {
+    const word = readByOrder(lineBoxes, between, header);
+    return word === null ? { ok: false, reason: refusal } : { ok: true, word };
+  }
   const marked = boxes.find((box) => box.marked)!;
   return { ok: true, word: header[wordOver(marked, header)!]!.text };
 }

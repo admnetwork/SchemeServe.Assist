@@ -941,6 +941,14 @@ Status: built, not merged (branch `fix/slice-5-task-9t-review`, 2026-11-30). No 
 
 - Merge with main (Tasks 9u, 9w, 18d review), 2026-11-30: a tick reading has a derived view, so `conventionFor` gives it no convention, and a test checks it. "Accept the N values that code worked out" counts the of-which decisions and leaves the tick readings out. "Copy the review as text" called a tick reading "worked out by code". It now says "(the model's reading, not proven by code)" and copies the state of the row. RED commit `7f9c140`.
 
+**Order proof (follow-up, branch `fix/slice-5-tick-order`, 2026-11-30):**
+- Regression in Nic's labs run of a real pub presentation: 10 tick-box answers that mapped before became "The model read the tick box. Code cannot prove it."
+- Cause, confirmed on the real file with the real pdf.js read and layout (a local check, not committed). The column header is one text item "Yes No". The PDF spreads the two words over the two box columns, but the transcript writes the item with one space. In one failing block the header words start at columns 124 and 128, and the boxes at 125 and 131. So "No" ends left of its box, and the position proof finds no word over the second box.
+- Nic's direction: prove by order as well as by position. When the nearest header line above (the same search as before) holds exactly N option words, in any order, and each box line from the header down to the fact's line, that line included, has exactly N boxes, box i stands for option word i from left to right. The fact's line has exactly one marked box. Either proof is enough. A line with another count of boxes, two marks, or a header with another count of option words stays not proven.
+- `readByOrder` in `tick-column.ts` runs only when the position proof refuses. A refusal keeps the reason of the position proof.
+- Real file (25 box lines, each with 2 boxes and 1 mark, each line taken as its own quote): before, 0 proven, 4 `not-under-word`, 9 `other-block`, 8 `quote-place`, 4 `no-header`. After, 13 proven, 8 `quote-place`, 4 `no-header`. The 8 `quote-place` lines are 4 pairs of equal lines on the same page, so a quote of the line alone is at two places. The 4 `no-header` lines stand at the top of a page with no header line on that page.
+- Two earlier refusals change. A box between two header words, with the same count of boxes as option words, is now proven by order. The test of a box line of another header now has 3 boxes on that line. RED commit `d7cd772`.
+
 **Open points:**
 - A header word "Y" or "N" proves only a fact value "Y" or "N". A fact value "Yes" under "Y" waits for the person.
 - Nic checks a real layout in his next labs run. When a real block needs more than 18 lines with text, the reading waits for the person.
