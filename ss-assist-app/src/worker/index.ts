@@ -43,8 +43,12 @@ function contentSecurityPolicy(bases: readonly string[]): string {
   ].join("; ");
 }
 
-function withSecurityHeaders(response: Response, bases: readonly string[]): Response {
+function withSecurityHeaders(response: Response, bases: readonly string[], serveAppShell = false): Response {
   const headers = new Headers(response.headers);
+  if (serveAppShell) {
+    headers.set("Content-Type", "text/html; charset=utf-8");
+    headers.delete("Content-Disposition");
+  }
   headers.set("Content-Security-Policy", contentSecurityPolicy(bases));
   headers.set("X-Content-Type-Options", "nosniff");
   // ASSETS sees the path without the prefix. A root-relative redirect from
@@ -169,6 +173,8 @@ export default {
     const headers = new Headers(request.headers);
     headers.delete("Cookie");
     const response = await env.ASSETS.fetch(new Request(url, { method: request.method, headers }));
-    return withSecurityHeaders(withPrivateCache(response, isHashedAsset(path, response)), bases);
+    // The two entry URLs and index.html serve the built HTML, not a download.
+    const serveAppShell = response.status === 200 && (path === "/" || path === "/index.html");
+    return withSecurityHeaders(withPrivateCache(response, isHashedAsset(path, response)), bases, serveAppShell);
   },
 };

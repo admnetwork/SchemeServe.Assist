@@ -84,8 +84,38 @@ describe("worker assets", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Security-Policy")).toBe(CSP_DEV);
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(response.headers.get("Content-Type")).toBe("text/html");
+    expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(await response.text()).toBe("<!doctype html>");
+  });
+
+  it.each(["/apps/assist", "/apps/assist/", "/apps/assist/index.html"])(
+    "renders the entry page at %s even when the asset headers mark it as a download",
+    async (path) => {
+      const { env } = fakeEnv("dev", async () => new Response("<!doctype html>", {
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": 'attachment; filename="assist"',
+        },
+      }));
+      const response = await worker.fetch(get(`${DEV}${path}`), env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+      expect(response.headers.has("Content-Disposition")).toBe(false);
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(await response.text()).toBe("<!doctype html>");
+    },
+  );
+
+  it("preserves the type and disposition on non-entry assets", async () => {
+    const { env } = fakeEnv("dev", async () => new Response("asset", {
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": 'attachment; filename="sample.zip"',
+      },
+    }));
+    const response = await worker.fetch(get(`${DEV}/apps/assist/assets/sample.zip`), env);
+    expect(response.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(response.headers.get("Content-Disposition")).toBe('attachment; filename="sample.zip"');
   });
 
   it("removes the /apps/assist prefix before the ASSETS lookup", async () => {
