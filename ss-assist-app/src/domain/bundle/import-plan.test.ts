@@ -437,3 +437,56 @@ describe("buildImportPlan: lookups in parts (Task 10)", () => {
     expect(READY().checks.some(({ id }) => id === "import:split-lookups")).toBe(false);
   });
 });
+
+// Task 11: SchemeServe creates a risk group record, and so its id, only on Publish (QuestionSetsApi/DAL/
+// QuestionSetsData.cs:467-500). The save writes the file only (:123-131). So an id of a risk group inside text needs
+// Publish before the write that holds it.
+describe("buildImportPlan: risk-group ids in text (Task 11)", () => {
+  const heldRule = () =>
+    extraRule(49, 7, [{ path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 11, match: "11", at: 0 }], {
+      actions: [{ actionTypeId: 9, parameters: [{ name: "RiskGroup", value: "11" }] }],
+    });
+
+  it("leaves out a rule that names a held risk group by id while Publish is off, and says why", () => {
+    const held = heldRule();
+    const built = variantPlan({ records: (records) => [...records, held.record], units: [held.unit] }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS }));
+    const rule = built.leftOut.find(({ label }) => label === "Rule 49");
+    expect(rule?.by).toBe("dependency");
+    expect(rule?.reason).toMatch(/Publish/);
+    expect(rule?.reason).toMatch(/Buildings/);
+    expect(built.ready).toBe(true);
+  });
+
+  it("keeps the rule when Publish is on, and the rules step waits for Publish", () => {
+    const held = heldRule();
+    const built = variantPlan({ records: (records) => [...records, held.record], units: [held.unit] }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS, publish: true }));
+    expect(built.leftOut.map(({ label }) => label)).not.toContain("Rule 49");
+    expect(built.blocked.map(({ label }) => label)).not.toContain("Rule 49");
+    expect(step(built, "rules:rules-2.json").dependsOn).toContain(step(built, "publish").n);
+    expect(built.ready).toBe(true);
+  });
+
+  it("does not make a rule wait for Publish when it names no risk group by id", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, publish: true });
+    expect(step(built, "rules:rules-1.json").dependsOn).not.toContain(step(built, "publish").n);
+  });
+
+  it("blocks a page that names a held risk group by id in text, because the save comes before Publish gives the id", () => {
+    const withCommission = (records: BundleRecord[]) =>
+      records.map((record) =>
+        record.unit.sourceId === "p-4"
+          ? {
+              ...record,
+              sourceIds: [{ path: "questions.0.formula", idKind: "risk-group" as const, sourceId: 11, match: "Commission_11", at: 0 }],
+              body: { name: "Main", questions: [{ name: "Total", formula: "Commission_11" }] },
+            }
+          : record,
+      );
+    const built = variantPlan({ records: withCommission }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS, publish: true }));
+    expect(built.ready).toBe(false);
+    const page = built.blocked.find(({ label }) => label === "Page Main");
+    expect(page?.open[0].reason).toMatch(/Publish/);
+    const out = variantPlan({ records: withCommission }, () => RESOLVING, () => ({ leftOutUnits: [...BLOCKED_UNITS, planUnitKey({ kind: "page", sourceId: "p-4" })], publish: true }));
+    expect(out.ready).toBe(true);
+  });
+});
