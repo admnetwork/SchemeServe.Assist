@@ -34,10 +34,13 @@ import { loadPdfJs } from "./pdf-js";
 //   (44331): data.defaultAppearanceData.fontName is the resource name of the /DA font, and fontSize is 0 for an
 //   automatic size.
 // - Annotation.extractTextContent (59900-59950): for a visible annotation with an appearance stream and no
-//   NeedAppearances (TextWidgetAnnotation.hasTextContent 60970), getAnnotationsData (65937) reads the text of the
-//   appearance into data.textContent (its lines) and data.textPosition (the lowest x and y of its text items, from the
-//   bottom left of the rectangle). TextWidgetAnnotation.extractTextContent (61082-61096) puts the lines of the value in
-//   its place when the two differ only in white space.
+//   NeedAppearances (TextWidgetAnnotation.hasTextContent 60970: `!!this.appearance && !this._needAppearances`),
+//   getAnnotationsData (65937) reads the text of this.appearance into data.textContent (its lines) and
+//   data.textPosition (the lowest x and y of its text items, from the bottom left of the rectangle).
+//   TextWidgetAnnotation.extractTextContent (61082-61096) puts the lines of the value in its place when the two differ
+//   only in white space. The same stream is what the page shows: with no stored value and no NeedAppearances,
+//   _getAppearance gives null (60608-60612), and WidgetAnnotation.getOperatorList then draws this.appearance
+//   (60440-60442). So the appearance text is the drawn text, also when a Format action made it.
 // - class TextWidgetAnnotation (60884-60915): fieldValue is a string ("" when not set), data.textAlignment (/Q: 0 left,
 //   1 centre, 2 right, or null), data.multiLine.
 // - WidgetAnnotation._getAppearance (60598-60740) draws a value when the field has no appearance. It trims the end of
@@ -199,18 +202,18 @@ function valueLines(value: string, multiLine: boolean): string[] {
   return (multiLine ? trimmed.split(LINE_BREAKS) : [trimmed.replace(LINE_BREAKS, "")]).map(clean);
 }
 
-// The text position of the appearance (review R2), when its text is the value beyond white space. Null when the field
-// has no text of its appearance. "refuse" when the appearance shows other text, because code cannot tell which the page
-// shows.
-function drawnPosition(field: Record<string, unknown>, value: string): { dx: number; dy: number } | null | "refuse" {
+// The text of the appearance and its position (review R2, second review). The appearance text is what the page shows,
+// so Assist writes it, also when it differs from the value, such as a formatted amount. Null when the field has no
+// appearance text. "refuse" when the position is missing or not finite.
+function appearanceText(field: Record<string, unknown>): { lines: string[]; dx: number; dy: number } | null | "refuse" {
   const content = field.textContent;
   if (!Array.isArray(content) || !content.every((line) => typeof line === "string")) return null;
-  const bare = (text: string) => clean(text).replace(/\s+/gu, "");
-  if (bare(content.join("")) !== bare(value)) return "refuse";
+  const lines = content.map((line) => clean(line.replace(LINE_BREAKS, "")).trimEnd());
+  if (lines.every((line) => line.trim() === "")) return null;
   const position = field.textPosition;
   if (!Array.isArray(position) || position.length < 2) return "refuse";
   const [dx, dy] = position;
-  return typeof dx === "number" && typeof dy === "number" && Number.isFinite(dx) && Number.isFinite(dy) ? { dx, dy } : "refuse";
+  return typeof dx === "number" && typeof dy === "number" && Number.isFinite(dx) && Number.isFinite(dy) ? { lines, dx, dy } : "refuse";
 }
 
 // The display value of a choice: the display value of the option whose export value it is, else the value itself.
@@ -220,13 +223,20 @@ function choiceText(field: Record<string, unknown>, value: string): string {
   return option !== undefined && typeof option.displayValue === "string" ? option.displayValue : value;
 }
 
+// What a text or combo field shows. The appearance text and its position when pdf.js gives them. Else the value, which
+// pdf.js draws: a Format or Keystroke action could change it, so such a field is refused.
 function textShows(field: Record<string, unknown>, lines: string[], multiLine: boolean): FieldShows {
+  const appearance = appearanceText(field);
+  if (appearance === "refuse") return "refuse";
+  const align = typeof field.textAlignment === "number" ? field.textAlignment : 0;
+  if (appearance !== null) {
+    if (symbolFont(field)) return "refuse";
+    const drawn = { dx: appearance.dx, dy: appearance.dy };
+    return { kind: "text", lines: appearance.lines, multiLine: multiLine || appearance.lines.length > 1, size: fontSizeOf(field), align, drawn };
+  }
   if (lines.every((line) => line.trim() === "")) return null;
   if (formatAction(field) || symbolFont(field)) return "refuse";
-  const drawn = drawnPosition(field, lines.join("\n"));
-  if (drawn === "refuse") return "refuse";
-  const align = typeof field.textAlignment === "number" ? field.textAlignment : 0;
-  return { kind: "text", lines, multiLine, size: fontSizeOf(field), align, drawn };
+  return { kind: "text", lines, multiLine, size: fontSizeOf(field), align, drawn: null };
 }
 
 function fieldShows(field: Record<string, unknown>): FieldShows {

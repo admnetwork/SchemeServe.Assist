@@ -45,8 +45,8 @@ import { boxGlyph, codePointName, safeFontName, type TickState } from "./pdf-gly
 // The values of the form fields of a page (Task 18d). pdf-text.ts reads them with page.getAnnotations() and gives each
 // one as an item in FORM_FIELD_FONT, where pdf.js draws it. They go through the same rules and the same character
 // checks as the page text, so each value stands beside its label. A page with a value that code cannot place is not
-// read (form-field): pdf-text.ts finds most cases, and the layout refuses a value whose first line joins no printed line
-// and two values that overlap (review R1, C1). Two values that touch get one space between them. A page whose only
+// read (form-field): pdf-text.ts finds most cases, and the layout refuses two values that overlap (review C1), and a
+// value whose first line joins no printed line, unless it stands under the printed line that owns it (review R1). Two values that touch get one space between them. A page whose only
 // text is field values has no text layer: a value with no label is not a transcript of the page, so the page goes to
 // the vision model with the reason no-text. formFieldValues counts the values of the pages read.
 
@@ -122,6 +122,10 @@ const MATRIX_ZERO = 1e-6;
 const ITALIC_SHEAR = 0.35;
 // An item at under this many text heights from the item before it touches it.
 const WORD_GAP = 0.15;
+// A form field value with no printed text on its line can stand under its owner within this many text heights, and
+// the next printed line below must be further away by more than OWNER_MARGIN text heights (Task 18d, second review).
+const OWNER_ABOVE = 1.6;
+const OWNER_MARGIN = 0.25;
 // The largest column of the grid.
 export const MAX_COLUMN = 300;
 // The character width of a page with no text item to measure, in PDF units.
@@ -311,6 +315,33 @@ function lineText(cells: readonly Cell[], left: number, charWidth: number): Line
   return { text: text.trimEnd(), shifted, capped, overlap };
 }
 
+// The printed cells of a line: no box and no form field value.
+function printedCells(line: readonly Cell[]): Cell[] {
+  return line.filter((cell) => !cell.box && !cell.field);
+}
+
+// True when a line of form field values with no printed text stands under the printed line that owns it (Task 18d,
+// second review): the nearest printed line above is within 1.6 text heights, its x range overlaps the x range of the
+// values, and the nearest printed line below is further away than the line above by more than 0.25 text heights.
+// lines is in order from the top.
+function ownedFromAbove(lines: readonly Cell[][], index: number): boolean {
+  const values = lines[index]!.filter((cell) => cell.field && !cell.box);
+  if (values.length === 0) return false;
+  const y = Math.min(...values.map((cell) => cell.y));
+  const top = Math.max(...values.map((cell) => cell.y));
+  const height = Math.max(...values.map((cell) => cell.h));
+  const [left, right] = [Math.min(...values.map((cell) => cell.x)), Math.max(...values.map((cell) => cell.right))];
+  const above = lines.slice(0, index).reverse().map(printedCells).find((cells) => cells.length > 0);
+  if (above === undefined) return false;
+  const aboveDistance = Math.min(...above.map((cell) => cell.y)) - top;
+  const overlaps = Math.min(...above.map((cell) => cell.x)) < right && Math.max(...above.map((cell) => cell.right)) > left;
+  if (aboveDistance <= 0 || aboveDistance > OWNER_ABOVE * height || !overlaps) return false;
+  const below = lines.slice(index + 1).map(printedCells).find((cells) => cells.length > 0);
+  if (below === undefined) return true;
+  const belowDistance = y - Math.max(...below.map((cell) => cell.y));
+  return belowDistance > aboveDistance + OWNER_MARGIN * height;
+}
+
 function readPage(page: PdfPageText): PageRead {
   if (page.formFields?.unplaced === true) return unread(page.page, "form-field", UNREAD_TEXT.formField);
   const read = cellsOf(page);
@@ -325,9 +356,9 @@ function readPage(page: PdfPageText): PageRead {
       ? unread(page.page, "box-own-line", UNREAD_TEXT.boxOwnLine)
       : unread(page.page, "box-between-lines", UNREAD_TEXT.boxBetweenLines);
   }
-  // Review R1: the first line of a form field value must stand on a line with printed text, such as its label. A value
-  // between two label lines could belong to either.
-  if (grouped.lines.some((line) => line.some((cell) => cell.firstLine) && line.every((cell) => cell.box || cell.field))) {
+  // Review R1: the first line of a form field value stands on a line with printed text, such as its label, or under the
+  // printed line that owns it. A value between two label lines could belong to either.
+  if (grouped.lines.some((line, index) => line.some((cell) => cell.firstLine) && line.every((cell) => cell.box || cell.field) && !ownedFromAbove(grouped.lines, index))) {
     return unread(page.page, "form-field", UNREAD_TEXT.formField);
   }
   const left = Math.min(...cells.map((cell) => cell.x));
