@@ -114,7 +114,7 @@ function server(env: Env = "dev", start: Partial<CaseState> = {}) {
       json(200, { ...page([historyRow(OLDER_RECORD_ID, "On Cover"), historyRow(RECORD_ID, state.status)], 100), sortBy: "CaseRecordId", sortDirection: "DESC" }),
     [`${base}${CASE_PATH}/referrals`]: () => json(200, []),
     [`${base}${CASE_PATH}/answers`]: () => json(200, JSON.parse(answersRaw)),
-    [`${base}/clients`]: () => json(200, { ...page([clientItem(CLIENT_ID, CLIENT_NAME), clientItem(6, "Synthetic Other Ltd")], 100), sortDirection: "DESC" }),
+    [`${base}/clients/`]: () => json(200, { ...page([clientItem(CLIENT_ID, CLIENT_NAME), clientItem(6, "Synthetic Other Ltd")], 100), sortDirection: "DESC" }),
     [`${base}/clients/${CLIENT_ID}`]: () => json(200, { clientId: CLIENT_ID, clientRef: "SYN-0005", name: CLIENT_NAME, badClient: false }),
   };
   const api = fakeFetch((url, init) => {

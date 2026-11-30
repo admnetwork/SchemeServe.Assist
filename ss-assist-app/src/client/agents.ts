@@ -22,7 +22,7 @@ export type AgentPage = { agents: AgentRow[]; more: boolean };
 export function agentsPath(text: string): string {
   const search = text.trim();
   const query = search === "" ? "" : `search=${encodeURIComponent(escapeLike(search))}&`;
-  return `/agents?${query}Size=${AGENT_PAGE_SIZE}&Skip=0`;
+  return `/agents/?${query}Size=${AGENT_PAGE_SIZE}&Skip=0`;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

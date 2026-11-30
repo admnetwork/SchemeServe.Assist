@@ -17,7 +17,7 @@ import { CASE_LIST_TEXT, caseListFailure } from "./useCaseList";
 export const CLIENT_SEARCH_SOURCE_ID = "client-search";
 export const CLIENT_RECORDS_SOURCE_ID = "client-case-records";
 // The path that the Source of the search shows. The search text is not kept.
-export const CLIENT_SEARCH_SOURCE_PATH = `/clients?search=(not kept)&Size=${CLIENT_SEARCH_PAGE_SIZE}&Skip=0`;
+export const CLIENT_SEARCH_SOURCE_PATH = `/clients/?search=(not kept)&Size=${CLIENT_SEARCH_PAGE_SIZE}&Skip=0`;
 
 export const CLIENT_SEARCH_TEXT = {
   searchSource: "Client search",

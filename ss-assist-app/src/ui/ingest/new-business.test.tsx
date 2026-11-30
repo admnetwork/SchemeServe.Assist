@@ -214,8 +214,8 @@ function routes({ quote, upload, attach, viaAgent = true, environment = "dev" }:
     [`${base}${INITIALISE_PATH}`]: () => json(200, initialiseReply()),
     [`${base}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body)),
     [`${base}/datalookups/${LOOKUP_ID}`]: () => json(200, lookupReply()),
-    [`${base}/clients`]: () => json(200, clientPage()),
-    [`${base}/agents`]: () => json(200, agentPage()),
+    [`${base}/clients/`]: () => json(200, clientPage()),
+    [`${base}/agents/`]: () => json(200, agentPage()),
     [`${base}/quote/`]: (url, init) => {
       sent = (JSON.parse(String(init.body)) as Body).answers;
       return quote ? quote(url, init) : json(200, { caseRecord: caseRecord() });
