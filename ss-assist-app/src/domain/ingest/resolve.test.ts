@@ -853,7 +853,7 @@ describe("resolveDecisions: a value that is only tick marks", () => {
     const checked = checkMapping({ facts: [marks], dispositions: [clarify] }, TEXT, cctv(), "FirstPremium", { now: NOW });
     const clef = new Map<string, ClefProposal>([["misfit:CCTV", { option: "No", score: 0.99 }]]);
     const decision = one(resolveDecisions(checked, cctv(), "FirstPremium", { clef }), "misfit");
-    expect(decision.value).toBe("[x] [ ]");
+    expect(decision).toMatchObject({ value: "[x] [ ]" });
     expect(wantsClef(decision)).toBe(false);
     expect(decision.clef).toBeNull();
     expect(decision.control).toEqual({ kind: "options", options: ["No", "Internal", "External"] });

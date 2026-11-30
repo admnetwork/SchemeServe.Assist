@@ -294,6 +294,62 @@ export function derive(input: DeriveInput): DeriveResult {
   return { ok: true, value: match.option, computed, note };
 }
 
+// A fact as previousAddressYears reads it: its label, its value, and its quote pieces.
+export type YearFact = { id: string; label: string; value: string; quote: string; quoteParts?: readonly string[] };
+
+// The start of the business: established, started, trading since, or incorporated (Task 9t).
+const BUSINESS_START = /\b(?:established|started|trading\s+since|incorporated)\b/iu;
+// This place of the business: this address, these premises, or this location (Task 9t).
+const THIS_PLACE = /\b(?:this|these)\s+(?:address|premises|location)\b/iu;
+// Any noun for a place. A label of the start of the business names no place.
+const ANY_PLACE = new RegExp(String.raw`\b${PLACE}\b`, "iu");
+
+// The four-digit year that the fact value is, after a trim, when a quote piece of the fact holds it as a whole token.
+function provenYear(fact: YearFact): number | null {
+  const value = fact.value.trim();
+  if (!/^\d{4}$/u.test(value) || Number(value) < 1000) return null;
+  const pieces = fact.quoteParts !== undefined && fact.quoteParts.length > 0 ? fact.quoteParts : [fact.quote];
+  return pieces.some((piece) => quoteHolds(piece, value)) ? Number(value) : null;
+}
+
+// 0 years at a previous address, proven by code (Task 9t, sub-task 1, Nic, 2026-11-30). When the business started at
+// this address in the year that it started, it traded at no previous address. The model does not infer it (review R4
+// of Task 9r). Code gives 0, or the option that holds 0, only when all of these are true:
+// - a fact whose label names the start of the business, and no place, gives a four-digit year;
+// - a fact whose label names the start at this address, these premises, or this location gives a four-digit year;
+// - each such fact gives a four-digit year that a quote piece of the fact holds, and all these years are equal;
+// - no fact has a label about a previous place (isPreviousAddressQuestion);
+// - each fact of the decision is one of these facts.
+// In every other case code refuses with previous-address, and the person answers the question.
+export function previousAddressYears(input: { facts: readonly YearFact[]; factIds: readonly string[]; options: readonly LabelledOption[] | null }): DeriveResult {
+  const refuse: DeriveResult = { ok: false, reason: "previous-address" };
+  const starts: YearFact[] = [];
+  const here: YearFact[] = [];
+  for (const fact of input.facts) {
+    const label = foldWhiteSpace(fact.label);
+    if (isPreviousAddressQuestion(label)) return refuse;
+    if (!BUSINESS_START.test(label)) continue;
+    if (THIS_PLACE.test(label)) here.push(fact);
+    else if (!ANY_PLACE.test(label)) starts.push(fact);
+  }
+  if (starts.length === 0 || here.length === 0) return refuse;
+  const used = [...starts, ...here];
+  if (!input.factIds.every((id) => used.some((fact) => fact.id === id))) return refuse;
+  const years = new Set<number>();
+  for (const fact of used) {
+    const year = provenYear(fact);
+    if (year === null) return refuse;
+    years.add(year);
+  }
+  if (years.size !== 1) return refuse;
+  const [year] = [...years];
+  const note = `0 years at a previous address: the fact "${foldWhiteSpace(starts[0]!.label)}" and the fact "${foldWhiteSpace(here[0]!.label)}" both give the year ${year}.`;
+  if (input.options === null) return { ok: true, value: "0", computed: 0, note };
+  const match = matchOption(0, input.options, false);
+  if (!match.ok) return { ok: false, reason: match.reason };
+  return { ok: true, value: match.option, computed: 0, note };
+}
+
 // The local date of today as yyyy-MM-dd.
 export function todayIso(now: Date = new Date()): string {
   return `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
