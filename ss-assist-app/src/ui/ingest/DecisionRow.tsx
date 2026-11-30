@@ -27,6 +27,18 @@ export type DecisionStatus = "needs-you" | "clef-chose" | "derived-chose" | "ans
 // present only when the quote is on a page that the vision model read (Task 18c).
 export type RowQuote = { factId: string; text: string; locator: string | null; vision?: VisionMark; places?: number };
 
+// Where the answer of a condition came from (Task 9s). A fact names its label and the line of its quote.
+export type BecauseSource =
+  | { kind: "fact"; factId: string; label: string; line: number | null }
+  | { kind: "default" }
+  | { kind: "case" }
+  | { kind: "person" }
+  | { kind: "clef" }
+  | { kind: "derived" };
+
+// One true condition of the reason: the answer name, the question text, the value, and its source, or null.
+export type BecauseCondition = { name: string; text: string | null; value: string; source: BecauseSource | null };
+
 // The one model of a decision row.
 export type DecisionView = {
   // The answer name. The row's accessible name is "D<n> <name>".
@@ -52,6 +64,8 @@ export type DecisionView = {
   labels?: ReadonlyMap<string, string>;
   // The options of a conflict: the values of the facts. They replace the control of the question.
   choices?: string[];
+  // The answers that put the question in play (Task 9s), one list for each branch. Present only when code is certain.
+  because?: BecauseCondition[][];
 };
 
 export type DecisionRowProps = {
@@ -74,6 +88,8 @@ export type DecisionRowProps = {
   selected?: boolean;
   // The facts review: accept Clef's preselected option, as Enter on the row does. A drop-down needs it.
   onAcceptClef?: () => void;
+  // The facts review: show the fact that gives an answer of the reason line (Task 9s).
+  onShowFact?: (factId: string) => void;
 };
 
 export const DECISION_TEXT = {
@@ -108,7 +124,91 @@ export const DECISION_TEXT = {
   acceptClef: (option: string) => `Accept Clef's choice ${option}`,
   // A long list gets no Clef call (Nic, 2026-11-27). MAX_LISTED_OPTIONS in long-lists.ts holds the 255.
   longList: "The list has more than 255 options, so Clef gives no proposal. Choose the option.",
+  // Task 9s: the line that says which answers put the question in play.
+  shownBecause: "Shown because",
+  alsoShownBecause: "Also shown because",
+  showFact: (label: string) => `Show the fact ${label}`,
 } as const;
+
+// The source of an answer of the reason line, after a comma. A fact has its own form, so that the row can link it.
+const SOURCE_TEXT: Record<Exclude<BecauseSource["kind"], "fact">, string> = {
+  default: "the scheme default",
+  case: "from the case",
+  person: "from your answer",
+  clef: "from Clef's choice",
+  derived: "worked out by code",
+};
+
+// "Question text (Name)", or the name alone when the set has no text.
+function becauseQuestion(condition: BecauseCondition): string {
+  const text = plainText(condition.text);
+  return text === "" ? condition.name : `${text} (${condition.name})`;
+}
+
+function becauseState(condition: BecauseCondition): string {
+  return condition.value === "" ? "has no answer" : `is ${condition.value}`;
+}
+
+function factLine(line: number | null): string {
+  return line === null ? "" : ` (line ${line})`;
+}
+
+function becauseCondition(condition: BecauseCondition): string {
+  const { source } = condition;
+  let text = `${becauseQuestion(condition)} ${becauseState(condition)}`;
+  if (source?.kind === "fact") text += `, from the fact ${source.label}${factLine(source.line)}`;
+  else if (source !== null && source !== undefined) text += `, ${SOURCE_TEXT[source.kind]}`;
+  return text;
+}
+
+// The word before a condition of a branch. After a source, a comma ends the source first.
+function joiner(branch: readonly BecauseCondition[], index: number): string {
+  if (index === 0) return "";
+  const before = branch[index - 1]?.source;
+  return before === null || before === undefined ? " and " : ", and ";
+}
+
+// The reason line of each branch as plain text, for the row and for "Copy the review as text".
+export function becauseLines(because: readonly (readonly BecauseCondition[])[]): string[] {
+  return because.map(
+    (branch, index) =>
+      `${index === 0 ? DECISION_TEXT.shownBecause : DECISION_TEXT.alsoShownBecause} ${branch.map((condition, at) => joiner(branch, at) + becauseCondition(condition)).join("")}.`,
+  );
+}
+
+// One branch of the reason. A fact shows as a link to its row when the review gives onShowFact. The text is the text of
+// becauseLines.
+function BecauseLine({ branch, first, onShowFact }: { branch: readonly BecauseCondition[]; first: boolean; onShowFact?: (factId: string) => void }) {
+  return (
+    <p className="decision-row__note decision-row__because">
+      {first ? DECISION_TEXT.shownBecause : DECISION_TEXT.alsoShownBecause}{" "}
+      {branch.map((condition, index) => {
+        const { source } = condition;
+        const lead = `${joiner(branch, index)}${becauseQuestion(condition)} ${becauseState(condition)}`;
+        if (source?.kind !== "fact" || onShowFact === undefined) return <span key={index}>{`${joiner(branch, index)}${becauseCondition(condition)}`}</span>;
+        return (
+          <span key={index}>
+            {`${lead}, from the fact `}
+            <button
+              type="button"
+              className="check-status__link"
+              aria-label={DECISION_TEXT.showFact(source.label)}
+              onClick={(event) => {
+                // The row's own click selects the facts of the decision. This link shows the fact of the answer.
+                event.stopPropagation();
+                onShowFact(source.factId);
+              }}
+            >
+              {source.label}
+            </button>
+            {factLine(source.line)}
+          </span>
+        );
+      })}
+      .
+    </p>
+  );
+}
 
 export const KIND_LABEL: Record<DecisionKind, string> = {
   required: DECISION_TEXT.kind,
@@ -323,7 +423,7 @@ function PartControl({ part, label, value, lookup, onAnswer, clef, labels, choic
   return <TextControl label={label} name={part.name} value={value} kind={kind} onAnswer={onAnswer} />;
 }
 
-export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef }: DecisionRowProps) {
+export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact }: DecisionRowProps) {
   const textId = useId();
   const messageId = useId();
   const row = view ?? (manual ? manualRowView(manual) : null);
@@ -374,6 +474,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
           {messageAt !== null && <span className="decision-row__message-label"> {`From the check at ${formatTime(messageAt)}.`}</span>}
         </p>
       )}
+      {row.because?.map((branch, index) => <BecauseLine key={index} branch={branch} first={index === 0} onShowFact={onShowFact} />)}
       {row.notes.map((note) => (
         <p key={note} className="decision-row__note">
           {note}

@@ -1,7 +1,7 @@
 import type { Decision } from "../../domain/ingest/resolve";
 import { NO_AMOUNT_NOTE, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
 import { plainText } from "../plain-text";
-import { KIND_LABEL, STATUS_TEXT, type DecisionView } from "./DecisionRow";
+import { becauseLines, KIND_LABEL, STATUS_TEXT, type DecisionView } from "./DecisionRow";
 
 // The facts review as plain text (Task 9q, sub-task 3, 2026-11-30), so that a person can compare a run with a case
 // offline. Code builds it from the review in memory, in the order of the review. The text holds case data, so it goes
@@ -36,6 +36,7 @@ function decisionLines(rows: readonly { decision: Decision; view: DecisionView }
     const lines = [`D${decision.number} ${KIND_LABEL[view.kind]}: ${name}. State: ${status}${status.endsWith(".") ? "" : "."}${value === null ? "" : ` Value: ${value}.`}`];
     for (const quote of view.quotes) lines.push(`  Fact: "${quote.text}"${quote.locator === null ? "" : ` (${quote.locator})`}`);
     if (view.choices !== undefined && view.choices.length > 0) lines.push(`  Values of the facts: ${view.choices.join(", ")}`);
+    for (const line of becauseLines(view.because ?? [])) lines.push(`  ${line}`);
     if (view.message !== null) lines.push(`  Message from the platform: ${view.message}`);
     for (const note of view.notes) lines.push(`  Note: ${note}`);
     return lines;

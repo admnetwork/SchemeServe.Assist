@@ -8,6 +8,7 @@ import { isLongList } from "./long-lists";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper } from "./rule-match";
 import { isPlaceholder, optionLabels, setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
+import type { ShownBecause } from "./shown-because";
 
 // The decisions of the facts review (slice 5 Task 6, spec A4). Each blocking issue that the person can settle with the
 // question's own control becomes a decision: a value that fits no option, a gate with no answer, two facts that
@@ -99,6 +100,9 @@ export type Decision = {
   closed: Closed | null;
   // Fixed text for the kind. The fields hold the names and values.
   message: string;
+  // Which answers put the question of a required or an invalid decision in play (Task 9s). Present only when code is
+  // certain. withShownBecause (shown-because.ts) sets it from the current answers.
+  shownBecause?: ShownBecause;
 } & DecisionDetail;
 
 export type ResolveOptions = {

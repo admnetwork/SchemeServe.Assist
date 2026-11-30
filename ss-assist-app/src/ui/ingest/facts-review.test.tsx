@@ -491,3 +491,28 @@ describe("the facts review with Clef in a drop-down", () => {
     expect(checkBodies(api)[1].answers).toContainEqual({ questionName: "PolicyholderType", value: "Micro Enterprise customer" });
   });
 });
+
+// Task 9s (Nic, 2026-11-30): a required decision says which answer puts its question in play, and the line follows
+// the answer.
+describe("the facts review: the answer that puts a required question in play", () => {
+  const because = (source: string) => `Shown because Do you require legal expenses cover? (Legal_Expenses_Required) is Yes, ${source}.`;
+
+  function line(name: string, text: string) {
+    return row(name).queryByText((_, element) => element?.tagName === "P" && element.textContent === text);
+  }
+
+  it("names Clef's choice, then the person's answer, and the decision goes when the question leaves play", async () => {
+    await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 2 choices Clef made" }));
+    await waitFor(() => expect(decisionNames()).toContain("D6 LegalNotes"));
+    expect(line("D6 LegalNotes", because("from Clef's choice"))).toBeTruthy();
+    // The other decisions have no trigger, so they have no line.
+    expect(row("D5 YearBuilt").queryByText(/^Shown because/)).toBeNull();
+
+    fireEvent.click(row("D4 Legal_Expenses_Required").getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(line("D6 LegalNotes", because("from your answer"))).toBeTruthy());
+
+    fireEvent.click(row("D4 Legal_Expenses_Required").getByRole("button", { name: "No" }));
+    await waitFor(() => expect(decisionNames()).not.toContain("D6 LegalNotes"));
+  });
+});

@@ -10,6 +10,7 @@ import type { CoverField, Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { acceptClef, acceptDerived, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
+import { shownBecauseOf, withShownBecause, type ShownBecause } from "../../domain/ingest/shown-because";
 import type { DeriveRefusal } from "../../domain/ingest/derived";
 import { buildReview, factLocation, keepDecisions, openFactIds, optionLabels, withoutMarked, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
 import { submissionSource, type Submission } from "../../domain/ingest/submission";
@@ -34,7 +35,7 @@ import { parseControlType } from "../../domain/question-set/control-types";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { CaseAnswer } from "../../domain/rule-test/case";
 import { failureReason } from "../text";
-import { DECISION_TEXT, type DecisionView, type LookupState } from "./DecisionRow";
+import { DECISION_TEXT, type BecauseCondition, type DecisionView, type LookupState } from "./DecisionRow";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, sampleSubmission } from "../../domain/ingest/sample-review";
 import { isLongList } from "../../domain/ingest/long-lists";
 import { namedLookupIds } from "../../domain/ingest/mapping-context";
@@ -232,7 +233,7 @@ export function decisionView(
   decision: Decision,
   context: {
     text: string;
-    facts: ReadonlyMap<string, { quote: string; quoteParts?: readonly string[] }>;
+    facts: ReadonlyMap<string, { quote: string; quoteParts?: readonly string[]; label?: string }>;
     labels: ReadonlyMap<string, ReadonlyMap<string, string>>;
     invalid: ReadonlyMap<string, string>;
     clefFailed: ReadonlySet<string>;
@@ -323,7 +324,23 @@ export function decisionView(
     labels: decision.formName === null ? undefined : context.labels.get(fold(decision.formName)),
     // A conflict of a misfit and a fitted answer has no values to offer, so the row shows every option (review R1 of 9q).
     choices: decision.kind === "conflict" && decision.values.length > 0 ? decision.values : undefined,
+    ...(decision.shownBecause === undefined ? {} : { because: becauseOf(decision.shownBecause, context) }),
   };
+}
+
+// The reason of a decision for its row (Task 9s). A fact gets its label and the line of its quote. A fact that the
+// review does not have gives no source.
+function becauseOf(shown: ShownBecause, context: Parameters<typeof decisionView>[1]): BecauseCondition[][] {
+  return shown.map((branch) =>
+    branch.map((condition): BecauseCondition => {
+      const { source } = condition;
+      if (source === null || source.kind !== "fact") return { ...condition, source };
+      const fact = context.facts.get(source.factId);
+      if (fact === undefined) return { ...condition, source: null };
+      const span = factLocation(context.text, fact, context.visionPages).quote;
+      return { ...condition, source: { kind: "fact", factId: source.factId, label: fact.label ?? source.factId, line: span === null ? null : span.line } };
+    }),
+  );
 }
 
 export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options) {
@@ -496,7 +513,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   );
   // keepDecisions is pure. The same inputs give the same numbers, so the numbers of this render are the ones saved.
   const kept = useMemo(() => keepDecisions(registry, resolved, draft), [registry, resolved, draft]);
-  const decisions = kept.decisions;
+  // Task 9s: the answers that put the question of a required or an invalid decision in play. Code works them out from
+  // the answers that checkMapping uses for the decisions: the defaults, the mapped facts, and the decided answers.
+  const shown = useMemo(
+    () => (loaded && reviewSource && mapped ? shownBecauseOf(loaded.set, quoteType, { defaults, caseAnswers: base, answers: mapped.answers, draft }) : null),
+    [loaded, reviewSource, mapped, quoteType, defaults, base, draft],
+  );
+  const decisions = useMemo(() => (shown === null ? kept.decisions : withShownBecause(kept.decisions, shown)), [kept, shown]);
   useEffect(() => {
     // Save only when a decision is new. A closed decision that leaves the resolved list shows in its saved form, and
     // keepDecisions works out its closed state from the draft again.

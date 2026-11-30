@@ -83,4 +83,12 @@ describe("reviewText", () => {
     const line = reviewText(review, rows.slice(0, 0), new Map()).split("\n").find((item) => item.startsWith("- Loss of licence:"));
     expect(line).toContain("Note: The amount of this fact goes to no question.");
   });
+
+  it("copies the line that says which answer puts a required question in play", () => {
+    const { review, rows } = sample();
+    const row = rows[0]!;
+    const view = { ...row.view, because: [[{ name: "Exempt", text: "Are all paid below the threshold?", value: "No", source: { kind: "fact" as const, factId: "f2", label: "Below threshold", line: 2 } }]] };
+    const lines = reviewText(review, [{ decision: row.decision, view }], new Map()).split("\n");
+    expect(lines).toContain("  Shown because Are all paid below the threshold? (Exempt) is No, from the fact Below threshold (line 2).");
+  });
 });

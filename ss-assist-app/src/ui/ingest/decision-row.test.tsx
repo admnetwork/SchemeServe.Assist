@@ -373,3 +373,33 @@ describe("DecisionRow with a derived value", () => {
     expect(screen.getByText("Code had worked out 50 to 59.")).toBeTruthy();
   });
 });
+
+// Task 9s (Nic, 2026-11-30): the row says which answer puts its question in play, with a link to the fact.
+describe("DecisionRow: the answer that puts the question in play", () => {
+  it("shows the line, and the fact link shows the fact without a select of the row", () => {
+    const view = {
+      ...manualRowView(makeRow({ name: "RefNumber", text: "Reference number" })),
+      because: [[{ name: "Exempt", text: "Are all paid below the threshold?", value: "No", source: { kind: "fact" as const, factId: "f2", label: "Below threshold", line: 2 } }]],
+    };
+    const onShowFact = vi.fn();
+    const onSelect = vi.fn();
+    render(<DecisionRow number={4} view={view} values={{}} onAnswer={vi.fn()} onSelect={onSelect} onShowFact={onShowFact} />);
+    const row = within(screen.getByRole("group", { name: "D4 RefNumber" }));
+    const line = row.getByText((_, element) => element?.tagName === "P" && element.textContent === "Shown because Are all paid below the threshold? (Exempt) is No, from the fact Below threshold (line 2).");
+    expect(line).toBeTruthy();
+    fireEvent.click(row.getByRole("button", { name: "Show the fact Below threshold" }));
+    expect(onShowFact).toHaveBeenCalledWith("f2");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("shows the fact as plain text when the row has no fact link", () => {
+    const view = {
+      ...manualRowView(makeRow({ name: "RefNumber" })),
+      because: [[{ name: "Exempt", text: null, value: "No", source: { kind: "fact" as const, factId: "f2", label: "Below threshold", line: null } }]],
+    };
+    render(<DecisionRow number={4} view={view} values={{}} onAnswer={vi.fn()} />);
+    const row = within(screen.getByRole("group", { name: "D4 RefNumber" }));
+    expect(row.getByText((_, element) => element?.tagName === "P" && element.textContent === "Shown because Exempt is No, from the fact Below threshold.")).toBeTruthy();
+    expect(row.queryByRole("button", { name: /Show the fact/ })).toBeNull();
+  });
+});
