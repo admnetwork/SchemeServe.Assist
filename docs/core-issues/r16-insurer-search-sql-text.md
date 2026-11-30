@@ -8,7 +8,7 @@ timestamp: 2026-11-30T00:00:00Z
 
 # R16: The insurer search puts its text into the SQL
 
-Status: stub. Not raised yet. Nic raises it with the Core team. Priority: high, because it is a security defect and it is on every environment, live included.
+Status: done on master, `96789ef9a` (SCH-9476), 2026-11-30. Nic raised it on 2026-11-30. Priority: high until the fix is on every environment, live included.
 
 ## Problem
 
@@ -25,7 +25,7 @@ Core at commit `e4dafc793`, master, 2026-11-26.
 | `SchemeServe.InsurersApi/DAL/InsurersDb.cs:59-63` | When `options.Search` is not empty, the code adds `LIKE '%{options.Search}%'` for `Name` and for `Fullname` to the `WHERE` text. |
 | `SchemeServe.DataLookupsApi/DAL/DataLookupDb.cs:63`, `:95` | The lookup search sets `param["Search"] = $"%{search}%"` and the SQL uses `LIKE @Search`. |
 
-A search of Core for the same pattern (`LIKE '%{`) found it in `InsurersDb.cs` only. Other forms of text in SQL were not searched.
+A search of Core for the same pattern (`LIKE '%{`) found it in `InsurersDb.cs` only. A wider search on 2026-11-30 for other forms of request text in SQL found [R17](/docs/core-issues/r17-data-lookup-contains-sql-text.md) and [R18](/docs/core-issues/r18-default-setting-key-sql-text.md).
 
 ## Proposed change
 

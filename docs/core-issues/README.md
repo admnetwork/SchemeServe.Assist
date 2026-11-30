@@ -1,9 +1,9 @@
 ---
 type: Reference
 title: Core Requests
-description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R16, with a link to the detail of each.
+description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R18, with a link to the detail of each.
 tags: [api, reference]
-timestamp: 2026-11-26T00:00:00Z
+timestamp: 2026-11-30T00:00:00Z
 ---
 
 # Core Requests
@@ -30,4 +30,6 @@ Give the next request the next free number.
 | R13 | The quote routes with a `{requestId}` create their answer list before they add to it. | [R13](/docs/core-issues/r13-quote-request-id-routes-null-answers.md) | Stub. Not raised yet. |
 | R14 | `POST /clients` keeps the `AgentId` of the body for a master user. | [R14](/docs/core-issues/r14-client-post-overwrites-agent.md) | Stub. Not raised yet. |
 | R15 | A choice default is stored as plain text, so that Core's options check accepts it. | [R15](/docs/core-issues/r15-default-html-entity.md) | Stub. Not raised yet. Assist works around it (Task 9q). |
-| R16 | `GET /insurers/` passes its `Search` text as a SQL parameter. Security. | [R16](/docs/core-issues/r16-insurer-search-sql-text.md) | Stub. Not raised yet. Nic raises it. Assist sends no search to the route. |
+| R16 | `GET /insurers/` passes its `Search` text as a SQL parameter. Security. | [R16](/docs/core-issues/r16-insurer-search-sql-text.md) | Done on master, `96789ef9a` (SCH-9476), 2026-11-30. Assist sends no search to the route. |
+| R17 | The data lookup `contains` routes pass the route value as a SQL parameter. Security. | [R17](/docs/core-issues/r17-data-lookup-contains-sql-text.md) | Stub. Not raised yet. Nic raises it. Assist does not call the routes. |
+| R18 | `POST /sites/defaultsetting` passes the `Key` as a SQL parameter. Security, admin-only route. | [R18](/docs/core-issues/r18-default-setting-key-sql-text.md) | Stub. Not raised yet. Low priority. |
