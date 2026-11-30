@@ -50,7 +50,7 @@ describe("the local file source", () => {
     const read = await source.conventionSourceFor(fakeApi({})).rows("labs", 2313);
     expect(read?.name).toBe("dev-conventions/2313.json");
     expect(read?.rows.map((row) => row.question)).toContain("2313AgeBuildDB");
-    expect(read?.rows).toHaveLength(5);
+    expect(read?.rows).toHaveLength(6);
     // A scheme with no file gives no rows.
     expect(await source.localConventionSource().rows("labs", 71616)).toBeNull();
   });
