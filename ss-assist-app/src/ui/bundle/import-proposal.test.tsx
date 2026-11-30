@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BLOCKED_UNITS, keyOf, MANIFEST, plan, RESOLVING, reviewOf, TARGET } from "../../../test/import-plan";
+import { importProposal, NO_EDITS, planUnitKey, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
+import { validateProposal } from "../../domain/validate-proposal";
+import { mappingReply } from "./ImportPanel";
+import { ImportProposal } from "./ImportProposal";
+import { MappingReview } from "./MappingReview";
+
+// Slice 7 Task 8: the import proposal in the panel (artboards E12 and E13), the group "Broken on the source too" in
+// the mapping review, and a name or an id on each form field. Synthetic data only.
+
+afterEach(cleanup);
+
+function renderProposal(built: ImportPlan, edits: ImportEdits = NO_EDITS, onEdit = vi.fn()) {
+  const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+  render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={edits} onEdit={onEdit} />);
+  return onEdit;
+}
+
+function fieldsWithoutName(): string[] {
+  return [...document.querySelectorAll("input, select, textarea")].filter((field) => !field.getAttribute("id") && !field.getAttribute("name")).map((field) => field.outerHTML);
+}
+
+function namesOf(): string[] {
+  return [...document.querySelectorAll("input, select, textarea")].flatMap((field) => {
+    const name = field.getAttribute("name");
+    return name ? [name] : [];
+  });
+}
+
+describe("The mapping review", () => {
+  it("lists the references broken on the source too in their own group, and they do not count as open", () => {
+    render(<MappingReview schemeName="Synth Home" sourceEnvironment="labs" environment="dev" review={reviewOf()} insurers={TARGET.insurers} lookups={TARGET.lookups} onChoose={() => {}} />);
+    const group = within(screen.getByRole("list", { name: "Broken on the source too" }));
+    expect(group.getByRole("listitem", { name: "Endorsement END8" })).toBeTruthy();
+    expect(group.getByRole("listitem", { name: "Template Missing Doc" })).toBeTruthy();
+    expect(group.getAllByText("Broken on the source too").length).toBeGreaterThan(0);
+  });
+
+  it("gives every form field an id or a name, and no name twice", () => {
+    const review = reviewOf([...RESOLVING, [keyOf("primary-category", 4), { kind: "use", target: { id: 6, name: "" } }]]);
+    render(<MappingReview schemeName="Synth Home" sourceEnvironment="labs" environment="dev" review={review} insurers={TARGET.insurers} lookups={TARGET.lookups} onChoose={() => {}} />);
+    expect(document.querySelectorAll("input, select").length).toBeGreaterThan(5);
+    expect(fieldsWithoutName()).toEqual([]);
+    const names = namesOf();
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("turns Build the proposal on, and calls onBuild", () => {
+    const onBuild = vi.fn();
+    render(
+      <MappingReview schemeName="Synth Home" sourceEnvironment="labs" environment="dev" review={reviewOf()} insurers={TARGET.insurers} lookups={TARGET.lookups} onChoose={() => {}} onBuild={onBuild} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(onBuild).toHaveBeenCalledOnce();
+  });
+});
+
+describe("The conversation line after Map to", () => {
+  it("says that the counts are of the first mapping, so that it does not go stale after a choice", () => {
+    const text = mappingReply(reviewOf(), "dev");
+    expect(text).toMatch(/first mapping/);
+    expect(text).toMatch(/broken on the source too/);
+    expect(text).toMatch(/mapping review shows the current counts/);
+  });
+});
+
+describe("The import proposal", () => {
+  it("shows a blocked proposal with Confirm off, and names what blocks it", () => {
+    renderProposal(plan());
+    expect(screen.getByText(/^Blocked/)).toBeTruthy();
+    const confirm = screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    expect(screen.getAllByText(/Insurer Calder Re/).length).toBeGreaterThan(0);
+  });
+
+  it("leaves out each unit that needs an open mapping with one button", () => {
+    const onEdit = renderProposal(plan(RESOLVING));
+    const group = within(screen.getByRole("group", { name: "Insurer 12" }));
+    fireEvent.click(group.getByRole("button", { name: /Leave out the 1 unit/ }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ leftOutUnits: [planUnitKey({ kind: "rule", sourceId: 45 })] }));
+  });
+
+  it("shows a ready proposal, and says that Confirm writes nothing yet", () => {
+    renderProposal(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS });
+    expect(screen.getByText(/^Ready/)).toBeTruthy();
+    const confirm = screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    expect(screen.getByText(/writes nothing yet/)).toBeTruthy();
+  });
+
+  it("lists each step with its count, its dependencies, and a control to leave it out", () => {
+    const onEdit = renderProposal(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS });
+    const steps = within(screen.getByRole("list", { name: "Steps" }));
+    const rules = within(steps.getByRole("listitem", { name: "Step 9" }));
+    expect(rules.getByText("Create 3 rules from rules-1.json")).toBeTruthy();
+    expect(rules.getByText(/depends on steps 1, 2, 3, 6 and 7/)).toBeTruthy();
+    fireEvent.click(rules.getByRole("checkbox", { name: "Include step 9" }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ leftOutSteps: ["rules:rules-1.json"] }));
+  });
+
+  it("lets the person rename the scheme, remove an insurer, add an insurer, and turn Publish on", () => {
+    const onEdit = renderProposal(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS });
+    fireEvent.change(screen.getByLabelText("Name of the new scheme"), { target: { value: "Synth Home 2027" } });
+    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ schemeName: "Synth Home 2027" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Calder Re" }));
+    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ removedInsurers: [keyOf("insurer", 9)] }));
+    fireEvent.change(screen.getByLabelText("Add an insurer of dev"), { target: { value: String(TARGET.insurers[1].id) } });
+    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ addedInsurers: [TARGET.insurers[1]] }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Publish/ }));
+    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ publish: true }));
+  });
+
+  it("lists the units left out with the reason, and the references broken on the source too", () => {
+    renderProposal(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS });
+    const left = within(screen.getByRole("list", { name: "Units left out" }));
+    expect(left.getByText(/Page Flood/)).toBeTruthy();
+    expect(left.getAllByRole("button", { name: /Put back/ }).length).toBe(3);
+    const broken = within(screen.getByRole("list", { name: "References broken on the source too" }));
+    expect(broken.getByText(/END8/)).toBeTruthy();
+  });
+
+  it("gives every form field an id or a name, and no name twice", () => {
+    renderProposal(plan(RESOLVING));
+    expect(fieldsWithoutName()).toEqual([]);
+    const names = namesOf();
+    expect(new Set(names).size).toBe(names.length);
+  });
+});
