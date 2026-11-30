@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { q } from "../../../test/property-owners-set";
+import { q, rule, show } from "../../../test/property-owners-set";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
@@ -29,8 +29,15 @@ function scheme() {
 
 // With roofType, the set adds a required drop-down of seven options that no fact answers. With longLists,
 // PolicyholderType and POL_Required get more than six options, so each shows as a drop-down.
-function questionSetOf(roofType = false, longLists = false) {
+// With premiumNotes, a required PremiumNotes question shows when Target_Premium is 4200, the value of the first of the
+// two facts that conflict on it (review R1 of Task 9s).
+function questionSetOf(roofType = false, longLists = false, premiumNotes = false) {
   const set = sampleReviewSet();
+  if (premiumNotes) {
+    const claims = set.questionPages.find((item) => item.questionPageId === "Claims")!;
+    claims.questions.push(q("PremiumNotes", "Text", { required: true, text: "Premium notes" }));
+    claims.questionTriggers.push(show("PremiumNotes", rule("Target_Premium", "EQUAL", "String", "4200")));
+  }
   if (longLists) {
     const extra = ["Extra 1", "Extra 2", "Extra 3", "Extra 4", "Extra 5"].map((value) => ({ key: value, value }));
     for (const name of ["PolicyholderType", "POL_Required"]) {
@@ -57,9 +64,15 @@ function checkReply(body: Body, invalidName: boolean) {
   return { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, status: valid ? "Valid" : "Invalid", pages: {}, questions };
 }
 
-function routes({ invalidName = false, roofType = false, live = false, longLists = false }: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean } = {}) {
+function routes({
+  invalidName = false,
+  roofType = false,
+  live = false,
+  longLists = false,
+  premiumNotes = false,
+}: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean; premiumNotes?: boolean } = {}) {
   const DEV = live ? LIVE : "https://api.dev.schemeserve.com";
-  const questionSet = () => questionSetOf(roofType, longLists);
+  const questionSet = () => questionSetOf(roofType, longLists, premiumNotes);
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: live ? "live" : "dev", accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
@@ -514,5 +527,25 @@ describe("the facts review: the answer that puts a required question in play", (
 
     fireEvent.click(row("D4 Legal_Expenses_Required").getByRole("button", { name: "No" }));
     await waitFor(() => expect(decisionNames()).not.toContain("D6 LegalNotes"));
+  });
+});
+
+// Review R1 of Task 9s: of two facts that conflict on the controlling question, the body sends the first until the
+// person picks. The Required decision follows the first value, and no line shows while the conflict is open.
+describe("the facts review: a conflict on the controlling question", () => {
+  function line(name: string, text: string) {
+    return row(name).queryByText((_, element) => element?.tagName === "P" && element.textContent === text);
+  }
+
+  it("asks the question that the first value puts in play, with no line until the person picks", async () => {
+    await openSample(routes({ premiumNotes: true }));
+    await waitFor(() => expect(decisionNames()).toContain("D6 PremiumNotes"));
+    expect(row("D6 PremiumNotes").queryByText(/^Shown because/)).toBeNull();
+
+    fireEvent.click(row("D3 Target_Premium").getByRole("button", { name: "4200" }));
+    await waitFor(() => expect(line("D6 PremiumNotes", "Shown because Target premium (Target_Premium) is 4200, from your answer.")).toBeTruthy());
+
+    fireEvent.click(row("D3 Target_Premium").getByRole("button", { name: "4500" }));
+    await waitFor(() => expect(decisionNames()).not.toContain("D6 PremiumNotes"));
   });
 });
