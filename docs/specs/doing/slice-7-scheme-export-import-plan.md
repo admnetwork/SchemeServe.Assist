@@ -629,16 +629,29 @@ Notes for Nic (no code change):
 
 Added by Nic on 2026-11-30, after Task 10. Task 10 creates the scheme with its name, primary category, insurers, and `colourRef: ""` only, because the bundle holds no other scheme field.
 
-**Description:** The export adds the base fields of the source scheme and its `schemeSettings` list to `BundleScheme`, with every id removed. The scheme create of the import sends them, less every source id, and reads them back.
+Status: export half done, merged to `main` on 2026-11-30. Branch `feat/slice-7-scheme-settings-export`, commits `7d84b46` (RED), `17292e9`, `e455b68` (RED), `f4257fc`. The import half is open.
 
-Facts to build on:
-- `SchemeInput` takes the base fields of `SchemeBase` and `SchemeSettings` (`SchemesApi/Models/Schemes/Scheme.cs:13-94`, `:96-110`). Core saves the settings after the scheme (`SchemesApi/BLL/SchemesService.cs:41-51`).
-- The experiment's probe on dev (`ss-intent-assistant/docs/api-shape.md:415`): `colourRef` must be sent, and `""` is accepted. Core stores the settings as sent, with no defaults, so a copy sends the whole source list. Never send `schemeId`, `accountId`, `masterAccountId`, the `createdBy*` and `modifiedLast*` fields, `currencyCode`, `salesTypeComputed`, or `sharedToMasterAccountId`. `GET /schemes/{id}` does not give every input field, so the export holds only the fields that the read gives.
+**Description:** `BundleScheme` gets the base fields and the settings of the scheme from `GET /schemes/{id}`, filtered to what `POST /schemes/` takes. `schemeRecord` in `src/domain/bundle/scheme-record.ts` builds it. `isSchemeField` and `isSchemeSetting` are the one test of what a bundle may hold; `checkBundle` and `buildManifest` use them. Each source id stays in its own field. The bundle holds scheme configuration only. Each field or setting that names a person or an account, or whose meaning is not known, is left out; the manifest lists it with a code, and `summary.md` gives the fixed text of that code. The import half: the scheme create sends the fields and settings, less every source id, and reads them back.
+
+Facts from Core at `e4dafc793`:
+- The read gives `Scheme` (`SchemesApi/Models/Schemes/Scheme.cs:136-174`). Most base fields have `DefaultValueHandling.Ignore`, so the read leaves out a false flag, a 0 number, and a null text.
+- `SchemeInput` takes the `SchemeBase` fields, `Insurers`, `SchemeSettings`, and `PrimaryCategoryId` (`:96-110`).
+- Settings are `{key, value}` (`Models/Schemes/SchemeSetting.cs:10-15`). Core stores them as sent and does not validate them (`BLL/SchemeSettingsValidator.cs:40-47`).
+- The read gives only the settings that the reader's access group can see (`BLL/SchemeSettingsService.cs:27-37`). Core marks every setting except `AddressLookup` for AdmSuperUsers (`SchemeSettingsValidator.cs:162-275`). The create gives each setting AdmSuperUsers (`SchemeSetting.cs:14`). So an export by an Administrator holds at most `AddressLookup`. The Read card warns about this, and so does `summary.md`.
+- `OnCoverUserMode` `Select_people` and `Only_me` check a user list and the creator of the scheme (`QuoteApi/BLL/CaseRecordCreationService.cs:2545-2559`). `CustomSchemeVisibility` uses the users allocated to the scheme (`:2160-2185`). None of these lists move, and `summary.md` says so.
+- For the import half: a field that is absent on read gets the create default, false, 0, or null, but `LCID` gets 2057 (`Scheme.cs:57-58`). Import must send `colourRef`, as `""` when absent (experiment `docs/api-shape.md`, `POST /schemes`). Import adds `secondary-category` to `SAME_ID_KINDS` and sends it only when present (Nic, 2026-11-30).
+
+Nic's answers of 2026-11-30: the secondary category keeps its id; setting keys that Core does not define are left out and listed; `schemeSetLiveDate` and `isSharedScheme` go as fields; the Read card warns a user who is not an AdmSuperUser. The manager left out `FinanceProvider` (`scheme:unknown-meaning`), because no Core code reads it; Nic can overrule.
 
 **Acceptance criteria:**
-- [ ] The bundle holds the base fields and the settings of the source scheme, with no id of the source.
-- [ ] The scheme create sends them, and the write check finds no source id in the body. A test with offset target ids proves it.
-- [ ] The read-back compares each field and each setting with the bundle.
+- [x] `BundleScheme` holds `fields` (`{name, value}`), `settings` (`{key, value}`), `leftOut`, and `secondaryCategory` as a source id apart from `fields`.
+- [x] `schemeSetLiveDate` and `isSharedScheme` go as fields. `schemeSetLiveById` is never in the bundle (Nic, 2026-11-30).
+- [x] These are left out, each with a code: `DefaultStatusChangeAllEmailTo`, `DocumentTemplateForDD`, `FinanceProvider`, unknown setting keys, email values, and a second value of one key.
+- [x] `checkBundle` refuses an unknown or left-out setting key, an email value, a key or a field twice, a field that the create does not take, and a left-out reason that is not the text of its code. The new parts are optional, so a version-1 bundle still loads.
+- [x] The manifest still has no field for a user name, an account, or a token.
+- [x] `summary.md` gives the counts, each item left out with the text of its code, the access-group note, and the `OnCoverUserMode` and `CustomSchemeVisibility` notes. The Read card warns a user who is not an AdmSuperUser.
+- [ ] Import half: the scheme create sends the fields and settings and `colourRef`, maps the secondary category by the same id, and the write check finds no source id in the body. A test with offset target ids proves it.
+- [ ] Import half: the read-back compares each field and each setting with the bundle.
 
 **Verification:**
 - [ ] Tests pass: `pnpm test`
