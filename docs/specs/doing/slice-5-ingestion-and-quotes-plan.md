@@ -916,6 +916,18 @@ Status: merged to `main` as `ac08085` (2026-11-30). The review fixes are built o
 - R3 (a tick reading that goes to the body) is not changed here. Task 9v builds Nic's decision.
 - Tests: RED commit `40de781`. After it, the E3 hash test has the new hash. Nic's labs run shows whether 2313yrstradeexpDB gets a decision.
 
+#### Task 9v: Code proves the column of a tick box
+
+Status: planned 2026-11-30. Nic's decision of 2026-11-30 on review point R3 of Task 9t ("Code proves the column"). Today a mapped value of a tick-box fact goes to the body when the model read the column header, such as Yes for "CCTV [x] [ ]" under a header "Yes No". Code does not check that reading.
+
+1. **When the proof applies.** A mapped disposition of a fact whose quote pieces hold a tick box of the transcript (`[x]` or `[ ]`), when the fact value is not itself in a quote piece as a whole token, and the fact value is not tick marks only (Task 9t).
+2. **The proof.** Code finds the fact's quote in the submission at one place only, and reads the line that holds its boxes. Exactly one box of the quote span is marked. Code goes up from that line, at most a fixed number of lines, to the nearest line with no box that holds at least two option words (Yes, No, Y, N, N/A, in any order). A page marker, a blank line, or a box line whose boxes do not stand under the header words ends the search with no header. Each box of the quote span must stand under its own header word: the nearest word of the header line by column centre, with no other word as near, and the box overlaps that word by column. The word above the marked box is the reading.
+3. **Proven.** When the reading equals the fact value (folded, with no inverse for a negative statement), the mapped values go to the body as today. The proof covers the box reading only. A condition answer or a conversion of the fact, such as "The business is not self contained [ ] [x]" to a Yes, keeps its own path.
+4. **Not proven.** No header, two marks, a box between two words, a header word that is not the fact value, or a quote at more than one place: each mapped answer of the fact becomes a decision with the model's value preselected. It waits for the person's accept and never goes to the body before it. The note says "Code cannot prove which column the marked box stands for." The accept is the person's answer. Clef gets no call.
+5. **Tests.** Synthetic layouts: a "Yes No" header on its own line with boxes on later lines; a wrapped label with boxes on the upper line; "No Yes"; a page break between the header and the boxes; two marks; a box between two words; a header word that is not the value; a two-column header; a negative statement with a condition answer.
+
+**Acceptance:** the full suite passes; in Nic's next labs run, each tick-box answer either is proven or waits for his accept.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
