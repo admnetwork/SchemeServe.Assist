@@ -1201,7 +1201,7 @@ The real form after the second review (counts only): 2 of 5 pages read (3 and 4)
 
 #### Task 18e: Page 1 of the architects form
 
-Status: built on branch `fix/slice-5-form-page1`, not merged. Found 2026-11-30 with the real architects' proposal form of Task 18d (counts and coordinates only).
+Status: merged to `main` as `02ecdfe` on 2026-11-30. The vision pairing proposal is built on `fix/slice-5-vision-pairing` and merged with it.
 
 **Cause of page 1.** Page 1 was not read with `column-shift`. The cause is not a field value or a box. The page has 16 items of invisible text (render mode 3) in 2 fonts that the page draws only in that mode. 12 of them lie on visible headings and body text: on the same line, with nearly the same x range. `getTextContent` of pdf.js gives invisible text like visible text, so each line held two copies. On the grid of the page (character width 3.66 pt), the second copy starts in the column of the first. It is pushed past the end of the first copy, and the items after it are pushed too. 4 lines with no box gave a pushed item: the title (two items of 46 characters at column 0), a heading, and two body lines. With any one of the 7 boxes on the page, the guard of Task 18b refuses the page.
 
@@ -1212,7 +1212,9 @@ Status: built on branch `fix/slice-5-form-page1`, not merged. Found 2026-11-30 w
 2. `layoutPdf` leaves out an invisible item that lies on a visible printed item of its line: within 0.3 text heights of its baseline, and with overlapping x ranges. An invisible item on no visible text stays, such as the text layer of a scan. A copy that is not marked invisible keeps the guard.
 3. Nic decided on 2026-11-30 to raise the R1 owner distance of Task 18d from 1.6 to 3.5 text heights. The other two conditions stay. A value 3.2 text heights under its label reads. The probe with the value midway between two labels, and a value 3.6 text heights under its label, still refuse.
 
-**Proposal (vision check, not built).** In `collect` of `page-vision.ts`, pair the boxes of one row as the reply check pairs the marks of a line: all with the word before them, or all with the word after them, whichever pairs more boxes. A tie gives the boxes no word, so the page is "not checked". With the fix above, page 1 no longer goes to the vision model.
+**Vision proposal (built).** In `collect` of `page-vision.ts`, pair the boxes of one row as the reply check pairs the marks of a line: all with the word before them, or all with the word after them, whichever pairs more boxes. A tie gives the boxes no word, so the page is "not checked". With the fix above, page 1 no longer goes to the vision model.
+
+Built on branch `fix/slice-5-vision-pairing` on 2026-11-30 (Nic approved). A side counts a box only when its word is right beside it, within 3 text heights. A row with no word right beside any box keeps the rule of Task 18c: the nearest word on the left, else on the right. So a Yes column and a Yes and No table row pair as before. Synthetic tests cover the measured row, a row of 5 boxes each after its word, a row of boxes each before its word, and a tie.
 
 **The real form after the fix (counts only):**
 
@@ -1227,7 +1229,6 @@ Status: built on branch `fix/slice-5-form-page1`, not merged. Found 2026-11-30 w
 All 5 pages read, and the source row counts 97 values, against 51 before. On page 1, 12 invisible items are left out, and 4 that lie on no visible text stay. Pages 4 and 5 keep their 5 and 3 invisible items, which lie on no visible text. All 19 first value lines of page 1 share a line with printed text. On page 5, the 4 text values stand under their labels (R1).
 
 **Open points:**
-- The vision proposal above. Nic decides.
 - Invisible text on no visible text stays in the transcript, as before. It can hold text that the page does not show. Nic decides whether to leave out all invisible text. A scan with a text layer would then go to the vision model.
 - The vision check still reads the option words from all items, the invisible ones too.
 

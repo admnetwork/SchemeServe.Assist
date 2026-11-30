@@ -82,6 +82,47 @@ describe("optionWords", () => {
     expect(pageOptions({ page: 1, items })).toEqual({ options: [], complete: false });
   });
 
+  // Task 18e: the boxes of one row pair as the reply check pairs the marks of a line. All boxes take the word before
+  // them, or all take the word after them, whichever pairs more boxes. Synthetic layout with the measured gaps of the
+  // row: a word of 3 characters, box 1 13.2 pt after it, a word of 2 characters 8.4 pt after box 1, then box 2.
+  const measuredRow = () => {
+    const box1 = 40 + 11 + 13.2;
+    const word2 = box1 + 9 + 8.4;
+    const box2 = word2 + 7.3 + 17.1;
+    return [item("Yes", 40, 700, "Calibri", 10, 11), item(EMPTY, box1, 700, D, 10, 9), item("No", word2, 700, "Calibri", 10, 7.3), item(TICKED, box2, 700, D, 10, 9)];
+  };
+
+  it("pairs each box of a row with the word before it, when the second word is nearer the first box (Task 18e)", () => {
+    expect(pageOptions({ page: 1, items: measuredRow() })).toEqual({ options: [w("Yes", "empty"), w("No", "ticked")], complete: true });
+  });
+
+  it("reads the measured row when the reply gives each box after its word (Task 18e)", () => {
+    const { options, complete } = pageOptions({ page: 1, items: measuredRow() });
+    expect(judgePage("column-shift", ["Yes [ ] No [x]"], options, complete)).toEqual({ status: "read" });
+  });
+
+  it("pairs a row of 5 boxes, each after its word, with the word before each box", () => {
+    const words = ["Brick", "Stone", "Timber", "Steel", "Other"];
+    const items = words.flatMap((word, index) => [item(word, 40 + index * 80, 700, "Calibri", 10, 30), item(index === 2 ? TICKED : EMPTY, 74 + index * 80, 700, D, 10, 9)]);
+    expect(pageOptions({ page: 1, items })).toEqual({ options: words.map((word, index) => w(word, index === 2 ? "ticked" : "empty")), complete: true });
+  });
+
+  it("pairs a row where each box stands before its word, when the first word is nearer the second box", () => {
+    const items = [item(EMPTY, 40, 700, D, 10, 9), item("Yes", 66.1, 700, "Calibri", 10, 11), item(TICKED, 85.5, 700, D, 10, 9), item("No", 107.7, 700, "Calibri", 10, 7.3)];
+    expect(pageOptions({ page: 1, items })).toEqual({ options: [w("Yes", "empty"), w("No", "ticked")], complete: true });
+  });
+
+  it("gives no word to the boxes of a row that pairs as many boxes with the word before them as with the word after them", () => {
+    const items = [
+      item("Yes", 200, 700, "Calibri", 10, 15),
+      item(EMPTY, 218, 700, D, 10, 8),
+      item("No", 232, 700, "Calibri", 10, 10),
+      item(TICKED, 245, 700, D, 10, 8),
+      item("Maybe", 259, 700, "Calibri", 10, 25),
+    ];
+    expect(pageOptions({ page: 1, items })).toEqual({ options: [], complete: false });
+  });
+
   it("gives no word for a page with no box", () => {
     expect(optionWords({ page: 1, items: [item("Name", 40, 700), item("A. Sample", 150, 700)] })).toEqual([]);
   });

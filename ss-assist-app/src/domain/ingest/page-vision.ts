@@ -6,11 +6,13 @@ import { unreadBlock, type PdfPageText, type PdfTextItem, type UnreadPage, type 
 // as "[x]" or "[ ]" in place. The spike of 2026-11-27 showed that the model can drop an option, such as "None". So code
 // checks each reply against the text layer of the page:
 // - The option words of a page come from the text layer. They are there even when the layout cannot place the boxes on
-//   a line (pdf-layout.ts). Each tick box takes the text item of its option on its row: the item right beside it, else
-//   the nearest item on its left, else the nearest on its right. Each item serves one box only, so the second box of a
-//   Yes and No table row takes no word. The option word is the word of the item next to the box: its first word when the
-//   item is right of the box, else its last word. The state of the word is the state of its box in the glyph map, or
-//   null for a box glyph that the map does not know.
+//   a line (pdf-layout.ts). The boxes of one row pair as the reply check pairs the marks of a line (Task 18e): all
+//   with the item right beside them on their left, or all with the item right beside them on their right, whichever
+//   pairs more boxes. A tie gives the boxes of the row no word, so the page is "not checked". A row with no item right
+//   beside a box keeps the rule of Task 18c: each box takes the nearest item on its left, else the nearest on its right.
+//   Each item serves one box only, so the second box of a Yes and No table row takes no word. The option word is the
+//   word of the item next to the box: its first word when the item is right of the box, else its last word. The state
+//   of the word is the state of its box in the glyph map, or null for a box glyph that the map does not know.
 // - The reply must give the same option words with the same states in the same reading order (review R-A of
 //   2026-11-28). Code pairs each mark of the reply with the option word next to it, with no other word between. Each
 //   mark serves one word. A reply that misses an option word, has an extra mark, gives another state, or gives the words
@@ -73,9 +75,8 @@ function textOf(item: PdfTextItem): string {
 
 type Gap = { item: PdfTextItem; gap: number; side: "after" | "before" };
 
-// The item of the option of a box that is an item of its own, among the text items of its row that no other box took,
-// and the side of the box that it stands on.
-function optionItem(box: PdfTextItem, texts: readonly PdfTextItem[], taken: ReadonlySet<PdfTextItem>): Gap | null {
+// The text items of the row of a box that no other box took, on each side of the box.
+function sidesOf(box: PdfTextItem, texts: readonly PdfTextItem[], taken: ReadonlySet<PdfTextItem>): { after: Gap[]; before: Gap[] } {
   const height = heightOf(box);
   const centre = box.y + height / 2;
   const right = box.x + box.width;
@@ -90,15 +91,60 @@ function optionItem(box: PdfTextItem, texts: readonly PdfTextItem[], taken: Read
     if (gapAfter >= -TOUCH * size) after.push({ item: other, gap: Math.max(0, gapAfter), side: "after" });
     else if (gapBefore >= -TOUCH * size) before.push({ item: other, gap: Math.max(0, gapBefore), side: "before" });
   }
-  // The nearest item, or "tie" when a second item is as near. A tie gives the box no word, so the page is not complete
-  // (review O2 of 2026-11-28).
-  const nearest = (list: Gap[]): Gap | "tie" | undefined => {
-    const [first, second] = list.sort((a, b) => a.gap - b.gap);
-    return first !== undefined && second !== undefined && second.gap - first.gap < TIE ? "tie" : first;
+  return { after, before };
+}
+
+// The nearest item, or null when a second item is as near. A tie gives the box no word, so the page is not complete
+// (review O2 of 2026-11-28).
+function nearest(list: readonly Gap[]): Gap | null {
+  const [first, second] = [...list].sort((a, b) => a.gap - b.gap);
+  if (first === undefined) return null;
+  return second !== undefined && second.gap - first.gap < TIE ? null : first;
+}
+
+// The item right beside a box on one side, within BESIDE text heights of its edge.
+function besideOn(box: PdfTextItem, side: "after" | "before", texts: readonly PdfTextItem[], taken: ReadonlySet<PdfTextItem>): Gap | null {
+  const height = heightOf(box);
+  return nearest(sidesOf(box, texts, taken)[side].filter((entry) => entry.gap <= BESIDE * Math.max(height, heightOf(entry.item))));
+}
+
+// The items of the options of the boxes of one row, in the order of the boxes from left to right (Task 18e). Each box
+// takes the item right beside it on one side, the same side for the whole row: the side that pairs more boxes. A tie
+// gives no box a word. When no box has an item right beside it, each box takes the nearest item on its left, else the
+// nearest on its right (Task 18c).
+function rowItems(row: readonly PdfTextItem[], texts: readonly PdfTextItem[], taken: ReadonlySet<PdfTextItem>): (Gap | null)[] {
+  const pairOn = (pick: (box: PdfTextItem, used: ReadonlySet<PdfTextItem>) => Gap | null): (Gap | null)[] => {
+    const used = new Set(taken);
+    return row.map((box) => {
+      const found = pick(box, used);
+      if (found !== null) used.add(found.item);
+      return found;
+    });
   };
-  const beside = nearest([...after, ...before].filter((entry) => entry.gap <= BESIDE * Math.max(height, heightOf(entry.item))));
-  const found = beside ?? nearest(before) ?? nearest(after);
-  return found === undefined || found === "tie" ? null : found;
+  const paired = (list: readonly (Gap | null)[]): number => list.filter((entry) => entry !== null).length;
+  const after = pairOn((box, used) => besideOn(box, "after", texts, used));
+  const before = pairOn((box, used) => besideOn(box, "before", texts, used));
+  if (paired(after) === 0 && paired(before) === 0) {
+    return pairOn((box, used) => {
+      const { after: right, before: left } = sidesOf(box, texts, used);
+      return left.length > 0 ? nearest(left) : nearest(right);
+    });
+  }
+  if (paired(after) === paired(before)) return row.map(() => null);
+  return paired(before) > paired(after) ? before : after;
+}
+
+// The boxes in rows from the top, each row from left to right. A box joins the row of the box before it when its
+// centre is within half a text height of the centre of the first box of the row.
+function boxRows(boxes: readonly PdfTextItem[]): PdfTextItem[][] {
+  const rows: PdfTextItem[][] = [];
+  const centre = (box: PdfTextItem): number => box.y + heightOf(box) / 2;
+  for (const box of [...boxes].sort((a, b) => centre(b) - centre(a))) {
+    const row = rows[rows.length - 1];
+    if (row !== undefined && Math.abs(centre(row[0]!) - centre(box)) <= 0.5 * Math.max(heightOf(row[0]!), heightOf(box))) row.push(box);
+    else rows.push([box]);
+  }
+  return rows.map((row) => row.sort((a, b) => a.x - b.x));
 }
 
 // The state of a box glyph, or null when the glyph map does not know it.
@@ -140,8 +186,8 @@ function readingOrder(words: readonly Placed[]): Placed[] {
 }
 
 // A box in an item with text takes the word after it in the item, else the word before it. A box that is an item of
-// its own takes the word of the item of its option that is next to it (optionItem). The boxes of a row go from left to
-// right, so the first box takes an item first. boxes is the count of boxes of the page.
+// its own takes the word of the item of its option that is next to it (rowItems). The rows go from the top, so a box of
+// an upper row takes an item first. boxes is the count of boxes of the page.
 function collect(page: PdfPageText): { words: Placed[]; boxes: number } {
   const words: Placed[] = [];
   let count = 0;
@@ -160,18 +206,20 @@ function collect(page: PdfPageText): { words: Placed[]; boxes: number } {
     });
   }
   const taken = new Set<PdfTextItem>(texts.filter((item) => [...item.text].some((char) => isBox(item.font, char))));
-  const ordered = [...boxes].sort((a, b) => b.y - a.y || a.x - b.x);
-  for (const box of ordered) {
-    // A box item counts as one box. Its state is known only when each of its glyphs has the same known state.
-    count += 1;
-    const states = [...box.text.trim()].map((char) => stateOf(box.font, char));
-    const state = states.every((item) => item !== null && item === states[0]) ? (states[0] ?? null) : null;
-    const found = optionItem(box, texts, taken);
-    if (found === null) continue;
-    taken.add(found.item);
-    const text = textOf(found.item);
-    const word = found.side === "after" ? firstWord(text) : lastWord(text);
-    if (word !== null) words.push({ word, state, y: box.y, x: box.x, h: heightOf(box) });
+  for (const row of boxRows(boxes)) {
+    const found = rowItems(row, texts, taken);
+    row.forEach((box, index) => {
+      // A box item counts as one box. Its state is known only when each of its glyphs has the same known state.
+      count += 1;
+      const states = [...box.text.trim()].map((char) => stateOf(box.font, char));
+      const state = states.every((item) => item !== null && item === states[0]) ? (states[0] ?? null) : null;
+      const gap = found[index] ?? null;
+      if (gap === null) return;
+      taken.add(gap.item);
+      const text = textOf(gap.item);
+      const word = gap.side === "after" ? firstWord(text) : lastWord(text);
+      if (word !== null) words.push({ word, state, y: box.y, x: box.x, h: heightOf(box) });
+    });
   }
   return { words: readingOrder(words), boxes: count };
 }
