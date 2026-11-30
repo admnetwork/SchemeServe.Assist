@@ -55,6 +55,8 @@ function routes(environment: EnvironmentName, insurers: Item[], lookups: Item[],
       created.set(90001, record);
       return json(200, record);
     }
+    // Slice 7 Task 11: the save of the question set gives the set that Core reads again.
+    if (url.startsWith(base) && pathname === "/questionsets/scheme/90001/" && init.method === "POST") return json(200, { schemeId: 90001, questionSetId: 0, ...(JSON.parse(String(init.body)) as Record<string, unknown>) });
     const scheme = /^\/schemes\/([0-9]+)$/.exec(pathname);
     if (url.startsWith(base) && scheme && created.has(Number(scheme[1]))) return json(200, created.get(Number(scheme[1])));
     const one = /^\/datalookups\/([0-9]+)$/.exec(pathname);
@@ -132,10 +134,11 @@ describe("The mapping review", () => {
     // A double click sends one write (review O6).
     fireEvent.click(confirm);
     fireEvent.click(confirm);
-    const result = within(await proposalPanel().findByRole("list", { name: "Result" }));
+    // The run waits 1 second between two writes (WRITE_PAUSE_MS), and Task 11 adds the save of the question set.
+    const result = within(await proposalPanel().findByRole("list", { name: "Result" }, { timeout: 5000 }));
     expect(within(result.getByRole("listitem", { name: "Result of step 1" })).getByText("Done")).toBeTruthy();
     const posts = api.calls.filter((call) => call.init.method === "POST");
-    expect(posts.map((call) => new URL(call.url).pathname)).toEqual(["/schemes/"]);
+    expect(posts.map((call) => new URL(call.url).pathname)).toEqual(["/schemes/", "/questionsets/scheme/90001/"]);
     const body = JSON.parse(String(posts[0].init.body)) as Record<string, unknown>;
     expect(body).toEqual({ name: BUNDLE_SCHEME, primaryCategoryId: 4, insurers: [1007], colourRef: "" });
     const stored = Object.keys(localStorage).filter((key) => key.startsWith("assist.import-map.dev."));

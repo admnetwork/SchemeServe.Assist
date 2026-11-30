@@ -75,6 +75,8 @@ export function idOf(digits: string): SourceId {
 }
 
 const TEMPLATE_FIELDS: ReadonlySet<string> = new Set(["privacyDocumentTemplateId", "termsConditionsTemplateId", "downloadDocumentTemplateId"]);
+// The template fields of a question, for the read-back check of the import, Task 11.
+export const SET_TEMPLATE_FIELDS = TEMPLATE_FIELDS;
 export const DIGITS = /^[0-9]+$/;
 
 // The tokens that name an id inside text. Each pattern must have the global flag and one group for the digits.

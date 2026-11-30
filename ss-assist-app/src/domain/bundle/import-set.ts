@@ -1,0 +1,155 @@
+import type { ReadBackRow } from "../proposal";
+import { declaresEqual, type ImportMap } from "./import-map";
+import { DIGITS, SET_TEMPLATE_FIELDS } from "./question-set";
+import { remapRecord, type RemapBlock, type Resolve } from "./remap";
+import type { BundleRecord, IdKind } from "./types";
+import type { SourceIdIndex } from "./write-check";
+
+// The save body of the question set and its read-back, slice 7 Task 11. Plan: docs/specs/doing/
+// slice-7-scheme-export-import-plan.md, Task 11. Source: ../SchemeServe.Core at e4dafc793. QSA is
+// SchemeServe.QuestionSetsApi.
+//
+// - The save is POST /questionsets/scheme/{id}/ with QuestionSetInput (QSA/Controllers/QuestionSetsController.cs:
+//   164-184). It takes questionPages, pageTriggers, and riskGroups only (QSA/Models/QuestionSets/QuestionSetInput.cs:
+//   17-23). The read gives more, such as templateXml (QSA/BLL/QuestionSetSerializerService.cs:148), and the export
+//   keeps it in the question-set unit. The save body leaves out each other field and its slots, so that no source id in
+//   such a field is sent or blocks the save.
+// - The save writes the set file and reads it again (QSA/DAL/QuestionSetsData.cs:123-131). It replaces the default set
+//   that the scheme create saved (SchemesApi/BLL/SchemesService.cs:41-51).
+// - The save creates no risk group record. Publish creates them (QSA/DAL/QuestionSetsData.cs:467-500), and the read
+//   gives a risk group the id of the record with the same name (SER:146-178). So the read-back checks the risk groups
+//   by name, and the publish step reads their ids.
+
+// The top-level fields of the question-set unit that the save takes. The pages come from the page units.
+export const SAVE_FIELDS: readonly string[] = ["pageTriggers", "riskGroups"];
+
+export type SaveBody = { questionPages: unknown[]; pageTriggers?: unknown; riskGroups: unknown[] };
+
+// A block of remapRecord, with the label of the unit.
+export type SetBlock = RemapBlock & { label: string };
+
+// The body, and each part of it with its record, so that the write check can check each part against its slots.
+export type SaveBodyResult = { ok: true; body: SaveBody; parts: { record: BundleRecord; body: unknown }[] } | { ok: false; blocked: SetBlock[] };
+
+type Json = Record<string, unknown>;
+
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function textOf(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+// The label of a page for messages: its title, its name, or its page id.
+export function pageLabel(page: unknown, fallback = ""): string {
+  const value = isObject(page) ? page : {};
+  return textOf(value.pageTitle) ?? textOf(value.name) ?? textOf(value.questionPageId) ?? fallback;
+}
+
+// The question-set unit with the fields of SAVE_FIELDS only, and the slots of those fields only.
+function saveFieldsOf(settings: BundleRecord): BundleRecord {
+  const source = isObject(settings.body) ? settings.body : {};
+  const body: Json = {};
+  for (const field of SAVE_FIELDS) if (Object.hasOwn(source, field)) body[field] = source[field];
+  const sourceIds = settings.sourceIds.filter(({ path }) => SAVE_FIELDS.includes(path.split(".")[0]));
+  return { unit: settings.unit, sourceIds, body };
+}
+
+// The save body: the save fields of the question-set unit and the pages in their order, each remapped to target ids.
+// An id with no target blocks the whole body.
+export function questionSetSaveBody(settings: BundleRecord, pages: readonly BundleRecord[], resolve: Resolve): SaveBodyResult {
+  const blocked: SetBlock[] = [];
+  const parts: { record: BundleRecord; body: unknown }[] = [];
+  const reduced = saveFieldsOf(settings);
+  for (const [record, label] of [[reduced, "The question-set settings"] as const, ...pages.map((page) => [page, `Page ${pageLabel(page.body, String(page.unit.sourceId))}`] as const)]) {
+    const result = remapRecord(record, resolve);
+    if (!result.ok) blocked.push(...result.blocked.map((block) => ({ ...block, label })));
+    else parts.push({ record, body: result.body });
+  }
+  if (blocked.length > 0) return { ok: false, blocked };
+  const [first, ...rest] = parts;
+  const fields = isObject(first.body) ? first.body : {};
+  const body: SaveBody = {
+    questionPages: rest.map(({ body: page }) => page),
+    ...(Object.hasOwn(fields, "pageTriggers") ? { pageTriggers: fields.pageTriggers } : {}),
+    riskGroups: Array.isArray(fields.riskGroups) ? fields.riskGroups : [],
+  };
+  return { ok: true, body, parts };
+}
+
+function questionNames(page: unknown): string[] {
+  const questions = isObject(page) && Array.isArray(page.questions) ? page.questions : [];
+  return questions.flatMap((question) => (isObject(question) && typeof question.name === "string" ? [question.name] : []));
+}
+
+// The page of the read that matches a sent page: by its page id when it has one, else by its title and name.
+function readPageOf(read: readonly unknown[], sent: unknown): unknown {
+  const value = isObject(sent) ? sent : {};
+  const id = textOf(value.questionPageId);
+  if (id !== undefined) return read.find((page) => isObject(page) && page.questionPageId === id);
+  return read.find((page) => isObject(page) && pageLabel(page) === pageLabel(sent));
+}
+
+export type SetCheck = { rows: ReadBackRow[]; missing: string[] };
+
+// The read-back of a saved or a published set against the save body: each page with each of its questions, by name,
+// and each risk group, by name. The read keeps every question of a page, so a missing question is a difference. Other
+// fields are not compared here: Core changes some of them on a save (src/domain/change/read-back.ts).
+export function checkSet(sent: SaveBody, read: unknown, label = "Question set"): SetCheck {
+  const rows: ReadBackRow[] = [];
+  const missing: string[] = [];
+  const set = isObject(read) ? read : {};
+  const readPages = Array.isArray(set.questionPages) ? set.questionPages : [];
+  for (const page of sent.questionPages) {
+    const name = pageLabel(page);
+    const found = readPageOf(readPages, page);
+    const want = questionNames(page);
+    const got = found === undefined ? undefined : questionNames(found);
+    const lost = got === undefined ? want : want.filter((question) => !got.includes(question));
+    const matches = found !== undefined && lost.length === 0;
+    rows.push({ field: `${label}: page ${name}`, intended: want, readBack: got, matches });
+    if (found === undefined) missing.push(`page ${name}`);
+    else for (const question of lost) missing.push(`question ${question} on page ${name}`);
+  }
+  const readGroups = Array.isArray(set.riskGroups) ? set.riskGroups : [];
+  for (const group of sent.riskGroups) {
+    const name = isObject(group) && typeof group.name === "string" ? group.name : "";
+    const found = readGroups.some((item) => isObject(item) && item.name === name);
+    rows.push({ field: `${label}: risk group ${name}`, intended: name, readBack: found ? name : undefined, matches: found });
+    if (!found) missing.push(`risk group ${name}`);
+  }
+  return { rows, missing };
+}
+
+const TOKENS: readonly [RegExp, IdKind][] = [
+  [/DOCUMENTTEMPLATE_ID_([0-9]+)/g, "template"],
+  [/DATALOOKUP_ID_([0-9]+)/gi, "lookup"],
+];
+
+// Each source template id and source lookup id that the read still holds, as "<kind> <id>", once each. A value counts
+// when it is a source id of the bundle, the map does not declare it equal, and it is not the target id of an item of
+// that kind. The places: a DOCUMENTTEMPLATE_ID_ or DATALOOKUP_ID_ token in any text, a fileLookup in digits (the read
+// removes the prefix, SER:694-704), and a template field of a question in digits (SER:634-635, :668-671).
+export function sourceIdsLeft(read: unknown, index: SourceIdIndex, map: ImportMap): string[] {
+  const left = new Set<string>();
+  const check = (idKind: IdKind, digits: string) => {
+    const id = String(Number(digits));
+    if (index.get(idKind)?.has(id) !== true || declaresEqual(map, idKind, id)) return;
+    if (map.entries.some((entry) => entry.idKind === idKind && String(entry.targetId) === id)) return;
+    left.add(`${idKind} ${id}`);
+  };
+  const walk = (value: unknown, key: string) => {
+    if (Array.isArray(value)) for (const item of value) walk(item, key);
+    else if (isObject(value)) for (const [name, item] of Object.entries(value)) walk(item, name);
+    else if (typeof value === "string") {
+      for (const [pattern, idKind] of TOKENS) for (const found of value.matchAll(pattern)) check(idKind, found[1]);
+      if (DIGITS.test(value)) {
+        if (key === "fileLookup") check("lookup", value);
+        else if (SET_TEMPLATE_FIELDS.has(key)) check("template", value);
+      }
+    }
+  };
+  walk(read, "");
+  return [...left];
+}

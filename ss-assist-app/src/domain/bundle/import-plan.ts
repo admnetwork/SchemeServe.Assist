@@ -151,6 +151,12 @@ export const PLAN_TEXT = {
   noSchemeSettings: "The bundle does not hold the fields and settings of the source scheme, because an older export made it. The new scheme gets the defaults of SchemeServe.",
   settingsAccess:
     "Only an AdmSuperUser can import scheme settings: SchemeServe gives each new setting to AdmSuperUsers only, so an Administrator cannot read them back. Leave out the scheme step, or ask an AdmSuperUser to run the import.",
+  // Task 11: SchemeServe creates a risk group record, and so its id, only on Publish (QuestionSetsApi/DAL/
+  // QuestionSetsData.cs:467-500). The save writes the file only (:123-131).
+  needsPublish: (names: readonly string[]) =>
+    `Names risk group ${and(names)} by id. SchemeServe gives a new risk group its id only on Publish, and Publish is off. Turn on Publish to keep this rule.`,
+  riskGroupInSet: (name: string) =>
+    `Names risk group ${name} by id in text. SchemeServe gives a new risk group its id only on Publish, which comes after the save of the set, so Assist cannot write the new id. Leave out this unit.`,
   shared: (environment: string) =>
     `Shared on the source. Import creates the new scheme as not shared, because a shared scheme shows in the shared schemes list of every account on ${environment}. Tick Shared scheme on ${environment} by hand if this copy must be shared.`,
   schemeCounts: (fields: number, settings: number) => `${plural(fields, "field", "fields")} and ${plural(settings, "setting", "settings")} from the source.`,
@@ -223,6 +229,9 @@ type PlanUnit = {
   steps: number[];
   // For a lookup: the key of its own mapping.
   own?: string;
+  // The mapping keys of the risk groups that the unit names by id inside text (Task 11). The write needs the target id,
+  // which SchemeServe gives only on Publish.
+  riskGroupText?: string[];
 };
 
 type Draft = { key: string; kind: ImportStepKind; batch: string | null; units: string[] };
@@ -277,6 +286,10 @@ export function buildImportPlan({ manifest, records, review, environment, target
       if (slot.idKind === record.unit.kind && slot.sourceId === record.unit.sourceId) continue;
       const mapping = mappingKey(slot.idKind, slot.sourceId);
       need(mapping);
+      if (slot.idKind === "risk-group" && slot.match !== undefined) {
+        unit.riskGroupText ??= [];
+        if (!unit.riskGroupText.includes(mapping)) unit.riskGroupText.push(mapping);
+      }
       if (slot.idKind === "insurer" && slot.path === "insurerId" && !unit.insurers.includes(mapping)) unit.insurers.push(mapping);
       else if (slot.idKind === "insurer") unit.otherInsurers.push({ key: mapping, ...riskGroupOf(record.body, slot.path) });
     }
@@ -415,6 +428,11 @@ export function buildImportPlan({ manifest, records, review, environment, target
   const left = new Map<string, LeftState>();
   const leftSteps = new Set(edits.leftOutSteps);
   const leftUnits = new Set(edits.leftOutUnits);
+  // The held risk groups that a unit names by id inside text: the question-set save creates them, and Publish gives
+  // their ids (Task 11).
+  const heldRiskGroupText = (unit: PlanUnit): ReviewedMapping[] =>
+    (unit.riskGroupText ?? []).map((key) => byKey.get(key)).filter((mapping): mapping is ReviewedMapping => mapping?.state === "create");
+  const publishOn = edits.publish && !leftSteps.has("publish");
   for (const unit of units.values()) {
     if (leftUnits.has(unit.key)) left.set(unit.key, { by: "you", reason: PLAN_TEXT.you, causes: [] });
     else {
@@ -429,7 +447,13 @@ export function buildImportPlan({ manifest, records, review, environment, target
       continue;
     }
     const broken = unit.needs.map((key) => byKey.get(key)).find((mapping) => mapping?.state === "broken" && mapping.sourceId !== null);
-    if (broken) left.set(unit.key, { by: "broken", reason: PLAN_TEXT.brokenLookup(mappingLabel(broken)), causes: [] });
+    if (broken) {
+      left.set(unit.key, { by: "broken", reason: PLAN_TEXT.brokenLookup(mappingLabel(broken)), causes: [] });
+      continue;
+    }
+    // A rule that names a held risk group by id needs Publish, which gives the id. With Publish off it does not move.
+    const groups = unit.kind === "rule" ? heldRiskGroupText(unit) : [];
+    if (groups.length > 0 && !publishOn) left.set(unit.key, { by: "dependency", reason: PLAN_TEXT.needsPublish(groups.map((mapping) => mapping.name || String(mapping.sourceId))), causes: [] });
   }
   for (let changed = true; changed; ) {
     changed = false;
@@ -508,6 +532,14 @@ export function buildImportPlan({ manifest, records, review, environment, target
     }
     const bad = badFiles.get(unit.key);
     if (bad) list.unshift(bad);
+    // A page or the question-set settings that name a held risk group by id inside text: the save needs the new id,
+    // and only the later Publish gives it.
+    if (unit.kind === "page" || unit.kind === "question-set") {
+      for (const mapping of heldRiskGroupText(unit)) {
+        const name = mapping.name || String(mapping.sourceId);
+        list.push({ key: `risk-group-text:${mapping.key}`, idKind: "risk-group", sourceId: mapping.sourceId, name, state: mapping.state, open: true, reason: PLAN_TEXT.riskGroupInSet(name) });
+      }
+    }
     return list;
   };
   const order = new Map(review.mappings.map((mapping, index) => [mapping.key, index]));
@@ -518,6 +550,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
   drafts.forEach((draft, index) => {
     if (draft.kind === "question-set") qsIndex = index;
   });
+  const publishIndex = drafts.findIndex((draft) => draft.kind === "publish");
   const steps: ImportStep[] = [];
   drafts.forEach((draft, index) => {
     const n = index + 1;
@@ -528,7 +561,9 @@ export function buildImportPlan({ manifest, records, review, environment, target
     const openKeys = new Set(kept.flatMap((unit) => openOf(unit).map(({ key }) => key)));
     const open = needs.filter(({ key }) => openKeys.has(key));
     const depends = new Set<number>();
-    for (const unit of members) {
+    // The kept units give the dependencies of a step that runs. A left-out unit does not run, so its needs must not
+    // stop the step (Task 11: a page left out for its lookup kept the save from running).
+    for (const unit of kept.length > 0 ? kept : members) {
       for (const key of [...unit.needs, ...(unit.own ? [unit.own] : [])]) {
         const mapping = byKey.get(key);
         const creator = mapping ? creatorOf(mapping) : undefined;
@@ -538,6 +573,8 @@ export function buildImportPlan({ manifest, records, review, environment, target
       for (const key of unit.units) for (const step of units.get(key)?.steps ?? []) if (step !== index) depends.add(step + 1);
       // A later part of a split lookup needs the earlier parts.
       for (const step of unit.steps) if (step < index) depends.add(step + 1);
+      // A rule that names a held risk group by id waits for Publish, which gives the id (Task 11).
+      if (unit.kind === "rule" && publishIndex >= 0 && heldRiskGroupText(unit).length > 0) depends.add(publishIndex + 1);
     }
     if (draft.kind === "publish" && qsIndex >= 0) depends.add(qsIndex + 1);
     let leftOut: ImportStep["leftOut"];

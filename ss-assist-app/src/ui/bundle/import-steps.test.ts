@@ -268,7 +268,8 @@ describe("importRuns: a whole run", () => {
   it("creates the insurer, the scheme, the lookups, and the endorsements in order, with no source id in any write body", async () => {
     const core = fakeCore();
     const { result, stateOf } = await run(core);
-    expect(core.posts.map(({ path }) => path)).toEqual(["/insurers/", "/schemes/", "/datalookups/", "/datalookups/", "/endorsements/", "/endorsements/"]);
+    // Task 11 adds the save of the question set.
+    expect(core.posts.map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/insurers/", "/schemes/", "/datalookups/", "/datalookups/", "/endorsements/", "/endorsements/", "/questionsets/scheme/{id}/"]);
     for (const { path, body } of core.posts) {
       for (const id of idValues(body)) expect(SOURCE_IDS.has(id) && id !== 4, `${path} ${id}`).toBe(false);
     }
@@ -316,8 +317,9 @@ describe("importRuns: a whole run", () => {
   it("puts each new id in the import map before the next write, and saves the map each time", async () => {
     const core = fakeCore();
     const { saved, map } = await run(core);
-    // The map saves once for the matched items, then once for each of the six creates.
-    expect(saved).toHaveLength(7);
+    // The map saves once for the matched items, then once for each of the six creates, and once for the save of the
+    // question set (Task 11).
+    expect(saved).toHaveLength(8);
     expect(saved[1].entries.some(({ key }) => key === mappingKey("insurer", 9))).toBe(true);
     expect(saved[2].entries.some(({ key }) => key === mappingKey("scheme", 501))).toBe(true);
     for (const entry of map.entries) expect(Object.keys(entry).sort()).toEqual(["how", "idKind", "key", "name", "sourceId", "targetId"]);
@@ -603,7 +605,8 @@ describe("importRuns: the run as a whole", () => {
       },
     });
     const times = core.posts.map(({ at }) => at);
-    expect(times).toHaveLength(6);
+    // Six creates and the save of the question set (Task 11).
+    expect(times).toHaveLength(7);
     for (let at = 1; at < times.length; at += 1) expect(times[at] - times[at - 1]).toBeGreaterThanOrEqual(1000);
   });
 
@@ -988,7 +991,8 @@ describe("importRuns: templates (Task 14)", () => {
     expect(entryOf(first.map, mappingKey("template", 31))).toBeDefined();
     const before = core.posts.length;
     const second = await run(core, withTemplates(), first.map);
-    expect(core.posts.slice(before).map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/fileuploads/upload", "/documenttemplates/{id}:uploaddocument"]);
+    // The question set waited for the template step, so it saves on the second run (Task 11).
+    expect(core.posts.slice(before).map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/fileuploads/upload", "/documenttemplates/{id}:uploaddocument", "/questionsets/scheme/{id}/"]);
     expect(second.stateOf("templates:templates-1.json")?.state).toBe("done");
   });
 
@@ -1050,7 +1054,7 @@ describe("importRuns: templates (Task 14)", () => {
     expect(entryOf(first.map, mappingKey("template", 31))?.targetId).toBe(80020);
     const before = core.posts.length;
     const second = await run(core, withTemplates(), first.map);
-    expect(core.posts.slice(before).map(({ path }) => path)).toEqual(["/fileuploads/upload", "/documenttemplates/80020:uploaddocument"]);
+    expect(core.posts.slice(before).map(({ path }) => path.replace(/scheme\/\d+/, "scheme/{id}"))).toEqual(["/fileuploads/upload", "/documenttemplates/80020:uploaddocument", "/questionsets/scheme/{id}/"]);
     expect(second.stateOf("templates:templates-1.json")?.state).toBe("done");
   });
 
@@ -1111,7 +1115,8 @@ describe("importRuns: templates (Task 14)", () => {
     const core = fakeCore(() => undefined, { now: () => clock });
     await run(core, withTemplates(), undefined, { writeGapMs: 1000, now: () => clock, sleep: async (ms) => void (clock += ms) });
     const times = core.posts.map(({ at }) => at);
-    expect(times).toHaveLength(9);
+    // Eight writes of Task 10 and 14, and the save of the question set (Task 11).
+    expect(times).toHaveLength(10);
     for (let at = 1; at < times.length; at += 1) expect(times[at] - times[at - 1]).toBeGreaterThanOrEqual(1000);
   });
 });
@@ -1121,6 +1126,8 @@ describe("importRuns: templates (Task 14)", () => {
 describe("importRuns: the question set and Publish (Task 11)", () => {
   const withTemplates = (edits: Partial<ImportEdits> = {}, records: BundleRecord[] = RECORDS_6) => setup({ leftOutUnits: WITH_TEMPLATES, ...edits }, records);
   const setPosts = (core: ReturnType<typeof fakeCore>) => core.posts.filter(({ path }) => path.startsWith("/questionsets/"));
+  // A publish has no body, so core.posts does not hold it.
+  const publishCalls = (core: ReturnType<typeof fakeCore>) => core.fake.calls.filter(({ url, init }) => init.method === "POST" && url.endsWith(":publish")).map(({ url }) => new URL(url).pathname);
   const pagesOf = (set: Row) => set.questionPages as Row[];
 
   it("saves the cut set on the new scheme, with the target template id in text, and only the fields that the save takes", async () => {
@@ -1152,7 +1159,7 @@ describe("importRuns: the question set and Publish (Task 11)", () => {
   it("does not publish while Publish is off, the default", async () => {
     const core = fakeCore();
     const { stateOf } = await run(core, withTemplates());
-    expect(core.posts.some(({ path }) => path.endsWith(":publish"))).toBe(false);
+    expect(publishCalls(core)).toEqual([]);
     expect(stateOf("publish")?.state).toBe("not run");
   });
 
@@ -1189,7 +1196,7 @@ describe("importRuns: the question set and Publish (Task 11)", () => {
     expect(setPosts(core)).toEqual([]);
     const step = stateOf("question-set:question-set-1.json");
     expect(step?.state).toBe("failed");
-    expect(step?.message).toMatch(/Buildings|risk-group 11/);
+    expect(step?.message).toMatch(/risk group 11 at questions\.0\.formula, which gets its id only on Publish/);
   });
 
   it("keeps the saved set on a second run: it reads the set and checks it, and does not save again", async () => {
@@ -1201,11 +1208,21 @@ describe("importRuns: the question set and Publish (Task 11)", () => {
     expect(second.stateOf("question-set:question-set-1.json")?.state).toBe("done");
   });
 
+  it("refuses to create a template again when the saved set names it, and allows a lookup that the set does not name", async () => {
+    const core = fakeCore();
+    const first = await run(core, withTemplates());
+    await expect(run(core, withTemplates(), first.map, { only: new Set([mappingKey("template", 31)]) })).rejects.toThrow(/question-set Saved question set/);
+    core.lookups.delete(entryOf(first.map, mappingKey("lookup", 6))?.targetId ?? 0);
+    const again = await run(core, withTemplates(), first.map, { only: new Set([mappingKey("lookup", 6)]) });
+    expect(entryOf(again.map, mappingKey("lookup", 6))).toBeDefined();
+  });
+
   it("publishes when the person ticks it, reads back the published set, and puts each risk group in the import map by name", async () => {
     const core = fakeCore();
     const { stateOf, map } = await run(core, withTemplates({ publish: true }));
     const schemeId = entryOf(map, mappingKey("scheme", 501))?.targetId;
-    expect(setPosts(core).map(({ path }) => path)).toEqual([`/questionsets/scheme/${String(schemeId)}/`, `/questionsets/scheme/${String(schemeId)}:publish`]);
+    expect(setPosts(core).map(({ path }) => path)).toEqual([`/questionsets/scheme/${String(schemeId)}/`]);
+    expect(publishCalls(core)).toEqual([`/questionsets/scheme/${String(schemeId)}:publish`]);
     expect(stateOf("publish")?.state).toBe("done");
     const record = core.riskGroupRecords.find(({ name }) => name === "Buildings");
     const entry = entryOf(map, mappingKey("risk-group", 11));
@@ -1217,9 +1234,9 @@ describe("importRuns: the question set and Publish (Task 11)", () => {
   it("does not publish again on a second run, and reads the published set and the risk groups again", async () => {
     const core = fakeCore();
     const first = await run(core, withTemplates({ publish: true }));
-    const before = core.posts.length;
+    expect(publishCalls(core)).toHaveLength(1);
     const second = await run(core, withTemplates({ publish: true }), first.map);
-    expect(core.posts.slice(before).some(({ path }) => path.endsWith(":publish"))).toBe(false);
+    expect(publishCalls(core)).toHaveLength(1);
     expect(second.stateOf("publish")?.state).toBe("done");
   });
 
