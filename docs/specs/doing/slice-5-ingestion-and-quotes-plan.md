@@ -1118,6 +1118,27 @@ Status: built, not merged. Branch `feat/slice-5-done-group`, 2026-11-30. Planned
 
 **Found, not changed:** in the sample, an answer to the required YearBuilt also closes the Invalid decision that the last check gave for YearBuilt. Done then shows two rows for one question. This comes from `resolveDecisions`, not from the layout.
 
+#### Task 9aa: Accept each answer of a fact with several answers
+
+Status: planned 2026-11-30, from Nic's need of 2026-11-30. Branch `feat/slice-5-answer-picks`. A fact with more than one disposition that code cannot prove shows under "Facts with an issue" with the `many-dispositions` message, and blocks Confirm. Example: "Number of bedrooms let 0" maps to "Are there any guestrooms available to let?" = No and to a number of rooms = 0. Decision C of Task 9n refuses it, because one answer goes to a number question. The person can only mark the fact as not needed, which drops both answers, or comment.
+
+**Build:**
+1. When every disposition of such a fact is mapped, the fact becomes a decision of the new kind "Answers" (`answers`). The decision lists each proposed answer as its own row: the question text and name, the model's value, and the conversion.
+2. No answer of the fact goes to the body until the person accepts it. An accepted answer goes to the draft with the source "person".
+3. Each row has "Accept" and "Not this". The decision has "Accept all" for the rows that the person can accept.
+4. A row whose question is not in play shows "Not in play" and has no Accept. It does not keep the decision open. When a later answer puts the question in play, the row opens again.
+5. A row whose value fits no option of its choice question shows the question's own control in place of Accept, with the options of the question. Any other issue of a row, such as a bad form, also shows the control with the fixed issue text. A row with no question in the set has "Not this" only.
+6. The decision closes when the person accepted or declined each open row. It then moves to Done (Task 9z), and its fact shows "from D<n>" with the accepted answers. "Undo" on a row takes back its accept or its "Not this".
+7. The fact no longer shows under "Facts with an issue". A required decision on the question of an open row does not show, because the row asks it. After "Not this", the required decision shows again.
+8. A fact with more than one disposition where one disposition is not mapped stays a fact with an issue, as today. A mark "not needed" works as today.
+9. "Copy the review as text" lists each answer of the decision with its question, its value, and its state.
+
+**Tests:** the bedrooms example gives one Answers decision with two rows and nothing in the body; Accept of one row puts that answer in the draft with the source person; "Not this" and Accept of all rows close the decision; a row whose question is not in play has no Accept and does not keep the decision open; a row with a value that fits no option shows the options; no fact under "Facts with an issue"; a required decision of an open row waits; the review text; the row in the UI with Accept, "Not this", and Accept all.
+
+**Acceptance:** the full suite passes; `pnpm build` passes; on Nic's next pub run, the bedrooms fact shows as one Answers decision with two rows to accept.
+
+**Dependencies:** Tasks 9n, 9q, 9z. **Files:** `domain/ingest/check-mapping.ts`, `domain/ingest/resolve.ts`, `domain/ingest/review.ts`, `ui/ingest/useIngest.ts`, `ui/ingest/DecisionRow.tsx`, `ui/ingest/FactsReview.tsx`, `ui/ingest/review-text.ts`. **Size:** M.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
