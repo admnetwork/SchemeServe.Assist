@@ -27,6 +27,26 @@ export type CheckOptions = {
   now?: Date;
 };
 
+// One proposed answer of a fact with more than one disposition that code cannot prove (Task 9aa). name is the answer
+// name of the question, or the destination label when the set has no such question. formName is the question, or null.
+// value is the model's value as text. answers are the answers that an accept sends, as the check gives them.
+// state: "offer" can be accepted. "choose" needs the question's own control, with options for a value that fits no
+// option. "not-in-play" is a question that Core's check does not ask for these answers. "blocked" has no question, so
+// the person can only decline it. issue is the fixed text of the issue of the answer, or null.
+export type AnswerPick = {
+  name: string;
+  formName: string | null;
+  value: string;
+  conversion: string | null;
+  answers: { name: string; value: string }[];
+  state: "offer" | "choose" | "not-in-play" | "blocked";
+  issue: string | null;
+  options?: string[];
+};
+
+// The text of an answer that goes to a cover date of the request (Task 9aa). The decision cannot send it.
+export const PICK_COVER_TEXT = "The value goes to a cover date. Assist takes a cover date only from a fact with one answer.";
+
 // One answer that a mapped fact gives, with the name that the body sends.
 export type MappedAnswer = { factId: string; name: string; value: string };
 
@@ -54,7 +74,9 @@ export type IssueDetail =
     | { kind: "quote-not-found" }
     | { kind: "unknown-fact" }
     | { kind: "no-disposition" }
-    | { kind: "many-dispositions" }
+    // picks is present when every disposition of the fact is mapped (Task 9aa). resolve.ts then makes one "answers"
+    // decision of it, and no answer of the fact goes to the body until the person accepts it.
+    | { kind: "many-dispositions"; picks?: AnswerPick[] }
     | { kind: "unresolved"; state: "not mapped" | "needs clarification" }
     | { kind: "bad-replacement" }
     | { kind: "unknown-destination"; name: string }
@@ -1008,6 +1030,30 @@ function isCondition(
   return (direct(first) && condition(second)) || (direct(second) && condition(first));
 }
 
+// The text of a mapped value: a composite shows each part with its name.
+function valueText(value: MappedValue): string {
+  return typeof value === "string" ? value : Object.entries(value).map(([part, text]) => `${part}: ${text}`).join(", ");
+}
+
+// One answer of an "answers" decision (Task 9aa). The checks of a mapped answer apply, but no issue goes to the list:
+// the answer is accepted, chosen with the question's control, or declined.
+function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, resolved: Resolved, context: Context): { pick: AnswerPick; target: Target | null } {
+  const base = { value: valueText(disposition.value), conversion: disposition.conversion ?? null, answers: [] };
+  if (!resolved.ok) return { pick: { ...base, name: resolved.name, formName: null, state: "blocked", issue: messageOf({ kind: resolved.kind, factId: fact.id, blocking: true, name: resolved.name }) }, target: null };
+  if ("cover" in resolved) return { pick: { ...base, name: resolved.cover, formName: null, state: "blocked", issue: PICK_COVER_TEXT }, target: null };
+  const { target } = resolved;
+  const own = { ...base, name: partName(target, target.part), formName: target.scoped.name };
+  if (isJoinLike(fact, disposition.value)) {
+    return { pick: { ...own, state: "choose", issue: messageOf({ kind: "join-value", factId: fact.id, blocking: true, name: target.label }) }, target };
+  }
+  const { answers, issue } = checkMapped(fact, disposition, target, context, null, null);
+  if (issue === null) return { pick: { ...own, answers: answers.map(({ name, value }) => ({ name, value })), state: "offer", issue: null }, target };
+  // A tick reading that code cannot prove is the model's value for the person's accept (Task 9v).
+  if (issue.kind === "misfit" && issue.reading === true) return { pick: { ...own, answers: [{ name: issue.name, value: issue.value }], state: "offer", issue: TICK_READING_NOTE }, target };
+  if (issue.kind === "misfit") return { pick: { ...own, name: issue.name, state: "choose", issue: messageOf(issue), options: issue.options }, target };
+  return { pick: { ...own, state: "choose", issue: messageOf(issue) }, target };
+}
+
 function withMessage(issue: Draft): MappingIssue {
   return { ...issue, message: messageOf(issue) };
 }
@@ -1093,6 +1139,9 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const across = subLimitsAcross(submission, facts, own, isNumberQuestion, isYesNoQuestion);
   const remainders = new Map<Disposition, SubLimit>(across.remainders);
   const blockedWholes = across.blocked;
+  // Task 9aa: the issue of each fact whose dispositions become the rows of an "answers" decision, and those dispositions.
+  const pickIssues = new Map<string, { picks: AnswerPick[] }>();
+  const picked = new Set<Disposition>();
   for (const fact of facts) {
     const all = own.get(fact.id) ?? [];
     if (all.length === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
@@ -1116,7 +1165,15 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       continue;
     }
     // One condition answer beside the direct answer (Task 9n, sub-task C). It never combines with a gate Yes.
-    if (gate !== null || !isCondition(fact, others, isChoiceQuestion, isNumberQuestion, optionsOf)) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
+    if (gate !== null || !isCondition(fact, others, isChoiceQuestion, isNumberQuestion, optionsOf)) {
+      // Task 9aa: when every disposition is mapped, each becomes an answer that the person accepts or declines.
+      if (list.every((disposition) => disposition.state === "mapped")) {
+        const issue = { kind: "many-dispositions" as const, factId: fact.id, blocking: true, picks: [] as AnswerPick[] };
+        issues.push(issue);
+        pickIssues.set(fact.id, issue);
+        for (const disposition of list) picked.add(disposition);
+      } else issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
+    }
   }
 
   // True when the fact has a mapped disposition, or a replacement by a later fact that has one (Task 9p, sub-task 1).
@@ -1155,6 +1212,8 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const targets: { factId: string; target: Target; answers: MappedAnswer[] }[] = [];
   // The cover dates that go in the request fields. Each name is a CoverField.
   const covers: MappedAnswer[] = [];
+  // The answers of an "answers" decision, each with its target for the in-play check (Task 9aa).
+  const pickTargets: { pick: AnswerPick; target: Target }[] = [];
 
   for (const disposition of kept) {
     const entry = byId.get(disposition.factId);
@@ -1193,6 +1252,13 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
         break;
       }
       case "mapped": {
+        if (picked.has(disposition)) {
+          dispositions.push(disposition);
+          const pick = pickOf(fact, disposition, resolver.resolve(disposition.destination), context);
+          pickIssues.get(fact.id)!.picks.push(pick.pick);
+          if (pick.target !== null) pickTargets.push({ pick: pick.pick, target: pick.target });
+          break;
+        }
         const resolved = resolver.resolve(disposition.destination);
         if (!resolved.ok) {
           issues.push({ kind: resolved.kind, factId: fact.id, blocking: true, name: resolved.name });
@@ -1355,6 +1421,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     }
   }
   const { inPlay } = pass;
+  // An answer of an "answers" decision whose question is not in play cannot be accepted (Task 9aa).
+  for (const { pick, target } of pickTargets) {
+    const owner = fold(target.owner);
+    if (!pass.shown.has(owner) && !pass.maybe.has(owner)) pick.state = "not-in-play";
+  }
 
   answers = answers.filter((answer) => !hidden.has(answer));
   const all = nameMap(options.defaults, answers, options.answers);

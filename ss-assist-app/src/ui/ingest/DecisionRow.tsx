@@ -42,6 +42,25 @@ export type BecauseSource =
 // One true condition of the reason: the answer name, the question text, the value, and its source, or null.
 export type BecauseCondition = { name: string; text: string | null; value: string; source: BecauseSource | null };
 
+// One answer of an "answers" decision (Task 9aa). value is the model's value, and given the accepted value, each with
+// the label of its option. parts are the parts of the question's control for the state "choose".
+export type PickRow = {
+  key: string;
+  name: string;
+  text: string | null;
+  formName: string | null;
+  value: string;
+  conversion: string | null;
+  state: "offer" | "choose" | "not-in-play" | "blocked";
+  issue: string | null;
+  done: "accepted" | "declined" | null;
+  given: string | null;
+  parts: RowPart[];
+};
+
+// The actions of the answers of an "answers" decision, by the key of the answer (Task 9aa).
+export type PickActions = { accept: (key: string) => void; decline: (key: string) => void; undo: (key: string) => void; acceptAll: () => void };
+
 // The one model of a decision row.
 export type DecisionView = {
   // The answer name. The row's accessible name is "D<n> <name>".
@@ -71,6 +90,8 @@ export type DecisionView = {
   choices?: string[];
   // The answers that put the question in play (Task 9s), one list for each branch. Present only when code is certain.
   because?: BecauseCondition[][];
+  // The answers of an "answers" decision (Task 9aa).
+  picks?: PickRow[];
 };
 
 export type DecisionRowProps = {
@@ -95,6 +116,8 @@ export type DecisionRowProps = {
   onAcceptClef?: () => void;
   // The facts review: show the fact that gives an answer of the reason line (Task 9s).
   onShowFact?: (factId: string) => void;
+  // The facts review: the actions of the answers of an "answers" decision (Task 9aa).
+  onPicks?: PickActions;
 };
 
 export const DECISION_TEXT = {
@@ -146,6 +169,21 @@ export const DECISION_TEXT = {
   shownBecause: "Shown because",
   alsoShownBecause: "Also shown because",
   showFact: (label: string) => `Show the fact ${label}`,
+  // Task 9aa: the answers of a fact with more than one answer.
+  answers: "Answers",
+  pickGroup: (name: string) => `Answer to ${name}`,
+  modelValue: (value: string) => `Value from the model: ${value}.`,
+  conversion: (text: string) => `Conversion: ${text}`,
+  acceptPick: (name: string) => `Accept the answer to ${name}`,
+  notThis: "Not this",
+  declinePick: (name: string) => `Not this answer to ${name}`,
+  undoPick: (name: string) => `Undo the answer to ${name}`,
+  undo: "Undo",
+  acceptAll: "Accept all",
+  acceptAllPicks: (count: number) => `Accept all ${count} ${count === 1 ? "answer" : "answers"}`,
+  pickAccepted: (value: string) => `Accepted: ${value}`,
+  pickNotInPlay: "Not in play",
+  pickNotInPlayNote: "The question is not in play for these answers, so Assist cannot send this answer.",
 } as const;
 
 // The source of an answer of the reason line, after a comma. A fact has its own form, so that the row can link it.
@@ -237,6 +275,7 @@ export const KIND_LABEL: Record<DecisionKind, string> = {
   conflict: DECISION_TEXT.conflict,
   derive: DECISION_TEXT.derive,
   "of-which": DECISION_TEXT.ofWhich,
+  answers: DECISION_TEXT.answers,
 };
 
 export const STATUS_TEXT: Record<DecisionStatus, string> = {
@@ -472,7 +511,73 @@ function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels
   return <TextControl label={label} name={part.name} value={value} kind={kind} onAnswer={onAnswer} proposal={proposal} onAccept={onAcceptClef} />;
 }
 
-export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact }: DecisionRowProps) {
+// The answers of an "answers" decision (Task 9aa): one group for each answer, with the question text and name, the
+// model's value, the conversion, and the actions. An answer whose value fits no option shows the question's control.
+function PickList({ picks, values, actions, onAnswer }: { picks: readonly PickRow[]; values: Readonly<Record<string, string>>; actions?: PickActions; onAnswer: (name: string, value: string) => void }) {
+  const open = picks.filter((pick) => pick.done === null && pick.state === "offer").length;
+  return (
+    <div className="decision-row__picks">
+      {open > 0 && actions !== undefined && (
+        <div className="review-decisions__bar">
+          <button type="button" className="small-button" aria-label={DECISION_TEXT.acceptAllPicks(open)} onClick={actions.acceptAll}>
+            {DECISION_TEXT.acceptAll}
+          </button>
+        </div>
+      )}
+      <ul className="manual-form__rows">
+        {picks.map((pick) => {
+          const text = plainText(pick.text);
+          let state: string | null = null;
+          if (pick.done === "accepted") state = DECISION_TEXT.pickAccepted(pick.given ?? pick.value);
+          else if (pick.done === "declined") state = DECISION_TEXT.notThis;
+          else if (pick.state === "not-in-play") state = DECISION_TEXT.pickNotInPlay;
+          const label = text === "" ? pick.name : text;
+          return (
+            <li key={pick.key} role="group" aria-label={DECISION_TEXT.pickGroup(pick.name)} className="decision-row__pick">
+              <div className="decision-row__head">
+                {text !== "" && <span className="decision-row__label">{text}</span>}
+                <code className="mono decision-row__form-name">{pick.name}</code>
+                {state !== null && <span className="decision-row__status decision-row__status--done">{state}</span>}
+              </div>
+              <p className="decision-row__note">{DECISION_TEXT.modelValue(pick.value)}</p>
+              {pick.conversion !== null && <p className="decision-row__note">{DECISION_TEXT.conversion(pick.conversion)}</p>}
+              {pick.state === "not-in-play" && pick.done === null && <p className="decision-row__note">{DECISION_TEXT.pickNotInPlayNote}</p>}
+              {pick.issue !== null && pick.done === null && pick.state !== "not-in-play" && <p className="decision-row__note">{pick.issue}</p>}
+              {pick.state === "choose" && pick.done === null && (
+                <div className="decision-row__controls">
+                  {pick.parts.map((part) => (
+                    <PartControl key={part.name} part={part} label={part.label === null ? label : `${label}, ${part.label}`} value={values[part.name] ?? ""} onAnswer={onAnswer} />
+                  ))}
+                </div>
+              )}
+              {actions !== undefined && (
+                <div className="review-decisions__bar">
+                  {pick.done === null && pick.state === "offer" && (
+                    <button type="button" className="small-button" aria-label={DECISION_TEXT.acceptPick(pick.name)} onClick={() => actions.accept(pick.key)}>
+                      {DECISION_TEXT.accept}
+                    </button>
+                  )}
+                  {pick.done === null && pick.state !== "not-in-play" && (
+                    <button type="button" className="small-button" aria-label={DECISION_TEXT.declinePick(pick.name)} onClick={() => actions.decline(pick.key)}>
+                      {DECISION_TEXT.notThis}
+                    </button>
+                  )}
+                  {pick.done !== null && (
+                    <button type="button" className="small-button" aria-label={DECISION_TEXT.undoPick(pick.name)} onClick={() => actions.undo(pick.key)}>
+                      {DECISION_TEXT.undo}
+                    </button>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact, onPicks }: DecisionRowProps) {
   const textId = useId();
   const messageId = useId();
   const row = view ?? (manual ? manualRowView(manual) : null);
@@ -529,7 +634,8 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
           {note}
         </p>
       ))}
-      {!row.noOptions && (
+      {row.picks !== undefined && <PickList picks={row.picks} values={values} actions={onPicks} onAnswer={onAnswer} />}
+      {!row.noOptions && row.picks === undefined && (
         <div className="decision-row__controls">
           {row.parts.map((part) => {
             const control = (

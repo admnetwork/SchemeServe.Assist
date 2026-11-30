@@ -305,6 +305,21 @@
   gap: 2px;
 }
 
+/* Task 9aa: the answers of an "answers" decision, one block for each answer. */
+.decision-row__picks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.decision-row__pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+}
+
 .decision-row__part-label {
   font-size: 12px;
   color: var(--muted);

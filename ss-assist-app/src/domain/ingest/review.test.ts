@@ -428,8 +428,9 @@ describe("buildReview: the facts that no question takes, and why each fact is op
       dispositions: SAMPLE_MAPPING.dispositions.flatMap((disposition) => {
         if (disposition.factId === "f14") return [{ factId: "f14", state: "not mapped", reason: "No question takes it." } as const];
         if (disposition.factId === "f13") return [{ factId: "f13", state: "needs clarification", question: "Does none mean no claims at all?" } as const];
-        // f3 gets two dispositions that code cannot check: many-dispositions. Its answers still go to the body.
-        if (disposition.factId === "f3") return [disposition, { factId: "f3", state: "mapped", destination: { kind: "question", name: "YearBuilt" }, value: "1990", conversion: "c" } as const];
+        // f3 gets two dispositions that code cannot check, one of them not mapped: many-dispositions. Its answer still goes
+        // to the body. Two mapped dispositions would give an "answers" decision instead (Task 9aa).
+        if (disposition.factId === "f3") return [disposition, { factId: "f3", state: "not relevant", reason: "r" } as const];
         return [disposition];
       }),
     };

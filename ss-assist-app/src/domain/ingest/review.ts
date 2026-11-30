@@ -90,6 +90,11 @@ export function keepDecisions(registry: DecisionRegistry, current: readonly Deci
   }
   for (const [key, { number, decision }] of registry) {
     if (keys.has(key)) continue;
+    // An "answers" decision keeps the closed state that it had, because its declines are not in the draft (Task 9aa).
+    if (decision.kind === "answers") {
+      if (decision.closed !== null) shown.push({ ...decision, number });
+      continue;
+    }
     const closed = closedIn(draft, decision.parts);
     if (closed !== null) shown.push({ ...decision, number, closed });
   }
@@ -207,6 +212,12 @@ export function closedValue(closed: Closed, labels: ReadonlyMap<string, string> 
   return closed.answers.map((answer) => `${answer.name} = ${shown(answer.value)}`).join(", ");
 }
 
+// The value of a closed "answers" decision (Task 9aa): each accepted answer with its name, and an option with its label.
+// "" when the person accepted no answer.
+export function answersValue(closed: Closed, labels: ReadonlyMap<string, ReadonlyMap<string, string>>): string {
+  return closed.answers.map((answer) => `${answer.name} = ${labels.get(fold(answer.name.replace(/_Row#?\d+$/i, "")))?.get(answer.value) ?? answer.value}`).join(", ");
+}
+
 // The value that the body sends for a part of a fact: the answer of the check, else the mapped value. The check can
 // send the option that the named part of a split fits, such as "30" for the part "30%", in place of the model's value
 // (review of T9f). So the row shows the answer that goes out.
@@ -248,7 +259,13 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
     if (issue.factId === null) continue;
     if (issue.blocking && !blocking.has(issue.factId)) blocking.set(issue.factId, issue);
     // A blocked "of which" answer is a decision too (Task 9w).
-    const decided = issue.kind === "misfit" || issue.kind === "gate" || (issue.kind === "conflict" && issue.with !== null) || (issue.kind === "sub-limit-value" && issue.ofWhich !== undefined);
+    // The answers of a fact with more than one disposition are a decision too (Task 9aa).
+    const decided =
+      issue.kind === "misfit" ||
+      issue.kind === "gate" ||
+      (issue.kind === "conflict" && issue.with !== null) ||
+      (issue.kind === "sub-limit-value" && issue.ofWhich !== undefined) ||
+      (issue.kind === "many-dispositions" && issue.picks !== undefined);
     if (issue.blocking && !decided && !blockingOther.has(issue.factId)) blockingOther.set(issue.factId, issue);
     if (issue.kind === "conflict" && issue.with === null) changed.add(issue.factId);
     if (issue.kind === "not-in-play") {
@@ -277,11 +294,16 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
     const split = own.length > 1 && checked.issues.every((issue) => issue.kind !== "many-dispositions" || issue.factId !== fact.id);
     const decided = split ? undefined : closedBy.get(fact.id);
     if (decided !== undefined) {
-      const question = byName.get(fold(decided.formName ?? decided.name)) ?? (own[0]?.state === "mapped" ? questionOf(own[0].destination, behaviours, byName) : null);
+      // Task 9aa: an "answers" decision with no accepted answer gives the fact no value, so the fact shows in Done only.
+      const accepted = decided.kind === "answers" ? decided.picks.filter((pick) => pick.done === "accepted" && pick.given.length > 0) : [];
+      if (decided.kind === "answers" && accepted.length === 0) continue;
+      const formName = decided.kind === "answers" ? accepted[0]!.formName : decided.formName;
+      const question = (formName === null ? undefined : byName.get(fold(formName))) ?? byName.get(fold(decided.name)) ?? (own[0]?.state === "mapped" ? questionOf(own[0].destination, behaviours, byName) : null);
       const page = question === null ? COVER_PAGE : { pageId: question.pageId, title: titles.get(question.pageId) ?? question.pageId };
       const group = groups.get(page.pageId) ?? { ...page, facts: [] };
       groups.set(page.pageId, group);
-      const value = closedValue(decided.closed!, decided.formName === null ? undefined : labels.get(fold(decided.formName)));
+      const value =
+        decided.kind === "answers" ? answersValue(decided.closed!, labels) : closedValue(decided.closed!, decided.formName === null ? undefined : labels.get(fold(decided.formName)));
       group.decided = [...(group.decided ?? []), { id: fact.id, label: fact.label, value, decision: decided.number }];
       continue;
     }

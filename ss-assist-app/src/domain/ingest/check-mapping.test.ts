@@ -97,6 +97,24 @@ function kinds(issues: MappingIssue[]): string[] {
   return issues.map((issue) => issue.kind);
 }
 
+// The names of the amounts that the "of which" checks block. Task 9aa: a fact with two mapped dispositions that code
+// cannot prove becomes an "answers" decision. Its blocked amount is then an answer of the state "choose" with the
+// issue text, and no answer of the fact goes to the body.
+function blockedAmounts(result: { issues: MappingIssue[]; answers: { factId: string; name: string }[] }): string[] {
+  const names: string[] = [];
+  for (const issue of result.issues) {
+    if (issue.kind === "sub-limit-value" && issue.blocking) names.push(issue.name);
+    if (issue.kind === "many-dispositions" && issue.picks !== undefined) {
+      for (const pick of issue.picks) {
+        if (pick.state !== "choose" || pick.issue === null || !pick.issue.includes('"of which"')) continue;
+        expect(result.answers.filter((answer) => answer.factId === issue.factId)).toEqual([]);
+        names.push(pick.name);
+      }
+    }
+  }
+  return names;
+}
+
 function only(issues: MappingIssue[], kind: MappingIssue["kind"]): MappingIssue[] {
   return issues.filter((issue) => issue.kind === kind);
 }
@@ -1280,7 +1298,7 @@ describe("checkMapping: an \"of which\" part of one fact", () => {
       mapped(f, question("Cnt_SI"), "28000", "40000 less 12000"),
       mapped(f, question("Elec_SI"), "12000", "The electronic equipment."),
     ]);
-    expect(only(result.issues, "sub-limit-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
+    expect(blockedAmounts(result)).toEqual(["Cnt_SI"]);
 
     const pieces = ["Contents £40,000", "of which electronic £12,000"];
     const f: Fact = { ...fact("£40,000 of which electronic £12,000", pieces.join(" … ")), quoteParts: pieces };
@@ -1294,7 +1312,7 @@ describe("checkMapping: an \"of which\" part of one fact", () => {
       "FirstPremium",
       { now: NOW },
     );
-    expect(only(joined.issues, "sub-limit-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
+    expect(blockedAmounts(joined)).toEqual(["Cnt_SI"]);
 
     const skipped = ["Contents £40,000", "of which electronic £12,000"];
     const g: Fact = { ...fact("£40,000 of which electronic £12,000", skipped.join(" … ")), quoteParts: skipped };
@@ -1308,7 +1326,7 @@ describe("checkMapping: an \"of which\" part of one fact", () => {
       "FirstPremium",
       { now: NOW },
     );
-    expect(only(across.issues, "sub-limit-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
+    expect(blockedAmounts(across)).toEqual(["Cnt_SI"]);
 
     const pieced = ["Synthetic header", "Contents £40,000 of which electronic £12,000"];
     const h: Fact = { ...fact("£40,000 of which electronic £12,000", pieced.join(" … ")), quoteParts: pieced };
@@ -1344,7 +1362,7 @@ describe("checkMapping: an \"of which\" part of one fact", () => {
       "FirstPremium",
       { now: NOW },
     );
-    expect(only(result.issues, "sub-limit-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
+    expect(blockedAmounts(result)).toEqual(["Cnt_SI"]);
   });
 
   it("blocks the whole when another disposition names a part after the marker that is not the proven part", () => {
@@ -1365,7 +1383,7 @@ describe("checkMapping: an \"of which\" part of one fact", () => {
       "FirstPremium",
       { now: NOW },
     );
-    expect(only(result.issues, "sub-limit-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
+    expect(blockedAmounts(result)).toEqual(["Cnt_SI"]);
   });
 
   // Third review O1: the part disposition must target a number question too.
@@ -1374,7 +1392,7 @@ describe("checkMapping: an \"of which\" part of one fact", () => {
       mapped(f, question("Cnt_SI"), "28000", "40000 less 12000"),
       mapped(f, question("Cnt_Note"), "12000", "The electronic equipment."),
     ]);
-    expect(only(result.issues, "sub-limit-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
+    expect(blockedAmounts(result)).toEqual(["Cnt_SI"]);
   });
 
   it("accepts a single comma right before the marker", () => {
