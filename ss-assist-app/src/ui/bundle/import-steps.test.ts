@@ -1267,6 +1267,51 @@ describe("importRuns: the question set and Publish (Task 11)", () => {
     expect(third.stateOf("publish")?.state).toBe("done");
   });
 
+  it("does not publish a first save that failed its check, also on a second run (re-review R1)", async () => {
+    const core = fakeCore();
+    // Every first save reads back without the question Premium.
+    core.saveRead.change = (set) => (JSON.stringify(set).includes("Commission_") ? set : { ...set, questionPages: pagesOf(set).map((page) => (page.name === "Main" ? { ...page, questions: [] } : page)) });
+    const first = await run(core, withTemplates({}, withCommission));
+    expect(first.stateOf("question-set:question-set-1.json")?.state).toBe("failed");
+    expect(first.stateOf("question-set:question-set-1.json")?.message).toMatch(/question Premium on page Main/);
+    const second = await run(core, withTemplates({}, withCommission), first.map);
+    expect(setWrites(core)).toEqual(["S", "S"]);
+    expect(second.stateOf("question-set:question-set-1.json")?.state).toBe("failed");
+  });
+
+  it("stops before any write when PageCalculation names a risk group by id outside every list (re-review O1, O2)", async () => {
+    const calculation = RECORDS_6.map((record) =>
+      record.unit.sourceId === "p-4"
+        ? {
+            ...record,
+            sourceIds: [{ path: "pageTitle", idKind: "risk-group" as const, sourceId: 11, match: "Commission_11", at: 0 }],
+            body: { questionPageId: "PageCalculation", name: "Main", pageTitle: "Commission_11", questions: [] },
+          }
+        : record,
+    );
+    const setupResult = withTemplates({}, calculation);
+    const settings = setupResult.plan.blocked.find(({ label }) => label === "The question-set settings");
+    expect(settings?.open[0].reason).toMatch(/PageCalculation/);
+    expect(setupResult.plan.ready).toBe(false);
+    const core = fakeCore();
+    const { stateOf } = await run(core, setupResult);
+    expect(setWrites(core)).toEqual([]);
+    expect(stateOf("question-set:question-set-1.json")?.state).toBe("failed");
+    expect(stateOf("question-set:question-set-1.json")?.message).toMatch(/PageCalculation/);
+  });
+
+  it("names each page that the first save leaves out whole", async () => {
+    const titled = RECORDS_6.map((record) =>
+      record.unit.sourceId === "p-4"
+        ? { ...record, sourceIds: [{ path: "pageTitle", idKind: "risk-group" as const, sourceId: 11, match: "Commission_11", at: 0 }], body: { name: "Main", pageTitle: "Commission_11", questions: [] } }
+        : record,
+    );
+    const core = fakeCore();
+    const { stateOf } = await run(core, withTemplates({}, titled));
+    expect(setWrites(core)).toEqual(["S", "P", "S", "P"]);
+    expect(stateOf("question-set:question-set-1.json")?.message).toMatch(/first save left out page Commission_11/);
+  });
+
   it("checks the second save like the first: a missing question fails the step", async () => {
     let saves = 0;
     const core = fakeCore((method, path) => {
