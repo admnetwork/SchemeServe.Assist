@@ -26,6 +26,9 @@ export const EXPORT_PANEL_TEXT = {
   version: "Version of the question set",
   readTitle: "Read",
   readOff: "Read and the kinds are off during the read.",
+  // Task 10a (Nic, 2026-11-30). SchemeServe gives every scheme setting except AddressLookup only to AdmSuperUsers.
+  settingsLimited:
+    "You are not signed in as an AdmSuperUser. SchemeServe gives every scheme setting except AddressLookup only to AdmSuperUsers, so the bundle holds at most one scheme setting, AddressLookup.",
   pending: "The cut and the plan show when the read is complete.",
   cutTitle: "Cut",
   cutSubtitle: "what goes in the bundle",
@@ -154,6 +157,8 @@ export type ExportPanelProps = {
   // True while another run is in progress. Read and Download are then off.
   off: boolean;
   onRead: (version: QuestionSetVersion, kinds: BundleKind[]) => void;
+  // True when the signed-in user is not an AdmSuperUser. The Read card then warns that scheme settings are missing.
+  settingsLimited?: boolean;
   onChoose: (cut: ExportCut) => void;
   onDownload: (shape: BundleShape, summary: boolean) => void;
 };
@@ -257,7 +262,7 @@ function unmovedText(count: number, summary: boolean): string {
   return `${plural(count, "item", "items")} of the cut did not go in the bundle. ${lists}`;
 }
 
-export function ExportPanel({ name, version, state, off, onRead, onChoose, onDownload }: ExportPanelProps) {
+export function ExportPanel({ name, version, state, off, settingsLimited = false, onRead, onChoose, onDownload }: ExportPanelProps) {
   const { debug } = useDebug();
   const heading = useRef<HTMLHeadingElement>(null);
   const versionId = useId();
@@ -416,6 +421,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
         <h2 id={readTitleId} className="export-card__title">
           {EXPORT_PANEL_TEXT.readTitle}
         </h2>
+        {settingsLimited && <p className="export-panel__flag export-panel__flag--warning">{EXPORT_PANEL_TEXT.settingsLimited}</p>}
         <fieldset className="export-card__field" aria-labelledby={versionId}>
           <legend id={versionId} className="export-card__label">
             {EXPORT_PANEL_TEXT.version}

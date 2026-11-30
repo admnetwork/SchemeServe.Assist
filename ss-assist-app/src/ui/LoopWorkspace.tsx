@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../client/auth";
+import { isAdmSuperUser } from "../client/claims";
 import type { Session } from "../client/session";
 import type { Source } from "../domain/proposal";
 import { recordText } from "../domain/rule-test/case";
@@ -630,6 +631,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         version={exportSubject.version}
         state={exportState}
         off={compareOff}
+        settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
         onRead={(version, kinds) => void exporter.read(exportSubject.schemeId, version, kinds)}
         onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
         onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}

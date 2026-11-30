@@ -136,10 +136,10 @@ export type SchemeSetting = { key: string; value: string | null };
 // Why the export left out a field or a setting of the scheme. SCHEME_LEFT_OUT_TEXT in scheme-record.ts gives the text.
 export const SCHEME_LEFT_OUT_CODES = [
   "scheme:user-id",
-  "scheme:set-live-date",
-  "scheme:shared-scheme",
   "scheme:email-setting",
   "scheme:template-setting",
+  "scheme:unknown-meaning",
+  "scheme:duplicate-setting",
   "scheme:unknown-setting",
   "scheme:email-value",
   "scheme:unreadable-value",

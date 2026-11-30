@@ -1,7 +1,7 @@
 import { isEnvironmentName } from "../environments";
 import { sha256Hex } from "./hash";
 import { batchListProblems, kindsOf, partProblems, unitsInTwoBatches } from "./manifest";
-import { isSchemeFieldValue } from "./scheme-record";
+import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { slotProblems } from "./slots";
 import {
   BUNDLE_FORMAT,
@@ -97,10 +97,18 @@ function isInsurer(value: unknown): boolean {
 
 // Task 10a: the secondary category, the fields, the settings, and the left-out items are optional, so that a bundle
 // from before Task 10a still loads. A field must be one that the create of a scheme takes, once, with its type.
+// A setting must be one that the export may write (isSchemeSetting), once by key. A left-out reason must be the fixed
+// text of its code, so that no record text reaches summary.md.
 function isSchemeFields(value: unknown): boolean {
-  if (!isArrayOf(value, (field) => isObject(field) && isString(field.name) && isSchemeFieldValue(field.name, field.value))) return false;
+  if (!isArrayOf(value, (field) => isObject(field) && isString(field.name) && isSchemeField(field.name, field.value))) return false;
   const names = value.map((field) => (field as Fields).name);
   return new Set(names).size === names.length;
+}
+
+function isSchemeSettings(value: unknown): boolean {
+  if (!isArrayOf(value, isSchemeSetting)) return false;
+  const keys = value.map((setting) => (setting as Fields).key);
+  return new Set(keys).size === keys.length;
 }
 
 function isScheme(value: unknown): boolean {
@@ -110,7 +118,7 @@ function isScheme(value: unknown): boolean {
     isArrayOf(value.insurers, isInsurer) &&
     (value.secondaryCategory === undefined || isCutItem(value.secondaryCategory)) &&
     (value.fields === undefined || isSchemeFields(value.fields)) &&
-    (value.settings === undefined || isArrayOf(value.settings, (setting) => isObject(setting) && isString(setting.key) && isNullableString(setting.value))) &&
+    (value.settings === undefined || isSchemeSettings(value.settings)) &&
     (value.leftOut === undefined ||
       isArrayOf(
         value.leftOut,
@@ -119,7 +127,7 @@ function isScheme(value: unknown): boolean {
           (item.item === "field" || item.item === "setting") &&
           isString(item.name) &&
           isOneOf(SCHEME_LEFT_OUT_CODES, item.code) &&
-          isString(item.reason),
+          item.reason === SCHEME_LEFT_OUT_TEXT[item.code],
       ))
   );
 }

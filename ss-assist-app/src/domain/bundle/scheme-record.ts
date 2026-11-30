@@ -18,35 +18,43 @@ import type { BundleInsurer, BundleScheme, NamedSourceId, SchemeField, SchemeLef
 //
 // The bundle holds scheme configuration only (spec assumption 2). So the export leaves out, with the reason:
 // - schemeSetLiveById: the id of a user of the source account. It names a person, and it means nothing on the target.
-// - schemeSetLiveDate: when that user set the scheme live. It records an event of the source, not configuration.
-// - isSharedScheme: the shares go to other accounts of the source (SchemesController.cs:65-71). They do not move.
 // - DefaultStatusChangeAllEmailTo: email addresses of people.
-// - DocumentTemplateForDD: it can name a document template of the source. No Core code reads it, so it is not known
-//   if it holds an id or a name, and Assist cannot map it.
+// - DocumentTemplateForDD and FinanceProvider: no Core code reads them, so it is not known if each holds an id or a
+//   name of the source, and Assist cannot map it.
 // - A setting key that Core's SchemeSettingKeys does not define: Assist cannot prove that its value holds no id and
 //   no personal data.
 // - A text value or a setting value that holds an email address.
+// - A second value of one setting key. The bundle keeps the first, so that each key is in the bundle once.
 // - A value that the create does not take, such as a number as text.
+// schemeSetLiveDate and isSharedScheme go as fields (Nic, 2026-11-30).
+//
+// Free text, such as the description or a setting value, can hold other personal data, such as a staff name. Code
+// cannot tell a name from configuration text, so the export detects an email address only. The export panel and
+// summary.md warn that the bundle can hold staff names.
+//
+// checkBundle (check.ts) and buildManifest (manifest.ts) use isSchemeField and isSchemeSetting, so a manifest can hold
+// only what this export may write.
 // The name of the scheme is in the source of the manifest, and import names the new scheme. The primary and the
 // secondary category are source ids, so each stays in its own field, apart from `fields`.
 
 // Why the export left out a field or a setting. Fixed text, never record text.
 export const SCHEME_LEFT_OUT_TEXT: Readonly<Record<SchemeLeftOutCode, string>> = {
   "scheme:user-id": "The field holds the id of a user of the source account. It names a person, and it means nothing on the target.",
-  "scheme:set-live-date": "The field records when a user of the source account set the scheme live. It is a record of that event, not configuration.",
-  "scheme:shared-scheme": "The field marks the scheme as shared with other accounts of the source. The shares do not move, so the new scheme is not shared.",
   "scheme:email-setting": "The setting holds email addresses of people. The bundle holds scheme configuration only.",
   "scheme:template-setting":
     "The setting can name a document template of the source. SchemeServe does not say if it holds an id or a name, so Assist cannot map it on the target.",
+  "scheme:unknown-meaning":
+    "No SchemeServe code reads this setting, so it is not known if it holds an id or a name of the source. Assist cannot map it on the target.",
+  "scheme:duplicate-setting": "SchemeServe sent this setting key more than once. The bundle keeps the first value only.",
   "scheme:unknown-setting": "SchemeServe does not define this setting key, so Assist cannot prove that its value holds no id and no personal data.",
   "scheme:email-value": "The value holds an email address. The bundle holds scheme configuration only.",
   "scheme:unreadable-value": "SchemeServe sent the value in a form that the create of a scheme does not take.",
 };
 
-type FieldKind = "text" | "integer" | "number" | "flag";
+type FieldKind = "text" | "date" | "integer" | "number" | "flag";
 
 // The fields of SchemeBase that the export keeps, in the order of SchemeBase (Scheme.cs:13-94), by the camelCase name
-// of Core's JSON. Name, IsSharedScheme, SchemeSetLiveById, SchemeSetLiveDate, and SecondaryCategoryId are not here.
+// of Core's JSON. Name, SchemeSetLiveById, and SecondaryCategoryId are not here.
 export const SCHEME_FIELDS: readonly (readonly [string, FieldKind])[] = [
   ["allowDeposit", "flag"],
   ["allowFullPremium", "flag"],
@@ -62,6 +70,7 @@ export const SCHEME_FIELDS: readonly (readonly [string, FieldKind])[] = [
   ["emailOnCreation", "flag"],
   ["initialMonthlyPercentage", "number"],
   ["isPremiumFinance", "flag"],
+  ["isSharedScheme", "flag"],
   ["lcid", "integer"],
   ["monthlyMaxPremium", "number"],
   ["onlinePayment", "flag"],
@@ -69,6 +78,7 @@ export const SCHEME_FIELDS: readonly (readonly [string, FieldKind])[] = [
   ["policyLengthInMonths", "integer"],
   ["renewable", "flag"],
   ["schemeRef", "text"],
+  ["schemeSetLiveDate", "date"],
   ["taxName", "text"],
   ["viaAgent", "flag"],
 ];
@@ -76,11 +86,7 @@ export const SCHEME_FIELDS: readonly (readonly [string, FieldKind])[] = [
 const FIELD_KIND: ReadonlyMap<string, FieldKind> = new Map(SCHEME_FIELDS);
 
 // The fields of SchemeBase that the export leaves out when the read holds a value, and the code of each.
-const LEFT_OUT_FIELDS: ReadonlyMap<string, SchemeLeftOutCode> = new Map([
-  ["isSharedScheme", "scheme:shared-scheme"],
-  ["schemeSetLiveById", "scheme:user-id"],
-  ["schemeSetLiveDate", "scheme:set-live-date"],
-]);
+const LEFT_OUT_FIELDS: ReadonlyMap<string, SchemeLeftOutCode> = new Map([["schemeSetLiveById", "scheme:user-id"]]);
 
 const SECONDARY_CATEGORY = "secondaryCategoryId";
 
@@ -89,7 +95,8 @@ const READ_ORDER: readonly string[] = [...SCHEME_FIELDS.map(([name]) => name), .
   a.toLowerCase() < b.toLowerCase() ? -1 : 1,
 );
 
-// The keys of Core's SchemeSettingKeys (SchemesApi/BLL/SchemeSettingKeys.cs:5-112).
+// The keys of Core's SchemeSettingKeys (SchemesApi/BLL/SchemeSettingKeys.cs:5-112), copied at e4dafc793. Compare
+// this list again when Core's SchemeSettingKeys changes.
 export const SCHEME_SETTING_KEYS: ReadonlySet<string> = new Set([
   "ActivateExternalPayments",
   "AddressCountyName",
@@ -205,6 +212,7 @@ export const SCHEME_SETTING_KEYS: ReadonlySet<string> = new Set([
 const LEFT_OUT_SETTINGS: ReadonlyMap<string, SchemeLeftOutCode> = new Map([
   ["DefaultStatusChangeAllEmailTo", "scheme:email-setting"],
   ["DocumentTemplateForDD", "scheme:template-setting"],
+  ["FinanceProvider", "scheme:unknown-meaning"],
 ]);
 
 // An email address anywhere in the text.
@@ -218,10 +226,12 @@ function isPositiveId(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
 
-// True when the value has the type of the field. A name that is not in SCHEME_FIELDS gives false.
+// True when the value has the type of the field. A name that is not in SCHEME_FIELDS gives false. A date is the text
+// that Core sends for a DateTime.
 export function isSchemeFieldValue(name: string, value: unknown): value is SchemeField["value"] {
   switch (FIELD_KIND.get(name)) {
     case "text":
+    case "date":
       return typeof value === "string";
     case "integer":
       return typeof value === "number" && Number.isInteger(value);
@@ -232,6 +242,19 @@ export function isSchemeFieldValue(name: string, value: unknown): value is Schem
     default:
       return false;
   }
+}
+
+// A field that the bundle may hold: one of SCHEME_FIELDS, with its type, and with no email address in its text.
+export function isSchemeField(name: string, value: unknown): value is SchemeField["value"] {
+  return isSchemeFieldValue(name, value) && !(typeof value === "string" && EMAIL.test(value));
+}
+
+// A setting that the bundle may hold: a key that Core defines and that the export does not leave out, and a value
+// that is text with no email address, or null. checkBundle and buildManifest also refuse a key twice.
+export function isSchemeSetting(value: unknown): value is SchemeSetting {
+  if (!isObject(value) || typeof value.key !== "string") return false;
+  if (!SCHEME_SETTING_KEYS.has(value.key) || LEFT_OUT_SETTINGS.has(value.key)) return false;
+  return value.value === null || (typeof value.value === "string" && !EMAIL.test(value.value));
 }
 
 function leftOut(item: SchemeLeftOut["item"], name: string, code: SchemeLeftOutCode): SchemeLeftOut {
@@ -274,11 +297,16 @@ export function schemeRecord(read: Readonly<Record<string, unknown>>, insurers: 
   }
 
   const settings: SchemeSetting[] = [];
+  const keys = new Set<string>();
   const readSettings: unknown[] = Array.isArray(read.schemeSettings) ? read.schemeSettings : [];
   for (const entry of readSettings) {
     const setting = settingOf(entry);
-    if ("key" in setting) settings.push(setting);
-    else left.push(setting);
+    if (!("key" in setting)) left.push(setting);
+    else if (keys.has(setting.key)) left.push(leftOut("setting", setting.key, "scheme:duplicate-setting"));
+    else {
+      keys.add(setting.key);
+      settings.push(setting);
+    }
   }
 
   return {

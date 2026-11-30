@@ -1,10 +1,11 @@
 import { sha256Hex } from "./hash";
-import { isSchemeFieldValue } from "./scheme-record";
+import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { slotProblems } from "./slots";
 import {
   BUNDLE_FORMAT,
   KIND_OF_UNIT,
   MANIFEST_FILE,
+  SCHEME_LEFT_OUT_CODES,
   unitKeyOf,
   unitKeyText,
   type BatchFile,
@@ -23,6 +24,9 @@ import {
   type ManifestUnit,
   type NamedSourceId,
   type Reference,
+  type SchemeField,
+  type SchemeLeftOut,
+  type SchemeSetting,
   type SourceIdSlot,
   type UnitInTwoBatches,
   type UnitKey,
@@ -153,6 +157,37 @@ function copyInsurer(insurer: BundleInsurer): BundleInsurer {
   return { sourceId, name, prefix, policyRefPrefix, fullname, regulator, tradeDeclaration };
 }
 
+// Only the fields that the export may write, once by name.
+function copyFields(fields: readonly SchemeField[]): SchemeField[] {
+  const names = new Set<string>();
+  const copied: SchemeField[] = [];
+  for (const { name, value } of fields) {
+    if (names.has(name) || !isSchemeField(name, value)) continue;
+    names.add(name);
+    copied.push({ name, value });
+  }
+  return copied;
+}
+
+// Only the settings that the export may write, the first of each key.
+function copySettings(settings: readonly SchemeSetting[]): SchemeSetting[] {
+  const keys = new Set<string>();
+  const copied: SchemeSetting[] = [];
+  for (const setting of settings) {
+    if (!isSchemeSetting(setting) || keys.has(setting.key)) continue;
+    keys.add(setting.key);
+    copied.push({ key: setting.key, value: setting.value });
+  }
+  return copied;
+}
+
+// The reason comes from the code, never from the input. An item with an unknown code does not go.
+function copyLeftOut(items: readonly SchemeLeftOut[]): SchemeLeftOut[] {
+  return items
+    .filter(({ code, item }) => (SCHEME_LEFT_OUT_CODES as readonly string[]).includes(code) && (item === "field" || item === "setting"))
+    .map(({ item, name, code }) => ({ item, name, code, reason: SCHEME_LEFT_OUT_TEXT[code] }));
+}
+
 // Task 10a: copy the secondary category, the fields, the settings, and the left-out items by name. A field that the
 // create of a scheme does not take, or whose value has the wrong type, never reaches the manifest.
 function copyScheme({ primaryCategory, insurers, secondaryCategory, fields, settings, leftOut }: BundleScheme): BundleScheme {
@@ -160,9 +195,9 @@ function copyScheme({ primaryCategory, insurers, secondaryCategory, fields, sett
     primaryCategory: copyNamed(primaryCategory),
     insurers: insurers.map(copyInsurer),
     ...(secondaryCategory === undefined ? {} : { secondaryCategory: copyNamed(secondaryCategory) }),
-    ...(fields === undefined ? {} : { fields: fields.filter(({ name, value }) => isSchemeFieldValue(name, value)).map(({ name, value }) => ({ name, value })) }),
-    ...(settings === undefined ? {} : { settings: settings.map(({ key, value }) => ({ key, value })) }),
-    ...(leftOut === undefined ? {} : { leftOut: leftOut.map(({ item, name, code, reason }) => ({ item, name, code, reason })) }),
+    ...(fields === undefined ? {} : { fields: copyFields(fields) }),
+    ...(settings === undefined ? {} : { settings: copySettings(settings) }),
+    ...(leftOut === undefined ? {} : { leftOut: copyLeftOut(leftOut) }),
   };
 }
 
