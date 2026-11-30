@@ -222,7 +222,7 @@ const DERIVE_REFUSED_TEXT: Readonly<Record<DeriveRefusal, string>> = {
   "options-unparsed": "Code could not read every option as a number or a range, so it worked out no answer.",
   "no-option-fits": "The value that code worked out fits no option.",
   "many-options-fit": "The value that code worked out fits more than one option.",
-  "year-only-on-edge": "With a year alone, the count can be one too high, and then another option fits. So code worked out no answer.",
+  "year-without-inception": "With a year alone, code counts from the inception year, and no inception date is known. So code worked out no answer.",
 };
 
 // The row view of a decision. The quotes are the spans that code found in the submission. Every note is fixed text.

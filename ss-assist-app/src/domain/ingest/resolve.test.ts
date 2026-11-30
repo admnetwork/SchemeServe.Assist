@@ -565,15 +565,23 @@ Born in the early seventies`;
   });
 
   it("gives a number of years for a number question, as a derive decision", () => {
-    const decision = one(resolveDerived([clarify(bought, "YearsOwned", "years since")]), "derive");
+    const draft = draftOf({ Start_Date: { value: "2026-12-01", source: "person" } });
+    const decision = one(resolveDerived([clarify(bought, "YearsOwned", "years since")], { draft }), "derive");
     expect(decision.derived).toEqual({
       value: "7",
       computed: 7,
-      note: "About 7 years on 2026-11-27, today, because no inception date is known, from the year 2019. With a year alone, the count can be one too high.",
+      note: "7 years on 2026-12-01, from the year 2019: 2026 less 2019, the underwriter convention for a year alone.",
       preselected: true,
     });
     expect(decision.control).toEqual({ kind: "number" });
     expect(wantsClef(decision)).toBe(false);
+  });
+
+  // Review of Task 9p: with no inception date, a year alone gives no count. Today is not used for a year alone.
+  it("gives no number of years from a year alone when no inception date is known", () => {
+    const decision = one(resolveDerived([clarify(bought, "YearsOwned", "years since")]), "derive");
+    expect(decision.derived).toBeNull();
+    expect(decision.derivedRefused).toBe("year-without-inception");
   });
 
   it("puts an accepted value in the draft with the source derived, and the decision closes", () => {

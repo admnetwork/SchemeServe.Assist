@@ -349,10 +349,11 @@ describe("buildReview: a split fact with one part not in play", () => {
 // T9f (Nic, 2026-11-27): a derived value is a decision of the review, with the source "derived" once accepted. All
 // values are synthetic.
 describe("the review: a derived value", () => {
-  const TEXT = "Synthetic.\nYear purchased | 2019";
+  // A full date: a year alone with no inception date gives no count (review of Task 9p).
+  const TEXT = "Synthetic.\nDate purchased | 01/03/2019";
   const set = () => setOf([page("Page1", [q("YearsOwned", "Number", { text: "How many years have you owned the property?" })])]);
   const mapping: Mapping = {
-    facts: [{ id: "f1", topic: "submission", label: "Year purchased", value: "2019", source: "submission", quote: "Year purchased | 2019" }],
+    facts: [{ id: "f1", topic: "submission", label: "Date purchased", value: "01/03/2019", source: "submission", quote: "Date purchased | 01/03/2019" }],
     dispositions: [{ factId: "f1", state: "needs clarification", question: "How many years?", destination: { kind: "question", name: "YearsOwned" }, conversion: "years since" }],
   };
   const build = (draft: QuoteDraft = new Map()) => {
@@ -462,6 +463,26 @@ describe("buildReview: the facts that no question takes, and why each fact is op
     expect(item.message).toBe("The model asked a question about this fact.");
     expect(item.question).toBe("Does none mean no claims at all?");
     expect(build().notMapped[0]).not.toHaveProperty("question");
+  });
+
+  // Review of Task 9p: a replacement by a fact that no question takes blocks. The fact shows with its issue and the
+  // model's reason, and counts as open until the person marks it.
+  it("shows a fact with a bad replacement as a fact with an issue, with the model's reason, and counts it as open", () => {
+    const set = sampleReviewSet();
+    const mapping: Mapping = {
+      facts: SAMPLE_MAPPING.facts,
+      dispositions: SAMPLE_MAPPING.dispositions.map((disposition) => (disposition.factId === "f6" ? ({ factId: "f6", state: "not relevant", reason: "r" } as const) : disposition)),
+    };
+    const result = checkMapping(mapping, SAMPLE_SUBMISSION_TEXT, set, "FirstPremium", { defaults: defaults(), now: NOW });
+    const decisions = resolveDecisions(result, set, "FirstPremium", { clef: SAMPLE_CLEF });
+    const model = buildReview({ checked: result, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
+    expect(model.withIssue.find((item) => item.id === "f5")).toMatchObject({
+      message: "Only a later fact that a question takes can replace this fact.",
+      reason: "A later line gives the start date.",
+    });
+    expect(model.unused.map((item) => item.id)).not.toContain("f5");
+    expect(openFactIds(model, new Map())).toContain("f5");
+    expect(openFactIds(model, new Map([["f5", issueKeyOf(result, "f5")]]))).not.toContain("f5");
   });
 
   it("gives no group of facts that no question takes for the sample, where each fact has a question", () => {

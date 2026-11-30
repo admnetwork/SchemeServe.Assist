@@ -439,6 +439,20 @@ describe("the model in the UI", () => {
     expect(within(proposalPanel().getByRole("group", { name: "Fact Trade" })).getByRole("button", { name: "Mark as not needed" })).toBeTruthy();
   });
 
+  // Review of Task 9p: a replacement by a fact that no question takes is a fact with an issue. It shows the model's
+  // reason, it counts as an open fact, so the proposal blocks Confirm, and a mark resolves it.
+  it("a replacement by a fact that no question takes: a fact with an issue, with the model's reason and a mark", async () => {
+    const dispositions = sampleDispositions().map((disposition) => (disposition.factId === "fact-6" ? ({ factId: "fact-6", state: "not relevant", reason: "r" } as const) : disposition));
+    await openReview(routes({ unit: (pageId, body) => (pageId === "Proposer" ? unitReply(pagesOf(body), dispositions, 9000) : undefined) }));
+    const issues = within(proposalPanel().getByRole("region", { name: "Facts with an issue" }));
+    const item = within(issues.getByRole("group", { name: "Fact Start date" }));
+    expect(item.getByText("Only a later fact that a question takes can replace this fact.")).toBeTruthy();
+    expect(item.getByText("A later line gives the start date.")).toBeTruthy();
+    fireEvent.click(item.getByRole("button", { name: "Mark as not needed" }));
+    await settle();
+    expect(within(issues.getByRole("group", { name: "Fact Start date" })).getByText("Not needed")).toBeTruthy();
+  });
+
   it("the facts that no question takes: no group when each fact has a question", async () => {
     await openReview();
     expect(proposalPanel().queryByRole("region", { name: "No question in this scheme takes these facts" })).toBeNull();

@@ -91,6 +91,16 @@ describe("matchOption", () => {
     expect(matchOption(55, [...ages, { value: "B", label: "55+" }], false)).toEqual({ ok: false, reason: "many-options-fit" });
   });
 
+  // Task 9p (Nic, 2026-11-30): with the options "N" and "N+", the exact number wins for N, and "N+" takes the counts
+  // above N. Any other overlap still refuses.
+  it("gives N to the exact option and the counts above N to N+", () => {
+    const counts = ["0", "1", "2", "5", "5+"].map((label) => ({ value: `c${label}`, label }));
+    expect(matchOption(5, counts, false)).toEqual({ ok: true, option: "c5" });
+    expect(matchOption(6, counts, false)).toEqual({ ok: true, option: "c5+" });
+    expect(matchOption(5, [{ value: "r", label: "3-5" }, ...counts], false)).toEqual({ ok: false, reason: "many-options-fit" });
+    expect(matchOption(5, [{ value: "d", label: "5" }, ...counts], false)).toEqual({ ok: false, reason: "many-options-fit" });
+  });
+
   it("refuses an option set that does not parse, and leaves out a select prompt", () => {
     expect(matchOption(54, [...ages, { value: "U", label: "Unknown" }], false)).toEqual({ ok: false, reason: "options-unparsed" });
     expect(matchOption(54, [{ value: "- Select -", label: "- Select -" }, ...ages], false)).toEqual({ ok: true, option: "A3" });
@@ -180,6 +190,18 @@ describe("derive", () => {
     expect(result).toMatchObject({ ok: true, note: "Age 54 on 2026-11-27, today, because no inception date is known, from the date of birth." });
   });
 
+  // Review of Task 9p: the underwriter convention counts from the inception year. With no inception date, a year alone
+  // gives no count, and the decision stays a misfit. A full date still counts to today, and a year question still
+  // takes the calendar year.
+  it("refuses a count from a year alone when no inception date is known", () => {
+    const today = { date: "2026-11-27", source: "today" as const };
+    const owned = { ...base, derivation: "years since" as const, reference: today };
+    expect(derive({ ...owned, value: "2019", quote: "Year purchased | 2019", options: null })).toEqual({ ok: false, reason: "year-without-inception" });
+    expect(derive({ ...owned, value: "2019", quote: "Year purchased | 2019", options: [{ value: "a", label: "0-10" }] })).toEqual({ ok: false, reason: "year-without-inception" });
+    expect(derive({ ...owned, value: "01/03/2018", quote: "Purchased: 01/03/2018", options: null })).toMatchObject({ ok: true, computed: 8 });
+    expect(derive({ ...owned, value: "1905", quote: "Built 1905", options: [{ value: "v", label: "1850-1919" }], yearQuestion: true })).toMatchObject({ ok: true, value: "v" });
+  });
+
   it("gives a number of years since a date or a year", () => {
     const owned = { ...base, derivation: "years since" as const, options: null };
     expect(derive({ ...owned, value: "01/03/2018", quote: "Purchased: 01/03/2018" })).toEqual({ ok: true, value: "8", computed: 8, note: "8 years on 2026-12-01, from the date 2018-03-01." });
@@ -234,25 +256,61 @@ describe("derive", () => {
     });
   });
 
-  // Review of T9f: with a year alone, the count can be one too high. On a band edge code cannot prove the band.
-  it("refuses a count from a year alone that sits on a band edge", () => {
+  // Task 9p (Nic, 2026-11-30): with a year alone, code uses the underwriter convention, the year of the reference date
+  // less the year. It no longer refuses a count on a band edge. A full date keeps its exact count.
+  it("counts a year alone as the year of the reference date less the year, also on a band edge", () => {
     const bands = [
       { value: "a", label: "0-5" },
       { value: "b", label: "6-10" },
       { value: "c", label: "Over 10" },
     ];
     const owned = { ...base, derivation: "years since" as const, quote: "Year purchased | 2020", value: "2020", reference: { date: "2026-06-01", source: "inception" as const }, options: bands };
-    // 2026 - 2020 = 6, but the true count can be 5, which is in another band.
-    expect(derive(owned)).toEqual({ ok: false, reason: "year-only-on-edge" });
-    // 2026 - 2018 = 8, and 7 is in the same band.
+    expect(derive(owned)).toMatchObject({ ok: true, value: "b", computed: 6 });
     expect(derive({ ...owned, value: "2018", quote: "Year purchased | 2018" })).toMatchObject({ ok: true, value: "b", computed: 8 });
-    // A full date gives the exact count, so a band edge is not a problem.
-    expect(derive({ ...owned, value: "01/01/2020", quote: "Purchased | 01/01/2020" })).toMatchObject({ ok: true, value: "b", computed: 6 });
+    // A full date gives the exact count: 1 July 2020 to 1 June 2026 is 5 whole years.
+    expect(derive({ ...owned, value: "01/07/2020", quote: "Purchased | 01/07/2020" })).toMatchObject({ ok: true, value: "a", computed: 5 });
   });
 
-  it("says that a count from a year alone is approximate", () => {
+  it("says that a count from a year alone uses the underwriter convention", () => {
     const result = derive({ ...base, derivation: "years since", value: "2019", quote: "Year purchased | 2019", options: null });
-    expect(result).toEqual({ ok: true, value: "7", computed: 7, note: "About 7 years on 2026-12-01, from the year 2019. With a year alone, the count can be one too high." });
+    expect(result).toEqual({ ok: true, value: "7", computed: 7, note: "7 years on 2026-12-01, from the year 2019: 2026 less 2019, the underwriter convention for a year alone." });
+  });
+
+  // Task 9p, sub-task 3: a choice of whole numbers with "N+" above the highest number. Synthetic labels only.
+  describe("years since on a choice of 0 to 5 and 5+", () => {
+    const years = ["0", "1", "2", "3", "4", "5", "5+"].map((label) => ({ value: `y${label}`, label }));
+    const trading = (value: string) =>
+      derive({ ...base, derivation: "years since", value, quote: `Year established here (yyyy) ${value}`, reference: { date: "2026-12-19", source: "inception" }, options: years });
+
+    it.each([
+      ["2023", "y3", 3],
+      ["2021", "y5", 5],
+      ["2020", "y5+", 6],
+      ["2015", "y5+", 11],
+    ])("gives %s the option %s", (value, option, computed) => {
+      expect(trading(value)).toMatchObject({ ok: true, value: option, computed });
+    });
+
+    it("refuses a year after the inception year", () => {
+      expect(trading("2027")).toEqual({ ok: false, reason: "after-reference" });
+    });
+
+    it("keeps the exact count of a full date", () => {
+      // 20 December 2023 to 19 December 2026 is 2 whole years, not 3.
+      expect(derive({ ...base, derivation: "years since", value: "20/12/2023", quote: "Established | 20/12/2023", reference: { date: "2026-12-19", source: "inception" }, options: years })).toMatchObject({
+        ok: true,
+        value: "y2",
+        computed: 2,
+      });
+    });
+
+    it("gives the number question the same count from a year alone", () => {
+      expect(derive({ ...base, derivation: "years since", value: "2023", quote: "Year established here (yyyy) 2023", reference: { date: "2026-12-19", source: "inception" }, options: null })).toMatchObject({
+        ok: true,
+        value: "3",
+        computed: 3,
+      });
+    });
   });
 
   // The cases of the reviewer's probe for T9f.

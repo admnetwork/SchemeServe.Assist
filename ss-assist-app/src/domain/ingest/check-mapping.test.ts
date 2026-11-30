@@ -232,6 +232,79 @@ describe("checkMapping: the states", () => {
     expect(only(result.issues, "bad-replacement").map((issue) => issue.factId)).toEqual([a.id, b.id]);
     expect(only(result.issues, "bad-replacement").every((issue) => issue.blocking)).toBe(true);
   });
+
+  // Task 9p, sub-task 1: a replacement must name a fact that a question takes. The model replaced a client address with
+  // a premises address that no disposition mapped, so the risk address stayed empty.
+  describe("a replacement must name a mapped fact", () => {
+    const later = (state: "not relevant" | "not mapped" | "needs clarification" | "none") => {
+      const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
+      const b = fact("Residential - House", "Property 1 type again: Residential - House");
+      const own: Disposition[] =
+        state === "not relevant"
+          ? [{ factId: b.id, state: "not relevant", reason: "r" }]
+          : state === "not mapped"
+            ? [{ factId: b.id, state: "not mapped", reason: "r" }]
+            : state === "needs clarification"
+              ? [{ factId: b.id, state: "needs clarification", question: "Which type?" }]
+              : [];
+      return check([a, b], [{ factId: a.id, state: "replaced", reason: "A later statement.", replacedBy: b.id }, ...own]);
+    };
+
+    it.each(["not relevant", "not mapped", "needs clarification", "none"] as const)("blocks a fact replaced by a later fact with the state %s", (state) => {
+      const result = later(state);
+      const bad = only(result.issues, "bad-replacement");
+      expect(bad).toHaveLength(1);
+      expect(bad[0]).toEqual(expect.objectContaining({ blocking: true, message: "Only a later fact that a question takes can replace this fact." }));
+      expect(result.dispositions.find((disposition) => disposition.factId === bad[0]!.factId)?.state).toBe("replaced");
+    });
+
+    it("passes a chain of replacements that ends in a mapped fact", () => {
+      const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
+      const b = fact("Residential - House", "Property 1 type again: Residential - House");
+      const c = fact("one", "Extra detail: one");
+      const result = check([a, b, c], [
+        { factId: a.id, state: "replaced", reason: "r", replacedBy: b.id },
+        { factId: b.id, state: "replaced", reason: "r", replacedBy: c.id },
+        mapped(c, question("Extra_Detail")),
+      ]);
+      expect(only(result.issues, "bad-replacement")).toEqual([]);
+    });
+
+    it("blocks each fact of a chain of replacements that ends in no mapped fact", () => {
+      const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
+      const b = fact("Residential - House", "Property 1 type again: Residential - House");
+      const c = fact("one", "Extra detail: one");
+      const result = check([a, b, c], [
+        { factId: a.id, state: "replaced", reason: "r", replacedBy: b.id },
+        { factId: b.id, state: "replaced", reason: "r", replacedBy: c.id },
+        { factId: c.id, state: "not relevant", reason: "r" },
+      ]);
+      expect(only(result.issues, "bad-replacement").map((issue) => issue.factId)).toEqual([a.id, b.id]);
+    });
+
+    // Review of Task 9p: each step of the chain must name a later fact, not only the first step.
+    it("blocks a chain with a step back to an earlier fact, even when that fact is mapped", () => {
+      const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
+      const b = fact("one", "Extra detail: one");
+      const c = fact("Residential - House", "Property 1 type again: Residential - House");
+      const result = check([a, b, c], [
+        { factId: a.id, state: "replaced", reason: "r", replacedBy: c.id },
+        mapped(b, question("Extra_Detail")),
+        { factId: c.id, state: "replaced", reason: "r", replacedBy: b.id },
+      ]);
+      expect(only(result.issues, "bad-replacement").map((issue) => issue.factId)).toEqual([a.id, c.id]);
+    });
+
+    it("blocks a loop of replacements", () => {
+      const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
+      const b = fact("Residential - House", "Property 1 type again: Residential - House");
+      const result = check([a, b], [
+        { factId: a.id, state: "replaced", reason: "r", replacedBy: b.id },
+        { factId: b.id, state: "replaced", reason: "r", replacedBy: a.id },
+      ]);
+      expect(only(result.issues, "bad-replacement").map((issue) => issue.factId)).toEqual([a.id, b.id]);
+    });
+  });
 });
 
 describe("checkMapping: the destination", () => {

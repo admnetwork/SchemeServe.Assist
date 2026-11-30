@@ -237,6 +237,23 @@ describe("quoteMatcher: tick marks in the middle of a wrapped label", () => {
   });
 });
 
+// Task 9p, sub-task 2: the same layout holds any value, such as an amount, on the first line of a wrapped label. The
+// quote of extract-facts rule 11 passes. The label-then-value form is refused, as before. Synthetic text only.
+describe("quoteMatcher: a value in the middle of a wrapped label", () => {
+  const TRANSCRIPT = ["Page 3", "Annual takings (coming       75,500", "year) (£):", "Staff on site:                3"].join("\n");
+
+  it("accepts the label up to the value as quote and the rest of the label as a quoteMore piece", () => {
+    expect(quoteMatcher(TRANSCRIPT)(["Annual takings (coming       75,500", "year) (£):"])).toBe(true);
+    expect(quoteMatcher(TRANSCRIPT)(["Annual takings (coming 75,500", "year) (£):"])).toBe(true);
+  });
+
+  it("refuses the value after the last line of the label", () => {
+    expect(quoteMatcher(TRANSCRIPT)("Annual takings (coming year) (£): 75,500")).toBe(false);
+    expect(quoteMatcher(TRANSCRIPT)(["Annual takings (coming", "year) (£):", "75,500"])).toBe(false);
+    expect(quoteMatcher(TRANSCRIPT)(["Annual takings (coming year) (£):", "75,500"])).toBe(false);
+  });
+});
+
 describe("quoteMatcher: a quote in pieces", () => {
   const LAYOUT = [
     "Trade              Synthetic Tea Room",

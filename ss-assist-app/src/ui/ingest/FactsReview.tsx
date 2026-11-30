@@ -33,6 +33,7 @@ export const REVIEW_TEXT = {
   marked: (count: number) => `Marked ${count} ${count === 1 ? "fact" : "facts"} as not needed.`,
   tookBack: "Took back 1 mark.",
   modelQuestion: "The model asks:",
+  modelReason: "The model's reason:",
   unused: "Not relevant and replaced",
   noMapped: "No fact maps to a question with no decision.",
   noUnused: "No fact is not relevant or replaced.",
@@ -342,6 +343,11 @@ function OpenFactRow({ item, ingest, actions, note }: { item: IssueFact; ingest:
       {item.question !== undefined && (
         <p className="decision-row__note">
           {REVIEW_TEXT.modelQuestion} <q>{item.question}</q>
+        </p>
+      )}
+      {item.reason !== undefined && (
+        <p className="decision-row__note">
+          {REVIEW_TEXT.modelReason} <q>{item.reason}</q>
         </p>
       )}
       {note !== undefined && !done && <p className="decision-row__note">{note}</p>}
