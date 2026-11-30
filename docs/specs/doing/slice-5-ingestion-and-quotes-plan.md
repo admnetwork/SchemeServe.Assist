@@ -1110,6 +1110,22 @@ Status: built, not merged. Branch `feat/slice-5-done-group`, 2026-11-30. Planned
 
 **Found, not changed:** in the sample, an answer to the required YearBuilt also closes the Invalid decision that the last check gave for YearBuilt. Done then shows two rows for one question. This comes from `resolveDecisions`, not from the layout.
 
+#### Task 18f: A bundle drop (several files and the broker's email)
+
+Status: planned 2026-11-30. Nic: "let's get a bundle drop going". With the architects' form (Heron case 16846058) all form pages now read, but the inception date, the limit of indemnity, the largest contract and the claims details are in the other documents of the submission (the broker's email and a signed claims statement), which Assist does not read. A Heron case arrives as a bundle: the converted email (.msg), the proposal or market presentation, and other attachments.
+
+**Build:**
+1. **Drop several files at once.** The drop accepts several files in one action (file picker with `multiple`, and a drop of several files), up to a total size limit. Accepted kinds: .txt, .md, .pdf, .docx (as today), plus .eml and .msg. An unknown kind is listed as "not read" with its name, and the others still read.
+2. **Email.** A .eml is parsed in the browser (MIME: headers From, To, Cc, Date, Subject; the text/plain body, or the text/html body as text; attachments). A .msg (Outlook, CFB/OLE) is parsed in the browser with a tolerant reader: a stream that cannot be read is skipped, never fatal (real Heron .msg files have a damaged entry). It reads the transport headers, the subject, the plain or HTML body, and the attachments (name and bytes). No new dependency unless it is small and maintained; a hand-written CFB reader is acceptable (it is about 150 lines). Attachments of an email become files of the bundle (one level deep; an attached email is read the same way, one more level at most).
+3. **One transcript with file sections.** The transcript of a bundle is each file in order (the email first, then its attachments in their order, then the other dropped files), each under a header line "File <n>: <name>" that code writes. Line numbers in the review stay global to the transcript; the review shows the file name beside the line ("line 12 of 16846058-email.eml"). A quote never spans two files (the quote check refuses a match that crosses a file header). Duplicate files (same bytes) are read once and listed once.
+4. **Sources.** The context shows one source row per file, with its own note (pages read, form field values, not read), and a bundle row with the totals.
+5. **Size.** The total text goes through the existing slicing and coverage rules; if the bundle is too large for the model, Assist says so and lists the files, never truncates silently.
+6. **Privacy.** Nothing is stored; the files stay in memory as today.
+
+**Tests:** synthetic .eml (plain, HTML, with a PDF attachment); a synthetic .msg built in the test (a small CFB with the needed streams) and one with a damaged stream; a bundle of three files (headers, order, global lines, file name in the review); a quote that would cross a file header is refused; duplicate files; an unknown kind; the size limit.
+
+**Acceptance:** the full suite passes; Nic drops the case 16846058 bundle (the email, the proposal form, the claims statement) and the review shows the inception date and the limit of indemnity with quotes from the email.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
