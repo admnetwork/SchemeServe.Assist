@@ -14,7 +14,7 @@ import { checkConventions } from "../../domain/ingest/conventions";
 import { conventionSourceFor, type ConventionRead } from "./convention-sources";
 import { shownBecauseOf, withShownBecause, type ShownBecause } from "../../domain/ingest/shown-because";
 import type { DeriveRefusal } from "../../domain/ingest/derived";
-import { buildReview, factLocation, keepDecisions, openFactIds, optionLabels, withoutMarked, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
+import { buildReview, factLocation, keepDecisions, lineText, openFactIds, optionLabels, withoutMarked, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
 import { submissionSource, type Submission } from "../../domain/ingest/submission";
 import type { Source } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
@@ -252,7 +252,7 @@ export function decisionView(
       {
         factId,
         text: excerpt,
-        locator: span === null ? null : `line ${span.line}`,
+        locator: span === null ? null : lineText(span),
         ...(vision === undefined ? {} : { vision }),
         ...(places === undefined ? {} : { places }),
       },
@@ -355,7 +355,7 @@ function becauseOf(shown: ShownBecause, context: Parameters<typeof decisionView>
       const fact = context.facts.get(source.factId);
       if (fact === undefined) return { ...condition, source: null };
       const span = factLocation(context.text, fact, context.visionPages).quote;
-      return { ...condition, source: { kind: "fact", factId: source.factId, label: fact.label ?? source.factId, line: span === null ? null : span.line } };
+      return { ...condition, source: { kind: "fact", factId: source.factId, label: fact.label ?? source.factId, line: span === null ? null : span.line, ...(span?.file === undefined ? {} : { file: span.file }) } };
     }),
   );
 }

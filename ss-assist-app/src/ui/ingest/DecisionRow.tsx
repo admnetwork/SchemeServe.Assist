@@ -5,6 +5,7 @@ import type { ClefView, DecisionKind, DerivedView } from "../../domain/ingest/re
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
 import type { VisionMark } from "../../domain/ingest/page-vision";
+import { lineText } from "../../domain/ingest/review";
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -31,7 +32,7 @@ export type RowQuote = { factId: string; text: string; locator: string | null; v
 
 // Where the answer of a condition came from (Task 9s). A fact names its label and the line of its quote.
 export type BecauseSource =
-  | { kind: "fact"; factId: string; label: string; line: number | null }
+  | { kind: "fact"; factId: string; label: string; line: number | null; file?: string }
   | { kind: "default" }
   | { kind: "case" }
   | { kind: "person" }
@@ -168,14 +169,15 @@ function becauseState(condition: BecauseCondition): string {
   return condition.value === "" ? "has no answer" : `is ${condition.value}`;
 }
 
-function factLine(line: number | null): string {
-  return line === null ? "" : ` (line ${line})`;
+// The line of the fact, with the name of its file in a bundle (Task 18f).
+function factLine(line: number | null, file?: string): string {
+  return line === null ? "" : ` (${lineText({ line, ...(file === undefined ? {} : { file }) })})`;
 }
 
 function becauseCondition(condition: BecauseCondition): string {
   const { source } = condition;
   let text = `${becauseQuestion(condition)} ${becauseState(condition)}`;
-  if (source?.kind === "fact") text += `, from the fact ${source.label}${factLine(source.line)}`;
+  if (source?.kind === "fact") text += `, from the fact ${source.label}${factLine(source.line, source.file)}`;
   else if (source !== null && source !== undefined) text += `, ${SOURCE_TEXT[source.kind]}`;
   return text;
 }
@@ -220,7 +222,7 @@ function BecauseLine({ branch, first, onShowFact }: { branch: readonly BecauseCo
             >
               {source.label}
             </button>
-            {factLine(source.line)}
+            {factLine(source.line, source.file)}
           </span>
         );
       })}

@@ -1,5 +1,5 @@
 import type { ClosedBy, Decision } from "../../domain/ingest/resolve";
-import { closedValue, NO_AMOUNT_NOTE, type DecidedFact, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
+import { closedValue, lineText, NO_AMOUNT_NOTE, type DecidedFact, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
 import { plainText } from "../plain-text";
 import { becauseLines, DECISION_TEXT, KIND_LABEL, STATUS_TEXT, type DecisionView } from "./DecisionRow";
 
@@ -10,7 +10,7 @@ import { becauseLines, DECISION_TEXT, KIND_LABEL, STATUS_TEXT, type DecisionView
 const UNUSED_STATE: Record<UnusedFact["state"], string> = { replaced: "Replaced", "not relevant": "Not relevant", "not in play": "Not in play" };
 
 function where(excerpt: string, quote: QuoteSpan | null): string {
-  return `"${excerpt}"${quote === null ? "" : ` (line ${quote.line})`}`;
+  return `"${excerpt}"${quote === null ? "" : ` (${lineText(quote)})`}`;
 }
 
 function question(text: string | null, formName: string | null): string {
