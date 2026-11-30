@@ -43,7 +43,8 @@ export const CLEF_REFUSED_TEXT: Readonly<Record<ClefRefusal, string>> = {
 
 // Why a unit call failed. The kind comes from the HTTP status and the error code of the act route only, never from the
 // platform text or the model text.
-// - unavailable: the model timed out, or the platform was not available.
+// - unavailable: the model timed out, or the platform was not available. Also a 502, 503, or 504 with no error code of
+//   the route.
 // - rate-limited: 429.
 // - bad-reply: the model reply did not parse.
 // - too-large: 413. The unit is too large for one model call.
@@ -214,6 +215,9 @@ function failureKind(reply: ActReply | null): UnitFailureKind {
   if (reply.status === 429) return "rate-limited";
   const code = isObject(reply.body) ? reply.body.error : undefined;
   if (code === "unavailable" || code === "rate-limited" || code === "bad-reply") return code;
+  // A gateway status with no error code of the route: wrangler, the platform, or a proxy answered, not the act route.
+  // Nic's labs run (2026-11-29) got 503 this way.
+  if (code === undefined && (reply.status === 502 || reply.status === 503 || reply.status === 504)) return "unavailable";
   return "failed";
 }
 
