@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { formatDuration, MethodBadge } from "../parts/MethodBadge";
 import { plural } from "../text";
 import { UNIT_RETRY_KINDS, type DroppedFact, type MappingCall, type MappingResult, type UnitFailure, type UnitFailureKind } from "./mapping-run";
@@ -159,8 +160,41 @@ function CallItem({ call, titles, onRetry, retrying }: { call: MappingCall; titl
   );
 }
 
+function failedUnits(calls: readonly MappingCall[]): number {
+  return calls.filter((call) => call.kind === "unit" && call.failure !== null).length;
+}
+
+// The sum of the durations of the model calls, with the first call of each retried unit (Task 9ae). Units run in
+// parallel, so the sum is more than the wall time of the job. A failed call counts with the time until it failed.
+export function totalTime(calls: readonly MappingCall[]): number {
+  let total = 0;
+  for (const call of calls) {
+    if (call.kind === "unit") {
+      total += call.durationMs ?? call.failure?.durationMs ?? 0;
+      total += call.firstFailure?.durationMs ?? 0;
+    } else total += call.durationMs;
+  }
+  return total;
+}
+
+// "2 min 17 s", "4 s". Whole seconds, rounded.
+function minutesAndSeconds(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  return minutes === 0 ? `${seconds} s` : `${minutes} min ${seconds % 60} s`;
+}
+
+// The summary line of the model calls (Task 9ae): "12 calls, 4 retried, 0 failed, 4 min 12 s of model time in all".
+// The calls are the rows of the list. Retried is the count of units that got a second call. Failed is the count of units
+// whose last call failed. A failed Clef call has no row, and its decision says so.
+export function callsSummary(run: MappingResult): string {
+  const retried = run.calls.filter((call) => call.kind === "unit" && call.firstFailure !== undefined).length;
+  return `${plural(run.calls.length, "call", "calls")}, ${retried} retried, ${failedUnits(run.calls)} failed, ${minutesAndSeconds(totalTime(run.calls))} of model time in all`;
+}
+
 // The coverage of every page, and one badge for each model call: extract, each unit, and Clef.
 export function MappingRunDetails({ run, onRetry, retrying }: { run: MappingResult } & RetryProps) {
+  const [callsOpen] = useState(() => failedUnits(run.calls) > 0);
   return (
     <section className="review-section mapping-run" aria-label={RUN_TEXT.heading}>
       <h3 className="manual-form__heading">{RUN_TEXT.heading}</h3>
@@ -172,18 +206,28 @@ export function MappingRunDetails({ run, onRetry, retrying }: { run: MappingResu
           </li>
         ))}
       </ul>
-      <h4 className="mapping-run__heading">{RUN_TEXT.calls}</h4>
-      <ul className="mapping-run__list" aria-label={RUN_TEXT.calls}>
-        {run.calls.map((call) => (
-          <CallItem
-            key={call.kind === "unit" ? call.unitId : call.kind === "clef" ? call.key : "extract"}
-            call={call}
-            titles={run.titles}
-            onRetry={run.units === undefined ? undefined : onRetry}
-            retrying={retrying}
-          />
-        ))}
-      </ul>
+      {/* Task 9ae: the model calls fold to one summary line. They start open only when a unit call failed for good. The
+          section keeps the open state of its first render, so a retry does not close it under the cursor. */}
+      <details open={callsOpen} className="review-group mapping-run__calls">
+        <summary className="review-group__summary">
+          <h4 className="mapping-run__heading review-group__heading">{RUN_TEXT.calls}</h4>
+          {": "}
+          <span className="review-group__counts">{callsSummary(run)}</span>
+        </summary>
+        <div className="review-group__body">
+          <ul className="mapping-run__list" aria-label={RUN_TEXT.calls}>
+            {run.calls.map((call) => (
+              <CallItem
+                key={call.kind === "unit" ? call.unitId : call.kind === "clef" ? call.key : "extract"}
+                call={call}
+                titles={run.titles}
+                onRetry={run.units === undefined ? undefined : onRetry}
+                retrying={retrying}
+              />
+            ))}
+          </ul>
+        </div>
+      </details>
     </section>
   );
 }

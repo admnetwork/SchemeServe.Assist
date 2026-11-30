@@ -735,6 +735,21 @@ button.session-chip:focus-visible {
   background: var(--surface);
 }
 
+/* Task 9ae: one collapsed row for the sources of one kind, such as the data lookups. Open, it lists the cards. */
+.source-group {
+  align-items: stretch;
+}
+
+.source-group__summary {
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.source-group__list {
+  margin-top: 8px;
+}
+
 .source-row__head,
 .source-row__meta {
   display: flex;

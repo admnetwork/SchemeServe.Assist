@@ -1288,6 +1288,25 @@ Status: built, not merged (branch `feat/slice-5-review-duplicates`, 2026-11-30).
 - The test of the review of T9e "shows the part in play as a row, and the other part as not in play" changed. It expected both rows. Defect 3 asks for the mapped row only.
 - In the bundle run, the four "Attachment" rows under "Not relevant" were four facts. The copy did not show their values. When the values are the same, the merge removes the copies. When each has its own value, such as one file name each, they are four facts and stay. The copy now shows the value of each.
 
+#### Task 9ae: collapsed model calls and grouped context sources
+
+Status: built, not merged (branch `feat/slice-5-collapse-calls-and-sources`, 2026-11-30). Nic: the model calls take a lot of space with 10 or more units, and "our context panel isn't matching designs with allowing the info there to be seen if needed (i.e. behind a collapsed view)".
+
+**Build:**
+1. **Model calls fold.** The "Model calls" part of "How the model mapped the submission" is a native `<details>` with the Task 9ac classes. The summary is one line, for example "Model calls: 12 calls, 4 retried, 0 failed, 4 min 12 s of model time in all". The calls are the rows of the list. "Retried" counts the units with a second call. "Failed" counts the units whose last call failed. The time is the sum of the durations of all calls, with the first call of each retried unit. Units run in parallel, so the sum is more than the wall time. The section starts open only when a unit failed for good. It keeps the open state of its first render. The list inside does not change.
+2. **Context groups.** `ContextPart` shows the main sources as cards, as before. `groupSources` folds the data lookups that a job reads one by one (path `/datalookups/<id>`) into one collapsed row, "N data lookups read, last read HH:MM:SS". Open, the row lists the same cards. A group takes the place of its first source. A kind with one source stays a card. A source with a note stays a card, because a note can tell a problem. A part not read is never in a group. The list of the lookups of an account (`/datalookups/`) and the lookups of an export (`/datalookups/{id}`) are one source each and stay cards.
+3. **Bundle files stay cards.** The bundle row and each file are main sources. A file with no text has a "Not read" note, so it must stay visible. No file of a bundle folds.
+
+All pages that use `ContextPart` get the groups: ingestion, rules view, export, import, and a proposal without a scheme row. The scheme row, the case context, and the find panel have no source of a grouped kind, so they do not change. The copy of the review as text does not read the UI state, so it stays complete.
+
+**Files:** `MappingRunView.tsx`, `ContextPart.tsx`, `parts.css`.
+
+**Tests:** `callsSummary` counts the calls, the retried units, the failed units, and the time, with minutes and singular words. The section starts collapsed with the summary visible and the retry line inside, opens on a click, and starts open when a unit failed. `groupSources` folds three lookups at the place of the first, keeps one lookup as a card, keeps a lookup with a note visible, and does not fold the account list or the export lookups. `ContextPart` shows the group collapsed with the count and the newest read time, and keeps the main sources and the parts not read visible.
+
+**Deviations:**
+- A failed Clef call has no row in the list, so "failed" does not count it. Its decision shows the failure.
+- A failed extract call gives no review and no list, so it cannot open the section.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
