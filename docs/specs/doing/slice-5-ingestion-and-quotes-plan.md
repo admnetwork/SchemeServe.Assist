@@ -876,6 +876,15 @@ Status: merged to `main` as `4b5b6b7` on 2026-11-30. Review fixes built, not mer
 - N1: the default source reads "from the scheme default".
 - The R2 test checks `shownBecauseOf` on the answers of `withoutMarked`. The change in `useIngest` that passes those answers has no test of its own.
 
+#### Task 9t: Years at a previous address from two equal years, and tick marks as a value
+
+Status: planned 2026-11-30. Nic agreed ("Yes").
+
+1. **Years at a previous address = 0, proven by code.** Nic (2026-11-30): when the business was established in the same year as it was established at this address, it has never traded at another address, so years at a previous address is 0. Code proves it; the model does not infer it (the Task 9r review removed the model rule). For a choice or number question that `isPreviousAddressQuestion` names (years at a previous address, premises, location), code gives 0 (or the option "0") as a worked-out value that the person accepts, like "years since", only when two facts give a four-digit year each, one whose label names the business's start (established, started, trading since, incorporated) and one whose label names this address (at this address, at these premises, at this location), and the two years are equal. The note names both facts. Any other case leaves the question for the person. Tests: equal years give 0; different years give nothing; one year only gives nothing; labels that do not name the start or this address give nothing.
+2. **Tick marks are not a value.** In Nic's labs run the model gave the CCTV fact the value "[x] [ ]", so the yes-only list of Task 9q did not apply and Clef put "No" first. (a) extract-facts: the value of a tick-box fact is the option word that the marked box stands for (for example Yes or No from the column header), never the marks; when code cannot tell, the value is the marks and the next point applies. (b) Code: a misfit or mapped value that is only tick marks (`[x]`, `[ ]`, white space) never goes to Clef and never to the body; the decision shows the fact and all options for the person. Tests for (a) the prompt text and E3 hash, (b) the guard.
+
+**Acceptance:** the full suite passes; Nic's next labs run gives 2313yrstradeexpDB = 0 to accept, and CCTV does not show "No" first.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
