@@ -585,6 +585,20 @@ Decisions made while building, and after the review of 2026-11-30:
 - Every create of the run waits 1 second from the last create of the run (`WRITE_PAUSE_MS`, Nic, 2026-11-30). A write is never sent again.
 - The result marks each lookup created empty and names each unit that uses it. `summary.md` is an export file, so the import result carries the mark instead: in the panel and in the result download (`import-result-<bundleId>-<env>.md`). The import map download holds the ids.
 
+Fixes after the re-review of 2026-11-30:
+
+- The result download names a differing read-back field only, with no value, so no record text (an endorsement body, a trade declaration) goes in the file. The panel shows the values in the browser only.
+- A create again is refused while the map holds created items that depend on the missing item: a new scheme would leave the endorsements on the old scheme, and a new insurer would leave the scheme's insurer list on the old insurer. The reason asks the person to download the import map, then start a new one. "Start a new import map" in the panel makes the stored map empty, behind its own Confirm.
+- **Request size.** DataLookupsApi sets no request size limit, so the server default (about 30 MB) applies. Only FileUploadsApi raises it (`FileUploadsApi/Startup.cs:33-41`). A joined lookup above that size likely gets 413. Assist then fails the step as "not created" and names the size of the request. Nic's dev check must include a lookup above 30 MB, to see the real answer.
+- A 400 that Core gives before the insert (model validation, or `DataLookupService.cs:99-107`) fails as "not created", with no read after it. Any other 400 can come after the insert: the duplicate-key 400 of the table build comes after the `DataLookups` row exists (`DAL/DataLookupData.cs:48-58`, `DAL/DataLookupDb.cs:409-428`). So Assist reads by name after it.
+- A run holds a lock of the bundle and the environment across the tabs of the browser: `navigator.locks` where the browser has it, else a marker in browser storage that a run keeps fresh (stale after 10 minutes). The run reads the map inside the lock.
+- The wait of 1 second from the last create is kept across the runs of a session, so a create again right after a run still waits.
+
+Notes for Nic (no code change):
+
+- The write check refuses a target id under a key that names its kind (`insurerId`, `schemeId`) when that id equals another source id of the same kind. This fails safe. It is plausible on environments cloned from each other, where ids overlap. The step then stops with the reason, and nothing is sent.
+- After the mapping review reads the target again, an item that an earlier run left with "outcome unknown" can be in the review's lists. The read by name before a create then does not stop on it. If the person chooses "create beside" again, a duplicate follows. Check the target after an "outcome unknown" before mapping again.
+
 **Description:** The step functions for the first four kinds. Each create reads back its record and compares it with the bundle. Each new id joins the import map. The import map saves to browser storage and downloads as a file. After this task, Confirm creates a new scheme with its insurers and endorsements on dev.
 
 **Acceptance criteria:**
