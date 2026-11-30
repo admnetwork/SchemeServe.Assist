@@ -158,6 +158,23 @@ describe("the automatic retry of a failed unit", () => {
     expect(call.firstFailure?.code).toBeUndefined();
   });
 
+  it("reads a gateway status with no body of the route (502, 503, 504) as unavailable, and keeps the route's own failed", async () => {
+    const gateway = (status: number) => () => new Response("Service Unavailable", { status, headers: { "content-type": "text/plain" } });
+    for (const status of [502, 503, 504]) {
+      const { api } = route({ "unit-1": [gateway(status), gateway(status)] });
+      const pending = run(api.fetch, units(1));
+      await vi.advanceTimersByTimeAsync(60_000);
+      const { calls } = await pending;
+      const call = unitCall(calls[0]);
+      expect(call.failure?.kind).toBe("unavailable");
+      expect(call.firstFailure?.kind).toBe("unavailable");
+    }
+    const { api } = route({ "unit-1": [REPLIES.failed, REPLIES.failed] });
+    const pending = run(api.fetch, units(1));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(unitCall((await pending).calls[0]).failure?.kind).toBe("failed");
+  });
+
   it("spreads the retries of a batch: 5 s, 7 s, 9 s, and 11 s", async () => {
     const failOnce = [REPLIES.failed, done];
     const { api, starts } = route({ "unit-1": failOnce, "unit-2": failOnce, "unit-3": failOnce, "unit-4": failOnce });
