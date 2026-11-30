@@ -194,7 +194,7 @@ Nic decided on 2026-11-27, after the third review, that the transcript is in lay
 
 - Form fields (Task 18d, Nic, 2026-11-30). A fillable PDF keeps the answers as AcroForm field values, not in the page text. pdf.js gives them only from `page.getAnnotations()`. The browser reads the visible widgets of each page and gives each value as a text item at its widget, in the font name `Assist form field`. The layout then reads them like printed text, with the same rules and the same character checks, so a value stands beside its label.
   - A text field gives its value, and a combo box gives the display value of each selected option, joined with ", ". A value has no control character: Assist removes the C0 and C1 control characters other than tab, and the bidi controls U+202A to U+202E and U+2066 to U+2069. In a field that is not multi-line, Assist removes each line break. pdf.js removes the first one only.
-  - The item is where pdf.js draws the value. When the appearance of the field has text, pdf.js gives it with its position. Assist uses that position when the text is the value, apart from white space. With no such text, a single line is centred in the rectangle, at the x of its alignment (/Q), and multiple lines start at the top, one line under the other. The font size of /DA is the text height. An automatic size is (height - 2) / 1.35 for one line, and (height - 2) / n / 1.35 for multiple lines, where n is the larger of round((height - 2) / 16.2) and the count of lines. The width of a value is an estimate of its text, 0.5 font sizes for each character.
+  - The item is where pdf.js draws the value. When the appearance of the field has text, pdf.js gives it with its position. That text is what the page shows, so Assist writes it at that position, also when it differs from the value, such as a formatted amount or "15%" (second review, 2026-11-30). With no such text, a single line is centred in the rectangle, at the x of its alignment (/Q), and multiple lines start at the top, one line under the other. The font size of /DA is the text height. An automatic size is (height - 2) / 1.35 for one line, and (height - 2) / n / 1.35 for multiple lines, where n is the larger of round((height - 2) / 16.2) and the count of lines. The width of a value is an estimate of its text, 0.5 font sizes for each character.
   - A check box gives `[x]` when its value is its export value, else `[ ]`. Each button of a radio group gives a box, ticked for the button whose value is the group value. The box takes the rectangle of the widget, and the tick box rules apply.
   - An empty field, a password field, a push button, a signature field, and a hidden field give nothing.
   - Two values that touch on a line get one space between them. They never join into one value.
@@ -202,12 +202,13 @@ Nic decided on 2026-11-27, after the third review, that the transcript is in lay
     - a rotated widget or page, a zero-size rectangle, or a rectangle outside the page;
     - lines of a multi-line value that do not fit in the rectangle;
     - annotations that pdf.js cannot give;
-    - appearance text that is not the value, apart from white space, or a Format or Keystroke action, because the page can show other text than the value;
+    - a Format or Keystroke action with no appearance text, because pdf.js then draws the value, and the action can change what a viewer shows;
+    - appearance text with no finite position;
     - a /DA font that is a symbol font, such as ZapfDingbats or Symbol;
     - printed text inside the widget on the line of the value;
     - a list box;
     - a radio group with a value and not exactly one ticked button on the page;
-    - a value whose first line joins no printed line, such as a value between two label lines;
+    - a value whose first line joins no printed line, such as a value between two label lines. A value under its label reads (second review): the nearest printed line above is within 1.6 text heights, its x range overlaps the x range of the value, and the nearest printed line below is further away than the line above by more than 0.25 text heights;
     - two values that overlap on a line.
   - A page whose only text is field values is not read with the reason `no-text`. A value with no label is not a transcript of the page.
   - A field value is untrusted text. The transcript holds it as text only. A value that is a ballot box glyph, such as "☒", reads as a tick box, as in page text.

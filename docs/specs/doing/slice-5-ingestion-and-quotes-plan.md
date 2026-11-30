@@ -988,8 +988,17 @@ The real form after the review fixes (counts only): code reads no page. All 5 pa
 - Pages 1 to 4: 64 of the 97 values have a Format or Keystroke action (R2), and 62 of them show other appearance text than the value, such as a formatted amount.
 - Page 5: each of its 4 text values joins no printed line (R1). The label stands above the value.
 
+**Second review (2026-11-30), narrower R1 and R2:**
+- R2: the appearance text is what the page shows. pdf.js reads it only from an appearance stream with no NeedAppearances (`hasTextContent`, `pdf.worker.mjs` 60970), and with no stored value it draws that same stream (60608-60612, 60440-60442). So Assist writes the appearance text at its position, also when it differs from the value. A Format or Keystroke action is then no reason. Refusals: a Format or Keystroke action with no appearance text, and appearance text with no finite position.
+- R1: a value line with no printed text reads when it stands under the printed line that owns it. The nearest printed line above is within 1.6 text heights, its x range overlaps the value, and the nearest printed line below is further away by more than 0.25 text heights. The probe with the value midway between "Claims" and "Losses" still refuses.
+
+The real form after the second review (counts only): 2 of 5 pages read (3 and 4), and 51 values placed (35 and 16). 59 value lines share a line with printed text. None stands alone. 28 tick boxes show.
+- Page 1: `column-shift`, from the column guard of Task 18b on its printed text with any of its 7 boxes.
+- Page 2: `form-field`. One value stands 3.2 text heights under the nearest printed line (R1).
+- Page 5: `form-field`. Its 4 text values stand 2.6 to 3.3 text heights under the nearest printed line (R1).
+
 **Open points after the review:**
-- The real form now goes to the vision model in full. If Nic wants the text layer for such a form, a narrower R2 is possible: use the appearance text, which is what the page shows when pdf.js gives it, and refuse only when the field has no appearance text and has a Format action. Nic decides.
+- Pages 1, 2, and 5 of the real form go to the vision model. A larger owner distance of R1 would read pages 2 and 5. Nic decides.
 - O2 covers field values only. The page text of pdf.js can also hold control characters and bidi controls. No task removes them yet.
 - O1 counts the buttons of a group on one page. A group that spans two pages makes each page not read.
 - The width of a value is an estimate. A value with a wide font can still touch the next printed item.
