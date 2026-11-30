@@ -139,7 +139,7 @@ describe("schemeRecord", () => {
     ]);
   });
 
-  it("leaves out the email setting, the template setting, FinanceProvider, an unknown key, an email value, and a second value of one key", () => {
+  it("leaves out the email setting, the template setting, FinanceProvider, an email value, and a second value of one key, and keeps a plain unknown key", () => {
     const scheme = schemeRecord(
       read({
         schemeSettings: [
@@ -158,8 +158,8 @@ describe("schemeRecord", () => {
     );
     // Nic, 2026-11-30: a key that SchemesApi does not define is kept and listed in summary.md.
     expect(scheme.settings).toEqual([
-      { key: "SynthLegacyKey", value: "1" },
       { key: "DaysQuoteValid", value: "30" },
+      { key: "SynthLegacyKey", value: "1" },
     ]);
     expect(scheme.leftOut?.map(({ item, name, code }) => [item, name, code])).toEqual([
       ["setting", "DefaultStatusChangeAllEmailTo", "scheme:email-setting"],

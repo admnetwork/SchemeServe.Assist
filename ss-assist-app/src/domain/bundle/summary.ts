@@ -1,6 +1,6 @@
 import { batchOverLimit } from "./batch";
 import { HISTORIC_SIGNALS, HISTORIC_TEXT } from "./historic";
-import { SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
+import { isUndefinedSettingKey, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import type { BundleKind, CutItem, Manifest, ReferenceKind, SourceId, UnitKey, UnitKind, UnmovedItem } from "./types";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words, for a person who reviews a bundle
@@ -9,6 +9,8 @@ import type { BundleKind, CutItem, Manifest, ReferenceKind, SourceId, UnitKey, U
 // Names come from scheme configuration, so each name is escaped for Markdown.
 
 export const SUMMARY_TEXT = {
+  // Nic, 2026-11-30: such keys are kept, so that settings that other Core services read still move.
+  undefinedSettings: "Settings that SchemesApi does not define, kept as on the source. Check each one on the target",
   names:
     "This bundle can hold staff names from scheme configuration, such as a user list or an assignee list in a rule, or a name in a lookup. Keep the files safe.",
   mainAlways: "Main and every main page always go with the cut.",
@@ -121,6 +123,8 @@ function schemeLines({ scheme }: Manifest): string[] {
   if (onCover === "Select_people") lines.push(`- ${SUMMARY_TEXT.onCoverSelectPeople}`);
   if (onCover === "Only_me") lines.push(`- ${SUMMARY_TEXT.onCoverOnlyMe}`);
   if (valueOf("CustomSchemeVisibility")?.toLowerCase() === "true") lines.push(`- ${SUMMARY_TEXT.customVisibility}`);
+  const undefinedKeys = (settings ?? []).map(({ key }) => key).filter(isUndefinedSettingKey);
+  if (undefinedKeys.length > 0) lines.push(`- ${SUMMARY_TEXT.undefinedSettings}: ${undefinedKeys.map(escapeMarkdown).join(", ")}.`);
   // The reason is the fixed text of the code, never the text of the manifest.
   for (const { item, name, code } of leftOut ?? []) {
     lines.push(`- ${item === "field" ? "Field" : "Setting"} ${escapeMarkdown(name)}: ${SCHEME_LEFT_OUT_TEXT[code] ?? ""}`);

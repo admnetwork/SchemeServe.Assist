@@ -786,7 +786,7 @@ describe("importRuns: the fields and settings of the scheme (Task 10a)", () => {
       scheme: {
         ...SCHEME_10A,
         fields: [...SCHEME_FIELDS_10A, { name: "accountId", value: 4471 }, { name: "schemeSetLiveById", value: 77 }, { name: "schemeRef", value: "synth.person@example.test" }],
-        settings: [...SCHEME_SETTINGS_10A, { key: "FinanceProvider", value: "x" }, { key: "SynthLegacyKey", value: "1" }],
+        settings: [...SCHEME_SETTINGS_10A, { key: "FinanceProvider", value: "x" }, { key: "Synth key; drop", value: "1" }],
       },
     };
     await run(core, setup({}, RECORDS_6, rogue));

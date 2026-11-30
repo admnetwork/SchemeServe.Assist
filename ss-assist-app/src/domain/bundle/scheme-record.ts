@@ -249,11 +249,24 @@ export function isSchemeField(name: string, value: unknown): value is SchemeFiel
   return isSchemeFieldValue(name, value) && !(typeof value === "string" && EMAIL.test(value));
 }
 
-// A setting that the bundle may hold: a key that Core defines and that the export does not leave out, and a value
+// A plain setting key: letters, digits, and "_". Nic, 2026-11-30: a key that SchemesApi's SchemeSettingKeys does not
+// define is kept and listed, because other Core services read such keys (for example AddressLookupProvider in
+// AddressCloudApi/BLL/AddressCloudService.cs, LedgerInsurersPayable in AccountingPreloadApi/BLL/PreloadService.cs).
+const SETTING_KEY = /^[A-Za-z][A-Za-z0-9_]{0,99}$/;
+export function isSettingKey(key: string): boolean {
+  return SCHEME_SETTING_KEYS.has(key) || SETTING_KEY.test(key);
+}
+
+// A key that the bundle holds but that SchemesApi does not define. summary.md lists each one.
+export function isUndefinedSettingKey(key: string): boolean {
+  return !SCHEME_SETTING_KEYS.has(key);
+}
+
+// A setting that the bundle may hold: a plain key that the export does not leave out, and a value
 // that is text with no email address, or null. checkBundle and buildManifest also refuse a key twice.
 export function isSchemeSetting(value: unknown): value is SchemeSetting {
   if (!isObject(value) || typeof value.key !== "string") return false;
-  if (!SCHEME_SETTING_KEYS.has(value.key) || LEFT_OUT_SETTINGS.has(value.key)) return false;
+  if (!isSettingKey(value.key) || LEFT_OUT_SETTINGS.has(value.key)) return false;
   return value.value === null || (typeof value.value === "string" && !EMAIL.test(value.value));
 }
 
@@ -266,7 +279,8 @@ function settingOf(value: unknown): SchemeSetting | SchemeLeftOut {
   const key = value.key;
   const code = LEFT_OUT_SETTINGS.get(key);
   if (code !== undefined) return leftOut("setting", key, code);
-  if (!SCHEME_SETTING_KEYS.has(key)) return leftOut("setting", key, "scheme:unknown-setting");
+  // A key that is not a plain name keeps the old code, so that the text of the summary stays true.
+  if (!isSettingKey(key)) return leftOut("setting", key, "scheme:unknown-setting");
   const setting = value.value;
   if (setting !== null && typeof setting !== "string") return leftOut("setting", key, "scheme:unreadable-value");
   if (typeof setting === "string" && EMAIL.test(setting)) return leftOut("setting", key, "scheme:email-value");
