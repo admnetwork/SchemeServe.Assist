@@ -73,7 +73,7 @@ Found while building Task 5, 2026-11-27:
 - **A later part of a lookup depends on the batches of its earlier parts.** Import needs every part of a lookup before it creates the lookup with `POST /datalookups` (Task 10). `joinLookupParts` in `batch.ts` joins them and refuses a missing part.
 - **The parts of one lookup load together.** `POST /datalookups` creates the lookup from one body (`DataLookupsApi/DAL/DataLookupData.cs:48-58`). So every batch that holds a part of one lookup must load in the same import, and spec rule 5 of "Batching" says so. The units' `part` and `parts` with their `batch` name the group. `dependsOn` does not, because an earlier part never depends on a later part.
   - Task 6: the load check finds each split lookup and lists the batches of its group.
-  - Task 10: the lookup step joins the parts with `joinLookupParts` before the create.
+  - Task 10: the lookup step joins the parts with `joinLookupParts` and sends the whole lookup in one `POST /datalookups/` (Nic, 2026-11-30: Core has no route that adds rows).
   - Task 12: a later batch import refuses a set of files that holds some, but not all, batches of a group.
 - **A need on a later batch is a fault.** `planBatches` throws `BatchOrderError` when a record needs an item that only a later batch holds, apart from the later parts of its own lookup. `buildSchemeBundle` gives it as a `dependency-order` problem and makes no file.
 - **The smallest size limit is 1024 bytes** (`MIN_BATCH_BYTES`). An empty batch file is about 130 bytes, so it never exceeds the limit. The panel takes 0.001 MB at least, which rounds to 1049 bytes. The panel warns when the plan gives more than 200 batch files.
@@ -186,7 +186,7 @@ Task 1 bundle format ──> Task 2 question-set export ──> Task 3 risk-grou
                                                             │
 Task 6 load + whole-bundle check ──> Task 7 mapping review ──> Task 8 import proposal
                                                             │
-Task 9 create routes ──> Task 10 scheme, insurers, lookups, endorsements steps
+Task 9 create routes ──> Task 10 scheme, insurers, lookups, endorsements steps ──> Task 10a scheme settings
                               │
 Task 13 template export ──────┴──> Task 14 template import ──> Task 11 question set + rules steps
                                                                   │
@@ -567,19 +567,23 @@ Status: done. Branch `feat/slice-7-create-routes`, merged to `main` on 2026-11-2
 
 #### Task 10: Steps for insurers, the scheme, lookups, and endorsements
 
-Status: done. Branch `feat/slice-7-import-steps-1`, not merged yet. Nic's manual check on dev is open. The person's Confirm runs the steps for insurers, the scheme, lookups, and endorsements (`src/ui/bundle/import-steps.ts`, `useImportRun.ts`). The question set, Publish, and the rules write nothing and say that they come in a later task. `src/domain/bundle/import-map.ts` holds the import map: the mapping key, id kind, source id, name, target id, and `created` or `matched` of each item, under `assist.import-map.<env>.<bundleId>` in browser storage, and as a download. `src/domain/bundle/write-check.ts` checks each write body (rule 4). Facts from Core at `e4dafc793`:
+Status: built, not merged. Branch `feat/slice-7-import-steps-1`. Every acceptance criterion has a test. Nic changed two criteria on 2026-11-30 (the parts of a held lookup, and where the empty-lookup mark goes), as the criteria below say. Nic's manual check on dev is open, so the task is not done. The person's Confirm runs the steps for insurers, the scheme, lookups, and endorsements (`src/ui/bundle/import-steps.ts`, `useImportRun.ts`). The question set, Publish, and the rules write nothing and say that they come in a later task. `src/domain/bundle/import-map.ts` holds the import map: the mapping key, id kind, source id, name, target id, and `created` or `matched` of each item, under `assist.import-map.<env>.<bundleId>` in browser storage, and as a download. `src/domain/bundle/write-check.ts` checks each write body (rule 4), and names the source item of each refused value. Facts from Core at `e4dafc793`:
 
-- **No route adds rows to a lookup.** `PUT /datalookups/{id}` reads the lookup, copies the input over it, and builds the whole table again from the input rows (`DataLookupsApi/Controllers/DataLookupsController.cs:288-319`, `BLL/DataLookupService.cs:163-182`, `DAL/DataLookupData.cs:62-74`, `DAL/DataLookupDb.cs:396-441`). So it replaces the rows, and its read-back after the write gives 400 above 250,000 rows (`DataLookupService.cs:145-149`). This answers contract question 24 in part. So a held lookup in parts cannot be written one part at a time. The lookup step refuses it before its first write, and the proposal warns about it (`import:split-lookups`). Nic decides how such a lookup moves. A whole held lookup is one `POST /datalookups/`, with a row-count read-back.
-- **The bundle holds no scheme settings.** `BundleScheme` has the primary category and the insurers only. So the scheme body is the name, `primaryCategoryId`, the target insurers, and `colourRef: ""`. `SchemeBase.ColourRef` has no default (`SchemesApi/Models/Schemes/Scheme.cs:30-31`), and the experiment's probe on dev found that a create without it fails on a NULL `ColourRef` (`ss-intent-assistant/docs/api-shape.md:415`). `schemeId`, `accountId`, and `masterAccountId` are refused by the write check.
+- **No route adds rows to a lookup.** `PUT /datalookups/{id}` reads the lookup, copies the input over it, and builds the whole table again from the input rows (`DataLookupsApi/Controllers/DataLookupsController.cs:288-319`, `BLL/DataLookupService.cs:163-182`, `DAL/DataLookupData.cs:62-74`, `DAL/DataLookupDb.cs:396-441`). So it replaces the rows. This answers contract question 24 in part. So the lookup step joins the parts of a held lookup in the browser and sends them in one `POST /datalookups/` (Nic, 2026-11-30). Above 250,000 rows, Core's read after the create gives 400 (`DataLookupService.cs:109-111`, `:145-149`), so Assist finds the lookup by name, against the ids that it read before the create.
+- **The row count is one paged read.** With any page options, Core counts every row of the table (`SELECT COUNT(*)`) and gives it as `rowCount` (`DataLookupsApi/DAL/DataLookupDb.cs:164-176`). So `GET /datalookups/{id}?Skip=0&Size=1` gives the row count of a lookup of any size, with no 400. No other count route was found.
+- **The bundle holds no scheme settings.** `BundleScheme` has the primary category and the insurers only. So the scheme body is the name, `primaryCategoryId`, the target insurers, and `colourRef: ""`. `SchemeBase.ColourRef` has no default (`SchemesApi/Models/Schemes/Scheme.cs:31`), and the experiment's probe on dev found that a create without it fails on a NULL `ColourRef` (`ss-intent-assistant/docs/api-shape.md:415`). The write check refuses `schemeId`, `accountId`, and `masterAccountId`. Task 10a adds the settings.
 - **Read-back routes.** `GET /schemes/{id}` (`SchemesController.cs:52`), `GET /insurers/{id}` (`InsurersController.cs:61`), `GET /endorsements/{id}` (`BaseApi/Controllers/CrudController.cs:48-49`), and `GET /datalookups/{id}?Skip=0&Size=1` for the name, the columns, and the row count (`DataLookupsController.cs:105-131`). The insurer and endorsement creates compare the record that Core reads again after the create (`InsurersApi/BLL/InsurersService.cs:41-45`, `EndorsementsApi/BLL/EndorsementLibsService.cs:21-25`).
-- **Reads by name.** The lookup search is `DisplayName LIKE %text%` (`DataLookupsApi/DAL/DataLookupDb.cs:63`, `:95`). A name with `[` reads every lookup of the account, because `[` starts a set in LIKE.
+- **Reads by name.** The lookup search is `DisplayName LIKE %text%` (`DataLookupsApi/DAL/DataLookupDb.cs:63`, `:95`). A name with `[` reads every lookup of the account, because `[` starts a set in LIKE. The scheme search is the same LIKE, so Assist refuses a scheme name that starts with `[` or is digits only. The insurer search puts the text into the SQL (`InsurersApi/DAL/InsurersDb.cs:59-63`), so Assist reads the whole insurer list of the account and compares the names in the browser. That insurer search is a Core defect to report.
 
-Decisions made while building:
+Decisions made while building, and after the review of 2026-11-30:
 
 - The scheme step refuses to create a scheme when the target has a scheme of the same name, apart from case, and the map has none. After a failed create, the step reads the schemes by name, keeps the one that it finds in the map, and stops. It never sends the create again.
-- An item that the map has, and that a read does not find on the target, stops its step. Assist does not create it again by itself.
-- A read-back that differs from the bundle fails the step, so that no dependent step runs. Null, absent, and `""` compare as equal.
-- Creates in one step wait 1 second between them (`WRITE_PAUSE_MS`, the pace of the read queue). A write is never sent again.
+- Before each create of an insurer or a lookup, the step reads the target by name. A same-name item that is in neither the map nor the lists that the mapping review read stops the step with "outcome unknown": an earlier run may have left it. A same-name lookup with other columns that the review showed does not stop a create that the person chose. After a failed create that may have been sent, the step reads by name again and keeps a new item in the map.
+- The endorsement step reads the endorsements of the new scheme once, and stops on an endorsement with the same identifier and insurer that the map does not have.
+- An item that the map has, and that a read does not find on the target, stops its step and shows under "Missing on the target". The person can create that one item again behind its own Confirm (Nic, 2026-11-30). That run removes the entry, goes through every check of a create, and puts the new id in the map. It skips every other item with no read.
+- A read-back that differs from the bundle fails the step, so that no dependent step runs. Null, absent, and `""` compare as equal. A second run reads the item again and fails again, until the target matches. Nic's dev check should look for this.
+- Every create of the run waits 1 second from the last create of the run (`WRITE_PAUSE_MS`, Nic, 2026-11-30). A write is never sent again.
+- The result marks each lookup created empty and names each unit that uses it. `summary.md` is an export file, so the import result carries the mark instead: in the panel and in the result download (`import-result-<bundleId>-<env>.md`). The import map download holds the ids.
 
 **Description:** The step functions for the first four kinds. Each create reads back its record and compares it with the bundle. Each new id joins the import map. The import map saves to browser storage and downloads as a file. After this task, Confirm creates a new scheme with its insurers and endorsements on dev.
 
@@ -587,8 +591,8 @@ Decisions made while building:
 - [ ] A test with offset target ids finds no source id in any write body.
 - [ ] After Confirm, the scheme exists with the chosen insurers, and each read-back row matches.
 - [ ] A lookup with an exact name match on the target is reused, not created again.
-- [ ] A held lookup writes in the parts of the bundle, one part at a time, and the row count reads back after each part. The panel shows the progress (Nic, 2026-11-29).
-- [ ] A reference-only lookup with no match on the target, and no target lookup picked, is created with its columns and no rows. The proposal, the result, and `summary.md` mark it and name each rule and question that uses it (Nic, 2026-11-29).
+- [ ] A held lookup in parts is joined and sent once (Nic, 2026-11-30: Core has no add-rows route), and its row count reads back. The panel shows the progress: the rows sent in one request, then the read-back.
+- [ ] A reference-only lookup with no match on the target, and no target lookup picked, is created with its columns and no rows. The proposal and the import result mark it and name each rule and question that uses it (Nic, 2026-11-29). The result download carries the mark, because `summary.md` is an export file (2026-11-30).
 - [ ] A failure in one record marks the step and lists which records exist. Dependent steps do not run.
 - [ ] After a failure part way, a second run continues from the import map and creates nothing again (Nic, 2026-11-30).
 
@@ -606,6 +610,34 @@ Decisions made while building:
 - `src/ui/bundle/import-steps.test.ts`
 
 **Estimated scope:** Medium
+
+#### Task 10a: Scheme settings in the bundle
+
+Added by Nic on 2026-11-30, after Task 10. Task 10 creates the scheme with its name, primary category, insurers, and `colourRef: ""` only, because the bundle holds no other scheme field.
+
+**Description:** The export adds the base fields of the source scheme and its `schemeSettings` list to `BundleScheme`, with every id removed. The scheme create of the import sends them, less every source id, and reads them back.
+
+Facts to build on:
+- `SchemeInput` takes the base fields of `SchemeBase` and `SchemeSettings` (`SchemesApi/Models/Schemes/Scheme.cs:13-94`, `:96-110`). Core saves the settings after the scheme (`SchemesApi/BLL/SchemesService.cs:41-51`).
+- The experiment's probe on dev (`ss-intent-assistant/docs/api-shape.md:415`): `colourRef` must be sent, and `""` is accepted. Core stores the settings as sent, with no defaults, so a copy sends the whole source list. Never send `schemeId`, `accountId`, `masterAccountId`, the `createdBy*` and `modifiedLast*` fields, `currencyCode`, `salesTypeComputed`, or `sharedToMasterAccountId`. `GET /schemes/{id}` does not give every input field, so the export holds only the fields that the read gives.
+
+**Acceptance criteria:**
+- [ ] The bundle holds the base fields and the settings of the source scheme, with no id of the source.
+- [ ] The scheme create sends them, and the write check finds no source id in the body. A test with offset target ids proves it.
+- [ ] The read-back compares each field and each setting with the bundle.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic imports a scheme on dev and compares its settings with the source.
+
+**Dependencies:** Task 10. Before Task 11.
+
+**Files likely touched:**
+- `src/domain/bundle/types.ts`, `src/domain/bundle/scheme.ts`
+- `src/ui/bundle/import-steps.ts`
+
+**Estimated scope:** Small
 
 #### Task 11: Steps for the question set and the rules
 

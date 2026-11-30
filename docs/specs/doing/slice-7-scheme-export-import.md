@@ -125,6 +125,10 @@ Nic's answers of 2026-11-30, before Task 8:
 | Partial import | The person can leave out each blocked unit, for example a rule that needs a template before Task 14, or the units of an insurer that the person does not create. The proposal lists each unit left out, with the reason. Confirm is on when nothing open remains. |
 | Order after Task 8 | Changed by Nic on 2026-11-30, after the first proposal on dev: Tasks 10, 14, then 11. Template ids block most of the question set and many rules of a real scheme (on scheme 2313, 9 of 15 pages and about 88 rules), so templates move before the question set and the rules. Task 14 depends on Tasks 10 and 13, and Task 11 depends on Task 14. |
 | Failure part way | The steps that depend on a failure stop. The result lists what exists on the target. The import map keeps each new id, so a second run continues from there and creates nothing again. |
+| Lookups in parts | Import joins the parts of a held lookup in the browser and sends them in one create, because Core has no route that adds rows to a lookup. Above 250,000 rows, Core's read after the create gives 400, so Assist finds the lookup by exact name, against the ids that it read before, and reads its row count with a paged read. This replaces "one part at a time" of 2026-11-29. |
+| Scheme settings | The export adds the base fields and the settings list of the source scheme, with the ids removed. The import sends them on the scheme create and reads them back. This is a new task, Task 10a, after Task 10 and before Task 11. |
+| Pace of writes | Keep 1 second from the last create of the run before each create. |
+| A mapped item missing on the target | Assist offers to create that one item again, behind its own Confirm, and updates the import map. The create goes through every check of a create: the read by name first and the write check. |
 
 ## Changes to the slice order
 
