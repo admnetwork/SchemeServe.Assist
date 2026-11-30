@@ -954,6 +954,37 @@ Status: built on branch `feat/slice-5-conventions`, not merged. Planned 2026-11-
 - `copy-to-workers.sh` copies `dev-conventions/`, because git tracks it. The Workers build has no flag, so the bundle holds no row.
 - The scheme lookup source has no UI test. Nic switches it on per environment in `LOOKUP_CONVENTION_ENVIRONMENTS` after the lookup exists.
 
+#### Task 9w: A blocked "of which" whole becomes a decision with the remainder to accept
+
+Status: built, not merged (branch `fix/slice-5-task-9w`, 2026-11-30). Planned 2026-11-30. Nic agreed ("yes build it"). In Nic's labs run, the contents fact "Unspecified Contents … Sum insured (£) 27,132" showed under "Facts with an issue" with "The value is not an amount of the fact. Code cannot prove it as an amount less its "of which" part." The row named neither the question (2313TradeContM), nor the model's value, nor the part, and its only action, "Mark as not needed", would drop the contents value with no decision (the question is not required). The proof was refused only because the next text line is the page footer, which holds numbers (Task 9r review R2).
+
+**Build:**
+1. When a number answer of a fact is blocked by `sub-limit-value` (the Task 9r backstop or the whole-equals-A case), the review does not show the fact as a fact with an issue. It gives a decision on the question of the whole: the question name and text, the whole amount from the submission, the model's value, and the reason.
+2. When the fact right after the whole is an "of which" part with one amount in the same currency (or a bare amount), and the part is smaller than the whole, the decision preselects whole − part as a value worked out by code, not accepted, with the note "<whole> less the "of which" part <part> (<part fact label>, line n) = <value>. Code could not prove the layout, so accept it or enter another value." The value goes to the body only after the person accepts it.
+3. When no such part is found, the decision shows the number field empty, with the whole amount and the reason; the person enters the value.
+4. A fact whose number answer is blocked this way never offers "Mark as not needed".
+5. "Copy the review as text" shows the decision and its note.
+
+**Tests:** the pub layout with a footer after the part (decision with 25,132 preselected; nothing in the body before accept; accepted value in the body); no part (empty field); a part in another currency or larger than the whole (empty field); no "Mark as not needed" on the blocked fact; copy text.
+
+**Acceptance:** the full suite passes; Nic's labs run shows a decision on 2313TradeContM with 25,132 to accept.
+
+**Build notes (2026-11-30):**
+- The existing mechanism of a value worked out by code fits, so no new mechanism was added. The new decision kind `of-which` ("Of which") uses `DerivedView`, `acceptDerived`, and `DERIVED_NEEDS_ACCEPT`, as "years since" does. The value is preselected, waits for the accept, and goes to the body only from the draft.
+- `check-mapping.ts`: `subLimitsAcross` gives an `OfWhichBlock` for each disposition that it blocks, the backstop included. The issue `sub-limit-value` carries it as `ofWhich`. The block holds the model's value, the whole amount, and the offered remainder with the part, the fact of the part, and the line of its quote. `conversions.ts`: `wholeAmountAt` and `ofWhichRemainder` read the amounts from the submission at the spans of the quotes.
+- `resolve.ts` makes a decision of each `sub-limit-value` with `ofWhich`. A `sub-limit-value` of the one-fact check of Task 9k stays a fact with an issue. `review.ts` counts the issue as a decision, so the fact is not under "Facts with an issue" and gets no mark.
+- The row notes: the reason, "Amount in the submission: <whole>. Value from the model: <value>.", and the note of the calculation, or "Code found no "of which" part to take out. Enter the value." The copy of the review holds them.
+- Tests: `src/ui/ingest/of-which-decision.test.ts`, 12 tests.
+
+**Deviations:**
+- Code offers the remainder only when the blocked answer is the one number answer of the fact of the whole, and when the last piece of the whole and the first piece of the part are each at one place of the submission. The whole amount shows only when that piece holds exactly one number and is at one place.
+- A part with a currency against a whole with none gives no offer. The plan allows the part to have no currency, and says nothing about the other case.
+- When the two-fact proof of Task 9r held and the model gave another value, the note says "Code proved the layout from the submission, so accept it or enter another value." The plan text says that code could not prove it, which is not true then.
+- A fact of the whole with a gate Yes beside it shows its gate row only. The row of the blocked answer, with the model's value, does not show, because that value does not go to the body.
+- An answer of the "of which" fact on the question of the whole joins the same decision.
+- A number field shows no value in its input. As for "years since" on a number question, the row says "Worked out by code. Not accepted yet." with the note, and Enter or "Accept the N values that code worked out" accepts it.
+- The test of "no Mark as not needed" is on the review model: the fact is in none of the lists that show the mark. No render test.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.

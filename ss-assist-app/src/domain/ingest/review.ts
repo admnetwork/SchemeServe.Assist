@@ -211,6 +211,9 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
   const labels = optionLabels(set);
 
   const inDecision = new Set(decisions.flatMap((decision) => decision.factIds));
+  // The question of each "of which" decision with its facts (Task 9w). A part of a split fact on such a question shows
+  // no mapped row, because its value does not go to the body.
+  const ofWhich = new Set(decisions.flatMap((decision) => (decision.kind === "of-which" ? decision.factIds.map((id) => `${id} ${fold(decision.name)}`) : [])));
   const answered = new Set(checked.answers.map((answer) => answer.factId));
   for (const { factId } of Object.values(checked.cover)) if (factId !== undefined) answered.add(factId);
   const blocking = new Map<string, CheckedMapping["issues"][number]>();
@@ -223,7 +226,8 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
   for (const issue of checked.issues) {
     if (issue.factId === null) continue;
     if (issue.blocking && !blocking.has(issue.factId)) blocking.set(issue.factId, issue);
-    const decided = issue.kind === "misfit" || issue.kind === "gate" || (issue.kind === "conflict" && issue.with !== null);
+    // A blocked "of which" answer is a decision too (Task 9w).
+    const decided = issue.kind === "misfit" || issue.kind === "gate" || (issue.kind === "conflict" && issue.with !== null) || (issue.kind === "sub-limit-value" && issue.ofWhich !== undefined);
     if (issue.blocking && !decided && !blockingOther.has(issue.factId)) blockingOther.set(issue.factId, issue);
     if (issue.kind === "conflict" && issue.with === null) changed.add(issue.factId);
     if (issue.kind === "not-in-play") {
@@ -289,6 +293,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
         continue;
       }
       if (!answered.has(fact.id) && !changed.has(fact.id)) continue;
+      if (owner !== null && ofWhich.has(`${fact.id} ${owner}`)) continue;
       const page = question === null ? COVER_PAGE : { pageId: question.pageId, title: titles.get(question.pageId) ?? question.pageId };
       const group = groups.get(page.pageId) ?? { ...page, facts: [] };
       groups.set(page.pageId, group);

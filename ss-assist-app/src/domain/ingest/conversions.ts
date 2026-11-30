@@ -361,3 +361,36 @@ export function needsSubLimit(texts: readonly string[], value: string): boolean 
   if (wanted === null || !texts.some((text) => new RegExp(OF_WHICH.source, "iu").test(text))) return false;
   return !texts.some((text) => [...text.matchAll(NUMBER_TOKEN)].some((match) => numberOf(match[0]) === wanted));
 }
+
+// The amount of the whole that a blocked "of which" answer shows (Task 9w, Nic, 2026-11-30): the one amount of the
+// last quote piece of the fact of the whole, as the submission writes it, with its currency. Null when the piece holds
+// no amount or more than one number.
+export function wholeAmountAt(text: string, whole: TextSpan): { text: string; number: number; currency: string } | null {
+  const piece = text.slice(whole.start, whole.end);
+  const tokens = tokensOf(piece);
+  if (tokens.length !== 1 || tokens[0]!.number === null) return null;
+  const amount = tokens[0]!;
+  return { text: amount.text, number: amount.number!, currency: amount.currency || bracketCurrency(piece.slice(0, amount.currencyStart)) };
+}
+
+// The whole less an "of which" part that code offers for a blocked answer (Task 9w). Code does not prove the layout, so
+// the person must accept the value. whole is the span of the last quote piece of the fact of the whole, and part is the
+// span of the first quote piece of the next fact. Code reads both amounts from the submission at these spans. Null
+// unless all of these are true:
+// - the piece of the whole holds exactly one number, an amount;
+// - the piece of the part starts with "of which" and holds exactly one number, an amount;
+// - the part has the currency of the whole, or no currency;
+// - the part is more than 0 and less than the whole.
+export function ofWhichRemainder(text: string, whole: TextSpan, part: TextSpan): { whole: string; part: string; value: string } | null {
+  const amount = wholeAmountAt(text, whole);
+  if (amount === null || part.start < whole.end) return null;
+  const partText = text.slice(part.start, part.end);
+  if (!/^\s*of\s+which\b/iu.test(partText)) return null;
+  const tokens = tokensOf(partText);
+  if (tokens.length !== 1 || tokens[0]!.number === null) return null;
+  const share = tokens[0]!;
+  const currency = share.currency || bracketCurrency(partText.slice(0, share.currencyStart));
+  if (currency !== "" && currency !== amount.currency) return null;
+  if (share.number! <= 0 || share.number! >= amount.number) return null;
+  return { whole: amount.text, part: share.text, value: String(Math.round((amount.number - share.number!) * 100) / 100) };
+}
