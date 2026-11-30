@@ -602,3 +602,56 @@ describe("canSend with the create routes", () => {
     expect(canSend(dev, "POST", "/insurers/12:uploadlogo")).toBe(false);
   });
 });
+
+// Slice 7 Task 14: the template routes of an import. The create is DocumentTemplateController.Post on the root route
+// (DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:13, :24-40, prefix from RoutePrefixes.cs:39). The
+// attach is POST {id}:uploaddocument (:125-160). The upload is POST /fileuploads/upload, which the attach routes test
+// above covers. Each one is a business write, so it needs canWrite.
+describe("canSend with the template routes", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTES = ["/documenttemplates/", "/documenttemplates/31001:uploaddocument", "/documenttemplates/2147483647:uploaddocument", "/fileuploads/upload"];
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("allows each route on %s", (_name, session) => {
+    for (const path of ROUTES) expect(canSend(session, "POST", path), path).toBe(true);
+  });
+
+  it.each(ROUTES)("refuses POST %s on live, on a read-only session, and on an unknown base", (path) => {
+    expect(canSend(live, "POST", path)).toBe(false);
+    expect(canSend({ ...live, readOnly: false }, "POST", path)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", path)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", path)).toBe(false);
+    expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "POST", path)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to each route on dev", (method) => {
+    for (const path of ROUTES) expect(canSend(dev, method, path)).toBe(false);
+  });
+
+  it.each([
+    "/documenttemplates",
+    "/documenttemplates//",
+    "/documenttemplates/?x=1",
+    "/DocumentTemplates/",
+    "/documenttemplates/31001",
+    "/documenttemplates/31001/",
+    "/documenttemplates/0:uploaddocument",
+    "/documenttemplates/031001:uploaddocument",
+    "/documenttemplates/2147483648:uploaddocument",
+    "/documenttemplates/31001:uploaddocument/",
+    "/documenttemplates/31001:uploaddocument?x=1",
+    "/documenttemplates/31001:UploadDocument",
+    "/documenttemplates/:uploadimage",
+    "/documenttemplates/31001:uploadimage",
+    "/documenttemplates/deleted/31001/undelete",
+    "/documenttemplates/x:uploaddocument",
+    "/api/documenttemplates/",
+    "documenttemplates/",
+  ])("refuses POST %s on dev", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+  });
+});

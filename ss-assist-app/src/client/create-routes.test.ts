@@ -3,7 +3,7 @@ import { fakeFetch, header, json, type FetchHandler } from "../../test/fake-fetc
 import { createApiClient, type ApiClient } from "./api";
 import { createDataLookup } from "./data-lookups";
 import { createInsurer } from "./insurers";
-import { createEndorsement } from "./library";
+import { attachTemplateFile, createDocumentTemplate, createEndorsement, getTemplateRecord } from "./library";
 import { createRule } from "./rules";
 import { createScheme } from "./schemes";
 import { openSession, StaleSessionError, type Session } from "./session";
@@ -96,6 +96,14 @@ const CASES: Case[] = [
     },
     create: createRule,
   },
+  {
+    // Slice 7 Task 14. DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:24-40.
+    name: "createDocumentTemplate",
+    path: "/documenttemplates/",
+    idKey: "documentTemplateId",
+    body: { schemeId: 5001, insurerId: 1001, name: "Synthetic Schedule", type: "PDF", enabled: true, orderBy: 1 },
+    create: createDocumentTemplate,
+  },
 ];
 
 function call(item: Case, api: ApiClient, body: Record<string, unknown> = item.body): Promise<unknown> {
@@ -174,16 +182,79 @@ describe("the ids in a create body", () => {
     ["an endorsement with insurer -1", CASES[3], { insurerId: -1 }],
     ["a rule with scheme 0", CASES[4], { schemeId: 0 }],
     ["a rule with insurer 1.5", CASES[4], { insurerId: 1.5 }],
+    ["a template with scheme 0", CASES[5], { schemeId: 0 }],
+    ["a template with insurer -1", CASES[5], { insurerId: -1 }],
   ])("sends no call for %s", async (_name, item, change) => {
     const { api, fake } = client(() => json(200, {}));
     expect(await call(item, api, { ...item.body, ...change })).toEqual({ ok: false, kind: "bad-path" });
     expect(fake.calls).toHaveLength(0);
   });
 
-  it.each([CASES[3], CASES[4]])("sends $name with insurer 0, which means any insurer", async (item) => {
+  it.each([CASES[3], CASES[4], CASES[5]])("sends $name with insurer 0, which means any insurer", async (item) => {
     const { api, fake } = client(() => json(200, { [item.idKey]: 7001 }));
     const result = await call(item, api, { ...item.body, insurerId: 0 });
     expect(result).toMatchObject({ ok: true, data: { id: 7001 } });
     expect(JSON.parse(String(fake.calls[0].init.body)).insurerId).toBe(0);
+  });
+});
+
+// Slice 7 Task 14: the attach of an uploaded file to a template, and the read-back of a template with no file read.
+// POST /documenttemplates/{id}:uploaddocument (DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:125-160)
+// takes DocumentTemplateUpload (Models/DocumentTemplate.cs:188-194) and answers 202.
+describe("attachTemplateFile", () => {
+  const upload = { correlationId: "0f8fad5b-d9cb-469f-a165-70867728950e", messageId: "7c9e6679-7425-40de-944b-e07fc1f90ae7" };
+
+  it.each(["dev", "labs", "beta"] as const)("sends the two upload ids to the attach route on %s, and takes 202", async (env) => {
+    const { api, fake } = client(() => json(202, { status: "Complete" }), env);
+    expect(await attachTemplateFile(api, 31001, upload)).toEqual({ ok: true, status: 202, data: undefined });
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0].url).toBe(`${BASES[env]}/documenttemplates/31001:uploaddocument`);
+    expect(fake.calls[0].init.method).toBe("POST");
+    expect(JSON.parse(String(fake.calls[0].init.body))).toEqual({ fileUploadCorrelationId: upload.correlationId, fileUploadMessageId: upload.messageId });
+  });
+
+  it("sends no call on live", async () => {
+    const { api, fake } = client(() => json(202, {}), "live");
+    expect(await attachTemplateFile(api, 31001, upload)).toEqual({ ok: false, kind: "read-only" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it.each<[string, number, typeof upload]>([
+    ["template 0", 0, upload],
+    ["a template id above the largest id", 2_147_483_648, upload],
+    ["an upload id that is not a Guid", 31001, { ...upload, messageId: "x" }],
+  ])("sends no call for %s", async (_name, id, ids) => {
+    const { api, fake } = client(() => json(202, {}));
+    expect(await attachTemplateFile(api, id, ids)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("gives the plain-text title of a 400", async () => {
+    const { api } = client(() => json(400, { title: "Invalid file upload for Document ID", status: 400 }));
+    expect(await attachTemplateFile(api, 31001, upload)).toEqual({ ok: false, kind: "invalid", status: 400, issues: [{ message: "Invalid file upload for Document ID" }] });
+  });
+});
+
+describe("getTemplateRecord", () => {
+  it("gives the record without the signed link, and whether the file is stored", async () => {
+    const record = { documentTemplateId: 31001, name: "Synthetic Schedule", fileExtension: "pdf", history: 1, fileUrl: "https://schemeservedevuk.blob.core.windows.net/archive/x.pdf?sig=s" };
+    const { api, fake } = client(() => json(200, record));
+    const result = await getTemplateRecord(api, 31001);
+    expect(result).toEqual({ ok: true, status: 200, data: { record: { documentTemplateId: 31001, name: "Synthetic Schedule", fileExtension: "pdf", history: 1 }, fileStored: true } });
+    expect(JSON.stringify(result)).not.toContain("sig=");
+    expect(fake.calls.map(({ url }) => url)).toEqual([`${BASES.dev}/documenttemplates/31001`]);
+  });
+
+  it.each<[string, unknown]>([
+    ["no link", undefined],
+    ["an empty link", " "],
+  ])("gives fileStored false for %s", async (_name, fileUrl) => {
+    const { api } = client(() => json(200, { documentTemplateId: 31001, fileExtension: "pdf", ...(fileUrl === undefined ? {} : { fileUrl }) }));
+    expect(await getTemplateRecord(api, 31001)).toMatchObject({ ok: true, data: { fileStored: false } });
+  });
+
+  it("gives bad-json for a record of another id, and 404 as it is", async () => {
+    expect(await getTemplateRecord(client(() => json(200, { documentTemplateId: 9 })).api, 31001)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+    expect(await getTemplateRecord(client(() => json(404, {})).api, 31001)).toEqual({ ok: false, kind: "http", status: 404 });
   });
 });
