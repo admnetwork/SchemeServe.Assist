@@ -464,6 +464,26 @@ describe("buildReview: the facts that no question takes, and why each fact is op
     expect(build().notMapped[0]).not.toHaveProperty("question");
   });
 
+  // Review of Task 9p: a replacement by a fact that no question takes blocks. The fact shows with its issue and the
+  // model's reason, and counts as open until the person marks it.
+  it("shows a fact with a bad replacement as a fact with an issue, with the model's reason, and counts it as open", () => {
+    const set = sampleReviewSet();
+    const mapping: Mapping = {
+      facts: SAMPLE_MAPPING.facts,
+      dispositions: SAMPLE_MAPPING.dispositions.map((disposition) => (disposition.factId === "f6" ? ({ factId: "f6", state: "not relevant", reason: "r" } as const) : disposition)),
+    };
+    const result = checkMapping(mapping, SAMPLE_SUBMISSION_TEXT, set, "FirstPremium", { defaults: defaults(), now: NOW });
+    const decisions = resolveDecisions(result, set, "FirstPremium", { clef: SAMPLE_CLEF });
+    const model = buildReview({ checked: result, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
+    expect(model.withIssue.find((item) => item.id === "f5")).toMatchObject({
+      message: "Only a later fact that a question takes can replace this fact.",
+      reason: "A later line gives the start date.",
+    });
+    expect(model.unused.map((item) => item.id)).not.toContain("f5");
+    expect(openFactIds(model, new Map())).toContain("f5");
+    expect(openFactIds(model, new Map([["f5", issueKeyOf(result, "f5")]]))).not.toContain("f5");
+  });
+
   it("gives no group of facts that no question takes for the sample, where each fact has a question", () => {
     const { set, checked: result, decisions } = review();
     const model = buildReview({ checked: result, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });

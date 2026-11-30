@@ -46,7 +46,8 @@ describe("the extract-facts prompt", () => {
   it("states the rule for any value in the middle of a label that wraps to the next line", () => {
     const fixed = extractFactsFixedPart();
     for (const words of [
-      "A value can stand in the middle of a label that runs on to the next line",
+      "A value, such as an amount or tick marks, can stand in the middle of a label that runs on to the next line",
+      "Rule 11 is the one exception to rule 3: here a quoteMore piece holds the rest of the label",
       "Copy the value exactly where the transcript writes it",
       "When the label goes on after the value, give the text up to and including the value as quote, and the rest of the label as a piece in quoteMore",
       "Never move the value to the end of the label",

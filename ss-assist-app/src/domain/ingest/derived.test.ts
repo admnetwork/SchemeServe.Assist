@@ -190,6 +190,18 @@ describe("derive", () => {
     expect(result).toMatchObject({ ok: true, note: "Age 54 on 2026-11-27, today, because no inception date is known, from the date of birth." });
   });
 
+  // Review of Task 9p: the underwriter convention counts from the inception year. With no inception date, a year alone
+  // gives no count, and the decision stays a misfit. A full date still counts to today, and a year question still
+  // takes the calendar year.
+  it("refuses a count from a year alone when no inception date is known", () => {
+    const today = { date: "2026-11-27", source: "today" as const };
+    const owned = { ...base, derivation: "years since" as const, reference: today };
+    expect(derive({ ...owned, value: "2019", quote: "Year purchased | 2019", options: null })).toEqual({ ok: false, reason: "year-without-inception" });
+    expect(derive({ ...owned, value: "2019", quote: "Year purchased | 2019", options: [{ value: "a", label: "0-10" }] })).toEqual({ ok: false, reason: "year-without-inception" });
+    expect(derive({ ...owned, value: "01/03/2018", quote: "Purchased: 01/03/2018", options: null })).toMatchObject({ ok: true, computed: 8 });
+    expect(derive({ ...owned, value: "1905", quote: "Built 1905", options: [{ value: "v", label: "1850-1919" }], yearQuestion: true })).toMatchObject({ ok: true, value: "v" });
+  });
+
   it("gives a number of years since a date or a year", () => {
     const owned = { ...base, derivation: "years since" as const, options: null };
     expect(derive({ ...owned, value: "01/03/2018", quote: "Purchased: 01/03/2018" })).toEqual({ ok: true, value: "8", computed: 8, note: "8 years on 2026-12-01, from the date 2018-03-01." });

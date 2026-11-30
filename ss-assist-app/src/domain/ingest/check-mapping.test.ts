@@ -282,6 +282,19 @@ describe("checkMapping: the states", () => {
       expect(only(result.issues, "bad-replacement").map((issue) => issue.factId)).toEqual([a.id, b.id]);
     });
 
+    // Review of Task 9p: each step of the chain must name a later fact, not only the first step.
+    it("blocks a chain with a step back to an earlier fact, even when that fact is mapped", () => {
+      const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
+      const b = fact("one", "Extra detail: one");
+      const c = fact("Residential - House", "Property 1 type again: Residential - House");
+      const result = check([a, b, c], [
+        { factId: a.id, state: "replaced", reason: "r", replacedBy: c.id },
+        mapped(b, question("Extra_Detail")),
+        { factId: c.id, state: "replaced", reason: "r", replacedBy: b.id },
+      ]);
+      expect(only(result.issues, "bad-replacement").map((issue) => issue.factId)).toEqual([a.id, c.id]);
+    });
+
     it("blocks a loop of replacements", () => {
       const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
       const b = fact("Residential - House", "Property 1 type again: Residential - House");
