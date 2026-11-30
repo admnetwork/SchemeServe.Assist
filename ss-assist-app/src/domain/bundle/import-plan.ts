@@ -89,6 +89,8 @@ export type ImportStep = {
   // Notes for the person, fixed text from code and names from the bundle. The scheme step lists the counts of the
   // fields and settings, and each item that the export left out (Task 10a).
   notes?: string[];
+  // On the publish step only: why Publish is required and the person cannot turn it off (Task 11, Nic, 2026-11-30).
+  required?: string;
 };
 
 // The fields and settings of the new scheme, from the bundle (Task 10a). Each passed isSchemeField or isSchemeSetting
@@ -152,11 +154,13 @@ export const PLAN_TEXT = {
   settingsAccess:
     "Only an AdmSuperUser can import scheme settings: SchemeServe gives each new setting to AdmSuperUsers only, so an Administrator cannot read them back. Leave out the scheme step, or ask an AdmSuperUser to run the import.",
   // Task 11: SchemeServe creates a risk group record, and so its id, only on Publish (QuestionSetsApi/DAL/
-  // QuestionSetsData.cs:467-500). The save writes the file only (:123-131).
-  needsPublish: (names: readonly string[]) =>
-    `Names risk group ${and(names)} by id. SchemeServe gives a new risk group its id only on Publish, and Publish is off. Turn on Publish to keep this rule.`,
-  riskGroupInSet: (name: string) =>
-    `Names risk group ${name} by id in text. SchemeServe gives a new risk group its id only on Publish, which comes after the save of the set, so Assist cannot write the new id. Leave out this unit.`,
+  // QuestionSetsData.cs:467-500). The save writes the file only (:123-131). Nic, 2026-11-30: Publish is then required.
+  publishRequired: (groups: readonly string[], twoPass: boolean) =>
+    `Publish is required. The bundle names risk group ${and(groups)} by id, and SchemeServe gives a new risk group its id only on Publish. ${
+      twoPass
+        ? "The import saves the set without the parts that hold these ids, publishes it, reads the new ids, saves the whole set with them, and publishes again."
+        : "The import saves the set, publishes it, and reads the new ids before it creates the rules."
+    } The new scheme ends published.`,
   shared: (environment: string) =>
     `Shared on the source. Import creates the new scheme as not shared, because a shared scheme shows in the shared schemes list of every account on ${environment}. Tick Shared scheme on ${environment} by hand if this copy must be shared.`,
   schemeCounts: (fields: number, settings: number) => `${plural(fields, "field", "fields")} and ${plural(settings, "setting", "settings")} from the source.`,
@@ -280,7 +284,8 @@ export function buildImportPlan({ manifest, records, review, environment, target
       if (!unit.needs.includes(mapping)) unit.needs.push(mapping);
     };
     for (const slot of record.sourceIds) {
-      // A risk group is a need: a held one comes from the question-set save, and one that the bundle does not hold blocks.
+      // A risk group is a need: Publish creates a held one from the saved set, and Assist reads its id after Publish
+      // (Task 11). One that the bundle does not hold blocks.
       if ((CORE_SET_IDS.has(slot.idKind) && slot.idKind !== "risk-group") || !REFERENCE_KIND_SET.has(slot.idKind)) continue;
       // The id slot of the unit itself names the unit.
       if (slot.idKind === record.unit.kind && slot.sourceId === record.unit.sourceId) continue;
@@ -416,7 +421,8 @@ export function buildImportPlan({ manifest, records, review, environment, target
       case "template":
         return mapping.sourceId === null ? undefined : planUnitKey({ kind: "template", sourceId: mapping.sourceId });
       case "risk-group":
-        // With no question-set unit, nothing creates the risk group. The key names no unit, so the unit that needs it
+        // The risk group comes from the saved set, which Publish turns into a record with an id. With no question-set
+        // unit, nothing creates the risk group. The key names no unit, so the unit that needs it
         // is left out, as for a held endorsement or lookup with no record.
         return questionSetUnit ? planUnitKey(questionSetUnit.unit) : "question-set:absent";
       default:
@@ -428,11 +434,10 @@ export function buildImportPlan({ manifest, records, review, environment, target
   const left = new Map<string, LeftState>();
   const leftSteps = new Set(edits.leftOutSteps);
   const leftUnits = new Set(edits.leftOutUnits);
-  // The held risk groups that a unit names by id inside text: the question-set save creates them, and Publish gives
-  // their ids (Task 11).
+  // The held risk groups that a unit names by id inside text. Publish creates them from the saved set and gives their
+  // ids (Task 11).
   const heldRiskGroupText = (unit: PlanUnit): ReviewedMapping[] =>
     (unit.riskGroupText ?? []).map((key) => byKey.get(key)).filter((mapping): mapping is ReviewedMapping => mapping?.state === "create");
-  const publishOn = edits.publish && !leftSteps.has("publish");
   for (const unit of units.values()) {
     if (leftUnits.has(unit.key)) left.set(unit.key, { by: "you", reason: PLAN_TEXT.you, causes: [] });
     else {
@@ -447,13 +452,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
       continue;
     }
     const broken = unit.needs.map((key) => byKey.get(key)).find((mapping) => mapping?.state === "broken" && mapping.sourceId !== null);
-    if (broken) {
-      left.set(unit.key, { by: "broken", reason: PLAN_TEXT.brokenLookup(mappingLabel(broken)), causes: [] });
-      continue;
-    }
-    // A rule that names a held risk group by id needs Publish, which gives the id. With Publish off it does not move.
-    const groups = unit.kind === "rule" ? heldRiskGroupText(unit) : [];
-    if (groups.length > 0 && !publishOn) left.set(unit.key, { by: "dependency", reason: PLAN_TEXT.needsPublish(groups.map((mapping) => mapping.name || String(mapping.sourceId))), causes: [] });
+    if (broken) left.set(unit.key, { by: "broken", reason: PLAN_TEXT.brokenLookup(mappingLabel(broken)), causes: [] });
   }
   for (let changed = true; changed; ) {
     changed = false;
@@ -532,14 +531,6 @@ export function buildImportPlan({ manifest, records, review, environment, target
     }
     const bad = badFiles.get(unit.key);
     if (bad) list.unshift(bad);
-    // A page or the question-set settings that name a held risk group by id inside text: the save needs the new id,
-    // and only the later Publish gives it.
-    if (unit.kind === "page" || unit.kind === "question-set") {
-      for (const mapping of heldRiskGroupText(unit)) {
-        const name = mapping.name || String(mapping.sourceId);
-        list.push({ key: `risk-group-text:${mapping.key}`, idKind: "risk-group", sourceId: mapping.sourceId, name, state: mapping.state, open: true, reason: PLAN_TEXT.riskGroupInSet(name) });
-      }
-    }
     return list;
   };
   const order = new Map(review.mappings.map((mapping, index) => [mapping.key, index]));
@@ -551,6 +542,12 @@ export function buildImportPlan({ manifest, records, review, environment, target
     if (draft.kind === "question-set") qsIndex = index;
   });
   const publishIndex = drafts.findIndex((draft) => draft.kind === "publish");
+  // Nic, 2026-11-30: when a kept unit names a held risk group by id, Publish is required. A page or the question-set
+  // settings with such an id make the save two passes (import-steps.ts).
+  const idUnits = [...units.values()].filter((unit) => !left.has(unit.key) && heldRiskGroupText(unit).length > 0);
+  const idGroups = [...new Set(idUnits.flatMap((unit) => heldRiskGroupText(unit).map((mapping) => mapping.name || String(mapping.sourceId))))];
+  const twoPass = idUnits.some(({ kind }) => kind === "page" || kind === "question-set");
+  const required = publishIndex >= 0 && idUnits.length > 0 ? PLAN_TEXT.publishRequired(idGroups, twoPass) : undefined;
   const steps: ImportStep[] = [];
   drafts.forEach((draft, index) => {
     const n = index + 1;
@@ -578,10 +575,10 @@ export function buildImportPlan({ manifest, records, review, environment, target
     }
     if (draft.kind === "publish" && qsIndex >= 0) depends.add(qsIndex + 1);
     let leftOut: ImportStep["leftOut"];
-    if (leftSteps.has(draft.key)) leftOut = { by: "you", reason: "You left out this step." };
+    if (leftSteps.has(draft.key) && !(draft.kind === "publish" && required)) leftOut = { by: "you", reason: "You left out this step." };
     else if (draft.kind === "publish") {
       const save = steps[qsIndex];
-      if (!edits.publish) leftOut = { by: "off", reason: "Publish is off. Import saves the question set and does not publish it." };
+      if (!edits.publish && !required) leftOut = { by: "off", reason: "Publish is off. Import saves the question set and does not publish it." };
       else if (save && !save.included) leftOut = { by: "dependency", reason: `Depends on step ${qsIndex + 1}, which is left out.` };
     } else if (members.length > 0 && kept.length === 0) {
       const states = members.map(({ key }) => left.get(key)).filter((state): state is LeftState => state !== undefined);
@@ -605,6 +602,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
       dependsOn: [...depends].sort((a, b) => a - b),
       included: leftOut === undefined,
       ...(leftOut ? { leftOut } : {}),
+      ...(draft.kind === "publish" && required ? { required } : {}),
       after: null,
     });
   });
@@ -660,9 +658,10 @@ export function buildImportPlan({ manifest, records, review, environment, target
         break;
       case "question-set": {
         const pages = shown.filter(({ kind }) => kind === "page").length;
+        // Publish creates the risk groups of the saved set, not the save (Task 11, review R1).
         const groups = review.mappings.filter(({ idKind, state }) => idKind === "risk-group" && state === "create").length;
-        step.title = `Save the question set${from}`;
-        step.after = { pages, "risk groups to create": groups };
+        step.title = twoPass ? `Save the question set in two passes, with a first Publish that creates the risk groups${from}` : `Save the question set${from}`;
+        step.after = { pages, "risk groups that Publish creates": groups };
         break;
       }
       case "publish":

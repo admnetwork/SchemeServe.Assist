@@ -586,7 +586,7 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
         : { ...base, state: "unresolved", reason: reason ?? "The bundle does not hold this endorsement." };
     case "risk-group":
       return base.held
-        ? { ...base, state: "create", reason: "The question-set save creates it by name. Assist reads its new id back after the save." }
+        ? { ...base, state: "create", reason: "Publish creates it by name, from the risk groups of the saved set. Assist reads its new id after Publish." }
         : { ...base, state: "unresolved", reason: reason ?? "The bundle does not hold this risk group." };
     case "template":
       return base.held

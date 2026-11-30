@@ -27,7 +27,7 @@ import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
 import { addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
-import { checkSet, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
+import { checkSet, firstPassOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
 import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/remap";
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
@@ -123,6 +123,10 @@ export const STEP_TEXT = {
   saveNotSent: "Assist did not send the save of the question set, because this session cannot write now. Nothing was saved.",
   saveRefused: (issues: readonly SaveIssue[]) => `SchemeServe refused the save of the question set. Nothing was saved. ${issues.map(({ name, message }) => (name ? `${name}: ${message}` : message)).join(" ")}`,
   noSavedSet: "The import map has no saved question set, so Assist did not publish.",
+  firstPassSettings: (path: string) =>
+    `Assist did not save the question set. The question-set settings name a risk group by id${path ? ` at ${path}` : ""}, outside any list item that the first save can leave out.`,
+  mapNotSaved: (label: string, id: number) =>
+    `Assist created ${label} (id ${id}), and browser storage refused the import map. Assist created no later rule. Download the import map now, so that a later run can continue and creates nothing again.`,
   publishNotSent: "Assist did not send the publish, because this session cannot write now. Nothing was published.",
   publishUnknown:
     "SchemeServe did not confirm the publish. SchemeServe may have published part of the set, because its publish is not one transaction. Check the published set and the risk groups of the new scheme before you run the import again.",
@@ -161,8 +165,9 @@ export type ImportRunInput = {
   target: { insurers: readonly TargetItem[]; lookups: readonly TargetItem[] };
   // The import map from an earlier run, or an empty map.
   map: ImportMap;
-  // Called with the map after each change. The caller saves it to browser storage.
-  onMap: (map: ImportMap) => void;
+  // Called with the map after each change. The caller saves it to browser storage, and gives false when the storage
+  // refused it (review O5 of Task 11). The rules step then stops before its next create.
+  onMap: (map: ImportMap) => boolean | void;
   onProgress?: (progress: ImportProgress) => void;
   onMissing?: (item: MissingItem) => void;
   // True when the user can read every scheme setting: an AdmSuperUser. Core gives the settings that the access group
@@ -249,17 +254,18 @@ const DEPENDENT_KINDS: Partial<Record<IdKind, readonly IdKind[]>> = {
 // stop the create again of that lookup.
 const SLOT_NAMED: ReadonlySet<IdKind> = new Set<IdKind>(["insurer", "lookup", "template"]);
 
-// True when the created item of the map depends on the missing item.
-function dependsOnItem(item: ImportMapEntry, missing: ImportMapEntry, records: readonly BundleRecord[]): boolean {
+// True when the created item of the map depends on the missing item. A number and the same digits as text name the
+// same id here, as in the write check (review O6 of Task 11).
+export function dependsOnItem(item: ImportMapEntry, missing: ImportMapEntry, records: readonly BundleRecord[]): boolean {
   if (!(DEPENDENT_KINDS[missing.idKind] ?? []).includes(item.idKind)) return false;
   if (!SLOT_NAMED.has(missing.idKind) || (item.idKind !== "question-set" && item.idKind !== "rule")) return true;
   const own =
     item.idKind === "question-set"
       ? records.filter(({ unit }) => unit.kind === "question-set" || unit.kind === "page")
-      : records.filter(({ unit }) => unit.kind === "rule" && unit.sourceId === item.sourceId);
+      : records.filter(({ unit }) => unit.kind === "rule" && String(unit.sourceId) === String(item.sourceId));
   // An entry with no record of the bundle depends by its kind, which fails safe.
   if (own.length === 0) return true;
-  return own.some(({ sourceIds }) => sourceIds.some((slot) => slot.idKind === missing.idKind && slot.sourceId === missing.sourceId));
+  return own.some(({ sourceIds }) => sourceIds.some((slot) => slot.idKind === missing.idKind && String(slot.sourceId) === String(missing.sourceId)));
 }
 
 // What one step did, for its message.
@@ -392,9 +398,10 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   let preparedSaved = prepared === input.map;
   let map = prepared;
 
-  const keep = (entry: ImportMapEntry) => {
+  // Gives false when the caller could not save the map.
+  const keep = (entry: ImportMapEntry): boolean => {
     map = addEntry(map, entry);
-    onMap(map);
+    return onMap(map) !== false;
   };
   const save = () => {
     if (!preparedSaved) {
@@ -1008,10 +1015,11 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // The checks of a read of the set: each page, question, and risk group of the save body, and no source template or
   // lookup id. Gives the reason of a failure, or undefined.
   const checkRead = (tally: Tally, sent: SaveBody, read: unknown, what: string): string | undefined => {
-    const checked = checkSet(sent, read, what === "saved set" ? "Question set" : "Published set");
+    const label = what === "saved set" ? "Question set" : what === "first saved set" ? "First save" : what === "first published set" ? "First publish" : "Published set";
+    const checked = checkSet(sent, read, label);
     for (const row of checked.rows) tally.row(row.field, row.intended, row.readBack, row.matches);
     const left = sourceIdsLeft(read, index, map);
-    if (left.length > 0) tally.row(`${what === "saved set" ? "Question set" : "Published set"}: source ids`, [], left, false);
+    if (left.length > 0) tally.row(`${label}: source ids`, [], left, false);
     const reasons = [...(checked.missing.length > 0 ? [STEP_TEXT.setMissing(what, checked.missing)] : []), ...(left.length > 0 ? [STEP_TEXT.setSourceIds(what, left)] : [])];
     return reasons.length > 0 ? reasons.join(" ") : undefined;
   };
@@ -1019,9 +1027,92 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // The save body of the set with the ids of the import map now.
   const saveBodyOf = (settings: BundleRecord, pages: readonly BundleRecord[]) => questionSetSaveBody(settings, pages, mapResolver(map));
 
+  // The risk group records of the new scheme after a publish (GET /riskgroups/scheme/{id},
+  // RiskGroupsApi/Controllers/RiskGroupsController.cs:43-46). Each risk group of the set joins the import map with the
+  // id of the one record of its exact name, as Publish matches it (QuestionSetsApi/DAL/QuestionSetsData.cs:478). None
+  // or two records of a name, or a map entry with another id, is a reason to fail.
+  const mapRiskGroups = async (tally: Tally, settings: BundleRecord, schemeId: number): Promise<{ stop?: Stop; reasons: string[] }> => {
+    const records = await listSchemeRiskGroups(reads, schemeId);
+    if (!records.ok) return { stop: { state: "outcome unknown", reason: `Assist could not read the risk groups of the new scheme. ${failureText(records.kind, "status" in records ? records.status : undefined)}` }, reasons: [] };
+    const reasons: string[] = [];
+    for (const slot of settings.sourceIds) {
+      if (slot.idKind !== "risk-group" || !/^riskGroups\.[0-9]+\.id$/.test(slot.path) || slot.name === undefined) continue;
+      const named = records.data.filter((record) => record.name === slot.name);
+      const key = mappingKey("risk-group", slot.sourceId);
+      const entry = entryOf(map, key);
+      if (named.length !== 1) {
+        tally.row(`Risk group ${slot.name}: record`, "one record", named.map(({ riskGroupId }) => riskGroupId), false);
+        reasons.push(STEP_TEXT.riskGroupRecord(slot.name, named.length));
+        continue;
+      }
+      const id = named[0].riskGroupId;
+      if (entry && entry.targetId !== id) {
+        tally.row(`Risk group ${slot.name}: record`, entry.targetId, id, false);
+        reasons.push(`The import map names risk group ${slot.name} as id ${entry.targetId}, and the new scheme has it as id ${id}.`);
+        continue;
+      }
+      tally.row(`Risk group ${slot.name}: record`, "one record", id, true);
+      if (!entry) keep({ key, idKind: "risk-group", sourceId: slot.sourceId, name: slot.name, targetId: id, how: "created" });
+    }
+    return { reasons };
+  };
+
+  // One save of a set body, with the write check of each part first. Gives a stop, or the set that Core read again.
+  const sendSave = async (tally: Tally, schemeId: number, built: Extract<ReturnType<typeof questionSetSaveBody>, { ok: true }>): Promise<{ stop: Stop } | { data: unknown }> => {
+    for (const part of built.parts) {
+      const refused = refusedBody("the question set", part.body, part.record);
+      if (refused) return { stop: { state: "failed", reason: refused } };
+    }
+    const saved = await write(() => saveQuestionSet(writes, schemeId, built.body as unknown as QuestionSet));
+    if (!saved.ok) {
+      if (saved.kind === "invalid") return { stop: { state: "failed", reason: STEP_TEXT.saveRefused(saved.issues) } };
+      if (NOT_SENT_FAILURES.has(saved.kind)) return { stop: { state: "failed", reason: STEP_TEXT.saveNotSent } };
+      return { stop: { state: "outcome unknown", reason: STEP_TEXT.saveUnknown } };
+    }
+    tally.exists.push(`a saved question set of scheme ${schemeId}, with ${built.body.questionPages.length} ${built.body.questionPages.length === 1 ? "page" : "pages"}`);
+    return { data: saved.data };
+  };
+
+  // The first pass of two (Nic, 2026-11-30): save the set less each item that names a risk group by id in text
+  // (firstPassOf in import-set.ts), publish it, which creates the risk groups, and read their new ids into the map. Each
+  // write joins the import map, so that a second run repeats none. Gives a stop, or undefined to go on.
+  const firstPass = async (tally: Tally, settings: BundleRecord, pages: readonly BundleRecord[], schemeId: number): Promise<Stop | undefined> => {
+    const saveKey = `save1:${savedKey(settings)}`;
+    const publishKey1 = `publish1:${savedKey(settings)}`;
+    if (!entryOf(map, publishKey1)) {
+      if (!entryOf(map, saveKey)) {
+        const first = firstPassOf(settings);
+        if (!first.ok || first.record === null) return { state: "failed", reason: STEP_TEXT.firstPassSettings(first.ok ? "" : first.path) };
+        const firstPages = pages.map(firstPassOf).flatMap((item) => (item.ok && item.record ? [item.record] : []));
+        const built = questionSetSaveBody(first.record, firstPages, mapResolver(map));
+        if (!built.ok) return { state: "failed", reason: STEP_TEXT.setBlocked(built.blocked) };
+        const sent = await sendSave(tally, schemeId, built);
+        if ("stop" in sent) return sent.stop;
+        keep({ key: saveKey, idKind: "question-set", sourceId: settings.unit.sourceId, name: "First save of the question set", targetId: schemeId, how: "created" });
+        const differ = checkRead(tally, built.body, sent.data, "first saved set");
+        if (differ) return { state: "failed", reason: differ };
+      }
+      const published = await write(() => publishQuestionSet(writes, schemeId));
+      if (!published.ok) {
+        if (NOT_SENT_FAILURES.has(published.kind)) return { state: "failed", reason: STEP_TEXT.publishNotSent };
+        return { state: "outcome unknown", reason: STEP_TEXT.publishUnknown };
+      }
+      const id = isObject(published.data) ? published.data.questionSetId : undefined;
+      if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return { state: "outcome unknown", reason: STEP_TEXT.noPublishedId };
+      keep({ key: publishKey1, idKind: "question-set", sourceId: null, name: "First publish of the question set", targetId: id, how: "created" });
+      tally.exists.push(`the first published question set ${id}`);
+    }
+    const groups = await mapRiskGroups(tally, settings, schemeId);
+    if (groups.stop) return groups.stop;
+    if (groups.reasons.length > 0) return { state: "failed", reason: groups.reasons.join(" ") };
+    return undefined;
+  };
+
   // The question-set save (Task 11). Core's POST saves the whole set over the default set of the new scheme, and gives
   // the set that it reads again (QuestionSetsApi/DAL/QuestionSetsData.cs:123-131). The import map then holds the save,
-  // so that a second run reads and checks the saved set, and does not save again.
+  // so that a second run reads and checks the saved set, and does not save again. A set that names a risk group by id
+  // in text saves in two passes, with a first Publish between them (firstPass). The second save is checked like a
+  // single save, and the publish step publishes again.
   const questionSetStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     const tally = new Tally();
@@ -1031,9 +1122,13 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const scheme = entryOf(map, schemeKey);
     if (!scheme) return tally.outcome({ state: "failed", reason: "The import map has no scheme, so Assist did not save the question set." });
     progress(step, 0, 1);
+    const known = entryOf(map, savedKey(settings));
+    if (!known && [settings, ...pages].some(holdsRiskGroupText)) {
+      const stop = await firstPass(tally, settings, pages, scheme.targetId);
+      if (stop) return tally.outcome(stop);
+    }
     const built = saveBodyOf(settings, pages);
     if (!built.ok) return tally.outcome({ state: "failed", reason: STEP_TEXT.setBlocked(built.blocked) });
-    const known = entryOf(map, savedKey(settings));
     if (known) {
       const read = await getQuestionSet(reads, scheme.targetId, "saved");
       if (!read.ok) return tally.outcome({ state: "failed", reason: `Assist could not read the saved set of the new scheme. ${failureText(read.kind, "status" in read ? read.status : undefined)}` });
@@ -1042,24 +1137,16 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       progress(step, 1, 1);
       return differ ? tally.outcome({ state: "failed", reason: differ }) : tally.outcome();
     }
-    for (const part of built.parts) {
-      const refused = refusedBody("the question set", part.body, part.record);
-      if (refused) return tally.outcome({ state: "failed", reason: refused });
-    }
-    const saved = await write(() => saveQuestionSet(writes, scheme.targetId, built.body as unknown as QuestionSet));
-    if (!saved.ok) {
-      if (saved.kind === "invalid") return tally.outcome({ state: "failed", reason: STEP_TEXT.saveRefused(saved.issues) });
-      if (NOT_SENT_FAILURES.has(saved.kind)) return tally.outcome({ state: "failed", reason: STEP_TEXT.saveNotSent });
-      return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.saveUnknown });
-    }
+    const sent = await sendSave(tally, scheme.targetId, built);
+    if ("stop" in sent) return tally.outcome(sent.stop);
     keep({ key: savedKey(settings), idKind: "question-set", sourceId: settings.unit.sourceId, name: "Saved question set", targetId: scheme.targetId, how: "created" });
-    tally.exists.push(`the saved question set of scheme ${scheme.targetId}, with ${built.body.questionPages.length} ${built.body.questionPages.length === 1 ? "page" : "pages"}`);
-    const differ = checkRead(tally, built.body, saved.data, "saved set");
+    const differ = checkRead(tally, built.body, sent.data, "saved set");
     progress(step, 1, 1);
     return differ ? tally.outcome({ state: "failed", reason: differ }) : tally.outcome();
   };
 
-  // Publish, only when the person ticked it (Nic, 2026-11-29). With no query, Core publishes the saved file
+  // Publish, when the person ticked it (Nic, 2026-11-29), or when the bundle names a risk group by id, which makes
+  // Publish required (Nic, 2026-11-30). After two passes this is the second publish. With no query, Core publishes the saved file
   // (QuestionSetsController.cs:192-221, QuestionSetsApi/DAL/QuestionSetsData.cs:68-71, :98-121). Publish creates a
   // risk group record for each new risk group name of the set, and deletes the others but Main (:467-531). It is not
   // one transaction, so a failure after the send is "outcome unknown". Then Assist reads the published set and the risk
@@ -1095,31 +1182,10 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const differ = checkRead(tally, built.body, read.data, "published set");
     if (differ) return tally.outcome({ state: "failed", reason: differ });
 
-    // The risk group records, by the name of each risk group of the set.
-    const records = await listSchemeRiskGroups(reads, scheme.targetId);
-    if (!records.ok) return tally.outcome({ state: "outcome unknown", reason: `Assist could not read the risk groups of the new scheme. ${failureText(records.kind, "status" in records ? records.status : undefined)}` });
-    const reasons: string[] = [];
-    for (const slot of settings.sourceIds) {
-      if (slot.idKind !== "risk-group" || !/^riskGroups\.[0-9]+\.id$/.test(slot.path) || slot.name === undefined) continue;
-      const named = records.data.filter((record) => record.name === slot.name);
-      const key = mappingKey("risk-group", slot.sourceId);
-      const entry = entryOf(map, key);
-      if (named.length !== 1) {
-        tally.row(`Risk group ${slot.name}: record`, "one record", named.map(({ riskGroupId }) => riskGroupId), false);
-        reasons.push(STEP_TEXT.riskGroupRecord(slot.name, named.length));
-        continue;
-      }
-      const id = named[0].riskGroupId;
-      if (entry && entry.targetId !== id) {
-        tally.row(`Risk group ${slot.name}: record`, entry.targetId, id, false);
-        reasons.push(`The import map names risk group ${slot.name} as id ${entry.targetId}, and the new scheme has it as id ${id}.`);
-        continue;
-      }
-      tally.row(`Risk group ${slot.name}: record`, "one record", id, true);
-      if (!entry) keep({ key, idKind: "risk-group", sourceId: slot.sourceId, name: slot.name, targetId: id, how: "created" });
-    }
+    const groups = await mapRiskGroups(tally, settings, scheme.targetId);
+    if (groups.stop) return tally.outcome(groups.stop);
     progress(step, 1, 1);
-    return reasons.length > 0 ? tally.outcome({ state: "failed", reason: reasons.join(" ") }) : tally.outcome();
+    return groups.reasons.length > 0 ? tally.outcome({ state: "failed", reason: groups.reasons.join(" ") }) : tally.outcome();
   };
 
   // The rules of the new scheme, as GET /rules?Schemes={id} gives them, with their content (src/client/rules.ts).
@@ -1213,8 +1279,13 @@ export function importRuns(input: ImportRunInput): ImportRuns {
           reason: `${reason} ${added.length === 0 ? "Assist found no new rule with this content on the new scheme." : `The new scheme has ${added.length} new rules with this content.`} Assist created no later rule of this step.`,
         });
       }
-      keep({ key, idKind: "rule", sourceId: record.unit.sourceId, name: shown, targetId: result.data.id, how: "created" });
+      const stored = keep({ key, idKind: "rule", sourceId: record.unit.sourceId, name: shown, targetId: result.data.id, how: "created" });
       mapped.add(result.data.id);
+      if (!stored) {
+        tally.exists.push(`${shown} (id ${result.data.id})`);
+        compare(result.data.id, result.data.record);
+        return tally.outcome({ state: "failed", reason: STEP_TEXT.mapNotSaved(label, result.data.id) });
+      }
       onScheme.push({ id: result.data.id, rule: result.data.record });
       tally.exists.push(`${shown} (id ${result.data.id})`);
       compare(result.data.id, result.data.record);

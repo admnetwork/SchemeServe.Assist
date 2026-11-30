@@ -1,6 +1,6 @@
 import { entryOf, type ImportMap } from "./import-map";
 import { mappingKey, SAME_ID_KINDS } from "./mapping";
-import { valueAt } from "./slots";
+import { slotFits, valueAt } from "./slots";
 import type { BundleRecord, IdKind, SourceId, SourceIdSlot } from "./types";
 
 // Remap a record body from source ids to target ids, slice 7 Task 11. Plan: docs/specs/doing/
@@ -83,8 +83,12 @@ export function remapRecord(record: BundleRecord, resolve: Resolve): RemapResult
   for (const slot of record.sourceIds) {
     const value = valueAt(record.body, slot.path);
     if (slot.match === undefined || slot.at === undefined) {
-      // The body does not hold an id that Core sets, or the id of the unit itself.
-      if (value === undefined) continue;
+      // The body does not hold an id that Core sets, or the id of the unit itself. Any other absent value is a slot that
+      // does not fit (review O3).
+      if (value === undefined) {
+        if (!slotFits(record.body, slot, record.unit)) block(slot, "slot-mismatch");
+        continue;
+      }
       if (value !== slot.sourceId) {
         block(slot, "slot-mismatch");
         continue;
@@ -110,6 +114,16 @@ export function remapRecord(record: BundleRecord, resolve: Resolve): RemapResult
     const list = edits.get(slot.path) ?? [];
     list.push({ at: slot.at, length: slot.match.length, text: `${slot.match.slice(0, slot.match.length - digits.length)}${target}` });
     edits.set(slot.path, list);
+  }
+  // Two text slots on one path whose ranges overlap cannot both change (review O4). checkBundle refuses them too.
+  for (const list of edits.values()) {
+    const ranges = [...list].sort((a, b) => a.at - b.at);
+    for (let at = 1; at < ranges.length; at += 1) {
+      if (ranges[at].at < ranges[at - 1].at + ranges[at - 1].length) {
+        const slot = record.sourceIds.find((item) => item.at === ranges[at].at && item.match !== undefined && edits.get(item.path) === list);
+        if (slot) block(slot, "slot-mismatch");
+      }
+    }
   }
   if (blocked.length > 0) return { ok: false, blocked };
 

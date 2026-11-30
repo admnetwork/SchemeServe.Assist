@@ -114,7 +114,8 @@ function SchemeValues({ scheme }: { scheme: PlanScheme }) {
 function StepRow({ step, edits, onEdit, scheme }: { step: ImportStep; edits: ImportEdits; onEdit: ImportProposalProps["onEdit"]; scheme?: PlanScheme }) {
   const id = useId();
   const detail = stepDetail(step);
-  const ownChoice = step.kind === "publish" ? edits.publish : !edits.leftOutSteps.includes(step.key);
+  // Publish is required when the bundle names a risk group by id (Task 11, Nic, 2026-11-30). The box then stays on.
+  const ownChoice = step.kind === "publish" ? edits.publish || step.required !== undefined : !edits.leftOutSteps.includes(step.key);
   return (
     <li className={`mapping-row ${step.included ? (step.open.length > 0 ? "mapping-row--unresolved" : "mapping-row--matched") : "mapping-row--left-out"}`} aria-label={`Step ${step.n}`}>
       <div className="mapping-row__head">
@@ -124,6 +125,7 @@ function StepRow({ step, edits, onEdit, scheme }: { step: ImportStep; edits: Imp
       </div>
       {detail && <p className="compare__note">{detail}</p>}
       {step.leftOut && <p className="compare__note">{`Left out. ${step.leftOut.reason}`}</p>}
+      {step.required && <p className="compare__note">{step.required}</p>}
       {scheme?.shared && (
         <p className="compare__note">
           <strong>{scheme.shared}</strong>
@@ -146,11 +148,12 @@ function StepRow({ step, edits, onEdit, scheme }: { step: ImportStep; edits: Imp
           name={fieldName("import-step", step.key)}
           type="checkbox"
           checked={ownChoice}
+          disabled={step.required !== undefined}
           onChange={(event) =>
             onEdit(step.kind === "publish" ? { ...edits, publish: event.target.checked } : { ...edits, leftOutSteps: toggle(edits.leftOutSteps, step.key, !event.target.checked) })
           }
         />
-        <label htmlFor={id}>{step.kind === "publish" ? `Publish the saved question set (step ${step.n}). Off by default.` : `Include step ${step.n}`}</label>
+        <label htmlFor={id}>{step.kind === "publish" ? (step.required ? `Publish the saved question set (step ${step.n}). Required.` : `Publish the saved question set (step ${step.n}). Off by default.`) : `Include step ${step.n}`}</label>
       </div>
     </li>
   );

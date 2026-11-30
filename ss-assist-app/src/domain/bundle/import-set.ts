@@ -153,3 +153,68 @@ export function sourceIdsLeft(read: unknown, index: SourceIdIndex, map: ImportMa
   walk(read, "");
   return [...left];
 }
+
+// The first save of two (Nic, 2026-11-30). A part of the set that names a risk group by id in text cannot be saved
+// before Publish gives the id. So the first save leaves out the smallest list item that holds each such id: the
+// question of a page, a validator, a trigger, or a modifier of a risk group. The page and the risk group stay, because
+// the save writes the risk groups only under the page PageCalculation (QSA/BLL/QuestionSetSerializerService.cs:
+// 1316-1334), and Publish creates a record only for a risk group of the saved set (QSA/DAL/QuestionSetsData.cs:476-500).
+// A page whose id is outside every list leaves the first save whole. The settings with such an id outside every list,
+// or in the risk group itself, give `ok: false`. The slots of the items left out leave too, and the later slots of
+// each list move down by one, so that the write check and remap still fit the body.
+export type FirstPass = { ok: true; record: BundleRecord | null } | { ok: false; path: string };
+
+function isRiskGroupText(slot: BundleRecord["sourceIds"][number]): boolean {
+  return slot.idKind === "risk-group" && slot.match !== undefined;
+}
+
+export function holdsRiskGroupText(record: BundleRecord): boolean {
+  return record.sourceIds.some(isRiskGroupText);
+}
+
+export function firstPassOf(record: BundleRecord): FirstPass {
+  type Removal = { list: string; index: number };
+  const removals: Removal[] = [];
+  for (const slot of record.sourceIds.filter(isRiskGroupText)) {
+    const parts = slot.path.split(".");
+    let at = -1;
+    for (let i = parts.length - 1; i >= 0; i -= 1) {
+      if (/^(0|[1-9][0-9]*)$/.test(parts[i])) {
+        at = i;
+        break;
+      }
+    }
+    const inGroup = record.unit.kind === "question-set" && parts[0] === "riskGroups" && at === 1;
+    if (at < 0 || inGroup) {
+      if (record.unit.kind === "page") return { ok: true, record: null };
+      return { ok: false, path: slot.path };
+    }
+    removals.push({ list: parts.slice(0, at).join("."), index: Number(parts[at]) });
+  }
+  if (removals.length === 0) return { ok: true, record };
+  const under = (path: string, removal: Removal) => path === `${removal.list}.${removal.index}` || path.startsWith(`${removal.list}.${removal.index}.`);
+  // Leave out a removal inside another, and a removal twice.
+  const kept = removals.filter((item, i) => !removals.some((other, j) => j !== i && under(`${item.list}.${item.index}`, other) && `${other.list}.${other.index}` !== `${item.list}.${item.index}`));
+  const unique = [...new Map(kept.map((item) => [`${item.list}.${item.index}`, item])).values()];
+  // Deeper lists first, then the higher index first, so that no removal moves the index of another.
+  unique.sort((a, b) => b.list.split(".").length - a.list.split(".").length || b.index - a.index);
+  const body: unknown = structuredClone(record.body);
+  let slots = [...record.sourceIds];
+  for (const removal of unique) {
+    let list: unknown = body;
+    for (const part of removal.list.split(".")) list = Array.isArray(list) ? list[Number(part)] : isObject(list) ? list[part] : undefined;
+    if (!Array.isArray(list)) return { ok: false, path: removal.list };
+    list.splice(removal.index, 1);
+    const prefix = `${removal.list}.`;
+    slots = slots
+      .filter(({ path }) => !under(path, removal))
+      .map((slot) => {
+        if (!slot.path.startsWith(prefix)) return slot;
+        const rest = slot.path.slice(prefix.length).split(".");
+        const index = Number(rest[0]);
+        if (!(index > removal.index)) return slot;
+        return { ...slot, path: `${prefix}${[String(index - 1), ...rest.slice(1)].join(".")}` };
+      });
+  }
+  return { ok: true, record: { unit: record.unit, sourceIds: slots, body } };
+}
