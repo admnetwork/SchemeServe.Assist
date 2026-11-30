@@ -188,10 +188,12 @@ Task 6 load + whole-bundle check ──> Task 7 mapping review ──> Task 8 im
                                                             │
 Task 9 create routes ──> Task 10 scheme, insurers, lookups, endorsements steps
                               │
-                              └──> Task 11 question set + rules steps ──> Task 12 later batch
-                                                            │
-Task 13 template export ──> Task 14 template import ──> Task 15 docs
+Task 13 template export ──────┴──> Task 14 template import ──> Task 11 question set + rules steps
+                                                                  │
+                                                                  └──> Task 12 later batch ──> Task 15 docs
 ```
+
+Nic changed the order on 2026-11-30, after the first proposal on dev: templates move before the question set and the rules (spec, "Order after Task 8").
 
 ## Task list
 
@@ -606,7 +608,7 @@ Status: done. Branch `feat/slice-7-create-routes`, merged to `main` on 2026-11-2
 - [ ] Build succeeds: `pnpm build`
 - [ ] Manual check: Nic imports a whole scheme on dev and opens it in the rules view.
 
-**Dependencies:** Task 10
+**Dependencies:** Task 14 (Nic, 2026-11-30: templates before the question set and the rules)
 
 **Files likely touched:**
 - `src/ui/bundle/import-steps.ts`
@@ -687,7 +689,7 @@ Status: done. Branch `feat/slice-7-template-export`, merged to `main` on 2026-11
 - [ ] Build succeeds: `pnpm build`
 - [ ] Manual check: Nic imports a scheme with templates on dev and opens a template.
 
-**Dependencies:** Task 11, Task 13
+**Dependencies:** Task 10, Task 13 (Nic, 2026-11-30). Task 11 maps the template ids that this task creates.
 
 **Files likely touched:**
 - `src/client/allowlist.ts`

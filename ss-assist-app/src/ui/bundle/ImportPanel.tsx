@@ -473,7 +473,7 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
         </label>
         <input
           id={inputId}
-          name="bundle files"
+          name="bundle-files"
           ref={input}
           type="file"
           multiple

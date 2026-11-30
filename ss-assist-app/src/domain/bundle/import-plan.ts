@@ -627,9 +627,14 @@ export function buildImportPlan({ manifest, records, review, environment, target
       openMappings.set(need.key, entry);
     }
   }
+  // Two items can share a name, such as one template of each insurer. Each such label also shows its id.
+  const labelCounts = new Map<string, number>();
+  for (const { need } of openMappings.values()) labelCounts.set(needLabel(need), (labelCounts.get(needLabel(need)) ?? 0) + 1);
+  const shownLabel = (need: NeededId): string =>
+    (labelCounts.get(needLabel(need)) ?? 0) > 1 && need.sourceId !== null ? `${needLabel(need)}, id ${String(need.sourceId)}` : needLabel(need);
   const mappingFindings: Finding[] = [...openMappings.values()].map(({ need, units: labels }) => ({
     target: need.key,
-    message: `${needLabel(need)}: ${need.reason ?? "not resolved."} Blocks ${plural(labels.length, "unit", "units")}: ${labels.slice(0, 10).join(", ")}${labels.length > 10 ? `, and ${labels.length - 10} more` : ""}.`,
+    message: `${shownLabel(need)}: ${need.reason ?? "not resolved."} Blocks ${plural(labels.length, "unit", "units")}: ${labels.slice(0, 10).join(", ")}${labels.length > 10 ? `, and ${labels.length - 10} more` : ""}.`,
   }));
   checks.push({
     id: "import:mappings",
