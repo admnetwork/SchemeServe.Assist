@@ -1024,6 +1024,21 @@ Status: built, not merged (branch `fix/slice-5-task-9w`, 2026-11-30). Planned 20
 - A number field shows no value in its input. As for "years since" on a number question, the row says "Worked out by code. Not accepted yet." with the note, and Enter or "Accept the N values that code worked out" accepts it.
 - The test of "no Mark as not needed" is on the review model: the fact is in none of the lists that show the mark. No render test.
 
+#### Task 9z: Done decisions in their own group, and no repeated fact rows
+
+Status: planned 2026-11-30. Nic: "cleaner layout is probably the answer". When the person answers or accepts a decision, the decision stays in the list (so that the numbers D1, D2 ... do not change), and the fact that it settled also shows under its question in "Mapped facts", so the same fact shows twice and the list looks duplicated.
+
+**Build:**
+1. The decisions list shows open decisions first. Decisions that are closed (answered by the person, accepted from Clef, a convention, or a worked-out value) move to a group "Done" at the end of the decisions, collapsed by default, one line each: the number, the question text and name, the value, and who gave it ("you", "Clef", "convention", "worked out by code"). Expanding a line shows the full decision row, so the person can change it; a changed decision that becomes open again moves back to the open list. The numbers never change.
+2. "Mapped facts": a fact whose value came from a closed decision shows a short line "<label>: <value>, from D<n>" (a link to the decision) instead of the full fact row with its quote. A fact that the mapping mapped by itself keeps the full row.
+3. Counts in the summary and the "N decisions open" line count open decisions only; the Done group shows its own count.
+4. Keyboard: Up and Down move between open decisions; the Done group is reached with Tab. Focus stays on the decision row after an answer until the row moves; then focus moves to the next open decision.
+5. "Copy the review as text" lists the open decisions, then the done decisions with their values and sources.
+
+**Tests:** answering a decision moves it to Done with the same number; reopening moves it back; the mapped fact shows the short "from D<n>" line, not a second full row; counts; focus after an answer; copy text.
+
+**Acceptance:** the full suite passes; on Nic's next pub run, an answered decision shows once in Done and its fact once under Mapped facts as "from D<n>".
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
