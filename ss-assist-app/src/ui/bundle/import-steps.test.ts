@@ -112,10 +112,10 @@ function setup(
   edits: Partial<ImportEdits> = {},
   records: BundleRecord[] = RECORDS_6,
   manifest: Manifest = MANIFEST_6,
-  { target = TARGET, choices = [] }: { target?: MappingTarget; choices?: [string, MappingChoice][] } = {},
+  { target = TARGET, choices = [], settingsReadable = true }: { target?: MappingTarget; choices?: [string, MappingChoice][]; settingsReadable?: boolean } = {},
 ) {
   const review = reviewMappings(buildMappings(manifest, records, target), new Map([...RESOLVING, ...choices]), target);
-  const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: target.insurers, edits: { ...NO_EDITS, leftOutUnits: LEFT_OUT, ...edits } });
+  const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: target.insurers, settingsReadable, edits: { ...NO_EDITS, leftOutUnits: LEFT_OUT, ...edits } });
   const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
   return { review, plan, proposal, manifest, records, target };
 }
@@ -588,12 +588,14 @@ describe("importRuns: the fields and settings of the scheme (Task 10a)", () => {
   // (DefaultValueHandling.Ignore, SchemesApi/Models/Schemes/Scheme.cs:13-94). isPremiumFinance and isSharedScheme have
   // no such attribute (:53-54).
   const ALWAYS_READ = new Set(["isPremiumFinance", "isSharedScheme", "name", "insurers", "schemeId", "accountId", "primaryCategoryId", "schemeSettings"]);
+  // The nullable decimals (Scheme.cs:51-52, :59-60): Ignore leaves out null only, so a 0 is in the read.
+  const NULLABLE = new Set(["initialMonthlyPercentage", "monthlyMaxPremium"]);
   // Core's read of a created scheme: a false flag, a 0 number, a null text, and "" leave the read, and the settings go
   // only to a reader that can see them (BLL/SchemeSettingsService.cs:27-37).
   function coreRead(record: Row, { settings = true, change = {} }: { settings?: boolean; change?: Row } = {}): Row {
     const read: Row = {};
     for (const [key, value] of Object.entries({ ...record, ...change })) {
-      if (!ALWAYS_READ.has(key) && (value === false || value === 0 || value === null || value === "")) continue;
+      if (NULLABLE.has(key) ? value === null : !ALWAYS_READ.has(key) && (value === false || value === 0 || value === null || value === "")) continue;
       read[key] = value;
     }
     read.schemeSettings = settings ? (record.schemeSettings ?? []) : [];
@@ -631,12 +633,7 @@ describe("importRuns: the fields and settings of the scheme (Task 10a)", () => {
   });
 
   it("reads back each field and setting, and takes a value that Core leaves out of the read as its default", async () => {
-    const core = coreWith((record) => {
-      const read = coreRead(record);
-      // LCID 2057 is the default of the create (Scheme.cs:57), so a read with no lcid means 2057.
-      delete read.lcid;
-      return read;
-    });
+    const core = coreWith((record) => coreRead(record));
     const { result, stateOf } = await run(core, setup({}, RECORDS_6, MANIFEST_10A));
     expect(stateOf("scheme")?.state).toBe("done");
     const fields = result.readBack.filter(({ field }) => field.startsWith("Scheme")).map(({ field }) => field);
@@ -662,6 +659,46 @@ describe("importRuns: the fields and settings of the scheme (Task 10a)", () => {
     expect(step?.message).not.toContain("60");
   });
 
+  it("takes an absent lcid on read as 0, not as 2057: Ignore compares with default(int) (review R1)", async () => {
+    const core = coreWith((record) => {
+      const read = coreRead(record);
+      delete read.lcid;
+      return read;
+    });
+    const { stateOf } = await run(core, setup({}, RECORDS_6, MANIFEST_10A));
+    expect(stateOf("scheme")?.state).toBe("failed");
+    expect(stateOf("scheme")?.message).toContain("Scheme: lcid");
+  });
+
+  it("takes an absent nullable decimal on read as null only, so a sent 0 must be in the read (review O4)", async () => {
+    const fields = [...SCHEME_FIELDS_10A, { name: "initialMonthlyPercentage", value: 0 }, { name: "monthlyMaxPremium", value: 0 }];
+    const manifest: Manifest = { ...MANIFEST_10A, scheme: { ...SCHEME_10A, fields } };
+    const kept = await run(coreWith((record) => coreRead(record)), setup({}, RECORDS_6, manifest));
+    expect(kept.stateOf("scheme")?.state).toBe("done");
+    const dropped = coreWith((record) => {
+      const read = coreRead(record);
+      delete read.initialMonthlyPercentage;
+      delete read.monthlyMaxPremium;
+      return read;
+    });
+    const { stateOf } = await run(dropped, setup({}, RECORDS_6, manifest));
+    expect(stateOf("scheme")?.state).toBe("failed");
+    expect(stateOf("scheme")?.message).toContain("Scheme: initialMonthlyPercentage");
+    expect(stateOf("scheme")?.message).toContain("Scheme: monthlyMaxPremium");
+  });
+
+  it("checks each field and setting again when it builds the body (review O5)", async () => {
+    const core = coreWith((record) => coreRead(record));
+    const setupResult = setup({}, RECORDS_6, MANIFEST_10A);
+    setupResult.plan.scheme.fields.push({ name: "accountId", value: 4471 }, { name: "schemeRef", value: "synth.person@example.test" });
+    setupResult.plan.scheme.settings.push({ key: "FinanceProvider", value: "x" });
+    await run(core, setupResult);
+    const body = schemeBody(core);
+    expect(body).not.toHaveProperty("accountId");
+    expect(body).not.toHaveProperty("schemeRef");
+    expect((body?.schemeSettings as { key: string }[]).map(({ key }) => key)).toEqual(SCHEME_SETTINGS_10A.map(({ key }) => key));
+  });
+
   it("fails the step when a setting is absent on read and the user can read every setting", async () => {
     const core = coreWith((record) => coreRead(record, { settings: false }));
     const { stateOf } = await run(core, setup({}, RECORDS_6, MANIFEST_10A));
@@ -669,12 +706,29 @@ describe("importRuns: the fields and settings of the scheme (Task 10a)", () => {
     expect(stateOf("scheme")?.message).toContain("DaysQuoteValid");
   });
 
-  it("says that the settings were not read back, and does not fail, when the user is not an AdmSuperUser", async () => {
+  it("refuses the scheme step before any write when the bundle has settings and the user is not an AdmSuperUser (review R2)", async () => {
     const core = coreWith((record) => coreRead(record, { settings: false }));
-    const { stateOf, result } = await run(core, setup({}, RECORDS_6, MANIFEST_10A), undefined, { settingsReadable: false });
+    const { stateOf } = await run(core, setup({}, RECORDS_6, MANIFEST_10A), undefined, { settingsReadable: false });
+    expect(stateOf("scheme")?.state).toBe("failed");
+    expect(stateOf("scheme")?.message).toContain(STEP_TEXT.settingsAccess);
+    expect(core.posts.some(({ path }) => path === "/schemes/")).toBe(false);
+  });
+
+  it("creates a scheme with no settings for a user who is not an AdmSuperUser", async () => {
+    const core = coreWith((record) => coreRead(record, { settings: false }));
+    const manifest: Manifest = { ...MANIFEST_10A, scheme: { ...SCHEME_10A, settings: [] } };
+    const { stateOf } = await run(core, setup({}, RECORDS_6, manifest, { settingsReadable: false }), undefined, { settingsReadable: false });
     expect(stateOf("scheme")?.state).toBe("done");
-    expect(stateOf("scheme")?.message).toContain(STEP_TEXT.settingsHidden(3));
-    expect(result.readBack.filter(({ matches }) => !matches)).toEqual([]);
+  });
+
+  it("blocks Confirm in the proposal when the bundle has settings and the user is not an AdmSuperUser, unless the scheme step is left out (review R2)", () => {
+    const blocked = setup({}, RECORDS_6, MANIFEST_10A, { settingsReadable: false }).plan;
+    expect(blocked.ready).toBe(false);
+    expect(blocked.issues.find(({ blocking }) => blocking)?.reason).toBe(STEP_TEXT.settingsAccess);
+    expect(blocked.steps.find(({ kind }) => kind === "scheme")?.notes).toContain(STEP_TEXT.settingsAccess);
+    expect(setup({}, RECORDS_6, MANIFEST_10A).plan.ready).toBe(true);
+    const leftOut = setup({ leftOutSteps: ["scheme"] }, RECORDS_6, MANIFEST_10A, { settingsReadable: false }).plan;
+    expect(leftOut.issues.some(({ reason }) => reason === STEP_TEXT.settingsAccess)).toBe(false);
   });
 
   it("sends no field outside the create's fields, and no setting that the export may not hold", async () => {

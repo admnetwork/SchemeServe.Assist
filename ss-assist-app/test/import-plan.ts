@@ -190,7 +190,7 @@ export const BLOCKED_UNITS = [planUnitKey({ kind: "rule", sourceId: 45 }), planU
 
 export function plan(choices: [string, MappingChoice][] = [], edits: Partial<ImportEdits> = {}): ImportPlan {
   const review = reviewMappings(MAPPINGS, new Map(choices), TARGET);
-  return buildImportPlan({ manifest: MANIFEST, records: RECORDS, review, environment: "dev", targetInsurers: TARGET.insurers, edits: { ...NO_EDITS, ...edits } });
+  return buildImportPlan({ manifest: MANIFEST, records: RECORDS, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, ...edits } });
 }
 
 
@@ -219,7 +219,7 @@ export function variantPlan(
     return found.key;
   };
   const review = reviewMappings(mappings, new Map(choices(key)), TARGET);
-  return buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, edits: { ...NO_EDITS, ...edits(key) } });
+  return buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, ...edits(key) } });
 }
 
 // A rule of the variant fixtures, in rules-2.json.

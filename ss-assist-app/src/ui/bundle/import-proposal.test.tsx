@@ -286,9 +286,16 @@ describe("The scheme step of the import proposal (Task 10a)", () => {
   it("shows the counts of the fields and settings, and each item that the export left out", () => {
     const manifest = { ...MANIFEST, scheme: SCHEME_10A };
     const review = reviewMappings(buildMappings(manifest, RECORDS, TARGET), new Map(RESOLVING), TARGET);
-    renderProposal(buildImportPlan({ manifest, records: RECORDS, review, environment: "dev", targetInsurers: TARGET.insurers, edits: NO_EDITS }));
+    renderProposal(buildImportPlan({ manifest, records: RECORDS, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: NO_EDITS }));
     const step = within(screen.getByRole("listitem", { name: "Step 2" }));
     expect(step.getByText("10 fields and 3 settings from the source.")).toBeTruthy();
+    // Each field and setting with its value, so that the person sees what Confirm sends (review R3).
+    const values = within(step.getByRole("list", { name: "Fields and settings of the new scheme" }));
+    expect(values.getByText("description: \"Synth home cover\"")).toBeTruthy();
+    expect(values.getByText("defaultCommissionPercentage: 12.5")).toBeTruthy();
+    expect(values.getByText("Setting DaysQuoteValid: \"30\"")).toBeTruthy();
+    expect(values.getByText("Setting RatingVersion: null")).toBeTruthy();
+    expect(step.getByText(PLAN_TEXT.shared("dev"))).toBeTruthy();
     expect(step.getByText(/^Field schemeSetLiveById left out:/)).toBeTruthy();
     expect(step.getByText(/^Setting FinanceProvider left out:/)).toBeTruthy();
   });
