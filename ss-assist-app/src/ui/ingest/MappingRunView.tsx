@@ -14,6 +14,7 @@ export const RUN_TEXT = {
   extract: "Facts",
   retry: "Try this unit again",
   droppedList: "Dropped facts",
+  droppedCount: (count: number) => `${plural(count, "fact", "facts")} dropped`,
   droppedValue: "Value",
   droppedQuote: "Quote",
 } as const;
@@ -85,7 +86,8 @@ export function MappingRunNotes({ run }: { run: MappingResult }) {
   const extract = run.calls.find((call) => call.kind === "extract");
   const dropped = extract?.kind === "extract" ? extract.dropped : 0;
   const droppedFacts = extract?.kind === "extract" ? extract.droppedFacts : [];
-  if (notCovered === 0 && dropped === 0) return null;
+  const droppedCount = Math.max(dropped, droppedFacts.length);
+  if (notCovered === 0 && droppedCount === 0) return null;
   return (
     <div className="mapping-run__notes">
       {notCovered > 0 && (
@@ -93,13 +95,21 @@ export function MappingRunNotes({ run }: { run: MappingResult }) {
           {notCoveredText(notCovered)}
         </p>
       )}
-      {dropped > 0 && <p className="proposal-part__text">{droppedText(dropped)}</p>}
-      {droppedFacts.length > 0 && (
-        <ul className="mapping-run__dropped-list" aria-label={RUN_TEXT.droppedList}>
-          {droppedFacts.map((fact, index) => (
-            <DroppedItem key={index} fact={fact} />
-          ))}
-        </ul>
+      {/* Task 9ac: the note folds to "N facts dropped", collapsed, with the text and the list inside. */}
+      {droppedCount > 0 && (
+        <details className="review-group mapping-run__dropped-group">
+          <summary className="review-group__summary">{RUN_TEXT.droppedCount(droppedCount)}</summary>
+          <div className="review-group__body">
+            {dropped > 0 && <p className="proposal-part__text">{droppedText(dropped)}</p>}
+            {droppedFacts.length > 0 && (
+              <ul className="mapping-run__dropped-list" aria-label={RUN_TEXT.droppedList}>
+                {droppedFacts.map((fact, index) => (
+                  <DroppedItem key={index} fact={fact} />
+                ))}
+              </ul>
+            )}
+          </div>
+        </details>
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { DecisionKind } from "../../domain/ingest/resolve";
 import { lineText, type IssueFact } from "../../domain/ingest/review";
 import { plural } from "../text";
@@ -26,14 +26,13 @@ export const REVIEW_TEXT = {
   notMappedNote: "Mark each fact as not needed, or comment to get a new mapping. Confirm stays blocked until each fact is resolved.",
   markAll: "Mark all as not needed",
   mark: "Mark as not needed",
-  notNeeded: "Not needed",
+  notNeededLine: "not needed",
   // Task 9q, sub-task 3: the copy of the review as text. It goes to the clipboard only on the click.
   copy: "Copy the review as text",
   copyStatus: "Copy of the review",
   copied: "Copied the review as text.",
   copyFailed: "Assist could not copy the review. The browser refused the clipboard.",
   undo: "Undo",
-  noValue: "This fact gives no value to the quote.",
   unplaced: "Facts that a failed unit may take",
   unplacedNote: "A unit failed, so a question of its pages may take these facts. Try the unit again, or mark each fact as not needed.",
   marks: "Fact marks",
@@ -90,6 +89,32 @@ function typesIn(target: EventTarget): boolean {
   return target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 }
 
+// The counts of a group in its summary (Task 9ac): "(27)", or "(27, 3 marked)" when the person marked some facts.
+export function groupCounts(total: number, marked = 0): string {
+  return marked === 0 ? `(${total})` : `(${total}, ${marked} marked)`;
+}
+
+// One group below the decisions (Task 9ac, Nic, 2026-11-30). A native details element, so that the summary is focusable
+// and a screen reader reads its open state. The summary holds the group heading and the counts. The group starts open
+// when a fact in it needs the person, else collapsed. It keeps the state of its first render: a group does not close
+// when the person resolves its last open fact. FactsReview mounts it again for a new mapping.
+function ReviewGroup({ id, title, counts, startOpen, children }: { id: string; title: string; counts: string; startOpen: boolean; children: ReactNode }) {
+  const [initial] = useState(startOpen);
+  return (
+    <section aria-labelledby={id} className="review-section">
+      <details open={initial} className="review-group">
+        <summary className="review-group__summary">
+          <h3 id={id} tabIndex={-1} className="manual-form__heading review-group__heading">
+            {title}
+          </h3>{" "}
+          <span className="review-group__counts">{counts}</span>
+        </summary>
+        <div className="review-group__body">{children}</div>
+      </details>
+    </section>
+  );
+}
+
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length > 0 && a.length === b.length && a.every((id) => b.includes(id));
 }
@@ -104,6 +129,11 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
     unplaced: useId(),
     unused: useId(),
   };
+  // Task 9ac: each new mapping mounts the groups again, so that the open or collapsed rule applies to the new review.
+  const mappingNow = ingest.state.kind === "ready" ? (ingest.state.review?.mapping ?? null) : null;
+  const generation = useRef({ mapping: mappingNow, n: 0 });
+  if (generation.current.mapping !== mappingNow) generation.current = { mapping: mappingNow, n: generation.current.n + 1 };
+  const groupKey = (name: string) => `${name} ${generation.current.n}`;
   // The polite announcement of the last mark or undo (review N1 of Task 9n).
   const [announcement, setAnnouncement] = useState("");
   // The outcome of the last copy of the review as text.
@@ -186,6 +216,8 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
     setAnnouncement(REVIEW_TEXT.tookBack);
   };
   const rowActions = { mark: (id: string) => mark([id]), undo };
+  // The count of the facts of a group that the person marked as not needed (Task 9ac).
+  const markedIn = (items: readonly IssueFact[]) => items.filter((item) => ingest.notNeeded.get(item.id) === item.issueKey).length;
 
   // Up and Down move between decision rows. Enter on a row accepts the derived value, Clef's preselected option, or a convention. A key that a control
   // inside the row gets, such as Down in a drop-down, stays with that control.
@@ -296,10 +328,13 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
       )}
 
       {review.withIssue.length > 0 && (
-        <section aria-labelledby={ids.issues} className="review-section">
-          <h3 id={ids.issues} tabIndex={-1} className="manual-form__heading">
-            {REVIEW_TEXT.withIssue}
-          </h3>
+        <ReviewGroup
+          key={groupKey("issues")}
+          id={ids.issues}
+          title={REVIEW_TEXT.withIssue}
+          counts={groupCounts(review.withIssue.length, markedIn(review.withIssue))}
+          startOpen={markedIn(review.withIssue) < review.withIssue.length}
+        >
           <ul className="manual-form__rows">
             {review.withIssue.map((item) => (
               <li key={item.id} data-issue-fact-id={item.id}>
@@ -307,14 +342,17 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
               </li>
             ))}
           </ul>
-        </section>
+        </ReviewGroup>
       )}
 
       {review.notMapped.length > 0 && (
-        <section aria-labelledby={ids.notMapped} className="review-section">
-          <h3 id={ids.notMapped} tabIndex={-1} className="manual-form__heading">
-            {REVIEW_TEXT.notMapped}
-          </h3>
+        <ReviewGroup
+          key={groupKey("notMapped")}
+          id={ids.notMapped}
+          title={REVIEW_TEXT.notMapped}
+          counts={groupCounts(review.notMapped.length, review.notMapped.length - notMappedOpen.length)}
+          startOpen={notMappedOpen.length > 0}
+        >
           <div className="review-decisions__bar">
             <span className="proposal-part__text">{REVIEW_TEXT.notMappedNote}</span>
             {notMappedOpen.length > 0 && (
@@ -338,14 +376,17 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
               </li>
             ))}
           </ul>
-        </section>
+        </ReviewGroup>
       )}
 
       {review.unplaced.length > 0 && (
-        <section aria-labelledby={ids.unplaced} className="review-section">
-          <h3 id={ids.unplaced} tabIndex={-1} className="manual-form__heading">
-            {REVIEW_TEXT.unplaced}
-          </h3>
+        <ReviewGroup
+          key={groupKey("unplaced")}
+          id={ids.unplaced}
+          title={REVIEW_TEXT.unplaced}
+          counts={groupCounts(review.unplaced.length, markedIn(review.unplaced))}
+          startOpen={markedIn(review.unplaced) < review.unplaced.length}
+        >
           <p className="proposal-part__text">{REVIEW_TEXT.unplacedNote}</p>
           <ul className="manual-form__rows">
             {review.unplaced.map((item) => (
@@ -354,17 +395,15 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
               </li>
             ))}
           </ul>
-        </section>
+        </ReviewGroup>
       )}
 
       <p role="status" aria-live="polite" aria-label={REVIEW_TEXT.marks} className="visually-hidden">
         {announcement}
       </p>
 
-      <section aria-labelledby={ids.mapped} className="review-section">
-        <h3 id={ids.mapped} tabIndex={-1} className="manual-form__heading">
-          {REVIEW_TEXT.mapped}
-        </h3>
+      {/* Nothing in the mapped facts needs the person, so the group starts collapsed. Its pages stay nested. */}
+      <ReviewGroup key={groupKey("mapped")} id={ids.mapped} title={REVIEW_TEXT.mapped} counts={groupCounts(counts.mapped)} startOpen={false}>
         {pageCount === 0 ? (
           <p className="proposal-part__text">{REVIEW_TEXT.noMapped}</p>
         ) : (
@@ -394,12 +433,9 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
             ))}
           </>
         )}
-      </section>
+      </ReviewGroup>
 
-      <section aria-labelledby={ids.unused} className="review-section">
-        <h3 id={ids.unused} tabIndex={-1} className="manual-form__heading">
-          {REVIEW_TEXT.unused}
-        </h3>
+      <ReviewGroup key={groupKey("unused")} id={ids.unused} title={REVIEW_TEXT.unused} counts={groupCounts(review.unused.length)} startOpen={false}>
         {review.unused.length === 0 ? (
           <p className="proposal-part__text">{REVIEW_TEXT.noUnused}</p>
         ) : (
@@ -427,7 +463,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
             ))}
           </ul>
         )}
-      </section>
+      </ReviewGroup>
     </div>
   );
 }
@@ -472,11 +508,27 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement }: { item:
 // A mark counts only for the issues that it resolved (review R4 of Task 9n). A marked fact gives no value (review R3).
 function OpenFactRow({ item, ingest, actions, note }: { item: IssueFact; ingest: Ingest; actions: { mark: (id: string) => void; undo: (id: string) => void }; note?: string }) {
   const done = ingest.notNeeded.get(item.id) === item.issueKey;
+  // Task 9ac: a marked fact is one line: "<label> <value>: not needed · Undo · Show in the submission". "not needed"
+  // says that the fact gives no value to the quote (review R3).
+  if (done) {
+    return (
+      <div role="group" aria-label={`Fact ${item.label}`} className="fact-row fact-row--marked">
+        <span className="fact-row__marked">{`${[item.label, item.value].filter((part) => part.trim() !== "").join(" ")}: ${REVIEW_TEXT.notNeededLine}`}</span>
+        <span aria-hidden="true">·</span>
+        <button type="button" className="check-status__link" onClick={() => actions.undo(item.id)}>
+          {REVIEW_TEXT.undo}
+        </button>
+        <span aria-hidden="true">·</span>
+        <button type="button" className="check-status__link" onClick={() => ingest.select([item.id])}>
+          Show in the submission
+        </button>
+      </div>
+    );
+  }
   return (
     <div role="group" aria-label={`Fact ${item.label}`} className="fact-row">
       <div className="fact-row__head">
         <span className="fact-row__label">{item.label}</span>
-        {done && <span className="fact-row__state">{REVIEW_TEXT.notNeeded}</span>}
       </div>
       <p className="fact-row__quote">
         <q>{item.excerpt}</q>
@@ -495,18 +547,11 @@ function OpenFactRow({ item, ingest, actions, note }: { item: IssueFact; ingest:
           {REVIEW_TEXT.modelReason} <q>{item.reason}</q>
         </p>
       )}
-      {note !== undefined && !done && <p className="decision-row__note">{note}</p>}
-      {done && <p className="decision-row__note">{REVIEW_TEXT.noValue}</p>}
+      {note !== undefined && <p className="decision-row__note">{note}</p>}
       <div className="review-decisions__bar">
-        {done ? (
-          <button type="button" className="small-button" onClick={() => actions.undo(item.id)}>
-            {REVIEW_TEXT.undo}
-          </button>
-        ) : (
-          <button type="button" className="small-button" onClick={() => actions.mark(item.id)}>
-            {REVIEW_TEXT.mark}
-          </button>
-        )}
+        <button type="button" className="small-button" onClick={() => actions.mark(item.id)}>
+          {REVIEW_TEXT.mark}
+        </button>
         <button type="button" className="check-status__link" onClick={() => ingest.select([item.id])}>
           Show in the submission
         </button>

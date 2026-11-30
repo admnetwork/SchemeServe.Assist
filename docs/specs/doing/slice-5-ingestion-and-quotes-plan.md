@@ -1216,6 +1216,33 @@ Status: built, not merged. Branch `feat/slice-5-answer-picks`, 2026-11-30. Plann
 
 **Dependencies:** Tasks 9n, 9q, 9z. **Files:** `domain/ingest/check-mapping.ts`, `domain/ingest/resolve.ts`, `domain/ingest/review.ts`, `ui/ingest/useIngest.ts`, `ui/ingest/DecisionRow.tsx`, `ui/ingest/FactsReview.tsx`, `ui/ingest/review-text.ts`. **Size:** M.
 
+#### Task 9ac: Collapse the review when it is done, and tick marks as the value of a wrapped label
+
+Status: built, not merged (branch `feat/slice-5-review-collapse`, 2026-11-30). Planned 2026-11-30. Nic: "Can we get more collapse in these sections please it's annoying to navigate when you're done getting it valid".
+
+**Build:**
+1. **Groups that fold.** Each group below the decisions has a native `<details>` with a `<summary>` header: "Facts with an issue", "No question in this scheme takes these facts", "Facts that a failed unit may take", "Mapped facts" (its pages stay nested), and "Not relevant and replaced". The summary gives the group name and the counts, for example "No question in this scheme takes these facts (27, 27 marked)". A group starts open when a fact in it needs the person (an open fact). Else it starts collapsed. The counts update live. When the person resolves the last open fact of a group, the group stays as it is until the review is built again, so it does not close under the cursor. A new mapping applies the rule again.
+2. **A marked fact is one line:** "<label> <value>: not needed · Undo · Show in the submission", not a full card.
+3. **The note of dropped facts** folds to "N facts dropped", collapsed, with the text and the list inside.
+4. **Keyboard and screen readers:** each summary is focusable, and the counts are in the summary text.
+5. **Quote fold (Task 9x follow-up).** In Nic's pub run, code dropped a fact with a label over two lines and two tick boxes on the first line: "<label start>   [ ]   [x]", then "<label end>". The fold of Task 9x needs exactly two column parts on the first line. The fold now takes a run of parts that hold only tick marks, separated only by column gaps, as one value V. The quote writes V with a single space between the marks ("[ ] [x]"). The quote forms "A B V" and "A … B V" pass.
+
+**Tests:** the measured layout passes, in one piece and in two pieces. Three parts that are not all marks refuse. Marks with a word between them refuse. In the UI: a group with an open fact starts open, the mapped facts and the unused facts start collapsed, the counts change after a mark, the group stays open after its last mark, a marked fact is one line, a summary link opens its group, a new mapping collapses a group that the person opened, and the note of dropped facts is "1 fact dropped" and collapsed.
+
+**Acceptance:** the full suite passes. On Nic's next pub run, the groups with no open fact are collapsed, and the fact with the two tick boxes is not dropped.
+
+**Build notes (2026-11-30):**
+- `ReviewGroup` in `FactsReview.tsx` holds the section, the details, and a summary with the group heading `<h3>` and the counts. The region and heading names stay the group names, so the summary links and earlier tests find them. The group keeps the open state of its first render. FactsReview mounts each group again when the mapping object of the review changes, which a new mapping or a retry of a unit does.
+- `groupCounts` gives "(N)", or "(N, M marked)" when the person marked some facts. "Mapped facts" counts the mapped facts of the summary. "Not relevant and replaced" counts its rows.
+- `IssueFact` has a new field `value`, the value that the model gave the fact, for the one line.
+- `wrappedLabels` in `facts.ts`: a first line with A and two or more value parts is a first line only when each value part holds only tick marks (`MARK_PART`, the marks of `isTickMarks`). V is the parts joined with single spaces, and the span ends at the last mark. A second map holds the form in two pieces: the first piece is A, the second is "B V" or "B: V". Only a quote of exactly two pieces takes it. The first span is from A to V, and the second span is B.
+- Tests: RED commit `6c53de9b` (12 failed of 156 in the two files, of which 2 were the timing tests under load). The timing tests of Task 9j and 9x pass alone, with the same times before and after the change.
+
+**Deviations:**
+- The form "A … B V" in two pieces is new, also for a value that is not marks. Task 9x refused it. The test of Task 9n "refuses them in pieces" now accepts the two pieces "Have you had any losses in the" and "last 5 years? [ ] [x]". Other splits stay refused.
+- A marked fact no longer shows "This fact gives no value to the quote.". The text "not needed" on its line says the same. Three tests of Task 9n changed for the one line.
+- The counts omit "0 marked": a group with no mark shows "(N)".
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.

@@ -231,10 +231,12 @@ describe("quoteMatcher: tick marks in the middle of a wrapped label", () => {
     expect(quoteMatcher(TRANSCRIPT)(["Have you had any losses in the [ ] [x]", "last 5 years?"])).toBe(true);
   });
 
-  // Task 9x: the wrapped-label fold accepts the whole label, then the marks, as one quote. Pieces stay refused.
-  it("accepts the marks after the whole label as one quote, and refuses them in pieces", () => {
+  // Task 9x: the wrapped-label fold accepts the whole label, then the marks, as one quote. Task 9ac: it also accepts
+  // the start of the label, then the rest of the label with the marks, as two pieces. Other splits stay refused.
+  it("accepts the marks after the whole label as one quote, or after the rest of the label as a second piece", () => {
     expect(quoteMatcher(TRANSCRIPT)("Have you had any losses in the last 5 years? [ ] [x]")).toBe(true);
-    expect(quoteMatcher(TRANSCRIPT)(["Have you had any losses in the", "last 5 years? [ ] [x]"])).toBe(false);
+    expect(quoteMatcher(TRANSCRIPT)(["Have you had any losses in the", "last 5 years? [ ] [x]"])).toBe(true);
+    expect(quoteMatcher(TRANSCRIPT)(["Have you had any losses", "in the last 5 years? [ ] [x]"])).toBe(false);
   });
 });
 
@@ -355,6 +357,52 @@ describe("quoteFinder: the wrapped-label fold", () => {
   it("skips blank lines between the first line and the rest of the label", () => {
     const text = ["Year business established       2019", "   ", "(yyyy):"].join("\n");
     expect(quoteMatcher(text)("Year business established (yyyy): 2019")).toBe(true);
+  });
+});
+
+// Task 9ac, sub-task 5: tick boxes on the first line of a wrapped label, with a column gap between the boxes. The run of
+// marks counts as one value V, written with single spaces in the quote. Synthetic text only.
+describe("quoteFinder: tick marks as the value of a wrapped label", () => {
+  const PAGE = ["Page 4", "The building is in an area with a   [ ]   [x]", "history of subsidence", "Footer line"].join("\n");
+  const find = quoteFinder(PAGE);
+  const match = quoteMatcher(PAGE);
+
+  it("accepts the whole label, then the marks, as one quote", () => {
+    expect(match("The building is in an area with a history of subsidence [ ] [x]")).toBe(true);
+    expect(match("The building is in an area with a history of subsidence: [ ] [x]")).toBe(true);
+  });
+
+  it("accepts the label start, then the rest of the label with the marks, as two pieces", () => {
+    expect(match(["The building is in an area with a", "history of subsidence [ ] [x]"])).toBe(true);
+  });
+
+  it("gives the span from the start of the label to the last mark", () => {
+    const start = PAGE.indexOf("The building");
+    const end = PAGE.indexOf("[x]") + "[x]".length;
+    expect(find("The building is in an area with a history of subsidence [ ] [x]")).toEqual([{ start, end, line: 2 }]);
+    const pieces = find(["The building is in an area with a", "history of subsidence [ ] [x]"]);
+    expect(pieces?.[0]).toEqual({ start, end, line: 2 });
+    expect(pieces?.[1]).toEqual({ start: PAGE.indexOf("history"), end: PAGE.indexOf("subsidence") + "subsidence".length, line: 3 });
+  });
+
+  it("refuses the marks in another order, a mark left out, or a word of the label left out", () => {
+    expect(match("The building is in an area with a history of subsidence [x] [ ]")).toBe(false);
+    expect(match("The building is in an area with a history of subsidence [x]")).toBe(false);
+    expect(match(["The building is in an area", "history of subsidence [ ] [x]"])).toBe(false);
+    expect(match(["The building is in an area with a history of", "subsidence [ ] [x]"])).toBe(false);
+  });
+
+  it("refuses three parts that are not all marks", () => {
+    const text = ["Turnover (next twelve     150,000     [x]", "months) (£):"].join("\n");
+    expect(quoteMatcher(text)("Turnover (next twelve months) (£): 150,000 [x]")).toBe(false);
+    const words = ["The building is in an area with a   Yes   [x]", "history of subsidence"].join("\n");
+    expect(quoteMatcher(words)("The building is in an area with a history of subsidence Yes [x]")).toBe(false);
+  });
+
+  it("refuses marks with a word between them", () => {
+    const text = ["The building is in an area with a   [ ]   No   [x]", "history of subsidence"].join("\n");
+    expect(quoteMatcher(text)("The building is in an area with a history of subsidence [ ] No [x]")).toBe(false);
+    expect(quoteMatcher(text)("The building is in an area with a history of subsidence [ ] [x]")).toBe(false);
   });
 });
 
