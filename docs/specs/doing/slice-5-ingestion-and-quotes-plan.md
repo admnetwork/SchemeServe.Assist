@@ -906,6 +906,21 @@ Status: built, not merged (branch `fix/slice-5-task-9t`, 2026-11-30). New E3 has
 **Open points:**
 - A question about a previous address that is not required and that no fact maps to has no decision, so no 0 shows. Nic's labs run shows whether 2313yrstradeexpDB gets a decision.
 
+#### Task 9w: A blocked "of which" whole becomes a decision with the remainder to accept
+
+Status: planned 2026-11-30. Nic agreed ("yes build it"). In Nic's labs run, the contents fact "Unspecified Contents … Sum insured (£) 27,132" showed under "Facts with an issue" with "The value is not an amount of the fact. Code cannot prove it as an amount less its "of which" part." The row named neither the question (2313TradeContM), nor the model's value, nor the part, and its only action, "Mark as not needed", would drop the contents value with no decision (the question is not required). The proof was refused only because the next text line is the page footer, which holds numbers (Task 9r review R2).
+
+**Build:**
+1. When a number answer of a fact is blocked by `sub-limit-value` (the Task 9r backstop or the whole-equals-A case), the review does not show the fact as a fact with an issue. It gives a decision on the question of the whole: the question name and text, the whole amount from the submission, the model's value, and the reason.
+2. When the fact right after the whole is an "of which" part with one amount in the same currency (or a bare amount), and the part is smaller than the whole, the decision preselects whole − part as a value worked out by code, not accepted, with the note "<whole> less the "of which" part <part> (<part fact label>, line n) = <value>. Code could not prove the layout, so accept it or enter another value." The value goes to the body only after the person accepts it.
+3. When no such part is found, the decision shows the number field empty, with the whole amount and the reason; the person enters the value.
+4. A fact whose number answer is blocked this way never offers "Mark as not needed".
+5. "Copy the review as text" shows the decision and its note.
+
+**Tests:** the pub layout with a footer after the part (decision with 25,132 preselected; nothing in the body before accept; accepted value in the body); no part (empty field); a part in another currency or larger than the whole (empty field); no "Mark as not needed" on the blocked fact; copy text.
+
+**Acceptance:** the full suite passes; Nic's labs run shows a decision on 2313TradeContM with 25,132 to accept.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
