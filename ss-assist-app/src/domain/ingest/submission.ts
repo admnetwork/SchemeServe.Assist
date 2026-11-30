@@ -2,13 +2,15 @@ import type { EnvironmentName } from "../environments";
 import type { Source } from "../proposal";
 import type { VisionPage } from "./page-vision";
 import type { UnreadPage } from "./pdf-layout";
+import { NOT_READ_TEXT, type BundleFile } from "./file-bundle";
 
 // A broker submission as Assist reads it in the browser. Phase 1 of slice 5 takes a .txt or .md file, or pasted text.
 // Phase 6 (Task 18) also takes a .pdf or .docx file. The browser reads a PDF with pdf.js (Task 18b). The Worker
 // converts a DOCX. The text stays in React state only. It never goes into a Source, a log line, or
 // browser storage. A Source of a submission holds its name and its count of characters only.
 
-export type SubmissionKind = "text" | "markdown" | "pasted" | ConvertKind;
+// A bundle (Task 18f) is the transcript of several files, or of an email and its attachments, under file headers.
+export type SubmissionKind = "text" | "markdown" | "pasted" | "bundle" | ConvertKind;
 
 // A kind of file that Assist converts to text: a PDF in the browser, a DOCX in the Worker with env.AI.toMarkdown().
 export type ConvertKind = "pdf" | "docx";
@@ -40,6 +42,8 @@ export type OriginalFile = Blob & { readonly name: string };
 // visionPages lists the pages that the vision model read from an image (Task 18c), with their place in the text. The
 // review marks each fact whose quote is on such a page. unreadPages then lists only the pages still not read.
 // formFieldValues is the count of the form field values of a PDF that Assist read from the pages read (Task 18d).
+// files lists each file of a bundle (Task 18f), read or not, in the order of the bundle. A bundle has no original: its
+// files stay in memory only while the drop reads them.
 export type Submission = {
   name: string;
   kind: SubmissionKind;
@@ -49,6 +53,7 @@ export type Submission = {
   unreadPages?: UnreadPage[];
   visionPages?: VisionPage[];
   formFieldValues?: number;
+  files?: BundleFile[];
 };
 
 export type SubmissionRefusal = "kind" | "empty" | "too-long";
@@ -66,7 +71,7 @@ const MAX_BYTES_PER_CHARACTER = 4;
 const PASTED_NAME = "Pasted text";
 
 // The kind of a file by its extension, or null for a kind that phase 1 does not take.
-export function submissionKind(name: string): Exclude<SubmissionKind, "pasted"> | null {
+export function submissionKind(name: string): "text" | "markdown" | null {
   const lower = name.toLowerCase();
   if (lower.endsWith(".txt")) return "text";
   if (lower.endsWith(".md")) return "markdown";
@@ -122,13 +127,14 @@ export const SUBMISSION_SOURCE_ID = "submission";
 
 function sourcePath(kind: SubmissionKind): string {
   if (kind === "pasted") return "(pasted text)";
+  if (kind === "bundle") return "(local files)";
   if (kind === "pdf" || kind === "docx") return `(local file, converted from ${CONVERT_LABEL[kind]})`;
   return "(local file)";
 }
 
 // The note of a converted file: its kind, the count of the form field values read, the numbers of the pages that the
 // vision model read and of those that code could not check, and the numbers of the pages not read.
-function convertedNote(submission: Submission & { kind: ConvertKind }): string {
+function convertedNote(submission: { kind: ConvertKind; formFieldValues?: number; visionPages?: VisionPage[]; unreadPages?: UnreadPage[] }): string {
   const parts = [`Converted from ${CONVERT_LABEL[submission.kind]}.`];
   const fields = submission.formFieldValues ?? 0;
   if (fields > 0) parts.push(`${fields} form field ${fields === 1 ? "value" : "values"} read.`);
@@ -158,4 +164,64 @@ export function submissionSource(submission: Submission, environment: Environmen
     size: { characters: submission.characters },
     ...(isConverted(submission) ? { note: convertedNote(submission) } : {}),
   };
+}
+
+function plural(count: number, word: string): string {
+  return `${count} ${count === 1 ? word : `${word}s`}`;
+}
+
+// The path of one file of a bundle, as the source row shows it in Debug.
+function filePath(file: BundleFile): string {
+  if (file.kind === "pdf" || file.kind === "docx") return `(local file, converted from ${CONVERT_LABEL[file.kind]})`;
+  if (file.kind === "email") return "(local file, email)";
+  return "(local file)";
+}
+
+// The note of one file of a bundle: its number in the transcript, the email that held it, and what code read or why it
+// did not read it. Fixed text and numbers only, never text of the file.
+function fileNote(file: BundleFile): string {
+  const parts: string[] = [];
+  if (file.number !== undefined) parts.push(`File ${file.number}.`);
+  if (file.parent !== undefined) parts.push(`Attachment of file ${file.parent}.`);
+  if (file.notRead !== undefined) {
+    parts.push(`Not read: ${NOT_READ_TEXT[file.notRead]}`);
+    return parts.join(" ");
+  }
+  if (file.kind === "email") parts.push(file.attachments === undefined || file.attachments === 0 ? "Email." : `Email with ${plural(file.attachments, "attachment")}.`);
+  if (file.kind === "pdf" || file.kind === "docx") parts.push(convertedNote({ kind: file.kind, formFieldValues: file.formFieldValues, unreadPages: file.unreadPages }) + ".");
+  return parts.join(" ").replace(/\.\.$/, ".");
+}
+
+// The Sources of a bundle (Task 18f): a bundle row with the totals, then one row for each file, read or not, with its
+// own note. Names and counts only, never text.
+export function bundleSources(submission: Submission, environment: EnvironmentName, readAt: string): Source[] {
+  const files = submission.files ?? [];
+  const notRead = files.filter((file) => file.notRead !== undefined).length;
+  const read = files.length - notRead;
+  const bundle: Source = {
+    id: SUBMISSION_SOURCE_ID,
+    name: submission.name,
+    environment,
+    path: sourcePath("bundle"),
+    readAt,
+    size: { files: files.length, characters: submission.characters },
+    note: `${plural(read, "file")} read${notRead > 0 ? `, ${notRead} not read` : ""}.`,
+  };
+  return [
+    bundle,
+    ...files.map((file, index): Source => ({
+      id: `${SUBMISSION_SOURCE_ID}-file-${index + 1}`,
+      name: file.name,
+      environment,
+      path: filePath(file),
+      readAt,
+      size: file.notRead === undefined ? { characters: file.characters } : {},
+      note: fileNote(file),
+    })),
+  ];
+}
+
+// The Sources of a submission: one row, or the rows of a bundle.
+export function submissionSources(submission: Submission, environment: EnvironmentName, readAt: string): Source[] {
+  return submission.kind === "bundle" ? bundleSources(submission, environment, readAt) : [submissionSource(submission, environment, readAt)];
 }
