@@ -379,6 +379,33 @@ describe("the facts review", () => {
   });
 });
 
+// Task 9q, sub-task 3 (2026-11-30): the person copies the review as plain text. The text goes to the clipboard only on the
+// click. Nothing goes to browser storage.
+describe("the facts review: copy as text", () => {
+  it("copies the review as text to the clipboard on the click, and says so", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await openSample();
+    expect(writeText).not.toHaveBeenCalled();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Copy the review as text" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const text = (writeText.mock.calls[0] as unknown as [string])[0];
+    expect(text.startsWith("Assist facts review\n")).toBe(true);
+    expect(text).toContain("D1 Misfit: PolicyholderType");
+    expect(text).toContain("- Insured name:");
+    expect(await proposalPanel().findByText("Copied the review as text.")).toBeTruthy();
+    for (const call of setItem.mock.calls) expect(String(call[1])).not.toContain("Larchmont");
+  });
+
+  it("says when the browser refuses the copy", async () => {
+    const writeText = vi.fn(() => Promise.reject(new Error("denied")));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Copy the review as text" }));
+    expect(await proposalPanel().findByText("Assist could not copy the review. The browser refused the clipboard.")).toBeTruthy();
+  });
+});
+
 describe("the facts review with Clef in a drop-down", () => {
   function select(name: string, label: string) {
     return row(name).getByLabelText(label) as HTMLSelectElement;

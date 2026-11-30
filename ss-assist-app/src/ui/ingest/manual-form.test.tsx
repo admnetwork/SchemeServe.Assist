@@ -390,6 +390,30 @@ describe("the manual form", () => {
     expectOnlyReadsAndTheCheck(api);
   });
 
+  // Task 9q, sub-task 1a (2026-11-30): a set on labs stores a DropDown default as "&#163;2,500", and Core's check refuses
+  // it. The body sends the option that the decoded default is. Synthetic values only.
+  it("sends the option for a default with an HTML entity, in the check body", async () => {
+    const money = ["£2,500", "£5,000"].map((value) => ({ key: value, value }));
+    const withLimit = () => {
+      const set = questionSet();
+      set.questionPages[0].questions.push(q("SignsLimit", "DropDown", { text: "Signs limit", defaultValue: "&#163;2,500", options: money }));
+      return JSON.parse(JSON.stringify(set)) as unknown;
+    };
+    const reply = { ...initialiseReply(), answers: [...initialiseReply().answers, { questionName: "SignsLimit", value: "&#163;2,500" }] };
+    const api = await start(
+      routes({
+        [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, withLimit()),
+        [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, withLimit()),
+        [`${DEV}${INITIALISE_PATH}`]: () => json(200, reply),
+      }),
+    );
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    expect(checkBodies(api)[0].answers).toContainEqual({ questionName: "SignsLimit", value: "£2,500" });
+  });
+
   it("names the question set and each lookup in Context, and keeps the ids out of the names", async () => {
     const named = { ...lookupReply(), displayName: "Synthetic property types" };
     await start(routes({ [`${DEV}${LOOKUP_PATH}`]: () => json(200, named) }));

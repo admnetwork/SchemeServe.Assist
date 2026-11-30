@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import initialiseRaw from "../../../test/fixtures/quote/initialise.json?raw";
+import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
 import {
+  choiceOptionsOf,
+  decodeEntities,
   localDate,
   parseInitialise,
   quoteAnswers,
@@ -215,5 +218,83 @@ describe("ratingFigureNames with table loads", () => {
 describe("localDate", () => {
   it("gives the local date as yyyy-MM-dd", () => {
     expect(localDate(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
+  });
+});
+
+// Task 9q, sub-task 1a (2026-11-30): the 2313 set on labs stores the default of two DropDown questions with an HTML
+// entity, such as "&#163;2,500", while the options are "£2,500". Core's check then refuses Core's own default. A default
+// that is not an option, and whose decoded text is exactly one option, goes out as that option. Synthetic values only.
+describe("quoteAnswers: a default with an HTML entity", () => {
+  const MONEY = ["£2,500", "£5,000", "£7,500"].map((value) => ({ key: value, value }));
+
+  function moneySet() {
+    return setOf([
+      page("Page1", [
+        q("SignsLimit", "DropDown", { options: MONEY }),
+        q("OpenLimit", "Radio", { options: MONEY }),
+        q("Kind", "FileLookup", { fileLookup: "77" }),
+        q("Notes", "Text"),
+        q("TP", "MultiPage", { columns: [col("Limit", "DropDown", { options: MONEY })] }),
+      ]),
+    ]);
+  }
+
+  function sent(defaults: QuoteAnswer[], lookups?: ReadonlyMap<string, readonly string[]>): Map<string, string> {
+    return byName(quoteAnswers(defaults, draft([]), { today: TODAY, choiceOptions: choiceOptionsOf(moneySet(), lookups) }));
+  }
+
+  it("sends the option for a numeric entity", () => {
+    expect(sent([{ questionName: "SignsLimit", value: "&#163;2,500" }]).get("SignsLimit")).toBe("£2,500");
+  });
+
+  it("sends the option for a named entity, and on a Radio", () => {
+    expect(sent([{ questionName: "OpenLimit", value: "&pound;5,000" }]).get("OpenLimit")).toBe("£5,000");
+  });
+
+  it("sends the option for a hex entity, and in a table cell", () => {
+    expect(sent([{ questionName: "TP_Limit_Row0", value: "&#xA3;7,500" }]).get("TP_Limit_Row#0")).toBe("£7,500");
+  });
+
+  it("sends the option of a lookup that was read", () => {
+    const lookups = new Map([["77", ["Shop & Flat", "Office"]]]);
+    expect(sent([{ questionName: "Kind", value: "Shop &amp; Flat" }], lookups).get("Kind")).toBe("Shop & Flat");
+  });
+
+  it("sends an encoded default that matches no option unchanged", () => {
+    expect(sent([{ questionName: "SignsLimit", value: "&#163;9,999" }]).get("SignsLimit")).toBe("&#163;9,999");
+  });
+
+  it("sends a plain valid default unchanged", () => {
+    expect(sent([{ questionName: "SignsLimit", value: "£2,500" }]).get("SignsLimit")).toBe("£2,500");
+  });
+
+  it("does not change a default of a question that is not a choice", () => {
+    expect(sent([{ questionName: "Notes", value: "&#163;2,500" }]).get("Notes")).toBe("&#163;2,500");
+  });
+
+  it("does not change a default when no options are given, as before", () => {
+    const answers = byName(quoteAnswers([{ questionName: "SignsLimit", value: "&#163;2,500" }], draft([]), { today: TODAY }));
+    expect(answers.get("SignsLimit")).toBe("&#163;2,500");
+  });
+
+  it("does not change a default whose decoded text fits an option only after a trim", () => {
+    expect(sent([{ questionName: "SignsLimit", value: "&#163;2,500 " }]).get("SignsLimit")).toBe("&#163;2,500 ");
+  });
+
+  it("lets the draft win over a fitted default", () => {
+    const answers = byName(
+      quoteAnswers([{ questionName: "SignsLimit", value: "&#163;2,500" }], draft([["SignsLimit", "£5,000"]]), { today: TODAY, choiceOptions: choiceOptionsOf(moneySet()) }),
+    );
+    expect(answers.get("SignsLimit")).toBe("£5,000");
+  });
+});
+
+describe("decodeEntities", () => {
+  it("decodes numeric, hex, and named entities, and keeps an unknown entity", () => {
+    expect(decodeEntities("&#163;1 &#xA3;2 &pound;3 &amp; &lt;&gt; &quot;&#39; &euro;4 &unknown;")).toBe("£1 £2 £3 & <> \"' €4 &unknown;");
+  });
+
+  it("keeps a code point that is out of range", () => {
+    expect(decodeEntities("&#99999999;")).toBe("&#99999999;");
   });
 });

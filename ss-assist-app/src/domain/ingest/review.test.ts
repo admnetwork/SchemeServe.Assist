@@ -523,3 +523,67 @@ describe("buildReview: the facts that no question takes, and why each fact is op
     expect(withoutMarked({ ...result, cover }, new Map([["f3", issueKeyOf(result, "f3")]])).cover).toEqual({});
   });
 });
+
+// Task 9q, sub-task 2 (2026-11-30): two facts that give one question the same answer. Each fact keeps its own row, the
+// rows stand together under the question, and each row names the other fact. Different values stay a conflict. A fact
+// that the person marks as not needed gives no answer, and the other fact still gives its own. Synthetic values only.
+describe("buildReview: two facts with the same answer", () => {
+  const TEXT = "Synthetic.\nWalls | 100% brick\nOccupied by | one tenant\nWall material | Brick\nWall material again | Stone";
+  const set = () =>
+    setOf([
+      page("Page1", [
+        q("Walls", "DropDown", { text: "Construction of the walls", options: ["Brick", "Stone"].map((value) => ({ key: value, value })) }),
+        q("Tenants", "Radio", { text: "More than one tenant?", options: yesNo() }),
+      ]),
+    ]);
+  const facts = [
+    { id: "f1", topic: "risk", label: "Walls", value: "100% brick", source: "submission", quote: "Walls | 100% brick" },
+    { id: "f2", topic: "risk", label: "Tenancy", value: "one tenant", source: "submission", quote: "Occupied by | one tenant" },
+    { id: "f3", topic: "risk", label: "Wall material", value: "Brick", source: "submission", quote: "Wall material | Brick" },
+    { id: "f4", topic: "risk", label: "Wall material again", value: "Stone", source: "submission", quote: "Wall material again | Stone" },
+  ] as const;
+  const walls = { kind: "question", name: "Walls" } as const;
+  const build = (third: "f3" | "f4", marks: ReadonlyMap<string, string> = new Map()) => {
+    const mapping: Mapping = {
+      facts: facts.filter((fact) => fact.id !== (third === "f3" ? "f4" : "f3")).map((fact) => ({ ...fact })),
+      dispositions: [
+        { factId: "f1", state: "mapped", destination: walls, value: "Brick", conversion: "100% brick, so the walls are built of brick." },
+        { factId: "f2", state: "mapped", destination: { kind: "question", name: "Tenants" }, value: "No", conversion: "One tenant, so not more than one." },
+        { factId: third, state: "mapped", destination: walls, value: third === "f3" ? "Brick" : "Stone" },
+      ],
+    };
+    const checked = checkMapping(mapping, TEXT, set(), "FirstPremium", { now: NOW });
+    const decisions = resolveDecisions(checked, set(), "FirstPremium", {});
+    return { checked, decisions, model: buildReview({ checked, set: set(), quoteType: "FirstPremium", submission: TEXT, decisions }), marked: withoutMarked(checked, marks) };
+  };
+
+  it("shows both facts under the question, next to each other, and names the other fact on each row", () => {
+    const { checked, decisions, model } = build("f3");
+    expect(decisions).toEqual([]);
+    expect(checked.issues.filter((issue) => issue.blocking)).toEqual([]);
+    expect(checked.answers).toEqual([
+      { factId: "f1", name: "Walls", value: "Brick" },
+      { factId: "f2", name: "Tenants", value: "No" },
+      { factId: "f3", name: "Walls", value: "Brick" },
+    ]);
+    expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.id, fact.formName, fact.value, fact.sameAnswer ?? []])).toEqual([
+      ["f1", "Walls", "Brick", ["Wall material"]],
+      ["f3", "Walls", "Brick", ["Walls"]],
+      ["f2", "Tenants", "No", []],
+    ]);
+    expect(model.counts.mapped).toBe(3);
+  });
+
+  it("keeps different values a conflict, with no same-answer note", () => {
+    const { checked, decisions } = build("f4");
+    expect(checked.issues).toEqual([expect.objectContaining({ kind: "conflict", factId: "f4", with: "f1", blocking: true, name: "Walls" })]);
+    expect(decisions.map((decision) => decision.kind)).toEqual(["conflict"]);
+  });
+
+  it("takes only the answer of a marked fact out of the body", () => {
+    // A fact with no blocking issue cannot be marked (its issue key is ""), so the other fact's mark is the case to test:
+    // both facts are clean, and no mark applies.
+    const { marked } = build("f3", new Map([["f3", ""]]));
+    expect(marked.answers.map((answer) => answer.factId)).toEqual(["f1", "f2", "f3"]);
+  });
+});

@@ -632,3 +632,59 @@ Born in the early seventies`;
     expect(decision.closed).toEqual({ source: "derived", answers: [{ name: "AgeofInsured", value: "2" }] });
   });
 });
+
+// Task 9q, sub-task 1c (2026-11-30): a fact value Yes on a choice question that has a No option and no Yes option. A
+// Yes says that the thing exists, so No is not a fit. The decision offers the other options only, and Clef chooses
+// among them. Code never picks an option. A No value keeps the No option. Synthetic values only.
+describe("resolveDecisions: a Yes on a question with no Yes option", () => {
+  const CAMERA = ["No", "Internal", "External", "Internal and External"];
+  const TEXT = "Cameras: Yes\nCameras again: No\nLift: Yes";
+
+  function cameraSet() {
+    return setOf([
+      page("Page1", [
+        q("Cameras", "DropDown", { options: CAMERA.map((value) => ({ key: value, value })) }),
+        q("Lift", "DropDown", { options: ["Yes", "No", "Unknown"].map((value) => ({ key: value, value })) }),
+      ]),
+    ]);
+  }
+
+  function decide(value: string, quote: string, name = "Cameras", clef?: ClefProposal) {
+    const f: Fact = { id: "c1", topic: "risk", label: "Cameras", value, source: "submission", quote };
+    const checked = checkMapping({ facts: [f], dispositions: [{ factId: f.id, state: "mapped", destination: { kind: "question", name }, value }] }, TEXT, cameraSet(), "FirstPremium", { now: NOW });
+    const plain = one(resolveDecisions(checked, cameraSet(), "FirstPremium"), "misfit");
+    return clef === undefined ? plain : one(resolveDecisions(checked, cameraSet(), "FirstPremium", { clef: clefFor(plain, clef) }), "misfit");
+  }
+
+  it("offers every option but No, in the control and in the part", () => {
+    const decision = decide("Yes", "Cameras: Yes");
+    expect(decision.control).toEqual({ kind: "options", options: ["Internal", "External", "Internal and External"] });
+    expect(decision.parts.map((part) => part.control)).toEqual([{ kind: "options", options: ["Internal", "External", "Internal and External"] }]);
+    expect(decision.value).toBe("Yes");
+    expect(decision.closed).toBeNull();
+    expect(wantsClef(decision)).toBe(true);
+  });
+
+  it("refuses Clef's No, because the decision does not offer it", () => {
+    const decision = decide("Yes", "Cameras: Yes", "Cameras", { option: "No", score: 0.95 });
+    expect(decision.clef).toBeNull();
+    expect(decision.clefRefused).toBe("not-in-list");
+  });
+
+  it("refuses the person's No", () => {
+    const decision = decide("yes", "Cameras: Yes");
+    expect(answerDecision(new Map(), decision, "No")).toEqual({ ok: false, reason: "not-an-option" });
+    expect(answerDecision(new Map(), decision, "Internal").ok).toBe(true);
+  });
+
+  it("keeps the No option for a No value", () => {
+    // "no" fits the option No, so it is no misfit. A value such as "None" that fits no option keeps every option.
+    const decision = decide("None", "Cameras again: No");
+    expect(decision.control).toEqual({ kind: "options", options: CAMERA });
+  });
+
+  it("keeps every option when the question has a Yes option", () => {
+    const decision = decide("Yes please", "Lift: Yes", "Lift");
+    expect(decision.control).toEqual({ kind: "options", options: ["Yes", "No", "Unknown"] });
+  });
+});

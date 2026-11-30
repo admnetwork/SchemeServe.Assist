@@ -141,7 +141,7 @@ describe("the E3 cases", () => {
     expect(answers("MP_ConstructionRoof")).toEqual([["Slate", "Roof | Natural slate, 100% pitched"]]);
     expect(answers("MP_FlatRoof")).toEqual([["No", "Roof | Natural slate, 100% pitched"]]);
     expect(answers("MP_SubsidenceTrees")).toEqual([["No", "Nearest tree | 20 metres from the building"]]);
-    expect(answers("MP_MoreThanOneBusiness")).toEqual([["No", "Tenancy | Let to one commercial tenant, a florist, on a single lease"]]);
+    expect(answers("MP_MoreThanOneBusiness")[0]).toEqual(["No", "Tenancy | Let to one commercial tenant, a florist, on a single lease"]);
     expect((c.open ?? []).map((item) => readmeName(item.destination))).toEqual(["MP_Flooding", "MP_AdjoiningPremises", "MP_StateOfRepair"]);
     // Review O7: the negative year of s8 is not the year of the rule 22 example, so E3 does not reward a copy of it.
     expect(c.open?.find((item) => readmeName(item.destination) === "MP_StateOfRepair")?.quote).toBe("Year built | 2019");
@@ -152,6 +152,24 @@ describe("the E3 cases", () => {
       expect(named.has(destinationKey(item.destination, aliases)), readmeName(item.destination)).toBe(false);
       expect(section).toContain(`\`${readmeName(item.destination)}\``);
     }
+  });
+
+  // Task 9q, sub-task 4 (2026-11-30): two facts of s8 give one question the same answer, a direct one and a condition
+  // one. Map rule 23 maps both. The README names each question in the s8 section.
+  it("expects two facts with the same answer on each of two questions of s8", () => {
+    const c = cases.cases.find((entry) => entry.id === "e3-s8")!;
+    const answers = (name: string) => c.facts.filter((fact) => readmeName(fact.destination) === name).map((fact) => [fact.value, fact.quote]);
+    expect(answers("MP_YearOfConstruction")).toEqual([
+      ["2019", "Year built | 2019"],
+      ["2019", "Date of construction | 2019"],
+    ]);
+    expect(answers("MP_MoreThanOneBusiness")).toEqual([
+      ["No", "Tenancy | Let to one commercial tenant, a florist, on a single lease"],
+      ["No", "Commercial tenants | 1"],
+    ]);
+    const section = readmeSection(c.submission);
+    for (const name of ["MP_YearOfConstruction", "MP_MoreThanOneBusiness"]) expect(section).toContain(`\`${name}\``);
+    expect(section).toContain("Same answer from two facts");
   });
 
   // T9e (Nic, 2026-11-27): a fact that answers two questions splits into one expected fact for each question. Each

@@ -260,9 +260,25 @@ describe("the map-submission prompt", () => {
     }
   });
 
+  // Task 9q, sub-task 2 (2026-11-30): a fact that gives the same answer as the fact that answered a question got no
+  // disposition, so it showed under "No question in this scheme takes these facts". Code accepts two facts on one
+  // question only when the answers are equal.
+  it("tells the model to map each fact that gives the same answer to one question", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "23. Two or more facts can give the same answer to one question",
+      "map each of them to that question, with the same value",
+      "Do not leave a fact with no disposition because another fact already answers its question",
+      "Code accepts two facts on one question only when their values are equal",
+      "When the values differ, rule 14 applies",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
   it("keeps the reply rule as the last rule", () => {
     const fixed = mapSubmissionFixedPart();
-    expect(fixed.trimEnd().endsWith("23. Reply with the JSON object only. Do not add text before or after it.")).toBe(true);
+    expect(fixed.trimEnd().endsWith("24. Reply with the JSON object only. Do not add text before or after it.")).toBe(true);
   });
 
   // Nic, 2026-11-27: a list of more than 255 options goes to the model with no options. The model gives the value as

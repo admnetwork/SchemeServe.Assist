@@ -521,6 +521,27 @@ describe("checkMapping: conflicts", () => {
     expect(only(result.issues, "conflict")).toEqual([]);
   });
 
+  // Task 9q, sub-task 2: code accepts two facts on one question only when the answers are exactly equal. Code does not
+  // fold the values, so "12" and "12.0" stay a conflict.
+  it("keeps two answers that differ only in form a conflict", () => {
+    const a = fact("12", "Staff: 12 employees");
+    const b = fact("12.0", "Staff: 12");
+    const result = check([a, b], [mapped(a, question("Employees")), mapped(b, question("Employees"), "12.0")]);
+    expect(only(result.issues, "conflict")).toEqual([expect.objectContaining({ factId: b.id, with: a.id, blocking: true, name: "Employees" })]);
+  });
+
+  // Task 9q, sub-task 2: a choice answer is the option's own value, so two facts that fit one option give equal answers.
+  it("passes two facts whose values fit the same option", () => {
+    const a = fact("Individual", "The client is an individual.");
+    const b = fact("sole trader", "Business type: sole trader");
+    const result = check([a, b], [mapped(a, question("PolicyholderType")), mapped(b, question("PolicyholderType"), "individual", "A sole trader is an individual.")]);
+    expect(only(result.issues, "conflict")).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: a.id, name: "PolicyholderType", value: "Individual" },
+      { factId: b.id, name: "PolicyholderType", value: "Individual" },
+    ]);
+  });
+
   it("finds a conflict between a part and a split of the same question", () => {
     const a = fact("Mr Alan Example", "Proposer: Mr Alan Example");
     const b = fact("Exampleshire", "Exampleshire");

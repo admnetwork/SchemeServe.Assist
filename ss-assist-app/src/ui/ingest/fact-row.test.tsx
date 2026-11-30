@@ -41,3 +41,16 @@ describe("FactRow: a quote found at more than one place", () => {
     expect(row.queryByText(/Found at/)).toBeNull();
   });
 });
+
+// Task 9q, sub-task 2: two facts that give one question the same answer. Each row names the other fact.
+describe("FactRow: another fact gives the same answer", () => {
+  it("names each other fact", () => {
+    const row = renderRow(fact({ sameAnswer: ["Claims history", "Declaration"] }));
+    expect(row.getByText("Same answer from: Claims history, Declaration")).toBeTruthy();
+  });
+
+  it("shows no note when no other fact gives the answer", () => {
+    const row = renderRow(fact());
+    expect(row.queryByText(/Same answer from/)).toBeNull();
+  });
+});
