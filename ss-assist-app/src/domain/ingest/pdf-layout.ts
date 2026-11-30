@@ -43,11 +43,12 @@ import { boxGlyph, codePointName, safeFontName, type TickState } from "./pdf-gly
 // vision fallback (Task 18c) takes that list.
 //
 // The values of the form fields of a page (Task 18d). pdf-text.ts reads them with page.getAnnotations() and gives each
-// one as an item in FORM_FIELD_FONT, at the rectangle of its widget. They go through the same rules and the same
-// character checks as the page text, so each value stands beside its label. A page with a value that code cannot place
-// is not read (form-field). A page whose only text is field values has no text layer: a value with no label is not a
-// transcript of the page, so the page goes to the vision model with the reason no-text. formFieldValues counts the
-// values of the pages read.
+// one as an item in FORM_FIELD_FONT, where pdf.js draws it. They go through the same rules and the same character
+// checks as the page text, so each value stands beside its label. A page with a value that code cannot place is not
+// read (form-field): pdf-text.ts finds most cases, and the layout refuses a value whose first line joins no printed line
+// and two values that overlap (review R1, C1). Two values that touch get one space between them. A page whose only
+// text is field values has no text layer: a value with no label is not a transcript of the page, so the page goes to
+// the vision model with the reason no-text. formFieldValues counts the values of the pages read.
 
 export type PdfTextItem = {
   text: string;
@@ -60,6 +61,9 @@ export type PdfTextItem = {
   font: string;
   // The text matrix of pdf.js [a, b, c, d, e, f]. Upright text has b and c 0, and a and d over 0.
   transform?: readonly number[];
+  // The line of a form field value that the item holds, 0 for the first (Task 18d review R1). Only for an item in
+  // FORM_FIELD_FONT.
+  fieldLine?: number;
 };
 
 // formFields (Task 18d): values is the count of the field values of the page, such as a text value or a ticked box.
@@ -91,8 +95,10 @@ export const UNREAD_TEXT = {
 
 // One item of a line, with its text as the transcript writes it. chars is the count of characters of the item in the
 // PDF, for the character width. box is true for an item that is one tick box. marks is true for an item with a box.
-// field is true for a form field value (Task 18d): its width and height are those of the widget, not of its text.
-type Cell = { text: string; x: number; right: number; y: number; h: number; chars: number; box: boolean; marks: boolean; field: boolean };
+// field is true for a form field value (Task 18d). Its width is an estimate of its text, and a box has the size of its
+// widget.
+// firstLine is true for the first line of a form field value (review R1).
+type Cell = { text: string; x: number; right: number; y: number; h: number; chars: number; box: boolean; marks: boolean; field: boolean; firstLine: boolean };
 
 type PageRead = { ok: true; lines: string[] } | { ok: false; unread: UnreadPage };
 
@@ -169,7 +175,7 @@ function cellsOf(page: PdfPageText): { ok: true; cells: Cell[] } | { ok: false; 
     const chars = [...item.text].length;
     const box = boxes > 0 && boxes === [...trimmed].length;
     const field = item.font === FORM_FIELD_FONT;
-    cells.push({ text: text.replace(/\s+/gu, " "), x: item.x, right: item.x + item.width, y: item.y, h: heightOf(item), chars, box, marks: boxes > 0, field });
+    cells.push({ text: text.replace(/\s+/gu, " "), x: item.x, right: item.x + item.width, y: item.y, h: heightOf(item), chars, box, marks: boxes > 0, field, firstLine: field && (item.fieldLine ?? 0) === 0 });
   }
   return { ok: true, cells };
 }
@@ -237,7 +243,7 @@ function linesOf(cells: readonly Cell[], charWidth: number): { ok: true; lines: 
 }
 
 // The 10th percentile of the points per character of the text items of the page. Boxes do not count, because "[x]"
-// is not their width in the PDF. Form field values do not count, because their width is that of the widget.
+// is not their width in the PDF. Form field values do not count, because their width is an estimate.
 function charWidthOf(cells: readonly Cell[]): number {
   const widths = cells
     .filter((cell) => !cell.box && !cell.field && cell.chars > 0 && cell.right > cell.x)
@@ -257,16 +263,19 @@ function medianHeight(cells: readonly Cell[]): number {
   return heights.length % 2 === 1 ? heights[middle]! : (heights[middle - 1]! + heights[middle]!) / 2;
 }
 
-type LineText = { text: string; shifted: boolean; capped: boolean };
+// overlap is true when two form field values of the line overlap (Task 18d review C1).
+type LineText = { text: string; shifted: boolean; capped: boolean; overlap: boolean };
 
 // The text of one line in layout mode. shifted is true when an item lands late: on a line with a box, any item that
 // lands right of its own column, by a word space too. On a line with no box, a pushed item, but not a word space.
-// capped is true when an item is past column 300.
+// capped is true when an item is past column 300. Two form field values never join: when they touch, one space
+// stands between them, and when they overlap, overlap is true (Task 18d review C1).
 function lineText(cells: readonly Cell[], left: number, charWidth: number): LineText {
   const boxLine = cells.some((cell) => cell.marks);
   let text = "";
   let shifted = false;
   let capped = false;
+  let overlap = false;
   let previous: Cell | undefined;
   for (const cell of cells) {
     const own = Math.max(0, Math.round((cell.x - left) / charWidth));
@@ -275,12 +284,18 @@ function lineText(cells: readonly Cell[], left: number, charWidth: number): Line
     const word = previous === undefined ? cell.text.trimStart() : cell.text;
     let before: string;
     let pushed = false;
+    let fieldSpace = false;
     if (previous === undefined) before = " ".repeat(column);
     else {
       const gap = cell.x - previous.right;
       const touch = WORD_GAP * Math.max(previous.h, cell.h);
       const spaced = /\s$/u.test(text) || /^\s/u.test(word);
-      if (Math.abs(gap) <= touch) before = "";
+      const fields = previous.field && cell.field;
+      if (fields && gap < -touch) overlap = true;
+      if (fields && Math.abs(gap) <= touch) {
+        before = spaced ? "" : " ";
+        fieldSpace = true;
+      } else if (Math.abs(gap) <= touch) before = "";
       else if (gap > touch && column > text.length) before = " ".repeat(column - text.length);
       else {
         // A word space when the column is the end of the line so far. Else the item is pushed.
@@ -289,11 +304,11 @@ function lineText(cells: readonly Cell[], left: number, charWidth: number): Line
       }
     }
     const placed = text.length + before.length;
-    if (boxLine ? placed > column : pushed) shifted = true;
+    if (!fieldSpace && (boxLine ? placed > column : pushed)) shifted = true;
     text += before + word;
     previous = cell;
   }
-  return { text: text.trimEnd(), shifted, capped };
+  return { text: text.trimEnd(), shifted, capped, overlap };
 }
 
 function readPage(page: PdfPageText): PageRead {
@@ -310,6 +325,11 @@ function readPage(page: PdfPageText): PageRead {
       ? unread(page.page, "box-own-line", UNREAD_TEXT.boxOwnLine)
       : unread(page.page, "box-between-lines", UNREAD_TEXT.boxBetweenLines);
   }
+  // Review R1: the first line of a form field value must stand on a line with printed text, such as its label. A value
+  // between two label lines could belong to either.
+  if (grouped.lines.some((line) => line.some((cell) => cell.firstLine) && line.every((cell) => cell.box || cell.field))) {
+    return unread(page.page, "form-field", UNREAD_TEXT.formField);
+  }
   const left = Math.min(...cells.map((cell) => cell.x));
   const small = SMALL_TEXT * medianHeight(cells);
   // The index of the last line with a box, from the top, or -1 (review R4).
@@ -323,6 +343,7 @@ function readPage(page: PdfPageText): PageRead {
     if (!text.shifted || index <= lastBoxLine || !line.every((cell) => cell.h < small)) return text;
     return { ...text, shifted: lineText(line, left, charWidthOf(line)).shifted };
   });
+  if (lines.some((line) => line.overlap)) return unread(page.page, "form-field", UNREAD_TEXT.formField);
   if (cells.some((cell) => cell.marks)) {
     if (lines.some((line) => line.capped)) return unread(page.page, "column-cap", UNREAD_TEXT.columnCap);
     if (lines.some((line) => line.shifted)) return unread(page.page, "column-shift", UNREAD_TEXT.columnShift);
