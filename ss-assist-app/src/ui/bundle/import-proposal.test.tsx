@@ -112,6 +112,9 @@ describe("The import proposal", () => {
     expect(confirm.disabled).toBe(false);
     expect(onConfirm).not.toHaveBeenCalled();
     expect(screen.getByText(/Confirm continues from it and creates nothing again/)).toBeTruthy();
+    // Task 14: Confirm writes the templates too, and no note says that templates have no step.
+    expect(screen.getByText(/lookups, endorsements, and templates/)).toBeTruthy();
+    expect(screen.queryByText(/Templates have no step/)).toBeNull();
     fireEvent.click(confirm);
     expect(onConfirm).toHaveBeenCalledTimes(1);
     rerender(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={view("running")} />);

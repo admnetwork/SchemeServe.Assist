@@ -22,6 +22,35 @@ const endorseSlot = { path: "actions.0.actionTypeId", idKind: "action-type" as c
 const documentAction = (value: string) => ({ actions: [{ actionTypeId: 23, parameters: [{ name: "DocumentName", value }] }] });
 const documentSlot = { path: "actions.0.actionTypeId", idKind: "action-type" as const, sourceId: 23, name: "Generate Document" };
 
+// The bytes of a synthetic template file. They are not a real PDF, which the import does not need.
+export const TEMPLATE_BYTES = new TextEncoder().encode("%PDF-synthetic");
+
+// A template record as Task 13 exports it: the create fields of DocumentTemplateInput and the file as base64.
+export const TEMPLATE_31_BODY = {
+  schemeId: 501,
+  insurerId: 7,
+  name: "Schedule",
+  standardHeader: true,
+  standardFooter: false,
+  useWatermark: false,
+  landscape: false,
+  pageNumbers: true,
+  topMargin: 10,
+  bottomMargin: null,
+  leftMargin: null,
+  rightMargin: null,
+  pageNumberMargin: null,
+  orderBy: 2,
+  enabled: true,
+  attachToEmail: true,
+  limitedToType: "Any",
+  limitedToStatus: null,
+  type: "PDF",
+  generationType: "FirstPremium",
+  generationStatus: "OnCover",
+  file: { fileExtension: "pdf", size: TEMPLATE_BYTES.byteLength, base64: btoa(String.fromCharCode(...TEMPLATE_BYTES)) },
+};
+
 export const RECORDS: BundleRecord[] = [
   { unit: { kind: "lookup", sourceId: 3 }, sourceIds: [{ path: "dataLookupId", idKind: "lookup", sourceId: 3 }], body: { displayName: "Synth Postcodes", columns: COLUMNS, rows: [] } },
   {
@@ -48,7 +77,15 @@ export const RECORDS: BundleRecord[] = [
     ],
     body: { schemeId: 501, insurerId: 9, identifier: "END2" },
   },
-  { unit: { kind: "template", sourceId: 31 }, sourceIds: [{ path: "documentTemplateId", idKind: "template", sourceId: 31 }], body: { name: "Schedule" } },
+  {
+    unit: { kind: "template", sourceId: 31 },
+    sourceIds: [
+      { path: "documentTemplateId", idKind: "template", sourceId: 31 },
+      { path: "schemeId", idKind: "scheme", sourceId: 501 },
+      { path: "insurerId", idKind: "insurer", sourceId: 7 },
+    ],
+    body: TEMPLATE_31_BODY,
+  },
   {
     unit: { kind: "question-set", sourceId: 900 },
     sourceIds: [
@@ -179,14 +216,15 @@ export const keyOf = (idKind: string, sourceId: SourceId | null, name?: string):
   return found.key;
 };
 
-// The choices that resolve every mapping that is not a template: create Calder Re, and create Synth Flood empty.
+// The choices that resolve every mapping: create Calder Re, and create Synth Flood empty. The held template 31 is
+// created by the template step (Task 14).
 export const RESOLVING: [string, MappingChoice][] = [
   [keyOf("insurer", 9), { kind: "create" }],
   [keyOf("lookup", 14), { kind: "create" }],
 ];
-// The units that stay blocked after RESOLVING: rule 45 (insurer 12, not on the scheme) and the two units that need a
-// template before Task 14.
-export const BLOCKED_UNITS = [planUnitKey({ kind: "rule", sourceId: 45 }), planUnitKey({ kind: "page", sourceId: "p-3" }), planUnitKey({ kind: "rule", sourceId: 46 })];
+// The unit that stays blocked after RESOLVING: rule 45 (insurer 12, not on the scheme). Before Task 14, page p-3 and
+// rule 46 were blocked too, because they need template 31.
+export const BLOCKED_UNITS = [planUnitKey({ kind: "rule", sourceId: 45 })];
 
 export function plan(choices: [string, MappingChoice][] = [], edits: Partial<ImportEdits> = {}): ImportPlan {
   const review = reviewMappings(MAPPINGS, new Map(choices), TARGET);
