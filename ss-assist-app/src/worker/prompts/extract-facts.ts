@@ -30,7 +30,7 @@ const RULES = [
   "8. Do not give an id. Code gives each fact its id.",
   "9. Do not invent a fact. Each fact comes from the submission.",
   "10. When the value is a short word or number that also occurs at other places of the submission, such as Yes, No, or 1, include its label in the quote, so that code can find the place of the fact. When the label and the value stand on the same line, give one quote from the label to the value, and copy the text between them exactly, for example \"Any claims in 5 years | No\". Only when the label stands on another line than the value, give the label as quote and the value in quoteMore. Each piece is exact text of the submission, in the order of the submission.",
-  '11. The transcript of a PDF writes each tick box as "[x]" or "[ ]". Copy the tick marks "[x]" and "[ ]" exactly where the transcript writes them, even when they stand in the middle of a label that runs on to the next line. When the label goes on after the marks, give the label text before the marks and the marks as quote, and the rest of the label as a piece in quoteMore. Never move the marks to the end of the label.',
+  '11. A value can stand in the middle of a label that runs on to the next line, such as an amount or tick marks. The transcript of a PDF writes each tick box as "[x]" or "[ ]". Copy the value exactly where the transcript writes it. When the label goes on after the value, give the text up to and including the value as quote, and the rest of the label as a piece in quoteMore. Never move the value to the end of the label.',
   "12. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 

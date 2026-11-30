@@ -519,7 +519,7 @@ function messageOf(issue: Draft): string {
     case "unresolved":
       return issue.state === "not mapped" ? "No question takes this fact." : "The model asked a question about this fact.";
     case "bad-replacement":
-      return "Only a later fact can replace this fact.";
+      return "Only a later fact that a question takes can replace this fact.";
     case "unknown-destination":
       return "The published set has no such question or part.";
     case "not-for-quote-type":
@@ -891,6 +891,23 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     if (gate !== null || !isCondition(fact, others, isChoiceQuestion, isNumberQuestion, optionsOf)) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
   }
 
+  // True when the fact has a mapped disposition, or a replacement by a fact that has one (Task 9p, sub-task 1). Code
+  // follows the chain of replacements. A loop, or a chain that ends in no mapped fact, gives false.
+  const endsMapped = (factId: string): boolean => {
+    const seen = new Set<string>();
+    const queue = [factId];
+    while (queue.length > 0) {
+      const id = queue.shift()!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const disposition of own.get(id) ?? []) {
+        if (disposition.state === "mapped") return true;
+        if (disposition.state === "replaced") queue.push(disposition.replacedBy);
+      }
+    }
+    return false;
+  };
+
   const context: Context = { behaviour, options };
   const dispositions: Disposition[] = [];
   let answers: MappedAnswer[] = [];
@@ -929,7 +946,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
         break;
       case "replaced": {
         const later = byId.get(disposition.replacedBy);
-        if (later === undefined || later.index <= index) {
+        if (later === undefined || later.index <= index || !endsMapped(disposition.replacedBy)) {
           issues.push({ kind: "bad-replacement", factId: fact.id, blocking: true });
         }
         dispositions.push(disposition);

@@ -35,17 +35,10 @@ describe("the extract-facts prompt", () => {
 
   // Task 9n, sub-task 6 (moved from the layout to the prompt, 2026-11-29): the transcript puts the tick boxes of a
   // wrapped label on the upper line of the pair. The model quoted the boxes after the last line of the label, and the
-  // quote check dropped the facts.
+  // quote check dropped the facts. Task 9p, sub-task 2 extends the rule to any value, with tick marks as one example.
   it("states the rule for tick marks in the middle of a label that wraps to the next line", () => {
     const fixed = extractFactsFixedPart();
-    for (const words of [
-      'Copy the tick marks "[x]" and "[ ]" exactly where the transcript writes them',
-      "even when they stand in the middle of a label that runs on to the next line",
-      "give the label text before the marks and the marks as quote, and the rest of the label as a piece in quoteMore",
-      "Never move the marks to the end of the label",
-    ]) {
-      expect(fixed).toContain(words);
-    }
+    for (const words of ["such as an amount or tick marks", 'The transcript of a PDF writes each tick box as "[x]" or "[ ]"']) expect(fixed).toContain(words);
   });
 
   // Task 9p, sub-task 2: a wrapped label can hold any value on its first line, such as an amount. The model quoted the
