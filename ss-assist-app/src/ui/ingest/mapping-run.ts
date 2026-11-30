@@ -59,10 +59,17 @@ export type UnitFailure = { kind: UnitFailureKind; durationMs: number; code?: nu
 // The kinds that a second call with the same body may fix. A too-large unit, 403, and 401 fail again.
 export const UNIT_RETRY_KINDS: ReadonlySet<UnitFailureKind> = new Set(["unavailable", "rate-limited", "bad-reply", "failed"]);
 
-// The wait before the automatic retry of a unit (Task 9o). The first retry of a job waits firstDelayMs. Each later retry
+// The waits before the automatic retry of a unit (Task 9o). The first retry of a job waits firstDelayMs. Each later retry
 // of the same job waits stepMs more, so that the units of a batch that failed together do not call again at the same
-// moment. The tests of the UI set the waits to 0.
-export const UNIT_RETRY = { firstDelayMs: 5_000, stepMs: 2_000 };
+// moment. The steps stop at maxSteps, so no unit waits more than 15 s.
+export type RetryWaits = { firstDelayMs: number; stepMs: number; maxSteps?: number };
+
+export const UNIT_RETRY: Readonly<Required<RetryWaits>> = Object.freeze({ firstDelayMs: 5_000, stepMs: 2_000, maxSteps: 5 });
+
+// The wait before the retry of a job that already made `retries` retries.
+export function retryWait(waits: RetryWaits, retries: number): number {
+  return waits.firstDelayMs + waits.stepMs * Math.min(retries, waits.maxSteps ?? UNIT_RETRY.maxSteps);
+}
 
 // A fact that code dropped because its quote is not in the submission: its quote, joined from its pieces, its value,
 // and its label when the model gave one. The note of dropped facts shows it as information only (Task 9j). It stays in
@@ -135,6 +142,8 @@ export type MappingInput = {
   signal: AbortSignal;
   // A unit call gave 401. The caller ends the session, as for the convert route.
   onSessionEnded?: () => void;
+  // The waits before the retry of a unit. UNIT_RETRY when absent. A test can give shorter waits.
+  retryWaits?: RetryWaits;
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -334,6 +343,8 @@ export type UnitsInput = {
   units: readonly Unit[];
   onProgress: (progress: MappingProgress) => void;
   onSessionEnded?: () => void;
+  // UNIT_RETRY when absent.
+  retryWaits?: RetryWaits;
 };
 
 // The map-submission calls of a job, at most UNIT_PARALLEL_LIMIT at one time. A call that failed with a kind of
@@ -359,7 +370,7 @@ export async function mapUnits(input: UnitsInput): Promise<{ results: UnitResult
     let outcome = await mapUnit(send, signal, job, unit, number);
     const first = outcome.call.kind === "unit" ? outcome.call.failure : null;
     if (first !== null && UNIT_RETRY_KINDS.has(first.kind) && current() && !signal.aborted) {
-      const delay = UNIT_RETRY.firstDelayMs + UNIT_RETRY.stepMs * retries;
+      const delay = retryWait(input.retryWaits ?? UNIT_RETRY, retries);
       retries += 1;
       retrying.add(number);
       report();
@@ -468,7 +479,7 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
   if (!slice.ok) return { ok: false, text: MAPPING_TEXT.tooLarge };
 
   const job: UnitJob = { submission, facts: facts.map(({ id, label, value, quote }) => ({ id, label, value, quote })) };
-  const mapped = await mapUnits({ send, signal: input.signal, current, job, units: slice.units, onProgress, onSessionEnded: input.onSessionEnded });
+  const mapped = await mapUnits({ send, signal: input.signal, current, job, units: slice.units, onProgress, onSessionEnded: input.onSessionEnded, retryWaits: input.retryWaits });
   if (!current()) return null;
   calls.push(...mapped.calls);
   const unitResults = mapped.results;

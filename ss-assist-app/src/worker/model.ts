@@ -311,10 +311,10 @@ function errorKind(error: unknown): ModelErrorKind {
   return "failed";
 }
 
-// A Workers AI error code has 4 digits. The message gives it at the start, after the error names, as in
+// A Workers AI error code has 4 digits. The message gives it at the start, after at most one error name, as in
 // "AiError: 5007: ..." or "3040: ...". Digits at another place in the message can be model or request text, so the
-// adapter does not read them.
-const LEADING_CODE = /^\s*(?:[A-Za-z]\w*:\s*)*([1-9]\d{3})\s*:/;
+// adapter does not read them. "Error: Invalid: 2024: ..." gives no code.
+const LEADING_CODE = /^\s*(?:[A-Za-z]\w*:\s*)?([1-9]\d{3})\s*:/;
 
 function codeOf(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isInteger(value) && value >= 1000 && value <= 9999) return value;
