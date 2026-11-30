@@ -48,6 +48,20 @@ describe("the extract-facts prompt", () => {
     }
   });
 
+  // Task 9p, sub-task 2: a wrapped label can hold any value on its first line, such as an amount. The model quoted the
+  // label first and the value last, and the quote check dropped the fact.
+  it("states the rule for any value in the middle of a label that wraps to the next line", () => {
+    const fixed = extractFactsFixedPart();
+    for (const words of [
+      "A value can stand in the middle of a label that runs on to the next line",
+      "Copy the value exactly where the transcript writes it",
+      "When the label goes on after the value, give the text up to and including the value as quote, and the rest of the label as a piece in quoteMore",
+      "Never move the value to the end of the label",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
   // Task 9m, sub-task 4: a short value such as "No" or "1" occurs at many places, so its quote opens the wrong row. The
   // quote then takes the label and the value as pieces.
   it("states the rule for a short value that also occurs at other places of the submission", () => {
