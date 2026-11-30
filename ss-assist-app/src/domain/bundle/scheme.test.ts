@@ -839,7 +839,9 @@ describe("reason codes", () => {
     expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, reason: LOOKUP_UNMOVED_TEXT.forbidden, code: "lookup:forbidden" });
     expect(reference(manifest, "lookup", 3302)).toMatchObject({ reason: LOOKUP_UNMOVED_TEXT.forbidden, code: "lookup:forbidden" });
     for (const item of [...manifest.references, ...manifest.unmoved]) {
-      if (item.reason !== undefined) expect(item.code, item.reason).toBe(reasonCodeOf(item.reason));
+      if (item.reason === undefined) continue;
+      expect(item.code, item.reason).toBeDefined();
+      expect(item.code, item.reason).toBe(reasonCodeOf(item.reason));
     }
   });
 

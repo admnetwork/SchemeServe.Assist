@@ -286,6 +286,19 @@ describe("buildImportPlan: review fixes", () => {
     expect(built.steps.find(({ key }) => key === "rules:rules-2.json")?.dependsOn).toContain(7);
   });
 
+  it("leaves out a unit that names a held risk group when the bundle has no question-set unit to create it", () => {
+    const held = extraRule(49, 7, [{ path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 11, match: "11", at: 0 }], {
+      actions: [{ actionTypeId: 3, parameters: [{ name: "RiskGroup", value: "11" }] }],
+    });
+    const built = variantPlan(
+      { dropKinds: ["question-set", "page"], records: (records) => [...records, held.record], units: [held.unit] },
+      () => RESOLVING,
+      () => ({ leftOutUnits: BLOCKED_UNITS }),
+    );
+    const out = [...built.leftOut.map(({ label }) => label), ...built.blocked.map(({ label }) => label)];
+    expect(out).toContain("Rule 49");
+  });
+
   for (const [label, insurerId, choices] of [
     ["a created insurer", 9, RESOLVING],
     ["a matched insurer", 7, RESOLVING],

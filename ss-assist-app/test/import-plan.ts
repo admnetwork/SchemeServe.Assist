@@ -199,14 +199,16 @@ export function reviewOf(choices: [string, MappingChoice][] = []) {
 
 // A variant of the fixture: changed records and references, mapped again against the same target.
 export function variantPlan(
-  change: { records?: (records: BundleRecord[]) => BundleRecord[]; references?: Manifest["references"]; units?: ManifestUnit[] },
+  change: { records?: (records: BundleRecord[]) => BundleRecord[]; references?: Manifest["references"]; units?: ManifestUnit[]; dropKinds?: readonly string[] },
   choices: (keyOf: (idKind: string, sourceId: SourceId | null) => string) => [string, MappingChoice][] = () => [],
   edits: (keyOf: (idKind: string, sourceId: SourceId | null) => string) => Partial<ImportEdits> = () => ({}),
 ): ImportPlan {
-  const records = change.records ? change.records(RECORDS.map((record) => structuredClone(record))) : RECORDS;
+  const dropped = (kind: string) => change.dropKinds?.includes(kind) === true;
+  const kept = RECORDS.filter((record) => !dropped(record.unit.kind));
+  const records = change.records ? change.records(kept.map((record) => structuredClone(record))) : kept;
   const manifest: Manifest = {
     ...MANIFEST,
-    units: [...MANIFEST.units, ...(change.units ?? [])],
+    units: [...MANIFEST.units.filter((unit) => !dropped(unit.kind)), ...(change.units ?? [])],
     references: [...MANIFEST.references, ...(change.references ?? [])],
   };
   const mappings = buildMappings(manifest, records, TARGET);
