@@ -53,6 +53,27 @@ describe("the local file source", () => {
     // A scheme with no file gives no rows.
     expect(await source.localConventionSource().rows("labs", 71616)).toBeNull();
   });
+
+  // Task 9x: the source reads the file of any scheme in the folder, not only 2313.
+  it("gives the rows of each scheme file in the folder", async () => {
+    const source = await load("1");
+    const pi = await source.localConventionSource().rows("labs", 7452);
+    expect(pi?.name).toBe("dev-conventions/7452.json");
+    expect(pi?.rows.map((row) => row.question)).toEqual(["Jurisdiction", "TerritorialLimits", "PIBusinessDescYN", "CoInsurance", "PIFireExcess"]);
+    const household = await source.localConventionSource().rows("labs", 15070);
+    expect(household?.name).toBe("dev-conventions/15070.json");
+    expect(household?.rows.map((row) => [row.question, row.value])).toEqual([
+      ["3829Outbuildings", "No"],
+      ["Freehold", "Freehold"],
+      ["CurrentInsurance", "Yes"],
+    ]);
+  });
+
+  it("finds a file by its whole scheme id, not by the end of a longer name", async () => {
+    const source = await load("1");
+    const files = { "../../../dev-conventions/17452.json": () => Promise.resolve([]) };
+    expect(await source.localConventionSource(files).rows("labs", 7452)).toBeNull();
+  });
 });
 
 describe("the scheme lookup source", () => {
