@@ -1118,6 +1118,30 @@ Status: built, not merged. Branch `feat/slice-5-done-group`, 2026-11-30. Planned
 
 **Found, not changed:** in the sample, an answer to the required YearBuilt also closes the Invalid decision that the last check gave for YearBuilt. Done then shows two rows for one question. This comes from `resolveDecisions`, not from the layout.
 
+#### Task 9ab: Accepted values put questions out of play
+
+Status: built, not merged (branch `fix/slice-5-accepted-in-play`, 2026-11-30). Found in Nic's labs run on scheme 2313.
+
+**Symptoms.**
+1. Nic accepted the worked-out value 3 on `2313yearstradingatthisaddress`. D17 "Invalid: PrevExperience" with Core's message "This question is required for PrevExperience" stayed. The trigger shows `PrevExperience` when the answer EQUALs 0, with the data type Decimal. An empty answer reads as 0.
+2. Nic accepted the convention "Not yet assessed" on `2313SontheDDB`. The decision for `SOTDDetails` stayed.
+
+**Cause of symptom 1.** The check runs by itself only when no decision is open. So the last result was the check from before the accept, and it called `PrevExperience` required. The accepted value put `PrevExperience` out of play. So `checkMapping` gave no Required decision for it, and `resolveDecisions` made an Invalid decision from the old message. `withoutAnsweredSince` (Task 9y) removes only the message of a question that the person answered. It keeps the message of a question that left play because another answer changed.
+
+**Hypotheses that the tests rejected.**
+- The accepted values reach the in-play check. `decided` in `useIngest` holds the sources `person`, `clef`, `derived`, and `convention`, and `checkMapping` reads them.
+- The data lookup column has no effect. Core reads no data lookup for a Decimal rule (`IsDecimalMatch`, RES:378-416). VD sets `TestLookup`, but only `IsLookupMatch` reads it. `rule-match.ts` does the same.
+
+**Symptom 2 is Core's behaviour, not a fault.** Core reads an answer that is not a number as 0 (RES:380-384). The 2313 trigger Decimal EQUAL 0 on `2313SontheDDB` is true for "Not yet assessed", and also for "Exempt" and the three Scotland options. So `SOTDDetails` stays in play, and Core asks for it. The Shown because line names the value "Not yet assessed" from the convention. Nic decides whether the scheme trigger must change.
+
+**Fix.** `dry-run.ts`: `withoutLeftPlay` removes the message of a question that left play since the check. The local in-play check must put the question in play, or possibly in play, for the answers that the check sent, and out of play for the current answers. When code called the question not in play also for the sent answers, the message of Core stays. `useIngest` applies it after `withoutAnsweredSince`. The current answers are the layers of the Shown because line: the defaults, the first answer of each name of the facts that the person did not mark as not needed, and the decided answers.
+
+**Tests:** RED commit `73c3b86d`. `src/domain/ingest/accepted-in-play.test.ts`: 3 `checkMapping` tests (the rejected hypothesis 1, and a choice that is not a number), 4 `withoutLeftPlay` tests. `src/ui/ingest/model-mapping.test.tsx`: "shows no decision for a question that an answer put out of play since the last check".
+
+**Open points:**
+- Nic checks D17 in his next labs run on 2313.
+- The manual form keeps an old message with the time of its check, as before.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.

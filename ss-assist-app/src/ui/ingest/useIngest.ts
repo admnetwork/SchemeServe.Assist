@@ -5,7 +5,8 @@ import { getDataLookup } from "../../client/data-lookups";
 import { initialise, validateAll } from "../../client/quote";
 import { getQuestionSetById } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
-import { checkMapping, isTickMarks } from "../../domain/ingest/check-mapping";
+import { checkMapping, firstAnswers, isTickMarks } from "../../domain/ingest/check-mapping";
+import { foldedAnswers } from "../../domain/ingest/in-play";
 import type { CoverField, Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
@@ -20,7 +21,7 @@ import type { Source } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
 import { summarizeQuestionSet } from "../../domain/question-set/summary";
 import type { QuestionSet } from "../../domain/question-set/types";
-import { withoutAnsweredSince, type DryRun, type InvalidQuestion } from "../../domain/quote/dry-run";
+import { withoutAnsweredSince, withoutLeftPlay, type DryRun, type InvalidQuestion } from "../../domain/quote/dry-run";
 import {
   choiceOptionsOf,
   localDate,
@@ -487,10 +488,24 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         : null,
     [loaded, reviewSource, submissionText, quoteType, defaults, decided],
   );
+  // A fact that the person marked as not needed gives no answer and no cover date (review R3 of Task 9n).
+  const unmarked = useMemo(() => (mapped === null ? null : withoutMarked(mapped, notNeeded)), [mapped, notNeeded]);
   // The decisions of the review. Each keeps its number, and a closed decision stays visible (review.ts).
   // A message of Core for a question that the person answered after the check is stale, so it gives no review decision
   // and no message on a review decision (Task 9y). The check runs by itself only when no decision is open, so a result can be old.
-  const latestResult = useMemo(() => (checked === null ? null : withoutAnsweredSince(checked.result, checked.answers, decided)), [checked, decided]);
+  // A message of a question that left play since the check is stale too (Task 9ab). The current answers are the layers
+  // of the Shown because line: the defaults, the first answer of each name of the facts, and the decided answers.
+  const latestResult = useMemo(() => {
+    if (checked === null) return null;
+    const answered = withoutAnsweredSince(checked.result, checked.answers, decided);
+    if (!loaded || unmarked === null) return answered;
+    const current = foldedAnswers(
+      defaults,
+      firstAnswers(unmarked.answers).map((answer) => [answer.name, answer.value] as const),
+      decided,
+    );
+    return withoutLeftPlay(answered, loaded.set, quoteType, checked.answers, current);
+  }, [checked, decided, loaded, unmarked, defaults, quoteType]);
   // The scheme conventions that code can use, and the count of rows that it cannot use (Task 9u).
   const conventions = useMemo(
     () => (loaded && conventionRead ? checkConventions(conventionRead.read.rows, loaded.set, quoteType, reviewLookups) : null),
@@ -513,8 +528,6 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // conflict, the first gives the value until the person picks one. An answer whose question left play leaves the body,
   // as checkMapping does for a mapped fact (slice 5 Task 14). The draft keeps it, so it comes back with its question.
   // The check and the write send this one body.
-  // A fact that the person marked as not needed gives no answer and no cover date (review R3 of Task 9n).
-  const unmarked = useMemo(() => (mapped === null ? null : withoutMarked(mapped, notNeeded)), [mapped, notNeeded]);
   const sendDraft = useMemo(() => {
     let merged: QuoteDraft = draft;
     if (unmarked !== null) {

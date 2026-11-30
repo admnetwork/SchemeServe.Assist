@@ -81,7 +81,10 @@ const TRADE_LOOKUP_PATH = `/datalookups/${TRADE_LOOKUP_ID}`;
 // With choice, the extra page also has a short drop-down, "Kind of glass work", that a fact can misfit.
 // With gate, the extra page also has a required FileLookup gate, Trade_Kind, and a percentage that its label "Designers"
 // shows (Task 9y).
-function questionSet(late = false, choice = false, gate = false) {
+// With years, the extra page also has a required choice, Years_Here, and a required detail, Prev_Work, that a Decimal
+// EQUAL 0 rule on a data lookup column of Years_Here shows. An empty answer reads as 0, so the detail shows until the
+// person gives another number (Task 9ab).
+function questionSet(late = false, choice = false, gate = false, years = false) {
   const set = sampleReviewSet();
   const trades = Array.from({ length: 256 }, (_, index) => ({ key: `Trade ${index + 1}`, value: `Trade ${index + 1}` }));
   const extra = [
@@ -104,6 +107,11 @@ function questionSet(late = false, choice = false, gate = false) {
     );
     triggers.push(show("Design_Share", rule("Trade_Kind", "EQUAL", "String", "Designers")));
   }
+  if (years) {
+    const counts = ["0", "1", "2", "3", "4", "5", "5+"].map((value) => ({ key: value, value }));
+    extra.push(q("Years_Here", "DropDown", { required: true, text: "Years at this address?", options: counts }), q("Prev_Work", "TextArea", { required: true, text: "Earlier experience in the trade" }));
+    triggers.push(show("Prev_Work", rule("Years_Here", "EQUAL", "Decimal", "0", "DATALOOKUP_ID_9001")));
+  }
   if (choice) extra.push(q("Glass_Kind", "DropDown", { text: "Kind of glass work", options: [{ key: "Blown", value: "Blown" }, { key: "Stained", value: "Stained" }] }));
   set.questionPages.push(page("Extra", extra, triggers, { pageTitle: "Extra details" }));
   return { ...set, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
@@ -115,10 +123,13 @@ function scheme() {
 
 type Body = { answers: { questionName: string; value: string }[] };
 
-function checkReply(body: Body, gate = false) {
+function checkReply(body: Body, gate = false, years = false) {
   const values = new Map(body.answers.map((answer) => [answer.questionName, answer.value]));
   const required = (name: string) => ((values.get(name) ?? "") === "" ? { isVisible: true, isValid: false, validationError: "This question is required" } : { isVisible: true, isValid: true });
-  const questions: Record<string, unknown> = { YearBuilt: required("YearBuilt"), ...(gate ? { Trade_Kind: required("Trade_Kind") } : {}) };
+  // Core reads a text that is not a number as 0 (RES:380-384).
+  const yearsZero = Number(values.get("Years_Here") ?? "") === 0 || Number.isNaN(Number(values.get("Years_Here")));
+  const yearQuestions = years ? { Years_Here: required("Years_Here"), Prev_Work: yearsZero ? required("Prev_Work") : { isVisible: false, isValid: true } } : {};
+  const questions: Record<string, unknown> = { YearBuilt: required("YearBuilt"), ...(gate ? { Trade_Kind: required("Trade_Kind") } : {}), ...yearQuestions };
   const valid = Object.values(questions).every((entry) => (entry as { isValid: boolean }).isValid);
   return { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, status: valid ? "Valid" : "Invalid", pages: {}, questions };
 }
@@ -155,6 +166,8 @@ type ActOptions = {
   choice?: boolean;
   // The set with the FileLookup gate Trade_Kind (questionSet, Task 9y).
   gate?: boolean;
+  // The set with Years_Here and Prev_Work (questionSet, Task 9ab).
+  years?: boolean;
   extract?: () => Response | Promise<Response>;
   // The reply of the unit whose first page is pageId.
   unit?: (pageId: string, body: ActBody) => Response | Promise<Response> | undefined;
@@ -210,12 +223,12 @@ function routes(options: ActOptions = {}) {
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${DEV}/schemes/`]: () => json(200, { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [scheme()] }),
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
-    [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, questionSet(options.late, options.choice, options.gate)),
-    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, questionSet(options.late, options.choice, options.gate)),
-    [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, questionSet(options.late, options.choice, options.gate)),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, questionSet(options.late, options.choice, options.gate, options.years)),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, questionSet(options.late, options.choice, options.gate, options.years)),
+    [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, questionSet(options.late, options.choice, options.gate, options.years)),
     [`${DEV}${INITIALISE_PATH}`]: () =>
       json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: [...sampleReviewDefaults(), ...(options.late ? [{ questionName: "Shop_Kind", value: "Shop" }] : [])], quoteType: "First Premium", quoteStage: "Quote" }),
-    [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body, options.gate)),
+    [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body, options.gate, options.years)),
     [`${DEV}${TRADE_LOOKUP_PATH}`]: () =>
       json(200, { dataLookupId: TRADE_LOOKUP_ID, rowCount: 3, rows: [{ items: ["Builders", "B"] }, { items: ["Designers", "D"] }, { items: ["Surveyors", "S"] }] }),
   };
@@ -606,6 +619,28 @@ describe("the model in the UI", () => {
     await settle();
     expect(proposalPanel().getAllByRole("group", { name: gateName })).toHaveLength(1);
     expect(proposalPanel().queryByText("This question is required for Trade_Kind")).toBeNull();
+  });
+
+  // Task 9ab (Nic's labs run, 2026-11-30): an answer puts another question out of play. The message of the check before
+  // the answer does not show for that question, and no decision stays for it.
+  it("shows no decision for a question that an answer put out of play since the last check", async () => {
+    const api = await openReview(routes({ years: true }));
+    const checks = () => api.calls.filter((call) => call.url === `${DEV}${CHECK_PATH}`).map((call) => (JSON.parse(String(call.init.body)) as Body).answers);
+    await waitFor(() => expect(checks()).toHaveLength(1));
+    await settle();
+    expect(decisionNames().some((name) => /^D\d+ Prev_Work$/.test(name))).toBe(true);
+    const years = within(proposalPanel().getByRole("group", { name: /^D\d+ Years_Here$/ }));
+    fireEvent.change(years.getByLabelText("Years at this address?"), { target: { value: "3" } });
+    await settle();
+    expect(within(proposalPanel().getByRole("group", { name: /^D\d+ Years_Here$/ })).getByText("Answered by you")).toBeTruthy();
+    expect(decisionNames().some((name) => /^D\d+ Prev_Work$/.test(name))).toBe(false);
+    // A check with the current answers sends the answer and no Prev_Work.
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Check now anyway" }));
+    await waitFor(() => expect(checks()).toHaveLength(2));
+    expect(checks()[1]).toContainEqual({ questionName: "Years_Here", value: "3" });
+    expect(checks()[1]!.some((answer) => answer.questionName === "Prev_Work")).toBe(false);
+    await settle();
+    expect(decisionNames().some((name) => /^D\d+ Prev_Work$/.test(name))).toBe(false);
   });
 
   it("aborts the calls in flight when the person removes the submission", async () => {
