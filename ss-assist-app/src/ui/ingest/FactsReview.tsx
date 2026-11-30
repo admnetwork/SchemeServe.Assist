@@ -4,6 +4,7 @@ import type { IssueFact } from "../../domain/ingest/review";
 import { plural } from "../text";
 import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
+import { showFactRow } from "./show-fact";
 import { QuotePlaces } from "./QuotePlaces";
 import { reviewText } from "./review-text";
 import { VisionMarks } from "./VisionMarks";
@@ -218,6 +219,10 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
               onSelect={() => ingest.select(decision.factIds)}
               onKeyDown={onKeyDown(decision.key, index)}
               onAcceptClef={() => ingest.acceptClef(decision.key)}
+              onShowFact={(factId) => {
+                ingest.select([factId]);
+                showFactRow(factId);
+              }}
               selected={sameIds(decision.factIds, selected)}
             />
           </li>
@@ -305,7 +310,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
                 <ul className="manual-form__rows">
                   {page.facts.map((fact, index) => (
                     // Each part of a split fact has its own row with the same fact id (T9e).
-                    <li key={`${fact.id} ${index}`}>
+                    <li key={`${fact.id} ${index}`} data-fact-id={fact.id}>
                       <FactRow fact={fact} selected={sameIds([fact.id], selected)} onSelect={() => ingest.select([fact.id])} />
                     </li>
                   ))}

@@ -19,6 +19,11 @@ import { pageInScope, quoteScope, type QuoteScope, type QuoteType, type ScopedQu
 // result on that route, and it is left out.
 //
 // A load error makes Core refuse the whole set before it works out any trigger. Then each question is unknown.
+//
+// Task 9s: on request, each question in play that a Show trigger brings into play gets its reason (shownBy). Code
+// evaluates the triggers once more on the final state, as IVS does, and keeps each condition that is true. A reason is
+// given only when code is certain: no reason after a load error or a loop, for a question that is only possibly in
+// play, or for a state that a Hide trigger takes part in.
 
 export type { QuoteType } from "./set-behaviour";
 
@@ -83,6 +88,14 @@ export type InPlayIssue =
   // A trigger rule has no test question. TryGetValue(null) throws at VD:794-795.
   | { kind: "rule-without-test-question"; trigger: "question" | "page"; target: string };
 
+// One condition of a trigger that is true for the answers: the answer name that the rule read, with the row suffix
+// of the cell, and the value that it read. An empty value means no answer.
+export type InPlayCondition = { name: string; value: string };
+
+// One branch of the reason of a question in play. "question": one Show trigger of the question, or of its multi-row
+// parent, whose rules are all true. "page": the Show triggers of its page, which all hold. Any one branch is enough.
+export type InPlayReason = { via: "question" | "page"; conditions: InPlayCondition[] };
+
 export type InPlayQuestion = {
   // The answer name: the form name, or "<parent>_<column>", with the row suffix.
   name: string;
@@ -94,6 +107,10 @@ export type InPlayQuestion = {
   parent: string | null;
   controlType: string | null;
   required: boolean;
+  // Present only when the caller asks for the reasons, and code is certain that a Show trigger brings the question
+  // into play. A question with no trigger has none. The branches are in the order of the triggers, and the conditions
+  // of a branch in the order of the rules.
+  shownBy?: InPlayReason[];
 };
 
 export type InPlayResult = {
@@ -107,6 +124,8 @@ export type InPlayResult = {
 export type InPlayOptions = {
   // The time that the date tokens "[Now]" and "today" stand for (RES:20, RES:339-343).
   now?: Date;
+  // True: give the reason of each question in play that a Show trigger brings into play (Task 9s).
+  reasons?: boolean;
 };
 
 // The text of TABLE_ROW_HTML_SUFFIX and TABLE_ROW_COUNT_SUFFIX. SchemeServe.QuoteApi/Models/SchemeServeObjects/TableChild.cs:8-10.
@@ -260,7 +279,8 @@ class Visibility {
   }
 
   // RES:84-188, with the visibility checks of RES:111-127. A trigger rule has no wrapper question.
-  private singleRuleMatch(trigger: CoreTrigger, rule: CoreRule, isTarget: boolean, suffix: string | null): Tri {
+  // trace, when given, gets the name and the value that the rule read when the result is true.
+  private singleRuleMatch(trigger: CoreTrigger, rule: CoreRule, isTarget: boolean, suffix: string | null, trace?: InPlayCondition[]): Tri {
     const name = (rule.testQuestionField ?? rule.testQuestionName) + (suffix ?? "");
     let gate: Tri = true;
     if (!isTarget && this.questions.has(name)) gate = this.questions.get(name) ?? true;
@@ -268,31 +288,39 @@ class Visibility {
     const answer = this.answers.get(fold(name)) ?? "";
     const match = matchAnswer(rule.source, answer, this.now);
     if (!match.known) this.report(trigger, rule, match.reason);
-    return gated(gate, match.known ? match.value : "unknown");
+    const result = gated(gate, match.known ? match.value : "unknown");
+    if (result === true) trace?.push({ name, value: answer });
+    return result;
   }
 
   // RES:27-82.
-  private isMatch(trigger: CoreTrigger, rule: CoreRule, isTarget: boolean, suffix: string | null): Tri {
+  // For a rule on any row, trace gets the first row that matches, the row that ends the loop.
+  private isMatch(trigger: CoreTrigger, rule: CoreRule, isTarget: boolean, suffix: string | null, trace?: InPlayCondition[]): Tri {
     if (rule.testIsMultiRow) {
       if (suffix === null) {
         const suffixes = this.indexes.get(rule.parentQuestionName ?? "");
         if (suffixes !== undefined) {
           let any: Tri = false;
           for (const rowSuffix of suffixes) {
-            any = or(any, this.singleRuleMatch(trigger, rule, isTarget, rowSuffix));
-            if (any === true) return true;
+            const row: InPlayCondition[] = [];
+            any = or(any, this.singleRuleMatch(trigger, rule, isTarget, rowSuffix, row));
+            if (any === true) {
+              trace?.push(...row);
+              return true;
+            }
           }
           return any;
         }
       } else {
-        return this.singleRuleMatch(trigger, rule, isTarget, suffix);
+        return this.singleRuleMatch(trigger, rule, isTarget, suffix, trace);
       }
     }
-    return this.singleRuleMatch(trigger, rule, isTarget, null);
+    return this.singleRuleMatch(trigger, rule, isTarget, null, trace);
   }
 
   // IVS:325-377.
-  private calculate(trigger: CoreTrigger, suffix: string | null): Tri {
+  // trace, when given, gets the true condition of each rule. It is complete only when every rule is true.
+  private calculate(trigger: CoreTrigger, suffix: string | null, trace?: InPlayCondition[]): Tri {
     let gate: Tri = true;
     if (this.pages.has(trigger.pageName)) gate = and(gate, this.pages.get(trigger.pageName) ?? true);
     if (this.questions.has(trigger.parentQuestionName)) gate = and(gate, this.questions.get(trigger.parentQuestionName) ?? true);
@@ -302,7 +330,7 @@ class Visibility {
       const isTarget =
         rule.testQuestionName === trigger.target ||
         (trigger.targetIsMultiRow && rule.testQuestionName === `${trigger.parentQuestionName}_${trigger.target}`);
-      allMatch = and(allMatch, this.isMatch(trigger, rule, isTarget, suffix));
+      allMatch = and(allMatch, this.isMatch(trigger, rule, isTarget, suffix, trace));
       if (allMatch === false) break;
     }
     const visible: Tri = allMatch === "unknown" ? "unknown" : allMatch ? trigger.action === "Show" : trigger.action === "Hide";
@@ -348,6 +376,46 @@ class Visibility {
     return changed;
   }
 
+  // The branches of a question state, after the loop. Each trigger that writes the state must be a Show trigger, as
+  // the state is then the OR of the triggers (IVS:186-281). Each trigger that is true is a branch. A name that the
+  // triggers of more than one target write gets no reason.
+  questionReason(name: string, questionTriggers: ReadonlyMap<string, CoreTrigger[]>): InPlayReason[] | undefined {
+    let writers: { trigger: CoreTrigger; suffix: string | null }[] | undefined;
+    for (const triggers of questionTriggers.values()) {
+      const own: { trigger: CoreTrigger; suffix: string | null }[] = [];
+      for (const trigger of triggers) {
+        const suffixes = trigger.targetIsMultiRow ? this.indexes.get(trigger.parentQuestionName) : undefined;
+        if (suffixes !== undefined) {
+          for (const suffix of suffixes) if (trigger.target + suffix === name) own.push({ trigger, suffix });
+        } else if (trigger.target === name) {
+          own.push({ trigger, suffix: null });
+        }
+      }
+      if (own.length === 0) continue;
+      if (writers !== undefined) return undefined;
+      writers = own;
+    }
+    if (writers === undefined || writers.some(({ trigger }) => trigger.action !== "Show")) return undefined;
+    const branches: InPlayReason[] = [];
+    for (const { trigger, suffix } of writers) {
+      const conditions: InPlayCondition[] = [];
+      if (this.calculate(trigger, suffix, conditions) === true) branches.push({ via: "question", conditions });
+    }
+    return branches.length > 0 ? branches : undefined;
+  }
+
+  // The branch of a page state, after the loop. Each trigger of the page writes the state in turn, and each reads the
+  // state that the trigger before it wrote (IVS:291-316, IVS:325-377). So a page in play needs every trigger to be
+  // true, and every trigger must be a Show trigger. The conditions of all triggers form one branch.
+  pageReason(triggers: readonly CoreTrigger[] | undefined): InPlayReason[] | undefined {
+    if (triggers === undefined || triggers.length === 0 || triggers.some((trigger) => trigger.action !== "Show")) return undefined;
+    const conditions: InPlayCondition[] = [];
+    for (const trigger of triggers) {
+      if (this.calculate(trigger, null, conditions) !== true) return undefined;
+    }
+    return [{ via: "page", conditions }];
+  }
+
   stateKey(): string {
     return JSON.stringify([[...this.questions], [...this.pages]]);
   }
@@ -366,6 +434,20 @@ function visibilityOf(state: Visibility, scoped: ScopedQuestion, suffix: string)
     if (parent !== undefined) visible = parent;
   }
   return visible;
+}
+
+// The reason of a question in play, in the order of visibilityOf: its own state, else its multi-row parent, else its
+// page.
+function reasonOf(state: Visibility, built: Built, scoped: ScopedQuestion, row: string | null): InPlayReason[] | undefined {
+  const name = scoped.name + (row ?? "");
+  const own = state.questions.get(name);
+  if (own !== undefined) return own === true ? state.questionReason(name, built.questionTriggers) : undefined;
+  if (scoped.parent !== null) {
+    const parent = state.questions.get(scoped.parent);
+    if (parent !== undefined) return parent === true ? state.questionReason(scoped.parent, built.questionTriggers) : undefined;
+  }
+  if (state.pages.get(scoped.pageId) !== true) return undefined;
+  return state.pageReason(built.pageTriggers.get(scoped.pageId));
 }
 
 // The row suffixes that the check validates for a column: each suffix of its multi-row question, except "_Row0" of a
@@ -443,6 +525,10 @@ export function questionsInPlay(
         required: scoped.required,
       };
       const visible = loop || loadError ? "unknown" : visibilityOf(state, scoped, row ?? "");
+      if (visible === true && options.reasons === true) {
+        const shownBy = reasonOf(state, built, scoped, row);
+        if (shownBy !== undefined) entry.shownBy = shownBy;
+      }
       if (visible === true) questions.push(entry);
       else if (visible === "unknown") unknown.push(entry);
     }
