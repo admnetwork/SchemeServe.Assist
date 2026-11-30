@@ -360,7 +360,8 @@ function foldMarks(line: string): string {
 export type VisionRead = { unread: UnreadPage; lines: readonly string[]; checked: boolean };
 
 // The place of a page that the vision model read, in the merged text: from its header to the end of its last line.
-export type VisionPage = { page: number; start: number; end: number; checked: boolean };
+// file is the name of the PDF of a bundle that holds the page (Task 18g). A single PDF has no file.
+export type VisionPage = { page: number; start: number; end: number; checked: boolean; file?: string };
 
 export type VisionMerge = { text: string; pages: VisionPage[]; tooLong: number[] };
 
@@ -429,7 +430,7 @@ export function mergeVisionPages(text: string, reads: readonly VisionRead[], max
 }
 
 // The mark of a fact whose quote is on a page that the vision model read: the page, and whether code checked it.
-export type VisionMark = { page: number; checked: boolean };
+export type VisionMark = { page: number; checked: boolean; file?: string };
 
 // The mark of a quote: the first page that the vision model read and that the quote overlaps, or null (review O1). The
 // mark is not checked when any page that the quote overlaps is not checked. The quote is a QuoteSpan of review.ts,
@@ -438,5 +439,6 @@ export function visionMarkOf(pages: readonly VisionPage[] | undefined, quote: { 
   if (pages === undefined || quote === null) return null;
   const overlapped = pages.filter((entry) => quote.start < entry.end && quote.end > entry.start).sort((a, b) => a.start - b.start);
   const first = overlapped[0];
-  return first === undefined ? null : { page: first.page, checked: overlapped.every((entry) => entry.checked) };
+  if (first === undefined) return null;
+  return { page: first.page, checked: overlapped.every((entry) => entry.checked), ...(first.file === undefined ? {} : { file: first.file }) };
 }

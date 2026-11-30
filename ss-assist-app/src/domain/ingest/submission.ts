@@ -188,7 +188,7 @@ function fileNote(file: BundleFile): string {
     return parts.join(" ");
   }
   if (file.kind === "email") parts.push(file.attachments === undefined || file.attachments === 0 ? "Email." : `Email with ${plural(file.attachments, "attachment")}.`);
-  if (file.kind === "pdf" || file.kind === "docx") parts.push(convertedNote({ kind: file.kind, formFieldValues: file.formFieldValues, unreadPages: file.unreadPages }) + ".");
+  if (file.kind === "pdf" || file.kind === "docx") parts.push(convertedNote({ kind: file.kind, formFieldValues: file.formFieldValues, visionPages: file.visionPages, unreadPages: file.unreadPages }) + ".");
   return parts.join(" ").replace(/\.\.$/, ".");
 }
 

@@ -1,4 +1,6 @@
+import type { VisionPage } from "./page-vision";
 import type { UnreadPage } from "./pdf-layout";
+import type { OriginalFile } from "./submission";
 
 // A bundle of files in one transcript (slice 5 Task 18f, Nic, 2026-11-30). A broker submission often arrives as several
 // files: the broker's email, the proposal form, and other attachments. The transcript holds each file that code read,
@@ -31,6 +33,8 @@ export const NOT_READ_TEXT: Record<NotReadReason, string> = {
 
 // One file of a bundle before code numbers it. parent is the index of the email part that held it as an attachment.
 // text is null for a file that code did not read.
+// original is the file of a PDF with pages not read (Task 18g). The vision model reads an image of each such page, as
+// for a PDF dropped alone. It stays in memory with the submission only, and never goes into a Source.
 export type BundlePart = {
   name: string;
   kind: FileKind;
@@ -40,10 +44,13 @@ export type BundlePart = {
   attachments?: number;
   unreadPages?: UnreadPage[];
   formFieldValues?: number;
+  original?: OriginalFile;
 };
 
 // One file of a bundle as the sources show it. number is the n of its header, for a file that code read. parent is the
 // number of the email that held it. characters is the count of its text in the transcript.
+// visionPages lists the pages of the file that the vision model read (Task 18g), at their place in the whole transcript.
+// unreadPages then lists only the pages still not read.
 export type BundleFile = {
   name: string;
   kind: FileKind;
@@ -54,6 +61,8 @@ export type BundleFile = {
   attachments?: number;
   unreadPages?: UnreadPage[];
   formFieldValues?: number;
+  original?: OriginalFile;
+  visionPages?: VisionPage[];
 };
 
 export function fileKind(name: string): FileKind {
@@ -111,6 +120,7 @@ export function bundleText(parts: readonly BundlePart[]): { text: string; files:
       ...(part.attachments === undefined ? {} : { attachments: part.attachments }),
       ...(part.unreadPages === undefined || part.unreadPages.length === 0 ? {} : { unreadPages: part.unreadPages }),
       ...((part.formFieldValues ?? 0) > 0 ? { formFieldValues: part.formFieldValues } : {}),
+      ...(read && part.original !== undefined && (part.unreadPages?.length ?? 0) > 0 ? { original: part.original } : {}),
     };
   });
   const text = blocks.join("\n\n");

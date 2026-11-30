@@ -7,7 +7,8 @@ import type { VisionMark } from "../../domain/ingest/page-vision";
 export const VISION_MARK_TEXT = {
   fromImage: "Read from an image",
   notChecked: "Not checked",
-  title: (page: number) => `The vision model read page ${page} from an image.`,
+  // file names the PDF of a bundle that holds the page (Task 18g).
+  title: (page: number, file?: string) => `The vision model read ${file === undefined ? "" : `${file} `}page ${page} from an image.`,
   notCheckedTitle: "Assist could not check each tick box of this page against the text layer.",
 } as const;
 
@@ -15,7 +16,7 @@ export function VisionMarks({ mark }: { mark: VisionMark | undefined }) {
   if (mark === undefined) return null;
   return (
     <>
-      <span className="vision-mark" title={VISION_MARK_TEXT.title(mark.page)}>
+      <span className="vision-mark" title={VISION_MARK_TEXT.title(mark.page, mark.file)}>
         {VISION_MARK_TEXT.fromImage}
       </span>
       {!mark.checked && (

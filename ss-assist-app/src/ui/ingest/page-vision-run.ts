@@ -1,5 +1,6 @@
 import type { FetchLike } from "../../client/auth";
-import { judgePage, mergeVisionPages, PAGE_IMAGE_MAX_CHARS, VISION_CALL_LIMIT_MS, type UncheckedReason, type VisionRead } from "../../domain/ingest/page-vision";
+import { fileSections, type BundleFile, type FileSection } from "../../domain/ingest/file-bundle";
+import { judgePage, mergeVisionPages, PAGE_IMAGE_MAX_CHARS, VISION_CALL_LIMIT_MS, type UncheckedReason, type VisionPage, type VisionRead } from "../../domain/ingest/page-vision";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import { characterCount, SUBMISSION_MAX_CHARACTERS, type Submission } from "../../domain/ingest/submission";
 import { inPool, sendAct } from "./mapping-run";
@@ -18,6 +19,10 @@ import type { OpenPageImages } from "./page-render";
 // 5. The text of each page read goes into the submission at the place of the page, under a header that says the vision
 //    model read it. The caller starts the mapping only after this job ends, so the facts come from the full text.
 // The images and the replies stay in memory for the job only. Nothing here logs or stores them.
+// Task 18g (Nic, 2026-11-30): each PDF of a bundle with pages not read gets the same job, one file after the other, so
+// that at most VISION_PARALLEL_LIMIT pages of the bundle go at one time. The job of a file runs on the text of its
+// section, and the text of each page read goes back into that section. A reply that would make a line read as a file
+// header leaves the pages of that file not read. Each page of the progress names its file.
 
 export const VISION_PARALLEL_LIMIT = 2;
 
@@ -39,13 +44,16 @@ export type VisionFailure =
   | "timed-out"
   | "too-long"
   | "session-ended"
-  | "forbidden";
+  | "forbidden"
+  | "file-header";
 
 export type { UncheckedReason };
 
 // One page of the job. detail is the fixed reason of the transcript. For the failure box-check, the counts and order come
-// from the check (ReplyCheck of page-vision.ts): missing, extra, wrong, and order.
+// from the check (ReplyCheck of page-vision.ts): missing, extra, wrong, and order. file is the name of the PDF of a
+// bundle that holds the page (Task 18g). A single PDF has no file.
 export type PageRead = {
+  file?: string;
   page: number;
   detail: string;
   status: PageReadStatus;
@@ -88,14 +96,128 @@ function failureOf(status: number): VisionFailure {
   return "failed";
 }
 
-// True when the submission has the text of a PDF with a page not read, and the original file.
+// A PDF of a bundle that the vision model reads: a file read, with its file and a page not read.
+function wantsFileVision(file: BundleFile): boolean {
+  return file.kind === "pdf" && file.number !== undefined && file.original !== undefined && (file.unreadPages?.length ?? 0) > 0;
+}
+
+// True when the submission has the text of a PDF with a page not read, and the original file. For a bundle: true when
+// one of its PDF files has a page not read and its file (Task 18g).
 export function wantsVision(submission: Submission): boolean {
+  if (submission.kind === "bundle") return (submission.files ?? []).some(wantsFileVision);
   return submission.kind === "pdf" && submission.original !== undefined && (submission.unreadPages?.length ?? 0) > 0;
 }
 
 // Reads each page not read with the vision model, and gives the submission with the text of each page read. Null when
-// the job stopped because the person removed the submission, or the session changed.
+// the job stopped because the person removed the submission, or the session changed. A bundle reads each of its PDF
+// files with the job of a single PDF (Task 18g).
 export async function readUnreadPages(input: VisionInput): Promise<VisionResult | null> {
+  if (input.submission.kind === "bundle") return readBundlePages(input);
+  return readPdfPages(input, SUBMISSION_MAX_CHARACTERS);
+}
+
+// True when the sections of the merged text are the sections before the merge, with only the body of the file changed:
+// the same names, the files before it at the same place, and the files after it moved by the change of its length.
+function sameSections(before: readonly FileSection[], after: readonly FileSection[] | null, changed: FileSection, length: number): boolean {
+  if (after === null || after.length !== before.length) return false;
+  const delta = length - (changed.end - changed.start);
+  return before.every((section, at) => {
+    const next = after[at]!;
+    const shift = section.number < changed.number ? 0 : delta;
+    const start = section.number <= changed.number ? section.start : section.start + delta;
+    return next.name === section.name && next.number === section.number && next.start === start && next.end === section.end + shift;
+  });
+}
+
+// The job of a bundle: the job of a single PDF for each PDF file with a page not read, in the order of the files. The
+// character limit of a file is the limit of the submission less the text of the other files.
+async function readBundlePages(input: VisionInput): Promise<VisionResult | null> {
+  const { submission, signal } = input;
+  const files = [...(submission.files ?? [])];
+  const jobs = files.map((file, index) => ({ file, index })).filter(({ file }) => wantsFileVision(file));
+  const reads: PageRead[] = jobs.flatMap(({ file }) =>
+    (file.unreadPages ?? []).map((page): PageRead => ({ file: file.name, page: page.page, detail: page.detail, status: "waiting", failure: null })),
+  );
+  const live = () => input.current() && !signal.aborted;
+  if (!live()) return null;
+  const report = () => {
+    if (live()) input.onProgress(reads.map((read) => ({ ...read })));
+  };
+  report();
+  // The session ends once, though the calls of more than one file get a 401.
+  let ended = false;
+  const onSessionEnded = () => {
+    if (ended) return;
+    ended = true;
+    input.onSessionEnded?.();
+  };
+
+  let text = submission.text;
+  const visionPages: VisionPage[] = [...(submission.visionPages ?? [])];
+  let first = 0;
+  for (const { file, index } of jobs) {
+    const at = first;
+    const count = file.unreadPages?.length ?? 0;
+    first += count;
+    const put = (fileReads: readonly PageRead[]) => fileReads.forEach((read, offset) => (reads[at + offset] = { ...read, file: file.name }));
+    const sections = fileSections(text);
+    const section = sections?.find((entry) => entry.number === file.number);
+    if (section === undefined) {
+      // Not expected: bundleText checked the sections. The pages stay not read, never dropped.
+      for (let offset = 0; offset < count; offset += 1) reads[at + offset] = { ...reads[at + offset]!, status: "not-read", failure: "failed" };
+      report();
+      continue;
+    }
+    const body = text.slice(section.start, section.end);
+    const bodyCharacters = characterCount(body);
+    const result = await readPdfPages(
+      {
+        ...input,
+        submission: { name: file.name, kind: "pdf", text: body, characters: bodyCharacters, original: file.original, unreadPages: file.unreadPages },
+        onProgress: (fileReads) => {
+          put(fileReads);
+          report();
+        },
+        onSessionEnded,
+      },
+      SUBMISSION_MAX_CHARACTERS - (characterCount(text) - bodyCharacters),
+    );
+    if (result === null) return null;
+    put(result.reads);
+    const merged = `${text.slice(0, section.start)}${result.submission.text}${text.slice(section.end)}`;
+    if (!sameSections(sections!, fileSections(merged), section, result.submission.text.length)) {
+      // A line of the vision text reads as a file header, so code could not keep the files apart. The text of the file
+      // stays as it was, and each page that the vision model read stays not read.
+      for (let offset = 0; offset < count; offset += 1) {
+        const read = reads[at + offset]!;
+        if (read.status === "read" || read.status === "unchecked") {
+          const { unchecked: _unchecked, ...rest } = read;
+          reads[at + offset] = { ...rest, status: "not-read", failure: "file-header" };
+        }
+      }
+      report();
+      continue;
+    }
+    text = merged;
+    const pages = (result.submission.visionPages ?? []).map((page) => ({ ...page, start: page.start + section.start, end: page.end + section.start, file: file.name }));
+    visionPages.push(...pages);
+    const { unreadPages: _unread, visionPages: _vision, ...rest } = file;
+    const left = result.submission.unreadPages ?? [];
+    files[index] = {
+      ...rest,
+      characters: characterCount(result.submission.text),
+      ...(left.length === 0 ? {} : { unreadPages: left }),
+      ...(pages.length === 0 ? {} : { visionPages: pages }),
+    };
+  }
+  if (!live()) return null;
+  report();
+  const next: Submission = { ...submission, text, characters: characterCount(text), files, ...(visionPages.length === 0 ? {} : { visionPages }) };
+  return { submission: next, reads: reads.map((read) => ({ ...read })) };
+}
+
+// The job of one PDF. maxCharacters is the character limit of its text.
+async function readPdfPages(input: VisionInput, maxCharacters: number): Promise<VisionResult | null> {
   const { send, submission, signal } = input;
   const unread = submission.unreadPages ?? [];
   const reads: PageRead[] = unread.map((page) => ({ page: page.page, detail: page.detail, status: "waiting", failure: null }));
@@ -176,7 +298,7 @@ export async function readUnreadPages(input: VisionInput): Promise<VisionResult 
   }
   if (!live()) return null;
 
-  const merged = mergeVisionPages(submission.text, done, SUBMISSION_MAX_CHARACTERS);
+  const merged = mergeVisionPages(submission.text, done, maxCharacters);
   for (const page of merged.tooLong) {
     const index = reads.findIndex((read) => read.page === page);
     if (index !== -1) reads[index] = { ...reads[index]!, status: "not-read", failure: "too-long" };

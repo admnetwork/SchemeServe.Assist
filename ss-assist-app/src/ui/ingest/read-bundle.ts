@@ -16,7 +16,8 @@ import type { ConvertRefusal, ConvertResult } from "./convert-file";
 // 4. The transcript holds each file read under its header (file-bundle.ts). A transcript over the character limit of
 //    one submission is refused with the list of the files. Code never cuts it.
 // The files, their bytes, and their text stay in memory for the drop only. Nothing here logs or stores them. A bundle
-// has no original file: the attach uploads its transcript.
+// has no original file: the attach uploads its transcript. Task 18g: a PDF with pages not read keeps its file in memory
+// with the submission, so that the vision model reads an image of each such page, as for a PDF dropped alone.
 
 // The total size limit of the dropped files. Each PDF or DOCX also keeps the 10 MiB limit of one conversion. Three times
 // that limit holds a proposal form, a claims statement, and an email with both attached, and keeps the bytes and the
@@ -106,8 +107,9 @@ export async function readBundle(input: { files: readonly File[]; convert?: Bund
     if (kind === "other" || convert === undefined) return notRead(name, "kind", parent);
     if (bytes.length > CONVERT_MAX_BYTES) return notRead(name, "too-large", parent);
     let result: ConvertResult;
+    const source = file ?? new File([bytes as Uint8Array<ArrayBuffer>], name);
     try {
-      result = await convert(file ?? new File([bytes as Uint8Array<ArrayBuffer>], name), kind);
+      result = await convert(source, kind);
     } catch {
       result = { ok: false, reason: "failed" };
     }
@@ -117,7 +119,9 @@ export async function readBundle(input: { files: readonly File[]; convert?: Bund
       result = { ok: true, text: unread.map(unreadBlock).join("\n\n"), unread };
     }
     if (!result.ok) return notRead(name, refusalReason(result.reason), parent);
-    parts.push({ ...base, text: result.text, ...(result.unread === undefined ? {} : { unreadPages: result.unread }), ...(result.formFieldValues === undefined ? {} : { formFieldValues: result.formFieldValues }) });
+    // A PDF with pages not read keeps its file, so that the vision model reads those pages (Task 18g).
+    const original = kind === "pdf" && (result.unread?.length ?? 0) > 0 ? { original: source } : {};
+    parts.push({ ...base, text: result.text, ...(result.unread === undefined ? {} : { unreadPages: result.unread }), ...(result.formFieldValues === undefined ? {} : { formFieldValues: result.formFieldValues }), ...original });
   };
 
   for (const file of ordered) {
