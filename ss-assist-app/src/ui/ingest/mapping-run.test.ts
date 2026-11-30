@@ -4,7 +4,7 @@ import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners
 import { checkMapping } from "../../domain/ingest/check-mapping";
 import type { Fact, Mapping } from "../../domain/ingest/facts";
 import { resolveDecisions } from "../../domain/ingest/resolve";
-import { clefBody, MODEL_WINDOW_TOKENS, readExtract } from "./mapping-run";
+import { clefBody, MAPPING_TEXT, MODEL_WINDOW_TOKENS, readExtract, runMapping } from "./mapping-run";
 
 describe("the model window of the browser slicer", () => {
   it("is the window that the act route checks", () => {
@@ -111,5 +111,38 @@ describe("readExtract", () => {
     const noLabel = { id: "fact-3", label: "Southtown", value: "Southtown", quote: "Southtown" };
     const read = readExtract({ facts: [noLabel], dropped: [], model: "@cf/zai-org/glm-5.3", durationMs: 1000 }, SUBMISSION);
     expect(read?.droppedFacts).toEqual([{ quote: "Southtown", value: "Southtown" }]);
+  });
+});
+
+// Task 18d: a PDF form whose field values Assist read. When the model still finds no facts, a new drop of the same file
+// gives the same text, so the message does not ask for one. All values are synthetic.
+describe("runMapping with no facts", () => {
+  const set = () => setOf([page("Page1", [q("Trade", "Text", { text: "Trade" })])]);
+  const run = (formFieldValues?: number) =>
+    runMapping({
+      send: async () => new Response(JSON.stringify({ facts: [], dropped: [], model: "@cf/zai-org/glm-5.3", durationMs: 4000, issues: [] }), { status: 200, headers: { "content-type": "application/json" } }),
+      submission: "Page 1\nName of firm Synthetic Studio",
+      set: set(),
+      quoteType: "FirstPremium",
+      defaults: {},
+      lookups: new Map(),
+      onProgress: () => undefined,
+      current: () => true,
+      signal: new AbortController().signal,
+      ...(formFieldValues === undefined ? {} : { formFieldValues }),
+    });
+
+  it("asks for a new drop when the file has no form field values", async () => {
+    expect(await run()).toEqual({ ok: false, text: MAPPING_TEXT.noFacts });
+    expect(await run(0)).toEqual({ ok: false, text: MAPPING_TEXT.noFacts });
+  });
+
+  it("says that Assist read the form field values, and does not ask for a new drop", async () => {
+    const outcome = await run(97);
+    expect(outcome).toEqual({ ok: false, text: MAPPING_TEXT.noFactsFromFields(97) });
+    expect(MAPPING_TEXT.noFactsFromFields(97)).toBe(
+      "The model found no facts in the submission, so the review did not open. Assist read 97 form field values of the PDF, so a new drop of the same file gives the same text. Answer the required questions by hand.",
+    );
+    expect(MAPPING_TEXT.noFactsFromFields(1)).toContain("Assist read 1 form field value of the PDF,");
   });
 });

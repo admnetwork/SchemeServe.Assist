@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { boxGlyph, TICK_GLYPHS } from "./pdf-glyphs";
-import { layoutPdf, type PdfPageText, type PdfTextItem } from "./pdf-layout";
+import { FORM_FIELD_FONT, layoutPdf, type PdfPageText, type PdfTextItem } from "./pdf-layout";
 
 // Slice 5 Task 18b: the transcript of a PDF page (Nic, 2026-11-27). Code writes the lines in reading order, with each
 // box as "[x]" or "[ ]" where it stands. Code makes no claim of a label, a pair, a header, or a table.
@@ -648,5 +648,38 @@ describe("a pushed item on a line with no box, in a smaller font", () => {
   it("still refuses a line with a box whose item the page grid pushes", () => {
     const [long, reference] = footer();
     expect(reasons([...body, long!, reference!, pw(TICKED, reference!.x + reference!.width + 20, 100, { font: D, w: 6 })])).toEqual(["column-shift"]);
+  });
+});
+
+// Slice 5 Task 18d: the values of the form fields of a page. pdf-text.ts gives them as items in the form field font,
+// with the count of values and whether code could place each one. Synthetic items only.
+describe("layoutPdf with form field values", () => {
+  const value = (text: string, x: number, y: number) => item(text, x, y, FORM_FIELD_FONT, 16, 250);
+
+  it("reads a field value like printed text, beside its label", () => {
+    const { text, unread, formFieldValues } = layoutPdf([{ page: 1, items: [item("Name of firm", 40, 700), value("Synthetic Studio", 150, 698)], formFields: { values: 1, unplaced: false } }]);
+    expect(unread).toEqual([]);
+    expect(text.split("\n").map(fold)).toEqual(["Page 1", "Name of firm Synthetic Studio"]);
+    expect(formFieldValues).toBe(1);
+  });
+
+  it("marks a page with a value that code cannot place as not read, and counts no value of it", () => {
+    const { text, unread, formFieldValues } = layoutPdf([
+      { page: 1, items: [item("Name of firm", 40, 700)], formFields: { values: 3, unplaced: true } },
+      { page: 2, items: [item("Trade", 40, 700), value("Synthetic", 150, 698)], formFields: { values: 2, unplaced: false } },
+    ]);
+    expect(unread).toEqual([{ page: 1, reason: "form-field", detail: "The page has a form field value that Assist cannot place." }]);
+    expect(text).toContain("(Not read. The page has a form field value that Assist cannot place.)");
+    expect(formFieldValues).toBe(2);
+  });
+
+  it("keeps a page whose only text is field values as not read with no-text", () => {
+    const { unread, formFieldValues } = layoutPdf([{ page: 1, items: [value("Synthetic", 150, 698)], formFields: { values: 1, unplaced: false } }]);
+    expect(unread).toEqual([{ page: 1, reason: "no-text", detail: "The page has no text layer." }]);
+    expect(formFieldValues).toBe(0);
+  });
+
+  it("gives a count of 0 for pages with no form fields", () => {
+    expect(layoutPdf([{ page: 1, items: [item("Name", 40, 700)] }]).formFieldValues).toBe(0);
   });
 });

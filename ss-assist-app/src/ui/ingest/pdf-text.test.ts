@@ -142,6 +142,9 @@ describe("readPdf on the synthetic presentation", () => {
           getPage: async () => ({
             getOperatorList: async () => ({}),
             getTextContent: async () => ({ items }),
+            getAnnotations: async () => [],
+            view: [0, 0, 612, 792],
+            rotate: 0,
             commonObjs: { has: (id: string) => id in fonts, get: (id: string) => ({ name: fonts[id] }) },
             cleanup: () => undefined,
           }),
@@ -202,5 +205,162 @@ describe("readPdf on the synthetic presentation", () => {
   it("gives its own reason when the PDF reader does not load", async () => {
     const result = await readPdf(new Blob([presentationPdf()]), () => Promise.reject(new Error("chunk load failed")));
     expect(result).toEqual({ ok: false, reason: "reader-unavailable" });
+  });
+});
+
+// Slice 5 Task 18d: the values of the AcroForm fields of a page. pdf.js gives them only from page.getAnnotations(), not
+// in the text of the page. The pages, the fields, and the values below are synthetic. No real form is in a fixture.
+describe("readPdf with form fields", () => {
+  type FakePage = { items: unknown[]; annotations?: unknown[]; rotate?: number; view?: number[] };
+  const FONTS: Record<string, string> = { f1: "Helvetica" };
+  const fakeLib = (pages: FakePage[], intents: (string | undefined)[] = []): PdfJsLib => ({
+    getDocument: () => ({
+      promise: Promise.resolve({
+        numPages: pages.length,
+        getPage: async (number: number) => {
+          const page = pages[number - 1]!;
+          return {
+            getOperatorList: async () => ({}),
+            getTextContent: async () => ({ items: page.items }),
+            getAnnotations: async (params?: { intent?: string }) => {
+              intents.push(params?.intent);
+              return page.annotations ?? [];
+            },
+            view: page.view ?? [0, 0, 612, 792],
+            rotate: page.rotate ?? 0,
+            commonObjs: { has: (id: string) => id in FONTS, get: (id: string) => ({ name: FONTS[id] }) },
+            cleanup: () => undefined,
+          };
+        },
+      }),
+      destroy: async () => undefined,
+    }),
+  });
+  const text = (str: string, x: number, y: number) => ({ str, transform: [10, 0, 0, 10, x, y], width: str.length * 5, height: 10, fontName: "f1" });
+  const widget = (fields: Record<string, unknown>) => ({ annotationType: 20, subtype: "Widget", rotation: 0, hidden: false, ...fields });
+  const textField = (value: string, rect: number[], more: Record<string, unknown> = {}) => widget({ fieldType: "Tx", fieldValue: value, rect, ...more });
+  const checkBox = (value: string, rect: number[]) => widget({ fieldType: "Btn", checkBox: true, radioButton: false, pushButton: false, fieldValue: value, exportValue: "Yes", rect });
+  const radio = (value: string, buttonValue: string, rect: number[]) =>
+    widget({ fieldType: "Btn", checkBox: false, radioButton: true, pushButton: false, fieldValue: value, buttonValue, rect });
+  const read = async (pages: FakePage[]) => {
+    const result = await readPdf(new Blob(["%PDF"]), async () => fakeLib(pages));
+    if (!result.ok) throw new Error(`the fake did not read: ${result.reason}`);
+    return result;
+  };
+
+  it("writes a text field value beside its label, and asks pdf.js for the annotations of the display", async () => {
+    const intents: (string | undefined)[] = [];
+    const pages = [{ items: [text("Name of firm", 40, 700)], annotations: [textField("Synthetic Design Studio", [150, 698, 400, 714])] }];
+    const result = await readPdf(new Blob(["%PDF"]), async () => fakeLib(pages, intents));
+    if (!result.ok) throw new Error(result.reason);
+    expect(lines(result.text)).toEqual(["Page 1", "Name of firm Synthetic Design Studio"]);
+    expect(result.unread).toEqual([]);
+    expect(intents).toEqual(["display"]);
+  });
+
+  it("writes a choice field by its display value", async () => {
+    const field = widget({ fieldType: "Ch", fieldValue: ["ARB"], options: [{ exportValue: "ARB", displayValue: "Synthetic Register" }], rect: [150, 698, 400, 714] });
+    const result = await read([{ items: [text("Body", 40, 700)], annotations: [field] }]);
+    expect(lines(result.text)).toEqual(["Page 1", "Body Synthetic Register"]);
+  });
+
+  it("writes a check box as ticked or empty at its place", async () => {
+    const result = await read([
+      {
+        items: [text("Alarm fitted", 40, 701), text("Sprinklers fitted", 40, 661)],
+        annotations: [checkBox("Yes", [300, 700, 310, 710]), checkBox("Off", [300, 660, 310, 670])],
+      },
+    ]);
+    expect(lines(result.text)).toEqual(["Page 1", "Alarm fitted [x]", "Sprinklers fitted [ ]"]);
+  });
+
+  it("writes a radio group with the button of the group value ticked", async () => {
+    const result = await read([
+      {
+        items: [text("Any claims", 40, 620), text("Yes", 222, 620), text("No", 282, 620)],
+        annotations: [radio("No", "Yes", [200, 619, 210, 629]), radio("No", "No", [260, 619, 270, 629])],
+      },
+    ]);
+    expect(lines(result.text)).toEqual(["Page 1", "Any claims [ ] Yes [x] No"]);
+  });
+
+  it("writes each line of a multi-line value as its own line, one under the other", async () => {
+    const result = await read([
+      { items: [text("Details", 40, 580), text("Next heading", 40, 520)], annotations: [textField("First line\r\nSecond line\nThird line", [150, 540, 400, 600], { multiLine: true })] },
+    ]);
+    expect(lines(result.text)).toEqual(["Page 1", "Details First line", "Second line", "Third line", "Next heading"]);
+  });
+
+  it("gives nothing for an empty field, a signature field, a push button, and a hidden field", async () => {
+    const result = await read([
+      {
+        items: [text("Signed", 40, 700)],
+        annotations: [
+          textField("", [150, 698, 400, 714]),
+          textField("   ", [150, 678, 400, 694]),
+          widget({ fieldType: "Sig", fieldValue: null, rect: [150, 650, 400, 670] }),
+          widget({ fieldType: "Btn", checkBox: false, radioButton: false, pushButton: true, fieldValue: null, rect: [150, 620, 200, 640] }),
+          textField("Hidden value", [150, 600, 400, 614], { hidden: true }),
+          widget({ subtype: "Link", annotationType: 2, rect: [150, 580, 400, 594] }),
+        ],
+      },
+    ]);
+    expect(lines(result.text)).toEqual(["Page 1", "Signed"]);
+    expect(result.formFieldValues).toBe(0);
+  });
+
+  it("writes a value as text only, through the same character checks as page text", async () => {
+    const markup = await read([{ items: [text("Notes", 40, 700)], annotations: [textField("<b>bold</b> & [link](x)", [150, 698, 400, 714])] }]);
+    expect(lines(markup.text)).toEqual(["Page 1", "Notes <b>bold</b> & [link](x)"]);
+    const result = await readPdf(new Blob(["%PDF"]), async () => fakeLib([{ items: [text("Notes", 40, 700)], annotations: [textField("□ maybe", [150, 698, 400, 714])] }]));
+    expect(result).toMatchObject({ ok: false, unread: [{ page: 1, reason: "unknown-glyph" }] });
+  });
+
+  it("marks a page as not read when code cannot place a field value", async () => {
+    const label = [text("Name of firm", 40, 700)];
+    const cases: FakePage[] = [
+      { items: label, annotations: [textField("Synthetic", [150, 698, 400, 714], { rotation: 90 })] },
+      { items: label, annotations: [textField("Synthetic", [150, 698, 150, 714])] },
+      { items: label, annotations: [textField("Synthetic", [150, 698, 400, 698])] },
+      { items: label, annotations: [textField("Synthetic", [500, 698, 700, 714])] },
+      { items: label, annotations: [textField("Synthetic", [150, 698, 400, 714])], rotate: 90 },
+      { items: label, annotations: [checkBox("Yes", [300, -20, 310, -10])] },
+      { items: label, annotations: [textField("Synthetic", [150, Number.NaN, 400, 714])] },
+    ];
+    for (const page of cases) {
+      const result = await readPdf(new Blob(["%PDF"]), async () => fakeLib([page]));
+      expect(result).toEqual({
+        ok: false,
+        reason: "not-convertible",
+        unread: [{ page: 1, reason: "form-field", detail: "The page has a form field value that Assist cannot place." }],
+      });
+    }
+  });
+
+  it("does not refuse a page for a field with no value that code cannot place", async () => {
+    const result = await read([{ items: [text("Name of firm", 40, 700)], annotations: [textField("", [150, 698, 400, 714], { rotation: 90 }), widget({ fieldType: "Sig", fieldValue: null, rect: [0, 0, 0, 0] })] }]);
+    expect(lines(result.text)).toEqual(["Page 1", "Name of firm"]);
+  });
+
+  it("counts the field values of the pages read only", async () => {
+    const result = await read([
+      {
+        items: [text("Name of firm", 40, 700), text("Alarm fitted", 40, 661), text("Sprinklers fitted", 40, 621)],
+        annotations: [textField("Synthetic Design Studio", [150, 698, 400, 714]), checkBox("Yes", [300, 660, 310, 670]), checkBox("Off", [300, 620, 310, 630])],
+      },
+      { items: [text("Name of firm", 40, 700)], annotations: [textField("Synthetic", [150, 698, 400, 714], { rotation: 90 })] },
+    ]);
+    expect(result.formFieldValues).toBe(2);
+    expect(result.unread.map((page) => page.reason)).toEqual(["form-field"]);
+  });
+
+  it("keeps a page with field values and no text layer as not read, so that no value stands without its label", async () => {
+    const result = await read([
+      { items: [text("Name of firm", 40, 700)], annotations: [textField("Synthetic Design Studio", [150, 698, 400, 714])] },
+      { items: [], annotations: [textField("Synthetic value", [150, 698, 400, 714])] },
+    ]);
+    expect(result.unread).toEqual([{ page: 2, reason: "no-text", detail: "The page has no text layer." }]);
+    expect(result.text).not.toContain("Synthetic value");
+    expect(result.formFieldValues).toBe(1);
   });
 });
