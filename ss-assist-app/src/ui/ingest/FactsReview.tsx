@@ -65,6 +65,7 @@ const KIND_WORDS: [DecisionKind, string, string][] = [
   ["invalid", "invalid", "invalid"],
   ["derive", "derived value", "derived values"],
   ["of-which", '"of which" amount', '"of which" amounts'],
+  ["answers", "fact with answers", "facts with answers"],
 ];
 
 // The element id of decision row n. The validation status links to it.
@@ -451,6 +452,16 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement }: { item:
         showFactRow(factId, setAnnouncement);
       }}
       selected={sameIds(decision.factIds, ingest.selected)}
+      onPicks={
+        decision.kind === "answers"
+          ? {
+              accept: (key) => ingest.acceptPick(decision.key, key),
+              decline: ingest.declinePick,
+              undo: (key) => ingest.undoPick(decision.key, key),
+              acceptAll: () => ingest.acceptAllPicks(decision.key),
+            }
+          : undefined
+      }
     />
   );
 }

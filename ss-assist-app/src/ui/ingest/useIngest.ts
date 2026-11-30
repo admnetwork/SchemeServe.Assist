@@ -10,7 +10,7 @@ import { foldedAnswers } from "../../domain/ingest/in-play";
 import type { CoverField, Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
-import { acceptClef, acceptConvention, acceptDerived, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
+import { acceptAllPicks, acceptClef, acceptConvention, acceptDerived, acceptPick, CLEF_THRESHOLD, resolveDecisions, undoPick, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
 import { checkConventions } from "../../domain/ingest/conventions";
 import { conventionSourceFor, type ConventionRead } from "./convention-sources";
 import { shownBecauseOf, withShownBecause, type ShownBecause } from "../../domain/ingest/shown-because";
@@ -38,7 +38,7 @@ import { parseControlType } from "../../domain/question-set/control-types";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { CaseAnswer } from "../../domain/rule-test/case";
 import { failureReason } from "../text";
-import { DECISION_TEXT, type BecauseCondition, type DecisionView, type LookupState } from "./DecisionRow";
+import { DECISION_TEXT, type BecauseCondition, type DecisionView, type LookupState, type PickRow } from "./DecisionRow";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, sampleSubmission } from "../../domain/ingest/sample-review";
 import { isLongList } from "../../domain/ingest/long-lists";
 import { namedLookupIds } from "../../domain/ingest/mapping-context";
@@ -297,6 +297,10 @@ export function decisionView(
       notes.push(`${decision.whole === null ? "" : `Amount in the submission: ${decision.whole}. `}Value from the model: ${decision.value}.`);
       if (derived === null) notes.push(DECISION_TEXT.noOfWhichPart);
       break;
+    // Task 9aa: each answer of the fact is a row of its own.
+    case "answers":
+      notes.push(decision.message);
+      break;
   }
   // An accepted derived value that code now works out to another value opens again (review of T9f). The draft keeps
   // the accepted value until the person decides. The note shows the label of an option, as the row does.
@@ -348,7 +352,27 @@ export function decisionView(
     labels: decision.formName === null ? undefined : context.labels.get(fold(decision.formName)),
     // A conflict of a misfit and a fitted answer has no values to offer, so the row shows every option (review R1 of 9q).
     choices: decision.kind === "conflict" && decision.values.length > 0 ? decision.values : undefined,
+    ...(decision.kind === "answers" ? { picks: decision.picks.map((pick) => pickRow(pick, context.labels)) } : {}),
     ...(decision.shownBecause === undefined ? {} : { because: becauseOf(decision.shownBecause, context) }),
+  };
+}
+
+// The row of one answer of an "answers" decision (Task 9aa). A value shows the label of its option.
+function pickRow(pick: Extract<Decision, { kind: "answers" }>["picks"][number], labels: ReadonlyMap<string, ReadonlyMap<string, string>>): PickRow {
+  const own = pick.formName === null ? undefined : labels.get(fold(pick.formName));
+  const shown = (value: string) => own?.get(value) ?? value;
+  return {
+    key: pick.key,
+    name: pick.name,
+    text: pick.text,
+    formName: pick.formName,
+    value: shown(pick.value),
+    conversion: pick.conversion,
+    state: pick.state,
+    issue: pick.issue,
+    done: pick.done,
+    given: pick.given.length === 0 ? null : pick.given.map((answer) => shown(answer.value)).join(", "),
+    parts: pick.parts,
   };
 }
 
@@ -394,6 +418,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // The decisions seen since the review opened, with their numbers. An effect saves it after a commit, so a render
   // that React discards uses up no number.
   const [registry, setRegistry] = useState<DecisionRegistry>(() => new Map());
+  // The keys of the answers of "answers" decisions that the person declined with "Not this" (Task 9aa). Memory only.
+  const [declined, setDeclined] = useState<ReadonlySet<string>>(() => new Set());
   // The ids of the units whose retry call is in flight.
   const [retrying, setRetrying] = useState<ReadonlySet<string>>(() => new Set());
   // The same ids, read at once, so that a second click before the next render sends no second call.
@@ -443,6 +469,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     setPageReads([]);
     setSelected([]);
     setNotNeeded(new Map());
+    setDeclined(new Set());
     setRegistry(new Map());
     setRetrying(new Set());
     retryingRef.current = new Set();
@@ -520,9 +547,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const resolved = useMemo(
     () =>
       loaded && reviewSource && mapped
-        ? resolveDecisions(mapped, loaded.set, quoteType, { draft, clef: reviewSource.clef, dryRun: latestResult, today, conventions: conventions?.usable, defaults })
+        ? resolveDecisions(mapped, loaded.set, quoteType, { draft, clef: reviewSource.clef, dryRun: latestResult, today, conventions: conventions?.usable, defaults, declined })
         : [],
-    [loaded, reviewSource, mapped, draft, quoteType, latestResult, today, conventions, defaults],
+    [loaded, reviewSource, mapped, draft, quoteType, latestResult, today, conventions, defaults, declined],
   );
   // With DERIVED_NEEDS_ACCEPT false, a derived value closes its decision with no draft entry, so it joins the body.
   // The text form keeps the body stable when a new check result gives new decision objects with the same answers.
@@ -1065,7 +1092,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         return;
       }
       // A new mapping of a unit drops each mark of the person, so that each open fact is resolved again (review R4).
-      if (outcome.call.kind === "unit" && outcome.call.failure === null) setNotNeeded(new Map());
+      if (outcome.call.kind === "unit" && outcome.call.failure === null) {
+        setNotNeeded(new Map());
+        setDeclined(new Set());
+      }
       setState((current) => {
         if (current.kind !== "ready" || current.review === null || current.review.run === undefined) return current;
         const next = withUnit(current.review.run, outcome.result, outcome.call);
@@ -1073,6 +1103,33 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       });
     },
     [reviewSource, fetch, isCurrent],
+  );
+
+  // Task 9aa: the answers of a fact with several answers. Accept puts an answer in the draft with the source "person".
+  // "Not this" declines it. Undo takes back either. Nothing is stored.
+  const changePick = useCallback((decisionKey: string, change: (draft: QuoteDraft, decision: Decision) => { ok: true; draft: QuoteDraft } | { ok: false }) => {
+    const decision = decisionsRef.current.find((item) => item.key === decisionKey);
+    if (decision === undefined) return;
+    typed.current = false;
+    setDraft((current) => {
+      const result = change(current, decision);
+      return result.ok ? result.draft : current;
+    });
+  }, []);
+  const acceptPickOf = useCallback((decisionKey: string, key: string) => changePick(decisionKey, (current, decision) => acceptPick(current, decision, key)), [changePick]);
+  const acceptAllPicksOf = useCallback((decisionKey: string) => changePick(decisionKey, acceptAllPicks), [changePick]);
+  const declinePick = useCallback((key: string) => setDeclined((current) => new Set(current).add(key)), []);
+  const undoPickOf = useCallback(
+    (decisionKey: string, key: string) => {
+      setDeclined((current) => {
+        if (!current.has(key)) return current;
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
+      changePick(decisionKey, (current, decision) => undoPick(current, decision, key));
+    },
+    [changePick],
   );
 
   // "Accept the N values that code worked out": each open decision with a derived value (T9f).
@@ -1213,6 +1270,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     retryUnit: retry,
     acceptAllDerived,
     acceptAllConventions,
+    acceptPick: acceptPickOf,
+    acceptAllPicks: acceptAllPicksOf,
+    declinePick,
+    undoPick: undoPickOf,
     startSample,
     startByHand,
     convert,

@@ -2,7 +2,7 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
-import { isNumberControl, isTickMarks, TICK_READING_NOTE, type CheckedMapping, type OfWhichBlock } from "./check-mapping";
+import { isNumberControl, isTickMarks, TICK_READING_NOTE, type AnswerPick, type CheckedMapping, type OfWhichBlock } from "./check-mapping";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
@@ -35,7 +35,8 @@ export const DERIVED_NEEDS_ACCEPT = true;
 
 // derive: a number question that takes a value only after a calculation from a date or a year (T9f).
 // of-which: a number answer that the "of which" check of two facts blocked (Task 9w).
-export type DecisionKind = "misfit" | "gate" | "conflict" | "required" | "invalid" | "derive" | "of-which";
+// answers: the answers of a fact with more than one disposition that code cannot prove (Task 9aa).
+export type DecisionKind = "misfit" | "gate" | "conflict" | "required" | "invalid" | "derive" | "of-which" | "answers";
 
 // The control of a decision is the control of a manual row, so both use one model. "no-options" is a DropDown or a
 // Radio with no options: no value can fit it, so the decision offers no list.
@@ -64,6 +65,18 @@ export type ClosedBy = "clef" | "person" | "derived" | "convention";
 // A closed decision: the answers of its parts in the draft, and who gave them. The person's answer wins.
 export type Closed = { source: ClosedBy; answers: { name: string; value: string }[] };
 
+// One answer of an "answers" decision (Task 9aa). key is stable for the fact, the question, and the model's value. text
+// is the question text. parts are the parts of the question's control for an answer of the state "choose", else none.
+// done is "accepted" when the draft holds an answer of the person, Clef, a convention, or code for each answer name,
+// "declined" when the person said "Not this", else null. given holds the draft answers of an accepted answer.
+export type DecisionPick = Omit<AnswerPick, "options"> & {
+  key: string;
+  text: string | null;
+  parts: RowPart[];
+  done: "accepted" | "declined" | null;
+  given: { name: string; value: string }[];
+};
+
 export type DecisionDetail =
   // value is the fact's value that fits no option. derivation names the calculation that code makes from it (T9f).
   // reading is true for a tick box whose column code cannot prove. value is then the model's value (Task 9v).
@@ -79,7 +92,9 @@ export type DecisionDetail =
   | { kind: "invalid"; coreMessage: string }
   // value is the model's value. whole is the amount in the submission, or null. remainder is the whole less the part
   // that code offers, from the amounts of the submission (Task 9w).
-  | { kind: "of-which"; value: string; whole: string | null; remainder: OfWhichBlock["remainder"] };
+  | { kind: "of-which"; value: string; whole: string | null; remainder: OfWhichBlock["remainder"] }
+  // Each proposed answer of the fact (Task 9aa).
+  | { kind: "answers"; picks: DecisionPick[] };
 
 export type Decision = {
   // A stable id of the decision, for Clef's proposals and for the UI.
@@ -131,9 +146,13 @@ export type ResolveOptions = {
   conventions?: ReadonlyMap<string, Convention>;
   // The defaults of the body, with the case answers over them for an adjustment. A default answer stops a convention.
   defaults?: Readonly<Record<string, string>>;
+  // The keys of the answers of "answers" decisions that the person declined with "Not this" (Task 9aa).
+  declined?: ReadonlySet<string>;
 };
 
-export type CloseRefusal = "no-clef" | "no-derived" | "no-convention" | "closed-by-person" | "no-options" | "not-an-option" | "empty" | "unknown-part";
+// not-acceptable: an answer of an "answers" decision that is not in play, needs the question's control, or has no
+// question (Task 9aa).
+export type CloseRefusal = "no-clef" | "no-derived" | "no-convention" | "closed-by-person" | "no-options" | "not-an-option" | "empty" | "unknown-part" | "not-acceptable";
 
 export type CloseResult = { ok: true; draft: QuoteDraft } | { ok: false; reason: CloseRefusal };
 
@@ -171,8 +190,13 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
       return "Core's check says that the answer to this question is not valid.";
     case "of-which":
       return 'The submission states an "of which" part right after this amount, and code could not prove the value of the question. Accept a value or enter one.';
+    case "answers":
+      return ANSWERS_MESSAGE;
   }
 }
+
+// The message of an "answers" decision (Task 9aa).
+export const ANSWERS_MESSAGE = "This fact gives more than one answer, and code cannot prove them together. Accept or decline each answer.";
 
 // The options that a misfit decision offers (Task 9q, sub-task 1c, 2026-11-30). A value Yes says that the thing exists.
 // When the question has a No option and no Yes option, such as No, Internal, External, the No option cannot fit, so
@@ -293,6 +317,15 @@ export function resolveDecisions(
   };
 
   const blocking = checked.issues.filter((issue) => issue.blocking);
+  const declined = options.declined ?? new Set<string>();
+  const factLabels = new Map((checked.facts ?? []).map((fact) => [fact.id, fact.label]));
+  // Task 9aa: the questions of the answers that the person did not decline. Such an answer asks its question, so a
+  // required decision of that question waits. After "Not this" the required decision shows.
+  const pickNames = new Set<string>();
+  for (const issue of blocking) {
+    if (issue.kind !== "many-dispositions" || issue.picks === undefined || issue.factId === null) continue;
+    for (const pick of issue.picks) if (pick.state !== "not-in-play" && !declined.has(pickKey(issue.factId, pick))) pickNames.add(fold(withoutRow(pick.formName ?? pick.name)));
+  }
   for (const issue of blocking) {
     const factIds = issue.factId === null ? [] : [issue.factId];
     switch (issue.kind) {
@@ -376,7 +409,30 @@ export function resolveDecisions(
         });
         break;
       }
+      case "many-dispositions": {
+        // Task 9aa: one decision for the fact. It fills no name of its own, so it is not in named.
+        if (issue.picks === undefined || issue.factId === null) break;
+        const factId = issue.factId;
+        const picks = issue.picks.map((pick): DecisionPick => {
+          const { options: offered, ...rest } = pick;
+          const formName = pick.formName === null ? null : (behaviours.get(fold(pick.formName))?.name ?? pick.formName);
+          const text = formName === null ? null : (behaviours.get(fold(formName))?.text ?? null);
+          let parts: RowPart[] = [];
+          if (pick.state === "choose") parts = shapeOf(pick.name, behaviours, offered === undefined, offered === undefined ? undefined : { kind: "options", options: offered }).parts;
+          return { ...rest, formName, key: pickKey(factId, pick), text, parts, done: null, given: [] };
+        });
+        pending.push({
+          key: `answers:${factId}`,
+          name: factLabels.get(factId) ?? factId,
+          shape: { formName: null, text: null, controlType: null, control: { kind: "no-options" }, parts: picks.flatMap((pick) => pick.parts) },
+          factIds,
+          detail: { kind: "answers", picks },
+          clefAllowed: false,
+        });
+        break;
+      }
       case "required":
+        if (pickNames.has(fold(withoutRow(issue.name)))) break;
         if (earlierFor(issue.name, "required", factIds) !== undefined) break;
         add({
           key: `required:${fold(issue.name)}`,
@@ -423,6 +479,27 @@ export function resolveDecisions(
   const facts = new Map((checked.facts ?? []).map((fact) => [fact.id, fact]));
   return pending.map((item, index): Decision => {
     const { control } = item.shape;
+    if (item.detail.kind === "answers") {
+      const picks = item.detail.picks.map((pick) => pickDone(pick, draft, declined));
+      return {
+        key: item.key,
+        number: index + 1,
+        name: item.name,
+        ...item.shape,
+        control,
+        factIds: item.factIds,
+        clef: null,
+        clefRefused: null,
+        derived: null,
+        derivedRefused: null,
+        derivedStale: false,
+        convention: null,
+        closed: answersClosed(picks),
+        message: ANSWERS_MESSAGE,
+        kind: "answers",
+        picks,
+      };
+    }
     const own = derivedOf(item, facts, reference, labels);
     const clef = item.clefAllowed && own.derived === null ? checkClef(control, options.clef?.get(item.key)) : { clef: null, clefRefused: null };
     let closed = closedOf(draft, item.shape.parts);
@@ -556,6 +633,68 @@ function grouped(value: string): string {
   const [whole, fraction] = value.split(".");
   const digits = whole!.replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
   return fraction === undefined ? digits : `${digits}.${fraction}`;
+}
+
+// The key of an answer of an "answers" decision (Task 9aa): the fact, the answer name, and the model's value.
+export function pickKey(factId: string, pick: Pick<AnswerPick, "name" | "value">): string {
+  return `${factId}|${fold(pick.name)}|${pick.value}`;
+}
+
+// The names that an answer of an "answers" decision fills: the answers of an offer, or the parts of the control.
+function pickNamesOf(pick: Pick<DecisionPick, "state" | "answers" | "parts">): string[] {
+  return pick.state === "choose" ? pick.parts.map((part) => part.name) : pick.answers.map((answer) => answer.name);
+}
+
+// The state of an answer from the draft and the declines (Task 9aa). An answer in the draft wins over a decline.
+function pickDone(pick: DecisionPick, draft: QuoteDraft, declined: ReadonlySet<string>): DecisionPick {
+  let accepted: Closed | null = null;
+  if (pick.state === "choose") accepted = closedOf(draft, pick.parts);
+  else if (pick.answers.length > 0) {
+    const parts: RowPart[] = pick.answers.map((answer) => ({ name: answer.name, part: null, label: null, required: true, control: { kind: "text", multiline: false } }));
+    accepted = closedOf(draft, parts);
+  }
+  if (accepted !== null) return { ...pick, done: "accepted", given: accepted.answers };
+  return { ...pick, done: declined.has(pick.key) ? "declined" : null, given: [] };
+}
+
+// An "answers" decision closes when each answer that is not "not in play" is accepted or declined. The answers of the
+// close are the accepted answers. The person gave each of them (Task 9aa).
+function answersClosed(picks: readonly DecisionPick[]): Closed | null {
+  if (picks.some((pick) => pick.state !== "not-in-play" && pick.done === null)) return null;
+  return { source: "person", answers: picks.flatMap((pick) => pick.given) };
+}
+
+// Accept one answer of an "answers" decision (Task 9aa). Each answer goes into the draft with the source "person". Only
+// an answer of the state "offer" whose question is in play can be accepted.
+export function acceptPick(draft: QuoteDraft, decision: Decision, key: string): CloseResult {
+  if (decision.kind !== "answers") return { ok: false, reason: "unknown-part" };
+  const pick = decision.picks.find((item) => item.key === key);
+  if (pick === undefined) return { ok: false, reason: "unknown-part" };
+  if (pick.state !== "offer" || pick.answers.length === 0) return { ok: false, reason: "not-acceptable" };
+  let next = draft;
+  for (const answer of pick.answers) next = setAnswer(next, answer.name, answer.value, "person");
+  return { ok: true, draft: next };
+}
+
+// "Accept all": each open answer of the decision that can be accepted (Task 9aa).
+export function acceptAllPicks(draft: QuoteDraft, decision: Decision): CloseResult {
+  if (decision.kind !== "answers") return { ok: false, reason: "unknown-part" };
+  let next = draft;
+  for (const pick of decision.picks) {
+    if (pick.done !== null) continue;
+    const result = acceptPick(next, decision, pick.key);
+    if (result.ok) next = result.draft;
+  }
+  return { ok: true, draft: next };
+}
+
+// Take back the accept of one answer (Task 9aa): its names leave the draft.
+export function undoPick(draft: QuoteDraft, decision: Decision, key: string): CloseResult {
+  if (decision.kind !== "answers") return { ok: false, reason: "unknown-part" };
+  const pick = decision.picks.find((item) => item.key === key);
+  if (pick === undefined) return { ok: false, reason: "unknown-part" };
+  const names = new Set(pickNamesOf(pick).map(fold));
+  return { ok: true, draft: new Map([...draft].filter(([name]) => !names.has(fold(name)))) };
 }
 
 // The draft with name set to the answer. An entry whose name differs only in case leaves, so the name goes out once.
