@@ -20,7 +20,7 @@ import type { Source } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
 import { summarizeQuestionSet } from "../../domain/question-set/summary";
 import type { QuestionSet } from "../../domain/question-set/types";
-import type { DryRun, InvalidQuestion } from "../../domain/quote/dry-run";
+import { withoutAnsweredSince, type DryRun, type InvalidQuestion } from "../../domain/quote/dry-run";
 import {
   choiceOptionsOf,
   localDate,
@@ -163,8 +163,8 @@ export const CHECK_DELAY_MS = 300;
 export const TYPED_CHECK_DELAY_MS = 1000;
 
 // A reply of the platform. answerCount is the count of answers sent. at is the time of the reply. key identifies the
-// answers sent.
-type Checked = { result: DryRun; at: string; answerCount: number; key: string };
+// answers sent. answers are the answers sent. They stay in memory only.
+type Checked = { result: DryRun; at: string; answerCount: number; key: string; answers: readonly QuoteAnswer[] };
 
 // The validation status, artboard B02: valid, invalid, not checked, stale, checking.
 // "Not checked": no result for the current answers and no check sent for them, or the check failed with no earlier
@@ -271,7 +271,8 @@ export function decisionView(
       break;
     case "gate":
       notes.push(decision.message);
-      notes.push(`Waiting for this answer: ${decision.targets.map((target) => `${target.name} shows when the answer is ${target.gateValue}`).join(", ")}.`);
+      // A closed gate waits for nothing (Task 9y). Its facts show in the review as the check places them.
+      if (decision.closed === null) notes.push(`Waiting for this answer: ${decision.targets.map((target) => `${target.name} shows when the answer is ${target.gateValue}`).join(", ")}.`);
       break;
     case "conflict":
       notes.push(decision.message);
@@ -487,7 +488,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     [loaded, reviewSource, submissionText, quoteType, defaults, decided],
   );
   // The decisions of the review. Each keeps its number, and a closed decision stays visible (review.ts).
-  const latestResult = checked?.result ?? null;
+  // A message of Core for a question that the person answered after the check is stale, so it gives no review decision
+  // and no message on a review decision (Task 9y). The check runs by itself only when no decision is open, so a result can be old.
+  const latestResult = useMemo(() => (checked === null ? null : withoutAnsweredSince(checked.result, checked.answers, decided)), [checked, decided]);
   // The scheme conventions that code can use, and the count of rows that it cannot use (Task 9u).
   const conventions = useMemo(
     () => (loaded && conventionRead ? checkConventions(conventionRead.read.rows, loaded.set, quoteType, reviewLookups) : null),
@@ -559,7 +562,12 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   }, [kept, registry]);
   const labels = useMemo(() => (loaded ? optionLabels(loaded.set) : new Map<string, Map<string, string>>()), [loaded]);
   const facts = useMemo(() => new Map((mapped?.facts ?? []).map((fact) => [fact.id, fact])), [mapped]);
-  const invalidByName = useMemo(() => new Map([...invalid].map(([name, message]) => [fold(name), message])), [invalid]);
+  // The messages of the review decisions leave out a message that an answer of the person made stale (Task 9y). A manual
+  // row keeps it, with the time of its check.
+  const invalidByName = useMemo(
+    () => new Map(latestResult?.status === "Invalid" ? latestResult.questions.map((question) => [fold(question.name), question.message]) : []),
+    [latestResult],
+  );
   const clefFailed = reviewSource?.run?.clefFailed;
   // True when a unit of the job failed, so that its pages are not covered (review R4 of Task 9n).
   const unitFailed = reviewSource?.run?.coverage.some((page) => page.state === "not covered") ?? false;
@@ -652,7 +660,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           return;
         }
         setFailure(null);
-        setChecked({ result: result.data, at: new Date().toISOString(), answerCount: answers.length, key: answersKey });
+        setChecked({ result: result.data, at: new Date().toISOString(), answerCount: answers.length, key: answersKey, answers });
         if (result.data.status === "Invalid" && result.data.questions.length > 0) {
           const names = result.data.questions.map((question) => question.name);
           setNamed((current) => new Set([...current, ...names]));

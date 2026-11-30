@@ -210,7 +210,9 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
   const titles = new Map(pages.map((page) => [page.pageId, page.title ?? page.pageId]));
   const labels = optionLabels(set);
 
-  const inDecision = new Set(decisions.flatMap((decision) => decision.factIds));
+  // A closed gate decision does not hold its facts (Task 9y). Its answer goes to the gate question, not to the questions
+  // of its facts, so each fact then shows as the check places it: mapped, not in play, or with an issue.
+  const inDecision = new Set(decisions.flatMap((decision) => (decision.kind === "gate" && decision.closed !== null ? [] : decision.factIds)));
   // The question of each "of which" decision with its facts (Task 9w). A part of a split fact on such a question shows
   // no mapped row, because its value does not go to the body.
   const ofWhich = new Set(decisions.flatMap((decision) => (decision.kind === "of-which" ? decision.factIds.map((id) => `${id} ${fold(decision.name)}`) : [])));
