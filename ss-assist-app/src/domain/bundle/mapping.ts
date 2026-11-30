@@ -108,8 +108,9 @@ export type FieldProblem = { field: InsurerField; text: string };
 // A choice of the person:
 // - use: map the id to this target item. For an insurer that matched by name, another insurer is a re-target.
 // - create: create the insurer from its source record, with the fields as the person changed them, or create a
-//   reference-only lookup empty, with its columns.
-export type MappingChoice = { kind: "use"; target: TargetItem } | { kind: "create"; insurer?: InsurerFields };
+//   reference-only lookup empty, with its columns. With empty, create a held lookup empty, with its columns and none of
+//   its rows (Nic, 2026-11-30: a lookup too large for one request to Core).
+export type MappingChoice = { kind: "use"; target: TargetItem } | { kind: "create"; insurer?: InsurerFields; empty?: boolean };
 
 // What a later task creates for a mapping.
 export type MappingCreate = { kind: "insurer"; fields: InsurerFields } | { kind: "lookup" } | { kind: "empty-lookup"; columns: unknown[] };
@@ -721,6 +722,10 @@ export function reviewMapping(mapping: Mapping, choice: MappingChoice | undefine
   if (mapping.idKind === "lookup" && mapping.referenceOnly) {
     const { target: _matched, ...rest } = mapping;
     return { ...rest, byName: mapping.state, state: "create", choice, create: { kind: "empty-lookup", columns: [...mapping.referenceOnly.columns] }, problems: [], chosen: true };
+  }
+  if (mapping.idKind === "lookup" && mapping.held && choice.empty && mapping.columns) {
+    const { target: _matched, ...rest } = mapping;
+    return { ...rest, byName: mapping.state, state: "create", choice, create: { kind: "empty-lookup", columns: [...mapping.columns] }, problems: [], chosen: true };
   }
   if (mapping.idKind === "lookup" && mapping.held) {
     const { target: _matched, ...rest } = mapping;

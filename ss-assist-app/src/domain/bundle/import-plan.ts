@@ -362,7 +362,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
     otherInsurers: [],
     steps: [],
   });
-  // Each reference-only lookup that the person creates empty.
+  // Each reference-only or held lookup that the person creates empty.
   for (const mapping of review.mappings) {
     if (mapping.state === "create" && mapping.create?.kind === "empty-lookup") {
       const key = `empty-lookup:${mapping.key}`;
@@ -395,6 +395,8 @@ export function buildImportPlan({ manifest, records, review, environment, target
         const reused = list.filter((key) => byKey.get(units.get(key)?.own ?? "")?.state === "matched");
         if (reused.length > 0) reusedIn.set(batch.file, reused.length);
         list = list.filter((key) => !reused.includes(key));
+        // A held lookup that the person creates empty is created by the empty-lookups step, without its rows.
+        list = list.filter((key) => byKey.get(units.get(key)?.own ?? "")?.create?.kind !== "empty-lookup");
       }
       if (list.length > 0) drafts.push({ key: `${kind}:${batch.file}`, kind, batch: batch.file, units: list });
     }

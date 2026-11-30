@@ -292,6 +292,11 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
               Create it empty, with its columns
             </button>
           )}
+          {!mapping.referenceOnly && mapping.held && mapping.columns && !emptyLookup && (
+            <button type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "create", empty: true })}>
+              Create it empty, with its columns
+            </button>
+          )}
           {!mapping.referenceOnly && mapping.held && mapping.state !== "create" && (
             <button type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "create" })}>
               Create it from the bundle
