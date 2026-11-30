@@ -3,6 +3,7 @@ import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../rules/document-actions"
 import { ENDORSEMENT_ACTIONS } from "./rules";
 import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "./scheme";
 import { CORE_SET_IDS } from "./slots";
+import { clearUnheldTemplates, unheldTemplateIds } from "./unheld-templates";
 import type { TargetType } from "./type-table";
 import {
   REFERENCE_KINDS,
@@ -170,8 +171,11 @@ export function mappingKey(idKind: IdKind, sourceId: SourceId | null, name = "")
 }
 
 // The records of every batch file of a checked bundle, in the order of the manifest. A file that does not parse gives
-// no records: checkBundle has refused such a bundle before the review.
+// no records: checkBundle has refused such a bundle before the review. Each template field that names a template the
+// bundle does not hold, on a question that is not a document control, is cleared here (Nic, 2026-11-30,
+// unheld-templates.ts), so that the review, the proposal, and the steps all see the same body.
 export function bundleRecords(files: { get(name: string): Uint8Array | undefined }, manifest: Manifest): BundleRecord[] {
+  const unheld = unheldTemplateIds(manifest);
   const records: BundleRecord[] = [];
   const decoder = new TextDecoder();
   for (const batch of manifest.batches) {
@@ -179,7 +183,7 @@ export function bundleRecords(files: { get(name: string): Uint8Array | undefined
     if (!bytes) continue;
     try {
       const value: unknown = JSON.parse(decoder.decode(bytes));
-      if (isObject(value) && Array.isArray(value.records)) for (const record of value.records) records.push(record as BundleRecord);
+      if (isObject(value) && Array.isArray(value.records)) for (const record of value.records) records.push(clearUnheldTemplates(record as BundleRecord, unheld).record);
     } catch {
       // checkBundle refused the file.
     }
@@ -400,9 +404,13 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
   }
 
   const heldColumns = heldLookupColumns(records);
+  // A template id that import clears on every question that names it needs no mapping (unheld-templates.ts). The
+  // proposal of the question set names it.
+  const cleared = new Set(records.flatMap(({ cleared: fields }) => (fields ?? []).map(({ sourceId }) => mappingKey("template", sourceId))));
   const mappings: Mapping[] = [];
   for (const item of found.values()) {
     const key = mappingKey(item.idKind, item.sourceId, item.name);
+    if (item.idKind === "template" && !item.held && cleared.has(key) && !uses.has(key)) continue;
     const base: Mapping = {
       key,
       idKind: item.idKind,

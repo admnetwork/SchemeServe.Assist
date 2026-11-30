@@ -82,7 +82,10 @@ export type SourceIdSlot = {
 };
 
 // One record in a batch file: the record as Core gave it, less the fields that Core sets on create.
-export type BundleRecord<Body = unknown> = { unit: UnitKey; sourceIds: SourceIdSlot[]; body: Body };
+// `cleared` is set by the import when it loads the record, never in a batch file: each template field that import sends
+// empty, because it names a template that the bundle does not hold on a question that is not a document control
+// (unheld-templates.ts).
+export type BundleRecord<Body = unknown> = { unit: UnitKey; sourceIds: SourceIdSlot[]; body: Body; cleared?: { path: string; sourceId: SourceId }[] };
 
 export type BatchFile = { format: BundleFormat; bundleId: string; file: string; records: BundleRecord[] };
 

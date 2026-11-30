@@ -58,7 +58,7 @@ export const BROKEN_GROUP_NOTE =
 const GROUPS: readonly Group[] = [
   { title: "Insurers", kinds: ["insurer"], note: "An insurer that is not resolved never becomes any insurer. Insurer 0, any insurer, stays 0." },
   { title: "Lookups", kinds: ["lookup"], note: "Lookups belong to the account. A lookup with the exact name and the same columns is used again, not created again." },
-  { title: "Templates", kinds: ["template"], note: "Templates move in a later task." },
+  { title: "Templates", kinds: ["template"], note: "The import creates each template that the bundle holds on the new scheme, with its file. A template that the bundle does not hold cannot be mapped to a template of the target yet." },
   { title: "Endorsements", kinds: ["endorsement"] },
   { title: "Condition and action types", kinds: ["condition-type", "action-type"], note: "The type ids are the same on every environment. Assist checks the name where it knows the type table. It cannot create a type." },
   { title: "Primary category", kinds: ["primary-category"], note: "The category keeps its id. Give another id only to change the scheme type." },

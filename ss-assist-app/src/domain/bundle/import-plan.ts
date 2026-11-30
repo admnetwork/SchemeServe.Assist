@@ -140,6 +140,8 @@ export function planUnitKey(unit: Pick<UnitKey, "kind" | "sourceId">): string {
 }
 
 export const PLAN_TEXT = {
+  clearedTemplates: (count: number, ids: readonly string[]) =>
+    `Import sends ${plural(count, "template field", "template fields")} empty. ${ids.length === 1 ? "Each names template" : "They name templates"} ${and(ids)}, which the bundle does not hold, on questions that are not document controls. Only a Download Documents or a Privacy, Terms & Conditions question uses these fields (Nic, 2026-11-30).`,
   missing: "The mapping review has no mapping for this id.",
   badTemplate: "Leave out this template and each unit that needs it, or export the template again.",
   brokenLookup: (label: string) =>
@@ -674,6 +676,9 @@ export function buildImportPlan({ manifest, records, review, environment, target
         const groups = review.mappings.filter(({ idKind, state }) => idKind === "risk-group" && state === "create").length;
         step.title = twoPass ? `Save the question set in two passes, with a first Publish that creates the risk groups${from}` : `Save the question set${from}`;
         step.after = { pages, "risk groups that Publish creates": groups };
+        const shownKeys = new Set(shown.map(({ key }) => key));
+        const cleared = records.filter((record) => shownKeys.has(planUnitKey(record.unit))).flatMap((record) => record.cleared ?? []);
+        if (cleared.length > 0) step.notes = [PLAN_TEXT.clearedTemplates(cleared.length, [...new Set(cleared.map(({ sourceId }) => String(sourceId)))])];
         break;
       }
       case "publish":
