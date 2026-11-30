@@ -14,7 +14,7 @@ import type { BundleRecord, IdKind, Manifest, SourceId } from "./types";
 //    checked against the source ids of every kind that is not in SAME_ID_KINDS. Such a value passes for a kind only
 //    when the map has an entry of that kind with this target id. Insurer 0 means any insurer and stays 0, so 0 is
 //    never a source id here.
-// 2. Each DATALOOKUP_ID_<n> and DOCUMENTTEMPLATE_ID_<n> token in a text.
+// 2. Each DATALOOKUP_ID_<n>, DOCUMENTTEMPLATE_ID_<n>, and RISKGROUP_ID_<n> token in a text.
 // 3. Each slot of the record that the write is for: the value at the slot path must not be the source value, unless the
 //    map declares it equal. A text slot is refused when the text at its path is the source text without change.
 // Numbers in other fields, such as the row items of a lookup, are not ids, so the check does not read them.
@@ -54,6 +54,7 @@ const KEY_KINDS: Readonly<Record<string, IdKind>> = {
 const TOKENS: readonly [RegExp, IdKind][] = [
   [/DATALOOKUP_ID_(\d+)/g, "lookup"],
   [/DOCUMENTTEMPLATE_ID_(\d+)/g, "template"],
+  [/RISKGROUP_ID_(\d+)/g, "risk-group"],
 ];
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -154,7 +155,9 @@ export function checkWriteBody(body: unknown, { index, map, record, forbidden = 
   // The slots of the record.
   if (record) {
     for (const slot of record.sourceIds) {
-      if (CORE_SET_IDS.has(slot.idKind) || SAME_ID_KINDS.has(slot.idKind)) continue;
+      // A whole-value slot of an id that Core sets names a field that the body does not hold. A text slot of any kind,
+      // such as Commission_<risk group id>, is in the body and must be changed (review R2 of Task 11).
+      if ((slot.match === undefined && CORE_SET_IDS.has(slot.idKind)) || SAME_ID_KINDS.has(slot.idKind)) continue;
       const sourceText = idText(slot.sourceId) ?? String(slot.sourceId);
       if (sourceText === "0" || declaresEqual(map, slot.idKind, slot.sourceId)) continue;
       const sent = valueAt(body, slot.path);

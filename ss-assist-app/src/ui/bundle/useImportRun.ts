@@ -120,6 +120,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
               const ok = saveImportMap(storage, next);
               savedRef.current = ok;
               setSaved(ok);
+              // False stops the rules step before its next create (review O5 of Task 11).
+              return ok;
             },
             onProgress: (progress) => {
               touch();

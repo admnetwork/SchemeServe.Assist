@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
-import { BLOCKED_UNITS, COLUMNS, MANIFEST, OFFSET, RECORDS, RESOLVING, SCHEME_10A, SCHEME_FIELDS_10A, SCHEME_SETTINGS_10A, TARGET, TEMPLATE_31_BODY, TEMPLATE_BYTES } from "../../../test/import-plan";
+import { BLOCKED_UNITS, COLUMNS, extraRule, MANIFEST, OFFSET, RECORDS, RESOLVING, SCHEME_10A, SCHEME_FIELDS_10A, SCHEME_SETTINGS_10A, TARGET, TEMPLATE_31_BODY, TEMPLATE_BYTES } from "../../../test/import-plan";
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
@@ -9,7 +9,7 @@ import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type Map
 import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
 import { importResultMarkdown } from "./import-result";
-import { importRuns, STEP_TEXT, type MissingItem } from "./import-steps";
+import { dependsOnItem, importRuns, STEP_TEXT, type MissingItem } from "./import-steps";
 
 // Slice 7 Task 10: the steps for insurers, the scheme, lookups, and endorsements. A fake Core on dev gives every new
 // record an id far from every source id, and the target items of the fixture differ from their source ids by OFFSET.
@@ -46,10 +46,32 @@ function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: ()
     [99 + OFFSET, { dataLookupId: 99 + OFFSET, displayName: "Synth Other", columns: COLUMNS, rows: [] }],
   ]);
   const endorsements = new Map<number, Row>();
+  // The rules, as Core reads them again: each condition and action with its own id and its type name.
+  const rules = new Map<number, Row>();
+  // Changes the rule that Core stores, to test the read-back.
+  const ruleStore: { change?: (rule: Row) => Row } = {};
+  const ruleRecord = (body: Row, id: number): Row => {
+    const record: Row = {
+      ...body,
+      ruleId: id,
+      masterAccountId: 4471,
+      conditions: ((body.conditions as Row[] | undefined) ?? []).map((item, at) => ({ ...item, conditionId: id * 10 + at, conditionTypeName: "Synth Type" })),
+      actions: ((body.actions as Row[] | undefined) ?? []).map((item, at) => ({ ...item, actionId: id * 10 + at, actionTypeName: "Synth Type" })),
+    };
+    return ruleStore.change ? ruleStore.change(record) : record;
+  };
   // The templates, each with its file name when a file is attached. The file name is never a signed link here.
   const templates = new Map<number, Row>();
   // The uploads by message id: the file-name header and the bytes.
   const uploads = new Map<string, { name: string; bytes: Uint8Array }>();
+  // The saved and the published question set of each scheme, and the risk group records. The save writes the file
+  // only. Publish creates a risk group record for each new name and deletes the others but Main
+  // (QuestionSetsApi/DAL/QuestionSetsData.cs:123-131, :467-500, :520-531).
+  const savedSets = new Map<number, Row>();
+  const publishedSets = new Map<number, Row>();
+  const riskGroupRecords: Row[] = [];
+  // Changes the set that the save gives back, to test the read-back.
+  const saveRead: { change?: (set: Row) => Row } = {};
   let next = 70001;
   let uploadCount = 0;
   const posts: { path: string; body: Row; at: number }[] = [];
@@ -79,6 +101,50 @@ function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: ()
       templates.set(template.documentTemplateId as number, { ...template, history, file: upload.bytes });
       return json(202, { status: "Complete" });
     }
+    // A set as Core reads it: the risk-group ids come from the records with the same name, else 0 (SER:146-178).
+    const setRead = (schemeId: number, set: Row, questionSetId: number) => ({
+      schemeId,
+      questionSetId,
+      ...set,
+      riskGroups: ((set.riskGroups as Row[] | undefined) ?? []).map((group) => ({
+        ...group,
+        id: (riskGroupRecords.find((record) => record.schemeId === schemeId && record.name === group.name)?.riskGroupId as number | undefined) ?? 0,
+      })),
+    });
+    if (method === "POST" && (found = /^\/questionsets\/scheme\/(\d+)\/$/.exec(pathname)) && body) {
+      const schemeId = Number(found[1]);
+      savedSets.set(schemeId, structuredClone(body));
+      const read = setRead(schemeId, body, 0);
+      return json(200, saveRead.change ? saveRead.change(read) : read);
+    }
+    if (method === "POST" && (found = /^\/questionsets\/scheme\/(\d+):publish$/.exec(pathname))) {
+      const schemeId = Number(found[1]);
+      const set = savedSets.get(schemeId);
+      if (!set) return json(404, {});
+      const names = ((set.riskGroups as Row[] | undefined) ?? []).map((group) => String(group.name));
+      for (const name of names) {
+        if (!riskGroupRecords.some((record) => record.schemeId === schemeId && record.name === name)) riskGroupRecords.push({ riskGroupId: next++, schemeId, name, defaultInsurer: 0 });
+      }
+      for (let at = riskGroupRecords.length - 1; at >= 0; at--) {
+        const record = riskGroupRecords[at];
+        if (record.schemeId === schemeId && record.name !== "Main" && !names.includes(String(record.name))) riskGroupRecords.splice(at, 1);
+      }
+      const questionSetId = next++;
+      publishedSets.set(schemeId, { set: structuredClone(set), questionSetId });
+      return json(200, setRead(schemeId, set, questionSetId));
+    }
+    if (method === "GET" && (found = /^\/questionsets\/scheme\/(\d+)\/(saved|published)$/.exec(pathname))) {
+      const schemeId = Number(found[1]);
+      if (found[2] === "saved") {
+        const set = savedSets.get(schemeId);
+        return set ? json(200, setRead(schemeId, set, 0)) : json(404, {});
+      }
+      const published = publishedSets.get(schemeId);
+      return published ? json(200, setRead(schemeId, published.set as Row, published.questionSetId as number)) : json(404, {});
+    }
+    if (method === "GET" && (found = /^\/riskgroups\/scheme\/(\d+)$/.exec(pathname))) {
+      return json(200, riskGroupRecords.filter((record) => record.schemeId === Number(found?.[1])));
+    }
     const one = (store: Map<number, Row>, id: string) => {
       const record = store.get(Number(id));
       return record ? json(200, record) : json(404, {});
@@ -92,13 +158,17 @@ function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: ()
       else if (pathname === "/datalookups/") lookups.set(id, { ...body, dataLookupId: id });
       else if (pathname === "/endorsements/") endorsements.set(id, { ...body, endorsementLibId: id });
       else if (pathname === "/documenttemplates/") templates.set(id, { ...body, documentTemplateId: id, fileExtension: TYPE_EXTENSION[String(body.type)], history: 0, masterAccountId: 4471 });
+      else if (pathname === "/rules/") rules.set(id, ruleRecord(body, id));
       else return json(404, {});
-      const store = { "/insurers/": insurers, "/schemes/": schemes, "/datalookups/": lookups, "/endorsements/": endorsements, "/documenttemplates/": templates }[pathname];
+      const store = { "/insurers/": insurers, "/schemes/": schemes, "/datalookups/": lookups, "/endorsements/": endorsements, "/documenttemplates/": templates, "/rules/": rules }[pathname];
       return json(200, store?.get(id));
     }
     if ((match = /^\/insurers\/(\d+)$/.exec(pathname))) return one(insurers, match[1]);
     if ((match = /^\/schemes\/(\d+)$/.exec(pathname))) return one(schemes, match[1]);
     if ((match = /^\/endorsements\/(\d+)$/.exec(pathname))) return one(endorsements, match[1]);
+    if ((match = /^\/rules\/(\d+)$/.exec(pathname))) return one(rules, match[1]);
+    // GET /rules?Schemes={id}: every rule of the scheme in one bare list (src/client/rules.ts).
+    if (pathname === "/rules/") return json(200, [...rules.values()].filter((item) => item.schemeId === Number(searchParams.get("Schemes"))));
     if ((match = /^\/documenttemplates\/(\d+)$/.exec(pathname))) {
       const record = templates.get(Number(match[1]));
       if (!record) return json(404, {});
@@ -133,7 +203,7 @@ function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: ()
   });
   const session = makeSession();
   const api = createApiClient(session, { fetch: fake.fetch });
-  return { api, fake, posts, insurers, schemes, lookups, endorsements, templates, uploads, session };
+  return { api, fake, posts, insurers, schemes, lookups, endorsements, templates, uploads, session, savedSets, publishedSets, riskGroupRecords, saveRead, rules, ruleRecord, ruleStore };
 }
 
 // The fixture of Task 8 with a whole held lookup 6 in lookups-1.json. The split lookup 5 is left out, with the units
@@ -166,7 +236,7 @@ function setup(
   return { review, plan, proposal, manifest, records, target };
 }
 
-type RunOptions = { only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
+type RunOptions = { onMapSaved?: (map: ImportMap) => boolean; only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
 
 async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map: ImportMap = emptyImportMap(MANIFEST.bundleId, "dev"), options: RunOptions = {}) {
   const saved: ImportMap[] = [];
@@ -182,7 +252,10 @@ async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map
     review: setupResult.review,
     target: setupResult.target,
     map,
-    onMap: (next) => saved.push(next),
+    onMap: (next) => {
+      saved.push(next);
+      return options.onMapSaved ? options.onMapSaved(next) : true;
+    },
     onProgress: (item) => {
       progress.push(`${item.n} ${item.done}/${item.total}`);
       if (item.detail) details.push(item.detail);
@@ -200,8 +273,10 @@ async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map
   return { result, saved, progress, details, missing, map: built.map(), stateOf, runs: built.runs };
 }
 
-// Every id-like value of every POST body.
+// Every id-like value of every POST body. The condition and action types keep their id by a recorded rule
+// (SAME_ID_KINDS), so their keys are not read.
 function idValues(value: unknown, key = "", into: number[] = []): number[] {
+  if (key === "conditionTypeId" || key === "actionTypeId") return into;
   if (Array.isArray(value)) for (const item of value) idValues(item, key, into);
   else if (typeof value === "object" && value !== null) for (const [name, item] of Object.entries(value)) idValues(item, name, into);
   else if (/(?:Id|Ids|^insurers)$/.test(key) && (typeof value === "number" || (typeof value === "string" && /^\d+$/.test(value)))) into.push(Number(value));
@@ -216,7 +291,19 @@ describe("importRuns: a whole run", () => {
   it("creates the insurer, the scheme, the lookups, and the endorsements in order, with no source id in any write body", async () => {
     const core = fakeCore();
     const { result, stateOf } = await run(core);
-    expect(core.posts.map(({ path }) => path)).toEqual(["/insurers/", "/schemes/", "/datalookups/", "/datalookups/", "/endorsements/", "/endorsements/"]);
+    // Task 11 adds the save of the question set and the three kept rules.
+    expect(core.posts.map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual([
+      "/insurers/",
+      "/schemes/",
+      "/datalookups/",
+      "/datalookups/",
+      "/endorsements/",
+      "/endorsements/",
+      "/questionsets/scheme/{id}/",
+      "/rules/",
+      "/rules/",
+      "/rules/",
+    ]);
     for (const { path, body } of core.posts) {
       for (const id of idValues(body)) expect(SOURCE_IDS.has(id) && id !== 4, `${path} ${id}`).toBe(false);
     }
@@ -264,8 +351,9 @@ describe("importRuns: a whole run", () => {
   it("puts each new id in the import map before the next write, and saves the map each time", async () => {
     const core = fakeCore();
     const { saved, map } = await run(core);
-    // The map saves once for the matched items, then once for each of the six creates.
-    expect(saved).toHaveLength(7);
+    // The map saves once for the matched items, then once for each of the six creates, and once for the save of the
+    // question set and for each of the three rules (Task 11).
+    expect(saved).toHaveLength(11);
     expect(saved[1].entries.some(({ key }) => key === mappingKey("insurer", 9))).toBe(true);
     expect(saved[2].entries.some(({ key }) => key === mappingKey("scheme", 501))).toBe(true);
     for (const entry of map.entries) expect(Object.keys(entry).sort()).toEqual(["how", "idKind", "key", "name", "sourceId", "targetId"]);
@@ -276,17 +364,6 @@ describe("importRuns: a whole run", () => {
     expect(progress).toEqual(expect.arrayContaining(["1 0/1", "1 1/1", "6 0/2", "6 2/2"]));
   });
 
-  it("does not run the question set, Publish, or the rules, which come in a later task", async () => {
-    const core = fakeCore();
-    const { stateOf, runs } = await run(core);
-    const { plan } = setup();
-    for (const key of ["question-set:question-set-1.json", "rules:rules-1.json"]) {
-      expect(stateOf(key)?.state, key).toBe("not run");
-      const index = plan.steps.findIndex((step) => step.key === key);
-      expect(await runs[index].run(), key).toEqual({ state: "not run", message: STEP_TEXT.laterTask });
-    }
-    expect(core.posts.some(({ path }) => path.startsWith("/questionsets") || path.startsWith("/rules"))).toBe(false);
-  });
 });
 
 describe("importRuns: a failure part way", () => {
@@ -308,7 +385,8 @@ describe("importRuns: a failure part way", () => {
     const first = await run(core);
     const before = core.posts.length;
     const second = await run(core, setup(), first.map);
-    const again = core.posts.slice(before);
+    // The rules waited for the endorsements, so the second run creates them for the first time (Task 11).
+    const again = core.posts.slice(before).filter(({ path }) => path !== "/rules/");
     expect(again.map(({ path, body }) => `${path} ${String(body.identifier ?? body.name ?? body.displayName)}`)).toEqual(["/endorsements/ END2"]);
     expect(second.stateOf("scheme")?.state).toBe("done");
     expect(second.stateOf("endorsements:endorsements-1.json")?.state).toBe("done");
@@ -551,7 +629,8 @@ describe("importRuns: the run as a whole", () => {
       },
     });
     const times = core.posts.map(({ at }) => at);
-    expect(times).toHaveLength(6);
+    // Six creates, the save of the question set, and three rules (Task 11).
+    expect(times).toHaveLength(10);
     for (let at = 1; at < times.length; at += 1) expect(times[at] - times[at - 1]).toBeGreaterThanOrEqual(1000);
   });
 
@@ -936,7 +1015,16 @@ describe("importRuns: templates (Task 14)", () => {
     expect(entryOf(first.map, mappingKey("template", 31))).toBeDefined();
     const before = core.posts.length;
     const second = await run(core, withTemplates(), first.map);
-    expect(core.posts.slice(before).map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/fileuploads/upload", "/documenttemplates/{id}:uploaddocument"]);
+    // The question set and the rules waited for the template step, so they go on the second run (Task 11).
+    expect(core.posts.slice(before).map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual([
+      "/fileuploads/upload",
+      "/documenttemplates/{id}:uploaddocument",
+      "/questionsets/scheme/{id}/",
+      "/rules/",
+      "/rules/",
+      "/rules/",
+      "/rules/",
+    ]);
     expect(second.stateOf("templates:templates-1.json")?.state).toBe("done");
   });
 
@@ -998,7 +1086,15 @@ describe("importRuns: templates (Task 14)", () => {
     expect(entryOf(first.map, mappingKey("template", 31))?.targetId).toBe(80020);
     const before = core.posts.length;
     const second = await run(core, withTemplates(), first.map);
-    expect(core.posts.slice(before).map(({ path }) => path)).toEqual(["/fileuploads/upload", "/documenttemplates/80020:uploaddocument"]);
+    expect(core.posts.slice(before).map(({ path }) => path.replace(/scheme\/\d+/, "scheme/{id}"))).toEqual([
+      "/fileuploads/upload",
+      "/documenttemplates/80020:uploaddocument",
+      "/questionsets/scheme/{id}/",
+      "/rules/",
+      "/rules/",
+      "/rules/",
+      "/rules/",
+    ]);
     expect(second.stateOf("templates:templates-1.json")?.state).toBe("done");
   });
 
@@ -1059,7 +1155,417 @@ describe("importRuns: templates (Task 14)", () => {
     const core = fakeCore(() => undefined, { now: () => clock });
     await run(core, withTemplates(), undefined, { writeGapMs: 1000, now: () => clock, sleep: async (ms) => void (clock += ms) });
     const times = core.posts.map(({ at }) => at);
-    expect(times).toHaveLength(9);
+    // Eight writes of Task 10 and 14, the save of the question set, and four rules (Task 11).
+    expect(times).toHaveLength(14);
     for (let at = 1; at < times.length; at += 1) expect(times[at] - times[at - 1]).toBeGreaterThanOrEqual(1000);
+  });
+});
+
+// Task 11: the question-set save, Publish, and the risk groups. SchemeServe writes the saved file on a save, and creates
+// a risk group record, with its id, only on Publish (QuestionSetsApi/DAL/QuestionSetsData.cs:123-131, :467-500).
+describe("importRuns: the question set and Publish (Task 11)", () => {
+  const withTemplates = (edits: Partial<ImportEdits> = {}, records: BundleRecord[] = RECORDS_6) => setup({ leftOutUnits: WITH_TEMPLATES, ...edits }, records);
+  const setPosts = (core: ReturnType<typeof fakeCore>) => core.posts.filter(({ path }) => path.startsWith("/questionsets/"));
+  // A publish has no body, so core.posts does not hold it.
+  const publishCalls = (core: ReturnType<typeof fakeCore>) => core.fake.calls.filter(({ url, init }) => init.method === "POST" && url.endsWith(":publish")).map(({ url }) => new URL(url).pathname);
+  const pagesOf = (set: Row) => set.questionPages as Row[];
+
+  it("saves the cut set on the new scheme, with the target template id in text, and only the fields that the save takes", async () => {
+    const core = fakeCore();
+    const { stateOf, map } = await run(core, withTemplates());
+    const schemeId = entryOf(map, mappingKey("scheme", 501))?.targetId;
+    const templateId = entryOf(map, mappingKey("template", 31))?.targetId;
+    expect(setPosts(core).map(({ path }) => path)).toEqual([`/questionsets/scheme/${String(schemeId)}/`]);
+    const body = setPosts(core)[0].body;
+    // QuestionSetInput takes questionPages, pageTriggers, and riskGroups only (QuestionSetsApi/Models/QuestionSets/QuestionSetInput.cs:17-23).
+    expect(Object.keys(body).sort()).toEqual(["questionPages", "riskGroups"]);
+    expect(body.riskGroups).toEqual([{ name: "Buildings" }]);
+    // Page p-1 needs lookup 5 and page p-2 the broken lookup 16, so both are left out.
+    expect(pagesOf(body).map((page) => page.name)).toEqual(["Documents", "Main"]);
+    expect(pagesOf(body)[0].questions).toEqual([{ name: "Doc", text: `DOCUMENTTEMPLATE_ID_${String(templateId)}` }]);
+    expect(JSON.stringify(body)).not.toContain("DOCUMENTTEMPLATE_ID_31");
+    expect(stateOf("question-set:question-set-1.json")?.state).toBe("done");
+    expect(stateOf("question-set:question-set-1.json")?.check).toBe("matches");
+  });
+
+  it("reads back each page and question of the cut on the saved set", async () => {
+    const core = fakeCore();
+    const { result } = await run(core, withTemplates());
+    const rows = result.readBack.filter(({ field }) => field.startsWith("Question set"));
+    expect(rows.map(({ field }) => field)).toEqual(expect.arrayContaining(["Question set: page Documents", "Question set: page Main", "Question set: risk group Buildings"]));
+    expect(rows.filter(({ matches }) => !matches)).toEqual([]);
+  });
+
+  it("does not publish while Publish is off, the default", async () => {
+    const core = fakeCore();
+    const { stateOf } = await run(core, withTemplates());
+    expect(publishCalls(core)).toEqual([]);
+    expect(stateOf("publish")?.state).toBe("not run");
+  });
+
+  it("fails the step when the read-back lacks a page or a question of the cut", async () => {
+    const core = fakeCore();
+    core.saveRead.change = (set) => ({ ...set, questionPages: pagesOf(set).filter((page) => page.name !== "Main") });
+    const { stateOf } = await run(core, withTemplates());
+    const step = stateOf("question-set:question-set-1.json");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/Main/);
+  });
+
+  it("fails the step when a source template id remains in the saved set", async () => {
+    const core = fakeCore();
+    core.saveRead.change = (set) => ({ ...set, questionPages: [...pagesOf(set), { name: "Extra", questions: [{ name: "Old", text: "DOCUMENTTEMPLATE_ID_31" }] }] });
+    const { stateOf } = await run(core, withTemplates());
+    const step = stateOf("question-set:question-set-1.json");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/template 31/);
+  });
+
+  // Nic, 2026-11-30: a set that names a held risk group by id in text saves in two passes. Save 1 leaves out the
+  // parts that hold such an id, Publish 1 creates the risk groups, Assist reads their ids, Save 2 sends the whole set
+  // with the ids, and the publish step publishes again.
+  const withCommission = RECORDS_6.map((record) =>
+    record.unit.sourceId === "p-4"
+      ? {
+          ...record,
+          sourceIds: [{ path: "questions.1.formula", idKind: "risk-group" as const, sourceId: 11, match: "Commission_11", at: 0 }],
+          body: { name: "Main", questions: [{ name: "Premium", formula: "1" }, { name: "Total", formula: "Commission_11" }, { name: "Tax", formula: "2" }] },
+        }
+      : record,
+  );
+  // The writes to the question set in order: S for a save, P for a publish.
+  const setWrites = (core: ReturnType<typeof fakeCore>) =>
+    core.fake.calls.filter(({ url, init }) => init.method === "POST" && new URL(url).pathname.startsWith("/questionsets/")).map(({ url }) => (url.endsWith(":publish") ? "P" : "S"));
+  const mainOf = (body: Row) => pagesOf(body).find((page) => page.name === "Main") as Row;
+
+  it("saves in two passes when the set names a held risk group by id, with Publish on although the person did not tick it", async () => {
+    const core = fakeCore();
+    const { stateOf, map } = await run(core, withTemplates({}, withCommission));
+    expect(setWrites(core)).toEqual(["S", "P", "S", "P"]);
+    const [first, second] = setPosts(core).map(({ body }) => body);
+    // Save 1 leaves out the question that holds the risk-group id, and keeps the rest of the page.
+    expect(mainOf(first).questions).toEqual([{ name: "Premium", formula: "1" }, { name: "Tax", formula: "2" }]);
+    expect(JSON.stringify(first)).not.toContain("Commission_11");
+    const groupId = entryOf(map, mappingKey("risk-group", 11))?.targetId;
+    expect(groupId).toBe(core.riskGroupRecords.find(({ name }) => name === "Buildings")?.riskGroupId);
+    expect(mainOf(second).questions).toEqual([{ name: "Premium", formula: "1" }, { name: "Total", formula: `Commission_${String(groupId)}` }, { name: "Tax", formula: "2" }]);
+    expect(stateOf("question-set:question-set-1.json")?.state).toBe("done");
+    expect(stateOf("publish")?.state).toBe("done");
+  });
+
+  it("records each pass in the import map, so that a second run repeats none of them", async () => {
+    let saves = 0;
+    const core = fakeCore((method, path) => (method === "POST" && /^\/questionsets\/scheme\/\d+\/$/.test(path) && ++saves === 2 ? json(400, { title: "Synthetic refusal" }) : undefined));
+    const first = await run(core, withTemplates({}, withCommission));
+    expect(first.stateOf("question-set:question-set-1.json")?.state).toBe("failed");
+    expect(setWrites(core)).toEqual(["S", "P", "S"]);
+    const second = await run(core, withTemplates({}, withCommission), first.map);
+    expect(setWrites(core)).toEqual(["S", "P", "S", "S", "P"]);
+    expect(second.stateOf("question-set:question-set-1.json")?.state).toBe("done");
+    const third = await run(core, withTemplates({}, withCommission), second.map);
+    expect(setWrites(core)).toHaveLength(5);
+    expect(third.stateOf("publish")?.state).toBe("done");
+  });
+
+  it("does not publish a first save that failed its check, also on a second run (re-review R1)", async () => {
+    const core = fakeCore();
+    // Every first save reads back without the question Premium.
+    core.saveRead.change = (set) => (JSON.stringify(set).includes("Commission_") ? set : { ...set, questionPages: pagesOf(set).map((page) => (page.name === "Main" ? { ...page, questions: [] } : page)) });
+    const first = await run(core, withTemplates({}, withCommission));
+    expect(first.stateOf("question-set:question-set-1.json")?.state).toBe("failed");
+    expect(first.stateOf("question-set:question-set-1.json")?.message).toMatch(/question Premium on page Main/);
+    const second = await run(core, withTemplates({}, withCommission), first.map);
+    expect(setWrites(core)).toEqual(["S", "S"]);
+    expect(second.stateOf("question-set:question-set-1.json")?.state).toBe("failed");
+  });
+
+  it("stops before any write when PageCalculation names a risk group by id outside every list (re-review O1, O2)", async () => {
+    const calculation = RECORDS_6.map((record) =>
+      record.unit.sourceId === "p-4"
+        ? {
+            ...record,
+            sourceIds: [{ path: "pageTitle", idKind: "risk-group" as const, sourceId: 11, match: "Commission_11", at: 0 }],
+            body: { questionPageId: "PageCalculation", name: "Main", pageTitle: "Commission_11", questions: [] },
+          }
+        : record,
+    );
+    const setupResult = withTemplates({}, calculation);
+    const settings = setupResult.plan.blocked.find(({ label }) => label === "The question-set settings");
+    expect(settings?.open[0].reason).toMatch(/PageCalculation/);
+    expect(setupResult.plan.ready).toBe(false);
+    const core = fakeCore();
+    const { stateOf } = await run(core, setupResult);
+    expect(setWrites(core)).toEqual([]);
+    expect(stateOf("question-set:question-set-1.json")?.state).toBe("failed");
+    expect(stateOf("question-set:question-set-1.json")?.message).toMatch(/PageCalculation/);
+  });
+
+  it("names each page that the first save leaves out whole", async () => {
+    const titled = RECORDS_6.map((record) =>
+      record.unit.sourceId === "p-4"
+        ? { ...record, sourceIds: [{ path: "pageTitle", idKind: "risk-group" as const, sourceId: 11, match: "Commission_11", at: 0 }], body: { name: "Main", pageTitle: "Commission_11", questions: [] } }
+        : record,
+    );
+    const core = fakeCore();
+    const { stateOf } = await run(core, withTemplates({}, titled));
+    expect(setWrites(core)).toEqual(["S", "P", "S", "P"]);
+    expect(stateOf("question-set:question-set-1.json")?.message).toMatch(/first save left out page Commission_11/);
+  });
+
+  it("checks the second save like the first: a missing question fails the step", async () => {
+    let saves = 0;
+    const core = fakeCore((method, path) => {
+      if (method === "POST" && /^\/questionsets\/scheme\/\d+\/$/.test(path)) saves += 1;
+      return undefined;
+    });
+    core.saveRead.change = (set) => (saves === 2 ? { ...set, questionPages: pagesOf(set).map((page) => (page.name === "Main" ? { ...page, questions: [] } : page)) } : set);
+    const { stateOf } = await run(core, withTemplates({}, withCommission));
+    const step = stateOf("question-set:question-set-1.json");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/question Total on page Main/);
+    expect(setWrites(core)).toEqual(["S", "P", "S"]);
+  });
+
+  it("keeps the saved set on a second run: it reads the set and checks it, and does not save again", async () => {
+    const core = fakeCore();
+    const first = await run(core, withTemplates());
+    const before = core.posts.length;
+    const second = await run(core, withTemplates(), first.map);
+    expect(core.posts.slice(before).filter(({ path }) => path.startsWith("/questionsets/"))).toEqual([]);
+    expect(second.stateOf("question-set:question-set-1.json")?.state).toBe("done");
+  });
+
+  it("refuses to create a template again when the saved set names it, and allows a lookup that the set does not name", async () => {
+    const core = fakeCore();
+    const first = await run(core, withTemplates());
+    await expect(run(core, withTemplates(), first.map, { only: new Set([mappingKey("template", 31)]) })).rejects.toThrow(/question-set Saved question set/);
+    core.lookups.delete(entryOf(first.map, mappingKey("lookup", 6))?.targetId ?? 0);
+    const again = await run(core, withTemplates(), first.map, { only: new Set([mappingKey("lookup", 6)]) });
+    expect(entryOf(again.map, mappingKey("lookup", 6))).toBeDefined();
+  });
+
+  it("publishes when the person ticks it, reads back the published set, and puts each risk group in the import map by name", async () => {
+    const core = fakeCore();
+    const { stateOf, map } = await run(core, withTemplates({ publish: true }));
+    const schemeId = entryOf(map, mappingKey("scheme", 501))?.targetId;
+    expect(setPosts(core).map(({ path }) => path)).toEqual([`/questionsets/scheme/${String(schemeId)}/`]);
+    expect(publishCalls(core)).toEqual([`/questionsets/scheme/${String(schemeId)}:publish`]);
+    expect(stateOf("publish")?.state).toBe("done");
+    const record = core.riskGroupRecords.find(({ name }) => name === "Buildings");
+    const entry = entryOf(map, mappingKey("risk-group", 11));
+    expect(entry).toMatchObject({ idKind: "risk-group", sourceId: 11, name: "Buildings", how: "created" });
+    expect(entry?.targetId).toBe(record?.riskGroupId);
+    expect(entry?.targetId).not.toBe(11);
+  });
+
+  it("does not publish again on a second run, and reads the published set and the risk groups again", async () => {
+    const core = fakeCore();
+    const first = await run(core, withTemplates({ publish: true }));
+    expect(publishCalls(core)).toHaveLength(1);
+    const second = await run(core, withTemplates({ publish: true }), first.map);
+    expect(publishCalls(core)).toHaveLength(1);
+    expect(second.stateOf("publish")?.state).toBe("done");
+  });
+
+  it("gives outcome unknown when the publish fails after it may have been sent", async () => {
+    const core = fakeCore((method, path) => (method === "POST" && path.endsWith(":publish") ? json(500, {}) : undefined));
+    const { stateOf, map } = await run(core, withTemplates({ publish: true }));
+    expect(stateOf("publish")?.state).toBe("outcome unknown");
+    expect(entryOf(map, mappingKey("risk-group", 11))).toBeUndefined();
+  });
+
+  it("fails the publish step when no risk group record has the name of a risk group of the set", async () => {
+    const core = fakeCore((method, path) => {
+      // Publish answers, and the risk group read finds no record.
+      if (method === "GET" && path.startsWith("/riskgroups/")) return json(200, []);
+      return undefined;
+    });
+    const { stateOf } = await run(core, withTemplates({ publish: true }));
+    expect(stateOf("publish")?.state).toBe("failed");
+    expect(stateOf("publish")?.message).toMatch(/Buildings/);
+  });
+});
+
+// Task 11: the rules. Each rule is created on the new scheme with every id remapped (remap.ts), after the write check,
+// and read back. The import map holds each created rule by its source id at once, so that a second run creates no
+// rule again. Rules have no name, so after a create with no clear answer, Assist reads the rules of the new scheme and
+// finds the rule by its content.
+describe("importRuns: the rules (Task 11)", () => {
+  const rulePosts = (core: ReturnType<typeof fakeCore>) => core.posts.filter(({ path }) => path === "/rules/");
+  // The ids of a rule body, apart from the condition and action types, which keep their id (SAME_ID_KINDS).
+  const ruleIds = (body: Row) => idValues({ ...body, conditions: [], actions: [] }).concat(
+    ((body.conditions as Row[] | undefined) ?? []).flatMap((item) => idValues({ ...item, conditionTypeId: undefined })),
+    ((body.actions as Row[] | undefined) ?? []).flatMap((item) => idValues({ ...item, actionTypeId: undefined })),
+  );
+  const r3 = (_method: string, path: string, body: Row | undefined) =>
+    path === "/rules/" && body?.insurerId === 0 ? json(400, { errors: { InsurerId: ["The field InsurerId must be between 1 and 1.7976931348623157E+308."] } }) : undefined;
+
+  it("creates each kept rule on the new scheme with target ids only, and reads it back", async () => {
+    const core = fakeCore();
+    const { stateOf, map, result } = await run(core);
+    const schemeId = entryOf(map, mappingKey("scheme", 501))?.targetId;
+    const bodies = rulePosts(core).map(({ body }) => body);
+    // Rule 45 is blocked, and rule 46 needs the left-out template 31.
+    expect(bodies.map(({ insurerId }) => insurerId)).toEqual([7 + OFFSET, entryOf(map, mappingKey("insurer", 9))?.targetId, 0]);
+    for (const body of bodies) {
+      expect(body.schemeId).toBe(schemeId);
+      for (const id of ruleIds(body)) expect(SOURCE_IDS.has(id), `rule ${String(id)}`).toBe(false);
+      expect(body).not.toHaveProperty("ruleId");
+    }
+    // The In_File test values hold the matched lookup and the lookup created empty. The types keep their id.
+    expect((bodies[0].conditions as Row[])[0]).toEqual({ conditionTypeId: 4, testValue: String(3 + OFFSET) });
+    expect((bodies[2].conditions as Row[])[0]).toEqual({ testValue: String(entryOf(map, mappingKey("lookup", 14))?.targetId) });
+    // An endorsement and a document are named by text, which stays.
+    expect(bodies[0].actions).toEqual([{ actionTypeId: 3, parameters: [{ name: "EndorsementValue", value: "END1/END8" }] }]);
+    expect(stateOf("rules:rules-1.json")?.state).toBe("done");
+    expect(stateOf("rules:rules-1.json")?.check).toBe("matches");
+    const rows = result.readBack.filter(({ field }) => field.startsWith("Rule "));
+    expect(rows.map(({ field }) => field)).toEqual(["Rule 42", "Rule 43", "Rule 44"]);
+    expect(rows.every(({ matches }) => matches)).toBe(true);
+  });
+
+  it("puts each created rule in the import map by its source id, before the next create", async () => {
+    const core = fakeCore();
+    const { map, saved } = await run(core);
+    for (const id of [42, 43, 44]) expect(entryOf(map, mappingKey("rule", id)), String(id)).toMatchObject({ idKind: "rule", sourceId: id, how: "created" });
+    const ruleSaves = saved.filter((item) => item.entries.some(({ idKind }) => idKind === "rule"));
+    expect(ruleSaves.map((item) => item.entries.filter(({ idKind }) => idKind === "rule").length)).toEqual([1, 2, 3]);
+  });
+
+  it("keeps a rule under any insurer as 0, and lists it as not moved with the reason when SchemeServe refuses insurer 0 (R3)", async () => {
+    const core = fakeCore(r3);
+    const { stateOf, map } = await run(core);
+    const step = stateOf("rules:rules-1.json");
+    expect(rulePosts(core).map(({ body }) => body.insurerId)).toEqual([7 + OFFSET, entryOf(map, mappingKey("insurer", 9))?.targetId, 0]);
+    expect(step?.state).toBe("done");
+    expect(step?.message).toMatch(/Not moved: Rule 44: SchemeServe refused a rule under any insurer/);
+    expect(entryOf(map, mappingKey("rule", 44))).toBeUndefined();
+    expect(entryOf(map, mappingKey("rule", 43))).toBeDefined();
+  });
+
+  it("fails the step on any other refusal, and creates no later rule", async () => {
+    const core = fakeCore((method, path, body) => (method === "POST" && path === "/rules/" && body?.insurerId === 7 + OFFSET ? json(400, { errors: { Priority: ["Bad"] } }) : undefined));
+    const { stateOf } = await run(core);
+    expect(stateOf("rules:rules-1.json")?.state).toBe("failed");
+    expect(rulePosts(core)).toHaveLength(1);
+  });
+
+  it("continues from the import map on a second run, and creates no rule again", async () => {
+    let posts = 0;
+    const core = fakeCore((method, path) => (method === "POST" && path === "/rules/" && ++posts === 2 ? json(400, { errors: { Priority: ["Bad"] } }) : undefined));
+    const first = await run(core);
+    expect(first.stateOf("rules:rules-1.json")?.state).toBe("failed");
+    const before = rulePosts(core).length;
+    const second = await run(core, setup(), first.map);
+    expect(rulePosts(core).slice(before).map(({ body }) => body.insurerId)).toEqual([entryOf(first.map, mappingKey("insurer", 9))?.targetId, 0]);
+    expect(second.stateOf("rules:rules-1.json")?.state).toBe("done");
+    expect(core.rules.size).toBe(3);
+  });
+
+  it("keeps the one rule that a failed create left, found by its content, and creates it no more", async () => {
+    let posts = 0;
+    const core: ReturnType<typeof fakeCore> = fakeCore((method, path, body) => {
+      if (method !== "POST" || path !== "/rules/" || ++posts !== 1 || !body) return undefined;
+      core.rules.set(80042, core.ruleRecord(body, 80042));
+      return json(500, {});
+    });
+    const first = await run(core);
+    const step = first.stateOf("rules:rules-1.json");
+    expect(step?.state).toBe("outcome unknown");
+    expect(step?.message).toMatch(/80042/);
+    expect(entryOf(first.map, mappingKey("rule", 42))?.targetId).toBe(80042);
+    await run(core, setup(), first.map);
+    expect(core.rules.size).toBe(3);
+  });
+
+  it("gives outcome unknown, and creates no later rule, when a failed create left no rule that Assist can find", async () => {
+    let posts = 0;
+    const core = fakeCore((method, path) => (method === "POST" && path === "/rules/" && ++posts === 1 ? json(500, {}) : undefined));
+    const { stateOf, map } = await run(core);
+    expect(stateOf("rules:rules-1.json")?.state).toBe("outcome unknown");
+    expect(rulePosts(core)).toHaveLength(1);
+    expect(entryOf(map, mappingKey("rule", 42))).toBeUndefined();
+  });
+
+  it("stops before a create when the new scheme has a rule of the same content that the import map does not have", async () => {
+    const core = fakeCore();
+    const first = await run(core);
+    const id = entryOf(first.map, mappingKey("rule", 43))?.targetId ?? 0;
+    const lost = { ...first.map, entries: first.map.entries.filter(({ key }) => key !== mappingKey("rule", 43)) };
+    const before = rulePosts(core).length;
+    const second = await run(core, setup(), lost);
+    expect(rulePosts(core).length).toBe(before);
+    expect(second.stateOf("rules:rules-1.json")?.state).toBe("outcome unknown");
+    expect(second.stateOf("rules:rules-1.json")?.message).toMatch(String(id));
+  });
+
+  it("names a rule of the map that is not on the target as missing, and does not create it again", async () => {
+    const core = fakeCore();
+    const first = await run(core);
+    const id = entryOf(first.map, mappingKey("rule", 42))?.targetId ?? 0;
+    core.rules.delete(id);
+    const before = rulePosts(core).length;
+    const second = await run(core, setup(), first.map);
+    expect(rulePosts(core).length).toBe(before);
+    expect(second.stateOf("rules:rules-1.json")?.state).toBe("failed");
+    expect(second.missing).toEqual([expect.objectContaining({ key: mappingKey("rule", 42), targetId: id })]);
+  });
+
+  it("fails the step when the read-back of a rule differs, and names the rule", async () => {
+    const core = fakeCore();
+    core.ruleStore.change = (rule) => ({ ...rule, enabled: !rule.enabled });
+    const { stateOf } = await run(core);
+    const step = stateOf("rules:rules-1.json");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/Rule 42/);
+  });
+
+  it("maps a risk-group id of a rule through the import map after Publish", async () => {
+    const held = extraRule(49, 7, [{ path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 11, match: "11", at: 0 }], {
+      actions: [{ actionTypeId: 9, parameters: [{ name: "RiskGroup", value: "11" }] }],
+    });
+    const records = [...RECORDS_6, held.record];
+    const manifest: Manifest = { ...MANIFEST_6, units: [...MANIFEST_6.units, held.unit] };
+    const core = fakeCore();
+    // Publish is required, so the person need not tick it (Nic, 2026-11-30).
+    const { map, stateOf } = await run(core, setup({ leftOutUnits: WITH_TEMPLATES }, records, manifest));
+    const groupId = entryOf(map, mappingKey("risk-group", 11))?.targetId;
+    expect(groupId).toBeDefined();
+    const body = rulePosts(core).find(({ body: item }) => JSON.stringify(item).includes("RiskGroup"))?.body;
+    expect(body?.actions).toEqual([{ actionTypeId: 9, parameters: [{ name: "RiskGroup", value: String(groupId) }] }]);
+    expect(stateOf("rules:rules-2.json")?.state).toBe("done");
+  });
+
+  it("waits the write gap between two rule creates", async () => {
+    let clock = 0;
+    const core = fakeCore(() => undefined, { now: () => clock });
+    await run(core, setup(), undefined, { writeGapMs: 1000, now: () => clock, sleep: async (ms) => void (clock += ms) });
+    const times = rulePosts(core).map(({ at }) => at);
+    expect(times).toHaveLength(3);
+    for (let at = 1; at < times.length; at += 1) expect(times[at] - times[at - 1]).toBeGreaterThanOrEqual(1000);
+  });
+
+  it("shows the progress of the rules step by count", async () => {
+    const { progress } = await run(fakeCore());
+    expect(progress).toEqual(expect.arrayContaining(["10 0/3", "10 1/3", "10 3/3"]));
+  });
+});
+
+describe("importRuns: review fixes of Task 11", () => {
+  it("stops the rules step before the next create when browser storage refuses the import map (review O5)", async () => {
+    const core = fakeCore();
+    const { result } = await run(core, setup(), undefined, { onMapSaved: (map) => !map.entries.some(({ idKind }) => idKind === "rule") });
+    const rules = core.posts.filter(({ path }) => path === "/rules/");
+    expect(rules).toHaveLength(1);
+    const step = result.steps.find(({ n }) => n === setup().plan.steps.find(({ key }) => key === "rules:rules-1.json")?.n);
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/Download the import map/);
+  });
+
+  it("finds that a saved set names a missing item when one id is a number and the other is digits as text (review O6)", () => {
+    const set: BundleRecord = { unit: { kind: "page", sourceId: "p-9" }, sourceIds: [{ path: "questions.0.text", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31", at: 0 }], body: {} };
+    const saved = { key: "s", idKind: "question-set" as const, sourceId: 900, name: "Saved question set", targetId: 70002, how: "created" as const };
+    expect(dependsOnItem(saved, { key: "t", idKind: "template", sourceId: "31", name: "Schedule", targetId: 70007, how: "created" }, [set])).toBe(true);
+    expect(dependsOnItem(saved, { key: "t", idKind: "template", sourceId: 32, name: "Other", targetId: 70008, how: "created" }, [set])).toBe(false);
   });
 });

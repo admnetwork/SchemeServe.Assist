@@ -437,3 +437,62 @@ describe("buildImportPlan: lookups in parts (Task 10)", () => {
     expect(READY().checks.some(({ id }) => id === "import:split-lookups")).toBe(false);
   });
 });
+
+// Task 11: SchemeServe creates a risk group record, and so its id, only on Publish (QuestionSetsApi/DAL/
+// QuestionSetsData.cs:467-500). The save writes the file only (:123-131). Nic, 2026-11-30: when the bundle names a
+// held risk group by id, the import saves in two passes and Publish is required.
+describe("buildImportPlan: risk-group ids in text (Task 11)", () => {
+  const heldRule = () =>
+    extraRule(49, 7, [{ path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 11, match: "11", at: 0 }], {
+      actions: [{ actionTypeId: 9, parameters: [{ name: "RiskGroup", value: "11" }] }],
+    });
+  const withCommission = (records: BundleRecord[]) =>
+    records.map((record) =>
+      record.unit.sourceId === "p-4"
+        ? {
+            ...record,
+            sourceIds: [{ path: "questions.0.formula", idKind: "risk-group" as const, sourceId: 11, match: "Commission_11", at: 0 }],
+            body: { name: "Main", questions: [{ name: "Total", formula: "Commission_11" }] },
+          }
+        : record,
+    );
+
+  it("requires Publish when a rule names a held risk group by id, says why, and keeps the rule", () => {
+    const held = heldRule();
+    const built = variantPlan({ records: (records) => [...records, held.record], units: [held.unit] }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS, publish: false, leftOutSteps: ["publish"] }));
+    const publish = step(built, "publish");
+    expect(publish.included).toBe(true);
+    expect(publish.required).toMatch(/risk group/);
+    expect(built.leftOut.map(({ label }) => label)).not.toContain("Rule 49");
+    expect(step(built, "rules:rules-2.json").dependsOn).toContain(publish.n);
+    expect(built.ready).toBe(true);
+  });
+
+  it("does not block a page that names a held risk group by id in text: the set saves in two passes and Publish is required", () => {
+    const built = variantPlan({ records: withCommission }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS }));
+    expect(built.blocked.map(({ label }) => label)).not.toContain("Page Main");
+    expect(built.ready).toBe(true);
+    expect(step(built, "publish").included).toBe(true);
+    expect(step(built, "publish").required).toBeDefined();
+    expect(step(built, "question-set:question-set-1.json").title).toMatch(/two passes/);
+  });
+
+  it("keeps Publish optional and off by default when the bundle names no risk group by id", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    expect(step(built, "publish").included).toBe(false);
+    expect(step(built, "publish").required).toBeUndefined();
+    expect(step(built, "question-set:question-set-1.json").title).not.toMatch(/two passes/);
+  });
+
+  it("does not make a rule wait for Publish when it names no risk group by id", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, publish: true });
+    expect(step(built, "rules:rules-1.json").dependsOn).not.toContain(step(built, "publish").n);
+  });
+
+  it("does not add the step of a lookup to the question-set step when the page that needs it is left out (review O7)", () => {
+    const keep = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    expect(step(keep, "question-set:question-set-1.json").dependsOn).toEqual([2, 4, 5, 7]);
+    const out = plan(RESOLVING, { leftOutUnits: [...BLOCKED_UNITS, planUnitKey({ kind: "page", sourceId: "p-1" })] });
+    expect(step(out, "question-set:question-set-1.json").dependsOn).toEqual([2, 7]);
+  });
+});

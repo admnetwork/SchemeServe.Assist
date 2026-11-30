@@ -17,8 +17,7 @@ import type { ImportRunState } from "./useImportRun";
 // removes or adds insurers, turns Publish on, leaves out a step, and leaves out the units that an open mapping blocks.
 // Each edit builds the plan again. The edits stay in React state.
 // Slice 7 Task 10: with a run (useImportRun), Confirm runs the steps for insurers, the scheme, lookups, and endorsements
-// when the proposal is ready. Task 14 adds the templates. The question set, Publish, and the rules come in a later
-// task. The panel shows the progress of each step, the result, and the import map, which the person can download.
+// when the proposal is ready. Task 14 adds the templates. Task 11 adds the question set, Publish, and the rules. The panel shows the progress of each step, the result, and the import map, which the person can download.
 // Without a run, Confirm stays off and the text says that it writes nothing.
 
 export const IMPORT_PROPOSAL_TEXT = {
@@ -29,7 +28,7 @@ export const IMPORT_PROPOSAL_TEXT = {
     "Assist never sends its source id, so each unit that needs it is left out. It does not block. Pick a lookup in the mapping review to keep those units.",
   stepsNote: "Every item to create shows “new” until the target gives it an id.",
   writes: (environment: string) =>
-    `Confirm writes to ${environment}: insurers, the scheme, lookups, endorsements, and templates, in the order of the steps. The question set, Publish, and the rules come in a later task. A failure stops its step and each step that depends on it. Assist never sends a write again by itself.`,
+    `Confirm writes to ${environment}: insurers, the scheme, lookups, endorsements, templates, the question set, Publish when you turn it on, and the rules, in the order of the steps. Each write waits 1 second after the one before, so about 1,000 rules take about 17 minutes. A failure stops its step and each step that depends on it. Assist never sends a write again by itself.`,
   continues: (count: number) => `An import map of an earlier run of this bundle is in this browser, with ${count === 1 ? "1 item" : `${count} items`}. Confirm continues from it and creates nothing again.`,
   notSaved: "Browser storage refused the import map. Download it now, so that a later run can continue.",
   forget:
@@ -115,7 +114,8 @@ function SchemeValues({ scheme }: { scheme: PlanScheme }) {
 function StepRow({ step, edits, onEdit, scheme }: { step: ImportStep; edits: ImportEdits; onEdit: ImportProposalProps["onEdit"]; scheme?: PlanScheme }) {
   const id = useId();
   const detail = stepDetail(step);
-  const ownChoice = step.kind === "publish" ? edits.publish : !edits.leftOutSteps.includes(step.key);
+  // Publish is required when the bundle names a risk group by id (Task 11, Nic, 2026-11-30). The box then stays on.
+  const ownChoice = step.kind === "publish" ? edits.publish || step.required !== undefined : !edits.leftOutSteps.includes(step.key);
   return (
     <li className={`mapping-row ${step.included ? (step.open.length > 0 ? "mapping-row--unresolved" : "mapping-row--matched") : "mapping-row--left-out"}`} aria-label={`Step ${step.n}`}>
       <div className="mapping-row__head">
@@ -125,6 +125,7 @@ function StepRow({ step, edits, onEdit, scheme }: { step: ImportStep; edits: Imp
       </div>
       {detail && <p className="compare__note">{detail}</p>}
       {step.leftOut && <p className="compare__note">{`Left out. ${step.leftOut.reason}`}</p>}
+      {step.required && <p className="compare__note">{step.required}</p>}
       {scheme?.shared && (
         <p className="compare__note">
           <strong>{scheme.shared}</strong>
@@ -147,11 +148,12 @@ function StepRow({ step, edits, onEdit, scheme }: { step: ImportStep; edits: Imp
           name={fieldName("import-step", step.key)}
           type="checkbox"
           checked={ownChoice}
+          disabled={step.required !== undefined}
           onChange={(event) =>
             onEdit(step.kind === "publish" ? { ...edits, publish: event.target.checked } : { ...edits, leftOutSteps: toggle(edits.leftOutSteps, step.key, !event.target.checked) })
           }
         />
-        <label htmlFor={id}>{step.kind === "publish" ? `Publish the saved question set (step ${step.n}). Off by default.` : `Include step ${step.n}`}</label>
+        <label htmlFor={id}>{step.kind === "publish" ? (step.required ? `Publish the saved question set (step ${step.n}). Required.` : `Publish the saved question set (step ${step.n}). Off by default.`) : `Include step ${step.n}`}</label>
       </div>
     </li>
   );

@@ -71,4 +71,17 @@ describe("checkWriteBody", () => {
   it("reads a bare id key as an id key (review N2)", () => {
     expect(checkWriteBody({ id: 501 }, { index, map }).map(({ path }) => path)).toEqual(["id"]);
   });
+
+  it("refuses a source risk-group id inside text by the text slot of its record, and in a RISKGROUP_ID_ token (review R2)", () => {
+    const rule = {
+      unit: { kind: "rule" as const, sourceId: 49 },
+      sourceIds: [{ path: "actions.0.parameters.0.value", idKind: "risk-group" as const, sourceId: 11, match: "Commission_11", at: 0 }],
+      body: { actions: [{ actionTypeId: 9, parameters: [{ name: "Formula", value: "Commission_11" }] }] },
+    };
+    const refused = checkWriteBody(rule.body, { index, map, record: rule });
+    expect(refused).toEqual([{ path: "actions.0.parameters.0.value", idKind: "risk-group", value: "11", name: "Buildings" }]);
+    const sent = { actions: [{ actionTypeId: 9, parameters: [{ name: "Formula", value: `Commission_${11 + OFFSET}` }] }] };
+    expect(checkWriteBody(sent, { index, map, record: rule })).toEqual([]);
+    expect(checkWriteBody({ formula: "RISKGROUP_ID_11_MinCommission" }, { index, map }).map(({ idKind, value }) => `${idKind} ${value}`)).toEqual(["risk-group 11"]);
+  });
 });

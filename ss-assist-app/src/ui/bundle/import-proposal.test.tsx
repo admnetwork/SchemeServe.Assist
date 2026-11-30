@@ -113,7 +113,7 @@ describe("The import proposal", () => {
     expect(onConfirm).not.toHaveBeenCalled();
     expect(screen.getByText(/Confirm continues from it and creates nothing again/)).toBeTruthy();
     // Task 14: Confirm writes the templates too, and no note says that templates have no step.
-    expect(screen.getByText(/lookups, endorsements, and templates/)).toBeTruthy();
+    expect(screen.getByText(/lookups, endorsements, templates, the question set, Publish when you turn it on, and the rules/)).toBeTruthy();
     expect(screen.queryByText(/Templates have no step/)).toBeNull();
     fireEvent.click(confirm);
     expect(onConfirm).toHaveBeenCalledTimes(1);

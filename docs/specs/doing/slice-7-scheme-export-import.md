@@ -133,6 +133,8 @@ Nic's answers of 2026-11-30, before Task 8:
 | Unused template uploads | Accepted (Task 14). An upload whose template create or attach fails stays in the upload store of SchemeServe. The run result names each one by its correlation id and message id, so that someone can clean it up. |
 | A mapped template with no file | Accepted (Task 14). The next Confirm uploads and attaches the file again, with no Confirm of its own. It never creates the template again. |
 | A template file that the step would refuse | The proposal blocks the template before Confirm (manager's answer, by the rule "validate every proposal before the UI shows it as ready"). The person leaves it out, with each unit that needs it. |
+| Risk groups named by id (Task 11) | SchemeServe creates a risk group, and its id, only on Publish. When the bundle names a risk group by id (the `RiskGroup` commission parameter, `Commission_<id>`, or `RISKGROUP_ID_<id>`, in rules, pages, or the question-set settings), Publish is required and cannot be turned off, and the proposal says why. The import saves the set less the parts that hold such ids, publishes, reads the new ids by exact name, saves the whole set with them, publishes again, and then creates the rules. The new scheme ends published. The import map records each pass, so a resume repeats none. Without such ids, Publish stays optional and off by default. Fallback if the two passes misbehave on dev: the old tool's rule, block the units that hold such ids and publish once. |
+| Rules under any insurer (Task 11) | Keep the R3 safety net: a rule under any insurer that the target refuses does not move, and the result says why. |
 
 ## Changes to the slice order
 
