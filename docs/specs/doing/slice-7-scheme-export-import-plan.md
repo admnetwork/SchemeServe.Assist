@@ -492,7 +492,8 @@ Status: done. Branch `feat/slice-7-mapping-review`, merged to `main` on 2026-11-
 - [ ] Each step lists the source ids that it needs, and the proposal blocks a step whose ids have no mapping.
 - [ ] `validateProposal` accepts the proposal, and each step names its count and its dependencies.
 - [ ] Leaving out a part also leaves out each step that depends on it, and the proposal says so.
-- [ ] Confirm is off while any mapping is not resolved.
+- [ ] Confirm is off while any mapping is not resolved, unless the person leaves out each unit that needs it (Nic, 2026-11-30). The proposal lists each unit left out, with the reason.
+- [ ] A reference that is broken on the source too (Nic, 2026-11-30) does not block. The mapping review shows it as "Broken on the source too", and the proposal lists each one.
 
 **Verification:**
 - [ ] Tests pass: `pnpm test`
@@ -556,6 +557,7 @@ Status: done. Branch `feat/slice-7-create-routes`, merged to `main` on 2026-11-2
 - [ ] A held lookup writes in the parts of the bundle, one part at a time, and the row count reads back after each part. The panel shows the progress (Nic, 2026-11-29).
 - [ ] A reference-only lookup with no match on the target, and no target lookup picked, is created with its columns and no rows. The proposal, the result, and `summary.md` mark it and name each rule and question that uses it (Nic, 2026-11-29).
 - [ ] A failure in one record marks the step and lists which records exist. Dependent steps do not run.
+- [ ] After a failure part way, a second run continues from the import map and creates nothing again (Nic, 2026-11-30).
 
 **Verification:**
 - [ ] Tests pass: `pnpm test`

@@ -113,6 +113,15 @@ Nic's answers of 2026-11-29, at Checkpoint 2:
 | Publish | Import saves the question set. Publish is a choice in the proposal, off by default. |
 | Large held lookups | Import writes each held lookup in the parts of the bundle, one part at a time, and reads back the row count after each part. The panel shows the progress. Measure the time on dev with a small lookup first. |
 | Order of work | Tasks 6 and 9 run in parallel. |
+
+Nic's answers of 2026-11-30, before Task 8:
+
+| Decision | Choice |
+|---|---|
+| References broken on the source | A reference that is already broken on the source moves as it is, with no id mapped for it: an endorsement code that exists only under another insurer or not in the library, a document name that no template of the scheme has, and a lookup that the export could not read (403 or 404). The mapping review shows the state "Broken on the source too". The review, the result, and `summary.md` list each one. It does not block. |
+| Partial import | The person can leave out each blocked unit, for example a rule that needs a template before Task 14, or the units of an insurer that the person does not create. The proposal lists each unit left out, with the reason. Confirm is on when nothing open remains. |
+| Order after Task 8 | Tasks 10, 11, then 14, as the plan says. The first full import on dev runs after Task 11, with the units that need templates left out. |
+| Failure part way | The steps that depend on a failure stop. The result lists what exists on the target. The import map keeps each new id, so a second run continues from there and creates nothing again. |
 | Held lookups | A held lookup is used again only when the target lookup of the same name has the same columns. Else the person picks another lookup, with the same check, or creates it from the bundle. |
 | Primary category | The primary category is the scheme type. Its ids are the same on every environment and site, so import keeps the source id. |
 | Condition and action types | The type ids are the same on every environment, so import keeps the source id. Where Assist has the target's table, it checks the name, and a new name needs the person to confirm the same id. A type is never mapped by name to another id. |
