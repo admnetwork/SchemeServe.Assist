@@ -19,7 +19,7 @@ describe("checkWriteBody", () => {
 
   it("refuses a source insurer id in the insurer list", () => {
     const refused = checkWriteBody({ name: "x", primaryCategoryId: 4, insurers: [7 + OFFSET, 9] }, { index, map });
-    expect(refused).toEqual([{ path: "insurers.1", idKind: "insurer", value: "9" }]);
+    expect(refused).toEqual([{ path: "insurers.1", idKind: "insurer", value: "9", name: "Calder Re" }]);
   });
 
   it("passes a source id when the import map says that the target id is equal", () => {
@@ -40,7 +40,7 @@ describe("checkWriteBody", () => {
 
   it("refuses a source lookup id in a DATALOOKUP_ID_ token of a text", () => {
     const refused = checkWriteBody({ body: "See DATALOOKUP_ID_3 for the list." }, { index, map });
-    expect(refused).toEqual([{ path: "body", idKind: "lookup", value: "3" }]);
+    expect(refused).toEqual([{ path: "body", idKind: "lookup", value: "3", name: "Synth Postcodes" }]);
     expect(checkWriteBody({ body: `See DATALOOKUP_ID_${3 + OFFSET}.` }, { index, map })).toEqual([]);
   });
 
@@ -53,5 +53,22 @@ describe("checkWriteBody", () => {
   it("does not read numbers in row data or in other fields as ids", () => {
     const body = { displayName: "Synth Rates", columns: [{ position: 0, name: "Code", dataType: "nvarchar" }], rows: [{ rowNumber: 7, items: ["9", "501"] }] };
     expect(checkWriteBody(body, { index, map })).toEqual([]);
+  });
+
+  it("allows a value under an unknown id key as a target id only for an entry of the same kind (review O2)", () => {
+    // Lookup 3 maps to 501, which is also the source scheme id. 501 under an unknown key is still a scheme collision.
+    const lookupTo501 = addEntry(map, { key: mappingKey("lookup", 3), idKind: "lookup", sourceId: 3, name: "Synth Postcodes", targetId: 501, how: "matched" });
+    expect(checkWriteBody({ ownerId: 501 }, { index, map: lookupTo501 }).map(({ idKind }) => idKind)).toEqual(["scheme"]);
+    const schemeTo501 = addEntry(map, { key: mappingKey("scheme", 77), idKind: "scheme", sourceId: 77, name: "Other", targetId: 501, how: "created" });
+    expect(checkWriteBody({ ownerId: 501 }, { index, map: schemeTo501 })).toEqual([]);
+  });
+
+  it("names the source item of a collision (review O3)", () => {
+    const [refusal] = checkWriteBody({ insurerId: 9 }, { index, map });
+    expect(refusal).toEqual({ path: "insurerId", idKind: "insurer", value: "9", name: "Calder Re" });
+  });
+
+  it("reads a bare id key as an id key (review N2)", () => {
+    expect(checkWriteBody({ id: 501 }, { index, map }).map(({ path }) => path)).toEqual(["id"]);
   });
 });

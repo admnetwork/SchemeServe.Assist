@@ -129,6 +129,8 @@ describe("The mapping review", () => {
     const confirm = proposalPanel().getByRole("button", { name: /^Confirm/ });
     expect(confirm.hasAttribute("disabled")).toBe(false);
     expect(api.calls.some((call) => (call.init.method ?? "GET") !== "GET")).toBe(false);
+    // A double click sends one write (review O6).
+    fireEvent.click(confirm);
     fireEvent.click(confirm);
     const result = within(await proposalPanel().findByRole("list", { name: "Result" }));
     expect(within(result.getByRole("listitem", { name: "Result of step 1" })).getByText("Done")).toBeTruthy();

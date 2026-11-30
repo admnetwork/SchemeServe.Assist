@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BLOCKED_UNITS, extraRule, keyOf, MANIFEST, OFFSET, plan, RESOLVING, variantPlan } from "../../../test/import-plan";
 import { validateProposal } from "../validate-proposal";
-import { importProposal, PLAN_TEXT, planUnitKey, type ImportPlan } from "./import-plan";
+import { importProposal, type ImportPlan } from "./import-plan";
 import { SAME_ID_KINDS } from "./mapping";
 import type { BundleRecord } from "./types";
 
@@ -370,15 +370,7 @@ describe("buildImportPlan: review fixes", () => {
 });
 
 describe("buildImportPlan: lookups in parts (Task 10)", () => {
-  it("warns about a kept held lookup in parts, because SchemeServe has no route that adds rows", () => {
-    const check = READY().checks.find(({ id }) => id === "import:split-lookups");
-    expect(check?.level).toBe("warn");
-    expect(check?.state).toBe("failed");
-    expect(check?.findings.map(({ message }) => message)).toEqual([PLAN_TEXT.splitLookup("Lookup Synth Towns", 2)]);
-  });
-
-  it("passes when the lookup in parts is left out", () => {
-    const built = plan(RESOLVING, { leftOutUnits: [...BLOCKED_UNITS, planUnitKey({ kind: "lookup", sourceId: 5 })] });
-    expect(built.checks.find(({ id }) => id === "import:split-lookups")?.state).toBe("passed");
+  it("has no check that blocks or warns about a lookup in parts: import joins the parts and sends them once (Nic, 2026-11-30)", () => {
+    expect(READY().checks.some(({ id }) => id === "import:split-lookups")).toBe(false);
   });
 });

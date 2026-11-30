@@ -105,7 +105,7 @@ describe("The import proposal", () => {
       environment: "dev" as const,
       entries: [{ key: keyOf("insurer", 9), idKind: "insurer" as const, sourceId: 9, name: "Calder Re", targetId: 2009, how: "created" as const }],
     };
-    const view = (status: "idle" | "running") => ({ state: { status }, map, saved: true, onConfirm, onDownload: vi.fn() });
+    const view = (status: "idle" | "running") => ({ state: { status }, map, saved: true, onConfirm, onDownload: vi.fn(), missing: [], onRecreate: vi.fn() });
     const { rerender } = render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={view("idle")} />);
     const confirm = screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(false);
@@ -117,10 +117,33 @@ describe("The import proposal", () => {
     expect((screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("offers to create a missing item again, behind its own Confirm (Nic, 2026-11-30)", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const onRecreate = vi.fn();
+    const missing = [{ key: keyOf("insurer", 9), label: "insurer Calder Re", targetId: 2009, n: 1 }];
+    render(
+      <ImportProposal
+        plan={built}
+        issues={issues}
+        environment="dev"
+        targetInsurers={TARGET.insurers}
+        edits={NO_EDITS}
+        onEdit={vi.fn()}
+        run={{ state: { status: "idle" }, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing, onRecreate }}
+      />,
+    );
+    const group = within(screen.getByRole("list", { name: "Missing on the target" }));
+    fireEvent.click(group.getByRole("button", { name: "Create insurer Calder Re again" }));
+    expect(onRecreate).not.toHaveBeenCalled();
+    fireEvent.click(group.getByRole("button", { name: "Confirm: create insurer Calder Re on dev" }));
+    expect(onRecreate).toHaveBeenCalledWith(keyOf("insurer", 9));
+  });
+
   it("keeps Confirm off for a blocked proposal with a run", () => {
     const built = plan();
     const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
-    render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={{ state: { status: "idle" }, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn() }} />);
+    render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={{ state: { status: "idle" }, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing: [], onRecreate: vi.fn() }} />);
     expect((screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 

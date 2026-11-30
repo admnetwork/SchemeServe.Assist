@@ -5,10 +5,10 @@ import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
-import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
+import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
-import { importRuns, STEP_TEXT } from "./import-steps";
+import { importRuns, STEP_TEXT, type MissingItem } from "./import-steps";
 
 // Slice 7 Task 10: the steps for insurers, the scheme, lookups, and endorsements. A fake Core on dev gives every new
 // record an id far from every source id, and the target items of the fixture differ from their source ids by OFFSET.
@@ -26,7 +26,7 @@ function makeSession() {
 }
 
 // A fake Core with the target of the fixture: insurers 1007 and 1050, lookups 1003 and 1099.
-function fakeCore(fail: Failure = () => undefined) {
+function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: () => number } = {}) {
   const insurers = new Map<number, Row>([
     [7 + OFFSET, { insurerId: 7 + OFFSET, name: "Synth Insurer" }],
     [50 + OFFSET, { insurerId: 50 + OFFSET, name: "Other Re" }],
@@ -38,14 +38,14 @@ function fakeCore(fail: Failure = () => undefined) {
   ]);
   const endorsements = new Map<number, Row>();
   let next = 70001;
-  const posts: { path: string; body: Row }[] = [];
+  const posts: { path: string; body: Row; at: number }[] = [];
   const page = (items: Row[]) => json(200, { skip: 0, size: 100, totalItemCount: items.length, items });
   const fake = fakeFetch(async (url, init) => {
     const { pathname, searchParams } = new URL(url);
     const method = init.method ?? "GET";
     const body = init.body === undefined ? undefined : (JSON.parse(String(init.body)) as Row);
     const failed = fail(method, pathname, body);
-    if (method === "POST" && body) posts.push({ path: pathname, body });
+    if (method === "POST" && body) posts.push({ path: pathname, body, at: now() });
     if (failed) return failed;
     const one = (store: Map<number, Row>, id: string) => {
       const record = store.get(Number(id));
@@ -73,6 +73,7 @@ function fakeCore(fail: Failure = () => undefined) {
       const size = Number(searchParams.get("Size") ?? rows.length);
       return json(200, { ...record, rows: rows.slice(0, size), ...(rows.length > 0 ? { rowCount: rows.length } : {}) });
     }
+    if (pathname === "/insurers/") return page([...insurers.values()].map(({ insurerId, name }) => ({ insurerId, name })));
     if (pathname === "/schemes/") {
       const search = (searchParams.get("Search") ?? "").toLowerCase();
       return page([...schemes.values()].filter((item) => String(item.name).toLowerCase().includes(search)).map(({ schemeId, name }) => ({ schemeId, name })));
@@ -87,8 +88,9 @@ function fakeCore(fail: Failure = () => undefined) {
     }
     return json(404, {});
   });
-  const api = createApiClient(makeSession(), { fetch: fake.fetch });
-  return { api, fake, posts, insurers, schemes, lookups, endorsements };
+  const session = makeSession();
+  const api = createApiClient(session, { fetch: fake.fetch });
+  return { api, fake, posts, insurers, schemes, lookups, endorsements, session };
 }
 
 // The fixture of Task 8 with a whole held lookup 6 in lookups-1.json. The split lookup 5 is left out, with the units
@@ -106,16 +108,25 @@ const MANIFEST_6: Manifest = {
 };
 const LEFT_OUT = [...BLOCKED_UNITS, planUnitKey({ kind: "lookup", sourceId: 5 })];
 
-function setup(edits: Partial<ImportEdits> = {}, records: BundleRecord[] = RECORDS_6, manifest: Manifest = MANIFEST_6) {
-  const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(RESOLVING), TARGET);
-  const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, edits: { ...NO_EDITS, leftOutUnits: LEFT_OUT, ...edits } });
+function setup(
+  edits: Partial<ImportEdits> = {},
+  records: BundleRecord[] = RECORDS_6,
+  manifest: Manifest = MANIFEST_6,
+  { target = TARGET, choices = [] }: { target?: MappingTarget; choices?: [string, MappingChoice][] } = {},
+) {
+  const review = reviewMappings(buildMappings(manifest, records, target), new Map([...RESOLVING, ...choices]), target);
+  const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: target.insurers, edits: { ...NO_EDITS, leftOutUnits: LEFT_OUT, ...edits } });
   const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
-  return { review, plan, proposal, manifest, records };
+  return { review, plan, proposal, manifest, records, target };
 }
 
-async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map: ImportMap = emptyImportMap(MANIFEST.bundleId, "dev")) {
+type RunOptions = { only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void> };
+
+async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map: ImportMap = emptyImportMap(MANIFEST.bundleId, "dev"), options: RunOptions = {}) {
   const saved: ImportMap[] = [];
   const progress: string[] = [];
+  const details: string[] = [];
+  const missing: MissingItem[] = [];
   const built = importRuns({
     writes: core.api,
     reads: core.api,
@@ -123,9 +134,15 @@ async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map
     manifest: setupResult.manifest,
     records: setupResult.records,
     review: setupResult.review,
+    target: setupResult.target,
     map,
     onMap: (next) => saved.push(next),
-    onProgress: (item) => progress.push(`${item.n} ${item.done}/${item.total}`),
+    onProgress: (item) => {
+      progress.push(`${item.n} ${item.done}/${item.total}`);
+      if (item.detail) details.push(item.detail);
+    },
+    onMissing: (item) => missing.push(item),
+    ...options,
   });
   if (!built.ok) throw new Error(built.reason);
   const { result } = await runSteps(setupResult.proposal.change.steps, built.runs, (step) => step.included);
@@ -133,7 +150,7 @@ async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map
     const step = setupResult.plan.steps.find((item) => item.key === key);
     return result.steps.find((item) => item.n === step?.n);
   };
-  return { result, saved, progress, map: built.map(), stateOf, runs: built.runs };
+  return { result, saved, progress, details, missing, map: built.map(), stateOf, runs: built.runs };
 }
 
 // Every id-like value of every POST body.
@@ -251,7 +268,7 @@ describe("importRuns: a failure part way", () => {
     expect(second.result.readBack.filter(({ matches }) => !matches)).toEqual([]);
   });
 
-  it("stops when an item of the import map is not on the target, and does not create it again", async () => {
+  it("stops when an item of the import map is not on the target, does not create it again, and names it as missing", async () => {
     const core = fakeCore();
     const first = await run(core);
     const schemeId = entryOf(first.map, mappingKey("scheme", 501))?.targetId ?? 0;
@@ -262,6 +279,25 @@ describe("importRuns: a failure part way", () => {
     expect(second.stateOf("scheme")?.state).toBe("failed");
     expect(second.stateOf("scheme")?.message).toMatch(String(schemeId));
     expect(second.stateOf("endorsements:endorsements-1.json")?.state).toBe("not run");
+    expect(second.missing).toEqual([expect.objectContaining({ key: mappingKey("scheme", 501), targetId: schemeId })]);
+  });
+
+  it("creates one missing item again on its own run, with the checks of a create, and updates the map (Nic, 2026-11-30)", async () => {
+    const core = fakeCore();
+    const first = await run(core);
+    const key = mappingKey("scheme", 501);
+    const old = entryOf(first.map, key)?.targetId ?? 0;
+    core.schemes.delete(old);
+    const before = core.posts.length;
+    const again = await run(core, setup(), first.map, { only: new Set([key]) });
+    const sent = core.posts.slice(before);
+    expect(sent.map(({ path }) => path)).toEqual(["/schemes/"]);
+    const next = entryOf(again.map, key)?.targetId;
+    expect(next).toBeDefined();
+    expect(next).not.toBe(old);
+    expect(again.stateOf("scheme")?.state).toBe("done");
+    expect(again.stateOf("insurers")?.state).toBe("done");
+    expect(again.stateOf("endorsements:endorsements-1.json")?.state).toBe("done");
   });
 
   it("reads the schemes by name after a failed scheme create, keeps the scheme it finds, and never creates it again", async () => {
@@ -305,15 +341,156 @@ describe("importRuns: a failure part way", () => {
   });
 });
 
-describe("importRuns: the checks before a write", () => {
-  it("refuses a split lookup before any write of its step, because Core has no route that adds rows", async () => {
+describe("importRuns: a lookup in parts (Nic, 2026-11-30)", () => {
+  it("joins the parts and sends them in one create, then reads back the row count", async () => {
     const core = fakeCore();
-    const { stateOf } = await run(core, setup({ leftOutUnits: BLOCKED_UNITS }));
-    const step = stateOf("lookups:lookups-1.json");
-    expect(step?.state).toBe("failed");
-    expect(step?.message).toBe(STEP_TEXT.splitLookup("Synth Towns", 2));
-    expect(core.posts.some(({ body }) => body.displayName === "Synth Towns" || body.displayName === "Synth Rates")).toBe(false);
+    const { stateOf, map, details } = await run(core, setup({ leftOutUnits: BLOCKED_UNITS }));
+    const towns = core.posts.filter(({ body }) => body.displayName === "Synth Towns");
+    expect(towns).toHaveLength(1);
+    expect(towns[0].body.rows).toEqual([["A"], ["B"]]);
+    expect(stateOf("lookups:lookups-1.json")?.state).toBe("done");
+    expect(stateOf("lookups:lookups-2.json")?.state).toBe("done");
+    expect(entryOf(map, mappingKey("lookup", 5))).toMatchObject({ how: "created" });
+    expect(details).toEqual(expect.arrayContaining([STEP_TEXT.sending("Synth Towns", 2)]));
   });
+
+  it("finds the joined lookup by name after Core's 400 above 250,000 rows, and checks its row count", async () => {
+    const core = fakeCore((method, path, body) => {
+      if (method !== "POST" || path !== "/datalookups/" || body?.displayName !== "Synth Towns") return undefined;
+      core.lookups.set(80004, { ...body, dataLookupId: 80004 });
+      return json(400, { title: "More than 250000 rows. Please include paging arguments", status: 400 });
+    });
+    const { stateOf, map } = await run(core, setup({ leftOutUnits: BLOCKED_UNITS }));
+    expect(entryOf(map, mappingKey("lookup", 5))?.targetId).toBe(80004);
+    expect(stateOf("lookups:lookups-1.json")?.state).toBe("done");
+  });
+});
+
+describe("importRuns: no second copy after an unknown outcome (review R1)", () => {
+  it("keeps an insurer that a failed create left, found by name after the failure", async () => {
+    const core = fakeCore((method, path, body) => {
+      if (method !== "POST" || path !== "/insurers/" || !body) return undefined;
+      core.insurers.set(80005, { ...body, insurerId: 80005 });
+      return json(500, {});
+    });
+    const first = await run(core);
+    expect(first.stateOf("insurers")?.state).not.toBe("done");
+    expect(entryOf(first.map, mappingKey("insurer", 9))?.targetId).toBe(80005);
+    await run(core, setup(), first.map);
+    expect(core.posts.filter(({ path }) => path === "/insurers/")).toHaveLength(1);
+  });
+
+  it("creates no insurer again when the read after the failure also failed", async () => {
+    let failing = true;
+    const core = fakeCore((method, path, body) => {
+      if (failing && method === "GET" && path === "/insurers/" && core.posts.length > 0) return json(500, {});
+      if (method !== "POST" || path !== "/insurers/" || !body) return undefined;
+      core.insurers.set(80006, { ...body, insurerId: 80006 });
+      return json(500, {});
+    });
+    const first = await run(core);
+    expect(first.stateOf("insurers")?.state).toBe("outcome unknown");
+    expect(entryOf(first.map, mappingKey("insurer", 9))).toBeUndefined();
+    failing = false;
+    const second = await run(core, setup(), first.map);
+    expect(core.posts.filter(({ path }) => path === "/insurers/")).toHaveLength(1);
+    expect(second.stateOf("insurers")?.state).toBe("outcome unknown");
+    expect(second.stateOf("insurers")?.message).toMatch(/80006/);
+  });
+
+  it("creates no lookup again when the read after the failure also failed", async () => {
+    let failed = false;
+    const core = fakeCore((method, path, body) => {
+      if (failed && method === "GET" && path === "/datalookups/") {
+        failed = false;
+        return json(500, {});
+      }
+      if (method !== "POST" || path !== "/datalookups/" || body?.displayName !== "Synth Rates") return undefined;
+      core.lookups.set(80007, { ...body, dataLookupId: 80007 });
+      failed = true;
+      return json(500, {});
+    });
+    const first = await run(core);
+    expect(first.stateOf("lookups:lookups-1.json")?.state).toBe("outcome unknown");
+    expect(entryOf(first.map, mappingKey("lookup", 6))).toBeUndefined();
+    const second = await run(core, setup(), first.map);
+    expect(core.posts.filter(({ body }) => body.displayName === "Synth Rates")).toHaveLength(1);
+    expect(second.stateOf("lookups:lookups-1.json")?.state).toBe("outcome unknown");
+    expect(second.stateOf("lookups:lookups-1.json")?.message).toMatch(/80007/);
+  });
+
+  it("still creates a lookup that the person chose to create beside a same-name lookup with other columns", async () => {
+    const other = [{ position: 0, name: "Other", dataType: "nvarchar" }];
+    const target: MappingTarget = {
+      ...TARGET,
+      lookups: [...TARGET.lookups, { id: 77 + OFFSET, name: "Synth Rates" }],
+      lookupColumns: new Map([...TARGET.lookupColumns, [77 + OFFSET, other]]),
+    };
+    const core = fakeCore();
+    core.lookups.set(77 + OFFSET, { dataLookupId: 77 + OFFSET, displayName: "Synth Rates", columns: other, rows: [] });
+    const { stateOf } = await run(core, setup({}, RECORDS_6, MANIFEST_6, { target, choices: [[mappingKey("lookup", 6), { kind: "create" }]] }));
+    expect(stateOf("lookups:lookups-1.json")?.state).toBe("done");
+    expect(core.posts.filter(({ body }) => body.displayName === "Synth Rates")).toHaveLength(1);
+  });
+
+  it("stops the endorsement step when the new scheme has an endorsement of the same identifier and insurer that the map does not have", async () => {
+    const core = fakeCore();
+    const first = await run(core);
+    const schemeId = entryOf(first.map, mappingKey("scheme", 501))?.targetId;
+    const lost: ImportMap = { ...first.map, entries: first.map.entries.filter(({ key }) => key !== mappingKey("endorsement", 21)) };
+    const before = core.posts.length;
+    const second = await run(core, setup(), lost);
+    expect(core.posts.slice(before)).toEqual([]);
+    const step = second.stateOf("endorsements:endorsements-1.json");
+    expect(step?.state).toBe("outcome unknown");
+    expect(step?.message).toMatch(/END1/);
+    expect(schemeId).toBeDefined();
+  });
+});
+
+describe("importRuns: the run as a whole", () => {
+  it("waits the write gap from the last write of the run before every create, across steps", async () => {
+    let clock = 0;
+    const core = fakeCore(() => undefined, { now: () => clock });
+    await run(core, setup(), undefined, {
+      writeGapMs: 1000,
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    });
+    const times = core.posts.map(({ at }) => at);
+    expect(times).toHaveLength(6);
+    for (let at = 1; at < times.length; at += 1) expect(times[at] - times[at - 1]).toBeGreaterThanOrEqual(1000);
+  });
+
+  it("sends no write after a sign-out during the run", async () => {
+    const core = fakeCore((method, path) => {
+      if (method === "POST" && path === "/insurers/") queueMicrotask(() => core.session.signOut());
+      return undefined;
+    });
+    await run(core);
+    const methods = core.fake.calls.map(({ init }) => init.method ?? "GET");
+    expect(methods.filter((method) => method === "POST")).toHaveLength(1);
+  });
+
+  it("marks each lookup created empty in the result, and names each unit that uses it (review R2)", async () => {
+    const { stateOf } = await run(fakeCore());
+    const message = stateOf("empty-lookups")?.message ?? "";
+    expect(message).toMatch(/empty/);
+    expect(message).toMatch(/Synth Flood/);
+    expect(message).toMatch(/Rule 44/);
+  });
+
+  it("refuses a scheme name that starts with [, and sends nothing", async () => {
+    const core = fakeCore();
+    const { stateOf } = await run(core, setup({ schemeName: "[Synth] Home" }));
+    expect(stateOf("scheme")?.state).toBe("failed");
+    expect(core.posts.some(({ path }) => path === "/schemes/")).toBe(false);
+  });
+});
+
+describe("importRuns: the checks before a write", () => {
 
   it("refuses a write body with a source id that the map does not declare equal, and sends nothing for it", async () => {
     const records = RECORDS_6.map((record) =>
@@ -334,14 +511,14 @@ describe("importRuns: the checks before a write", () => {
       ...emptyImportMap(MANIFEST.bundleId, "dev"),
       entries: [{ key: mappingKey("insurer", 7), idKind: "insurer", sourceId: 7, name: "Synth Insurer", targetId: 50 + OFFSET, how: "matched" }],
     };
-    const built = importRuns({ writes: core.api, reads: core.api, plan, manifest, records, review, map, onMap: () => {} });
+    const built = importRuns({ writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map, onMap: () => {} });
     expect(built.ok).toBe(false);
   });
 
   it("refuses a map of another bundle or environment", () => {
     const core = fakeCore();
     const { plan, manifest, records, review } = setup();
-    const built = importRuns({ writes: core.api, reads: core.api, plan, manifest, records, review, map: emptyImportMap(MANIFEST.bundleId, "labs"), onMap: () => {} });
+    const built = importRuns({ writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map: emptyImportMap(MANIFEST.bundleId, "labs"), onMap: () => {} });
     expect(built.ok).toBe(false);
   });
 });
