@@ -203,7 +203,9 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 | `E12` | Blocked by mappings only, with no way past them in the proposal. | Each open mapping lists the units that it blocks, with "Leave out the units that need it" (Nic, 2026-11-30). The proposal lists each unit left out, with the reason, and each can come back. |
 | `E13` | Publish included. | Publish is off by default (Nic, 2026-11-29). A check box turns it on. |
 | `E12`, `E13` | Categories read from the target, and a template step absent with no note. | Core has no route that lists the categories. Templates have no step until Task 14: each template unit is left out, and each unit that needs a template is blocked. |
-| `E13` | "Loaded: 4 of 6 batch files", and the note on triggers that test a question on a left-out page. | Not built in Task 8. A later batch comes in Task 12. |
+| `E13` | "Loaded: 4 of 6 batch files". | Not built in Task 8. A later batch comes in Task 12. |
+| `E13` | A note on triggers that test a question on a left-out page. | A warning names each kept rule that tests a question on a left-out page, and the page. It does not block, as the export keeps a rule with the missing-question signal (manager's decision, 2026-11-30). |
+| `E12` | Insurers removed with no effect on the question set. | An insurer that a risk group names as its default insurer, or in an insurer value, blocks the question-set settings when the person removes it. The reason names the risk group. The person puts the insurer back or leaves out the question-set step (manager's decision, 2026-11-30). |
 | `A05` | Rules removed, and existing rules changed in place. | The API cannot delete a rule or save its filing fields. Show create, and edits to condition and action rows only. A new rule can take a priority at create. |
 | `A05` | Selectors named A to D. | The real selectors: insurer, record type, status. |
 | `A06`, `A07` | A premium from a dry run "on the platform" before the quote exists. | The platform returns no premium before create. Show valid or not valid, and "Premium after create". |

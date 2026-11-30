@@ -493,7 +493,15 @@ Status: done. Branch `feat/slice-7-import-proposal`, not merged yet. Nic's manua
 - Templates have no step until Task 14. Each template unit is left out. Each unit that needs a template, by id or by document name, is blocked until the person leaves it out. A document name broken on the source does not block.
 - The insurer step lists only the insurers to create. An insurer of the new scheme that is not resolved blocks the scheme step. Removing an insurer leaves out each unit whose `insurerId` is that insurer. An added insurer must be one that Assist read from the target.
 - Pages and rules need the question-set settings unit, so leaving out the question-set step leaves out the rules too. A step that holds a part of a split lookup leaves out the whole lookup when it is left out.
-- The checks: the scheme name (`SchemesApi/Models/Schemes/Scheme.cs:62-63`, `[Required][MaxLength(64)]`), every id that a kept unit needs has a mapping, and three notes: empty lookups, references broken on the source, and units left out.
+- The checks: the scheme name (`SchemesApi/Models/Schemes/Scheme.cs:62-63`, `[Required][MaxLength(64)]`), every id that a kept unit needs has a mapping, and four notes: empty lookups, references broken on the source, units left out, and rules that test a question on a left-out page.
+
+Fixes after the review of 2026-11-30:
+
+- A risk group is a need of each unit that names it. A held risk group comes from the question-set save. A risk group that the bundle does not hold blocks the unit, for example in a rules-only cut.
+- An insurer that a risk group names as its default insurer, or in an insurer value, cannot be removed silently. Removing it blocks the question-set settings, and the reason names the risk group. The person puts the insurer back or leaves out the question-set step (manager's decision, Nic can overrule). No reason shows a raw key.
+- A kept rule that tests a question on a left-out page does not block. A warning names the rule, the question, and the page (manager's decision, Nic can overrule). This matches the export, which keeps a rule with the missing-question signal by default.
+- Each fixed reason of the export has a machine code, `code` on each reference and each unmoved item (`REASON_CODES` in `types.ts`, `REASON_TEXT` in `scheme.ts`). The code is optional, so the format stays version 1: the format has no minor version, `checkBundle` ignores fields that it does not know, and a bundle from before the codes still loads. `checkBundle` refuses a code that is not in the list. Import reads the code, and matches the text only for a bundle with no codes.
+- Core accepts a scheme with no insurers: `SchemeInput.Insurers` has no validation attribute (`SchemesApi/Models/Schemes/Scheme.cs:104`). So the proposal does not block the removal of the last insurer.
 
 **Description:** Code builds the proposal from the bundle and the mappings: the scheme name, the primary category, the insurers, and one step per kind per batch in this order: insurers, scheme, lookups, endorsements, question set save, optional Publish, rules. The person can rename the scheme, add or remove insurers, and leave out parts. Checks run. Confirm stays blocked while a check fails or a mapping is not resolved. No step runs yet.
 
