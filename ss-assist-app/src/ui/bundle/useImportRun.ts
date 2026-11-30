@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createApiClient } from "../../client/api";
+import { isAdmSuperUser } from "../../client/claims";
 import type { FetchLike } from "../../client/auth";
 import { pacedReads, READ_PAUSE_MS } from "../../client/retry";
 import type { Session } from "../../client/session";
@@ -125,6 +126,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
               setState({ status: "running", progress });
             },
             onMissing: (item) => found.push(item),
+            // Core shows the scheme settings to AdmSuperUsers only (Task 10a). The claim decides a message, never access.
+            settingsReadable: isAdmSuperUser(session.identity.accessGroup),
             ...(only ? { only } : {}),
             writeGapMs: pauseMs,
             lastWrite: lastWrite.current,
@@ -157,7 +160,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
         running.current = false;
       }
     },
-    [storage, writes, queue, confirmer, pauseMs, locks],
+    [storage, writes, queue, confirmer, pauseMs, locks, session],
   );
 
   const start = useCallback((input: ImportStart) => run(input), [run]);

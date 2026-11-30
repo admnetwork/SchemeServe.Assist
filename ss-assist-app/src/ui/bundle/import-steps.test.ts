@@ -308,7 +308,7 @@ describe("importRuns: a failure part way", () => {
     const key = mappingKey("scheme", 501);
     core.schemes.delete(entryOf(first.map, key)?.targetId ?? 0);
     const { plan, manifest, records, review, target } = setup();
-    const built = importRuns({ writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([key]) });
+    const built = importRuns({ settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([key]) });
     expect(built.ok).toBe(false);
     if (!built.ok) {
       expect(built.reason).toMatch(/END1/);
@@ -320,7 +320,7 @@ describe("importRuns: a failure part way", () => {
     const core = fakeCore();
     const first = await run(core);
     const { plan, manifest, records, review, target } = setup();
-    const built = importRuns({ writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([mappingKey("insurer", 9)]) });
+    const built = importRuns({ settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([mappingKey("insurer", 9)]) });
     expect(built.ok).toBe(false);
   });
 
@@ -569,14 +569,14 @@ describe("importRuns: the checks before a write", () => {
       ...emptyImportMap(MANIFEST.bundleId, "dev"),
       entries: [{ key: mappingKey("insurer", 7), idKind: "insurer", sourceId: 7, name: "Synth Insurer", targetId: 50 + OFFSET, how: "matched" }],
     };
-    const built = importRuns({ writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map, onMap: () => {} });
+    const built = importRuns({ settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map, onMap: () => {} });
     expect(built.ok).toBe(false);
   });
 
   it("refuses a map of another bundle or environment", () => {
     const core = fakeCore();
     const { plan, manifest, records, review } = setup();
-    const built = importRuns({ writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map: emptyImportMap(MANIFEST.bundleId, "labs"), onMap: () => {} });
+    const built = importRuns({ settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map: emptyImportMap(MANIFEST.bundleId, "labs"), onMap: () => {} });
     expect(built.ok).toBe(false);
   });
 });

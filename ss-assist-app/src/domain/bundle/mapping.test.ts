@@ -533,8 +533,8 @@ describe("reviewMappings", () => {
 });
 
 describe("SAME_ID_KINDS", () => {
-  it("holds the primary category and the condition and action types only", () => {
-    expect([...SAME_ID_KINDS].sort()).toEqual(["action-type", "condition-type", "primary-category"]);
+  it("holds the primary and secondary categories and the condition and action types only (Nic, 2026-11-30)", () => {
+    expect([...SAME_ID_KINDS].sort()).toEqual(["action-type", "condition-type", "primary-category", "secondary-category"]);
   });
 
   it.each(["dev", "labs"] as const)("lets only those kinds keep the source id as the target id on %s", (environment) => {

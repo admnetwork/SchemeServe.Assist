@@ -38,6 +38,7 @@ const KIND_LABEL: Readonly<Record<IdKind, string>> = {
   "condition-type": "Condition type",
   "action-type": "Action type",
   "primary-category": "Primary category",
+  "secondary-category": "Secondary category",
   "question-set": "Question set",
   page: "Page",
   question: "Question",
@@ -61,6 +62,7 @@ const GROUPS: readonly Group[] = [
   { title: "Endorsements", kinds: ["endorsement"] },
   { title: "Condition and action types", kinds: ["condition-type", "action-type"], note: "The type ids are the same on every environment. Assist checks the name where it knows the type table. It cannot create a type." },
   { title: "Primary category", kinds: ["primary-category"], note: "The category keeps its id. Give another id only to change the scheme type." },
+  { title: "Secondary category", kinds: ["secondary-category"], note: "The secondary category keeps its id too. Give another id only to change it." },
   { title: "Risk groups", kinds: ["risk-group"] },
   { title: "Scheme", kinds: ["scheme"] },
   { title: "Set by SchemeServe on create", kinds: ["question-set", "page", "question", "rule", "condition", "action", "parameter"] },
@@ -190,7 +192,7 @@ function CategoryInput({ mapping, environment, onChoose }: { mapping: ReviewedMa
         type="text"
         inputMode="numeric"
         name={fieldName("category", mapping.key)}
-        aria-label={`Category id on ${environment}`}
+        aria-label={`${mapping.idKind === "secondary-category" ? "Secondary category" : "Category"} id on ${environment}`}
         value={text}
         onChange={(event) => {
           const value = event.target.value;
@@ -302,7 +304,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
           )}
         </div>
       )}
-      {mapping.idKind === "primary-category" && (
+      {(mapping.idKind === "primary-category" || mapping.idKind === "secondary-category") && (
         <div className="export-row">
           <CategoryInput mapping={mapping} environment={environment} onChoose={onChoose} />
         </div>

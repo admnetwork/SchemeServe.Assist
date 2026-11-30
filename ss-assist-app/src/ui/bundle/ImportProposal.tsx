@@ -106,6 +106,15 @@ function StepRow({ step, edits, onEdit }: { step: ImportStep; edits: ImportEdits
       </div>
       {detail && <p className="compare__note">{detail}</p>}
       {step.leftOut && <p className="compare__note">{`Left out. ${step.leftOut.reason}`}</p>}
+      {step.notes && step.notes.length > 0 && (
+        <ul className="mapping-list" aria-label={`Notes of step ${step.n}`}>
+          {step.notes.map((note) => (
+            <li key={note} className="compare__note">
+              {note}
+            </li>
+          ))}
+        </ul>
+      )}
       {step.open.length > 0 && <p className="error">{`Needs a mapping: ${step.open.map(needText).join(", ")}.`}</p>}
       <div className="export-row">
         <input

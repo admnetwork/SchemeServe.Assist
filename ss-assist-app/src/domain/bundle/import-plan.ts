@@ -3,7 +3,8 @@ import { ENVIRONMENTS, type EnvironmentName } from "../environments";
 import type { Destination, Issue, Proposal, RecordValues, Source, Step } from "../proposal";
 import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
-import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SourceId, type UnitKey, type UnitKind } from "./types";
+import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
+import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
 // The import proposal, slice 7 Task 8. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 8, and
 // "Id switching, for every task". Spec: "The loop" (import), and Nic's answers of 2026-11-29 and 2026-11-30.
@@ -84,7 +85,14 @@ export type ImportStep = {
   // The values that the step creates or saves. Target ids only, apart from SAME_ID_KINDS. An item that the import
   // creates shows as "new: <name>" until the target gives it an id.
   after: RecordValues | null;
+  // Notes for the person, fixed text from code and names from the bundle. The scheme step lists the counts of the
+  // fields and settings, and each item that the export left out (Task 10a).
+  notes?: string[];
 };
+
+// The fields and settings of the new scheme, from the bundle (Task 10a). Each passed isSchemeField or isSchemeSetting
+// again, so that the create can send only what the export may hold. Each setting key is here once.
+export type PlanScheme = { fields: SchemeField[]; settings: SchemeSetting[]; secondaryCategory?: TargetItem; notes: string[] };
 
 export type SchemeInsurer = { key: string; name: string; target?: TargetItem; create?: true; added?: true; open: boolean };
 
@@ -93,6 +101,7 @@ export type ImportPlan = {
   environment: EnvironmentName;
   schemeName: string;
   primaryCategory?: TargetItem;
+  scheme: PlanScheme;
   insurers: SchemeInsurer[];
   // The insurers of the source scheme that the person removed, so that the panel can put them back.
   removedInsurers: { key: string; name: string; target?: TargetItem }[];
@@ -133,6 +142,8 @@ export const PLAN_TEXT = {
   you: "You left out this unit.",
   youStep: (n: number) => `You left out step ${n}.`,
   nothing: "No step is included, so the import has nothing to do.",
+  noSchemeSettings: "The bundle does not hold the fields and settings of the source scheme, because an older export made it. The new scheme gets the defaults of SchemeServe.",
+  schemeCounts: (fields: number, settings: number) => `${plural(fields, "field", "fields")} and ${plural(settings, "setting", "settings")} from the source.`,
 } as const;
 
 // The kinds of unit that belong to the scheme. Each needs the scheme that the import creates. Lookups belong to the
@@ -311,11 +322,12 @@ export function buildImportPlan({ manifest, records, review, environment, target
   }
   // The scheme needs the category and each insurer of the new scheme.
   const categoryKey = review.mappings.find(({ idKind }) => idKind === "primary-category")?.key;
+  const secondaryKey = review.mappings.find(({ idKind }) => idKind === "secondary-category")?.key;
   units.set("scheme", {
     key: "scheme",
     label: "The scheme",
     kind: "scheme",
-    needs: [...(categoryKey ? [categoryKey] : []), ...insurers.filter(({ added }) => !added).map(({ key }) => key)],
+    needs: [...(categoryKey ? [categoryKey] : []), ...(secondaryKey ? [secondaryKey] : []), ...insurers.filter(({ added }) => !added).map(({ key }) => key)],
     units: [],
     insurers: [],
     otherInsurers: [],
@@ -538,6 +550,8 @@ export function buildImportPlan({ manifest, records, review, environment, target
   const schemeName = (edits.schemeName ?? manifest.source.schemeName).trim();
   const category = categoryKey ? byKey.get(categoryKey) : undefined;
   const primaryCategory = category?.state === "matched" ? category.target : undefined;
+  const secondary = secondaryKey ? byKey.get(secondaryKey) : undefined;
+  const scheme = planScheme(manifest, secondary?.state === "matched" ? secondary.target : undefined);
   const firstPart = (unit: PlanUnit, index: number) => unit.steps[0] === index;
   steps.forEach((step, index) => {
     const draft = drafts[index];
@@ -555,8 +569,11 @@ export function buildImportPlan({ manifest, records, review, environment, target
         step.after = {
           name: schemeName,
           primaryCategoryId: primaryCategory ? primaryCategory.id : "not resolved",
+          ...(secondaryKey ? { secondaryCategoryId: scheme.secondaryCategory ? scheme.secondaryCategory.id : "not resolved" } : {}),
           insurers: insurers.map(({ target, create, name }) => (target ? target.id : create ? `new: ${name}` : `not resolved: ${name}`)),
+          ...(hasSchemeRecord(manifest) ? { fields: scheme.fields.length, settings: scheme.settings.length } : {}),
         };
+        step.notes = scheme.notes;
         break;
       case "empty-lookups":
         step.title = `Create ${plural(step.count, "empty lookup", "empty lookups")}, with columns and no rows`;
@@ -719,6 +736,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
     environment,
     schemeName,
     ...(primaryCategory ? { primaryCategory } : {}),
+    scheme,
     insurers,
     removedInsurers,
     steps,
@@ -729,6 +747,34 @@ export function buildImportPlan({ manifest, records, review, environment, target
     issues,
     ready,
   };
+}
+
+// True when the bundle holds the fields or the settings of the source scheme. A bundle of an older export has neither.
+function hasSchemeRecord(manifest: Manifest): boolean {
+  return manifest.scheme.fields !== undefined || manifest.scheme.settings !== undefined;
+}
+
+// The fields and settings that the scheme create sends, and the notes of the scheme step (Task 10a). checkBundle has
+// checked the bundle. Each item goes through isSchemeField or isSchemeSetting again, so that no field outside
+// SCHEME_FIELDS, and no setting that the export may not hold, can reach the create. A second value of a field or a
+// key is not kept. The note of each left-out item gives the fixed text of its code, never text from the bundle.
+function planScheme(manifest: Manifest, secondaryCategory: TargetItem | undefined): PlanScheme {
+  const { fields = [], settings = [], leftOut = [] } = manifest.scheme;
+  const keptFields: SchemeField[] = [];
+  for (const field of fields) {
+    if (isSchemeField(field.name, field.value) && !keptFields.some(({ name }) => name === field.name)) keptFields.push({ name: field.name, value: field.value });
+  }
+  const keptSettings: SchemeSetting[] = [];
+  for (const setting of settings) {
+    if (isSchemeSetting(setting) && !keptSettings.some(({ key }) => key === setting.key)) keptSettings.push({ key: setting.key, value: setting.value });
+  }
+  const notes = hasSchemeRecord(manifest)
+    ? [
+        PLAN_TEXT.schemeCounts(keptFields.length, keptSettings.length),
+        ...leftOut.map(({ item, name, code }) => `${item === "field" ? "Field" : "Setting"} ${name} left out: ${SCHEME_LEFT_OUT_TEXT[code]}`),
+      ]
+    : [PLAN_TEXT.noSchemeSettings];
+  return { fields: keptFields, settings: keptSettings, ...(secondaryCategory ? { secondaryCategory } : {}), notes };
 }
 
 function needLabel(need: NeededId): string {

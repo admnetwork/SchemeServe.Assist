@@ -36,11 +36,12 @@ export type TargetItem = { id: number; name: string };
 // The id kinds whose target id equals the source id, by a recorded rule. This is the exception of rule 4 of "Id
 // switching, for every task": "unless the import map says that the target id is equal".
 // - primary-category: the scheme type. Its ids are the same on every environment and site (Nic, 2026-11-29).
+// - secondary-category: a scheme type too, so its ids are the same on every environment (Nic, 2026-11-30, Task 10a).
 // - condition-type and action-type: the ids of [dbo].[MethodWrappers] are the same on every environment (Nic,
 //   2026-11-29). A labs bundle gave 23 type pairs against the dev table: 21 with the same id and name, and 2 with the
 //   same id and a new name, a rename that reached one environment first. So the review checks the name where it knows
 //   the table of the target, and never maps a type by name to another id.
-export const SAME_ID_KINDS: ReadonlySet<IdKind> = new Set<IdKind>(["primary-category", "condition-type", "action-type"]);
+export const SAME_ID_KINDS: ReadonlySet<IdKind> = new Set<IdKind>(["primary-category", "secondary-category", "condition-type", "action-type"]);
 
 export const CATEGORY_REASON = "The scheme type ids are the same on every environment (Nic, 2026-11-29).";
 
@@ -149,6 +150,7 @@ const ORDER: readonly IdKind[] = [
   "condition-type",
   "action-type",
   "primary-category",
+  "secondary-category",
   "risk-group",
   "scheme",
   ...CORE_SET_KINDS,
@@ -439,6 +441,23 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
     held: false,
     uses: [],
   });
+  // The secondary category (Task 10a): the same id, by the rule of SAME_ID_KINDS. Only a bundle that holds one has it.
+  const secondary = manifest.scheme.secondaryCategory;
+  if (secondary !== undefined) {
+    const secondaryId = typeof secondary.sourceId === "number" && isTargetId(secondary.sourceId) ? secondary.sourceId : undefined;
+    mappings.push({
+      key: mappingKey("secondary-category", secondary.sourceId),
+      idKind: "secondary-category",
+      sourceId: secondary.sourceId,
+      name: secondary.name,
+      ...(secondaryId === undefined
+        ? { state: "choice" as const, reason: `The source scheme has a secondary category that is not an id. Give the id of the category on ${env}.` }
+        : { state: "matched" as const, target: { id: secondaryId, name: secondary.name }, reason: CATEGORY_REASON }),
+      candidates: [],
+      held: false,
+      uses: [],
+    });
+  }
   // The scheme: the import creates it.
   mappings.push({
     key: mappingKey("scheme", manifest.source.schemeId),
@@ -638,6 +657,7 @@ function usedTarget(mapping: Mapping, chosen: TargetItem, target: MappingTarget)
     case "action-type":
       return mapping.candidates.find((item) => item.id === chosen.id);
     case "primary-category":
+    case "secondary-category":
       return { id: chosen.id, name: chosen.name };
     default:
       return undefined;
@@ -676,8 +696,9 @@ export function reviewMapping(mapping: Mapping, choice: MappingChoice | undefine
       }
     }
     // A category id that is not the source id is the person's id, not a re-target.
-    const ownId = mapping.idKind === "primary-category" && used.id !== mapping.sourceId;
-    const retarget = mapping.idKind !== "primary-category" && mapping.state === "matched" && mapping.target !== undefined && mapping.target.id !== used.id;
+    const category = mapping.idKind === "primary-category" || mapping.idKind === "secondary-category";
+    const ownId = category && used.id !== mapping.sourceId;
+    const retarget = !category && mapping.state === "matched" && mapping.target !== undefined && mapping.target.id !== used.id;
     return {
       ...mapping,
       byName: mapping.state,
