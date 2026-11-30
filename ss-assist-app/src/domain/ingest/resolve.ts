@@ -3,6 +3,7 @@ import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
 import type { CheckedMapping } from "./check-mapping";
+import { conventionFor, type Convention, type ConventionView } from "./conventions";
 import { derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate } from "./derived";
 import { isLongList } from "./long-lists";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
@@ -54,7 +55,8 @@ export type ClefRefusal = "not-in-list" | "placeholder" | "bad-score" | "no-opti
 // because code proved the value from the quote.
 export type DerivedView = { value: string; computed: number; note: string; preselected: boolean };
 
-export type ClosedBy = "clef" | "person" | "derived";
+// convention: the person accepted a scheme convention (Task 9u).
+export type ClosedBy = "clef" | "person" | "derived" | "convention";
 
 // A closed decision: the answers of its parts in the draft, and who gave them. The person's answer wins.
 export type Closed = { source: ClosedBy; answers: { name: string; value: string }[] };
@@ -97,6 +99,8 @@ export type Decision = {
   // change of the inception date (review of T9f). The decision opens again. The draft keeps the accepted value until
   // the person accepts the new value or gives an answer.
   derivedStale: boolean;
+  // The scheme convention that prefills the decision, or null (Task 9u). It stays after the person accepts it.
+  convention: ConventionView | null;
   closed: Closed | null;
   // Fixed text for the kind. The fields hold the names and values.
   message: string;
@@ -116,9 +120,13 @@ export type ResolveOptions = {
   today?: string;
   // DERIVED_NEEDS_ACCEPT, unless a test sets it.
   derivedNeedsAccept?: boolean;
+  // The scheme conventions that code checked, by question name in upper case (conventions.ts, Task 9u).
+  conventions?: ReadonlyMap<string, Convention>;
+  // The defaults of the body, with the case answers over them for an adjustment. A default answer stops a convention.
+  defaults?: Readonly<Record<string, string>>;
 };
 
-export type CloseRefusal = "no-clef" | "no-derived" | "closed-by-person" | "no-options" | "not-an-option" | "empty" | "unknown-part";
+export type CloseRefusal = "no-clef" | "no-derived" | "no-convention" | "closed-by-person" | "no-options" | "not-an-option" | "empty" | "unknown-part";
 
 export type CloseResult = { ok: true; draft: QuoteDraft } | { ok: false; reason: CloseRefusal };
 
@@ -208,7 +216,9 @@ export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed |
   let source: ClosedBy = "clef";
   const given = (part: RowPart) => {
     const answer = draftAnswer(draft, part.name);
-    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived") && answer.value.trim() !== "" ? answer : undefined;
+    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived" || answer.source === "convention") && answer.value.trim() !== ""
+      ? answer
+      : undefined;
   };
   const needed = parts.filter((part) => part.required);
   if (needed.length > 0 ? needed.some((part) => given(part) === undefined) : parts.every((part) => given(part) === undefined)) return null;
@@ -217,6 +227,7 @@ export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed |
     if (answer === undefined) continue;
     if (answer.source === "person") source = "person";
     else if (answer.source === "derived" && source !== "person") source = "derived";
+    else if (answer.source === "convention" && source === "clef") source = "convention";
     answers.push({ name: part.name, value: answer.value });
   }
   return { source, answers };
@@ -388,6 +399,11 @@ export function resolveDecisions(
     if (closed === null && own.derived !== null && !needsAccept && item.shape.parts.length === 1) {
       closed = { source: "derived", answers: [{ name: item.shape.parts[0]!.name, value: own.derived.value }] };
     }
+    const convention = conventionFor(
+      { kind: item.detail.kind, name: item.name, parts: item.shape.parts, control },
+      { derived: own.derived, clef: clef.clef },
+      { conventions: options.conventions, answers: checked.answers, defaults: options.defaults, draft },
+    );
     return {
       key: item.key,
       number: index + 1,
@@ -398,6 +414,7 @@ export function resolveDecisions(
       ...clef,
       ...own,
       derivedStale,
+      convention,
       closed,
       message: messageOf(item.detail, control),
       ...item.detail,
@@ -466,6 +483,14 @@ export function acceptClef(draft: QuoteDraft, decision: Decision): CloseResult {
   if (decision.clef === null || decision.parts.length !== 1) return { ok: false, reason: "no-clef" };
   if (decision.closed?.source === "person" || draftAnswer(draft, decision.parts[0].name)?.source === "person") return { ok: false, reason: "closed-by-person" };
   return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.clef.option, "clef") };
+}
+
+// Accept the scheme convention (Task 9u). The answer goes into the draft with the source "convention". The person's
+// answer always wins, as for acceptClef.
+export function acceptConvention(draft: QuoteDraft, decision: Decision): CloseResult {
+  if (decision.convention === null || decision.parts.length !== 1) return { ok: false, reason: "no-convention" };
+  if (decision.closed?.source === "person" || draftAnswer(draft, decision.parts[0].name)?.source === "person") return { ok: false, reason: "closed-by-person" };
+  return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.convention.value, "convention") };
 }
 
 // Accept the value that code derived. The answer goes into the draft with the source "derived". The person's answer

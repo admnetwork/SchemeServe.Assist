@@ -1,5 +1,6 @@
 import { useId, type KeyboardEvent } from "react";
 import type { ManualRow, RowPart } from "../../domain/ingest/manual-rows";
+import type { ConventionView } from "../../domain/ingest/conventions";
 import type { ClefView, DecisionKind, DerivedView } from "../../domain/ingest/resolve";
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
@@ -20,8 +21,9 @@ export type LookupState = { kind: "reading" } | { kind: "read"; options: string[
 
 // The status of a row: open and waiting for the person, Clef's option preselected and not accepted, the value that code
 // derived preselected and not accepted (T9f), closed by the person, Clef's or the derived option accepted, or the
-// person's option in place of Clef's or the derived one.
-export type DecisionStatus = "needs-you" | "clef-chose" | "derived-chose" | "answered" | "accepted" | "changed";
+// person's option in place of Clef's or the derived one. convention-chose: a scheme convention prefills the row and the
+// person has not accepted it (Task 9u).
+export type DecisionStatus = "needs-you" | "clef-chose" | "derived-chose" | "convention-chose" | "answered" | "accepted" | "changed";
 
 // One quote of the submission that the row settles. text is the span that code found in the submission. vision is
 // present only when the quote is on a page that the vision model read (Task 18c).
@@ -34,7 +36,8 @@ export type BecauseSource =
   | { kind: "case" }
   | { kind: "person" }
   | { kind: "clef" }
-  | { kind: "derived" };
+  | { kind: "derived" }
+  | { kind: "convention" };
 
 // One true condition of the reason: the answer name, the question text, the value, and its source, or null.
 export type BecauseCondition = { name: string; text: string | null; value: string; source: BecauseSource | null };
@@ -60,6 +63,8 @@ export type DecisionView = {
   clef: ClefView | null;
   // The value that code derived from a date of the submission, or null (T9f).
   derived?: DerivedView | null;
+  // The scheme convention that prefills the row, or null (Task 9u).
+  convention?: ConventionView | null;
   // The label of each option whose label differs from its value.
   labels?: ReadonlyMap<string, string>;
   // The options of a conflict: the values of the facts. They replace the control of the question.
@@ -114,6 +119,10 @@ export const DECISION_TEXT = {
   derivedMark: "Derived",
   derivedHad: (value: string) => `Code had worked out ${value}.`,
   acceptDerived: (value: string) => `Accept the value that code worked out, ${value}`,
+  conventionChose: "Convention. Not accepted yet.",
+  conventionMark: "Convention",
+  conventionNote: (value: string, basis: string) => `Convention: ${value}. Basis: ${basis}`,
+  acceptConvention: (value: string) => `Accept the convention ${value}`,
   accepted: "Accepted",
   changed: "Changed by you",
   clef: "Clef",
@@ -137,6 +146,7 @@ const SOURCE_TEXT: Record<Exclude<BecauseSource["kind"], "fact">, string> = {
   person: "from your answer",
   clef: "from Clef's choice",
   derived: "worked out by code",
+  convention: "from a scheme convention",
 };
 
 // "Question text (Name)", or the name alone when the set has no text.
@@ -223,6 +233,7 @@ export const STATUS_TEXT: Record<DecisionStatus, string> = {
   "needs-you": DECISION_TEXT.needsYou,
   "clef-chose": DECISION_TEXT.clefChose,
   "derived-chose": DECISION_TEXT.derivedChose,
+  "convention-chose": DECISION_TEXT.conventionChose,
   answered: DECISION_TEXT.answered,
   accepted: DECISION_TEXT.accepted,
   changed: DECISION_TEXT.changed,
@@ -260,10 +271,17 @@ export function clefMark(score: number): string {
 // and accept is the accessible name of its Accept button.
 type Proposal = { option: string; preselected: boolean; mark: string; accept: (shown: string) => string };
 
-function proposalOf(row: { clef: ClefView | null; derived?: DerivedView | null }): Proposal | null {
+function proposalOf(row: { clef: ClefView | null; derived?: DerivedView | null; convention?: ConventionView | null }): Proposal | null {
   if (row.derived) return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.derivedMark, accept: DECISION_TEXT.acceptDerived };
   if (row.clef !== null) return { option: row.clef.option, preselected: row.clef.preselected, mark: clefMark(row.clef.score), accept: DECISION_TEXT.acceptClef };
+  // A convention shows like a preselected Clef option (Task 9u). It is not an answer until the person accepts it.
+  if (row.convention) return { option: row.convention.value, preselected: true, mark: DECISION_TEXT.conventionMark, accept: DECISION_TEXT.acceptConvention };
   return null;
+}
+
+// True when the control of the part shows a proposal itself: an option list, or the read options of a data lookup.
+function showsProposal(part: RowPart, lookup: LookupState | undefined): boolean {
+  return part.control.kind === "options" || (part.control.kind === "lookup" && part.control.lookupId !== null && lookup?.kind === "read");
 }
 
 // The value that Core stores for a ticked CheckBox (set-behaviour.ts, defaultOf).
@@ -514,6 +532,14 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
               </div>
             );
           })}
+        </div>
+      )}
+      {/* A text, number, date, or tick control cannot show a convention, so the row gives its own Accept (Task 9u). */}
+      {row.status === "convention-chose" && row.convention && onePart && onAcceptClef !== undefined && !showsProposal(row.parts[0], lookup) && (
+        <div className="decision-row__controls">
+          <button type="button" className="small-button" aria-label={DECISION_TEXT.acceptConvention(row.convention.value)} onClick={onAcceptClef}>
+            {DECISION_TEXT.accept}
+          </button>
         </div>
       )}
       {row.status === "changed" && row.derived && row.derived.value !== chosen && (

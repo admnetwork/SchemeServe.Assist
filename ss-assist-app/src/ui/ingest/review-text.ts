@@ -21,9 +21,13 @@ function question(text: string | null, formName: string | null): string {
 
 // The value of a decision: the answers that close it, else the value that code worked out or Clef's option.
 function decisionValue(decision: Decision, view: DecisionView): string | null {
-  if (decision.closed !== null) return decision.closed.answers.map((answer) => (decision.closed!.answers.length > 1 ? `${answer.name} = ${answer.value}` : answer.value)).join(", ");
+  if (decision.closed !== null) {
+    const value = decision.closed.answers.map((answer) => (decision.closed!.answers.length > 1 ? `${answer.name} = ${answer.value}` : answer.value)).join(", ");
+    return decision.closed.source === "convention" ? `${value} (convention)` : value;
+  }
   if (view.derived) return `${view.derived.value} (worked out by code)`;
   if (view.clef !== null) return `${view.clef.option} (Clef, ${Math.round(view.clef.score * 100)}%)`;
+  if (view.convention) return `${view.convention.value} (convention, not accepted)`;
   return null;
 }
 

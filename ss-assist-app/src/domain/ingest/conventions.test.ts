@@ -19,7 +19,7 @@ function testSet() {
       q("Limit", "DropDown", { options: [{ key: "£2,500", value: "£2,500" }, { key: "£5,000", value: "£5,000" }] }),
       q("Alarm", "Radio", { options: yesNo() }),
       q("Staff", "Number"),
-      q("Start", "Date"),
+      q("Start", "DatePicker"),
       q("Agreed", "CheckBox"),
       q("Notes", "Text"),
       q("Trade", "FileLookup", { fileLookup: "9100" }),
