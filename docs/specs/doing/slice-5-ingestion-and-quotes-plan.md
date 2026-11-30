@@ -761,7 +761,7 @@ Status: built, not merged (branch `fix/slice-5-task-9p`, 2026-11-30). Sub-task 3
 
 #### Task 9q: Values that fit no option, a second fact with the same answer, and a copy of the review
 
-Status: built on branch `feat/slice-5-task-9q`, not merged (2026-11-30). The scope changed after the first check (see "Revised scope"). New E3 hash `dea56ca4…7c54`. E3 has not run with it. Planned 2026-11-30. Nic agreed ("yes go"). Found in Nic's fourth labs run of the Heron pub presentation (case 16837811), after Task 9p, and in a review of that run that Nic pasted.
+Status: merged to `main` as `bd9019e` (2026-11-30). The review fixes are built on branch `fix/slice-5-task-9q-review`, not merged. The scope changed after the first check (see "Revised scope"). New E3 hash `dea56ca4…7c54`. E3 has not run with it. Planned 2026-11-30. Nic agreed ("yes go"). Found in Nic's fourth labs run of the Heron pub presentation (case 16837811), after Task 9p, and in a review of that run that Nic pasted.
 
 1. **A mapped value that fits no option.** Today only the platform check finds it, and the decision shows "Invalid" with no help (Signs and Property in the Open got plain numbers against "£2,500"-style options; E3 run 12 had the same slip on `MP_PROPERTYTYPE`). Code does this before the check:
    - **Money format.** When the destination is a choice question whose option labels are money amounts (a currency sign and a number, thousands separators allowed), and the mapped value is a plain number or a money amount, code picks the option whose amount is equal. The conversion names the format change. No equal amount: step 2.
@@ -787,6 +787,13 @@ Status: built on branch `feat/slice-5-task-9q`, not merged (2026-11-30). The sco
 - 3: "Copy the review as text" in the facts review. `reviewText` builds the text from the review model, the decision rows, and the marks. The click writes it with `navigator.clipboard.writeText`. A status line says "Copied the review as text." or "Assist could not copy the review. The browser refused the clipboard." Nothing is stored.
 - 4: E3 s8 gains a survey summary with "Date of construction | 2019" and "Commercial tenants | 1". `MP_YearOfConstruction` and `MP_MoreThanOneBusiness` each expect two facts with the same value. The scorer marks an expected fact `shared` when another expected fact of the case names the same answer name. A shared fact has a correct value only when the reply maps the expected value there from as many facts as the case expects. The totals add `facts.shared`. The case test now allows a repeated destination only for facts with the same value. The E3 fact count is 351.
 - Tests changed after the RED commit: the review-text test found the replaced "Start date" by its state, because two sample facts have that label. The E3 case test allows a repeated destination with one value. A resolve test narrows the decision kind for the type check. The E3 hash test has the new hash, and the hash `867736cb…d5be` of Task 9p stays as a `not.toBe`.
+
+**Review fixes (2026-11-30):**
+- R1 (Required): sub-task 1c hid No even when another fact mapped No to the same question. That fact's No went into the body, and the person's pick for the misfit replaced it unseen. Now a misfit fact and a fitted answer of another fact on one question are a conflict (`checkMapping`, a conflict issue with `misfit: true`). The fitted answer leaves the body. The conflict decision shows both facts and every option of the question, because the misfit fact has no value that the question takes. When the question is not in play and no gate can show it, the conflict waits with the misfit. Also, 1c hides No only when every misfit fact of the question has the value Yes and no other fact of the question gives No.
+- O1: when the filter of 1c would leave no option, such as a question whose only option is No, the decision keeps every option. It does not say that the question has no options.
+- N2: the copy status of the review clears when the review changes.
+- Known limit: a derive issue beside a fitted answer of another fact on one number question still sends the fitted answer. The review did not name it, and it is not changed.
+- No prompt changed, so the E3 hash stays `dea56ca4…7c54`.
 
 #### Task 18c: Vision model for PDF pages that are not read
 
