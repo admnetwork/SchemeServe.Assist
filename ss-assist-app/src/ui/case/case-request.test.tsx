@@ -292,7 +292,7 @@ describe("a client search request", () => {
     expect(proposalPanel().getByRole("button", { name: "Client name" }).getAttribute("aria-pressed")).toBe("true");
     expect((proposalPanel().getByLabelText("Client name") as HTMLInputElement).value).toBe(SEARCH_TEXT);
     await proposalPanel().findByText(CLIENT_NAME);
-    expect(api.calls.some((call) => call.url.startsWith(`${api.base}/clients?search=${SEARCH_TEXT}&`))).toBe(true);
+    expect(api.calls.some((call) => call.url.startsWith(`${api.base}/clients/?search=${SEARCH_TEXT}&`))).toBe(true);
     expect(lastReplyText()).toBe(
       "I searched the clients by the name in your request. The Client name tab shows the clients that match. Pick a client to see its case records.",
     );
@@ -300,7 +300,7 @@ describe("a client search request", () => {
     // The box stays editable. A new search uses the person's text.
     fireEvent.change(proposalPanel().getByLabelText("Client name"), { target: { value: "Other" } });
     fireEvent.click(proposalPanel().getByRole("button", { name: "Search" }));
-    await waitFor(() => expect(api.calls.some((call) => call.url.startsWith(`${api.base}/clients?search=Other&`))).toBe(true));
+    await waitFor(() => expect(api.calls.some((call) => call.url.startsWith(`${api.base}/clients/?search=Other&`))).toBe(true));
   });
 });
 

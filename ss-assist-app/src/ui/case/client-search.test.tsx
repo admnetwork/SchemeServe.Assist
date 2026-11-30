@@ -190,7 +190,7 @@ afterEach(() => {
 });
 
 describe("the Client name tab", () => {
-  it("searches with GET /clients?search=<text>, one page of 100, and lists each client with name and client reference", async () => {
+  it("searches with GET /clients/?search=<text>, one page of 100, and lists each client with name and client reference", async () => {
     const api = await start();
     await openClientTab();
     search("Pemb");
@@ -528,7 +528,7 @@ describe("client names stay in React state", () => {
     const text = JSON.stringify(context);
     for (const value of [CLIENT_NAME, "Pemb", "CL-0101"]) expect(text).not.toContain(value);
     expect(context.sources.map((source) => source.path)).toEqual([
-      "/clients?search=(not kept)&Size=100&Skip=0",
+      "/clients/?search=(not kept)&Size=100&Skip=0",
       `/cases/caserecords/?Clients=${CLIENT_ID}&Skip=0&Size=100`,
     ]);
   });
