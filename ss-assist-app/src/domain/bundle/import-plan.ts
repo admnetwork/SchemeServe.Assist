@@ -4,6 +4,7 @@ import type { Destination, Issue, Proposal, RecordValues, Source, Step } from ".
 import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
+import { templateFileOf } from "./templates";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
 // The import proposal, slice 7 Task 8. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 8, and
@@ -137,6 +138,7 @@ export function planUnitKey(unit: Pick<UnitKey, "kind" | "sourceId">): string {
 
 export const PLAN_TEXT = {
   missing: "The mapping review has no mapping for this id.",
+  badTemplate: "Leave out this template and each unit that needs it, or export the template again.",
   brokenLookup: (label: string) =>
     `Needs ${label}, which is broken on the source too. Assist never sends a source id, and no lookup of the target is picked for it. Pick a lookup in the mapping review to keep this unit.`,
   insurer: (name: string) => `The new scheme does not get the insurer ${name}.`,
@@ -484,6 +486,19 @@ export function buildImportPlan({ manifest, records, review, environment, target
     }
     return list;
   };
+  // The template units whose file the template step would refuse (review R1 of Task 14): the type, the file extension,
+  // the base64, and the size. Each one is open on the unit itself, so the proposal is not ready until the person leaves
+  // it out. The step runs the same check again before any write.
+  const badFiles = new Map<string, NeededId>();
+  for (const record of records) {
+    if (record.unit.kind !== "template") continue;
+    const body = isObject(record.body) ? record.body : {};
+    const name = textOf(body.name) ?? String(record.unit.sourceId);
+    const file = templateFileOf(body, `template ${name}`);
+    if (file.ok) continue;
+    const key = planUnitKey(record.unit);
+    badFiles.set(key, { key: `template-file:${key}`, idKind: "template", sourceId: record.unit.sourceId, name, state: "unresolved", open: true, reason: `${file.reason} ${PLAN_TEXT.badTemplate}` });
+  }
   const openOf = (unit: PlanUnit): NeededId[] => {
     const removedList = removedNeeds(unit);
     const list = [...removedList, ...unit.needs.filter((key) => !removedList.some((item) => item.key === key)).map(neededId).filter(({ open }) => open)];
@@ -491,6 +506,8 @@ export function buildImportPlan({ manifest, records, review, environment, target
       const own = neededId(unit.own);
       if (own.open) list.unshift(own);
     }
+    const bad = badFiles.get(unit.key);
+    if (bad) list.unshift(bad);
     return list;
   };
   const order = new Map(review.mappings.map((mapping, index) => [mapping.key, index]));

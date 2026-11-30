@@ -96,6 +96,8 @@ export const STEP_TEXT = {
     `The new scheme has a template ${name} of the same insurer already (id ${id}), and the import map does not have it. An earlier run may have created it and lost the save of the map. Assist wrote no template in this step. Check the templates of the new scheme.`,
   fileTooLarge: (label: string, bytes: number, created: boolean) =>
     `SchemeServe refused the file of ${label} as too large (status 413). The file was ${(bytes / (1024 * 1024)).toFixed(1)} MB. ${created ? "The template is on the target with no file." : "The template was not created."}`,
+  unusedUpload: (ids: TemplateUploadIds) =>
+    `The upload of the file is not used, and stays in the upload store of SchemeServe: correlation id ${ids.correlationId}, message id ${ids.messageId}.`,
   noFile: (label: string) => `The read-back of ${label} has no file. SchemeServe gave no file link for it.`,
   templateDiffers: (names: readonly string[]) => `The read-back of the templates differs from the bundle: ${names.join(", ")}.`,
   tooLarge: (label: string, bytes: number) =>
@@ -845,13 +847,17 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     // gives a file link, the attach took effect.
     const attachAndRead = async (label: string, name: string, id: number, ids: TemplateUploadIds, body: Json, extension: string): Promise<Stop | undefined> => {
       const attached = await write(() => attachTemplateFile(writes, id, ids));
+      let read: Awaited<ReturnType<typeof getTemplateRecord>> | undefined;
       if (!attached.ok) {
         const reason = `SchemeServe did not confirm the attach of the file of ${label} (id ${id}). ${createFailure(attached)}`;
-        if (attached.kind === "invalid" || notSent(attached)) return { state: "failed", reason: `${reason} The template has no file. Run the import again to upload the file.` };
-        const read = await getTemplateRecord(reads, id);
-        if (!read.ok || !read.data.fileStored) return { state: "outcome unknown", reason: `${reason} Assist found no file on the template. Run the import again: it reads the template, and uploads the file again only when the template has none.` };
+        if (attached.kind === "invalid" || notSent(attached)) return { state: "failed", reason: `${reason} The template has no file. Run the import again to upload the file. ${STEP_TEXT.unusedUpload(ids)}` };
+        // The read after the failure is also the read-back, when it gives a file link (review N4).
+        read = await getTemplateRecord(reads, id);
+        if (!read.ok || !read.data.fileStored) {
+          return { state: "outcome unknown", reason: `${reason} Assist found no file on the template. Run the import again: it reads the template, and uploads the file again only when the template has none. ${STEP_TEXT.unusedUpload(ids)}` };
+        }
       }
-      const read = await getTemplateRecord(reads, id);
+      read ??= await getTemplateRecord(reads, id);
       if (!read.ok) return { state: "outcome unknown", reason: `Assist attached the file of ${label} and could not read the template back. ${failureText(read.kind, "status" in read ? read.status : undefined)}` };
       differ.push(...compareTemplate(tally, name, body, read.data, extension));
       if (!read.data.fileStored) return { state: "failed", reason: STEP_TEXT.noFile(label) };
@@ -905,20 +911,21 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       const created = await write(() => createDocumentTemplate(writes, body as TemplateCreateBody));
       if (!created.ok) {
         const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(created)}`;
-        if (created.kind === "invalid" || notSent(created)) return tally.outcome({ state: "failed", reason: `${reason} It was not created.` });
+        const unused = STEP_TEXT.unusedUpload(sent.ids);
+        if (created.kind === "invalid" || notSent(created)) return tally.outcome({ state: "failed", reason: `${reason} It was not created. ${unused}` });
         // The create may have left the template. Read the templates of the new scheme for one of this name and insurer
         // that neither the map nor the read before the create has.
         const after = await readOnScheme();
-        if (!Array.isArray(after)) return tally.outcome({ state: "outcome unknown", reason: `${reason} ${after.reason} The template may exist on the target.` });
+        if (!Array.isArray(after)) return tally.outcome({ state: "outcome unknown", reason: `${reason} ${after.reason} The template may exist on the target. ${unused}` });
         const seen = new Set(onScheme.map(({ documentTemplateId }) => documentTemplateId));
         const added = after.filter((item) => item.name !== null && sameName(item.name, name) && item.insurerId === insurerId && !mapped.has(item.documentTemplateId) && !seen.has(item.documentTemplateId));
         if (added.length === 1) {
           const id = added[0].documentTemplateId;
           keep({ key, idKind: "template", sourceId: record.unit.sourceId, name, targetId: id, how: "created" });
           tally.exists.push(`${name} (id ${id})`);
-          return tally.outcome({ state: "outcome unknown", reason: `${reason} A template ${name} is now on the new scheme, id ${id}. Assist added it to the import map and did not attach the file. Run the import again to attach the file.` });
+          return tally.outcome({ state: "outcome unknown", reason: `${reason} A template ${name} is now on the new scheme, id ${id}. Assist added it to the import map and did not attach the file. Run the import again to attach the file. ${unused}` });
         }
-        return tally.outcome({ state: "outcome unknown", reason: `${reason} ${added.length === 0 ? `Assist found no new template ${name} on the new scheme.` : `The new scheme has ${added.length} new templates of this name.`} Assist did not create ${name} or any later template of this step.` });
+        return tally.outcome({ state: "outcome unknown", reason: `${reason} ${added.length === 0 ? `Assist found no new template ${name} on the new scheme.` : `The new scheme has ${added.length} new templates of this name.`} Assist did not create ${name} or any later template of this step. ${unused}` });
       }
       keep({ key, idKind: "template", sourceId: record.unit.sourceId, name, targetId: created.data.id, how: "created" });
       mapped.add(created.data.id);

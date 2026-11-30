@@ -17,9 +17,9 @@ import type { ImportRunState } from "./useImportRun";
 // removes or adds insurers, turns Publish on, leaves out a step, and leaves out the units that an open mapping blocks.
 // Each edit builds the plan again. The edits stay in React state.
 // Slice 7 Task 10: with a run (useImportRun), Confirm runs the steps for insurers, the scheme, lookups, and endorsements
-// when the proposal is ready. Task 14 adds the templates. The question set, Publish, and the rules come in a later task. The panel shows the
-// progress of each step, the result, and the import map, which the person can download. Without a run, Confirm stays
-// off and the text says that it writes nothing.
+// when the proposal is ready. Task 14 adds the templates. The question set, Publish, and the rules come in a later
+// task. The panel shows the progress of each step, the result, and the import map, which the person can download.
+// Without a run, Confirm stays off and the text says that it writes nothing.
 
 export const IMPORT_PROPOSAL_TEXT = {
   noWrite: "Confirm writes nothing yet. The import steps come in a later task. Assist sends no write.",

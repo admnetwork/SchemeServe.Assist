@@ -151,21 +151,21 @@ export function templateFileOf(body: Record<string, unknown>, label: string): Te
   const expected = typeof type === "string" && Object.hasOwn(TEMPLATE_TYPE_EXTENSION, type) ? TEMPLATE_TYPE_EXTENSION[type] : undefined;
   if (expected === undefined) {
     const what = typeof type === "string" ? `the template type ${type} has no file extension in SchemeServe` : "the template has no type, so Assist cannot check the file extension";
-    return { ok: false, reason: `Assist did not upload the file of ${label}: ${what}. SchemeServe takes the types PDF, DOC, DOCX, and QSD.` };
+    return { ok: false, reason: `Assist cannot upload the file of ${label}: ${what}. SchemeServe takes the types PDF, DOC, DOCX, and QSD.` };
   }
-  if (typeof file !== "object" || file === null || Array.isArray(file)) return { ok: false, reason: `Assist did not upload the file of ${label}: the bundle holds no file for it.` };
+  if (typeof file !== "object" || file === null || Array.isArray(file)) return { ok: false, reason: `Assist cannot upload the file of ${label}: the bundle holds no file for it.` };
   const { fileExtension, size, base64 } = file as Record<string, unknown>;
   if (fileExtension !== expected) {
-    return { ok: false, reason: `Assist did not upload the file of ${label}: the template type ${type as string} needs the file extension ${expected}, and the file has the extension ${typeof fileExtension === "string" ? fileExtension : "none"}.` };
+    return { ok: false, reason: `Assist cannot upload the file of ${label}: the template type ${type as string} needs the file extension ${expected}, and the file has the extension ${typeof fileExtension === "string" ? fileExtension : "none"}.` };
   }
   let bytes: Uint8Array;
   try {
     bytes = typeof base64 === "string" ? base64ToBytes(base64) : new Uint8Array();
   } catch {
-    return { ok: false, reason: `Assist did not upload the file of ${label}: its bytes in the bundle are not base64.` };
+    return { ok: false, reason: `Assist cannot upload the file of ${label}: its bytes in the bundle are not base64.` };
   }
   if (typeof base64 !== "string" || bytes.byteLength === 0 || bytes.byteLength !== size) {
-    return { ok: false, reason: `Assist did not upload the file of ${label}: its bytes in the bundle do not match its size.` };
+    return { ok: false, reason: `Assist cannot upload the file of ${label}: its bytes in the bundle do not match its size.` };
   }
   return { ok: true, extension: expected, bytes };
 }
