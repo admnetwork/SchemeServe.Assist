@@ -13,6 +13,8 @@ export const FACT_TEXT = {
   changed: "Changed by you",
   converted: "Converted",
   mapped: "Mapped",
+  // Task 9q, sub-task 2: the other facts that give the question the same value.
+  sameAnswer: (labels: readonly string[]) => `Same answer from: ${labels.join(", ")}`,
 } as const;
 
 export type FactRowProps = {
@@ -46,6 +48,7 @@ export function FactRow({ fact, selected, onSelect }: FactRowProps) {
         <span className="fact-row__value-text">{fact.value}</span>
       </p>
       {fact.conversion !== null && <p className="fact-row__conversion">{fact.conversion}</p>}
+      {fact.sameAnswer !== undefined && fact.sameAnswer.length > 0 && <p className="decision-row__note">{FACT_TEXT.sameAnswer(fact.sameAnswer)}</p>}
       <button type="button" className="check-status__link" onClick={onSelect}>
         {FACT_TEXT.show}
       </button>

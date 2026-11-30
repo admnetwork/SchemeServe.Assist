@@ -152,6 +152,16 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
   }
 }
 
+// The options that a misfit decision offers (Task 9q, sub-task 1c, 2026-11-30). A value Yes says that the thing exists.
+// When the question has a No option and no Yes option, such as No, Internal, External, the No option cannot fit, so
+// the decision and Clef do not get it. Code never picks one of the other options. Any other value keeps every option.
+function misfitOptions(value: string, options: readonly string[]): string[] {
+  const yes = (option: string) => fold(option.trim()) === "YES";
+  const no = (option: string) => fold(option.trim()) === "NO";
+  if (!yes(value) || options.some(yes) || !options.some(no)) return [...options];
+  return options.filter((option) => !no(option));
+}
+
 // True when one Clef call can take the options of the control: 2 to MAX_LISTED_OPTIONS options. Clef never gets a
 // filtered part of a longer list (Nic, 2026-11-27).
 function clefTakes(control: DecisionControl): boolean {
@@ -261,8 +271,9 @@ export function resolveDecisions(
         if (earlierFor(issue.name, "misfit", factIds) !== undefined) break;
         // The part offers the options of the issue, which for a FileLookup come from its lookup. No options gives an
         // empty list, and the decision says that the question has no options.
-        const shape = shapeOf(issue.name, behaviours, false, { kind: "options", options: [...issue.options] });
-        const control: DecisionControl = issue.options.length === 0 ? { kind: "no-options" } : { kind: "options", options: [...issue.options] };
+        const offered = misfitOptions(issue.value, issue.options);
+        const shape = shapeOf(issue.name, behaviours, false, { kind: "options", options: offered });
+        const control: DecisionControl = offered.length === 0 ? { kind: "no-options" } : { kind: "options", options: offered };
         add({
           key: `misfit:${fold(issue.name)}`,
           name: issue.name,

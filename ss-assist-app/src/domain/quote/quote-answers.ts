@@ -32,6 +32,9 @@ export type QuoteAnswersOptions = {
   today: string;
   // The names of the rating figures in lower case, without a row suffix. ratingFigureNames gives them.
   ratingFigures?: ReadonlySet<string>;
+  // The options of each choice question, by name in lower case without a row suffix. choiceOptionsOf gives them. A
+  // default that is not an option, and whose decoded HTML entities give exactly one option, goes out as that option.
+  choiceOptions?: ReadonlyMap<string, readonly string[]>;
 };
 
 // Core's Guid in the "D" form. Core writes it in lower case. Guid.Parse also reads upper case.
@@ -112,15 +115,96 @@ export function isPlaceholderValue(value: string): boolean {
   return PLACEHOLDER.test(value);
 }
 
+// The named HTML entities that a default can hold. An unknown name stays as it is.
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: "\u00a0",
+  pound: "£",
+  euro: "€",
+  dollar: "$",
+  cent: "¢",
+  yen: "¥",
+  copy: "©",
+  reg: "®",
+  deg: "°",
+  ndash: "–",
+  mdash: "—",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  hellip: "…",
+};
+
+const ENTITY = /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z]+));/g;
+
+// The text with each HTML entity decoded: a decimal or hex code point, or a name of NAMED_ENTITIES. An entity that is
+// out of range or unknown stays as it is.
+export function decodeEntities(text: string): string {
+  return text.replace(ENTITY, (entity, decimal: string | undefined, hex: string | undefined, name: string | undefined) => {
+    if (name !== undefined) return NAMED_ENTITIES[name] ?? entity;
+    const point = decimal !== undefined ? Number.parseInt(decimal, 10) : Number.parseInt(hex!, 16);
+    if (point < 1 || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) return entity;
+    return String.fromCodePoint(point);
+  });
+}
+
+// The choice types whose default Core checks against the options: a DropDown and a Radio (VD:338-341), and a FileLookup,
+// whose options come from its data lookup.
+const CHOICE_TYPES: readonly ControlType[] = ["DropDown", "Radio", "FileLookup"];
+
+// The options of each choice question and column of a set, by name in lower case. A column is named <table>_<column>.
+// A FileLookup takes the options of its data lookup from lookups, by the lookup id that the set names. A FileLookup whose
+// lookup was not read has no entry. Task 9q, sub-task 1a.
+export function choiceOptionsOf(set: QuestionSet, lookups?: ReadonlyMap<string, readonly string[]>): Map<string, readonly string[]> {
+  const found = new Map<string, readonly string[]>();
+  const add = (name: string, item: { controlType: string | null; options?: readonly { value: string | null }[] | null; fileLookup?: string | null }) => {
+    const type = parseControlType(item.controlType);
+    if (type === null || !CHOICE_TYPES.includes(type)) return;
+    if (type === "FileLookup") {
+      const read = item.fileLookup ? lookups?.get(item.fileLookup) : undefined;
+      if (read !== undefined) found.set(name.toLowerCase(), read);
+      return;
+    }
+    const values = (item.options ?? []).flatMap((option) => (option.value === null ? [] : [option.value]));
+    if (values.length > 0) found.set(name.toLowerCase(), values);
+  };
+  for (const page of set.questionPages) {
+    for (const question of page.questions) {
+      if (question.formName === null) continue;
+      add(question.formName, question);
+      for (const column of question.columns) if (column.formName !== null) add(`${question.formName}_${column.formName}`, column);
+    }
+  }
+  return found;
+}
+
+// The option that a default stands for. The 2313 set on labs stores some defaults with an HTML entity, such as
+// "&#163;2,500", while the options are "£2,500". Core's check then refuses Core's own default (docs/core-issues/
+// r15-default-html-entity.md). A default that is an option, or whose decoded text is not exactly one option, stays.
+function fittedDefault(name: string, value: string, choiceOptions: ReadonlyMap<string, readonly string[]> | undefined): string {
+  const options = choiceOptions?.get(name.replace(ANY_ROW, "").toLowerCase());
+  if (options === undefined || options.includes(value)) return value;
+  const decoded = decodeEntities(value);
+  if (decoded === value) return value;
+  const matches = options.filter((option) => option === decoded);
+  return matches.length === 1 ? matches[0]! : value;
+}
+
 // The default value to send, or null to leave the default out.
-function defaultValue(value: string, today: string): string | null {
+function defaultValue(name: string, value: string, options: QuoteAnswersOptions): string | null {
   if (PLACEHOLDER.test(value)) return null;
-  if (isDateToken(value)) return today;
-  return value;
+  if (isDateToken(value)) return options.today;
+  return fittedDefault(name, value, options.choiceOptions);
 }
 
 // The body answers: the defaults first, with each _Row<n> name renamed to _Row#<n>, each rating figure removed,
-// each date token turned into today, and each placeholder left out. Then the draft goes over them.
+// each date token turned into today, each placeholder left out, and each choice default with an HTML entity sent as
+// the option that it stands for. Then the draft goes over them.
 // No _Row<n> name goes out, and each name goes out once. A draft name keeps its own spelling.
 export function quoteAnswers(defaults: readonly QuoteAnswer[], draft: QuoteDraft, options: QuoteAnswersOptions): QuoteAnswer[] {
   if (!ISO_DATE.test(options.today)) throw new Error("today must be a yyyy-MM-dd date.");
@@ -128,7 +212,7 @@ export function quoteAnswers(defaults: readonly QuoteAnswer[], draft: QuoteDraft
   for (const answer of defaults) {
     const name = rowName(answer.questionName);
     if (isRatingFigure(name, options.ratingFigures)) continue;
-    const value = defaultValue(answer.value, options.today);
+    const value = defaultValue(name, answer.value, options);
     if (value === null) continue;
     byName.set(name.toLowerCase(), { questionName: name, value });
   }

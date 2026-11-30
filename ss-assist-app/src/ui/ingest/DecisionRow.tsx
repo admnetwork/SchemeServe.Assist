@@ -110,7 +110,7 @@ export const DECISION_TEXT = {
   longList: "The list has more than 255 options, so Clef gives no proposal. Choose the option.",
 } as const;
 
-const KIND_LABEL: Record<DecisionKind, string> = {
+export const KIND_LABEL: Record<DecisionKind, string> = {
   required: DECISION_TEXT.kind,
   invalid: DECISION_TEXT.invalidKind,
   misfit: DECISION_TEXT.misfit,
@@ -119,7 +119,7 @@ const KIND_LABEL: Record<DecisionKind, string> = {
   derive: DECISION_TEXT.derive,
 };
 
-const STATUS_TEXT: Record<DecisionStatus, string> = {
+export const STATUS_TEXT: Record<DecisionStatus, string> = {
   "needs-you": DECISION_TEXT.needsYou,
   "clef-chose": DECISION_TEXT.clefChose,
   "derived-chose": DECISION_TEXT.derivedChose,

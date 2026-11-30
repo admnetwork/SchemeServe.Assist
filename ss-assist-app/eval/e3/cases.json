@@ -4384,6 +4384,28 @@
             "row": 0
           },
           "value": "320000"
+        },
+        {
+          "label": "Date of construction",
+          "quote": "Date of construction | 2019",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearOfConstruction",
+            "row": 0
+          },
+          "value": "2019"
+        },
+        {
+          "label": "Commercial tenant count",
+          "quote": "Commercial tenants | 1",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "MoreThanOneBusiness",
+            "row": 0
+          },
+          "value": "No"
         }
       ],
       "misfits": [],
@@ -4420,7 +4442,7 @@
           }
         }
       ],
-      "note": "Condition facts (Task 9n, Nic 2026-11-29): a fact that states the thing that a Yes or No question asks about answers it, with a conversion that names the step. Positive: the roof fact \"Natural slate, 100% pitched\" answers MP_ConstructionRoof Slate and, as one condition answer beside it, MP_FlatRoof No, a nearest tree at 20 metres answers MP_SubsidenceTrees (within 5 metres) No, and one commercial tenant answers MP_MoreThanOneBusiness No. Negative (open): a High Street location does not settle MP_Flooding, and makes MP_AdjoiningPremises likely but not certain. A year built of 2019 makes a good state of repair likely, but does not settle MP_StateOfRepair (the kind of the negative example of rule 22, with another year). No misfit and no gate."
+      "note": "Condition facts (Task 9n, Nic 2026-11-29): a fact that states the thing that a Yes or No question asks about answers it, with a conversion that names the step. Positive: the roof fact \"Natural slate, 100% pitched\" answers MP_ConstructionRoof Slate and, as one condition answer beside it, MP_FlatRoof No, a nearest tree at 20 metres answers MP_SubsidenceTrees (within 5 metres) No, and one commercial tenant answers MP_MoreThanOneBusiness No. Negative (open): a High Street location does not settle MP_Flooding, and makes MP_AdjoiningPremises likely but not certain. A year built of 2019 makes a good state of repair likely, but does not settle MP_StateOfRepair (the kind of the negative example of rule 22, with another year). No misfit and no gate. Same answer from two facts (Task 9q, map rule 23): a survey summary gives the year built again and the number of commercial tenants, so MP_YearOfConstruction and MP_MoreThanOneBusiness each take two facts with the same answer."
     }
   ]
 }

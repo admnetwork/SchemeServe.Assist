@@ -19,6 +19,7 @@ import { summarizeQuestionSet } from "../../domain/question-set/summary";
 import type { QuestionSet } from "../../domain/question-set/types";
 import type { DryRun, InvalidQuestion } from "../../domain/quote/dry-run";
 import {
+  choiceOptionsOf,
   localDate,
   quoteAnswers,
   ratingFigureNames,
@@ -421,14 +422,17 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const quoteType: QuoteType = loaded?.quoteType ?? "FirstPremium";
   // The base of the body: the case's answers for an adjustment (spec A13), and nothing more for new business.
   const base = useMemo(() => (loaded?.adjust ? caseDraft(loaded.adjust.answers, loaded.ratingFigures) : EMPTY_DRAFT), [loaded]);
+  // The options of each choice question, so that a default with an HTML entity goes out as its option (Task 9q, R15).
+  const reviewLookups = reviewSource?.lookups;
+  const choiceOptions = useMemo(() => (loaded ? choiceOptionsOf(loaded.set, reviewLookups) : undefined), [loaded, reviewLookups]);
   // The defaults of the body. The review checks the mapping with them, and the in-play filter reads their triggers.
   // For an adjustment the case's answers are over them.
   const defaults = useMemo(
     () =>
       loaded
-        ? Object.fromEntries(quoteAnswers(loaded.initialise.answers, base, { today, ratingFigures: loaded.ratingFigures }).map((item) => [item.questionName, item.value]))
+        ? Object.fromEntries(quoteAnswers(loaded.initialise.answers, base, { today, ratingFigures: loaded.ratingFigures, choiceOptions }).map((item) => [item.questionName, item.value]))
         : {},
-    [loaded, base, today],
+    [loaded, base, today, choiceOptions],
   );
   const decided = useMemo(
     () => Object.fromEntries([...draft].filter(([, item]) => item.source === "person" || item.source === "clef" || item.source === "derived").map(([name, item]) => [name, item.value])),
@@ -474,8 +478,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   }, [unmarked, draft, derivedClosed, loaded, defaults, quoteType]);
   // The body of the check. For an adjustment: the defaults, then the case's answers, then the draft (spec A13).
   const body = useMemo(
-    () => (loaded ? quoteAnswers(loaded.initialise.answers, overCase(base, sendDraft), { today, ratingFigures: loaded.ratingFigures }) : []),
-    [loaded, base, sendDraft, today],
+    () => (loaded ? quoteAnswers(loaded.initialise.answers, overCase(base, sendDraft), { today, ratingFigures: loaded.ratingFigures, choiceOptions }) : []),
+    [loaded, base, sendDraft, today, choiceOptions],
   );
   // The answers as one text, to tell whether a result is for the current answers. It stays in memory only.
   const key = useMemo(() => JSON.stringify(body), [body]);
@@ -684,7 +688,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       if (!isCurrent(own)) return;
       const known = target.adjust ? caseDraft(target.adjust.answers, target.ratingFigures) : EMPTY_DRAFT;
       const defaults = Object.fromEntries(
-        quoteAnswers(target.initialise.answers, known, { today: localDate(new Date()), ratingFigures: target.ratingFigures }).map((item) => [item.questionName, item.value]),
+        quoteAnswers(target.initialise.answers, known, { today: localDate(new Date()), ratingFigures: target.ratingFigures, choiceOptions: choiceOptionsOf(set, read) }).map((item) => [
+          item.questionName,
+          item.value,
+        ]),
       );
       const outcome = await runMapping({
         send: fetch,

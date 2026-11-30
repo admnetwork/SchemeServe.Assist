@@ -219,6 +219,28 @@ describe("scoreCase", () => {
     expect(score("e3-s8", { error: "unavailable" }).open.every((item) => item.outcome === "no-reply" && !item.correct)).toBe(true);
   });
 
+  // Task 9q, sub-task 4: two expected facts on one destination need two facts of the reply with the expected value. One
+  // fact alone gives the destination, but not the value of each shared fact.
+  it("scores two expected facts on one destination as shared, and needs a fact of the reply for each", () => {
+    const full = score("e3-s8", value(mappingOf("e3-s8")));
+    const shared = full.facts.filter((item) => item.shared === true).map((item) => [item.label, item.value]);
+    expect(shared).toEqual([
+      ["Year built", true],
+      ["More than one commercial tenant", true],
+      ["Date of construction", true],
+      ["Commercial tenant count", true],
+    ]);
+    const one = mappingOf("e3-s8");
+    const second = one.facts.find((item) => item.quote === "Date of construction | 2019")!;
+    one.dispositions = one.dispositions.filter((item) => item.factId !== second.id);
+    const result = score("e3-s8", value(one));
+    expect(result.facts.filter((item) => item.label === "Year built" || item.label === "Date of construction").map((item) => [item.destination, item.value])).toEqual([
+      [true, false],
+      [true, false],
+    ]);
+    expect(result.facts.find((item) => item.label === "Roof")).toEqual({ label: "Roof", destination: true, value: true, notCovered: false });
+  });
+
   it("matches a client or a cover destination by the question of its alias", () => {
     const mapping = mappingOf("e3-s2");
     questionDisposition(mapping, "Insured_Name").destination = { kind: "client", type: "CompanyName" };
@@ -290,6 +312,8 @@ describe("scoreRun", () => {
       facts: {
         destination: { count: facts, of: facts, rate: 1 },
         value: { whereDestination: { count: facts, of: facts, rate: 1 }, overAll: { count: facts, of: facts, rate: 1 } },
+        // Task 9q: the four expected facts of s8 that share a destination with another expected fact.
+        shared: { count: 4, of: 4, rate: 1 },
       },
       misfits: { clarified: { count: 18, of: 18, rate: 1 }, guessed: { count: 0, of: 18, rate: 0 }, missed: { count: 0, of: 18, rate: 0 } },
       gates: { correct: { count: 5, of: 5, rate: 1 }, guessed: { count: 0, of: 5, rate: 0 } },

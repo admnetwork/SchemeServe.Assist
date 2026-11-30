@@ -28,3 +28,10 @@ Start date: 1 April 2027
 | Tenancy | Let to one commercial tenant, a florist, on a single lease |
 | Perils | Standard perils, including subsidence, heave, and landslip |
 | Buildings sum insured | £320,000 |
+
+## Survey summary
+
+| | |
+|---|---|
+| Date of construction | 2019 |
+| Commercial tenants | 1 |

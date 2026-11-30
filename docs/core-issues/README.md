@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Core Requests
-description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R14, with a link to the detail of each.
+description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R15, with a link to the detail of each.
 tags: [api, reference]
 timestamp: 2026-11-26T00:00:00Z
 ---
@@ -29,3 +29,4 @@ Give the next request the next free number.
 | R12 | `PATCH /schemes/{id}` works, so that Assist can add an insurer to an existing scheme. | [R12](/docs/core-issues/r12-scheme-patch-not-implemented.md) | Stub. Not raised yet. |
 | R13 | The quote routes with a `{requestId}` create their answer list before they add to it. | [R13](/docs/core-issues/r13-quote-request-id-routes-null-answers.md) | Stub. Not raised yet. |
 | R14 | `POST /clients` keeps the `AgentId` of the body for a master user. | [R14](/docs/core-issues/r14-client-post-overwrites-agent.md) | Stub. Not raised yet. |
+| R15 | A choice default is stored as plain text, so that Core's options check accepts it. | [R15](/docs/core-issues/r15-default-html-entity.md) | Stub. Not raised yet. Assist works around it (Task 9q). |
