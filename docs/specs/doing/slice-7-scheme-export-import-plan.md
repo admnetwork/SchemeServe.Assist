@@ -451,7 +451,7 @@ Status: done. Branch `feat/slice-7-import-load`, merged to `main` on 2026-11-29.
 
 #### Task 7: The mapping review
 
-Status: done. Branch `feat/slice-7-mapping-review`, merged to `main` on 2026-11-29. Nic's manual check is open. `src/domain/bundle/mapping.ts` maps each id kind of the bundle. `src/ui/bundle/MappingReview.tsx` shows it after "Map to" the target. The choices stay in React state. The proposal of Task 8 takes the reviewed mappings: each one has its state, its target id, or what to create. `design/README.md` lists where the build differs from E10 and E11. Facts from Core at `e4dafc793` that differ from the plan:
+Status: done. Branch `feat/slice-7-mapping-review`, merged to `main` on 2026-11-29. Nic's manual check: done on 2026-11-30. `src/domain/bundle/mapping.ts` maps each id kind of the bundle. `src/ui/bundle/MappingReview.tsx` shows it after "Map to" the target. The choices stay in React state. The proposal of Task 8 takes the reviewed mappings: each one has its state, its target id, or what to create. `design/README.md` lists where the build differs from E10 and E11. Facts from Core at `e4dafc793` that differ from the plan:
 
 - The insurer name check is `[AlphaNumericOrWhiteSpace]` (`InsurersApi/Models/Insurer.cs:38`). It allows each UTF-16 unit for which .NET `char.IsLetterOrDigit` is true, and the space character only (`SchemeServe.Libs/SchemeServe.Core.Data/Extensions/DataAttributeExtensions.cs:70-82`). So a letter outside ASCII, such as "ü", passes, and a tab fails.
 - No route lists the primary categories. `PrimaryCategoryId` is a plain number, from 1 (`SchemesApi/Models/Schemes/Scheme.cs:107-109`), and no controller of Core names a category. Nic said on 2026-11-29 that it is the scheme type, with the same ids on every environment and site. So the review keeps the source id, and the person can give another id.
@@ -472,7 +472,7 @@ Status: done. Branch `feat/slice-7-mapping-review`, merged to `main` on 2026-11-
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic maps a labs export on dev, with one insurer created and one re-targeted.
+- [x] Manual check: Nic maps a labs export on dev, with one insurer created and one re-targeted. Done on 2026-11-30 with scheme 2313: ARAG plc re-targeted to ARAG on dev, the two Accelerant insurers set to create.
 
 **Dependencies:** Task 6
 
