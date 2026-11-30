@@ -784,6 +784,8 @@ Year started at these premises | 2024`;
         q("YearsPrevious", "Number", { text: "Number of years trading at a previous address?", required: true }),
         q("YearsPreviousBand", "DropDown", { text: "Number of years trading at a previous address?", options: counts }),
         q("YearsHere", "Number", { text: "Number of years trading at this address?", required: true }),
+        q("YearLeft", "Number", { text: "What year did you leave your previous premises?", required: true }),
+        q("RentBefore", "Money", { text: "Annual rent at previous premises", required: true }),
       ]),
     ]);
   }
@@ -833,6 +835,14 @@ Year started at these premises | 2024`;
     expect(decision.derivedRefused).toBeNull();
     const two = resolvePrevious([start, here, other], [aside(start), aside(here), aside(other)]).find((item) => item.key === "required:YEARSPREVIOUS")!;
     expect(two.derived).toBeNull();
+  });
+
+  // Review R1 of Task 9t: only a question that asks a count of years takes the 0.
+  it("offers nothing for a previous-address question that asks no count of years", () => {
+    const decisions = resolvePrevious([start, here], [aside(start), aside(here)]);
+    expect(decisions.find((item) => item.key === "required:YEARLEFT")!.derived).toBeNull();
+    expect(decisions.find((item) => item.key === "required:RENTBEFORE")!.derived).toBeNull();
+    expect(decisions.find((item) => item.key === "required:YEARSPREVIOUS")!.derived?.value).toBe("0");
   });
 
   it("offers nothing for a question that is not about a previous address", () => {

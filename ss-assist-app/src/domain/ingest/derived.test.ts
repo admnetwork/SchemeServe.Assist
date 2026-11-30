@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { derive, DERIVATIONS, isPreviousAddressQuestion, isYearQuestion, matchOption, parseDate, parseOptionLabel, previousAddressYears, wholeYears, type DeriveInput, type YearFact } from "./derived";
+import { asksYearCount, derive, DERIVATIONS, isPreviousAddressQuestion, isYearQuestion, matchOption, parseDate, parseOptionLabel, previousAddressYears, wholeYears, type DeriveInput, type YearFact } from "./derived";
 
 // Derived values (T9f, Nic, 2026-11-27): an age or a number of years from a date. All values are synthetic.
 
@@ -480,5 +480,60 @@ describe("previousAddressYears", () => {
 
   it("refuses an option set that code cannot read", () => {
     expect(previousAddressYears({ facts: [start, here], factIds: [], options: [{ value: "a", label: "Some" }, ...counts] })).toEqual({ ok: false, reason: "options-unparsed" });
+  });
+});
+
+// Review of Task 9t: the proof rests on the quotes, not on the labels of the model. All values are synthetic.
+describe("previousAddressYears: review fixes", () => {
+  const start: YearFact = { id: "s", label: "Year business established", value: "2023", quote: "Year business established | 2023" };
+  const here: YearFact = { id: "h", label: "Year established at this address", value: "2023", quote: "Year established at this address (yyyy) 2023" };
+  const refused = { ok: false, reason: "previous-address" };
+
+  it("P1: refuses when only the label of the model names this address", () => {
+    const labelOnly: YearFact = { ...here, quote: "Year business established again | 2023" };
+    expect(previousAddressYears({ facts: [start, labelOnly], factIds: [], options: null })).toEqual(refused);
+    const startLabelOnly: YearFact = { ...start, quote: "Year purchased | 2023" };
+    expect(previousAddressYears({ facts: [startLabelOnly, here], factIds: [], options: null })).toEqual(refused);
+  });
+
+  it("P2: refuses two facts on one quote span", () => {
+    const inner: YearFact = { ...start, quote: "Business established 2023" };
+    const outer: YearFact = { ...here, quote: "Business established 2023 at these premises" };
+    expect(previousAddressYears({ facts: [inner, outer], factIds: [], options: null })).toEqual(refused);
+    expect(previousAddressYears({ facts: [start, { ...here, quote: start.quote }], factIds: [], options: null })).toEqual(refused);
+  });
+
+  it("P3: refuses a quote with a range or two years", () => {
+    const range: YearFact = { ...here, quote: "Established at this address 2019 - 2023" };
+    expect(previousAddressYears({ facts: [start, range], factIds: [], options: null })).toEqual(refused);
+    const two: YearFact = { ...start, quote: "Business established 2023, rebuilt 2024" };
+    expect(previousAddressYears({ facts: [two, here], factIds: [], options: null })).toEqual(refused);
+  });
+
+  it("reads the quotes when the labels of the model are other words", () => {
+    expect(previousAddressYears({ facts: [{ ...start, label: "Start" }, { ...here, label: "Here" }], factIds: [], options: null })).toMatchObject({ ok: true, value: "0" });
+  });
+
+  it("O1: does not take incorporated as the start of the business", () => {
+    const incorporated: YearFact = { ...start, label: "Year incorporated", quote: "Year incorporated | 2023" };
+    expect(previousAddressYears({ facts: [incorporated, here], factIds: [], options: null })).toEqual(refused);
+  });
+});
+
+describe("isPreviousAddressQuestion: review fixes", () => {
+  it.each(["Years trading at premises formerly occupied", "How many years since you moved from your last site?", "Years since the business relocated from its old shop", "Years previously traded at the premises"])(
+    "names a previous place: %s",
+    (text) => {
+      expect(isPreviousAddressQuestion(text)).toBe(true);
+    },
+  );
+});
+
+describe("asksYearCount", () => {
+  it("is true for a count of years and false for a year or another number", () => {
+    expect(asksYearCount("Number of years trading at a previous address?")).toBe(true);
+    expect(asksYearCount("What year did you leave your previous premises?")).toBe(false);
+    expect(asksYearCount("Annual rent at previous premises")).toBe(false);
+    expect(asksYearCount(null)).toBe(false);
   });
 });
