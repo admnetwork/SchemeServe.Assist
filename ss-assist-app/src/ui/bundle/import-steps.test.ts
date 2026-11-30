@@ -120,7 +120,7 @@ function setup(
   return { review, plan, proposal, manifest, records, target };
 }
 
-type RunOptions = { only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void> };
+type RunOptions = { only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number } };
 
 async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map: ImportMap = emptyImportMap(MANIFEST.bundleId, "dev"), options: RunOptions = {}) {
   const saved: ImportMap[] = [];
@@ -285,19 +285,42 @@ describe("importRuns: a failure part way", () => {
   it("creates one missing item again on its own run, with the checks of a create, and updates the map (Nic, 2026-11-30)", async () => {
     const core = fakeCore();
     const first = await run(core);
-    const key = mappingKey("scheme", 501);
+    const key = mappingKey("lookup", 6);
     const old = entryOf(first.map, key)?.targetId ?? 0;
-    core.schemes.delete(old);
-    const before = core.posts.length;
+    core.lookups.delete(old);
+    const posts = core.posts.length;
+    const calls = core.fake.calls.length;
     const again = await run(core, setup(), first.map, { only: new Set([key]) });
-    const sent = core.posts.slice(before);
-    expect(sent.map(({ path }) => path)).toEqual(["/schemes/"]);
+    expect(core.posts.slice(posts).map(({ path, body }) => `${path} ${String(body.displayName)}`)).toEqual(["/datalookups/ Synth Rates"]);
     const next = entryOf(again.map, key)?.targetId;
     expect(next).toBeDefined();
     expect(next).not.toBe(old);
-    expect(again.stateOf("scheme")?.state).toBe("done");
-    expect(again.stateOf("insurers")?.state).toBe("done");
-    expect(again.stateOf("endorsements:endorsements-1.json")?.state).toBe("done");
+    // Every other item is skipped with no read: the read by name before the create, and the read-back of the new id.
+    const reads = core.fake.calls.slice(calls).filter(({ init }) => (init.method ?? "GET") === "GET").map(({ url }) => new URL(url).pathname);
+    expect(reads).toEqual(["/datalookups/", `/datalookups/${String(next)}`]);
+    for (const key of ["insurers", "scheme", "empty-lookups", "lookups:lookups-1.json", "endorsements:endorsements-1.json"]) expect(again.stateOf(key)?.state, key).toBe("done");
+  });
+
+  it("refuses to create the scheme again while the map holds items that depend on it (re-review 2)", async () => {
+    const core = fakeCore();
+    const first = await run(core);
+    const key = mappingKey("scheme", 501);
+    core.schemes.delete(entryOf(first.map, key)?.targetId ?? 0);
+    const { plan, manifest, records, review, target } = setup();
+    const built = importRuns({ writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([key]) });
+    expect(built.ok).toBe(false);
+    if (!built.ok) {
+      expect(built.reason).toMatch(/END1/);
+      expect(built.reason).toMatch(/new import map/);
+    }
+  });
+
+  it("refuses to create an insurer again while the map holds the scheme that names it (re-review 2)", async () => {
+    const core = fakeCore();
+    const first = await run(core);
+    const { plan, manifest, records, review, target } = setup();
+    const built = importRuns({ writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([mappingKey("insurer", 9)]) });
+    expect(built.ok).toBe(false);
   });
 
   it("reads the schemes by name after a failed scheme create, keeps the scheme it finds, and never creates it again", async () => {
@@ -419,6 +442,27 @@ describe("importRuns: no second copy after an unknown outcome (review R1)", () =
     expect(second.stateOf("lookups:lookups-1.json")?.message).toMatch(/80007/);
   });
 
+  it("fails, not created, when SchemeServe refuses a lookup as too large (413), and names the size (re-review 3)", async () => {
+    const core = fakeCore((method, path, body) => (method === "POST" && path === "/datalookups/" && body?.displayName === "Synth Rates" ? new Response("", { status: 413 }) : undefined));
+    const calls = () => core.fake.calls.filter(({ url, init }) => (init.method ?? "GET") === "GET" && new URL(url).pathname === "/datalookups/").length;
+    const { stateOf } = await run(core);
+    const step = stateOf("lookups:lookups-1.json");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/413/);
+    expect(step?.message).toMatch(/MB/);
+    // The empty lookup reads once before its create, and Synth Rates once before. No read after the 413.
+    expect(calls()).toBe(2);
+  });
+
+  it("fails, not created, on a 400 that Core gives before the create, with no read after it", async () => {
+    const core = fakeCore((method, path, body) =>
+      method === "POST" && path === "/datalookups/" && body?.displayName === "Synth Rates" ? json(400, { title: "Column names cannot contain the ']' character.", status: 400 }) : undefined,
+    );
+    const { stateOf } = await run(core);
+    expect(stateOf("lookups:lookups-1.json")?.state).toBe("failed");
+    expect(core.fake.calls.filter(({ url, init }) => (init.method ?? "GET") === "GET" && new URL(url).pathname === "/datalookups/")).toHaveLength(2);
+  });
+
   it("still creates a lookup that the person chose to create beside a same-name lookup with other columns", async () => {
     const other = [{ position: 0, name: "Other", dataType: "nvarchar" }];
     const target: MappingTarget = {
@@ -462,6 +506,19 @@ describe("importRuns: the run as a whole", () => {
     const times = core.posts.map(({ at }) => at);
     expect(times).toHaveLength(6);
     for (let at = 1; at < times.length; at += 1) expect(times[at] - times[at - 1]).toBeGreaterThanOrEqual(1000);
+  });
+
+  it("keeps the write gap across runs when the caller shares the last write (re-review 5)", async () => {
+    let clock = 0;
+    const core = fakeCore(() => undefined, { now: () => clock });
+    const lastWrite: { at?: number } = {};
+    const timing = { writeGapMs: 1000, now: () => clock, sleep: async (ms: number) => void (clock += ms), lastWrite };
+    const first = await run(core, setup(), undefined, timing);
+    const key = mappingKey("lookup", 6);
+    core.lookups.delete(entryOf(first.map, key)?.targetId ?? 0);
+    const before = core.posts.length;
+    await run(core, setup(), first.map, { ...timing, only: new Set([key]) });
+    expect(core.posts[before].at - core.posts[before - 1].at).toBeGreaterThanOrEqual(1000);
   });
 
   it("sends no write after a sign-out during the run", async () => {

@@ -140,6 +140,33 @@ describe("The import proposal", () => {
     expect(onRecreate).toHaveBeenCalledWith(keyOf("insurer", 9));
   });
 
+  it("offers to start a new import map, behind its own Confirm (re-review 2)", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const onForget = vi.fn();
+    const map = {
+      format: { name: "schemeserve-assist-import-map", version: 1 } as const,
+      bundleId: MANIFEST.bundleId,
+      environment: "dev" as const,
+      entries: [{ key: keyOf("insurer", 9), idKind: "insurer" as const, sourceId: 9, name: "Calder Re", targetId: 2009, how: "created" as const }],
+    };
+    render(
+      <ImportProposal
+        plan={built}
+        issues={issues}
+        environment="dev"
+        targetInsurers={TARGET.insurers}
+        edits={NO_EDITS}
+        onEdit={vi.fn()}
+        run={{ state: { status: "idle" }, map, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing: [], onRecreate: vi.fn(), onForget }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start a new import map" }));
+    expect(onForget).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm: forget this import map in this browser" }));
+    expect(onForget).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps Confirm off for a blocked proposal with a run", () => {
     const built = plan();
     const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));

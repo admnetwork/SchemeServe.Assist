@@ -29,4 +29,18 @@ describe("importResultMarkdown", () => {
     expect(text).toContain("1 value read back, 0 differ");
     expect(text).toContain("| lookup | 14 | Synth Flood | 2014 | created |");
   });
+
+  it("names a differing field and holds none of its text (re-review 1)", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    const text = importResultMarkdown(built, {
+      result: {
+        steps: [{ n: 6, state: "failed", message: "The read-back differs from the bundle." }],
+        readBack: [{ field: "Endorsement END1: body", intended: "Synthetic clause alpha", readBack: "Synthetic clause beta", matches: false }],
+        sideEffects: [],
+      },
+      loadAgain: false,
+    }, undefined);
+    expect(text).toContain("Endorsement END1: body: differs");
+    expect(text).not.toContain("Synthetic clause");
+  });
 });
