@@ -510,6 +510,7 @@ Born in the early seventies`;
           ],
         }),
         q("YearsOwned", "Number", { text: "How many years have you owned the property?" }),
+        q("YearsPrevious", "Number", { text: "Number of years trading at a previous address?" }),
       ]),
     ]);
   }
@@ -575,6 +576,15 @@ Born in the early seventies`;
     });
     expect(decision.control).toEqual({ kind: "number" });
     expect(wantsClef(decision)).toBe(false);
+  });
+
+  // Task 9r, sub-task 2: code works out no years for a question about a previous address. The decision stays open.
+  it("gives no number of years for a question about a previous address", () => {
+    const draft = draftOf({ Start_Date: { value: "2026-12-01", source: "person" } });
+    const decision = one(resolveDerived([clarify(bought, "YearsPrevious", "years since")], { draft }), "derive");
+    expect(decision.derived).toBeNull();
+    expect(decision.derivedRefused).toBe("previous-address");
+    expect(decision.closed).toBeNull();
   });
 
   // Review of Task 9p: with no inception date, a year alone gives no count. Today is not used for a year alone.

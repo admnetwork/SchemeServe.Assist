@@ -67,4 +67,20 @@ describe("reviewText", () => {
     expect(text).toContain('Facts with an issue\n- Other fact: "Synthetic: 1" (line 3). Issue: The model asked a question about this fact. The model asks: Which one?');
     expect(text).toContain("Decisions\nNone.");
   });
+
+  // Task 9r, sub-task 4: the copy names the note of a sum insured whose amount goes to no question.
+  it("names the note of a gate Yes whose amount goes to no question", () => {
+    const { rows } = sample();
+    const fact = { id: "g1", label: "Loss of licence", excerpt: "Loss of licence sum insured | £100,000", quote: { start: 0, end: 38, line: 2 }, formName: "Cover_YN", questionText: "Is the cover required?", value: "Yes", conversion: "A sum insured for the cover means that the cover is required.", changedByYou: false, noAmountQuestion: true as const };
+    const review: ReviewModel = {
+      counts: { facts: 1, mapped: 1, needYou: 0, notRelevant: 0, withIssue: 0, notMapped: 0, unplaced: 0 },
+      pages: [{ pageId: "p1", title: "Cover", facts: [fact] }],
+      unused: [],
+      withIssue: [],
+      notMapped: [],
+      unplaced: [],
+    };
+    const line = reviewText(review, rows.slice(0, 0), new Map()).split("\n").find((item) => item.startsWith("- Loss of licence:"));
+    expect(line).toContain("Note: The amount of this fact goes to no question.");
+  });
 });

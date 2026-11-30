@@ -587,3 +587,40 @@ describe("buildReview: two facts with the same answer", () => {
     expect(marked.answers.map((answer) => answer.factId)).toEqual(["f1", "f2", "f3"]);
   });
 });
+
+// Task 9r, sub-task 4 (Nic, 2026-11-30): a sum insured gave only the gate Yes, and the amount went to no question. The
+// fact row then shows a note that does not block. Synthetic data only.
+describe("buildReview: a gate Yes from a sum insured with no amount question", () => {
+  const GATE_YES = "A sum insured for the cover means that the cover is required.";
+  const TEXT = "Synthetic.\nLoss of licence sum insured | £100,000\n";
+  const set = () => setOf([page("Page1", [q("Cover_YN", "Radio", { text: "Is the cover required?", options: yesNo() }), q("Cover_SI", "Money", { text: "Sum insured" })])]);
+  const sum = { id: "f1", topic: "cover", label: "Loss of licence", value: "£100,000", source: "submission", quote: "Loss of licence sum insured | £100,000" } as const;
+  const build = (dispositions: Mapping["dispositions"]) => {
+    const checked = checkMapping({ facts: [{ ...sum }], dispositions }, TEXT, set(), "FirstPremium", { now: NOW });
+    const decisions = resolveDecisions(checked, set(), "FirstPremium", {});
+    return { checked, model: buildReview({ checked, set: set(), quoteType: "FirstPremium", submission: TEXT, decisions }) };
+  };
+
+  it("notes that the amount goes to no question, with no blocking issue", () => {
+    const { checked, model } = build([{ factId: "f1", state: "mapped", destination: { kind: "question", name: "Cover_YN" }, value: "Yes", conversion: GATE_YES }]);
+    expect(checked.issues.filter((issue) => issue.blocking)).toEqual([]);
+    const rows = model.pages.flatMap((group) => group.facts);
+    expect(rows.map((row) => [row.formName, row.noAmountQuestion])).toEqual([["Cover_YN", true]]);
+    expect(model.withIssue).toEqual([]);
+  });
+
+  it("gives no note when the amount also goes to a number question", () => {
+    const { model } = build([
+      { factId: "f1", state: "mapped", destination: { kind: "question", name: "Cover_YN" }, value: "Yes", conversion: GATE_YES },
+      { factId: "f1", state: "mapped", destination: { kind: "question", name: "Cover_SI" }, value: "100000", conversion: "The sum with no sign or comma." },
+    ]);
+    const rows = model.pages.flatMap((group) => group.facts);
+    expect(rows.map((row) => row.formName)).toEqual(["Cover_YN", "Cover_SI"]);
+    expect(rows.every((row) => row.noAmountQuestion === undefined)).toBe(true);
+  });
+
+  it("gives no note for a Yes with another conversion", () => {
+    const { model } = build([{ factId: "f1", state: "mapped", destination: { kind: "question", name: "Cover_YN" }, value: "Yes", conversion: "The broker asks for the cover." }]);
+    expect(model.pages.flatMap((group) => group.facts).map((row) => row.noAmountQuestion)).toEqual([undefined]);
+  });
+});

@@ -213,8 +213,58 @@ describe("the map-submission prompt", () => {
       "the question of the whole takes the amount less the part, and the question of the part takes the part",
       "Give a conversion that says so",
       "an exception to rule 18",
-      'only when one fact holds both the amount and its "of which" part',
-      "When they are separate facts, map each fact as the submission gives it",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
+  // Task 9r, sub-task 1 (Nic, 2026-11-30): rule 21 also applies to two facts, when the fact of the part starts with
+  // "of which" right after the fact of the amount.
+  it('tells the model that rule 21 also applies to an "of which" part in a second fact', () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      'This rule applies when one fact holds both the amount and its "of which" part, and also when two facts hold them',
+      'a fact whose quote starts with "of which" right after the fact of the amount',
+      "Code checks the subtraction with the amounts of the facts",
+      "Code refuses the whole amount on the question of the whole",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+    expect(fixed).not.toContain("When they are separate facts, map each fact as the submission gives it");
+    expect(fixed).not.toContain('This rule applies only when one fact holds both');
+  });
+
+  // Task 9r, sub-task 2: no "years since" for a question about a previous address.
+  it("tells the model to answer a question about a previous address only from an explicit statement, or 0 when the business started at this address", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "A question about a previous or former address, premises, or location takes an answer only from an explicit statement of the submission, or as a condition answer of rule 22",
+      'Do not give "years since" for it from a date or a year of this address or of the business',
+      "When the submission shows that the business started at this address in the same year as the business itself, a question of the years at a previous address takes 0",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
+  // Task 9r, sub-task 3: an activity fact also maps to the risk type when an option names the activity, and a
+  // difference goes to the person as a conflict.
+  it("tells the model to map an activity fact to the risk type too, and to leave a difference to the person", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "A fact about an activity or entertainment also maps to the question of the risk type, beside the fact of the trade, when an option of that question is the same risk type with the activity, such as \"With Activities\"",
+      "When the two facts give different options, map both. Code shows the conflict to the person, and rule 14 does not apply",
+      "Rule 22 gives one exception: a trade fact and an activity fact on the question of the risk type",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
+  // Task 9r, sub-task 4: a sum insured gives the gate Yes and the amount to its own question.
+  it("tells the model by an example to map the amount of a sum insured beside its gate Yes", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      'For example, "Loss of licence sum insured | 100,000" gives Yes to the question whether loss of licence cover is required, and 100000 to the question of the loss of licence sum insured',
+      "Do not leave the amount out",
     ]) {
       expect(fixed).toContain(words);
     }
