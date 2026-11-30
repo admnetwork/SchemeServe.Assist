@@ -260,8 +260,10 @@ describe("the facts review", () => {
     expect(row("D1 PolicyholderType").getByRole("button", { name: "Micro Enterprise customer" }).getAttribute("aria-pressed")).toBe("true");
     expect(row("D4 Legal_Expenses_Required").getByText("Accepted")).toBeTruthy();
     // The Yes of the gate brings LegalNotes into play. It takes the next number, and no number moves.
+    // Task 9z: the accepted rows move to the Done group, after the open rows. Each keeps its number.
+    const byNumber = (a: string, b: string) => Number(a.slice(1, a.indexOf(" "))) - Number(b.slice(1, b.indexOf(" ")));
     await waitFor(() =>
-      expect(decisionNames()).toEqual([
+      expect(decisionNames().sort(byNumber)).toEqual([
         "D1 PolicyholderType",
         "D2 POL_Required",
         "D3 Target_Premium",
@@ -643,7 +645,7 @@ describe("the facts review: the Done group", () => {
       .map((item) => item.getAttribute("aria-label") ?? "");
   }
 
-  function doneGroup(summaryText: string) {
+  function doneGroup(summaryText: string | RegExp) {
     return proposalPanel().getByText(summaryText).closest("details") as HTMLDetailsElement;
   }
 
@@ -674,7 +676,8 @@ describe("the facts review: the Done group", () => {
     expect(document.activeElement).toBe(year);
     act(() => proposalPanel().getByRole("group", { name: "D1 PolicyholderType" }).focus());
     expect(openNames()).not.toContain("D5 YearBuilt");
-    const done = doneGroup("Done: 1 decision");
+    // The answer also closes the invalid decision that the last check gave for YearBuilt, so Done holds two rows.
+    const done = doneGroup(/^Done: /);
     done.open = true;
     const line = within(done).getByText("D5 In what year was the building built? (YearBuilt): 1984 (you)").closest("details")!;
     line.open = true;
@@ -683,8 +686,8 @@ describe("the facts review: the Done group", () => {
     fireEvent.change(moved, { target: { value: "" } });
     expect(openNames()).not.toContain("D5 YearBuilt");
     act(() => moved.blur());
-    expect(openNames()).toEqual(["D1 PolicyholderType", "D2 POL_Required", "D3 Target_Premium", "D4 Legal_Expenses_Required", "D5 YearBuilt"]);
-    expect(proposalPanel().queryByText(/^Done: /)).toBeNull();
+    expect(openNames().slice(0, 5)).toEqual(["D1 PolicyholderType", "D2 POL_Required", "D3 Target_Premium", "D4 Legal_Expenses_Required", "D5 YearBuilt"]);
+    expect(proposalPanel().queryByText(/^D5 In what year/)).toBeNull();
   });
 
   it("moves the focus to the next open decision when the answered row moves, and announces the move", async () => {

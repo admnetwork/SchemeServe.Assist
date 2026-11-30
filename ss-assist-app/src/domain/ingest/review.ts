@@ -128,7 +128,12 @@ export type FactView = {
 // The note of a gate Yes whose amount goes to no question (Task 9r, sub-task 4).
 export const NO_AMOUNT_NOTE = "The amount of this fact goes to no question.";
 
-export type PageGroup = { pageId: string; title: string; facts: FactView[] };
+// A fact whose value came from a closed decision (Task 9z): the review shows one short line "<label>: <value>, from
+// D<n>" that links to the decision, in place of a full row. decision is the number of the decision.
+export type DecidedFact = { id: string; label: string; value: string; decision: number };
+
+// decided is present only when the page has a fact from a closed decision (Task 9z).
+export type PageGroup = { pageId: string; title: string; facts: FactView[]; decided?: DecidedFact[] };
 
 // A fact that is not relevant, replaced, or not in play, with its reason.
 export type UnusedFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; state: "not relevant" | "replaced" | "not in play"; reason: string; vision?: VisionMark; places?: number };
@@ -194,6 +199,14 @@ function shownValue(value: MappedValue, name: string | null, labels: ReadonlyMap
   return (name === null ? undefined : labels.get(fold(name))?.get(value)) ?? value;
 }
 
+// The value of a closed decision as a person reads it: an option shows its label. A decision of more than one part
+// shows each part with its name (Task 9z). labels holds the option labels of the question.
+export function closedValue(closed: Closed, labels: ReadonlyMap<string, string> | undefined): string {
+  const shown = (value: string) => labels?.get(value) ?? value;
+  if (closed.answers.length === 1) return shown(closed.answers[0]!.value);
+  return closed.answers.map((answer) => `${answer.name} = ${shown(answer.value)}`).join(", ");
+}
+
 // The value that the body sends for a part of a fact: the answer of the check, else the mapped value. The check can
 // send the option that the named part of a split fits, such as "30" for the part "30%", in place of the model's value
 // (review of T9f). So the row shows the answer that goes out.
@@ -211,6 +224,12 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
   const labels = optionLabels(set);
 
   const inDecision = new Set(decisions.flatMap((decision) => decision.factIds));
+  // Task 9z: the closed decision that gives the value of each fact. A gate gives no value to its facts, so it is not one.
+  const closedBy = new Map<string, Decision>();
+  for (const decision of decisions) {
+    if (decision.closed === null || decision.kind === "gate") continue;
+    for (const id of decision.factIds) if (!closedBy.has(id)) closedBy.set(id, decision);
+  }
   // The question of each "of which" decision with its facts (Task 9w). A part of a split fact on such a question shows
   // no mapped row, because its value does not go to the body.
   const ofWhich = new Set(decisions.flatMap((decision) => (decision.kind === "of-which" ? decision.factIds.map((id) => `${id} ${fold(decision.name)}`) : [])));
@@ -254,6 +273,16 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
     const own = dispositions.get(fact.id) ?? [];
     // A split fact gives values for two or more questions (T9e). A part in a decision does not hide the other parts.
     const split = own.length > 1 && checked.issues.every((issue) => issue.kind !== "many-dispositions" || issue.factId !== fact.id);
+    const decided = split ? undefined : closedBy.get(fact.id);
+    if (decided !== undefined) {
+      const question = byName.get(fold(decided.formName ?? decided.name)) ?? (own[0]?.state === "mapped" ? questionOf(own[0].destination, behaviours, byName) : null);
+      const page = question === null ? COVER_PAGE : { pageId: question.pageId, title: titles.get(question.pageId) ?? question.pageId };
+      const group = groups.get(page.pageId) ?? { ...page, facts: [] };
+      groups.set(page.pageId, group);
+      const value = closedValue(decided.closed!, decided.formName === null ? undefined : labels.get(fold(decided.formName)));
+      group.decided = [...(group.decided ?? []), { id: fact.id, label: fact.label, value, decision: decided.number }];
+      continue;
+    }
     if (!split && inDecision.has(fact.id)) continue;
     const disposition = own[0];
     if (disposition === undefined) continue;
@@ -317,7 +346,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
   // The pages in set order, then the cover dates.
   const order = [...pages.map((page) => page.pageId), COVER_PAGE.pageId];
   const grouped = [...groups.values()].sort((a, b) => order.indexOf(a.pageId) - order.indexOf(b.pageId));
-  const mapped = grouped.reduce((sum, group) => sum + group.facts.length, 0);
+  const mapped = grouped.reduce((sum, group) => sum + group.facts.length + (group.decided?.length ?? 0), 0);
   return {
     counts: {
       facts: checked.facts.length,

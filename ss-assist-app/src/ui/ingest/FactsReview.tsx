@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import type { DecisionKind } from "../../domain/ingest/resolve";
 import type { IssueFact } from "../../domain/ingest/review";
 import { plural } from "../text";
@@ -6,9 +6,9 @@ import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
 import { QuotePlaces } from "./QuotePlaces";
-import { reviewText } from "./review-text";
+import { doneLine, reviewText } from "./review-text";
 import { VisionMarks } from "./VisionMarks";
-import type { Ingest } from "./useIngest";
+import type { Ingest, ReviewRow } from "./useIngest";
 
 // The facts review in part 2 Action, artboards S03 and S04 and the canvas note factsreview. The order: the summary
 // line with counts as links, the decisions D1 to Dn, the facts with an issue, the mapped facts folded by page, then
@@ -47,6 +47,13 @@ export const REVIEW_TEXT = {
   replaced: "Replaced",
   notRelevant: "Not relevant",
   notInPlay: "Not in play",
+  // Task 9z: the closed decisions, in their own group at the end of the decisions.
+  openList: "Open decisions",
+  doneList: "Done decisions",
+  done: (count: number) => `Done: ${plural(count, "decision", "decisions")}`,
+  movedToDone: (n: number) => `D${n} moved to Done.`,
+  openAgain: (n: number) => `D${n} is open again.`,
+  showDecision: (n: number) => `Show the decision D${n}`,
 } as const;
 
 // The kinds in the order of the open count line, each with its singular and plural word.
@@ -68,9 +75,18 @@ export function reviewDecisionId(n: number): string {
 function focusId(id: string) {
   const element = document.getElementById(id);
   if (!element) return;
+  // A row in the Done group is inside closed details. Open each one, so that the row shows (Task 9z).
+  for (let parent = element.parentElement?.closest("details"); parent; parent = parent.parentElement?.closest("details")) parent.open = true;
   // jsdom has no scrollIntoView.
   element.scrollIntoView?.({ block: "nearest" });
   element.focus();
+}
+
+// True for a control that the person types in or picks from with the arrow keys. A decision that closes while such a
+// control has the focus stays where it is until the focus leaves its row (Task 9z).
+function typesIn(target: EventTarget): boolean {
+  if (target instanceof HTMLInputElement) return target.type !== "checkbox" && target.type !== "radio";
+  return target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
@@ -78,7 +94,7 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 }
 
 export function FactsReview({ ingest }: { ingest: Ingest }) {
-  const { review, reviewRows, values, lookups, selected } = ingest;
+  const { review, reviewRows, selected } = ingest;
   const ids = {
     decisions: useId(),
     mapped: useId(),
@@ -93,7 +109,49 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   const [copyOutcome, setCopyOutcome] = useState("");
   // A copy status is for the review as it was. A change of the review clears it (review N2 of Task 9q).
   useEffect(() => setCopyOutcome(""), [review]);
+  // Task 9z: open decisions first, then the closed ones in the group "Done". A row whose control the person types in
+  // keeps its place until the focus leaves the row, so that a typed answer does not move the row under the cursor.
+  const [held, setHeld] = useState<{ key: string; done: boolean } | null>(null);
+  const isDone = (item: ReviewRow) => (held?.key === item.decision.key ? held.done : !item.view.open);
+  const openRows = reviewRows.filter((item) => !isDone(item));
+  const doneRows = reviewRows.filter(isDone);
+  // The decision row that has the focus, and the place of each row at the last render.
+  const focused = useRef<string | null>(null);
+  const places = useRef(new Map<string, boolean>());
+  // When the row with the focus moves, the focus goes to the next open decision, or to the row in its new place.
+  useLayoutEffect(() => {
+    const before = places.current;
+    places.current = new Map(reviewRows.map((item) => [item.decision.key, isDone(item)]));
+    const key = focused.current;
+    if (key === null || before.get(key) === undefined || before.get(key) === places.current.get(key)) return;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const moved = reviewRows.find((item) => item.decision.key === key);
+    if (moved === undefined) return;
+    const { number } = moved.decision;
+    if (places.current.get(key) === true) {
+      const next = openRows.find((item) => item.decision.number > number) ?? openRows[openRows.length - 1];
+      focusId(next === undefined ? ids.decisions : reviewDecisionId(next.decision.number));
+      setAnnouncement(REVIEW_TEXT.movedToDone(number));
+    } else {
+      focusId(reviewDecisionId(number));
+      setAnnouncement(REVIEW_TEXT.openAgain(number));
+    }
+  });
   if (review === null) return null;
+  const rowFocus = (item: ReviewRow) => ({
+    onFocus: (event: FocusEvent<HTMLLIElement>) => {
+      focused.current = item.decision.key;
+      if (typesIn(event.target) && held?.key !== item.decision.key) setHeld({ key: item.decision.key, done: isDone(item) });
+    },
+    onBlur: (event: FocusEvent<HTMLLIElement>) => {
+      const to = event.relatedTarget;
+      if (to instanceof Node && event.currentTarget.contains(to)) return;
+      // A row that leaves the list takes the focus with it. The layout effect moves the focus then.
+      if (to === null && !event.currentTarget.isConnected) return;
+      focused.current = null;
+      if (held?.key === item.decision.key) setHeld(null);
+    },
+  });
   // The text is built from the review in memory at the click, and goes only to the clipboard (Task 9q, sub-task 3).
   const copy = () => {
     const done = () => setCopyOutcome(REVIEW_TEXT.copied);
@@ -133,7 +191,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   const onKeyDown = (key: string, index: number) => (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      const next = reviewRows[index + (event.key === "ArrowDown" ? 1 : -1)];
+      const next = openRows[index + (event.key === "ArrowDown" ? 1 : -1)];
       if (next === undefined) return;
       event.preventDefault();
       focusId(reviewDecisionId(next.decision.number));
@@ -213,28 +271,28 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
         )}
       </div>
       <p className="review-decisions__keys">{REVIEW_TEXT.keyboard}</p>
-      <ul className="manual-form__rows">
-        {reviewRows.map(({ decision, view }, index) => (
-          <li key={decision.key}>
-            <DecisionRow
-              id={reviewDecisionId(decision.number)}
-              number={decision.number}
-              view={view}
-              values={values}
-              lookup={decision.control.kind === "lookup" && decision.control.lookupId !== null ? lookups.get(decision.control.lookupId) : undefined}
-              onAnswer={ingest.answer}
-              onSelect={() => ingest.select(decision.factIds)}
-              onKeyDown={onKeyDown(decision.key, index)}
-              onAcceptClef={() => ingest.acceptClef(decision.key)}
-              onShowFact={(factId) => {
-                ingest.select([factId]);
-                showFactRow(factId, setAnnouncement);
-              }}
-              selected={sameIds(decision.factIds, selected)}
-            />
+      <ul aria-label={REVIEW_TEXT.openList} className="manual-form__rows">
+        {openRows.map((item, index) => (
+          <li key={item.decision.key} {...rowFocus(item)}>
+            <ReviewDecisionRow item={item} ingest={ingest} onKeyDown={onKeyDown(item.decision.key, index)} setAnnouncement={setAnnouncement} />
           </li>
         ))}
       </ul>
+      {doneRows.length > 0 && (
+        <details className="review-done">
+          <summary className="page-group__summary">{REVIEW_TEXT.done(doneRows.length)}</summary>
+          <ul aria-label={REVIEW_TEXT.doneList} className="manual-form__rows">
+            {doneRows.map((item) => (
+              <li key={item.decision.key} {...rowFocus(item)}>
+                <details className="review-done__item">
+                  <summary className="review-done__line">{doneLine(item.decision, item.view) ?? `D${item.decision.number} ${item.view.name}`}</summary>
+                  <ReviewDecisionRow item={item} ingest={ingest} setAnnouncement={setAnnouncement} />
+                </details>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       {review.withIssue.length > 0 && (
         <section aria-labelledby={ids.issues} className="review-section">
@@ -313,12 +371,21 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
             <p className="proposal-part__text">{`${plural(counts.mapped, "fact", "facts")} on ${plural(pageCount, "page", "pages")}. Open a page to check a value.`}</p>
             {review.pages.map((page) => (
               <details key={page.pageId} className="page-group">
-                <summary className="page-group__summary">{`${page.title}: ${plural(page.facts.length, "fact", "facts")} mapped`}</summary>
+                <summary className="page-group__summary">{`${page.title}: ${plural(page.facts.length + (page.decided?.length ?? 0), "fact", "facts")} mapped`}</summary>
                 <ul className="manual-form__rows">
                   {page.facts.map((fact, index) => (
                     // Each part of a split fact has its own row with the same fact id (T9e).
                     <li key={`${fact.id} ${index}`} data-fact-id={fact.id}>
                       <FactRow fact={fact} selected={sameIds([fact.id], selected)} onSelect={() => ingest.select([fact.id])} />
+                    </li>
+                  ))}
+                  {/* Task 9z: a fact whose value came from a closed decision shows once, as a line that links to it. */}
+                  {(page.decided ?? []).map((fact) => (
+                    <li key={`decided ${fact.id}`} data-fact-id={fact.id} className="fact-row fact-row--decided">
+                      {`${fact.label}: ${fact.value}, from `}
+                      <button type="button" className="check-status__link" aria-label={REVIEW_TEXT.showDecision(fact.decision)} onClick={() => focusId(reviewDecisionId(fact.decision))}>
+                        {`D${fact.decision}`}
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -361,6 +428,30 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
         )}
       </section>
     </div>
+  );
+}
+
+// One decision row of the review, in the open list or in the Done group (Task 9z). A row in the Done group gets no
+// onKeyDown: Up and Down move between open decisions only.
+function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement }: { item: ReviewRow; ingest: Ingest; onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void; setAnnouncement: (text: string) => void }) {
+  const { decision, view } = item;
+  return (
+    <DecisionRow
+      id={reviewDecisionId(decision.number)}
+      number={decision.number}
+      view={view}
+      values={ingest.values}
+      lookup={decision.control.kind === "lookup" && decision.control.lookupId !== null ? ingest.lookups.get(decision.control.lookupId) : undefined}
+      onAnswer={ingest.answer}
+      onSelect={() => ingest.select(decision.factIds)}
+      onKeyDown={onKeyDown}
+      onAcceptClef={() => ingest.acceptClef(decision.key)}
+      onShowFact={(factId) => {
+        ingest.select([factId]);
+        showFactRow(factId, setAnnouncement);
+      }}
+      selected={sameIds(decision.factIds, ingest.selected)}
+    />
   );
 }
 

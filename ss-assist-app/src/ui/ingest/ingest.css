@@ -440,6 +440,30 @@
   padding: 0 8px 8px;
 }
 
+/* Task 9z: the closed decisions, one line each, collapsed by default. */
+.review-done {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.review-done[open] > .manual-form__rows {
+  padding: 0 8px 8px;
+}
+
+.review-done__line {
+  padding: 4px 4px;
+  font-size: 13px;
+  color: var(--text-strong);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.fact-row--decided {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .fact-row {
   display: flex;
   flex-direction: column;
