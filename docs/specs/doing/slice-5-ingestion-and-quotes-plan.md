@@ -876,6 +876,32 @@ Status: merged to `main` as `4b5b6b7` on 2026-11-30. Review fixes built, not mer
 - N1: the default source reads "from the scheme default".
 - The R2 test checks `shownBecauseOf` on the answers of `withoutMarked`. The change in `useIngest` that passes those answers has no test of its own.
 
+#### Task 9u: Scheme conventions
+
+Status: planned 2026-11-30. Nic (2026-11-30): "If we can work out a pattern for Heron's approach let's keep it in decision but pre-fill it like it's a Clef store." Conventions live in a data lookup on the scheme ("we could use a lookup on the scheme easily"). Build and test against a local file first; wire the lookup to the environment last, so Nic can test on labs without uploading the lookup.
+
+**What a convention is.** A row of scheme configuration: a question name, a value, a condition, and a basis. It holds no case or client data. Example: `2313AgeBuildDB`, `Post 1850`, condition `no-answer`, basis "Heron pattern: Post 1850 on 2 of 2 pub cases with no year built".
+
+**Behaviour.**
+1. After the mapping and the scheme defaults, for each question in play that has no answer (no fact, no default, no person or Clef answer) and a convention row whose condition holds, the decision is prefilled with the convention value, like a Clef choice: not accepted, shown as "Convention: <value>" with the basis, and never sent until the person accepts it. A fact, a default, or the person's answer always wins over a convention; a convention never overwrites an answer.
+2. The value must be an exact option of the question for a choice question (after the HTML entity rule of Task 9q), or valid for its control type; otherwise the row is ignored and the source note counts it as "convention rows not used".
+3. Conditions in this task: `no-answer` only. The format leaves room for more (for example a condition on another question's value) later.
+4. Required, Invalid and misfit decisions can be prefilled; a conflict decision never is.
+5. "Accept the N choices Clef made" does not accept conventions; a separate "Accept the N conventions" button does, so the person sees the two kinds apart. Each prefilled decision keeps its own accept.
+6. The source row in the context lists "Conventions: <source>, N rows" (the local file or the lookup name).
+7. "Copy the review as text" names the convention and its basis.
+
+**Sources.**
+- `ConventionSource` interface: `rows(env, schemeId) -> ConventionRow[] | null`.
+- **Local file (now):** `ss-assist-app/dev-conventions/<schemeId>.json` (an array of rows), read only in a dev build (`import.meta.env.DEV`); it is not in a production bundle. It is committed: it holds scheme configuration only.
+- **Scheme lookup (later, last step):** a data lookup on the scheme named `AssistConventions` with columns `Question`, `Value`, `Condition`, `Basis`, read through the existing lookup reader. Built behind the same interface, off until Nic switches it on per environment.
+
+**First rows (2313, from the two pub cases; the larger Heron pull refines them):** `2313AgeBuildDB` Post 1850; `2313grillesYN` No; `2313shuttYN` No; `CCTVRecord` No; `CCTVOffsite` No; `2313yrstradeexpDB` 0. Not as conventions: wageroll (a placeholder 1.00, not a value), ERN exempt (Nic keeps it flagged), Scores on the Doors (varies between cases).
+
+**Tests:** prefill on a Required decision with no answer; no prefill when a fact, a default, the person or Clef answered; a value that is not an option is ignored and counted; the separate accept button; the accepted value goes to the body, an unaccepted one does not; the local source is not read in a production build (a test of the gate); the lookup source parses the four columns (fake lookup reply); copy text.
+
+**Acceptance:** the full suite passes; on labs with a dev build, Nic's pub drop shows "Convention: Post 1850" on building age, not accepted, with the basis.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
