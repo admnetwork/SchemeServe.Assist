@@ -48,6 +48,8 @@ describe("The mapping review", () => {
     expect(fieldsWithoutName()).toEqual([]);
     const names = namesOf();
     expect(new Set(names).size).toBe(names.length);
+    // Plain characters only, so a label selector of a browser or an extension stays valid.
+    expect(names.filter((name) => !/^[A-Za-z0-9_-]+$/.test(name))).toEqual([]);
   });
 
   it("turns Build the proposal on, and calls onBuild", () => {
@@ -129,6 +131,8 @@ describe("The import proposal", () => {
     expect(fieldsWithoutName()).toEqual([]);
     const names = namesOf();
     expect(new Set(names).size).toBe(names.length);
+    // Plain characters only, so a label selector of a browser or an extension stays valid.
+    expect(names.filter((name) => !/^[A-Za-z0-9_-]+$/.test(name))).toEqual([]);
   });
 });
 
@@ -169,6 +173,8 @@ describe("The import panel", () => {
     expect(fieldsWithoutName()).toEqual([]);
     const names = namesOf();
     expect(new Set(names).size).toBe(names.length);
+    // Plain characters only, so a label selector of a browser or an extension stays valid.
+    expect(names.filter((name) => !/^[A-Za-z0-9_-]+$/.test(name))).toEqual([]);
   });
 });
 

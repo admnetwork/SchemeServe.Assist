@@ -286,6 +286,30 @@ describe("buildImportPlan: review fixes", () => {
     expect(built.steps.find(({ key }) => key === "rules:rules-2.json")?.dependsOn).toContain(7);
   });
 
+  it("shows the id when two open mappings share a name, such as one template of each insurer", () => {
+    const first = extraRule(51, 7, [{ path: "actions.0.parameters.0.value", idKind: "template", sourceId: 61, match: "61", at: 0 }], {
+      actions: [{ actionTypeId: 23, parameters: [{ name: "DocumentName", value: "61" }] }],
+    });
+    const second = extraRule(52, 7, [{ path: "actions.0.parameters.0.value", idKind: "template", sourceId: 62, match: "62", at: 0 }], {
+      actions: [{ actionTypeId: 23, parameters: [{ name: "DocumentName", value: "62" }] }],
+    });
+    const built = variantPlan(
+      {
+        records: (records) => [...records, first.record, second.record],
+        units: [first.unit, second.unit],
+        references: [
+          { kind: "template", sourceId: 61, name: "Policy Schedule", held: false },
+          { kind: "template", sourceId: 62, name: "Policy Schedule", held: false },
+        ],
+      },
+      () => RESOLVING,
+      () => ({ leftOutUnits: BLOCKED_UNITS }),
+    );
+    const messages = built.checks.find(({ id }) => id === "import:mappings")?.findings.map(({ message }) => message) ?? [];
+    expect(messages.filter((message) => message.startsWith("Template Policy Schedule, id 61:"))).toHaveLength(1);
+    expect(messages.filter((message) => message.startsWith("Template Policy Schedule, id 62:"))).toHaveLength(1);
+  });
+
   it("leaves out a unit that names a held risk group when the bundle has no question-set unit to create it", () => {
     const held = extraRule(49, 7, [{ path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 11, match: "11", at: 0 }], {
       actions: [{ actionTypeId: 3, parameters: [{ name: "RiskGroup", value: "11" }] }],
