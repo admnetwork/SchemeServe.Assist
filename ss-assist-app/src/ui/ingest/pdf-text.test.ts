@@ -540,7 +540,7 @@ describe("readPdfPages with invisible text", () => {
   });
 
   it("marks the items of a font that the page draws only in render mode 3 or 7", async () => {
-    const show = (font: string, mode: number) => [[O.setFont, O.setTextRenderingMode, O.showText], [[font, 10], [mode], [[]]]] as const;
+    const show = (font: string, mode: number): [number[], unknown[][]] => [[O.setFont, O.setTextRenderingMode, O.showText], [[font, 10], [mode], [[]]]];
     for (const mode of [3, 7]) {
       const [a, b] = [show("f1", 0), show("f2", mode)];
       expect(await invisibleOf([...a[0], ...b[0]], [...a[1], ...b[1]])).toEqual([false, true]);

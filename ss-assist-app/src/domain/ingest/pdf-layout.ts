@@ -49,6 +49,10 @@ import { boxGlyph, codePointName, safeFontName, type TickState } from "./pdf-gly
 // value whose first line joins no printed line, unless it stands under the printed line that owns it (review R1). Two values that touch get one space between them. A page whose only
 // text is field values has no text layer: a value with no label is not a transcript of the page, so the page goes to
 // the vision model with the reason no-text. formFieldValues counts the values of the pages read.
+//
+// Invisible text (Task 18e). pdf.js gives text in render mode 3 or 7 like visible text. An invisible item that lies on
+// visible text of its line is left out (shownItems). A real form had such a copy of its headings, which pushed the
+// items of their lines and refused the page with column-shift. An invisible item on no visible text stays.
 
 export type PdfTextItem = {
   text: string;
@@ -64,6 +68,9 @@ export type PdfTextItem = {
   // The line of a form field value that the item holds, 0 for the first (Task 18d review R1). Only for an item in
   // FORM_FIELD_FONT.
   fieldLine?: number;
+  // True when the font of the item draws only invisible text on the page, in render mode 3 or 7 (Task 18e). pdf-text.ts
+  // sets it from the operator list of the page.
+  invisible?: boolean;
 };
 
 // formFields (Task 18d): values is the count of the field values of the page, such as a text value or a ticked box.
@@ -124,7 +131,9 @@ const ITALIC_SHEAR = 0.35;
 const WORD_GAP = 0.15;
 // A form field value with no printed text on its line can stand under its owner within this many text heights, and
 // the next printed line below must be further away by more than OWNER_MARGIN text heights (Task 18d, second review).
-const OWNER_ABOVE = 1.6;
+// Nic raised OWNER_ABOVE from 1.6 to 3.5 on 2026-11-30 (Task 18e): the values of a real form stand 2.6 to 3.3 text
+// heights under their labels.
+const OWNER_ABOVE = 3.5;
 const OWNER_MARGIN = 0.25;
 // The largest column of the grid.
 export const MAX_COLUMN = 300;
@@ -321,7 +330,7 @@ function printedCells(line: readonly Cell[]): Cell[] {
 }
 
 // True when a line of form field values with no printed text stands under the printed line that owns it (Task 18d,
-// second review): the nearest printed line above is within 1.6 text heights, its x range overlaps the x range of the
+// second review): the nearest printed line above is within 3.5 text heights (Task 18e), its x range overlaps the x range of the
 // values, and the nearest printed line below is further away than the line above by more than 0.25 text heights.
 // lines is in order from the top.
 function ownedFromAbove(lines: readonly Cell[][], index: number): boolean {
@@ -342,9 +351,24 @@ function ownedFromAbove(lines: readonly Cell[][], index: number): boolean {
   return belowDistance > aboveDistance + OWNER_MARGIN * height;
 }
 
+// The items that the page shows (Task 18e). An invisible item that lies on a visible printed item of its line is left
+// out: the page shows the visible text there, and the copy would push the items of the line. An invisible item on no
+// visible text stays, such as the text layer of a scan.
+function shownItems(items: readonly PdfTextItem[]): PdfTextItem[] {
+  const visible = items.filter((item) => item.invisible !== true && item.font !== FORM_FIELD_FONT && item.text.trim() !== "");
+  const onVisible = (item: PdfTextItem) =>
+    visible.some(
+      (other) =>
+        Math.abs(other.y - item.y) <= SAME_LINE * Math.max(heightOf(other), heightOf(item)) &&
+        other.x < item.x + item.width &&
+        item.x < other.x + other.width,
+    );
+  return items.filter((item) => item.invisible !== true || !onVisible(item));
+}
+
 function readPage(page: PdfPageText): PageRead {
   if (page.formFields?.unplaced === true) return unread(page.page, "form-field", UNREAD_TEXT.formField);
-  const read = cellsOf(page);
+  const read = cellsOf({ ...page, items: shownItems(page.items) });
   if (!read.ok) return read.read;
   const { cells } = read;
   // A page whose only text is form field values has no text layer (Task 18d).
