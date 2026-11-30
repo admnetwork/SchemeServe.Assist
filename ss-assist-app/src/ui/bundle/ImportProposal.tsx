@@ -1,0 +1,286 @@
+import { useId } from "react";
+import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan, type ImportStep, type NeededId } from "../../domain/bundle/import-plan";
+import type { TargetItem } from "../../domain/bundle/mapping";
+import type { EnvironmentName } from "../../domain/environments";
+import type { Issue } from "../../domain/proposal";
+import { CheckList } from "../CheckList";
+import { plural } from "../text";
+
+// The import proposal, slice 7 Task 8. Artboards E12 (blocked) and E13 (ready).
+// Code builds the proposal from the bundle and the reviewed mappings (buildImportPlan). The person renames the scheme,
+// removes or adds insurers, turns Publish on, leaves out a step, and leaves out the units that an open mapping blocks.
+// Each edit builds the plan again. The edits stay in React state.
+// No step runs in this task. Confirm stays off, also when the proposal is ready, and the text says so. Tasks 10 and 11
+// add the writes.
+
+export const IMPORT_PROPOSAL_TEXT = {
+  noWrite: "Confirm writes nothing yet. The import steps come in a later task. Assist sends no write.",
+  ready: "Ready. Every id that a kept unit needs has a mapping, and every check passed.",
+  brokenByName: "It moves as the source text, with no id mapped for it. It does not block.",
+  brokenLookup:
+    "Assist never sends its source id, so each unit that needs it is left out. It does not block. Pick a lookup in the mapping review to keep those units.",
+  stepsNote: "Every item to create shows “new” until the target gives it an id.",
+} as const;
+
+export type ImportProposalProps = {
+  plan: ImportPlan;
+  // The issues of validateProposal for the proposal of the plan. An empty list means ready.
+  issues: readonly Issue[];
+  environment: EnvironmentName;
+  targetInsurers: readonly TargetItem[];
+  edits: ImportEdits;
+  onEdit: (edits: ImportEdits) => void;
+};
+
+function needText(need: NeededId): string {
+  const kind = need.idKind.replace("-", " ");
+  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${need.name !== "" ? need.name : String(need.sourceId)}`;
+}
+
+function and(items: readonly string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+function dependsText(step: ImportStep): string | undefined {
+  if (step.dependsOn.length === 0) return undefined;
+  return `depends on ${step.dependsOn.length === 1 ? "step" : "steps"} ${and(step.dependsOn.map(String))}`;
+}
+
+function stepDetail(step: ImportStep): string | undefined {
+  const parts: string[] = [];
+  if (step.kind === "scheme" && step.after) parts.push(String(step.after.name));
+  if (step.reused) parts.push(`${plural(step.reused, "more lookup is", "more lookups are")} used again`);
+  if (step.kind === "publish" && step.included) parts.push("a step you can leave out");
+  const depends = dependsText(step);
+  if (depends) parts.push(depends);
+  return parts.length > 0 ? parts.join(", ") : undefined;
+}
+
+function toggle(list: readonly string[], key: string, on: boolean): string[] {
+  return on ? [...list.filter((item) => item !== key), key] : list.filter((item) => item !== key);
+}
+
+function StepRow({ step, edits, onEdit }: { step: ImportStep; edits: ImportEdits; onEdit: ImportProposalProps["onEdit"] }) {
+  const id = useId();
+  const detail = stepDetail(step);
+  const ownChoice = step.kind === "publish" ? edits.publish : !edits.leftOutSteps.includes(step.key);
+  return (
+    <li className={`mapping-row ${step.included ? (step.open.length > 0 ? "mapping-row--unresolved" : "mapping-row--matched") : "mapping-row--left-out"}`} aria-label={`Step ${step.n}`}>
+      <div className="mapping-row__head">
+        <span className="mono mapping-row__source">{step.n}</span>
+        <span className="mapping-row__name">{step.title}</span>
+        <span className={`mapping-pill mapping-pill--${step.included ? "matched" : "choice"}`}>{step.included ? "Included" : "Left out"}</span>
+      </div>
+      {detail && <p className="compare__note">{detail}</p>}
+      {step.leftOut && <p className="compare__note">{`Left out. ${step.leftOut.reason}`}</p>}
+      {step.open.length > 0 && <p className="error">{`Needs a mapping: ${step.open.map(needText).join(", ")}.`}</p>}
+      <div className="export-row">
+        <input
+          id={id}
+          name={`import step ${step.key}`}
+          type="checkbox"
+          checked={ownChoice}
+          onChange={(event) =>
+            onEdit(step.kind === "publish" ? { ...edits, publish: event.target.checked } : { ...edits, leftOutSteps: toggle(edits.leftOutSteps, step.key, !event.target.checked) })
+          }
+        />
+        <label htmlFor={id}>{step.kind === "publish" ? `Publish the saved question set (step ${step.n}). Off by default.` : `Include step ${step.n}`}</label>
+      </div>
+    </li>
+  );
+}
+
+// The units that an open mapping blocks, in one group for each mapping, with one button that leaves them out.
+function BlockedGroups({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan" | "edits" | "onEdit">) {
+  const groups = new Map<string, { need: NeededId; units: { key: string; label: string }[] }>();
+  for (const unit of plan.blocked) {
+    for (const need of unit.open) {
+      const group = groups.get(need.key) ?? { need, units: [] };
+      group.units.push({ key: unit.key, label: unit.label });
+      groups.set(need.key, group);
+    }
+  }
+  if (groups.size === 0) return null;
+  return (
+    <>
+      <h3 className="export-card__label">Units that an open mapping blocks</h3>
+      <p className="compare__note">Resolve each mapping in the mapping review, or leave out the units that need it. The proposal lists each unit left out.</p>
+      {[...groups.values()].map(({ need, units }) => {
+        const label = needText(need);
+        const shown = units.slice(0, 10).map(({ label: text }) => text);
+        return (
+          <div key={need.key} role="group" aria-label={label} className="mapping-row mapping-row--unresolved">
+            <div className="mapping-row__head">
+              <span className="mapping-row__name">{label}</span>
+            </div>
+            {need.reason && <p className="compare__note">{need.reason}</p>}
+            <p className="compare__note">{`Blocks ${plural(units.length, "unit", "units")}: ${shown.join(", ")}${units.length > shown.length ? `, and ${units.length - shown.length} more` : ""}.`}</p>
+            <div className="export-row">
+              <button
+                type="button"
+                className="small-button"
+                onClick={() => onEdit({ ...edits, leftOutUnits: [...edits.leftOutUnits, ...units.map(({ key }) => key).filter((key) => !edits.leftOutUnits.includes(key))] })}
+              >
+                {`Leave out the ${plural(units.length, "unit", "units")} that ${units.length === 1 ? "needs" : "need"} it`}
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit }: ImportProposalProps) {
+  const titleId = useId();
+  const nameId = useId();
+  const addId = useId();
+  const confirmNote = useId();
+  const ready = issues.length === 0 && plan.ready;
+  const included = plan.steps.filter(({ included: on }) => on).length;
+  // A removed insurer comes back with "Put back", not as an added insurer.
+  const onScheme = new Set([...plan.insurers, ...plan.removedInsurers].flatMap(({ target }) => (target ? [target.id] : [])));
+  const addable = targetInsurers.filter(({ id }) => !onScheme.has(id));
+  const blockedText = issues.map(({ title }) => title).join(". ");
+  return (
+    <section className="export-card" aria-labelledby={titleId}>
+      <h2 id={titleId} className="export-card__title">
+        {`Import proposal: ${plan.schemeName || "a new scheme"} to ${environment}`}
+      </h2>
+      {ready ? <p className="banner banner--all-done">{IMPORT_PROPOSAL_TEXT.ready}</p> : <p className="error">{`Blocked: ${blockedText}.`}</p>}
+
+      <h3 className="export-card__label">
+        <label htmlFor={nameId}>Name of the new scheme</label>
+      </h3>
+      <input
+        id={nameId}
+        name="import scheme name"
+        type="text"
+        className="mapping-row__category"
+        value={edits.schemeName ?? plan.schemeName}
+        onChange={(event) => onEdit({ ...edits, schemeName: event.target.value })}
+      />
+      <p className="compare__note">{`${(edits.schemeName ?? plan.schemeName).trim().length} of ${SCHEME_NAME_MAX} characters`}</p>
+
+      <h3 className="export-card__label">Insurers of the new scheme</h3>
+      <ul className="mapping-list" aria-label="Insurers of the new scheme">
+        {plan.insurers.map((insurer) => (
+          <li key={insurer.key} className={`mapping-row mapping-row--${insurer.open ? "unresolved" : insurer.create ? "create" : "matched"}`} aria-label={`Insurer ${insurer.name}`}>
+            <div className="mapping-row__head">
+              <span className="mapping-row__name">{insurer.name}</span>
+              {insurer.target && <span className="mono mapping-row__target">{`${environment} ${insurer.target.id}`}</span>}
+              <span className="compare__note">{insurer.open ? "not resolved" : insurer.create ? "new" : insurer.added ? "added by you" : "matched"}</span>
+              <button
+                type="button"
+                className="small-button"
+                onClick={() =>
+                  onEdit(
+                    insurer.added
+                      ? { ...edits, addedInsurers: edits.addedInsurers.filter(({ id }) => id !== insurer.target?.id) }
+                      : { ...edits, removedInsurers: [...edits.removedInsurers, insurer.key] },
+                  )
+                }
+              >
+                {`Remove ${insurer.name}`}
+              </button>
+            </div>
+          </li>
+        ))}
+        {plan.removedInsurers.map((insurer) => (
+          <li key={insurer.key} className="mapping-row mapping-row--left-out" aria-label={`Insurer ${insurer.name}, removed`}>
+            <div className="mapping-row__head">
+              <span className="mapping-row__name">{insurer.name}</span>
+              <span className="compare__note">removed by you. Its units are left out.</span>
+              <button type="button" className="small-button" onClick={() => onEdit({ ...edits, removedInsurers: edits.removedInsurers.filter((key) => key !== insurer.key) })}>
+                {`Put back ${insurer.name}`}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {addable.length > 0 && (
+        <div className="export-row">
+          <label htmlFor={addId}>{`Add an insurer of ${environment}`}</label>
+          <select
+            id={addId}
+            name="import add insurer"
+            className="mapping-row__picker"
+            value=""
+            onChange={(event) => {
+              const item = addable.find(({ id }) => id === Number(event.target.value));
+              if (item) onEdit({ ...edits, addedInsurers: [...edits.addedInsurers, item] });
+            }}
+          >
+            <option value="">Pick an insurer</option>
+            {addable.map((item) => (
+              <option key={item.id} value={String(item.id)}>
+                {`${item.name} (${item.id})`}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <h3 className="export-card__label">Steps</h3>
+      <p className="compare__note">{`${plural(plan.steps.length, "step", "steps")} in the order they run: ${included} included. ${IMPORT_PROPOSAL_TEXT.stepsNote}`}</p>
+      <ol className="mapping-list" aria-label="Steps">
+        {plan.steps.map((step) => (
+          <StepRow key={step.key} step={step} edits={edits} onEdit={onEdit} />
+        ))}
+      </ol>
+      <p className="compare__note">Templates have no step yet. Template import comes in a later task, before the question-set save.</p>
+
+      <BlockedGroups plan={plan} edits={edits} onEdit={onEdit} />
+
+      {plan.leftOut.length > 0 && (
+        <>
+          <h3 className="export-card__label">Units left out</h3>
+          <ul className="mapping-list" aria-label="Units left out">
+            {plan.leftOut.map((unit) => (
+              <li key={unit.key} className="mapping-row mapping-row--left-out">
+                <span className="mapping-row__name">{unit.label}</span>
+                <span className="compare__note">{` ${unit.reason}`}</span>
+                {edits.leftOutUnits.includes(unit.key) && (
+                  <button type="button" className="small-button" onClick={() => onEdit({ ...edits, leftOutUnits: edits.leftOutUnits.filter((key) => key !== unit.key) })}>
+                    {`Put back ${unit.label}`}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {plan.broken.length > 0 && (
+        <>
+          <h3 className="export-card__label">References broken on the source too</h3>
+          <ul className="mapping-list" aria-label="References broken on the source too">
+            {plan.broken.map((item) => {
+              const label = `${item.idKind === "lookup" ? "Lookup" : item.idKind === "endorsement" ? "Endorsement" : "Template"} ${item.name || String(item.sourceId)}`;
+              return (
+                <li key={item.key} className="mapping-row mapping-row--broken" aria-label={label}>
+                  <span className="mapping-row__name">{label}</span>
+                  <span className="compare__note">{` ${item.idKind === "lookup" ? IMPORT_PROPOSAL_TEXT.brokenLookup : IMPORT_PROPOSAL_TEXT.brokenByName}`}</span>
+                  {item.uses.length > 0 && <span className="compare__note">{` Used by ${item.uses.slice(0, 10).join(", ")}${item.uses.length > 10 ? `, and ${item.uses.length - 10} more` : ""}.`}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
+      <h3 className="export-card__label">Checks</h3>
+      <CheckList results={plan.checks} />
+
+      <div className="export-row">
+        <button type="button" className="small-button" disabled aria-describedby={confirmNote}>
+          {`Confirm ${plural(included, "step", "steps")} on ${environment}`}
+        </button>
+      </div>
+      <p id={confirmNote} className="compare__note">
+        {ready ? IMPORT_PROPOSAL_TEXT.noWrite : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.noWrite}`}
+      </p>
+    </section>
+  );
+}

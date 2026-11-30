@@ -1,0 +1,346 @@
+import { describe, expect, it } from "vitest";
+import { BLOCKED_UNITS, extraRule, keyOf, MANIFEST, OFFSET, plan, RESOLVING, variantPlan } from "../../../test/import-plan";
+import { validateProposal } from "../validate-proposal";
+import { importProposal, type ImportPlan } from "./import-plan";
+import { SAME_ID_KINDS } from "./mapping";
+import type { BundleRecord } from "./types";
+
+// Slice 7 Task 8: the import proposal. The fixture is in test/import-plan.ts.
+
+function proposalOf(built: ImportPlan) {
+  return importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] });
+}
+
+const READY = (): ImportPlan => plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+
+function step(built: ImportPlan, key: string) {
+  const found = built.steps.find((item) => item.key === key);
+  if (!found) throw new Error(`no step ${key}`);
+  return found;
+}
+
+describe("buildImportPlan: the steps", () => {
+  it("has one step per kind per batch, in the order insurers, scheme, lookups, endorsements, question set, Publish, rules", () => {
+    const built = READY();
+    expect(built.steps.map(({ key }) => key)).toEqual([
+      "insurers",
+      "scheme",
+      "empty-lookups",
+      "lookups:lookups-1.json",
+      "lookups:lookups-2.json",
+      "endorsements:endorsements-1.json",
+      "question-set:question-set-1.json",
+      "publish",
+      "rules:rules-1.json",
+      "rules:rules-2.json",
+    ]);
+    expect(built.steps.map(({ n }) => n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it("has no insurer step when no insurer is created", () => {
+    expect(plan().steps.some(({ key }) => key === "insurers")).toBe(false);
+  });
+
+  it("names the count of each step, and counts a reused lookup apart", () => {
+    const built = READY();
+    expect(step(built, "insurers").count).toBe(1);
+    expect(step(built, "scheme").count).toBe(1);
+    expect(step(built, "empty-lookups").count).toBe(1);
+    const lookups = step(built, "lookups:lookups-1.json");
+    expect(lookups.count).toBe(1);
+    expect(lookups.reused).toBe(1);
+    expect(step(built, "endorsements:endorsements-1.json").count).toBe(2);
+    expect(step(built, "rules:rules-1.json").count).toBe(3);
+  });
+
+  it("names the dependencies of each step by step number", () => {
+    const built = READY();
+    expect(step(built, "scheme").dependsOn).toEqual([1]);
+    expect(step(built, "lookups:lookups-2.json").dependsOn).toEqual([4]);
+    expect(step(built, "endorsements:endorsements-1.json").dependsOn).toEqual([1, 2]);
+    expect(step(built, "question-set:question-set-1.json").dependsOn).toEqual([2, 4, 5]);
+    expect(step(built, "publish").dependsOn).toEqual([7]);
+    // Lookup 3 is reused, so rule 42 does not wait for a lookup step. Rule 44 needs the empty lookup.
+    expect(step(built, "rules:rules-1.json").dependsOn).toEqual([1, 2, 3, 6, 7]);
+  });
+
+  it("lists the source ids that each step needs", () => {
+    const needs = step(READY(), "rules:rules-1.json").needs.map(({ idKind, sourceId }) => `${idKind} ${String(sourceId)}`);
+    for (const item of ["insurer 7", "insurer 9", "insurer 0", "lookup 3", "lookup 14", "endorsement 21", "endorsement 22", "condition-type 4", "action-type 3", "scheme 501"]) {
+      expect(needs, item).toContain(item);
+    }
+  });
+
+  it("turns Publish off by default, and on when the person chooses it", () => {
+    expect(step(READY(), "publish").included).toBe(false);
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, publish: true });
+    expect(step(built, "publish").included).toBe(true);
+    expect(validateProposal(proposalOf(built))).toEqual([]);
+  });
+});
+
+describe("buildImportPlan: blocked, then ready", () => {
+  it("blocks each step whose source ids have no mapping, and is not ready", () => {
+    const built = plan();
+    expect(built.ready).toBe(false);
+    const open = (key: string) => step(built, key).open.map(({ idKind, sourceId, name }) => `${idKind} ${String(sourceId ?? name)}`);
+    expect(open("scheme")).toEqual(["insurer 9"]);
+    expect(open("endorsements:endorsements-1.json")).toEqual(["insurer 9"]);
+    expect(open("rules:rules-1.json")).toEqual(["insurer 9", "lookup 14"]);
+    expect(open("rules:rules-2.json")).toEqual(["insurer 12", "template 31"]);
+    expect(open("question-set:question-set-1.json")).toEqual(["template 31"]);
+    const ids = validateProposal(proposalOf(built)).map(({ id }) => id);
+    expect(ids).toContain("check:import:mappings");
+    expect(ids.some((id) => id.startsWith("validate:"))).toBe(false);
+  });
+
+  it("blocks a unit that needs a template, because template import comes in a later task", () => {
+    const built = plan(RESOLVING);
+    expect(built.ready).toBe(false);
+    const blocked = built.blocked.map(({ label }) => label);
+    expect(blocked).toEqual(expect.arrayContaining(["Rule 45", "Rule 46", "Page Documents"]));
+    expect(built.blocked.find(({ label }) => label === "Rule 46")?.open[0].reason).toMatch(/template/i);
+  });
+
+  it("is ready when the person leaves out each unit that needs an open mapping, and lists each unit left out with the reason", () => {
+    const built = READY();
+    expect(built.ready).toBe(true);
+    expect(built.blocked).toEqual([]);
+    const proposal = proposalOf(built);
+    expect(validateProposal(proposal)).toEqual([]);
+    const leftOut = new Map(built.leftOut.map(({ label, by, reason }) => [label, { by, reason }]));
+    for (const label of ["Rule 45", "Rule 46", "Page Documents"]) expect(leftOut.get(label)?.by, label).toBe("you");
+    expect(leftOut.get("Template Schedule")?.reason).toMatch(/later task/i);
+    for (const { reason } of built.leftOut) expect(reason).not.toBe("");
+  });
+
+  it("leaves out each unit of a removed insurer, so that the insurer does not block", () => {
+    const built = plan([[keyOf("lookup", 14), { kind: "create" }]], { leftOutUnits: BLOCKED_UNITS, removedInsurers: [keyOf("insurer", 9)] });
+    expect(built.ready).toBe(true);
+    expect(built.steps.some(({ key }) => key === "insurers")).toBe(false);
+    const leftOut = new Map(built.leftOut.map(({ label, by }) => [label, by]));
+    expect(leftOut.get("Endorsement END2")).toBe("insurer");
+    expect(leftOut.get("Rule 43")).toBe("insurer");
+  });
+});
+
+describe("buildImportPlan: leaving out a part", () => {
+  it("leaves out each step that depends on a left-out step, and says why", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, leftOutSteps: ["question-set:question-set-1.json"], publish: true });
+    expect(step(built, "question-set:question-set-1.json").leftOut?.by).toBe("you");
+    for (const key of ["publish", "rules:rules-1.json"]) {
+      const item = step(built, key);
+      expect(item.included, key).toBe(false);
+      expect(item.leftOut?.by, key).toBe("dependency");
+      expect(item.leftOut?.reason, key).toMatch(/step 7/);
+    }
+    expect(built.ready).toBe(true);
+    expect(validateProposal(proposalOf(built))).toEqual([]);
+  });
+
+  it("leaves out the whole lookup, and each unit that needs it, when a step with one part of it is left out", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, leftOutSteps: ["lookups:lookups-1.json"] });
+    const later = step(built, "lookups:lookups-2.json");
+    expect(later.included).toBe(false);
+    expect(later.leftOut?.reason).toMatch(/step 4/);
+    const page = built.leftOut.find(({ label }) => label === "Page Property");
+    expect(page?.by).toBe("dependency");
+    expect(page?.reason).toMatch(/Synth Towns/);
+    // The question set still goes, less that page.
+    expect(step(built, "question-set:question-set-1.json").included).toBe(true);
+  });
+
+  it("puts a unit back when the person removes it from the left-out list", () => {
+    const built = plan(RESOLVING, { leftOutUnits: [] });
+    expect(built.leftOut.some(({ label }) => label === "Rule 45")).toBe(false);
+    expect(built.blocked.some(({ label }) => label === "Rule 45")).toBe(true);
+  });
+});
+
+describe("buildImportPlan: broken on the source too", () => {
+  it("lists each broken reference, and does not block a unit that names one by name", () => {
+    const built = READY();
+    expect(built.broken.map(({ idKind, name, sourceId }) => `${idKind} ${name || String(sourceId)}`).sort()).toEqual(["endorsement END8", "lookup 16", "template Missing Doc"]);
+    const kept = (label: string) => !built.leftOut.some((item) => item.label === label) && !built.blocked.some((item) => item.label === label);
+    expect(kept("Rule 42")).toBe(true);
+    expect(kept("Rule 44")).toBe(true);
+  });
+
+  it("leaves out a unit that names a broken lookup by id, with the reason, and never sends the source id", () => {
+    const built = READY();
+    const page = built.leftOut.find(({ label }) => label === "Page Flood");
+    expect(page?.by).toBe("broken");
+    expect(page?.reason).toMatch(/source id/i);
+    expect(built.ready).toBe(true);
+  });
+
+  it("keeps the unit when the person picks a target lookup for the broken lookup", () => {
+    const built = plan([...RESOLVING, [keyOf("lookup", 16), { kind: "use", target: { id: 99 + OFFSET, name: "Synth Other" } }]], { leftOutUnits: BLOCKED_UNITS });
+    expect(built.leftOut.some(({ label }) => label === "Page Flood")).toBe(false);
+    expect(built.broken.some(({ sourceId }) => sourceId === 16)).toBe(false);
+  });
+});
+
+describe("buildImportPlan: the scheme", () => {
+  it("creates the scheme with target ids only: the matched insurer, the new insurer, and the category by the same id", () => {
+    const scheme = step(READY(), "scheme");
+    expect(scheme.after).toEqual({ name: "Synth Home", primaryCategoryId: 4, insurers: [7 + OFFSET, "new: Calder Re"] });
+    expect(SAME_ID_KINDS.has("primary-category")).toBe(true);
+  });
+
+  it("adds a target insurer, and refuses an insurer that the target does not have", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, addedInsurers: [{ id: 50 + OFFSET, name: "Other Re" }, { id: 9, name: "Calder Re" }] });
+    expect(step(built, "scheme").after).toEqual({ name: "Synth Home", primaryCategoryId: 4, insurers: [7 + OFFSET, "new: Calder Re", 50 + OFFSET] });
+  });
+
+  it("takes a new name, and fails the name check for an empty name or a name over 64 characters", () => {
+    const renamed = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, schemeName: "Synth Home 2027" });
+    expect(renamed.schemeName).toBe("Synth Home 2027");
+    expect(step(renamed, "scheme").after?.name).toBe("Synth Home 2027");
+    expect(renamed.ready).toBe(true);
+    for (const name of ["", "   ", "x".repeat(65)]) {
+      const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, schemeName: name });
+      expect(built.ready, JSON.stringify(name)).toBe(false);
+      expect(built.checks.find(({ id }) => id === "import:scheme-name")?.state).toBe("failed");
+    }
+  });
+
+  it("never gives a source id as the target of a mapped need, apart from the same-id kinds and insurer 0", () => {
+    for (const item of READY().steps.flatMap(({ needs }) => needs)) {
+      if (item.target && item.sourceId !== 0 && !SAME_ID_KINDS.has(item.idKind)) expect(item.target.id, `${item.idKind} ${String(item.sourceId)}`).not.toBe(item.sourceId);
+    }
+  });
+});
+
+describe("buildImportPlan: checks", () => {
+  it("notes each empty lookup create with the units that use it", () => {
+    const check = READY().checks.find(({ id }) => id === "import:empty-lookups");
+    expect(check?.level).toBe("warn");
+    expect(check?.state).toBe("failed");
+    expect(check?.findings[0].message).toMatch(/Rule 44/);
+  });
+
+  it("names its source for each check", () => {
+    for (const check of READY().checks) expect(check.source.trim(), check.id).not.toBe("");
+  });
+});
+
+describe("importProposal", () => {
+  it("gives a proposal that validateProposal accepts, with a create step for each kind and a save step for the question set", () => {
+    const proposal = proposalOf(READY());
+    expect(validateProposal(proposal)).toEqual([]);
+    expect(proposal.environment).toBe("dev");
+    expect(proposal.accountId).toBe("4471");
+    expect(proposal.result).toBeNull();
+    expect(proposal.change.steps.map(({ operation }) => operation)).toEqual([
+      "create",
+      "create",
+      "create",
+      "create",
+      "create",
+      "create",
+      "question-set.save",
+      "question-set.publish",
+      "create",
+      "create",
+    ]);
+    for (const item of proposal.change.steps) expect(item.destination).toEqual({ environment: "dev", base: "https://api.dev.schemeserve.com", accountId: "4471" });
+  });
+
+  it("marks each left-out step as not included", () => {
+    const proposal = proposalOf(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, leftOutSteps: ["question-set:question-set-1.json"] }));
+    const included = new Map(proposal.change.steps.map(({ n, included }) => [n, included]));
+    expect(included.get(7)).toBe(false);
+    expect(included.get(9)).toBe(false);
+    expect(included.get(2)).toBe(true);
+  });
+});
+
+// The review of Task 8 (2026-11-30).
+describe("buildImportPlan: review fixes", () => {
+  const withQuestionSetInsurer = (insurerId: number) => (records: BundleRecord[]) =>
+    records.map((record) =>
+      record.unit.kind === "question-set"
+        ? {
+            ...record,
+            sourceIds: [...record.sourceIds, { path: "riskGroups.0.defaultInsurer", idKind: "insurer" as const, sourceId: insurerId }],
+            body: { riskGroups: [{ name: "Buildings", defaultInsurer: insurerId }] },
+          }
+        : record,
+    );
+
+  it("blocks a unit that names a risk group that the bundle does not hold, and lets a held risk group wait for the question set", () => {
+    const missing = extraRule(47, 7, [{ path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 77, match: "77", at: 0 }], {
+      actions: [{ actionTypeId: 3, parameters: [{ name: "RiskGroup", value: "77" }] }],
+    });
+    const held = extraRule(49, 7, [{ path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 11, match: "11", at: 0 }], {
+      actions: [{ actionTypeId: 3, parameters: [{ name: "RiskGroup", value: "11" }] }],
+    });
+    const built = variantPlan(
+      { records: (records) => [...records, missing.record, held.record], units: [missing.unit, held.unit], references: [{ kind: "risk-group", sourceId: 77, name: "Contents", held: false }] },
+      () => RESOLVING,
+      () => ({ leftOutUnits: BLOCKED_UNITS }),
+    );
+    expect(built.ready).toBe(false);
+    expect(built.blocked.map(({ label, open }) => `${label}: ${open.map(({ idKind, sourceId }) => `${idKind} ${String(sourceId)}`).join(", ")}`)).toEqual(["Rule 47: risk-group 77"]);
+    expect(built.steps.find(({ key }) => key === "rules:rules-2.json")?.dependsOn).toContain(7);
+  });
+
+  it("leaves out a unit that names a held risk group when the bundle has no question-set unit to create it", () => {
+    const held = extraRule(49, 7, [{ path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 11, match: "11", at: 0 }], {
+      actions: [{ actionTypeId: 3, parameters: [{ name: "RiskGroup", value: "11" }] }],
+    });
+    const built = variantPlan(
+      { dropKinds: ["question-set", "page"], records: (records) => [...records, held.record], units: [held.unit] },
+      () => RESOLVING,
+      () => ({ leftOutUnits: BLOCKED_UNITS }),
+    );
+    const out = [...built.leftOut.map(({ label }) => label), ...built.blocked.map(({ label }) => label)];
+    expect(out).toContain("Rule 49");
+  });
+
+  for (const [label, insurerId, choices] of [
+    ["a created insurer", 9, RESOLVING],
+    ["a matched insurer", 7, RESOLVING],
+  ] as const) {
+    it(`blocks the question-set settings, and names the risk group, when the person removes ${label} that a risk group names as its default insurer`, () => {
+      const built = variantPlan(
+        { records: withQuestionSetInsurer(insurerId) },
+        () => [...choices],
+        (key) => ({ leftOutUnits: BLOCKED_UNITS, removedInsurers: [key("insurer", insurerId)] }),
+      );
+      expect(built.ready).toBe(false);
+      const settings = built.blocked.find(({ label: unit }) => unit === "The question-set settings");
+      expect(settings?.open[0].reason).toMatch(/Buildings/);
+      const leftOut = built.leftOut.map(({ label: unit }) => unit);
+      for (const unit of ["The question-set settings", "Page Property", "Page Main"]) expect(leftOut, unit).not.toContain(unit);
+    });
+  }
+
+  it("never shows a raw key in a reason", () => {
+    const built = variantPlan(
+      { records: withQuestionSetInsurer(9) },
+      () => RESOLVING,
+      (key) => ({ leftOutUnits: BLOCKED_UNITS, removedInsurers: [key("insurer", 9)] }),
+    );
+    const texts = [...built.leftOut.map(({ reason }) => reason), ...built.blocked.flatMap(({ open }) => open.map(({ reason }) => reason ?? "")), ...built.checks.flatMap(({ findings }) => findings.map(({ message }) => message))];
+    for (const text of texts) expect(text).not.toMatch(/\["/);
+  });
+
+  it("warns, and does not block, when a kept rule tests a question on a left-out page", () => {
+    const tester = extraRule(48, 7, [{ path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 4, name: "Get Answer" }], {
+      conditions: [{ conditionTypeId: 4, parameters: [{ name: "QuestionName", value: "Zone" }] }],
+    });
+    const built = variantPlan({ records: (records) => [...records, tester.record], units: [tester.unit] }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS }));
+    expect(built.ready).toBe(true);
+    const check = built.checks.find(({ id }) => id === "import:left-out-questions");
+    expect(check?.level).toBe("warn");
+    expect(check?.state).toBe("failed");
+    expect(check?.findings.map(({ message }) => message).join(" ")).toMatch(/Rule 48.*Zone.*Flood/);
+  });
+
+  it("does not offer the target of a removed insurer as an insurer to add", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, removedInsurers: [keyOf("insurer", 7)] });
+    expect(built.removedInsurers.map(({ target }) => target?.id)).toEqual([7 + OFFSET]);
+  });
+});

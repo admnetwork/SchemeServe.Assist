@@ -23,6 +23,7 @@ export const STATE_TEXT: Readonly<Record<MappingState, string>> = {
   choice: "Needs a choice",
   create: "Create",
   unresolved: "Not resolved",
+  broken: "Broken on the source too",
 };
 
 // The label of one row by id kind.
@@ -45,7 +46,12 @@ const KIND_LABEL: Readonly<Record<IdKind, string>> = {
   parameter: "Parameter",
 };
 
-type Group = { title: string; kinds: readonly IdKind[]; note?: string };
+// A group lists the rows of its kinds. The group of the broken state lists the rows of that state, of any kind, and the
+// other groups leave them out.
+type Group = { title: string; kinds: readonly IdKind[]; note?: string; broken?: true };
+
+export const BROKEN_GROUP_NOTE =
+  "Each of these was already broken on the source. It moves as it is, with no id mapped for it, and does not block. A unit that needs a broken lookup id is left out, because Assist never sends a source id. Pick a lookup to keep such a unit.";
 
 const GROUPS: readonly Group[] = [
   { title: "Insurers", kinds: ["insurer"], note: "An insurer that is not resolved never becomes any insurer. Insurer 0, any insurer, stays 0." },
@@ -57,6 +63,7 @@ const GROUPS: readonly Group[] = [
   { title: "Risk groups", kinds: ["risk-group"] },
   { title: "Scheme", kinds: ["scheme"] },
   { title: "Set by SchemeServe on create", kinds: ["question-set", "page", "question", "rule", "condition", "action", "parameter"] },
+  { title: "Broken on the source too", kinds: ["lookup", "endorsement", "template"], note: BROKEN_GROUP_NOTE, broken: true },
 ];
 
 // The most labels of uses that a row shows.
@@ -101,6 +108,8 @@ export type MappingReviewProps = {
   insurers: readonly TargetItem[];
   lookups: readonly TargetItem[];
   onChoose: (key: string, choice: MappingChoice | undefined) => void;
+  // Builds the import proposal. Without it, "Build the proposal" is off.
+  onBuild?: () => void;
 };
 
 function TargetPicker({
@@ -118,6 +127,7 @@ function TargetPicker({
   return (
     <select
       className="mapping-row__picker"
+      name={`target ${mapping.key}`}
       aria-label={label}
       value={value}
       onChange={(event) => {
@@ -149,6 +159,7 @@ function InsurerForm({ mapping, fields, onChoose }: { mapping: ReviewedMapping; 
             <label htmlFor={id}>{label}</label>
             <input
               id={id}
+              name={`insurer ${mapping.key} ${field}`}
               type="text"
               value={fields[field] ?? ""}
               aria-invalid={problem ? true : undefined}
@@ -177,6 +188,7 @@ function CategoryInput({ mapping, environment, onChoose }: { mapping: ReviewedMa
         className="mapping-row__category"
         type="text"
         inputMode="numeric"
+        name={`category ${mapping.key}`}
         aria-label={`Category id on ${environment}`}
         value={text}
         onChange={(event) => {
@@ -322,7 +334,7 @@ function CreatedEndorsements({ mappings }: { mappings: readonly ReviewedMapping[
 }
 
 function summaryText({ mappings, counts }: Review): string {
-  return `${plural(mappings.length, "mapping", "mappings")}. ${counts.matched} matched. ${counts.choice} ${counts.choice === 1 ? "needs" : "need"} a choice. ${counts.create} to create. ${counts.unresolved} not resolved.`;
+  return `${plural(mappings.length, "mapping", "mappings")}. ${counts.matched} matched. ${counts.choice} ${counts.choice === 1 ? "needs" : "need"} a choice. ${counts.create} to create. ${counts.unresolved} not resolved. ${counts.broken} broken on the source too.`;
 }
 
 // The line under "Build the proposal".
@@ -343,7 +355,7 @@ export function MappingReview(props: MappingReviewProps) {
       <p className="compare__note">{`Assist mapped each reference by name. Every id from the bundle is a source id and means nothing on ${environment}.`}</p>
       <p className="compare__note">{summaryText(review)}</p>
       {GROUPS.map((group) => {
-        const rows = review.mappings.filter((mapping) => group.kinds.includes(mapping.idKind));
+        const rows = review.mappings.filter((mapping) => group.kinds.includes(mapping.idKind) && (mapping.state === "broken") === (group.broken === true));
         if (rows.length === 0) return null;
         const created = group.title === "Endorsements" ? rows.filter((mapping) => mapping.state === "create") : [];
         const single = rows.filter((mapping) => !created.includes(mapping));
@@ -361,12 +373,12 @@ export function MappingReview(props: MappingReviewProps) {
         );
       })}
       <div className="export-row">
-        <button type="button" className="small-button" disabled aria-disabled aria-describedby={nextId}>
+        <button type="button" className="small-button" disabled={!props.onBuild} aria-describedby={nextId} onClick={props.onBuild}>
           Build the proposal
         </button>
       </div>
       <p id={nextId} className="compare__note">
-        {`${blockedText(review)} Assist does not build the import proposal yet. That is the next task.`}
+        {`${blockedText(review)} The proposal lists each unit that an open mapping blocks. You can leave such units out. Nothing is written.`}
       </p>
     </section>
   );

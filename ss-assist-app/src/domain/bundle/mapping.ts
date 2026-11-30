@@ -1,6 +1,7 @@
 import type { EnvironmentName } from "../environments";
 import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../rules/document-actions";
 import { ENDORSEMENT_ACTIONS } from "./rules";
+import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "./scheme";
 import { CORE_SET_IDS } from "./slots";
 import type { TargetType } from "./type-table";
 import {
@@ -10,6 +11,7 @@ import {
   type IdKind,
   type Manifest,
   type Reference,
+  type ReasonCode,
   type ReferenceLookup,
   type SourceId,
   type UnitKey,
@@ -57,7 +59,10 @@ export type MappingTarget = {
 // - choice: the person must choose a target item.
 // - create: the import creates the item, and a later task finds its target id at write time.
 // - unresolved: no target id and no create. It blocks the units that need it.
-export const MAPPING_STATES = ["matched", "choice", "create", "unresolved"] as const;
+// - broken: the reference is broken on the source too (Nic, 2026-11-30). It has no target id and does not block. A
+//   reference by name moves as the source text. The import plan leaves out a unit that needs a broken id, because a
+//   source id is never sent.
+export const MAPPING_STATES = ["matched", "choice", "create", "unresolved", "broken"] as const;
 export type MappingState = (typeof MAPPING_STATES)[number];
 
 // A unit of the bundle that needs the id, with a label for the panel. The label holds ids and names of the bundle only.
@@ -268,7 +273,7 @@ function isOwnSlot(record: BundleRecord, idKind: IdKind, sourceId: SourceId): bo
 
 // The endorsement identifiers and the document names that a rule names by name, with no slot. The type name of an
 // action is in the slot of its type id. EndorsementValue splits on "," and "/", as in rules.ts.
-function namedByRule(record: BundleRecord): { endorsements: string[]; templates: string[] } {
+export function namedByRule(record: BundleRecord): { endorsements: string[]; templates: string[] } {
   const endorsements: string[] = [];
   const templates: string[] = [];
   const actions = isObject(record.body) && Array.isArray(record.body.actions) ? record.body.actions : [];
@@ -287,6 +292,43 @@ function namedByRule(record: BundleRecord): { endorsements: string[]; templates:
 }
 
 type Found = { idKind: IdKind; sourceId: SourceId | null; name: string; reference?: Reference; insurer?: BundleInsurer; held: boolean };
+
+// The reasons of the export that say a reference is broken on the source too (Nic, 2026-11-30): an endorsement
+// identifier that exists only under another insurer or not in the library, a document name that no template of the
+// scheme has, and a lookup that the export could not read (403 or 404). Import reads the reason code. It matches the
+// text only for a bundle from before the codes, which has no code.
+const BROKEN_CODES: ReadonlySet<ReasonCode> = new Set<ReasonCode>([
+  "endorsement:other-insurer",
+  "endorsement:no-endorsement",
+  "template:no-template",
+  "lookup:forbidden",
+  "lookup:not-found",
+]);
+const BROKEN_BY_NAME: ReadonlyMap<IdKind, ReadonlySet<string>> = new Map<IdKind, ReadonlySet<string>>([
+  ["endorsement", new Set([REFERENCE_REASON.otherInsurer, REFERENCE_REASON.noEndorsement])],
+  ["template", new Set([REFERENCE_REASON.noTemplate])],
+]);
+const BROKEN_LOOKUP: ReadonlySet<string> = new Set([LOOKUP_UNMOVED_TEXT.forbidden, LOOKUP_UNMOVED_TEXT.notFound]);
+
+export const BROKEN_TEXT = {
+  byName: "Broken on the source too. It moves as the source text, with no id mapped for it. It does not block.",
+  lookup:
+    "Broken on the source too: the export could not read this lookup. Assist never sends its source id, so the import leaves out each unit that needs it. Pick a lookup to keep those units.",
+} as const;
+
+// The reason of the export when a reference is broken on the source too, or undefined.
+function brokenReason(item: Found, manifest: Manifest): string | undefined {
+  const broken = (entry: { reason?: string; code?: ReasonCode } | undefined, texts: ReadonlySet<string> | undefined): boolean => {
+    if (!entry || entry.reason === undefined) return false;
+    if (entry.code !== undefined) return BROKEN_CODES.has(entry.code) && entry.code.startsWith(`${item.idKind}:`);
+    return texts?.has(entry.reason) === true;
+  };
+  const reference = item.reference;
+  if (item.sourceId === null) return broken(reference, BROKEN_BY_NAME.get(item.idKind)) ? reference?.reason : undefined;
+  if (item.idKind !== "lookup" || item.held) return undefined;
+  if (broken(reference, BROKEN_LOOKUP)) return reference?.reason;
+  return manifest.unmoved.find((entry) => entry.kind === "lookup" && entry.sourceId === item.sourceId && broken(entry, BROKEN_LOOKUP))?.reason;
+}
 
 const REFERENCE_KIND_SET: ReadonlySet<string> = new Set(REFERENCE_KINDS);
 
@@ -373,6 +415,11 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
     if (item.idKind === "lookup" && item.sourceId !== null) {
       const columns = item.reference?.lookup?.columns ?? (item.held ? heldColumns.get(key) : undefined);
       if (columns) base.columns = [...columns];
+    }
+    const broken = brokenReason(item, manifest);
+    if (broken !== undefined) {
+      mappings.push({ ...base, state: "broken", reason: `${item.sourceId === null ? BROKEN_TEXT.byName : BROKEN_TEXT.lookup} ${broken}` });
+      continue;
     }
     mappings.push(mapOne(base, item, target, env));
   }
@@ -664,7 +711,7 @@ export function reviewMapping(mapping: Mapping, choice: MappingChoice | undefine
 // Every mapping with the choices of the person, and the count of each state.
 export function reviewMappings(mappings: readonly Mapping[], choices: ReadonlyMap<string, MappingChoice>, target: MappingTarget): MappingReview {
   const reviewed = mappings.map((mapping) => reviewMapping(mapping, choices.get(mapping.key), target));
-  const counts: Record<MappingState, number> = { matched: 0, choice: 0, create: 0, unresolved: 0 };
+  const counts: Record<MappingState, number> = { matched: 0, choice: 0, create: 0, unresolved: 0, broken: 0 };
   for (const mapping of reviewed) counts[mapping.state] += 1;
   return { mappings: reviewed, counts };
 }

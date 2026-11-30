@@ -148,6 +148,14 @@ describe("checkBundle", () => {
         scheme: { ...manifest.scheme, insurers: manifest.scheme.insurers.map(({ prefix: _, ...rest }) => rest) },
       }),
     ],
+    [
+      "a reference with an unknown reason code",
+      (manifest: Manifest) => ({ ...manifest, references: [{ kind: "lookup", sourceId: 3, name: "Synth", held: false, reason: "Text.", code: "lookup:made-up" }] }),
+    ],
+    [
+      "an unmoved item with a reason code that is not text",
+      (manifest: Manifest) => ({ ...manifest, unmoved: [{ kind: "lookup", sourceId: 3, reason: "Text.", code: 7 }] }),
+    ],
   ])("refuses a manifest with %s", async (_label, change) => {
     const files = withManifest(await wholeBundle(), change);
     expect(await checkBundle(files)).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
@@ -391,5 +399,17 @@ describe("the parts of a unit", () => {
     if (!result.ok) throw new Error("expected a manifest");
     const files = withManifest(new Map(result.files), (manifest) => ({ ...manifest, units: change(manifest.units) }));
     expect((await checkBundle(files)).problems).toContainEqual(problem);
+  });
+});
+
+// The review of slice 7 Task 8: a reason code is optional, so that a version-1 bundle from before the codes still loads.
+describe("reason codes", () => {
+  it("accepts a known code on a reference and on an unmoved item, and a bundle with no codes", async () => {
+    const files = withManifest(await wholeBundle(), (manifest) => ({
+      ...manifest,
+      unmoved: [...manifest.unmoved, { kind: "lookup", sourceId: 99, reason: "Text.", code: "lookup:forbidden" }],
+    }));
+    expect((await checkBundle(files)).problems).toEqual([]);
+    expect((await checkBundle(await wholeBundle())).problems).toEqual([]);
   });
 });

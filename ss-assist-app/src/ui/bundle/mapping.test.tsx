@@ -99,13 +99,17 @@ describe("The mapping review", () => {
     expect(lookup.getByText("dev 1003")).toBeTruthy();
     expect(row("Primary category Synth Category").getByText("Matched")).toBeTruthy();
     expect(row("Risk group Buildings").getByText("Create")).toBeTruthy();
-    expect(proposalPanel().getByRole("button", { name: "Build the proposal" }).hasAttribute("disabled")).toBe(true);
+    // Slice 7 Task 8: "Build the proposal" is on. The proposal writes nothing, and Confirm stays off.
+    const build = proposalPanel().getByRole("button", { name: "Build the proposal" });
+    expect(build.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(build);
+    expect(proposalPanel().getByRole("button", { name: /^Confirm/ }).hasAttribute("disabled")).toBe(true);
     const methods = api.calls.map((call) => (call.init.method ?? "GET").toUpperCase());
     expect(methods.every((method) => method === "GET")).toBe(true);
     expect(api.calls.some((call) => call.url.includes("/insurers/"))).toBe(true);
     expect(api.calls.some((call) => call.url.includes("/datalookups/"))).toBe(true);
     expect(setItem).not.toHaveBeenCalled();
-    expect(await screen.findByText(/^I mapped \d+ mappings to dev by name\. \d+ (match|matches)\./)).toBeTruthy();
+    expect(await screen.findByText(/^I mapped \d+ mappings to dev by name\. On this first mapping, \d+ (match|matches)\./)).toBeTruthy();
   });
 
   it("lists the reads of the target in Context, and what Assist cannot read", async () => {

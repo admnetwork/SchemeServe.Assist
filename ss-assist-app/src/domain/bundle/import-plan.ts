@@ -1,0 +1,831 @@
+import type { CheckResult, Finding } from "../checks/types";
+import { ENVIRONMENTS, type EnvironmentName } from "../environments";
+import type { Destination, Issue, Proposal, RecordValues, Source, Step } from "../proposal";
+import { CORE_SET_IDS } from "./slots";
+import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
+import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SourceId, type UnitKey, type UnitKind } from "./types";
+
+// The import proposal, slice 7 Task 8. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 8, and
+// "Id switching, for every task". Spec: "The loop" (import), and Nic's answers of 2026-11-29 and 2026-11-30.
+// Code builds the proposal from the bundle and the reviewed mappings. It has one step per kind per batch, in this order:
+// insurers, the scheme, lookups, endorsements, the question-set save, Publish (off by default), and rules.
+// Templates have no step yet. Task 14 adds the template step before the question set. Until then each template unit is
+// left out, and each unit that needs a template is blocked, so that the person can leave it out (Nic, 2026-11-30).
+// The person can rename the scheme, add or remove insurers, leave out a step, and leave out single units. A unit that
+// needs an item that is left out is left out too, with the reason. A unit that needs an id with no mapping is blocked.
+// No step runs in this task. Tasks 10 and 11 add the writes. The plan holds ids and names only.
+
+export type ImportEdits = {
+  // Undefined keeps the name of the source scheme.
+  schemeName?: string;
+  // The mapping keys of the insurers that the new scheme does not get. Each unit of such an insurer is left out.
+  removedInsurers: readonly string[];
+  // Target insurers that the new scheme gets too.
+  addedInsurers: readonly TargetItem[];
+  // The keys of the steps that the person leaves out.
+  leftOutSteps: readonly string[];
+  // The keys of the units that the person leaves out, as planUnitKey gives.
+  leftOutUnits: readonly string[];
+  // True to publish the saved question set. Off by default (Nic, 2026-11-29).
+  publish: boolean;
+};
+
+export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], leftOutSteps: [], leftOutUnits: [], publish: false };
+
+// Core's check of the scheme name: [Required][MaxLength(64)] (SchemesApi/Models/Schemes/Scheme.cs:62-63).
+export const SCHEME_NAME_MAX = 64;
+
+export type ImportStepKind = "insurers" | "scheme" | "empty-lookups" | "lookups" | "endorsements" | "question-set" | "publish" | "rules";
+
+// A source id that a step needs, with its mapping. `open` is true when it has no mapping that the import can use.
+export type NeededId = {
+  key: string;
+  idKind: IdKind;
+  sourceId: SourceId | null;
+  name: string;
+  state: MappingState | "missing";
+  target?: TargetItem;
+  open: boolean;
+  // Fixed text from code: why the id is open, or the reason of the mapping.
+  reason?: string;
+};
+
+// Why a unit is left out:
+// - you: the person left out the unit or a step that holds it.
+// - dependency: the unit needs an item that is left out.
+// - insurer: the person removed the insurer of the unit from the new scheme.
+// - broken: the unit needs an id that is broken on the source too. A source id is never sent.
+// - later-task: a template. Template import comes in Task 14.
+export type LeftOutBy = "you" | "dependency" | "insurer" | "broken" | "later-task";
+
+export type LeftOutUnit = { key: string; label: string; by: LeftOutBy; reason: string };
+
+export type BlockedUnit = { key: string; label: string; open: NeededId[] };
+
+export type BrokenReference = { key: string; idKind: IdKind; sourceId: SourceId | null; name: string; reason: string; uses: string[] };
+
+export type ImportStep = {
+  n: number;
+  key: string;
+  kind: ImportStepKind;
+  batch: string | null;
+  title: string;
+  // The units that the step writes, or would write when it is left out as a whole.
+  count: number;
+  // The held lookups of a lookup step that the target has already. They are used again, not created.
+  reused?: number;
+  // Each source id that the units of the step need, once.
+  needs: NeededId[];
+  // The needs with no mapping, of the units that are not left out.
+  open: NeededId[];
+  dependsOn: number[];
+  included: boolean;
+  leftOut?: { by: "you" | "dependency" | "off"; reason: string };
+  // The values that the step creates or saves. Target ids only, apart from SAME_ID_KINDS. An item that the import
+  // creates shows as "new: <name>" until the target gives it an id.
+  after: RecordValues | null;
+};
+
+export type SchemeInsurer = { key: string; name: string; target?: TargetItem; create?: true; added?: true; open: boolean };
+
+export type ImportPlan = {
+  bundleId: string;
+  environment: EnvironmentName;
+  schemeName: string;
+  primaryCategory?: TargetItem;
+  insurers: SchemeInsurer[];
+  // The insurers of the source scheme that the person removed, so that the panel can put them back.
+  removedInsurers: { key: string; name: string; target?: TargetItem }[];
+  steps: ImportStep[];
+  leftOut: LeftOutUnit[];
+  blocked: BlockedUnit[];
+  broken: BrokenReference[];
+  checks: CheckResult[];
+  issues: Issue[];
+  ready: boolean;
+};
+
+export type ImportPlanInput = {
+  manifest: Manifest;
+  records: readonly BundleRecord[];
+  review: MappingReview;
+  environment: EnvironmentName;
+  // The insurers that Assist read from the target. The person can add one of these to the new scheme.
+  targetInsurers: readonly TargetItem[];
+  edits: ImportEdits;
+};
+
+// One key for each unit, without the part, so that the parts of a split lookup are one unit.
+export function planUnitKey(unit: Pick<UnitKey, "kind" | "sourceId">): string {
+  return JSON.stringify([unit.kind, typeof unit.sourceId, unit.sourceId]);
+}
+
+export const PLAN_TEXT = {
+  template: "Template import comes in a later task (Task 14). Leave out this unit, or wait for that task.",
+  templateUnit: "Template import comes in a later task (Task 14).",
+  missing: "The mapping review has no mapping for this id.",
+  brokenLookup: (label: string) =>
+    `Needs ${label}, which is broken on the source too. Assist never sends a source id, and no lookup of the target is picked for it. Pick a lookup in the mapping review to keep this unit.`,
+  insurer: (name: string) => `The new scheme does not get the insurer ${name}.`,
+  removedNamed: (name: string, where: string, questionSet: boolean) =>
+    `The new scheme does not get the insurer ${name}, but ${where}. Put the insurer back, or leave out ${questionSet ? "the question-set step" : "this unit"}.`,
+  needs: (label: string) => `Needs ${label}, which is left out.`,
+  you: "You left out this unit.",
+  youStep: (n: number) => `You left out step ${n}.`,
+  nothing: "No step is included, so the import has nothing to do.",
+} as const;
+
+// The kinds of unit that belong to the scheme. Each needs the scheme that the import creates. Lookups belong to the
+// account.
+const SCHEME_UNITS: ReadonlySet<UnitKind> = new Set<UnitKind>(["question-set", "page", "endorsement", "rule", "template"]);
+
+const REFERENCE_KIND_SET: ReadonlySet<string> = new Set([...REFERENCE_KINDS, "scheme"]);
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function textOf(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+// The label of a unit for the panel: ids and names of the bundle only.
+function unitLabel(record: BundleRecord): string {
+  const { unit, body } = record;
+  const value = isObject(body) ? body : {};
+  switch (unit.kind) {
+    case "rule":
+      return `Rule ${String(unit.sourceId)}`;
+    case "question-set":
+      return "The question-set settings";
+    case "page":
+      return `Page ${textOf(value.name) ?? String(unit.sourceId)}`;
+    case "endorsement":
+      return `Endorsement ${textOf(value.identifier) ?? String(unit.sourceId)}`;
+    case "lookup":
+      return `Lookup ${textOf(value.displayName) ?? String(unit.sourceId)}`;
+    case "template":
+      return `Template ${textOf(value.name) ?? String(unit.sourceId)}`;
+  }
+}
+
+function mappingLabel(mapping: ReviewedMapping): string {
+  const kind = mapping.idKind.replace("-", " ");
+  const name = mapping.name !== "" ? mapping.name : String(mapping.sourceId);
+  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${name}`;
+}
+
+function and(items: readonly string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+// One unit of the plan. Insurers, the scheme, and empty lookups are units of the plan too, with their own keys.
+type PlanUnit = {
+  key: string;
+  label: string;
+  kind: UnitKind | "insurer" | "scheme" | "empty-lookup";
+  // The mapping keys that the unit needs.
+  needs: string[];
+  // Other units that the unit needs, by key.
+  units: string[];
+  // The mapping keys of the insurers of the unit, from its insurerId slot.
+  insurers: string[];
+  // The other insurer slots of the unit, such as the default insurer of a risk group: the mapping key, and the name of
+  // the risk group when the slot is inside one.
+  otherInsurers: { key: string; riskGroup?: string }[];
+  // The steps that hold the unit, by step index.
+  steps: number[];
+  // For a lookup: the key of its own mapping.
+  own?: string;
+};
+
+type Draft = { key: string; kind: ImportStepKind; batch: string | null; units: string[] };
+
+type LeftState = { by: LeftOutBy; reason: string; causes: number[] };
+
+export function buildImportPlan({ manifest, records, review, environment, targetInsurers, edits }: ImportPlanInput): ImportPlan {
+  const byKey = new Map(review.mappings.map((mapping) => [mapping.key, mapping]));
+  // The endorsement and template mappings with a source id, by kind and name, and the insurer of each held endorsement.
+  const byName = new Map<string, ReviewedMapping[]>();
+  for (const mapping of review.mappings) {
+    if ((mapping.idKind !== "endorsement" && mapping.idKind !== "template") || mapping.sourceId === null) continue;
+    const key = JSON.stringify([mapping.idKind, mapping.name]);
+    byName.set(key, [...(byName.get(key) ?? []), mapping]);
+  }
+  const endorsementInsurer = new Map<string, unknown>();
+  for (const { unit, body } of records) {
+    if (unit.kind === "endorsement") endorsementInsurer.set(mappingKey("endorsement", unit.sourceId), isObject(body) ? body.insurerId : undefined);
+  }
+  const units = new Map<string, PlanUnit>();
+  const removed = new Set(edits.removedInsurers);
+
+  // The batch of each unit, and each record by unit key.
+  const batchesOf = new Map<string, string[]>();
+  for (const entry of manifest.units) {
+    const key = planUnitKey(entry);
+    const list = batchesOf.get(key) ?? [];
+    if (!list.includes(entry.batch)) list.push(entry.batch);
+    batchesOf.set(key, list);
+  }
+
+  // The units of the bundle and what each needs.
+  const questionSetUnit = records.find(({ unit }) => unit.kind === "question-set");
+  const schemeKey = mappingKey("scheme", manifest.source.schemeId);
+  for (const record of records) {
+    const key = planUnitKey(record.unit);
+    let unit = units.get(key);
+    if (!unit) {
+      unit = { key, label: unitLabel(record), kind: record.unit.kind, needs: [], units: [], insurers: [], otherInsurers: [], steps: [] };
+      if (record.unit.kind === "lookup") unit.own = mappingKey("lookup", record.unit.sourceId);
+      if (SCHEME_UNITS.has(record.unit.kind)) unit.needs.push(schemeKey);
+      if (questionSetUnit && (record.unit.kind === "page" || record.unit.kind === "rule")) unit.units.push(planUnitKey(questionSetUnit.unit));
+      units.set(key, unit);
+    }
+    const need = (mapping: string) => {
+      if (!unit.needs.includes(mapping)) unit.needs.push(mapping);
+    };
+    for (const slot of record.sourceIds) {
+      // A risk group is a need: a held one comes from the question-set save, and one that the bundle does not hold blocks.
+      if ((CORE_SET_IDS.has(slot.idKind) && slot.idKind !== "risk-group") || !REFERENCE_KIND_SET.has(slot.idKind)) continue;
+      // The id slot of the unit itself names the unit.
+      if (slot.idKind === record.unit.kind && slot.sourceId === record.unit.sourceId) continue;
+      const mapping = mappingKey(slot.idKind, slot.sourceId);
+      need(mapping);
+      if (slot.idKind === "insurer" && slot.path === "insurerId" && !unit.insurers.includes(mapping)) unit.insurers.push(mapping);
+      else if (slot.idKind === "insurer") unit.otherInsurers.push({ key: mapping, ...riskGroupOf(record.body, slot.path) });
+    }
+    if (record.unit.kind === "rule") {
+      // Endorsements by identifier within the insurer of the rule, and templates by document name, as the export found
+      // them (endorsementsNamed in scheme.ts).
+      const ruleInsurer = isObject(record.body) ? record.body.insurerId : undefined;
+      const named = namedByRule(record);
+      for (const [kind, names] of [
+        ["endorsement", named.endorsements],
+        ["template", named.templates],
+      ] as const) {
+        for (const name of names) {
+          const held = (byName.get(JSON.stringify([kind, name])) ?? []).filter((mapping) => kind !== "endorsement" || fitsInsurer(endorsementInsurer, mapping, ruleInsurer));
+          for (const mapping of held) need(mapping.key);
+          const named = byKey.get(mappingKey(kind, null, name));
+          if (named && (held.length === 0 || named.state !== "broken")) need(named.key);
+        }
+      }
+    }
+  }
+
+  // The insurers of the new scheme: the insurers of the source scheme less the removed ones, then the added ones.
+  const insurers: SchemeInsurer[] = [];
+  const removedInsurers: { key: string; name: string }[] = [];
+  for (const insurer of manifest.scheme.insurers) {
+    const key = mappingKey("insurer", insurer.sourceId);
+    if (removed.has(key)) {
+      const mapping = byKey.get(key);
+      removedInsurers.push({ key, name: insurer.name || String(insurer.sourceId), ...(mapping?.state === "matched" && mapping.target ? { target: mapping.target } : {}) });
+      continue;
+    }
+    const mapping = byKey.get(key);
+    const create = mapping?.state === "create" && mapping.create?.kind === "insurer";
+    const name = create && mapping.create?.kind === "insurer" ? mapping.create.fields.name : insurer.name;
+    insurers.push({
+      key,
+      name,
+      ...(mapping?.state === "matched" && mapping.target ? { target: mapping.target } : {}),
+      ...(create ? { create: true as const } : {}),
+      open: !mapping || !(mapping.state === "matched" || create),
+    });
+    if (create) units.set(`insurer:${key}`, { key: `insurer:${key}`, label: `Insurer ${name}`, kind: "insurer", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
+  }
+  const targetIds = new Set(insurers.flatMap(({ target }) => (target ? [target.id] : [])));
+  // An added insurer must be an insurer that Assist read from the target. Any other id is refused, so that no source
+  // id can join the scheme this way.
+  for (const added of edits.addedInsurers) {
+    const item = targetInsurers.find(({ id }) => id === added.id);
+    if (!item || targetIds.has(item.id)) continue;
+    targetIds.add(item.id);
+    insurers.push({ key: `added:${item.id}`, name: item.name, target: item, added: true, open: false });
+  }
+  // The scheme needs the category and each insurer of the new scheme.
+  const categoryKey = review.mappings.find(({ idKind }) => idKind === "primary-category")?.key;
+  units.set("scheme", {
+    key: "scheme",
+    label: "The scheme",
+    kind: "scheme",
+    needs: [...(categoryKey ? [categoryKey] : []), ...insurers.filter(({ added }) => !added).map(({ key }) => key)],
+    units: [],
+    insurers: [],
+    otherInsurers: [],
+    steps: [],
+  });
+  // Each reference-only lookup that the person creates empty.
+  for (const mapping of review.mappings) {
+    if (mapping.state === "create" && mapping.create?.kind === "empty-lookup") {
+      const key = `empty-lookup:${mapping.key}`;
+      units.set(key, { key, label: `Lookup ${mapping.name}`, kind: "empty-lookup", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
+    }
+  }
+
+  // The steps, in the order of import.
+  const drafts: Draft[] = [];
+  const insurerUnits = [...units.values()].filter(({ kind }) => kind === "insurer").map(({ key }) => key);
+  if (insurerUnits.length > 0) drafts.push({ key: "insurers", kind: "insurers", batch: null, units: insurerUnits });
+  drafts.push({ key: "scheme", kind: "scheme", batch: null, units: ["scheme"] });
+  const empty = [...units.values()].filter(({ kind }) => kind === "empty-lookup").map(({ key }) => key);
+  if (empty.length > 0) drafts.push({ key: "empty-lookups", kind: "empty-lookups", batch: null, units: empty });
+  const reusedIn = new Map<string, number>();
+  const batchUnits = (file: string, kinds: readonly UnitKind[]) =>
+    [...units.values()].filter((unit) => kinds.includes(unit.kind as UnitKind) && (batchesOf.get(unit.key) ?? []).includes(file)).map(({ key }) => key);
+  const stepKinds: [ImportStepKind, UnitKind[]][] = [
+    ["lookups", ["lookup"]],
+    ["endorsements", ["endorsement"]],
+    ["question-set", ["question-set", "page"]],
+    ["rules", ["rule"]],
+  ];
+  for (const [kind, unitKinds] of stepKinds) {
+    for (const batch of manifest.batches) {
+      let list = batchUnits(batch.file, unitKinds);
+      if (kind === "lookups") {
+        // A held lookup that matches a target lookup is used again, not created.
+        const reused = list.filter((key) => byKey.get(units.get(key)?.own ?? "")?.state === "matched");
+        if (reused.length > 0) reusedIn.set(batch.file, reused.length);
+        list = list.filter((key) => !reused.includes(key));
+      }
+      if (list.length > 0) drafts.push({ key: `${kind}:${batch.file}`, kind, batch: batch.file, units: list });
+    }
+    if (kind === "question-set") {
+      const save = drafts.filter((draft) => draft.kind === "question-set").pop();
+      if (save) drafts.push({ key: "publish", kind: "publish", batch: null, units: [] });
+    }
+  }
+  drafts.forEach((draft, index) => {
+    for (const key of draft.units) units.get(key)?.steps.push(index);
+  });
+
+  // The unit that creates the item of a mapping, when the import creates it.
+  const creatorOf = (mapping: ReviewedMapping): string | undefined => {
+    if (mapping.state !== "create") return undefined;
+    switch (mapping.idKind) {
+      case "insurer":
+        return `insurer:${mapping.key}`;
+      case "scheme":
+        return "scheme";
+      case "lookup":
+        return mapping.create?.kind === "empty-lookup" ? `empty-lookup:${mapping.key}` : mapping.sourceId === null ? undefined : planUnitKey({ kind: "lookup", sourceId: mapping.sourceId });
+      case "endorsement":
+        return mapping.sourceId === null ? undefined : planUnitKey({ kind: "endorsement", sourceId: mapping.sourceId });
+      case "risk-group":
+        // With no question-set unit, nothing creates the risk group. The key names no unit, so the unit that needs it
+        // is left out, as for a held endorsement or lookup with no record.
+        return questionSetUnit ? planUnitKey(questionSetUnit.unit) : "question-set:absent";
+      default:
+        return undefined;
+    }
+  };
+
+  // Left-out units, to a fixed point.
+  const left = new Map<string, LeftState>();
+  const leftSteps = new Set(edits.leftOutSteps);
+  const leftUnits = new Set(edits.leftOutUnits);
+  for (const unit of units.values()) {
+    if (unit.kind === "template") left.set(unit.key, { by: "later-task", reason: PLAN_TEXT.templateUnit, causes: [] });
+    else if (leftUnits.has(unit.key)) left.set(unit.key, { by: "you", reason: PLAN_TEXT.you, causes: [] });
+    else {
+      const step = unit.steps.find((index) => leftSteps.has(drafts[index].key));
+      if (step !== undefined) left.set(unit.key, { by: "you", reason: PLAN_TEXT.youStep(step + 1), causes: [step + 1] });
+    }
+    if (left.has(unit.key)) continue;
+    const gone = unit.insurers.find((key) => removed.has(key));
+    if (gone !== undefined) {
+      const mapping = byKey.get(gone);
+      left.set(unit.key, { by: "insurer", reason: PLAN_TEXT.insurer(mapping ? mapping.name || String(mapping.sourceId) : ""), causes: [] });
+      continue;
+    }
+    const broken = unit.needs.map((key) => byKey.get(key)).find((mapping) => mapping?.state === "broken" && mapping.sourceId !== null);
+    if (broken) left.set(unit.key, { by: "broken", reason: PLAN_TEXT.brokenLookup(mappingLabel(broken)), causes: [] });
+  }
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const unit of units.values()) {
+      if (left.has(unit.key)) continue;
+      // A removed insurer that the unit names outside its insurerId blocks the unit (openOf), so it is not followed here.
+      const needed: { key: string; label: string }[] = [
+        ...unit.needs.flatMap((key) => {
+          const mapping = byKey.get(key);
+          if (!mapping || removed.has(key)) return [];
+          const creator = creatorOf(mapping);
+          return creator !== undefined && creator !== unit.key ? [{ key: creator, label: units.get(creator)?.label ?? mappingLabel(mapping) }] : [];
+        }),
+        ...unit.units.map((key) => ({ key, label: units.get(key)?.label ?? "an item of the bundle" })),
+      ];
+      const gone = needed.find(({ key }) => left.has(key) || !units.has(key));
+      if (gone === undefined) continue;
+      const cause = left.get(gone.key);
+      left.set(unit.key, { by: "dependency", reason: PLAN_TEXT.needs(gone.label), causes: cause ? cause.causes : [] });
+      changed = true;
+    }
+  }
+
+  // The needs of a unit with their mappings.
+  const neededId = (key: string): NeededId => {
+    const mapping = byKey.get(key);
+    if (!mapping) {
+      const [idKind, , sourceId] = JSON.parse(key) as [IdKind, string, SourceId | null];
+      return { key, idKind, sourceId, name: "", state: "missing", open: true, reason: PLAN_TEXT.missing };
+    }
+    const base = { key, idKind: mapping.idKind, sourceId: mapping.sourceId, name: mapping.name, state: mapping.state };
+    if (mapping.idKind === "template" && mapping.state !== "broken") return { ...base, open: true, reason: PLAN_TEXT.template };
+    const open = mapping.state === "choice" || mapping.state === "unresolved";
+    return { ...base, ...(mapping.target ? { target: mapping.target } : {}), open, ...(mapping.reason ? { reason: mapping.reason } : {}) };
+  };
+  // A removed insurer that the unit names outside its insurerId, such as the default insurer of a risk group. The unit
+  // cannot go without it, so the person puts the insurer back or leaves out the unit (manager's decision, 2026-11-30).
+  const removedNeeds = (unit: PlanUnit): NeededId[] => {
+    const list: NeededId[] = [];
+    for (const key of new Set(unit.otherInsurers.map((item) => item.key))) {
+      if (!removed.has(key)) continue;
+      const mapping = byKey.get(key);
+      const name = mapping ? mapping.name || String(mapping.sourceId) : "";
+      const groups = [...new Set(unit.otherInsurers.filter((item) => item.key === key && item.riskGroup !== undefined).map((item) => item.riskGroup as string))];
+      const where = groups.length > 0 ? `${groups.length === 1 ? "Risk group" : "Risk groups"} ${and(groups)} ${groups.length === 1 ? "names" : "name"} it as the default insurer or in an insurer value` : `${unit.label} names it`;
+      list.push({
+        key,
+        idKind: "insurer",
+        sourceId: mapping?.sourceId ?? null,
+        name,
+        state: mapping?.state ?? "missing",
+        open: true,
+        reason: PLAN_TEXT.removedNamed(name, where, unit.kind === "question-set"),
+      });
+    }
+    return list;
+  };
+  const openOf = (unit: PlanUnit): NeededId[] => {
+    const removedList = removedNeeds(unit);
+    const list = [...removedList, ...unit.needs.filter((key) => !removedList.some((item) => item.key === key)).map(neededId).filter(({ open }) => open)];
+    if (unit.own) {
+      const own = neededId(unit.own);
+      if (own.open) list.unshift(own);
+    }
+    return list;
+  };
+  const order = new Map(review.mappings.map((mapping, index) => [mapping.key, index]));
+  const sortNeeds = (list: NeededId[]) => list.sort((a, b) => (order.get(a.key) ?? Infinity) - (order.get(b.key) ?? Infinity));
+
+  // The steps with their state.
+  let qsIndex = -1;
+  drafts.forEach((draft, index) => {
+    if (draft.kind === "question-set") qsIndex = index;
+  });
+  const steps: ImportStep[] = [];
+  drafts.forEach((draft, index) => {
+    const n = index + 1;
+    const members = draft.units.map((key) => units.get(key)).filter((unit): unit is PlanUnit => unit !== undefined);
+    const kept = members.filter(({ key }) => !left.has(key));
+    const needKeys = [...new Set(members.flatMap(({ needs, own }) => [...(own ? [own] : []), ...needs]))];
+    const needs = sortNeeds(needKeys.map(neededId));
+    const openKeys = new Set(kept.flatMap((unit) => openOf(unit).map(({ key }) => key)));
+    const open = needs.filter(({ key }) => openKeys.has(key));
+    const depends = new Set<number>();
+    for (const unit of members) {
+      for (const key of [...unit.needs, ...(unit.own ? [unit.own] : [])]) {
+        const mapping = byKey.get(key);
+        const creator = mapping ? creatorOf(mapping) : undefined;
+        if (creator === undefined || creator === unit.key) continue;
+        for (const step of units.get(creator)?.steps ?? []) if (step !== index) depends.add(step + 1);
+      }
+      for (const key of unit.units) for (const step of units.get(key)?.steps ?? []) if (step !== index) depends.add(step + 1);
+      // A later part of a split lookup needs the earlier parts.
+      for (const step of unit.steps) if (step < index) depends.add(step + 1);
+    }
+    if (draft.kind === "publish" && qsIndex >= 0) depends.add(qsIndex + 1);
+    let leftOut: ImportStep["leftOut"];
+    if (leftSteps.has(draft.key)) leftOut = { by: "you", reason: "You left out this step." };
+    else if (draft.kind === "publish") {
+      const save = steps[qsIndex];
+      if (!edits.publish) leftOut = { by: "off", reason: "Publish is off. Import saves the question set and does not publish it." };
+      else if (save && !save.included) leftOut = { by: "dependency", reason: `Depends on step ${qsIndex + 1}, which is left out.` };
+    } else if (members.length > 0 && kept.length === 0) {
+      const states = members.map(({ key }) => left.get(key)).filter((state): state is LeftState => state !== undefined);
+      const causes = [...new Set(states.flatMap(({ causes }) => causes))].filter((cause) => cause !== n).sort((a, b) => a - b);
+      if (causes.length > 0 && states.every(({ causes: own }) => own.some((cause) => cause !== n))) {
+        leftOut = { by: "dependency", reason: `Depends on ${causes.length === 1 ? "step" : "steps"} ${and(causes.map(String))}, which you left out.` };
+      } else if (states.every(({ by }) => by === "you")) leftOut = { by: "you", reason: "You left out each unit of this step." };
+      else leftOut = { by: "dependency", reason: "Each unit of this step is left out. The list of units left out gives each reason." };
+    }
+    const shown = leftOut ? members : kept;
+    steps.push({
+      n,
+      key: draft.key,
+      kind: draft.kind,
+      batch: draft.batch,
+      title: "",
+      count: draft.kind === "publish" ? 1 : shown.length,
+      ...(reusedIn.has(draft.batch ?? "") ? { reused: reusedIn.get(draft.batch ?? "") } : {}),
+      needs,
+      open: leftOut ? [] : open,
+      dependsOn: [...depends].sort((a, b) => a - b),
+      included: leftOut === undefined,
+      ...(leftOut ? { leftOut } : {}),
+      after: null,
+    });
+  });
+
+  // The name, the category, and the values of each step.
+  const schemeName = (edits.schemeName ?? manifest.source.schemeName).trim();
+  const category = categoryKey ? byKey.get(categoryKey) : undefined;
+  const primaryCategory = category?.state === "matched" ? category.target : undefined;
+  const firstPart = (unit: PlanUnit, index: number) => unit.steps[0] === index;
+  steps.forEach((step, index) => {
+    const draft = drafts[index];
+    const members = draft.units.map((key) => units.get(key)).filter((unit): unit is PlanUnit => unit !== undefined);
+    const shown = step.leftOut ? members : members.filter(({ key }) => !left.has(key));
+    const names = shown.map(({ label }) => label.replace(/^(Insurer|Lookup|Endorsement) /, ""));
+    const from = draft.batch ? ` from ${draft.batch}` : "";
+    switch (draft.kind) {
+      case "insurers":
+        step.title = `Create ${plural(step.count, "insurer", "insurers")}`;
+        step.after = { insurers: names };
+        break;
+      case "scheme":
+        step.title = "Create the scheme";
+        step.after = {
+          name: schemeName,
+          primaryCategoryId: primaryCategory ? primaryCategory.id : "not resolved",
+          insurers: insurers.map(({ target, create, name }) => (target ? target.id : create ? `new: ${name}` : `not resolved: ${name}`)),
+        };
+        break;
+      case "empty-lookups":
+        step.title = `Create ${plural(step.count, "empty lookup", "empty lookups")}, with columns and no rows`;
+        step.after = { lookups: names };
+        break;
+      case "lookups": {
+        const created = shown.filter((unit) => firstPart(unit, index)).length;
+        const added = shown.length - created;
+        step.title = created > 0 ? `Create ${plural(created, "lookup", "lookups")}${from}` : `Add rows to ${plural(added, "lookup", "lookups")}${from}`;
+        if (created > 0 && added > 0) step.title += `, and add rows to ${plural(added, "lookup", "lookups")}`;
+        step.after = { lookups: names };
+        break;
+      }
+      case "endorsements":
+        step.title = `Create ${plural(step.count, "endorsement", "endorsements")}${from}`;
+        step.after = { endorsements: names };
+        break;
+      case "question-set": {
+        const pages = shown.filter(({ kind }) => kind === "page").length;
+        const groups = review.mappings.filter(({ idKind, state }) => idKind === "risk-group" && state === "create").length;
+        step.title = `Save the question set${from}`;
+        step.after = { pages, "risk groups to create": groups };
+        break;
+      }
+      case "publish":
+        step.title = "Publish the saved question set";
+        step.after = { published: true };
+        break;
+      case "rules":
+        step.title = `Create ${plural(step.count, "rule", "rules")}${from}`;
+        step.after = { rules: step.count };
+        break;
+    }
+  });
+
+  // The units left out, the blocked units, and the broken references.
+  const leftOut: LeftOutUnit[] = [...units.values()].flatMap((unit) => {
+    const state = left.get(unit.key);
+    return state ? [{ key: unit.key, label: unit.label, by: state.by, reason: state.reason }] : [];
+  });
+  const blocked: BlockedUnit[] = [...units.values()].flatMap((unit) => {
+    if (left.has(unit.key)) return [];
+    const open = sortNeeds(openOf(unit));
+    return open.length > 0 ? [{ key: unit.key, label: unit.label, open }] : [];
+  });
+  const broken: BrokenReference[] = review.mappings
+    .filter(({ state }) => state === "broken")
+    .map((mapping) => ({ key: mapping.key, idKind: mapping.idKind, sourceId: mapping.sourceId, name: mapping.name, reason: mapping.reason ?? "", uses: mapping.uses.map(({ label }) => label) }));
+
+  // The checks.
+  const checks: CheckResult[] = [];
+  const nameFindings: Finding[] = [];
+  if (schemeName === "") nameFindings.push({ target: "name", message: "Give the new scheme a name." });
+  else if (schemeName.length > SCHEME_NAME_MAX) nameFindings.push({ target: "name", message: `The name has ${schemeName.length} characters. SchemeServe allows ${SCHEME_NAME_MAX}.` });
+  checks.push({
+    id: "import:scheme-name",
+    level: "fail",
+    title: "The new scheme has a name that SchemeServe accepts",
+    source: "SchemesApi/Models/Schemes/Scheme.cs:62-63, [Required][MaxLength(64)]",
+    state: nameFindings.length > 0 ? "failed" : "passed",
+    findings: nameFindings,
+  });
+  const openMappings = new Map<string, { need: NeededId; units: string[] }>();
+  for (const unit of blocked) {
+    for (const need of unit.open) {
+      const entry = openMappings.get(need.key) ?? { need, units: [] };
+      entry.units.push(unit.label);
+      openMappings.set(need.key, entry);
+    }
+  }
+  const mappingFindings: Finding[] = [...openMappings.values()].map(({ need, units: labels }) => ({
+    target: need.key,
+    message: `${needLabel(need)}: ${need.reason ?? "not resolved."} Blocks ${plural(labels.length, "unit", "units")}: ${labels.slice(0, 10).join(", ")}${labels.length > 10 ? `, and ${labels.length - 10} more` : ""}.`,
+  }));
+  checks.push({
+    id: "import:mappings",
+    level: "fail",
+    title: "Every id that a kept unit needs has a mapping",
+    source: "Plan slice 7, Id switching, rule 2: an id with no mapping blocks the units that need it",
+    state: mappingFindings.length > 0 ? "failed" : "passed",
+    findings: mappingFindings,
+  });
+  const emptyFindings: Finding[] = review.mappings
+    .filter((mapping) => mapping.state === "create" && mapping.create?.kind === "empty-lookup")
+    .map((mapping) => ({
+      target: mapping.key,
+      message: `Lookup ${mapping.name} is created empty. ${mapping.uses.length > 0 ? `Used by ${mapping.uses.map(({ label }) => label).join(", ")}.` : "No unit of the bundle uses it."} An In_File or Not_In_File test against an empty lookup gives a different result, with no error.`,
+    }));
+  checks.push({
+    id: "import:empty-lookups",
+    level: "warn",
+    title: "Lookups created empty",
+    source: "Nic, 2026-11-29: mark each empty create and name each rule and question that uses it",
+    state: emptyFindings.length > 0 ? "failed" : "passed",
+    findings: emptyFindings,
+  });
+  checks.push({
+    id: "import:broken-on-source",
+    level: "warn",
+    title: "References broken on the source too",
+    source: "Nic, 2026-11-30: a reference broken on the source moves as it is and does not block. A broken lookup id never moves",
+    state: broken.length > 0 ? "failed" : "passed",
+    findings: broken.map((item) => ({
+      target: item.key,
+      message: `${item.idKind === "lookup" ? "Lookup" : item.idKind === "endorsement" ? "Endorsement" : "Template"} ${item.name || String(item.sourceId)}${item.uses.length > 0 ? `, used by ${item.uses.join(", ")}` : ""}. ${item.idKind === "lookup" ? "Each unit that needs it is left out, because a source id is never sent." : "It moves as the source text and does not block."}`,
+    })),
+  });
+  // A kept rule that tests a question of a left-out page goes with a warning, as the export keeps a rule with the
+  // missing-question signal by default (manager's decision, 2026-11-30).
+  const keptQuestions = new Set<string>();
+  const leftQuestions = new Map<string, string>();
+  for (const record of records) {
+    if (record.unit.kind !== "page") continue;
+    const unit = units.get(planUnitKey(record.unit));
+    if (!unit) continue;
+    for (const name of pageQuestions(record.body)) {
+      if (left.has(unit.key)) leftQuestions.set(name, unit.label.replace(/^Page /, ""));
+      else keptQuestions.add(name);
+    }
+  }
+  const questionFindings: Finding[] = [];
+  for (const record of records) {
+    if (record.unit.kind !== "rule") continue;
+    const key = planUnitKey(record.unit);
+    if (left.has(key)) continue;
+    for (const name of ruleQuestions(record.body)) {
+      const page = leftQuestions.get(name);
+      if (page !== undefined && !keptQuestions.has(name)) {
+        questionFindings.push({ target: key, message: `${units.get(key)?.label ?? "A rule"} tests question ${name} on page ${page}, which is left out. After import the rule tests a question that does not exist.` });
+      }
+    }
+  }
+  checks.push({
+    id: "import:left-out-questions",
+    level: "warn",
+    title: "Rules that test a question on a left-out page",
+    source: "Manager's decision of 2026-11-30, as the export keeps a rule with the missing-question signal (historic.ts)",
+    state: questionFindings.length > 0 ? "failed" : "passed",
+    findings: questionFindings,
+  });
+  checks.push({
+    id: "import:left-out",
+    level: "warn",
+    title: "Units left out of the import",
+    source: "Nic, 2026-11-30: the proposal lists each unit left out, with the reason",
+    state: leftOut.length > 0 ? "failed" : "passed",
+    findings: leftOut.map((item) => ({ target: item.key, message: `${item.label}: ${item.reason}` })),
+  });
+
+  const issues: Issue[] = [];
+  if (!steps.some(({ included, kind }) => included && kind !== "publish")) issues.push({ id: "import:nothing", title: "Nothing to import", reason: PLAN_TEXT.nothing, blocking: true });
+  const ready = issues.length === 0 && checks.every(({ level, state }) => level !== "fail" || state === "passed");
+  return {
+    bundleId: manifest.bundleId,
+    environment,
+    schemeName,
+    ...(primaryCategory ? { primaryCategory } : {}),
+    insurers,
+    removedInsurers,
+    steps,
+    leftOut,
+    blocked,
+    broken,
+    checks,
+    issues,
+    ready,
+  };
+}
+
+function needLabel(need: NeededId): string {
+  const kind = need.idKind.replace("-", " ");
+  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${need.name !== "" ? need.name : String(need.sourceId)}`;
+}
+
+// True when a held endorsement fits the insurer of the rule that names it: the rule is under any insurer, the
+// endorsement is under any insurer, or both have the same insurer. An endorsement that the bundle does not hold fits a
+// rule under any insurer only.
+function fitsInsurer(insurers: ReadonlyMap<string, unknown>, mapping: ReviewedMapping, ruleInsurer: unknown): boolean {
+  if (ruleInsurer === 0) return true;
+  if (!insurers.has(mapping.key)) return false;
+  const insurer = insurers.get(mapping.key);
+  return insurer === 0 || insurer === undefined || insurer === null || insurer === ruleInsurer;
+}
+
+// The name of the risk group that holds a slot path such as "riskGroups.0.defaultInsurer", from the record body.
+function riskGroupOf(body: unknown, path: string): { riskGroup?: string } {
+  const match = /^riskGroups\.(\d+)\./.exec(path);
+  if (!match || !isObject(body) || !Array.isArray(body.riskGroups)) return {};
+  const group: unknown = body.riskGroups[Number(match[1])];
+  const name = isObject(group) ? textOf(group.name) : undefined;
+  return name === undefined ? {} : { riskGroup: name };
+}
+
+// The question names that a rule tests, from the QuestionName parameters of its conditions and actions.
+function ruleQuestions(body: unknown): string[] {
+  const names = new Set<string>();
+  if (!isObject(body)) return [];
+  for (const list of [body.conditions, body.actions]) {
+    if (!Array.isArray(list)) continue;
+    for (const part of list) {
+      const parameters = isObject(part) && Array.isArray(part.parameters) ? part.parameters : [];
+      for (const parameter of parameters) {
+        if (isObject(parameter) && typeof parameter.name === "string" && /^QuestionName\d*$/.test(parameter.name) && typeof parameter.value === "string" && parameter.value !== "") {
+          names.add(parameter.value);
+        }
+      }
+    }
+  }
+  return [...names];
+}
+
+// The names of the questions of a page body, at any depth of its "questions" lists.
+function pageQuestions(body: unknown, into: string[] = []): string[] {
+  if (Array.isArray(body)) for (const item of body) pageQuestions(item, into);
+  else if (isObject(body)) {
+    for (const [key, value] of Object.entries(body)) {
+      if (key === "questions" && Array.isArray(value)) {
+        for (const question of value) if (isObject(question) && typeof question.name === "string") into.push(question.name);
+      }
+      if (typeof value === "object" && value !== null) pageQuestions(value, into);
+    }
+  }
+  return into;
+}
+
+export type ImportProposalInput = { manifest: Manifest; accountId: number | string; sources: Source[]; notRead: string[] };
+
+const OPERATION: Readonly<Record<ImportStepKind, Step["operation"]>> = {
+  insurers: "create",
+  scheme: "create",
+  "empty-lookups": "create",
+  lookups: "create",
+  endorsements: "create",
+  "question-set": "question-set.save",
+  publish: "question-set.publish",
+  rules: "create",
+};
+
+// The plan as a proposal of the loop. Each step names its count in its target and its dependencies. No step runs in
+// this task.
+export function importProposal(plan: ImportPlan, { manifest, accountId, sources, notRead }: ImportProposalInput): Proposal {
+  const destination: Destination = { environment: plan.environment, base: ENVIRONMENTS[plan.environment].base, accountId: String(accountId) };
+  const steps: Step[] = plan.steps.map((step) => ({
+    n: step.n,
+    operation: OPERATION[step.kind],
+    target: step.title,
+    destination,
+    before: null,
+    after: step.after,
+    checks: [{ name: "Every id that the step needs has a mapping", passed: step.open.length === 0 }],
+    included: step.included,
+    ...(step.dependsOn.length > 0 ? { dependsOn: step.dependsOn } : {}),
+    ...(step.leftOut ? { comment: step.leftOut.reason } : {}),
+  }));
+  return {
+    id: `import:${manifest.bundleId}`,
+    title: `Import ${plan.schemeName || manifest.source.schemeName}`,
+    environment: plan.environment,
+    accountId: String(accountId),
+    context: { sources, notRead },
+    action: {
+      method: { kind: "code" },
+      coverage: plan.steps.map((step) => ({ unit: `Step ${step.n}: ${step.title}`, covered: step.included, ...(step.leftOut ? { reason: step.leftOut.reason } : {}) })),
+      evidence: [],
+      questions: [],
+      issues: plan.issues,
+      checks: plan.checks,
+    },
+    change: { steps },
+    result: null,
+  };
+}

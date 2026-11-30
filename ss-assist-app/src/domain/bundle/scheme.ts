@@ -6,7 +6,7 @@ import { cutQuestionSet } from "./cut";
 import { HISTORIC_TEXT, historicLeftOut, ruleSignal, type HistoricCut, type HistoricItem } from "./historic";
 import { endorsementRecord, lookupRecord, type LookupRead } from "./library";
 import { buildManifest, type BuildManifestResult } from "./manifest";
-import { questionSetRecords, questionSetReferences, riskGroupIdsOf } from "./question-set";
+import { questionSetRecords, questionSetReferences, riskGroupIdsOf, UNMOVED_TEXT } from "./question-set";
 import { documentNames, endorsementIdentifiers, ruleRecord } from "./rules";
 import { isUnreadTemplate, TEMPLATE_UNMOVED_TEXT, templateRecord, UNREAD_TEMPLATE_TEXT, type TemplateRead, type UnreadTemplate } from "./templates";
 import {
@@ -20,6 +20,7 @@ import {
   type BundleSource,
   type CutItem,
   type Reference,
+  type ReasonCode,
   type ReferenceKind,
   type SourceId,
   type Unmoved,
@@ -125,6 +126,56 @@ export const REFERENCE_REASON = {
   templatesUnread: "Assist could not read the template list, so it did not check this name.",
   noTemplateId: "No document template of the scheme has this id, so the bundle does not hold it. Import must find it on the target.",
 } as const;
+
+// The text of each reason code (REASON_CODES in types.ts). The export writes the code beside the text, so that import
+// reads the code. reasonCodeOf gives the code of a text, and undefined for a text that has no code.
+export const REASON_TEXT: Readonly<Record<ReasonCode, string>> = {
+  "endorsement:no-endorsement": REFERENCE_REASON.noEndorsement,
+  "endorsement:other-insurer": REFERENCE_REASON.otherInsurer,
+  "endorsement:outside-cut": REFERENCE_REASON.outsideCut,
+  "template:no-template": REFERENCE_REASON.noTemplate,
+  "template:templates-unread": REFERENCE_REASON.templatesUnread,
+  "template:no-template-id": REFERENCE_REASON.noTemplateId,
+  "lookup:unstable-order": LOOKUP_UNMOVED_TEXT.unstableOrder,
+  "lookup:forbidden": LOOKUP_UNMOVED_TEXT.forbidden,
+  "lookup:not-found": LOOKUP_UNMOVED_TEXT.notFound,
+  "lookup:reference-only": LOOKUP_UNMOVED_TEXT.referenceOnly,
+  "lookup:not-named": LOOKUP_UNMOVED_TEXT.notNamed,
+  "rule:not-found": RULE_UNMOVED_TEXT.notFound,
+  "rule:unreadable": RULE_UNMOVED_TEXT.unreadable,
+  "rule:lookup-test-value": RULE_UNMOVED_TEXT.lookupTestValue,
+  "rule:type-without-name": RULE_UNMOVED_TEXT.typeWithoutName,
+  "template:not-found": TEMPLATE_UNMOVED_TEXT.notFound,
+  "template:forbidden": TEMPLATE_UNMOVED_TEXT.forbidden,
+  "template:unreadable": TEMPLATE_UNMOVED_TEXT.unreadable,
+  "template:no-file": TEMPLATE_UNMOVED_TEXT.noFile,
+  "template:bad-link": TEMPLATE_UNMOVED_TEXT.badLink,
+  "template:file-unreadable": TEMPLATE_UNMOVED_TEXT.fileUnreadable,
+  "template:excluded": TEMPLATE_UNMOVED_TEXT.excluded,
+  "template:outside-cut": TEMPLATE_UNMOVED_TEXT.outsideCut,
+  "page:no-page-id": UNMOVED_TEXT.noPageId,
+  "page:same-page-id": UNMOVED_TEXT.samePageId,
+  "page:lost-page-trigger": UNMOVED_TEXT.lostPageTrigger,
+  "page:lost-question-trigger": UNMOVED_TEXT.lostQuestionTrigger,
+  "page:lost-validator": UNMOVED_TEXT.lostValidator,
+  "historic:other-insurer": HISTORIC_TEXT["other-insurer"],
+  "historic:disabled": HISTORIC_TEXT.disabled,
+  "historic:missing-question": HISTORIC_TEXT["missing-question"],
+  "historic:other-insurer-endorsement": HISTORIC_TEXT["other-insurer-endorsement"],
+  "historic:other-insurer-template": HISTORIC_TEXT["other-insurer-template"],
+};
+
+const CODE_OF_TEXT: ReadonlyMap<string, ReasonCode> = new Map(Object.entries(REASON_TEXT).map(([code, text]) => [text, code as ReasonCode]));
+
+export function reasonCodeOf(text: string): ReasonCode | undefined {
+  return CODE_OF_TEXT.get(text);
+}
+
+// The item with the code of its reason, when the reason has one.
+function withCode<T extends { reason?: string }>(item: T): T & { code?: ReasonCode } {
+  const code = item.reason === undefined ? undefined : reasonCodeOf(item.reason);
+  return code === undefined ? item : { ...item, code };
+}
 
 const RULE_FAILURE_TEXT = {
   unreadable: RULE_UNMOVED_TEXT.unreadable,
@@ -588,8 +639,8 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     scheme: input.scheme,
     cut: { kinds, riskGroups: cutRiskGroups, insurers: cutInsurers },
     batches,
-    references,
-    unmoved,
+    references: references.map(withCode),
+    unmoved: unmoved.map(withCode),
     limits,
   });
   if (!result.ok) return { ok: false, reason: "bundle-problems", problems: result.problems };

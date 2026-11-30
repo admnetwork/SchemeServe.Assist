@@ -147,6 +147,47 @@ export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 // `lookup` is set on a reference-only lookup (Task 5b): its columns as Core sent them, and its row count at export.
 // The bundle holds no rows of it, and import must find a lookup of the same name and columns on the target.
 export type ReferenceLookup = { columns: unknown[]; rowCount: number };
+
+// The machine code of each fixed reason text of the export, so that import reads a code, not a text. The code is
+// optional in format version 1: a bundle from before the codes has the text only, and import then matches the text.
+// REASON_TEXT in scheme.ts gives the text of each code. The prefix names the kind of item that the reason is about, or
+// "historic" for a historic signal.
+export const REASON_CODES = [
+  "endorsement:no-endorsement",
+  "endorsement:other-insurer",
+  "endorsement:outside-cut",
+  "template:no-template",
+  "template:templates-unread",
+  "template:no-template-id",
+  "lookup:unstable-order",
+  "lookup:forbidden",
+  "lookup:not-found",
+  "lookup:reference-only",
+  "lookup:not-named",
+  "rule:not-found",
+  "rule:unreadable",
+  "rule:lookup-test-value",
+  "rule:type-without-name",
+  "template:not-found",
+  "template:forbidden",
+  "template:unreadable",
+  "template:no-file",
+  "template:bad-link",
+  "template:file-unreadable",
+  "template:excluded",
+  "template:outside-cut",
+  "page:no-page-id",
+  "page:same-page-id",
+  "page:lost-page-trigger",
+  "page:lost-question-trigger",
+  "page:lost-validator",
+  "historic:other-insurer",
+  "historic:disabled",
+  "historic:missing-question",
+  "historic:other-insurer-endorsement",
+  "historic:other-insurer-template",
+] as const;
+export type ReasonCode = (typeof REASON_CODES)[number];
 export type Reference = {
   kind: ReferenceKind;
   sourceId: SourceId | null;
@@ -154,6 +195,8 @@ export type Reference = {
   name: string;
   held: boolean;
   reason?: string;
+  // The code of `reason`, when the export knows one. Absent in a bundle from before the codes.
+  code?: ReasonCode;
   lookup?: ReferenceLookup;
 };
 
@@ -164,7 +207,8 @@ export type UnmovedItem = (typeof UNMOVED_ITEMS)[number];
 // An item of the cut that the export left out. `reason` is fixed text from code, never record text.
 // With no `item`, the whole unit is left out, and `name` can name the unit. With `item`, the unit goes, less that
 // part, and `name` names its target.
-export type Unmoved = { kind: UnitKind; sourceId: SourceId; item?: UnmovedItem; name?: string; reason: string };
+// `code` is the code of `reason`, when the export knows one. Absent in a bundle from before the codes.
+export type Unmoved = { kind: UnitKind; sourceId: SourceId; item?: UnmovedItem; name?: string; reason: string; code?: ReasonCode };
 
 // The limits that the export used to split the batches. Plan: Task 5.
 // - maxRules: the most rules in one batch.

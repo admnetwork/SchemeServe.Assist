@@ -27,7 +27,7 @@ import { EnvTag } from "./EnvTag";
 import { ExportPanel } from "./bundle/ExportPanel";
 import { useExport } from "./bundle/useExport";
 import { useMapping } from "./bundle/useMapping";
-import { ImportPanel, IMPORT_TEXT, importReply, importSource, mappingReply } from "./bundle/ImportPanel";
+import { ImportPanel, IMPORT_TEXT, importReply, importSource, mappingReply, proposalReply } from "./bundle/ImportPanel";
 import { reviewMappings } from "../domain/bundle/mapping";
 import { useImport } from "./bundle/useImport";
 import { IngestColumn } from "./ingest/IngestColumn";
@@ -673,6 +673,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           });
         }}
         onChoose={mapper.choose}
+        accountId={session.identity.accountId}
+        onBuilt={(built) => loop.say("assist", proposalReply(built, environment))}
       />
     );
   } else if (view.kind === "rules" && rules.data) {

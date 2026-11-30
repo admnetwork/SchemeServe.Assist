@@ -13,6 +13,7 @@ import {
   type MappingChoice,
   type MappingTarget,
 } from "./mapping";
+import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "./scheme";
 import { DEV_TYPE_TABLE, typeTableOf } from "./type-table";
 import { ID_KINDS, type BundleRecord, type Manifest } from "./types";
 
@@ -548,5 +549,72 @@ describe("the dev type table", () => {
     expect(typeTableOf("labs")).toBeUndefined();
     expect(typeTableOf("beta")).toBeUndefined();
     expect(typeTableOf("live")).toBeUndefined();
+  });
+});
+
+// Nic's answers of 2026-11-30: a reference that is already broken on the source moves as it is, with no id mapped for
+// it, and does not block.
+describe("broken on the source too", () => {
+  const references: Manifest["references"] = [
+    { kind: "endorsement", sourceId: null, byName: true, name: "END7", held: false, reason: REFERENCE_REASON.otherInsurer },
+    { kind: "endorsement", sourceId: null, byName: true, name: "END8", held: false, reason: REFERENCE_REASON.noEndorsement },
+    { kind: "template", sourceId: null, byName: true, name: "Missing Doc", held: false, reason: REFERENCE_REASON.noTemplate },
+    // The template list was not read, so the name was not checked: not broken on the source.
+    { kind: "template", sourceId: null, byName: true, name: "Unchecked Doc", held: false, reason: REFERENCE_REASON.templatesUnread },
+    { kind: "lookup", sourceId: 16, name: "", held: false, reason: LOOKUP_UNMOVED_TEXT.forbidden },
+    { kind: "lookup", sourceId: 17, name: "Synth Gone", held: false },
+  ];
+  const manifest = manifestOf({ references, unmoved: [{ kind: "lookup", sourceId: 17, reason: LOOKUP_UNMOVED_TEXT.notFound }] });
+  const target = targetOf();
+  const mappings = buildMappings(manifest, [], target);
+
+  it("gives each reference that is broken on the source the state broken, with no target", () => {
+    for (const [kind, id, name] of [
+      ["endorsement", null, "END7"],
+      ["endorsement", null, "END8"],
+      ["template", null, "Missing Doc"],
+      ["lookup", 16, undefined],
+      ["lookup", 17, undefined],
+    ] as const) {
+      const item = find(mappings, kind, id, name);
+      expect(item.state, `${kind} ${String(id)} ${name ?? ""}`).toBe("broken");
+      expect(item.target).toBeUndefined();
+      expect(item.reason).toBeTruthy();
+    }
+  });
+
+  it("keeps a reference whose name the export did not check not resolved", () => {
+    expect(find(mappings, "template", null, "Unchecked Doc").state).toBe("unresolved");
+  });
+
+  it("counts the broken references apart from the open ones", () => {
+    const { counts } = reviewMappings(mappings, new Map(), target);
+    expect(counts.broken).toBe(5);
+    expect(counts.matched + counts.choice + counts.create + counts.unresolved + counts.broken).toBe(mappings.length);
+  });
+
+  it("lets the person pick a target lookup for a lookup that the export could not read", () => {
+    const key = find(mappings, "lookup", 16).key;
+    const result = reviewMappings(mappings, new Map([[key, { kind: "use", target: { id: 3 + OFFSET, name: "Synth Postcodes" } }]]), target);
+    const item = find(result.mappings, "lookup", 16);
+    expect(item.state).toBe("matched");
+    expect(item.target?.id).toBe(3 + OFFSET);
+  });
+});
+
+// The review of slice 7 Task 8: the import reads the reason code, and matches the text only for a bundle with no codes.
+describe("broken on the source too, by reason code", () => {
+  const target = targetOf();
+  const state = (reference: Manifest["references"][number], unmoved: Manifest["unmoved"] = []) =>
+    buildMappings(manifestOf({ references: [reference], unmoved }), [], target).find((item) => item.idKind === reference.kind && item.name === reference.name)?.state;
+
+  it("takes the code over the text", () => {
+    expect(state({ kind: "endorsement", sourceId: null, byName: true, name: "END7", held: false, reason: "Changed text.", code: "endorsement:other-insurer" })).toBe("broken");
+    expect(state({ kind: "endorsement", sourceId: null, byName: true, name: "END7", held: false, reason: REFERENCE_REASON.otherInsurer, code: "endorsement:outside-cut" })).toBe("unresolved");
+    expect(state({ kind: "lookup", sourceId: 16, name: "L16", held: false }, [{ kind: "lookup", sourceId: 16, reason: "Changed text.", code: "lookup:not-found" }])).toBe("broken");
+  });
+
+  it("matches the text for a bundle with no codes", () => {
+    expect(state({ kind: "template", sourceId: null, byName: true, name: "Doc", held: false, reason: REFERENCE_REASON.noTemplate })).toBe("broken");
   });
 });

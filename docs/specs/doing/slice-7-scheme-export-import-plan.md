@@ -486,13 +486,31 @@ Status: done. Branch `feat/slice-7-mapping-review`, merged to `main` on 2026-11-
 
 #### Task 8: The import proposal
 
+Status: done. Branch `feat/slice-7-import-proposal`, merged to `main` on 2026-11-30. Nic's manual check is open. `src/domain/bundle/import-plan.ts` builds the plan and the proposal. `src/ui/bundle/ImportProposal.tsx` shows it under the mapping review. Confirm stays off, also when the proposal is ready, because no step writes until Tasks 10 and 11. `design/README.md` lists where the build differs from E12 and E13. Decisions made while building:
+
+- A reference broken on the source too has the mapping state `broken`. The export reasons mark it: `REFERENCE_REASON.otherInsurer`, `noEndorsement`, and `noTemplate`, and `LOOKUP_UNMOVED_TEXT.forbidden` and `notFound` on the reference or in `unmoved`. A template name that the export did not check (`templatesUnread`) stays not resolved.
+- A broken lookup is an id, not a name, so it cannot move as it is. Each unit that needs it is left out, with the reason, and does not block. The person can pick a target lookup in the review to keep the unit. A source lookup id is never sent.
+- Templates have no step until Task 14. Each template unit is left out. Each unit that needs a template, by id or by document name, is blocked until the person leaves it out. A document name broken on the source does not block.
+- The insurer step lists only the insurers to create. An insurer of the new scheme that is not resolved blocks the scheme step. Removing an insurer leaves out each unit whose `insurerId` is that insurer. An added insurer must be one that Assist read from the target.
+- Pages and rules need the question-set settings unit, so leaving out the question-set step leaves out the rules too. A step that holds a part of a split lookup leaves out the whole lookup when it is left out.
+- The checks: the scheme name (`SchemesApi/Models/Schemes/Scheme.cs:62-63`, `[Required][MaxLength(64)]`), every id that a kept unit needs has a mapping, and four notes: empty lookups, references broken on the source, units left out, and rules that test a question on a left-out page.
+
+Fixes after the review of 2026-11-30:
+
+- A risk group is a need of each unit that names it. A held risk group comes from the question-set save. A risk group that the bundle does not hold blocks the unit, for example in a rules-only cut.
+- An insurer that a risk group names as its default insurer, or in an insurer value, cannot be removed silently. Removing it blocks the question-set settings, and the reason names the risk group. The person puts the insurer back or leaves out the question-set step (manager's decision, Nic can overrule). No reason shows a raw key.
+- A kept rule that tests a question on a left-out page does not block. A warning names the rule, the question, and the page (manager's decision, Nic can overrule). This matches the export, which keeps a rule with the missing-question signal by default.
+- Each fixed reason of the export has a machine code, `code` on each reference and each unmoved item (`REASON_CODES` in `types.ts`, `REASON_TEXT` in `scheme.ts`). The code is optional, so the format stays version 1: the format has no minor version, `checkBundle` ignores fields that it does not know, and a bundle from before the codes still loads. `checkBundle` refuses a code that is not in the list. Import reads the code, and matches the text only for a bundle with no codes.
+- Core accepts a scheme with no insurers: `SchemeInput.Insurers` has no validation attribute (`SchemesApi/Models/Schemes/Scheme.cs:104`). So the proposal does not block the removal of the last insurer.
+
 **Description:** Code builds the proposal from the bundle and the mappings: the scheme name, the primary category, the insurers, and one step per kind per batch in this order: insurers, scheme, lookups, endorsements, question set save, optional Publish, rules. The person can rename the scheme, add or remove insurers, and leave out parts. Checks run. Confirm stays blocked while a check fails or a mapping is not resolved. No step runs yet.
 
 **Acceptance criteria:**
 - [ ] Each step lists the source ids that it needs, and the proposal blocks a step whose ids have no mapping.
 - [ ] `validateProposal` accepts the proposal, and each step names its count and its dependencies.
 - [ ] Leaving out a part also leaves out each step that depends on it, and the proposal says so.
-- [ ] Confirm is off while any mapping is not resolved.
+- [ ] Confirm is off while any mapping is not resolved, unless the person leaves out each unit that needs it (Nic, 2026-11-30). The proposal lists each unit left out, with the reason.
+- [ ] A reference that is broken on the source too (Nic, 2026-11-30) does not block. The mapping review shows it as "Broken on the source too", and the proposal lists each one.
 
 **Verification:**
 - [ ] Tests pass: `pnpm test`
@@ -556,6 +574,7 @@ Status: done. Branch `feat/slice-7-create-routes`, merged to `main` on 2026-11-2
 - [ ] A held lookup writes in the parts of the bundle, one part at a time, and the row count reads back after each part. The panel shows the progress (Nic, 2026-11-29).
 - [ ] A reference-only lookup with no match on the target, and no target lookup picked, is created with its columns and no rows. The proposal, the result, and `summary.md` mark it and name each rule and question that uses it (Nic, 2026-11-29).
 - [ ] A failure in one record marks the step and lists which records exist. Dependent steps do not run.
+- [ ] After a failure part way, a second run continues from the import map and creates nothing again (Nic, 2026-11-30).
 
 **Verification:**
 - [ ] Tests pass: `pnpm test`
