@@ -797,7 +797,7 @@ Status: merged to `main` as `bd9019e` (2026-11-30). The review fixes are built o
 
 #### Task 9s: Show the answer that puts a required question in play
 
-Status: planned 2026-11-30. Nic asked for it ("if this is caused by that answer we should make that link here for the user to see"). In his labs run, D4 "Employers Reference Number" (2313ERN) is Required only because 2313ERNexempt = No (mapped from "All employees … paid below PAYE threshold: No"). The decision does not say so, so the person cannot see that the ERN-exempt answer causes it.
+Status: built, not merged (branch `feat/slice-5-task-9s`, 2026-11-30). Planned 2026-11-30. Nic asked for it ("if this is caused by that answer we should make that link here for the user to see"). In his labs run, D4 "Employers Reference Number" (2313ERN) is Required only because 2313ERNexempt = No (mapped from "All employees … paid below PAYE threshold: No"). The decision does not say so, so the person cannot see that the ERN-exempt answer causes it.
 
 **Build:**
 1. `in-play.ts`: for each question in play that a question trigger or a page trigger shows, record the trigger: the controlling question name(s) and the answer value(s) that made the rule true, in the order Core evaluates them (VD/IVS). A question that is always visible has no trigger. A rule that code cannot evaluate gives no reason (never a guessed reason). Only conditions that are true for the current answers count; for an OR, name the branch or branches that are true; for an AND, name every condition.
@@ -808,6 +808,24 @@ Status: planned 2026-11-30. Nic asked for it ("if this is caused by that answer 
 **Tests:** in-play reasons for a question trigger, a page trigger, an AND, an OR with one true branch, an unknown rule (no reason), an always-visible question (no reason); the decision line for a fact, a default, a person answer; the copy text.
 
 **Acceptance:** the full suite passes; in Nic's next labs run D4 says that it shows because 2313ERNexempt is No, from the PAYE fact.
+
+**Build notes (2026-11-30).**
+- `questionsInPlay` gives the reasons only when the caller sets `reasons: true`. `checkMapping` does not ask for them, so its loop costs no more. After the loop, code evaluates the triggers once more on the final state and keeps each condition that is true (`shownBy` on each question in play).
+- A question state with a Hide trigger gets no reason. Code gives a reason only for a state that Show triggers alone write. A page state needs every page trigger to be a Show trigger that is true, because each page trigger reads the state that the trigger before it wrote (IVS:291-316). The conditions of all page triggers form one branch.
+- A column with no trigger of its own takes the reason of its multi-row parent when the parent state decides, as `visibilityOf` does. A rule on any row names the first row that matches.
+- `shown-because.ts` adds the question text and the source of each answer: a fact, the scheme default, the case (adjustment), the person, Clef, or code. An empty answer shows as "has no answer", with no source. When code cannot tie the value that the rule read to one source, the line names no source.
+- The row line: "Shown because <question text> (<name>) is <value>, from the fact <label> (line n)." Each further true branch has its own line, "Also shown because …". The fact label is a link. It selects the fact, opens its page group, and moves the focus to its row (`show-fact.ts`).
+
+**Deviations.**
+1. `check-mapping.ts` does not change (Task 9r edits it). `useIngest` works out the reasons with its own `questionsInPlay` call on the same layers as the last pass of `checkMapping`: the defaults, the answers that `checkMapping` returns, and the answers of the person, Clef, and code. After a repeated set of hidden answers, `checkMapping` returns answers that its last pass did not hold. Then the line follows the returned answers. If the two disagree, the question can have no line. A line never names an answer that those layers do not hold.
+2. Code sets the reasons after `keepDecisions`, from the current answers. A closed decision that the review keeps from an earlier render gets the current reason or none, never an earlier one.
+3. A fact marked "not needed" still counts for the line, as it counts for the Required decision.
+4. An Invalid decision gets its line from the current answers. Core's message can come from an earlier check.
+5. `FactsReview.tsx` gets three small edits: one import, the `onShowFact` prop, and a `data-fact-id` attribute on each mapped fact row.
+
+**Open points.**
+- The manual form (no submission) shows no line on its Required and Invalid rows.
+- Nic checks the D4 line in his next labs run.
 
 #### Task 18c: Vision model for PDF pages that are not read
 
