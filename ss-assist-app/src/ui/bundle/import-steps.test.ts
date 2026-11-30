@@ -270,8 +270,10 @@ async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map
   return { result, saved, progress, details, missing, map: built.map(), stateOf, runs: built.runs };
 }
 
-// Every id-like value of every POST body.
+// Every id-like value of every POST body. The condition and action types keep their id by a recorded rule
+// (SAME_ID_KINDS), so their keys are not read.
 function idValues(value: unknown, key = "", into: number[] = []): number[] {
+  if (key === "conditionTypeId" || key === "actionTypeId") return into;
   if (Array.isArray(value)) for (const item of value) idValues(item, key, into);
   else if (typeof value === "object" && value !== null) for (const [name, item] of Object.entries(value)) idValues(item, name, into);
   else if (/(?:Id|Ids|^insurers)$/.test(key) && (typeof value === "number" || (typeof value === "string" && /^\d+$/.test(value)))) into.push(Number(value));
@@ -286,8 +288,19 @@ describe("importRuns: a whole run", () => {
   it("creates the insurer, the scheme, the lookups, and the endorsements in order, with no source id in any write body", async () => {
     const core = fakeCore();
     const { result, stateOf } = await run(core);
-    // Task 11 adds the save of the question set.
-    expect(core.posts.map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/insurers/", "/schemes/", "/datalookups/", "/datalookups/", "/endorsements/", "/endorsements/", "/questionsets/scheme/{id}/"]);
+    // Task 11 adds the save of the question set and the three kept rules.
+    expect(core.posts.map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual([
+      "/insurers/",
+      "/schemes/",
+      "/datalookups/",
+      "/datalookups/",
+      "/endorsements/",
+      "/endorsements/",
+      "/questionsets/scheme/{id}/",
+      "/rules/",
+      "/rules/",
+      "/rules/",
+    ]);
     for (const { path, body } of core.posts) {
       for (const id of idValues(body)) expect(SOURCE_IDS.has(id) && id !== 4, `${path} ${id}`).toBe(false);
     }
@@ -336,8 +349,8 @@ describe("importRuns: a whole run", () => {
     const core = fakeCore();
     const { saved, map } = await run(core);
     // The map saves once for the matched items, then once for each of the six creates, and once for the save of the
-    // question set (Task 11).
-    expect(saved).toHaveLength(8);
+    // question set and for each of the three rules (Task 11).
+    expect(saved).toHaveLength(11);
     expect(saved[1].entries.some(({ key }) => key === mappingKey("insurer", 9))).toBe(true);
     expect(saved[2].entries.some(({ key }) => key === mappingKey("scheme", 501))).toBe(true);
     for (const entry of map.entries) expect(Object.keys(entry).sort()).toEqual(["how", "idKind", "key", "name", "sourceId", "targetId"]);
@@ -369,7 +382,8 @@ describe("importRuns: a failure part way", () => {
     const first = await run(core);
     const before = core.posts.length;
     const second = await run(core, setup(), first.map);
-    const again = core.posts.slice(before);
+    // The rules waited for the endorsements, so the second run creates them for the first time (Task 11).
+    const again = core.posts.slice(before).filter(({ path }) => path !== "/rules/");
     expect(again.map(({ path, body }) => `${path} ${String(body.identifier ?? body.name ?? body.displayName)}`)).toEqual(["/endorsements/ END2"]);
     expect(second.stateOf("scheme")?.state).toBe("done");
     expect(second.stateOf("endorsements:endorsements-1.json")?.state).toBe("done");
@@ -612,8 +626,8 @@ describe("importRuns: the run as a whole", () => {
       },
     });
     const times = core.posts.map(({ at }) => at);
-    // Six creates and the save of the question set (Task 11).
-    expect(times).toHaveLength(7);
+    // Six creates, the save of the question set, and three rules (Task 11).
+    expect(times).toHaveLength(10);
     for (let at = 1; at < times.length; at += 1) expect(times[at] - times[at - 1]).toBeGreaterThanOrEqual(1000);
   });
 
@@ -998,8 +1012,16 @@ describe("importRuns: templates (Task 14)", () => {
     expect(entryOf(first.map, mappingKey("template", 31))).toBeDefined();
     const before = core.posts.length;
     const second = await run(core, withTemplates(), first.map);
-    // The question set waited for the template step, so it saves on the second run (Task 11).
-    expect(core.posts.slice(before).map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/fileuploads/upload", "/documenttemplates/{id}:uploaddocument", "/questionsets/scheme/{id}/"]);
+    // The question set and the rules waited for the template step, so they go on the second run (Task 11).
+    expect(core.posts.slice(before).map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual([
+      "/fileuploads/upload",
+      "/documenttemplates/{id}:uploaddocument",
+      "/questionsets/scheme/{id}/",
+      "/rules/",
+      "/rules/",
+      "/rules/",
+      "/rules/",
+    ]);
     expect(second.stateOf("templates:templates-1.json")?.state).toBe("done");
   });
 
@@ -1061,7 +1083,15 @@ describe("importRuns: templates (Task 14)", () => {
     expect(entryOf(first.map, mappingKey("template", 31))?.targetId).toBe(80020);
     const before = core.posts.length;
     const second = await run(core, withTemplates(), first.map);
-    expect(core.posts.slice(before).map(({ path }) => path.replace(/scheme\/\d+/, "scheme/{id}"))).toEqual(["/fileuploads/upload", "/documenttemplates/80020:uploaddocument", "/questionsets/scheme/{id}/"]);
+    expect(core.posts.slice(before).map(({ path }) => path.replace(/scheme\/\d+/, "scheme/{id}"))).toEqual([
+      "/fileuploads/upload",
+      "/documenttemplates/80020:uploaddocument",
+      "/questionsets/scheme/{id}/",
+      "/rules/",
+      "/rules/",
+      "/rules/",
+      "/rules/",
+    ]);
     expect(second.stateOf("templates:templates-1.json")?.state).toBe("done");
   });
 
@@ -1122,8 +1152,8 @@ describe("importRuns: templates (Task 14)", () => {
     const core = fakeCore(() => undefined, { now: () => clock });
     await run(core, withTemplates(), undefined, { writeGapMs: 1000, now: () => clock, sleep: async (ms) => void (clock += ms) });
     const times = core.posts.map(({ at }) => at);
-    // Eight writes of Task 10 and 14, and the save of the question set (Task 11).
-    expect(times).toHaveLength(10);
+    // Eight writes of Task 10 and 14, the save of the question set, and four rules (Task 11).
+    expect(times).toHaveLength(14);
     for (let at = 1; at < times.length; at += 1) expect(times[at] - times[at - 1]).toBeGreaterThanOrEqual(1000);
   });
 });

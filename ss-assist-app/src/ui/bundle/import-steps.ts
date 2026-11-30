@@ -17,6 +17,7 @@ import {
 } from "../../client/library";
 import { publishQuestionSet, saveQuestionSet } from "../../client/question-sets";
 import { listSchemeRiskGroups } from "../../client/risk-groups";
+import { createRule, getRule, getRules, type RuleCreateBody } from "../../client/rules";
 import { createScheme, findSchemes, getQuestionSet, getScheme, type SchemeCreateBody } from "../../client/schemes";
 import type { CreateResult, SaveIssue } from "../../client/write-issues";
 import { joinLookupParts } from "../../domain/bundle/batch";
@@ -27,7 +28,8 @@ import type { DocumentTemplateItem } from "../../domain/rules/library";
 import { addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import { checkSet, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
-import { mapResolver } from "../../domain/bundle/remap";
+import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
+import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/remap";
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { checkWriteBody, sourceIdIndex, type SourceIdIndex, type WriteRefusal } from "../../domain/bundle/write-check";
@@ -127,6 +129,15 @@ export const STEP_TEXT = {
   noPublishedId: "SchemeServe published the set and gave no id for it. Check the published set of the new scheme.",
   riskGroupRecord: (name: string, count: number) =>
     count === 0 ? `SchemeServe has no risk group record named ${name} on the new scheme after the publish.` : `The new scheme has ${count} risk group records named ${name}, so Assist cannot tell which one is the risk group of the set.`,
+  ruleBlocked: (label: string, blocked: readonly RemapBlock[]) =>
+    `Assist did not create ${label}. It names ids that have no target: ${blocked
+      .map(({ idKind, sourceId, name, path, why }) => (why === "slot-mismatch" ? `the text at ${path} is not the ${idKind} ${String(sourceId)} that the bundle names` : `${idKind} ${name || String(sourceId)} at ${path}`))
+      .join("; ")}.`,
+  anyInsurer: (label: string) =>
+    `${label.charAt(0).toUpperCase()}${label.slice(1)}: SchemeServe refused a rule under any insurer (insurer 0). The Rules API of this environment does not have the Core fix R3 yet. The rule was not created.`,
+  lostRule: (label: string, id: number) =>
+    `The new scheme has a rule with the content of ${label} already (id ${id}), and the import map does not have it. An earlier run may have created it and lost the save of the map. Assist created no rule in this step. Check the rules of the new scheme.`,
+  ruleDiffers: (labels: readonly string[]) => `The read-back of ${labels.slice(0, 10).join(", ")}${labels.length > 10 ? `, and ${labels.length - 10} more` : ""} differs from the bundle.`,
   tooLarge: (label: string, bytes: number) =>
     `SchemeServe refused ${label} as too large (status 413). The request was ${(bytes / (1024 * 1024)).toFixed(1)} MB. SchemeServe takes about 30 MB in one request. ${label.charAt(0).toUpperCase()}${label.slice(1)} was not created.`,
 } as const;
@@ -256,6 +267,8 @@ class Tally {
   readonly exists: string[] = [];
   readonly empties: string[] = [];
   readonly kept: string[] = [];
+  // Items that did not move, each with its reason (Task 11: a rule under any insurer that the target refuses).
+  readonly notMoved: string[] = [];
   readonly rows: ReadBackRow[] = [];
   differs = false;
 
@@ -279,6 +292,7 @@ class Tally {
     if (this.exists.length > 0) parts.push(`Created: ${and(this.exists)}.`);
     if (this.empties.length > 0) parts.push(`Created empty, with its columns and no rows: ${this.empties.join("; ")}. A test against an empty lookup gives a different result, with no error.`);
     if (this.kept.length > 0) parts.push(`Already on the target from the import map: ${and(this.kept)}.`);
+    if (this.notMoved.length > 0) parts.push(`Not moved: ${this.notMoved.join(" ")}`);
     return parts.join(" ");
   }
 
@@ -1108,6 +1122,108 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     return reasons.length > 0 ? tally.outcome({ state: "failed", reason: reasons.join(" ") }) : tally.outcome();
   };
 
+  // The rules of the new scheme, as GET /rules?Schemes={id} gives them, with their content (src/client/rules.ts).
+  type TargetRule = { id: number; rule: Json };
+  const rulesOnScheme = async (schemeId: number): Promise<TargetRule[] | Stop> => {
+    const found = await getRules(reads, schemeId);
+    if (!found.ok) return { state: "failed", reason: `Assist could not read the rules of the new scheme. ${failureText(found.kind, "status" in found ? found.status : undefined)}` };
+    if (!Array.isArray(found.data)) return { state: "failed", reason: "Assist could not read the rules of the new scheme. The answer is not a list." };
+    return found.data.flatMap((rule) => (isObject(rule) && typeof rule.ruleId === "number" && Number.isSafeInteger(rule.ruleId) ? [{ id: rule.ruleId, rule }] : []));
+  };
+
+  // The rules (Task 11). Each rule is created on the new scheme with every id of its slots remapped through the import
+  // map (remap.ts): the insurer (0 stays 0), lookups in In_File and Not_In_File test values and in tokens, templates
+  // in DOCUMENTTEMPLATE_ID_ tokens, risk groups, and the condition and action types by the same id. An endorsement is
+  // named by its identifier and a document by its DocumentName, which stay as text. POST /rules/ takes one rule and
+  // gives the rule that Core reads again (RulesApi/BLL/RulesService.cs:25-29), which is the read-back.
+  //
+  // The resume identity: a rule has no name. The import map holds each created rule by its source id, saved at once
+  // after the create, before the next write. A second run reads each rule of the map and creates no rule again. Before
+  // the first create, the step reads the rules of the new scheme once. A rule there with the content of a rule to
+  // create, that the map does not have, stops the step: an earlier run may have created it and lost the save of the
+  // map. After a create with no clear answer, the step reads the rules again: one new rule with the content joins the
+  // map, and the step stops with "outcome unknown".
+  //
+  // A rule under any insurer that the target refuses (no R3) does not move. The step lists it with the reason and goes
+  // on, because Core refused it before the create.
+  const rulesStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
+    save();
+    const tally = new Tally();
+    const list = stepRecords(step, "rule").filter((record) => want(mappingKey("rule", record.unit.sourceId)));
+    if (list.length === 0 && only) return { state: "done", message: STEP_TEXT.onlyOther };
+    progress(step, 0, list.length);
+    const scheme = entryOf(map, schemeKey);
+    if (!scheme) return tally.outcome({ state: "failed", reason: "The import map has no scheme, so Assist created no rule." });
+    const mapped = targetsOf("rule");
+    let onScheme: TargetRule[] = [];
+    if (list.some((record) => !entryOf(map, mappingKey("rule", record.unit.sourceId)))) {
+      const read = await rulesOnScheme(scheme.targetId);
+      if (!Array.isArray(read)) return tally.outcome(read);
+      onScheme = read;
+    }
+    const differ: string[] = [];
+    for (const [at, record] of list.entries()) {
+      const label = `rule ${String(record.unit.sourceId)}`;
+      const shown = `Rule ${String(record.unit.sourceId)}`;
+      const key = mappingKey("rule", record.unit.sourceId);
+      const remapped = remapRecord(record, mapResolver(map));
+      if (!remapped.ok) return tally.outcome({ state: "failed", reason: STEP_TEXT.ruleBlocked(label, remapped.blocked) });
+      // The rule belongs to the new scheme. The export keeps schemeId with a slot, so remap gave the same id.
+      const body: Json = { ...(isObject(remapped.body) ? remapped.body : {}), schemeId: scheme.targetId };
+      const compare = (id: number, read: unknown) => {
+        const matches = sameRule(body, read);
+        tally.row(shown, ruleShape(body), ruleShape(read), matches);
+        if (!matches) differ.push(`${shown} (id ${id})`);
+      };
+      const known = entryOf(map, key);
+      if (known) {
+        const read = await getRule(reads, known.targetId);
+        if (!read.ok) return tally.outcome(read.kind === "http" && read.status === 404 ? missing(step, key, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, read.status)}` });
+        compare(known.targetId, read.data);
+        tally.kept.push(`${shown} (id ${known.targetId})`);
+        progress(step, at + 1, list.length);
+        continue;
+      }
+      const lost = onScheme.find((item) => !mapped.has(item.id) && sameRule(body, item.rule));
+      if (lost) return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.lostRule(label, lost.id) });
+      const refused = refusedBody(label, body, record);
+      if (refused) return tally.outcome({ state: "failed", reason: refused });
+      const result = await write(() => createRule(writes, body as RuleCreateBody));
+      if (!result.ok) {
+        if (result.kind === "invalid" && refusesAnyInsurer(body, result.issues)) {
+          tally.notMoved.push(`${STEP_TEXT.anyInsurer(label)}`);
+          progress(step, at + 1, list.length);
+          continue;
+        }
+        const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(result)}`;
+        if (result.kind === "invalid" || notSent(result)) return tally.outcome({ state: "failed", reason: `${reason} It was not created. Assist created no later rule of this step.` });
+        // The create may have left the rule. Read the rules of the new scheme for a new one with this content.
+        const after = await rulesOnScheme(scheme.targetId);
+        if (!Array.isArray(after)) return tally.outcome({ state: "outcome unknown", reason: `${reason} ${after.reason} The rule may exist on the target.` });
+        const before = new Set(onScheme.map(({ id }) => id));
+        const added = after.filter((item) => !before.has(item.id) && !mapped.has(item.id) && sameRule(body, item.rule));
+        if (added.length === 1) {
+          const id = added[0].id;
+          keep({ key, idKind: "rule", sourceId: record.unit.sourceId, name: shown, targetId: id, how: "created" });
+          tally.exists.push(`${shown} (id ${id})`);
+          return tally.outcome({ state: "outcome unknown", reason: `${reason} A rule with this content is now on the new scheme, id ${id}. Assist added it to the import map and did not create it again.` });
+        }
+        return tally.outcome({
+          state: "outcome unknown",
+          reason: `${reason} ${added.length === 0 ? "Assist found no new rule with this content on the new scheme." : `The new scheme has ${added.length} new rules with this content.`} Assist created no later rule of this step.`,
+        });
+      }
+      keep({ key, idKind: "rule", sourceId: record.unit.sourceId, name: shown, targetId: result.data.id, how: "created" });
+      mapped.add(result.data.id);
+      onScheme.push({ id: result.data.id, rule: result.data.record });
+      tally.exists.push(`${shown} (id ${result.data.id})`);
+      compare(result.data.id, result.data.record);
+      progress(step, at + 1, list.length);
+    }
+    if (differ.length > 0) return tally.outcome({ state: "failed", reason: STEP_TEXT.ruleDiffers(differ) });
+    return tally.outcome();
+  };
+
   const laterTask = async (): Promise<StepOutcome> => ({ state: "not run", message: STEP_TEXT.laterTask });
 
   const runs: StepFn[] = plan.steps.map((step) => {
@@ -1128,6 +1244,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         return { operation, run: questionSetStep(step) };
       case "publish":
         return { operation, run: publishStep(step) };
+      case "rules":
+        return { operation, run: rulesStep(step) };
       default:
         return { operation, run: laterTask };
     }
