@@ -114,6 +114,10 @@ export const DECISION_TEXT = {
   derivedMark: "Derived",
   derivedHad: (value: string) => `Code had worked out ${value}.`,
   acceptDerived: (value: string) => `Accept the value that code worked out, ${value}`,
+  // Task 9v: the model's value of a tick box whose column code cannot prove.
+  modelChose: "The model read the tick box. Code cannot prove it. Not accepted yet.",
+  modelMark: "Model",
+  acceptModel: (value: string) => `Accept the model's reading, ${value}`,
   accepted: "Accepted",
   changed: "Changed by you",
   clef: "Clef",
@@ -263,6 +267,7 @@ export function clefMark(score: number): string {
 type Proposal = { option: string; preselected: boolean; mark: string; accept: (shown: string) => string };
 
 function proposalOf(row: { clef: ClefView | null; derived?: DerivedView | null }): Proposal | null {
+  if (row.derived?.by === "model") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptModel };
   if (row.derived) return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.derivedMark, accept: DECISION_TEXT.acceptDerived };
   if (row.clef !== null) return { option: row.clef.option, preselected: row.clef.preselected, mark: clefMark(row.clef.score), accept: DECISION_TEXT.acceptClef };
   return null;
@@ -459,7 +464,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
         </span>
         {row.formName !== null && <code className="mono decision-row__form-name">{row.formName}</code>}
         {row.rowNumber !== null && <span className="decision-row__row">row {row.rowNumber}</span>}
-        <span className={open ? "decision-row__status" : "decision-row__status decision-row__status--done"}>{STATUS_TEXT[row.status]}</span>
+        <span className={open ? "decision-row__status" : "decision-row__status decision-row__status--done"}>{row.status === "derived-chose" && row.derived?.by === "model" ? DECISION_TEXT.modelChose : STATUS_TEXT[row.status]}</span>
       </div>
       {row.quotes.map((quote) => (
         <p key={quote.factId} className="decision-row__quote">

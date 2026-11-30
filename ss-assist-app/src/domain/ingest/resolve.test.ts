@@ -873,8 +873,11 @@ describe("resolveDecisions: a value that is only tick marks", () => {
 // Task 9v (Nic, 2026-11-30): code proves the column of a marked tick box. A reading that code cannot prove waits for
 // the person's accept, with the model's value preselected. All layouts are synthetic.
 describe("checkMapping and resolveDecisions: the column of a tick box", () => {
-  const PROVEN = ["Page 1", "Statement                     Yes     No", "Listed building               [ ]     [x]", "The business is not self contained  [ ]     [x]"].join("\n");
-  const UNPROVEN = ["Page 1", "Listed building               [ ]     [x]", "The business is not self contained  [ ]     [x]"].join("\n");
+  // The boxes stand at column 40 and column 48, under Yes and No.
+  const row = (label: string, boxes: string) => `${label.padEnd(40)}${boxes}`;
+  const BOXES = "[ ]     [x]";
+  const PROVEN = ["Page 1", row("Statement", "Yes     No"), row("Listed building", BOXES), row("The business is not self contained", BOXES)].join("\n");
+  const UNPROVEN = ["Page 1", row("Listed building", BOXES), row("The business is not self contained", BOXES)].join("\n");
   const tickSet = () =>
     setOf([
       page("Page1", [

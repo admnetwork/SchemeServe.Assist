@@ -112,7 +112,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
     return n === 0 ? [] : [`${n} ${n === 1 ? one : many}`];
   });
   const clefChoices = open.filter((item) => item.decision.clef?.preselected === true).length;
-  const derivedChoices = open.filter((item) => item.decision.derived !== null).length;
+  const derivedChoices = open.filter((item) => item.decision.derived !== null && item.decision.derived.by !== "model").length;
   const pageCount = review.pages.length;
   // The facts of the group that no question takes and that the person did not mark (Task 9n).
   const notMappedOpen = review.notMapped.filter((item) => ingest.notNeeded.get(item.id) !== item.issueKey).map((item) => item.id);

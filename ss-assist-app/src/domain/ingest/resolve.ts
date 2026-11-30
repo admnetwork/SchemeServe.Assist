@@ -2,7 +2,7 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
-import { isNumberControl, isTickMarks, type CheckedMapping } from "./check-mapping";
+import { isNumberControl, isTickMarks, TICK_READING_NOTE, type CheckedMapping } from "./check-mapping";
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
@@ -52,7 +52,9 @@ export type ClefRefusal = "not-in-list" | "placeholder" | "bad-score" | "no-opti
 // The value that code derived (derived.ts). value is the option value, or the number for a number question. computed
 // is the age, the years, or the year. note is the calculation as the review shows it. preselected is always true,
 // because code proved the value from the quote.
-export type DerivedView = { value: string; computed: number; note: string; preselected: boolean };
+// by "model": the model's value of a tick box whose column code cannot prove (Task 9v). computed is then null. The
+// person's accept gives the person's answer, because code proved nothing.
+export type DerivedView = { value: string; computed: number | null; note: string; preselected: boolean; by?: "model" };
 
 export type ClosedBy = "clef" | "person" | "derived";
 
@@ -61,7 +63,8 @@ export type Closed = { source: ClosedBy; answers: { name: string; value: string 
 
 export type DecisionDetail =
   // value is the fact's value that fits no option. derivation names the calculation that code makes from it (T9f).
-  | { kind: "misfit"; value: string; derivation?: Derivation }
+  // reading is true for a tick box whose column code cannot prove. value is then the model's value (Task 9v).
+  | { kind: "misfit"; value: string; derivation?: Derivation; reading?: true }
   // value is the fact's value. Code works out the number from it (T9f).
   | { kind: "derive"; value: string; derivation: Derivation }
   // targets are the questions that wait for the gate, each with the answer of the gate that shows it.
@@ -142,6 +145,7 @@ function rowOf(name: string): string {
 function messageOf(detail: DecisionDetail, control: DecisionControl): string {
   switch (detail.kind) {
     case "misfit":
+      if (detail.reading === true) return TICK_READING_NOTE;
       return control.kind === "no-options" ? "The question has no options, so no value can fit it." : "The value fits no option of the question. Pick the option that fits.";
     case "derive":
       return "The question takes a number that code works out from the fact. Check the number.";
@@ -276,6 +280,13 @@ export function resolveDecisions(
     const factIds = issue.factId === null ? [] : [issue.factId];
     switch (issue.kind) {
       case "misfit": {
+        // Task 9v: a tick reading that code cannot prove keeps the question's own control. The decision preselects the
+        // model's value for the person's accept, with no Clef call.
+        if (issue.reading === true) {
+          if (earlierFor(issue.name, "misfit", factIds) !== undefined) break;
+          add({ key: `misfit:${fold(issue.name)}`, name: issue.name, shape: shapeOf(issue.name, behaviours, false), factIds, detail: { kind: "misfit", value: issue.value, reading: true }, clefAllowed: false });
+          break;
+        }
         // A misfit beside a fitted answer of another fact is a conflict decision (review R1 of Task 9q).
         if (blocking.some((other) => other.kind === "conflict" && other.misfit === true && fold(other.name) === fold(issue.name))) break;
         if (earlierFor(issue.name, "misfit", factIds) !== undefined) break;
@@ -387,7 +398,7 @@ export function resolveDecisions(
     const derivedStale = isStale(closed, own);
     if (derivedStale) closed = null;
     // With no accept needed, the derived value closes the decision (DERIVED_NEEDS_ACCEPT).
-    if (closed === null && own.derived !== null && !needsAccept && item.shape.parts.length === 1) {
+    if (closed === null && own.derived !== null && own.derived.by !== "model" && !needsAccept && item.shape.parts.length === 1) {
       closed = { source: "derived", answers: [{ name: item.shape.parts[0]!.name, value: own.derived.value }] };
     }
     return {
@@ -469,6 +480,10 @@ function derivedOf(
   reference: ReferenceDate,
   labels: ReadonlyMap<string, ReadonlyMap<string, string>>,
 ): Pick<Decision, "derived" | "derivedRefused"> {
+  // Task 9v: the model's value of a tick reading that code cannot prove, for the person's accept.
+  if (item.detail.kind === "misfit" && item.detail.reading === true) {
+    return { derived: { value: item.detail.value, computed: null, note: TICK_READING_NOTE, preselected: true, by: "model" }, derivedRefused: null };
+  }
   const previous = previousAddressOf(item, facts, labels);
   if (previous !== null) return previous;
   const { detail } = item;
@@ -507,7 +522,8 @@ export function acceptClef(draft: QuoteDraft, decision: Decision): CloseResult {
 export function acceptDerived(draft: QuoteDraft, decision: Decision): CloseResult {
   if (decision.derived === null || decision.parts.length !== 1) return { ok: false, reason: "no-derived" };
   if (decision.closed?.source === "person" || draftAnswer(draft, decision.parts[0].name)?.source === "person") return { ok: false, reason: "closed-by-person" };
-  return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.derived.value, "derived") };
+  // A model's value of a tick box is the person's answer once the person accepts it (Task 9v).
+  return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.derived.value, decision.derived.by === "model" ? "person" : "derived") };
 }
 
 // The person's answer to a decision, or to one part of it. It replaces any answer of Clef. part names the answer name
