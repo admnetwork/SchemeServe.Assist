@@ -153,18 +153,25 @@ export type LabelledOption = { value: string; label: string };
 // never reads it in place of the label (review of T9f). A select prompt is left out. Any other option whose label does
 // not parse, or whose bounds do not fit the mode, refuses the whole set, because code cannot prove that it does not
 // hold the value.
+// Task 9p (Nic, 2026-11-30): when exactly two options hold the value, one an exact number N and one "N+" with the
+// same N, the exact number wins. So "N+" takes only the values above N. Any other overlap refuses.
 export function matchOption(value: number, options: readonly LabelledOption[], calendar: boolean): { ok: true; option: string } | { ok: false; reason: OptionRefusal } {
   const real = options.filter((option) => !isPlaceholder(option.value) && !isPlaceholder(option.label));
   if (real.length === 0) return { ok: false, reason: "options-unparsed" };
-  const fits: string[] = [];
+  const fits: { value: string; range: OptionRange }[] = [];
   for (const option of real) {
     const range = parseOptionLabel(option.label, calendar);
     if (range === null || !boundsFit(range, calendar)) return { ok: false, reason: "options-unparsed" };
-    if (holds(range, value)) fits.push(option.value);
+    if (holds(range, value)) fits.push({ value: option.value, range });
   }
   if (fits.length === 0) return { ok: false, reason: "no-option-fits" };
+  if (fits.length === 2) {
+    const exact = fits.find(({ range }) => range.min === value && range.max === value);
+    const plus = fits.find(({ range }) => range.min === value && range.max === null && !range.minOpen);
+    if (exact !== undefined && plus !== undefined) return { ok: true, option: exact.value };
+  }
   if (fits.length > 1) return { ok: false, reason: "many-options-fit" };
-  return { ok: true, option: fits[0]! };
+  return { ok: true, option: fits[0]!.value };
 }
 
 // True when the question asks a calendar year, such as the year built, and not a count of years.
@@ -191,9 +198,7 @@ export type DeriveInput = {
   yearQuestion: boolean;
 };
 
-// year-only-on-edge: a count from a year alone can be one too high. When the count minus one falls in another option,
-// or in no option, code cannot prove the option (review of T9f).
-export type DeriveRefusal = "value-unparsed" | "not-in-quote" | "after-reference" | "year-only-on-edge" | OptionRefusal;
+export type DeriveRefusal = "value-unparsed" | "not-in-quote" | "after-reference" | OptionRefusal;
 
 // value is the option value, or the number for a number question. computed is the age, the years, or the year.
 export type DeriveResult = { ok: true; value: string; computed: number; note: string } | { ok: false; reason: DeriveRefusal };
@@ -219,8 +224,6 @@ export function derive(input: DeriveInput): DeriveResult {
   const reference = readIso(input.reference.date);
   let computed: number;
   let note: string;
-  // True for a count from a year alone, which can be one too high.
-  let yearOnly = false;
   if (input.derivation === "age at inception") {
     const born = parseDate(input.value);
     if (born === null) return { ok: false, reason: "value-unparsed" };
@@ -244,21 +247,16 @@ export function derive(input: DeriveInput): DeriveResult {
       computed = wholeYears(date, reference);
       note = `${computed} ${computed === 1 ? "year" : "years"} ${onText(input.reference)}, from ${from}.`;
     } else {
-      // With a year alone, code counts the years from that year to the year of the reference date. The true count can
-      // be one less, so the note says that the count is approximate.
+      // With a year alone, code uses the underwriter convention: the year of the reference date less the year (Nic,
+      // 2026-11-30, Task 9p). This replaces the year-only-on-edge refusal of the review of T9f.
       computed = reference.year - year;
-      yearOnly = computed > 0;
-      note = `About ${computed} ${computed === 1 ? "year" : "years"} ${onText(input.reference)}, from ${from}. With a year alone, the count can be one too high.`;
+      note = `${computed} ${computed === 1 ? "year" : "years"} ${onText(input.reference)}, from ${from}: ${reference.year} less ${year}, the underwriter convention for a year alone.`;
     }
   }
   if (input.options === null) return { ok: true, value: String(computed), computed, note };
   const calendar = input.derivation === "years since" && input.yearQuestion;
   const match = matchOption(computed, input.options, calendar);
   if (!match.ok) return { ok: false, reason: match.reason };
-  if (yearOnly) {
-    const lower = matchOption(computed - 1, input.options, calendar);
-    if (!lower.ok || lower.option !== match.option) return { ok: false, reason: "year-only-on-edge" };
-  }
   return { ok: true, value: match.option, computed, note };
 }
 
