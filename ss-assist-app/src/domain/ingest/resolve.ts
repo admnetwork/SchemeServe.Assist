@@ -3,7 +3,7 @@ import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
 import { isNumberControl, isTickMarks, type CheckedMapping } from "./check-mapping";
-import { derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
+import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper } from "./rule-match";
@@ -447,7 +447,8 @@ function previousAddressOf(
 ): Pick<Decision, "derived" | "derivedRefused"> | null {
   const { detail, shape } = item;
   if (detail.kind !== "misfit" && detail.kind !== "derive" && detail.kind !== "required") return null;
-  if (!isPreviousAddressQuestion(shape.text) || shape.parts.length !== 1) return null;
+  // Review R1 of Task 9t: the question must also ask a count of years.
+  if (!isPreviousAddressQuestion(shape.text) || !asksYearCount(shape.text) || shape.parts.length !== 1) return null;
   const control = shape.control;
   let options: { value: string; label: string }[] | null = null;
   if (control.kind === "options") options = labelledOptions(item, control.options, labels);

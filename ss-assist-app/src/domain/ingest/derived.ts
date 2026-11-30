@@ -188,9 +188,9 @@ export function isYearQuestion(text: string | null): boolean {
 // a noun for a place (address, premises, location, site, place of business, pub, property, shop, unit), with at most
 // two words between them, or "previously" follows the noun. Code decodes HTML entities and splits a camelCase name
 // first (review R3).
-const EARLIER = String.raw`(?:previous|former|prior|last|old|earlier|previously)`;
+const EARLIER = String.raw`(?:previous|former|formerly|prior|last|old|earlier|previously\s+traded|previously|moved\s+from|relocated)`;
 const PLACE = String.raw`(?:address(?:es)?|premises|locations?|sites?|place\s+of\s+business|pubs?|propert(?:y|ies)|shops?|units?)`;
-const PREVIOUS_PLACE = new RegExp(String.raw`\b${EARLIER}\s+(?:[\p{L}'-]+\s+){0,2}?${PLACE}\b|\b${PLACE}\s+(?:[\p{L}'-]+\s+){0,2}?previously\b`, "iu");
+const PREVIOUS_PLACE = new RegExp(String.raw`\b${EARLIER}\s+(?:[\p{L}'-]+\s+){0,2}?${PLACE}\b|\b${PLACE}\s+(?:[\p{L}'-]+\s+){0,2}?(?:previously|formerly)\b`, "iu");
 const NAMED_ENTITIES: Readonly<Record<string, string>> = { nbsp: " ", amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", rsquo: "’", lsquo: "‘" };
 
 function plainQuestion(text: string): string {
@@ -297,44 +297,64 @@ export function derive(input: DeriveInput): DeriveResult {
 // A fact as previousAddressYears reads it: its label, its value, and its quote pieces.
 export type YearFact = { id: string; label: string; value: string; quote: string; quoteParts?: readonly string[] };
 
-// The start of the business: established, started, trading since, or incorporated (Task 9t).
-const BUSINESS_START = /\b(?:established|started|trading\s+since|incorporated)\b/iu;
+// The start of the business: established, started, or trading since (Task 9t). Review O1 removed incorporated: a
+// company can be incorporated before it trades.
+const BUSINESS_START = /\b(?:established|started|trading\s+since)\b/iu;
 // This place of the business: this address, these premises, or this location (Task 9t).
 const THIS_PLACE = /\b(?:this|these)\s+(?:address|premises|location)\b/iu;
 // Any noun for a place. A label of the start of the business names no place.
 const ANY_PLACE = new RegExp(String.raw`\b${PLACE}\b`, "iu");
 
-// The four-digit year that the fact value is, after a trim, when a quote piece of the fact holds it as a whole token.
+// The quote pieces of a fact as one text, with white space folded.
+function quoteText(fact: YearFact): string {
+  const pieces = fact.quoteParts !== undefined && fact.quoteParts.length > 0 ? fact.quoteParts : [fact.quote];
+  return foldWhiteSpace(pieces.join(" "));
+}
+
+// The four-digit year that the fact value is, after a trim, when the quote pieces of the fact hold exactly one
+// four-digit number, and it is that year, as a whole token (review R2 of Task 9t). A range such as "2019 - 2023", or
+// two years, refuses.
 function provenYear(fact: YearFact): number | null {
   const value = fact.value.trim();
   if (!/^\d{4}$/u.test(value) || Number(value) < 1000) return null;
   const pieces = fact.quoteParts !== undefined && fact.quoteParts.length > 0 ? fact.quoteParts : [fact.quote];
+  const found = pieces.flatMap((piece) => [...piece.matchAll(/(?<!\d)\d{4}(?!\d)/gu)].map((match) => match[0]));
+  if (found.length !== 1 || found[0] !== value) return null;
   return pieces.some((piece) => quoteHolds(piece, value)) ? Number(value) : null;
 }
 
 // 0 years at a previous address, proven by code (Task 9t, sub-task 1, Nic, 2026-11-30). When the business started at
 // this address in the year that it started, it traded at no previous address. The model does not infer it (review R4
-// of Task 9r). Code gives 0, or the option that holds 0, only when all of these are true:
-// - a fact whose label names the start of the business, and no place, gives a four-digit year;
-// - a fact whose label names the start at this address, these premises, or this location gives a four-digit year;
-// - each such fact gives a four-digit year that a quote piece of the fact holds, and all these years are equal;
-// - no fact has a label about a previous place (isPreviousAddressQuestion);
+// of Task 9r). The proof reads the quotes, never the labels of the model (review R2 of Task 9t). Code gives 0, or the
+// option that holds 0, only when all of these are true:
+// - the quote of a fact names the start of the business (established, started, trading since) and no place;
+// - the quote of another fact names the start and this address, these premises, or this location;
+// - the quotes of these facts are not one span: no quote holds another;
+// - the quote pieces of each such fact hold exactly one four-digit year, the fact value, and all these years are equal;
+// - no fact has a quote or a label about a previous place (isPreviousAddressQuestion);
 // - each fact of the decision is one of these facts.
-// In every other case code refuses with previous-address, and the person answers the question.
+// In every other case code refuses with previous-address, and the person answers the question. The note names the
+// facts by their labels, so that the person can find them in the review.
 export function previousAddressYears(input: { facts: readonly YearFact[]; factIds: readonly string[]; options: readonly LabelledOption[] | null }): DeriveResult {
   const refuse: DeriveResult = { ok: false, reason: "previous-address" };
   const starts: YearFact[] = [];
   const here: YearFact[] = [];
   for (const fact of input.facts) {
-    const label = foldWhiteSpace(fact.label);
-    if (isPreviousAddressQuestion(label)) return refuse;
-    if (!BUSINESS_START.test(label)) continue;
-    if (THIS_PLACE.test(label)) here.push(fact);
-    else if (!ANY_PLACE.test(label)) starts.push(fact);
+    const quote = quoteText(fact);
+    if (isPreviousAddressQuestion(foldWhiteSpace(fact.label)) || isPreviousAddressQuestion(quote)) return refuse;
+    if (!BUSINESS_START.test(quote)) continue;
+    if (THIS_PLACE.test(quote)) here.push(fact);
+    else if (!ANY_PLACE.test(quote)) starts.push(fact);
   }
   if (starts.length === 0 || here.length === 0) return refuse;
   const used = [...starts, ...here];
   if (!input.factIds.every((id) => used.some((fact) => fact.id === id))) return refuse;
+  for (const a of starts) {
+    for (const b of here) {
+      const [qa, qb] = [quoteText(a).toLowerCase(), quoteText(b).toLowerCase()];
+      if (qa.includes(qb) || qb.includes(qa)) return refuse;
+    }
+  }
   const years = new Set<number>();
   for (const fact of used) {
     const year = provenYear(fact);
@@ -348,6 +368,13 @@ export function previousAddressYears(input: { facts: readonly YearFact[]; factId
   const match = matchOption(0, input.options, false);
   if (!match.ok) return { ok: false, reason: match.reason };
   return { ok: true, value: match.option, computed: 0, note };
+}
+
+// True when the question asks a count of years: it names years, and it does not ask a calendar year (review R1 of
+// Task 9t). "What year did you leave your previous premises?" and "Annual rent at previous premises" are not counts.
+export function asksYearCount(text: string | null): boolean {
+  if (text === null || isYearQuestion(text)) return false;
+  return /\byears?\b/iu.test(plainQuestion(text));
 }
 
 // The local date of today as yyyy-MM-dd.

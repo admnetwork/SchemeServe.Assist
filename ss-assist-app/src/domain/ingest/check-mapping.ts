@@ -115,10 +115,16 @@ export function isNumberControl(controlType: string | null): boolean {
   return type !== null && NUMBER_TYPES.includes(type);
 }
 
-// True when the value holds only tick marks, "[x]" or "[ ]", and white space (Task 9t, sub-task 2). The transcript of a
-// PDF writes each tick box so. Marks are not a value: code cannot tell which option a marked box stands for.
+// True when the value holds only tick marks and white space, with at least one mark (Task 9t, sub-task 2, review O2
+// and N1). A mark is a bracket pair "[...]" or "(...)" with white space and at most one of x, X, ✓, ✔, ☐, ☑, ☒
+// inside, or one of ✓, ✔, ☐, ☑, ☒ alone. The transcript of a PDF writes each tick box as "[x]" or "[ ]". Marks are not a
+// value: code cannot tell which option a marked box stands for. White space alone is not marks: an empty value keeps
+// its own checks. A value of marks and words, such as "[x] Yes", is not marks only.
+const TICK_MARK = String.raw`(?:\[\s*[xX✓✔☐☑☒]?\s*\]|\(\s*[xX✓✔☐☑☒]?\s*\)|[✓✔☐☑☒])`;
+const TICK_MARKS = new RegExp(String.raw`^\s*${TICK_MARK}(?:\s*${TICK_MARK})*\s*$`, "u");
+
 export function isTickMarks(value: string): boolean {
-  return /^\s*(?:\[[xX ]\]\s*)+$/u.test(value);
+  return TICK_MARKS.test(value);
 }
 
 // Core checks the Postcode part of these types (VD:334-338, VD:375-405).

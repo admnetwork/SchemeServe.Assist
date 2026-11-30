@@ -329,7 +329,10 @@ describe("e3PromptHash", () => {
     // before task 9t. E3 did not run with it.
     expect(hash).not.toBe("d8be1ca9e27df458b676c5a2edddf47c28218ebaf85f065b866cf33b51422a42");
     // Task 9t, sub-task 2a: rule 12 of extract-facts, the value of a tick box is the word that the marked box stands
-    // for. The reply rule becomes rule 13. E3 has not run with this hash.
-    expect(hash).toBe("7d9687097f1c9353dca181352da5a0b3b8bdfe28c0c3cc4742302f61b06d8bb1");
+    // for. The reply rule becomes rule 13. The hash below is the hash before the review of task 9t. E3 did not run
+    // with it.
+    expect(hash).not.toBe("7d9687097f1c9353dca181352da5a0b3b8bdfe28c0c3cc4742302f61b06d8bb1");
+    // Review O3 of task 9t: rule 12 also changes rules 10 and 11 for a tick box. E3 has not run with this hash.
+    expect(hash).toBe("ce41760e0022bd2d5b49354254831d1dff38b115b90ecd268241caf51591749e");
   });
 });

@@ -878,7 +878,7 @@ Status: merged to `main` as `4b5b6b7` on 2026-11-30. Review fixes built, not mer
 
 #### Task 9t: Years at a previous address from two equal years, and tick marks as a value
 
-Status: built, not merged (branch `fix/slice-5-task-9t`, 2026-11-30). New E3 hash `7d968709…8bb1`. E3 has not run with it. Planned 2026-11-30. Nic agreed ("Yes").
+Status: merged to `main` as `ac08085` (2026-11-30). The review fixes are built on branch `fix/slice-5-task-9t-review`, not merged. New E3 hash `ce41760e…749e`. E3 has not run with it. Planned 2026-11-30. Nic agreed ("Yes").
 
 1. **Years at a previous address = 0, proven by code.** Nic (2026-11-30): when the business was established in the same year as it was established at this address, it has never traded at another address, so years at a previous address is 0. Code proves it; the model does not infer it (the Task 9r review removed the model rule). For a choice or number question that `isPreviousAddressQuestion` names (years at a previous address, premises, location), code gives 0 (or the option "0") as a worked-out value that the person accepts, like "years since", only when two facts give a four-digit year each, one whose label names the business's start (established, started, trading since, incorporated) and one whose label names this address (at this address, at these premises, at this location), and the two years are equal. The note names both facts. Any other case leaves the question for the person. Tests: equal years give 0; different years give nothing; one year only gives nothing; labels that do not name the start or this address give nothing.
 2. **Tick marks are not a value.** In Nic's labs run the model gave the CCTV fact the value "[x] [ ]", so the yes-only list of Task 9q did not apply and Clef put "No" first. (a) extract-facts: the value of a tick-box fact is the option word that the marked box stands for (for example Yes or No from the column header), never the marks; when code cannot tell, the value is the marks and the next point applies. (b) Code: a misfit or mapped value that is only tick marks (`[x]`, `[ ]`, white space) never goes to Clef and never to the body; the decision shows the fact and all options for the person. Tests for (a) the prompt text and E3 hash, (b) the guard.
@@ -905,6 +905,16 @@ Status: built, not merged (branch `fix/slice-5-task-9t`, 2026-11-30). New E3 has
 
 **Open points:**
 - A question about a previous address that is not required and that no fact maps to has no decision, so no 0 shows. Nic's labs run shows whether 2313yrstradeexpDB gets a decision.
+
+**Review fixes (2026-11-30):**
+- R1: the question must also ask a count of years (`asksYearCount`): its text names "year" or "years", and it is not a calendar year question (`isYearQuestion`). "What year did you leave your previous premises?" and "Annual rent at previous premises" get no 0.
+- R2: the proof reads the quotes, not the labels of the model. The quote pieces of the start fact name the start and no place. The quote pieces of the address fact name the start and this address, these premises, or this location. When one quote holds the other, the two facts are one span, and code refuses. The quote pieces of each fact hold exactly one four-digit number, the fact value, so a range such as "2019 - 2023" or two years refuses. A label or a quote about a previous place refuses. The note still names the facts by their labels, so that the person can find them.
+- O1: the earlier-place words also take formerly (before or after the place noun), moved from, relocated, and previously traded. The start words no longer take incorporated, because a company can be incorporated before it trades.
+- O2: `isTickMarks` also takes "[]", "[  ]", "(x)", "( )", the boxes ☐, ☑, ☒ and the ticks ✓, ✔, alone or in brackets. A value of marks and words, such as "[x] Yes", is not marks only, and keeps its path.
+- N1: white space alone is not tick marks. A value needs at least one mark, because an empty value keeps its own checks. The comment and this plan now say so.
+- O3: rule 12 says that it also changes rules 10 and 11 for a tick box: the quote holds the label and the marks, and the value is the option word. New E3 hash `ce41760e…749e`. The hash `7d968709…8bb1` stays as a `not.toBe`.
+- R3 (a tick reading that goes to the body) is not changed here. Task 9v builds Nic's decision.
+- Tests: RED commit `40de781`. After it, the E3 hash test has the new hash. Nic's labs run shows whether 2313yrstradeexpDB gets a decision.
 
 #### Task 18c: Vision model for PDF pages that are not read
 
