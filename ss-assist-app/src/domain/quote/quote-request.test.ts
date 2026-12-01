@@ -156,7 +156,7 @@ function issueSet() {
     page("Page1", [
       q("PolicyholderType", "DropDown"),
       q("RolloverYN", "Radio"),
-      q("Properties", "MultiPage", { columns: [col("Type", "Text"), col("Value", "Money")] }),
+      q("Properties", "MultiPage", { columns: [col("Type", "Text"), col("Value", "Money"), col("Location", "Address")] }),
       q("Extras", "Text", { columns: [col("Note", "Text")] }),
       q("Address", "Address"),
     ]),
@@ -200,6 +200,15 @@ describe("requestIssues", () => {
   it("gives no issue for a generated name of a composite question, or for a column of a question that is not multi-row", () => {
     const request = requestOf([answer("Address_AddressLine1"), answer("Extras_Note")]);
     expect(requestIssues(request, issueSet(), "new-business")).toEqual([]);
+  });
+
+  it("knows a generated name of a composite column of a multi-row question only with a row suffix", () => {
+    const known = requestOf([answer("Properties_Location_AddressLine1_Row#0"), answer("properties_location_postcode_row1")]);
+    expect(requestIssues(known, issueSet(), "new-business")).toEqual([]);
+    const bare = requestOf([answer("Properties_Location_AddressLine1")]);
+    expect(requestIssues(bare, issueSet(), "new-business")).toEqual([
+      { key: "name:properties_location_addressline1", kind: "unknown-name", name: "Properties_Location_AddressLine1" },
+    ]);
   });
 
   it("gives an issue for a row cell of a column that the set does not have", () => {
