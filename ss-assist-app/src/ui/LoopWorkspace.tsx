@@ -509,7 +509,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The import entry: never on live, and only while no scheme is open (artboard E07).
   // It is off while any run is in progress. With no scheme, the open status stays "opening", so compareOff is no guide.
   const canImport = !readOnly && environment !== "live";
-  const importOff = loop.busy || edit.busy || confirmer.running || view.kind === "running";
+  // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
+  const importOff = loop.busy || edit.busy || confirmer.running || importRun.running || view.kind === "running";
   const onImport =
     canImport && !scheme.subject
       ? () => {
