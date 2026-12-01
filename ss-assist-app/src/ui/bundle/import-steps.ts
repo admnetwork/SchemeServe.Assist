@@ -1394,10 +1394,11 @@ export async function readSchemeInsurers(reads: ApiClient, schemeId: number): Pr
 }
 
 // The watch of the done batches of a run (Task 12). A loaded batch is done when every step that holds its units
-// (plan.unitSteps, also a step of no batch), and each step that those steps depend on, finished with "done". A batch with a question-set step also needs the publish
-// step, when it is included, because Publish gives the ids of the risk groups. A batch is never done when a step of it
-// is left out, or when a unit of it is left out for any reason but a reference broken on the source: no later run can
-// move such a unit either. The returned function takes the state of each step as it finishes.
+// (plan.unitSteps, also a step of no batch), and each step that those steps depend on, finished with "done". A batch
+// with a question-set step also needs the publish step, when it is included, because Publish gives the ids of the risk
+// groups. A batch is never done when a step of it is left out, or when a unit of it is left out for any reason but a
+// reference broken on the source: no later run can move such a unit either. The returned function takes the state of
+// each step as it finishes.
 function doneBatchWatch(plan: ImportPlan, manifest: Manifest, records: readonly BundleRecord[], start: ImportMap, keep: (batch: { file: string; sha256: string }) => void): (n: number, state: StepState) => void {
   const unitBatch = new Map(manifest.units.map((unit) => [JSON.stringify([planUnitKey(unit), unit.part ?? null]), unit.batch]));
   const loaded = new Set(records.map((record) => unitBatch.get(JSON.stringify([planUnitKey(record.unit), record.unit.part ?? null]))));

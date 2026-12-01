@@ -44,6 +44,7 @@ export const IMPORT_TEXT = {
   notLoaded: (files: readonly string[]) =>
     `${plural(files.length, "batch file is", "batch files are")} not loaded and not done in the import map: ${and(files)}.`,
   onlyLoaded: "Import only these batches",
+  readAgain: "Read again",
   onlyLoadedNote: "The batch files that are not loaded stay out of this import. A later import can add them to the same scheme.",
   mapLoad: "Load an import map",
   checking: "Assist is checking the files against the manifest.",
@@ -609,9 +610,16 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
         />
       )}
       {built && laterRead?.status === "failed" && laterRead.schemeId === laterId && (
-        <p className="error" role="alert">
-          {laterRead.reason}
-        </p>
+        <div className="export-row">
+          <p className="error" role="alert">
+            {laterRead.reason}
+          </p>
+          {readLater && (
+            <button type="button" className="small-button" onClick={() => void readLater(laterRead.schemeId)}>
+              {IMPORT_TEXT.readAgain}
+            </button>
+          )}
+        </div>
       )}
       {plan && targetInsurers && (
         <ImportProposal

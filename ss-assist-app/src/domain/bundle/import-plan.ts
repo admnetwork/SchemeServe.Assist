@@ -523,9 +523,10 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
       left.set(unit.key, { by: "insurer", reason: PLAN_TEXT.insurer(mapping ? mapping.name || String(mapping.sourceId) : ""), causes: [] });
       continue;
     }
-    // Review R3: a later batch keeps the insurers of the scheme on the target. A unit under any other insurer is left out.
+    // Review R3: a later batch keeps the insurers of the scheme on the target. A unit that names any other insurer, in its
+    // insurerId or in another insurer slot, is left out, so that it never shows ready and then fails at run time.
     if (later && schemeInsurers) {
-      const off = unit.insurers.find((key) => {
+      const off = [...unit.insurers, ...unit.otherInsurers.map(({ key }) => key)].find((key) => {
         const id = insurerTarget(key);
         return id !== undefined && id !== 0 && !schemeInsurers.includes(id);
       });
