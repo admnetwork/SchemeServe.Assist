@@ -742,7 +742,23 @@ Fixes after the re-review of 2026-11-30:
 
 #### Task 12: A later batch
 
-**Description:** A batch that follows earlier batches loads the import map from browser storage or from the downloaded file. Its proposal adds to the scheme that the first batch created. The question-set step reads the saved set, adds the new pages and risk groups, and saves. Assist refuses a batch whose earlier batches are not in the map, and a target scheme that the map did not create.
+Status: built, branch feat/slice-7-later-batch, not merged. Nic's manual check on dev is open.
+
+Nic's decisions of 2026-12-01:
+
+- The question-set merge is dropped. The question set never splits, so it is always one batch, and a later batch never adds pages. A later batch skips each step whose batch the import map records as done.
+- The person starts a later batch with a subset: `manifest.json` and only the batch files to run now, as separate files or as a zip that holds only those. Assist skips each batch that the map records as done. Assist refuses the load and the proposal when a loaded batch depends (`dependsOn` in the manifest) on a batch that is neither loaded nor recorded done in the map. The panel names each missing batch file. The rule for a split lookup stays: the batches of all its parts load together.
+
+Decisions made while building:
+
+- **Map format.** The map gets an optional field `batches`: the file name and the manifest SHA-256 of each batch that a run completed. The format stays version 1, so a map from before Task 12 still loads. `parseImportMap` still refuses any field that it does not define, also inside `batches`.
+- **A done batch.** A run records a loaded batch as done when every step that holds its units, and each step that those steps depend on, ends with "done". A batch with the question-set step also needs the Publish step, when it is included, because Publish gives the risk-group ids. A batch is not done when one of its steps is left out, or when the person left out a unit of it, or a unit is left out because it depends on such a unit. A unit that is left out only because a reference is broken on the source does not stop the record, because no later run can move it either. A run that creates one missing item again records no batch.
+- **A later batch.** The plan is a later batch when the map holds the scheme as `created` and records as done a batch with a unit of the scheme (not a lookups batch only). Such a batch ran after the scheme step succeeded. The plan then has no insurer step and no scheme step, and an empty-lookup create that the map has already is not a step. The proposal names the scheme of the map and has no name or insurer edit.
+- **Ids.** A need whose item no unit of the plan creates, and that the map has, is resolved by the map. The map wins over the mapping review for each such id. The steps already take every target id from the map.
+- **Refusals.** The plan refuses a map of another bundle or environment, a scheme that the map records as `matched`, and each missing earlier batch. `checkBundle` takes the option `subset`: an absent batch file is not a problem unless another batch of its split-lookup group is loaded. Each loaded file still gets every check. The export keeps the strict check.
+- **Map file.** The panel has "Load an import map" under the bundle. It loads the downloaded map file of the bundle and the environment, and adds its entries and done batches to the map in this browser. Another target for one key refuses the whole file.
+
+**Description:** A batch that follows earlier batches loads the import map from browser storage or from the downloaded file. Its proposal adds to the scheme that the first batch created. Assist refuses a batch whose earlier batches are not in the map, and a target scheme that the map did not create.
 
 **Acceptance criteria:**
 - [ ] The later batch maps every id through the stored import map, and a test with offset target ids proves it.
