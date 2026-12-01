@@ -157,6 +157,8 @@ function issueSet() {
       q("PolicyholderType", "DropDown"),
       q("RolloverYN", "Radio"),
       q("Properties", "MultiPage", { columns: [col("Type", "Text"), col("Value", "Money")] }),
+      q("Extras", "Text", { columns: [col("Note", "Text")] }),
+      q("Address", "Address"),
     ]),
   ]);
 }
@@ -171,7 +173,7 @@ function answer(questionName: string, value = "x") {
 
 describe("requestIssues", () => {
   it("gives no issue for names of the set, without regard to case", () => {
-    const request = requestOf([answer("PolicyholderType"), answer("rolloveryn"), answer("PROPERTIES_TYPE")]);
+    const request = requestOf([answer("PolicyholderType"), answer("rolloveryn"), answer("PROPERTIES_TYPE_ROW#0")]);
     expect(requestIssues(request, issueSet(), "new-business")).toEqual([]);
   });
 
@@ -182,6 +184,21 @@ describe("requestIssues", () => {
 
   it("matches a _Row<n> and a _Row#<n> cell to its column", () => {
     const request = requestOf([answer("Properties_Type_Row0"), answer("properties_value_row#0"), answer("Properties_Type_Row#1"), answer("Properties_Value_Row12")]);
+    expect(requestIssues(request, issueSet(), "new-business")).toEqual([]);
+  });
+
+  it("gives an issue for a row suffix on a name that is not a column of a multi-row question", () => {
+    const request = requestOf([answer("RolloverYN_Row0"), answer("Extras_Note_Row#0"), answer("Properties_Row0")]);
+    expect(requestIssues(request, issueSet(), "new-business").map((issue) => issue.key)).toEqual(["name:rolloveryn_row0", "name:extras_note_row#0", "name:properties_row0"]);
+  });
+
+  it("gives an issue for a column of a multi-row question with no row suffix, because it is not a cell", () => {
+    const request = requestOf([answer("Properties_Type")]);
+    expect(requestIssues(request, issueSet(), "new-business")).toEqual([{ key: "name:properties_type", kind: "unknown-name", name: "Properties_Type" }]);
+  });
+
+  it("gives no issue for a generated name of a composite question, or for a column of a question that is not multi-row", () => {
+    const request = requestOf([answer("Address_AddressLine1"), answer("Extras_Note")]);
     expect(requestIssues(request, issueSet(), "new-business")).toEqual([]);
   });
 
@@ -218,6 +235,23 @@ describe("requestIssues", () => {
     expect(issues.map((issue) => issue.key)).toEqual(["name:nope1", "name:nope2", "date:inceptionDate"]);
     expect(leftOutNames(issues, new Set(["name:nope2", "date:inceptionDate"]))).toEqual(["Nope2"]);
     expect(leftOutNames(issues, new Set())).toEqual([]);
+  });
+});
+
+describe("a cover date that is not text", () => {
+  it("gives a cover-date issue, and the date is not sent", () => {
+    for (const value of [20261208, true, {}, ["2026-12-08"]]) {
+      const result = parseQuoteRequest(body(newBusiness({ InceptionDate: value, ExpiryDate: "2027-12-07" })), OPEN);
+      expect(result.ok).toBe(true);
+      if (!result.ok) continue;
+      expect(requestIssues(result.request, issueSet(), "new-business")).toEqual([{ key: "date:inceptionDate", kind: "cover-date", field: "inceptionDate" }]);
+      expect(requestCover(result.request)).toEqual({ expiryDate: "2027-12-07" });
+    }
+  });
+
+  it("gives no issue for a null cover date", () => {
+    const result = parseQuoteRequest(body(newBusiness({ InceptionDate: null })), OPEN);
+    expect(result.ok && requestIssues(result.request, issueSet(), "new-business")).toEqual([]);
   });
 });
 

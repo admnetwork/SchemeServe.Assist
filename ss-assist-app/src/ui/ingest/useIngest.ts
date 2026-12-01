@@ -148,8 +148,8 @@ export type QuoteInput = {
   // The facts of the review that are still open (Task 9n). They block Confirm, but not the check.
   openFacts: number;
   // The issues of a quote request that the person did not leave out (slice 5 Task 22). They block Confirm, but not the
-  // check. Absent counts as 0.
-  openRequestIssues?: number;
+  // check.
+  openRequestIssues: number;
   // The question set of the scheme. The proposed new client reads its Client.* questions (slice 5 Task 20).
   set: QuestionSet;
   adjustment?: AdjustmentQuote;

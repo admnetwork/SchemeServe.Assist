@@ -1,6 +1,6 @@
 import type { CoverField } from "../ingest/facts";
 import { characterCount, SUBMISSION_MAX_CHARACTERS } from "../ingest/submission";
-import { buildNameIndex } from "../question-set/names";
+import { buildNameIndex, type NameEntry } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
 import { rowName, type QuoteAnswer } from "./quote-answers";
 
@@ -11,7 +11,9 @@ import { rowName, type QuoteAnswer } from "./quote-answers";
 // In this task a body with CaseId is refused. Adjustment and renewal bodies come in Task 25.
 // The body and its answers stay in React state only. A refusal holds answer names and ids only, never a value.
 
-// cover holds the cover dates as written. requestIssues checks their form. clientId and agentId are the ids as written, when
+// cover holds the cover dates as written. requestIssues checks their form. coverNotText names each cover date that is
+// present but not a string, such as a number. Core binds DateTime? (NewQuoteRequest.cs:16-17), so such a date fails in
+// Postman. Assist gives it an issue and never sends it. clientId and agentId are the ids as written, when
 // they are whole numbers. nullNames are the names of the answers whose value is null. Assist leaves them out.
 export type QuoteRequest = {
   kind: "new-business";
@@ -19,6 +21,7 @@ export type QuoteRequest = {
   answers: QuoteAnswer[];
   nullNames: string[];
   cover: { inceptionDate?: string; expiryDate?: string };
+  coverNotText?: CoverField[];
   clientId?: number;
   agentId?: number;
 };
@@ -108,9 +111,13 @@ export function parseQuoteRequest(text: string, context: QuoteRequestContext): Q
   const cover: QuoteRequest["cover"] = {};
   const inception = field(parsed, "InceptionDate");
   const expiry = field(parsed, "ExpiryDate");
-  if (typeof inception === "string") cover.inceptionDate = inception;
-  if (typeof expiry === "string") cover.expiryDate = expiry;
+  const coverNotText: CoverField[] = [];
+  for (const [name, value] of [["inceptionDate", inception], ["expiryDate", expiry]] as const) {
+    if (typeof value === "string") cover[name] = value;
+    else if (present(value)) coverNotText.push(name);
+  }
   const request: QuoteRequest = { kind: "new-business", schemeId: context.schemeId, answers, nullNames, cover };
+  if (coverNotText.length > 0) request.coverNotText = coverNotText;
   const clientId = idOf(field(parsed, "ClientId"));
   const agentId = idOf(field(parsed, "AgentId"));
   if (clientId !== undefined) request.clientId = clientId;
@@ -133,7 +140,7 @@ export function requestNote(request: QuoteRequest): string {
 // The purpose of the open submission. Task 25 adds the issue of a cover date on a renewal body.
 export type RequestPurpose = "new-business" | "adjustment" | "renewal";
 
-// unknown-name: the set has no such name. cover-date: a cover date that Assist cannot read. same-cell: one body names the
+// unknown-name: the set has no such name. cover-date: a cover date that Assist cannot read, or that is not a string. same-cell: one body names the
 // same cell as <name>_Row<n> and as <name>_Row#<n>. names holds the _Row<n> name first.
 export type RequestIssue =
   | { key: string; kind: "unknown-name"; name: string }
@@ -164,10 +171,27 @@ export function readCoverDate(value: string): string | null {
   return inCalendar(date) ? date : null;
 }
 
-// The names of a set in lower case: the names of buildNameIndex, and the names that Core's serializer adds.
-function knownNames(set: QuestionSet): Set<string> {
+// True when the entry is a cell of a multi-row question: a column, or a generated name of a column. Such a name is
+// known only with a row suffix, and a row suffix is known only on such a name.
+function isCell(entry: NameEntry): boolean {
+  return entry.multiRow && entry.columnIndex !== null && (entry.kind === "column" || entry.kind === "composite");
+}
+
+// The names of a set in lower case, from buildNameIndex and the names that Core's serializer adds. cells holds the
+// names that take a row suffix. names holds the other names.
+function knownNames(set: QuestionSet): { names: Set<string>; cells: Set<string> } {
   const index = buildNameIndex(set);
-  return new Set([...index.entries, ...index.addedByCore].map((entry) => entry.name.toLowerCase()));
+  const names = new Set<string>();
+  const cells = new Set<string>();
+  for (const entry of [...index.entries, ...index.addedByCore]) (isCell(entry) ? cells : names).add(entry.name.toLowerCase());
+  return { names, cells };
+}
+
+// True when the set has the name: a cell with a row suffix, or another name with none.
+function isKnown(name: string, known: { names: Set<string>; cells: Set<string> }): boolean {
+  const lower = name.toLowerCase();
+  const base = lower.replace(ROW_SUFFIX, "");
+  return base === lower ? known.names.has(lower) : known.cells.has(base);
 }
 
 // The issues of a read body against the published set, in the order of the body: the names, then the cover dates.
@@ -182,7 +206,7 @@ export function requestIssues(request: QuoteRequest, set: QuestionSet, purpose: 
     if (PLAIN_ROW_SUFFIX.test(questionName)) plainRows.set(rowName(questionName).toLowerCase(), questionName);
   }
   for (const { questionName } of request.answers) {
-    if (!known.has(questionName.replace(ROW_SUFFIX, "").toLowerCase())) {
+    if (!isKnown(questionName, known)) {
       issues.push({ key: `name:${questionName.toLowerCase()}`, kind: "unknown-name", name: questionName });
     }
     const cell = questionName.toLowerCase();
@@ -191,7 +215,8 @@ export function requestIssues(request: QuoteRequest, set: QuestionSet, purpose: 
   }
   for (const field of ["inceptionDate", "expiryDate"] as const) {
     const value = request.cover[field];
-    if (value !== undefined && readCoverDate(value) === null) issues.push({ key: `date:${field}`, kind: "cover-date", field });
+    const notText = request.coverNotText?.includes(field) ?? false;
+    if (notText || (value !== undefined && readCoverDate(value) === null)) issues.push({ key: `date:${field}`, kind: "cover-date", field });
   }
   return issues;
 }
