@@ -904,6 +904,8 @@ Found on 2026-12-01, when Nic imported labs scheme 8258 into another master acco
 
 #### Task 16: Go back to the start view
 
+Status: done. Branch `feat/slice-7-start-view`, merged to `main` on 2026-12-01. Commits `e592d590` (RED), `dcd1166a`, then the review fixes `067893f6` (RED) and `f9d63602`. Start is also off while a request in words, a submission run, or an export read is in progress, and its title then gives the reason. The import run now has a `running` state, which turns off Start and "Import a bundle" while the run waits for its lock. Nic's manual check is open.
+
 **Description:** After the first open of a scheme, no control clears the subject. "Import a bundle" shows only with no subject (`src/ui/SubjectBar.tsx`), and the start cards show only with no subject and no proposal (`EmptyProposal` in `src/ui/LoopWorkspace.tsx`). So the person must reload the page to start a new import. Add a "Start" button to the subject bar. It clears the subject, the open case, and the proposal column, and shows the start cards again.
 
 **Acceptance criteria:**
@@ -927,6 +929,8 @@ Found on 2026-12-01, when Nic imported labs scheme 8258 into another master acco
 **Estimated scope:** Small
 
 #### Task 17: Make the lookup create clear in the mapping review
+
+Status: done. Branch `feat/slice-7-lookup-create-text`, merged to `main` on 2026-12-01. Commits `4feb7a1f` (RED), `b3822578`, then the review fixes `2be35f7e` (RED) and `efd859ed`. The row count adds the rows of all parts. A lookup with 0 rows says "The import creates it with its columns and no rows." and has no empty button. The rows text also shows after the person chooses "Create it from the bundle". Nic's manual check is open.
 
 **Description:** A held lookup with no match on the target has the state "create" with its rows. That is the default, so the row shows no button for it. The only create button on the row is "Create it empty, with its columns". Nic read that button as the create action, and the empty create removed the rows. After an empty create, the row hides "Create it from the bundle", because that button needs a state other than "create" (`src/ui/bundle/MappingReview.tsx`). Only Undo gets the full create back.
 
