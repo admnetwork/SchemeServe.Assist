@@ -518,6 +518,21 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           loop.showImport();
         }
       : undefined;
+  // "Start" in the subject bar (slice 7 Task 16). It clears the subject, the open case, and the proposal column, so the
+  // start cards show again. The proposals of the session stay. It shows while any of the three is open. It is off as
+  // "Import a bundle" is, and also while a request in words, a submission run, or an export read is in progress.
+  const ingestRuns = ingest.state.kind === "loading" || ingest.state.kind === "mapping" || ingest.retrying.size > 0;
+  const exportReads = scheme.subject !== undefined && exporter.stateFor(scheme.subject.schemeId).status === "reading";
+  const startOff = importOff || composerBusy || ingestRuns || exportReads;
+  const startShown = scheme.subject !== undefined || cases.openCase !== undefined || view.kind !== "empty";
+  const onStart = startShown
+    ? () => {
+        if (startOff || !loop.showStart()) return;
+        setFinding(false);
+        closeCase();
+        scheme.clear();
+      }
+    : undefined;
   let context = <NothingRead />;
   let proposal = <EmptyProposal onRules={findForRules} onImport={onImport} />;
   // Only the rules view and the find panel give a rail. Below 1000 their Context then collapses to the rail first.
@@ -887,6 +902,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         }
         onImport={onImport}
         importOff={importOff}
+        onStart={onStart}
+        startOff={startOff}
         onSessionEnded={onSessionEnded}
         finding={finding}
         onFinding={onFinding}
