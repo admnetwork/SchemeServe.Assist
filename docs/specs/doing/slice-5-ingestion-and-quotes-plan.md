@@ -727,7 +727,7 @@ Status: built on branch `fix/slice-5-unit-retry`, not merged. Planned and agreed
 
 #### Task 9p: A replacement that drops a value, a value on the first line of a wrapped label, and years since on a choice question
 
-Status: built, not merged (branch `fix/slice-5-task-9p`, 2026-11-30). Sub-task 3 follows Nic's decision of 2026-11-30 (see the build notes). Found in Nic's third labs run of the Heron pub presentation (case 16837811), after Task 9n, and reported by the slice 7 session at Nic's request.
+Status: done. Branch `fix/slice-5-task-9p`, merged to `main` on 2026-11-30 (`fccbcf32`). Sub-task 3 follows Nic's decision of 2026-11-30 (see the build notes). Found in Nic's third labs run of the Heron pub presentation (case 16837811), after Task 9n, and reported by the slice 7 session at Nic's request.
 
 1. **A replacement must name a mapped fact.** The model marked the client address "replaced" ("the client address and the premises address are the same"), but no fact of the run gave the premises address to a question, so the risk address stayed empty. The check (`check-mapping.ts`, case "replaced") only tests that the replacing fact is later in the list. New rule: a "replaced" disposition is valid only when the replacing fact has a mapped disposition, or is itself replaced by a fact that has one (follow the chain; a loop or a chain that ends in no mapped fact is invalid). Otherwise `bad-replacement`, and the fact stays open. Tests: replaced by a mapped fact passes; replaced by a not-relevant, not-mapped, clarified, or missing fact blocks; a chain; a loop.
 2. **A value on the first line of a wrapped label.** The transcript gives "Turnover (next twelve   200,000" then "months) (£):" on the next line. The model quoted the label first and the value last, so the 9j order check dropped the fact (Turnover, and two tick-box declarations). Extend extract-facts rule 11 from tick marks to any value: copy the value where the transcript writes it; when the label goes on after the value, the quote is the text up to and including the value, and the rest of the label is a quoteMore piece. Tests: the prompt text; a quote check on a synthetic wrapped label with the value on line 1 (the rule form passes, the label-then-value form is refused as today).
@@ -837,7 +837,7 @@ Status: merged to `main` as `7275a9f` (2026-11-30). The review fixes are built o
 
 #### Task 9s: Show the answer that puts a required question in play
 
-Status: merged to `main` as `4b5b6b7` on 2026-11-30. Review fixes built, not merged (branch `fix/slice-5-task-9s-review`). Planned 2026-11-30. Nic asked for it ("if this is caused by that answer we should make that link here for the user to see"). In his labs run, D4 "Employers Reference Number" (2313ERN) is Required only because 2313ERNexempt = No (mapped from "All employees … paid below PAYE threshold: No"). The decision does not say so, so the person cannot see that the ERN-exempt answer causes it.
+Status: merged to `main` as `4b5b6b7` on 2026-11-30. Review fixes merged to `main` on 2026-11-30 (branch `fix/slice-5-task-9s-review`, `d045b880`). Planned 2026-11-30. Nic asked for it ("if this is caused by that answer we should make that link here for the user to see"). In his labs run, D4 "Employers Reference Number" (2313ERN) is Required only because 2313ERNexempt = No (mapped from "All employees … paid below PAYE threshold: No"). The decision does not say so, so the person cannot see that the ERN-exempt answer causes it.
 
 **Build:**
 1. `in-play.ts`: for each question in play that a question trigger or a page trigger shows, record the trigger: the controlling question name(s) and the answer value(s) that made the rule true, in the order Core evaluates them (VD/IVS). A question that is always visible has no trigger. A rule that code cannot evaluate gives no reason (never a guessed reason). Only conditions that are true for the current answers count; for an OR, name the branch or branches that are true; for an AND, name every condition.
@@ -918,7 +918,7 @@ Status: merged to `main` as `ac08085` (2026-11-30). The review fixes are built o
 
 #### Task 9v: Code proves the column of a tick box
 
-Status: built, not merged (branch `fix/slice-5-task-9t-review`, 2026-11-30). No prompt changed, so the E3 hash stays `ce41760e…749e`. Planned 2026-11-30. Nic's decision of 2026-11-30 on review point R3 of Task 9t ("Code proves the column"). Today a mapped value of a tick-box fact goes to the body when the model read the column header, such as Yes for "CCTV [x] [ ]" under a header "Yes No". Code does not check that reading.
+Status: done. Branch `fix/slice-5-task-9t-review`, merged to `main` on 2026-11-30 (`180c886b`). No prompt changed, so the E3 hash stays `ce41760e…749e`. Planned 2026-11-30. Nic's decision of 2026-11-30 on review point R3 of Task 9t ("Code proves the column"). Today a mapped value of a tick-box fact goes to the body when the model read the column header, such as Yes for "CCTV [x] [ ]" under a header "Yes No". Code does not check that reading.
 
 1. **When the proof applies.** A mapped disposition of a fact whose quote pieces hold a tick box of the transcript (`[x]` or `[ ]`), when the fact value is not itself in a quote piece as a whole token, and the fact value is not tick marks only (Task 9t).
 2. **The proof.** Code finds the fact's quote in the submission at one place only, and reads the line that holds its boxes. Exactly one box of the quote span is marked. Code goes up from that line, at most a fixed number of lines with text, to the nearest line with no box that holds at least two option words (Yes, No, Y, N, N/A, in any order). A page marker ends the search with no header. A blank line does not end it. A box line whose boxes do not stand under the header words refuses the proof. Each box of the quote span must stand under its own header word: the nearest word of the header line by column centre, with no other word as near, and the box overlaps that word by column. The word above the marked box is the reading.
@@ -1011,7 +1011,7 @@ Status: built on branch `feat/slice-5-conventions`, not merged. Planned 2026-11-
 
 #### Task 9w: A blocked "of which" whole becomes a decision with the remainder to accept
 
-Status: built, not merged (branch `fix/slice-5-task-9w`, 2026-11-30). Planned 2026-11-30. Nic agreed ("yes build it"). In Nic's labs run, the contents fact "Unspecified Contents … Sum insured (£) 27,132" showed under "Facts with an issue" with "The value is not an amount of the fact. Code cannot prove it as an amount less its "of which" part." The row named neither the question (2313TradeContM), nor the model's value, nor the part, and its only action, "Mark as not needed", would drop the contents value with no decision (the question is not required). The proof was refused only because the next text line is the page footer, which holds numbers (Task 9r review R2).
+Status: done. Branch `fix/slice-5-task-9w`, merged to `main` on 2026-11-30 (`f49bf024`). Planned 2026-11-30. Nic agreed ("yes build it"). In Nic's labs run, the contents fact "Unspecified Contents … Sum insured (£) 27,132" showed under "Facts with an issue" with "The value is not an amount of the fact. Code cannot prove it as an amount less its "of which" part." The row named neither the question (2313TradeContM), nor the model's value, nor the part, and its only action, "Mark as not needed", would drop the contents value with no decision (the question is not required). The proof was refused only because the next text line is the page footer, which holds numbers (Task 9r review R2).
 
 **Build:**
 1. When a number answer of a fact is blocked by `sub-limit-value` (the Task 9r backstop or the whole-equals-A case), the review does not show the fact as a fact with an issue. It gives a decision on the question of the whole: the question name and text, the whole amount from the submission, the model's value, and the reason.
@@ -1042,7 +1042,7 @@ Status: built, not merged (branch `fix/slice-5-task-9w`, 2026-11-30). Planned 20
 
 #### Task 9x: A value on the first line of a wrapped label, the worked-out number in its box, and neutral convention texts
 
-Status: built, not merged (branch `fix/slice-5-task-9x`, 2026-11-30). Planned 2026-11-30. Nic: build it; hold all merges until he says.
+Status: done. Branch `fix/slice-5-task-9x`, merged to `main` on 2026-11-30 (`ccfa4fda`). Planned 2026-11-30. Nic: build it; hold all merges until he says.
 
 1. **Quote fold for a value on line 1 of a wrapped label.** In Nic's labs run the model dropped 12 facts. Each is a label that wraps to a second line, with its value on the first line: the transcript has "Year business established   2023" then "(yyyy):"; the model quoted "Year business established (yyyy): 2023" (the whole label, then the value). The quote check refuses it, because the text is not in that order. Code accepts this one reorder as a fold that it proves: the quote (or one quote piece) equals, after the existing white-space and colon folds, "<A> <B> <V>" where the submission has a line "<A> <gap> <V>" and the next line with text "<B>" (or B over two lines at most), V is the last item of line A's text (after a column gap), and nothing else of either line is left out or moved. Optional punctuation the model adds between B and V (":" or ": ") is the existing colon fold. The fact's location is the span from A to V. Tests: the pub forms ("Year business established 2023" / "(yyyy):", "Turnover (next twelve 200,000" / "months) (£):", "All employees (inc. LOSC, No" / "trainees, apprentices) paid" / "below PAYE threshold:", "Loss of Licence" ... "Sum insured (£) 100,000" across lines), refusals (V not on line A, a word of A or B left out, two values on line A, B not the next text line).
 2. **The worked-out number shows in its box.** A worked-out value on a number question (years since, of-which remainder) shows in the number input before acceptance, marked as not accepted; editing it is the person's own value. Today the box stays empty and only the note shows the value.
@@ -1070,7 +1070,7 @@ Status: built, not merged (branch `fix/slice-5-task-9x`, 2026-11-30). Planned 20
 
 #### Task 9y: A gate answer on a lookup question
 
-Status: built, not merged (branch `fix/slice-5-gate-lookup-answer`, 2026-11-30).
+Status: done. Branch `fix/slice-5-gate-lookup-answer`, merged to `main` on 2026-11-30 (`c2028178`).
 
 **Bug fix.** In Nic's labs run on scheme 7452, D1 was a gate on `PITrade`, a FileLookup question. About 25 facts waited for it. Nic answered "Architects". D1 then showed "Answered by you", but it still listed the facts as waiting. A new decision, "Invalid: PITrade", showed "This question is required for PITrade", and the mapped count went only from 2 to 3.
 
@@ -1091,7 +1091,7 @@ Status: built, not merged (branch `fix/slice-5-gate-lookup-answer`, 2026-11-30).
 
 #### Task 9z: Done decisions in their own group, and no repeated fact rows
 
-Status: built, not merged. Branch `feat/slice-5-done-group`, 2026-11-30. Planned 2026-11-30. Nic: "cleaner layout is probably the answer". When the person answers or accepts a decision, the decision stays in the list (so that the numbers D1, D2 ... do not change), and the fact that it settled also shows under its question in "Mapped facts", so the same fact shows twice and the list looks duplicated.
+Status: done. Branch `feat/slice-5-done-group`, merged to `main` on 2026-11-30 (`e6c52903`). Planned 2026-11-30. Nic: "cleaner layout is probably the answer". When the person answers or accepts a decision, the decision stays in the list (so that the numbers D1, D2 ... do not change), and the fact that it settled also shows under its question in "Mapped facts", so the same fact shows twice and the list looks duplicated.
 
 **Build:**
 1. The decisions list shows open decisions first. Decisions that are closed (answered by the person, accepted from Clef, a convention, or a worked-out value) move to a group "Done" at the end of the decisions, collapsed by default, one line each: the number, the question text and name, the value, and who gave it ("you", "Clef", "convention", "worked out by code"). Expanding a line shows the full decision row, so the person can change it; a changed decision that becomes open again moves back to the open list. The numbers never change.
@@ -1120,7 +1120,7 @@ Status: built, not merged. Branch `feat/slice-5-done-group`, 2026-11-30. Planned
 
 #### Task 9ab: Accepted values put questions out of play
 
-Status: built, not merged (branch `fix/slice-5-accepted-in-play`, 2026-11-30). Found in Nic's labs run on scheme 2313.
+Status: done. Branch `fix/slice-5-accepted-in-play`, merged to `main` on 2026-11-30 (`6545970c`). Found in Nic's labs run on scheme 2313.
 
 **Symptoms.**
 1. Nic accepted the worked-out value 3 on `2313yearstradingatthisaddress`. D17 "Invalid: PrevExperience" with Core's message "This question is required for PrevExperience" stayed. The trigger shows `PrevExperience` when the answer EQUALs 0, with the data type Decimal. An empty answer reads as 0.
@@ -1144,7 +1144,7 @@ Status: built, not merged (branch `fix/slice-5-accepted-in-play`, 2026-11-30). F
 
 #### Task 18f: A bundle drop (several files and the broker's email)
 
-Status: built, not merged (branch `feat/slice-5-bundle-drop`, 2026-11-30). Planned 2026-11-30. Nic: "let's get a bundle drop going". With the architects' form (Heron case 16846058) all form pages now read, but the inception date, the limit of indemnity, the largest contract and the claims details are in the other documents of the submission (the broker's email and a signed claims statement), which Assist does not read. A Heron case arrives as a bundle: the converted email (.msg), the proposal or market presentation, and other attachments.
+Status: done. Branch `feat/slice-5-bundle-drop`, merged to `main` on 2026-11-30 (`e2a9a757`). Planned 2026-11-30. Nic: "let's get a bundle drop going". With the architects' form (Heron case 16846058) all form pages now read, but the inception date, the limit of indemnity, the largest contract and the claims details are in the other documents of the submission (the broker's email and a signed claims statement), which Assist does not read. A Heron case arrives as a bundle: the converted email (.msg), the proposal or market presentation, and other attachments.
 
 **Build:**
 1. **Drop several files at once.** The drop accepts several files in one action (file picker with `multiple`, and a drop of several files), up to a total size limit. Accepted kinds: .txt, .md, .pdf, .docx (as today), plus .eml and .msg. An unknown kind is listed as "not read" with its name, and the others still read.
@@ -1186,7 +1186,7 @@ Status: built, not merged (branch `feat/slice-5-bundle-drop`, 2026-11-30). Plann
 
 #### Task 18g: vision for the unread pages of a PDF in a bundle
 
-Status: built, not merged (branch `feat/slice-5-bundle-vision`, 2026-11-30). Nic decided on 2026-11-30: a PDF in a bundle must get the same vision read of its pages not read as a PDF dropped alone. No page may be skipped silently. This closes the first open point of Task 18f.
+Status: done. Branch `feat/slice-5-bundle-vision`, merged to `main` on 2026-11-30 (`3f583ddc`). Nic decided on 2026-11-30: a PDF in a bundle must get the same vision read of its pages not read as a PDF dropped alone. No page may be skipped silently. This closes the first open point of Task 18f.
 
 **Build:**
 1. **Same job for each PDF.** Each PDF of a bundle, dropped or attached to an email, gets the detection of Task 18b and the vision job of Task 18c: the same limits, the same call time limit, the same reply check, and the same failure reasons.
@@ -1212,7 +1212,7 @@ Status: built, not merged (branch `feat/slice-5-bundle-vision`, 2026-11-30). Nic
 
 #### Task 9aa: Accept each answer of a fact with several answers
 
-Status: built, not merged. Branch `feat/slice-5-answer-picks`, 2026-11-30. Planned 2026-11-30, from Nic's need of 2026-11-30. A fact with more than one disposition that code cannot prove shows under "Facts with an issue" with the `many-dispositions` message, and blocks Confirm. Example: "Number of bedrooms let 0" maps to "Are there any guestrooms available to let?" = No and to a number of rooms = 0. Decision C of Task 9n refuses it, because one answer goes to a number question. The person can only mark the fact as not needed, which drops both answers, or comment.
+Status: done. Branch `feat/slice-5-answer-picks`, merged to `main` on 2026-11-30 (`5c64c35f`). Planned 2026-11-30, from Nic's need of 2026-11-30. A fact with more than one disposition that code cannot prove shows under "Facts with an issue" with the `many-dispositions` message, and blocks Confirm. Example: "Number of bedrooms let 0" maps to "Are there any guestrooms available to let?" = No and to a number of rooms = 0. Decision C of Task 9n refuses it, because one answer goes to a number question. The person can only mark the fact as not needed, which drops both answers, or comment.
 
 **Build:**
 1. When every disposition of such a fact is mapped, the fact becomes a decision of the new kind "Answers" (`answers`). The decision lists each proposed answer as its own row: the question text and name, the model's value, and the conversion.
@@ -1244,7 +1244,7 @@ Status: built, not merged. Branch `feat/slice-5-answer-picks`, 2026-11-30. Plann
 
 #### Task 9ac: Collapse the review when it is done, and tick marks as the value of a wrapped label
 
-Status: built, not merged (branch `feat/slice-5-review-collapse`, 2026-11-30). Planned 2026-11-30. Nic: "Can we get more collapse in these sections please it's annoying to navigate when you're done getting it valid".
+Status: done. Branch `feat/slice-5-review-collapse`, merged to `main` on 2026-11-30 (`11a69d62`). Planned 2026-11-30. Nic: "Can we get more collapse in these sections please it's annoying to navigate when you're done getting it valid".
 
 **Build:**
 1. **Groups that fold.** Each group below the decisions has a native `<details>` with a `<summary>` header: "Facts with an issue", "No question in this scheme takes these facts", "Facts that a failed unit may take", "Mapped facts" (its pages stay nested), and "Not relevant and replaced". The summary gives the group name and the counts, for example "No question in this scheme takes these facts (27, 27 marked)". A group starts open when a fact in it needs the person (an open fact). Else it starts collapsed. The counts update live. When the person resolves the last open fact of a group, the group stays as it is until the review is built again, so it does not close under the cursor. A new mapping applies the rule again.
@@ -1271,7 +1271,7 @@ Status: built, not merged (branch `feat/slice-5-review-collapse`, 2026-11-30). P
 
 #### Task 9ad: review duplicates, cover field labels, in-play rows
 
-Status: built, not merged (branch `feat/slice-5-review-duplicates`, 2026-11-30). Nic's pub run (scheme 2313) and a bundle run showed five defects in the review and its copy as text.
+Status: done. Branch `feat/slice-5-review-duplicates`, merged to `main` on 2026-11-30 (`9a097e41`). Nic's pub run (scheme 2313) and a bundle run showed five defects in the review and its copy as text.
 
 **What and why:**
 1. **Duplicate facts.** The one extract-facts call gave some facts twice: the same quote at the same line, with the same value. `readExtract` kept both, so each copy was mapped and shown, and each mapped copy said "Same answer from: <its own label>". `mergeSameFacts` (`facts.ts`) now keeps the first fact of each set of copies, before the units map the facts. So no disposition names a removed id. A copy has the same value, with white space folded, and the same span of each quote piece (`submissionLocator`). A quote that fits at more than one place stays, because code cannot prove one place. The first label stays. The extract call counts the copies in `merged`. The "Same answer from" list names each label once and never the fact of its own row.
@@ -1290,7 +1290,7 @@ Status: built, not merged (branch `feat/slice-5-review-duplicates`, 2026-11-30).
 
 #### Task 9ae: collapsed model calls and grouped context sources
 
-Status: built, not merged (branch `feat/slice-5-collapse-calls-and-sources`, 2026-11-30). Nic: the model calls take a lot of space with 10 or more units, and "our context panel isn't matching designs with allowing the info there to be seen if needed (i.e. behind a collapsed view)".
+Status: done. Branch `feat/slice-5-collapse-calls-and-sources`, merged to `main` on 2026-11-30 (`16daf771`). Nic: the model calls take a lot of space with 10 or more units, and "our context panel isn't matching designs with allowing the info there to be seen if needed (i.e. behind a collapsed view)".
 
 **Build:**
 1. **Model calls fold.** The "Model calls" part of "How the model mapped the submission" is a native `<details>` with the Task 9ac classes. The summary is one line, for example "Model calls: 12 calls, 4 retried, 0 failed, 4 min 12 s of model time in all". The calls are the rows of the list. "Retried" counts the units with a second call. "Failed" counts the units whose last call failed. The time is the sum of the durations of all calls, with the first call of each retried unit. Units run in parallel, so the sum is more than the wall time. The section starts open only when a unit failed for good. It keeps the open state of its first render. The list inside does not change.
@@ -1461,6 +1461,38 @@ Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. 
 
 **Dependencies:** none.
 **Estimated scope:** Small.
+
+#### Task 20: Propose the new client
+
+Status: planned 2026-12-01. Nic decided on 2026-11-30: when no client matches the submission, Assist proposes the new client from the submission, and only Confirm creates it. On 2026-12-01 Nic agreed that Assist does not call `POST /clients` for this (spec A3 stays).
+
+**Facts from Core** (`../SchemeServe.Core`, QA is `SchemeServe.QuoteApi`, CL is `SchemeServe.ClientsApi`):
+- `POST /clients` is the `Post` of `CrudController` (`BaseApi/Controllers/CrudController.cs:150-182`). It has no validation and no duplicate check. The data layer only sets a unique client reference (`CL/DAL/ClientsData.cs:38-44`, `:94-113`).
+- A new quote with no `ClientId` creates the client from the `Client.*` answers (`QA/BLL/CaseRecordCreationService.cs:652`, `:1130-1236`): address, business description, contact name, date of birth, email, mobile, phone, company name. The email address goes to the client by a second call (`:1226-1234`).
+- A new quote with a `ClientId` updates that client from the same answers (`:636`, `:843`).
+- The name rule (`:1170-1222`): when the question set has a `Client.ContactName` question, the name is "Title Firstname Surname", also for a business, and the company name is not used. When that question has no answer, the name holds only spaces. With no contact name question, the name is the company name. With no name, it is `TEMP`.
+
+**Why no `POST /clients`:** a separate create followed by a quote with `ClientId` makes Core update the new client again from the answers (`:636`). When the quote then fails, a client stays with no case. The quote create is one write.
+
+**Build:**
+1. **The proposed client.** `proposedClient(questionSet, answers)` in `src/domain/quote/` gives the client fields exactly as `GenerateClientFromAnswers` makes them, with the same order of the questions, the same sub-question names (`control-types.ts`), and the same name rule. It gives an issue `client-temp` when the name is `TEMP`, and `client-blank-name` when the name holds only spaces. Each blocks Confirm when no client is picked. A name from a contact name question when the set also has a company name answer gives the note "The platform names the client by the contact name, not by the company name."
+2. **Search first.** When the proposal shows with no client picked, Assist runs the slice 4 client search once with the proposed name. The matches show as possible matches, each with a Pick button. Assist never picks a client. With no name, no search goes.
+3. **The new client card.** With no pick, the client row of "Who the quote is for" (artboard S06) shows "No client matches. Confirm creates this client:" (or "None picked. Confirm creates this client:" when matches show), then the fields of step 1 that have a value. The card has no edit control: the person changes an answer, and the card follows. After Confirm the card is locked.
+4. **Read back.** After a new quote, Assist reads the client of the new case (`GET /clients/{id}`, `src/client/clients.ts`) and compares the fields with the card. A difference shows in the result as "The platform made the client differently: <field>". It does not change done, held, or failed.
+
+**Acceptance criteria:**
+- [ ] `proposedClient` has a test for each branch of `:1130-1236`: address with and without postcode, contact name, contact name with no answer, company name, no name, date of birth that parses and that does not, email, phone, mobile, business description.
+- [ ] Confirm is blocked with `client-temp` or `client-blank-name` and no pick, and is not blocked after a pick.
+- [ ] One search goes with the proposed name. No search goes with no name. No automatic pick.
+- [ ] The card shows only fields with a value, and follows a changed answer.
+- [ ] The read-back shows a field that differs, and shows nothing when all fields agree.
+- [ ] No `POST /clients` in `src/`.
+- [ ] No case or client data in a test or a doc: synthetic names only.
+
+**Verification:** `pnpm test`, `pnpm build`. Nic: a new business quote on dev for scheme 2313 and 7452 with no client picked shows the card, and the new case has that client.
+**Dependencies:** Task 12 (the quote write and the read-back) and Task 14 (the new business proposal).
+**Files likely touched:** `src/domain/quote/proposed-client.ts` (new), `src/ui/ingest/ClientAgentPick.tsx`, `src/ui/ingest/useQuoteWrite.ts`, `src/domain/quote/quote-read-back.ts`, the spec, `design/README.md`.
+**Estimated scope:** Medium.
 
 #### Task 19: Docs
 
