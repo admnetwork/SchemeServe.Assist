@@ -69,7 +69,7 @@ An answer with a null `value` is left out with a note and no issue. Core then fa
 
 These apply to new business only. Each read runs once, when the body is read.
 
-- `ClientId`: `getClient` (`GET /clients/{id}`). On success the client picker shows that client. On a 404 the note says "Client <id> does not exist on <environment>. Assist left it out." On another failure the note says that Assist could not read the client and left it out.
+- `ClientId`: `getClient` (`GET /clients/{id}`). On success the client picker shows that client. On a 404 the note says "Client <id> does not exist on <environment>, or you cannot see it. Assist left it out." Core gives 404 also for a record that the person may not see (`SchemeServe.BaseApi/Controllers/CrudController.cs:54-59`). While the read runs, the note has "Leave out". On another failure the note says that Assist could not read the client and left it out.
 - `AgentId`: a new `getAgent` (`GET /agents/{id}`, `SchemeServe.AgentsApi/Controllers/AgentsController.cs:57`). The same rules apply.
 - The person can change or clear each pick. Core still checks whether the caller may name the agent (`CRCS:143-153`).
 

@@ -84,6 +84,8 @@ Status: done. Commits `746930e7` (RED), `ba6a277e`, `734bec18`, `4d0a2550`. Revi
 
 #### Task 23: The client and agent reads
 
+Status: done. Commits `f6b7327a` (RED), `8b24c10b`, `efa6f935`. Review: one Required point fixed, a prefilled client or agent now shows the bad client or bad broker mark (`getClientRow` reads `clientRef` and `badClient`). Added: Leave out on the reading note, so a read that hangs cannot block the proposal. The 404 note also says "or you cannot see it", because Core gives 404 for a record the person may not see (`CrudController.cs:54-59`).
+
 **Description:** `src/client/agents.ts` gets `getAgent` (`GET /agents/{id}`, `SchemeServe.AgentsApi/Controllers/AgentsController.cs:57`). Check the reply shape in Core before the parser. For a new business body with `ClientId`, `useQuoteWrite` reads the client once with `getClient`. On success the client picker shows it. On a 404, or another failure, a note shows the text of the spec and no `clientId` is sent. The same rules apply to `AgentId`. The person can change or clear each pick. The reset on a new submission in `useQuoteWrite` must not clear the prefill of the same submission.
 
 **Acceptance criteria:**
