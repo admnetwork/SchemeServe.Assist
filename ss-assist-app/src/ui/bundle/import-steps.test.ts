@@ -1792,6 +1792,7 @@ describe("importRuns: a later batch (Task 12)", () => {
     const batchOf = new Map(LATER_MANIFEST.units.map((unit) => [JSON.stringify([unit.kind, unit.sourceId, unit.part ?? null]), unit.batch]));
     const records = RECORDS_6.filter(({ unit }) => QS_ONLY.has(batchOf.get(JSON.stringify([unit.kind, unit.sourceId, unit.part ?? null])) ?? ""));
     const first = await run(core, laterSetup(records, undefined), emptyImportMap(LATER_MANIFEST.bundleId, "dev"));
+    expect(core.publishedSets.size).toBe(0);
     expect(doneFiles(first.map)).toEqual(["lookups-1.json", "lookups-2.json", "question-set-1.json", "templates-1.json"]);
     expect(entryOf(first.map, mappingKey("risk-group", 11))).toBeUndefined();
     const map = newSession(first.map);
@@ -1805,7 +1806,9 @@ describe("importRuns: a later batch (Task 12)", () => {
     const before = core.posts.length;
     const { stateOf, map: after } = await run(core, second, map);
     expect(stateOf("publish")?.state).toBe("done");
-    expect(core.posts.slice(before).map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/questionsets/scheme/{id}:publish", "/rules/"]);
+    // The fake lists a POST with a body only. Publish has no body, so the published set proves it.
+    expect(core.publishedSets.has(entryOf(map, mappingKey("scheme", 501))?.targetId ?? 0)).toBe(true);
+    expect(core.posts.slice(before).map(({ path }) => path)).toEqual(["/rules/"]);
     const groupId = entryOf(after, mappingKey("risk-group", 11))?.targetId;
     expect(groupId).toBeDefined();
     const [{ body }] = rulePosts(core, before);

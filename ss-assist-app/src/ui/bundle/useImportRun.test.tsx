@@ -24,7 +24,7 @@ function fileOf(map: ImportMap) {
   return { name, size: bytes.byteLength, arrayBuffer: async () => bytes.slice().buffer };
 }
 
-function hook(storage: Pick<Storage, "getItem" | "setItem">, handler = () => json(404, {})) {
+function hook(storage: Pick<Storage, "getItem" | "setItem">, handler: (url: string) => Response = () => json(404, {})) {
   const fake = fakeFetch(handler);
   return renderHook(() => useImportRun({ session: session(), fetch: fake.fetch, confirmer: {} as never, storage, locks: undefined as never }));
 }

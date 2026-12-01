@@ -13,7 +13,7 @@ import type { Proposal } from "../../domain/proposal";
 import type { ConfirmRun, useConfirm } from "../useConfirm";
 import { downloadFile } from "./download";
 import { importResultMarkdown } from "./import-result";
-import { importRuns, type ImportProgress, type MissingItem } from "./import-steps";
+import { importRuns, readSchemeInsurers, type ImportProgress, type MissingItem } from "./import-steps";
 import { browserLocks, withRunLock, type LockManagerLike } from "./run-lock";
 
 // The run of an import proposal, slice 7 Task 10. Only the person's Confirm calls start. It loads the import map of
@@ -59,11 +59,20 @@ type Options = {
 // The result of the last load of an import map file, for the panel.
 export type MapFileNote = { ok: boolean; text: string };
 
+// The largest import map file that Assist reads (review O5). A map holds ids and names only: 5 MB holds far more items
+// than a scheme of 2,745 units gives.
+export const MAP_FILE_MAX_BYTES = 5 * 1024 * 1024;
+
+// The read of the insurers of the scheme of a later batch (review R3).
+export type LaterRead = { status: "reading"; schemeId: number } | { status: "ready"; schemeId: number; insurers: number[] } | { status: "failed"; schemeId: number; reason: string };
+
 export const MAP_FILE_TEXT = {
+  tooLarge: "This file is larger than 5 MB, so it is not an import map of Assist. Assist did not read it.",
   notMap: "This file is not an import map that Assist can read. Load the import-map JSON file that Assist downloaded.",
   other: (bundleId: string, environment: string) =>
     `This import map is of another bundle or another environment. Load the import map of bundle ${bundleId} on ${environment}.`,
-  conflict: "This import map names another target for an item than the import map in this browser. Assist kept the map in this browser. Check both maps.",
+  conflict:
+    "For one or more items, this import map names a target that differs from the import map in this browser, or a batch file with another hash. Assist kept the map in this browser. Check both maps.",
   busy: "A run is going. Load the import map after it finishes.",
   loaded: (items: number, batches: number) =>
     `Assist loaded the import map: ${items === 1 ? "1 item" : `${items} items`}, ${batches === 1 ? "1 batch" : `${batches} batches`} done. It is in this browser now.`,
@@ -84,6 +93,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   // False after browser storage refused a save of the map. The panel then asks for the download.
   const [saved, setSaved] = useState(true);
   const [mapFile, setMapFile] = useState<MapFileNote | undefined>(undefined);
+  const [later, setLater] = useState<LaterRead | undefined>(undefined);
   const runs = useRef(0);
   const savedRef = useRef(true);
   // A ref, so that a second click before the next render finds the first run (review O6).
@@ -105,26 +115,48 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     [storage],
   );
 
-  // The import map of the bundle on the environment: the stored map, else the map of this page (Task 12).
+  // The import map of the bundle on the environment, as run() reads it: the stored map, else the map of this page. The
+  // map of this page wins when browser storage refused a save of it (review O3).
   const mapFor = useCallback(
     (bundleId: string, environment: ImportPlan["environment"]): ImportMap | undefined => {
       const held = mapRef.current;
-      return loadImportMap(storage, bundleId, environment) ?? (held && held.bundleId === bundleId && held.environment === environment ? held : undefined);
+      const own = held && held.bundleId === bundleId && held.environment === environment ? held : undefined;
+      const stored = loadImportMap(storage, bundleId, environment);
+      return savedRef.current ? (stored ?? own) : (own ?? stored);
     },
     [storage],
+  );
+
+  // Read the insurers of the scheme of the map, for the proposal of a later batch (review R3). A read only.
+  const readLater = useCallback(
+    async (schemeId: number): Promise<void> => {
+      setLater({ status: "reading", schemeId });
+      const read = await readSchemeInsurers(queue.reads({ isCurrent: () => true }), schemeId);
+      setLater(read.ok ? { status: "ready", schemeId, insurers: read.ids } : { status: "failed", schemeId, reason: read.reason });
+    },
+    [queue],
   );
 
   // Load the downloaded import map of an earlier session (Task 12). The map must be of this bundle and environment. Its
   // entries and done batches join the map in this browser. Another target for one key refuses the whole file.
   const loadMapFile = useCallback(
-    async (file: LoadedFile, bundleId: string, environment: ImportPlan["environment"]): Promise<ImportMap | undefined> => {
+    async (file: LoadedFile & { size?: number }, bundleId: string, environment: ImportPlan["environment"]): Promise<ImportMap | undefined> => {
       if (running.current) {
         setMapFile({ ok: false, text: MAP_FILE_TEXT.busy });
         return undefined;
       }
+      if (file.size !== undefined && file.size > MAP_FILE_MAX_BYTES) {
+        setMapFile({ ok: false, text: MAP_FILE_TEXT.tooLarge });
+        return undefined;
+      }
       let text: string;
       try {
-        text = new TextDecoder().decode(await file.arrayBuffer());
+        const bytes = await file.arrayBuffer();
+        if (bytes.byteLength > MAP_FILE_MAX_BYTES) {
+          setMapFile({ ok: false, text: MAP_FILE_TEXT.tooLarge });
+          return undefined;
+        }
+        text = new TextDecoder().decode(bytes);
       } catch {
         setMapFile({ ok: false, text: MAP_FILE_TEXT.notMap });
         return undefined;
@@ -279,11 +311,12 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     setMissing([]);
     setSaved(true);
     setMapFile(undefined);
+    setLater(undefined);
     savedRef.current = true;
     last.current = undefined;
   }, []);
 
-  return { state, map, saved, missing, mapFile, show, mapFor, loadMapFile, start, recreate, download, downloadResult, forget, clear };
+  return { state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear };
 }
 
 export type ImportRunner = ReturnType<typeof useImportRun>;

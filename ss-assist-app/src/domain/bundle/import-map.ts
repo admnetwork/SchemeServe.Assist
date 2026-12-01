@@ -58,9 +58,11 @@ export function addEntry(map: ImportMap, entry: ImportMapEntry): ImportMap {
   return { ...map, entries: [...map.entries, { key: entry.key, idKind: entry.idKind, sourceId: entry.sourceId, name: entry.name, targetId: entry.targetId, how: entry.how }] };
 }
 
-// The map with the batch recorded as done. A batch that the map has already gives the same map.
+// The map with the batch recorded as done. A batch that the map has already gives the same map. Another hash for a file
+// that the map has throws, because one file has one hash (review O4).
 export function addDoneBatch(map: ImportMap, batch: DoneBatch): ImportMap {
   if (isBatchDone(map, batch)) return map;
+  if ((map.batches ?? []).some(({ file }) => file === batch.file)) throw new Error(`The import map already records ${batch.file} with another hash.`);
   return { ...map, batches: [...(map.batches ?? []), { file: batch.file, sha256: batch.sha256 }] };
 }
 
@@ -70,17 +72,17 @@ export function isBatchDone(map: ImportMap, batch: DoneBatch): boolean {
 }
 
 // The stored map with the entries and the done batches of a loaded map added (Task 12: the person loads the downloaded
-// file in a new session). Undefined when the maps are of another bundle or environment, or name another target for one
-// key.
+// file in a new session). Undefined when the maps are of another bundle or environment, name another target for one
+// key, or name another hash for one batch file.
 export function mergeImportMaps(stored: ImportMap, loaded: ImportMap): ImportMap | undefined {
   if (stored.bundleId !== loaded.bundleId || stored.environment !== loaded.environment) return undefined;
   let map = stored;
   try {
     for (const entry of loaded.entries) map = addEntry(map, entry);
+    for (const batch of loaded.batches ?? []) map = addDoneBatch(map, batch);
   } catch {
     return undefined;
   }
-  for (const batch of loaded.batches ?? []) map = addDoneBatch(map, batch);
   return map;
 }
 

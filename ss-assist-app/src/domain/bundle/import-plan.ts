@@ -37,6 +37,9 @@ export type ImportEdits = {
   leftOutUnits: readonly string[];
   // True to publish the saved question set. Off by default (Nic, 2026-11-29).
   publish: boolean;
+  // Task 12, review R1: true when the person chose "Import only these batches", so that the batch files that are neither
+  // loaded nor done stay out. Without it, such files block the proposal.
+  onlyLoaded?: boolean;
 };
 
 export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], leftOutSteps: [], leftOutUnits: [], publish: false };
@@ -124,7 +127,13 @@ export type ImportPlan = {
   issues: Issue[];
   ready: boolean;
   // Task 12: the scheme that an earlier run of the bundle created, when this plan adds to it.
-  later?: { schemeId: number; schemeName: string };
+  // `insurers` holds the target insurers of that scheme, read from the target (review R3).
+  later?: { schemeId: number; schemeName: string; insurers?: number[] };
+  // Task 12, review R1: the batch files of the manifest that are neither loaded nor done in the import map.
+  notLoaded: string[];
+  // Task 12, review O1: the steps (by n) that hold each unit of the plan, by planUnitKey. A held lookup that the person
+  // creates empty is held by the empty-lookups step.
+  unitSteps: Record<string, number[]>;
 };
 
 export type ImportPlanInput = {
@@ -141,6 +150,8 @@ export type ImportPlanInput = {
   settingsReadable: boolean;
   // Task 12: the import map of the earlier runs of this bundle on this environment.
   map?: ImportMap;
+  // Task 12, review R3: the target insurers of the scheme of the map, which the panel reads before a later batch.
+  schemeInsurers?: readonly number[];
 };
 
 // One key for each unit, without the part, so that the parts of a split lookup are one unit.
@@ -162,9 +173,16 @@ export const PLAN_TEXT = {
   you: "You left out this unit.",
   youStep: (n: number) => `You left out step ${n}.`,
   nothing: "No step is included, so the import has nothing to do.",
-  otherMap: "The import map is of another bundle or another environment. Load the import map of this bundle on this environment, or start a new import map.",
+  otherMap: "The import map is of another bundle or another environment. Load the import map of this bundle on this environment, or press Start a new import map under Import map.",
   mapScheme: (id: number) =>
-    `The import map names scheme ${id} as matched, not as created by an earlier run of this bundle. A later batch adds only to the scheme that the first batch created. Start a new import map.`,
+    `The import map names scheme ${id} as matched, not as created by an earlier run of this bundle. A later batch adds only to the scheme that the first batch created. Press Start a new import map under Import map.`,
+  notLoaded: (files: readonly string[]) =>
+    `${and(files)} ${files.length === 1 ? "is" : "are"} not loaded and not done in the import map. Choose Import only these batches to import the loaded batches alone, or load the missing batch files.`,
+  notLoadedOne: (file: string) => `${file} is not loaded and not done in the import map. The import leaves out its units.`,
+  schemeInsurers: (id: number) => `Assist has not read the insurers of scheme ${id} on the target. A later batch keeps the insurers of that scheme.`,
+  notOnScheme: (name: string, id: number) => `The scheme ${id} on the target does not have the insurer ${name}. An earlier run removed it, or it was not on the scheme.`,
+  publishLater: (groups: readonly string[]) =>
+    `Publish is required. The loaded batches name risk group ${and(groups)} by id, and the import map has the saved question set with no id for ${groups.length === 1 ? "it" : "them"}. The import publishes the saved set, reads the ids by exact name, and then creates the rules. The scheme ends published.`,
   earlierBatches: (items: readonly { file: string; missing: readonly string[] }[]) =>
     `${items.map(({ file, missing }) => `${file} needs ${and(missing)}, which ${missing.length === 1 ? "is" : "are"} not loaded and not done in the import map.`).join(" ")} Load the missing batch files with it, or load the import map of the earlier run.`,
   noSchemeSettings: "The bundle does not hold the fields and settings of the source scheme, because an older export made it. The new scheme gets the defaults of SchemeServe.",
@@ -223,7 +241,7 @@ function mappingLabel(mapping: ReviewedMapping): string {
   return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${name}`;
 }
 
-function and(items: readonly string[]): string {
+export function and(items: readonly string[]): string {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
@@ -236,7 +254,7 @@ function plural(count: number, one: string, many: string): string {
 type PlanUnit = {
   key: string;
   label: string;
-  kind: UnitKind | "insurer" | "scheme" | "empty-lookup";
+  kind: UnitKind | "insurer" | "scheme" | "empty-lookup" | "publish";
   // The mapping keys that the unit needs.
   needs: string[];
   // Other units that the unit needs, by key.
@@ -259,7 +277,7 @@ type Draft = { key: string; kind: ImportStepKind; batch: string | null; units: s
 
 type LeftState = { by: LeftOutBy; reason: string; causes: number[] };
 
-export function buildImportPlan({ manifest, records: loaded, review, environment, targetInsurers, edits, settingsReadable, map }: ImportPlanInput): ImportPlan {
+export function buildImportPlan({ manifest, records: loaded, review, environment, targetInsurers, edits, settingsReadable, map, schemeInsurers }: ImportPlanInput): ImportPlan {
   // Task 12: the map counts only when it is of this bundle and environment. The target scheme must be one that an
   // earlier run created.
   const ownMap = map && map.bundleId === manifest.bundleId && map.environment === environment ? map : undefined;
@@ -273,6 +291,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   const done = new Set(doneBatches(manifest, ownMap));
   const records = loaded.filter((record) => !done.has(batchOf(record) ?? ""));
   const loadedBatches = [...new Set(loaded.map(batchOf).filter((file): file is string => file !== undefined))];
+  const notLoaded = manifest.batches.map(({ file }) => file).filter((file) => !loadedBatches.includes(file) && !done.has(file));
   const byKey = new Map(review.mappings.map((mapping) => [mapping.key, mapping]));
   // The endorsement and template mappings with a source id, by kind and name, and the insurer of each held endorsement.
   const byName = new Map<string, ReviewedMapping[]>();
@@ -406,6 +425,13 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     }
   }
 
+  // Review R2 of Task 12: a later batch whose units name a risk group that the map has no id for, while the map has the
+  // saved question set. The plan adds a Publish step, which gives the ids, as in the pass of Task 11.
+  const setSource = manifest.units.find(({ kind }) => kind === "question-set")?.sourceId;
+  const groupKeys = [...new Set([...units.values()].flatMap(({ needs }) => needs.filter((key) => (JSON.parse(key) as unknown[])[0] === "risk-group" && !inMap(key))))];
+  const laterPublish = later !== undefined && !questionSetUnit && setSource !== undefined && inMap(mappingKey("question-set", setSource)) !== undefined && groupKeys.length > 0;
+  if (laterPublish) units.set("later-publish", { key: "later-publish", label: "Publish the saved question set", kind: "publish", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
+
   // The steps, in the order of import.
   const drafts: Draft[] = [];
   const insurerUnits = [...units.values()].filter(({ kind }) => kind === "insurer").map(({ key }) => key);
@@ -439,6 +465,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     if (kind === "question-set") {
       const save = drafts.filter((draft) => draft.kind === "question-set").pop();
       if (save) drafts.push({ key: "publish", kind: "publish", batch: null, units: [] });
+      else if (laterPublish) drafts.push({ key: "publish", kind: "publish", batch: null, units: ["later-publish"] });
     }
   }
   drafts.forEach((draft, index) => {
@@ -463,7 +490,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
         // The risk group comes from the saved set, which Publish turns into a record with an id. With no question-set
         // unit, nothing creates the risk group. The key names no unit, so the unit that needs it
         // is left out, as for a held endorsement or lookup with no record.
-        return questionSetUnit ? planUnitKey(questionSetUnit.unit) : "question-set:absent";
+        return questionSetUnit ? planUnitKey(questionSetUnit.unit) : laterPublish ? "later-publish" : "question-set:absent";
       default:
         return undefined;
     }
@@ -477,6 +504,12 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   // ids (Task 11).
   const heldRiskGroupText = (unit: PlanUnit): ReviewedMapping[] =>
     (unit.riskGroupText ?? []).map((key) => byKey.get(key)).filter((mapping): mapping is ReviewedMapping => mapping?.state === "create");
+  // The target id of an insurer key: from the map, else from a matched mapping. Insurer 0 is any insurer.
+  const insurerTarget = (key: string): number | undefined => {
+    if ((JSON.parse(key) as unknown[])[2] === 0) return 0;
+    const mapping = byKey.get(key);
+    return inMap(key)?.targetId ?? (mapping?.state === "matched" ? mapping.target?.id : undefined);
+  };
   for (const unit of units.values()) {
     if (leftUnits.has(unit.key)) left.set(unit.key, { by: "you", reason: PLAN_TEXT.you, causes: [] });
     else {
@@ -489,6 +522,18 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
       const mapping = byKey.get(gone);
       left.set(unit.key, { by: "insurer", reason: PLAN_TEXT.insurer(mapping ? mapping.name || String(mapping.sourceId) : ""), causes: [] });
       continue;
+    }
+    // Review R3: a later batch keeps the insurers of the scheme on the target. A unit under any other insurer is left out.
+    if (later && schemeInsurers) {
+      const off = unit.insurers.find((key) => {
+        const id = insurerTarget(key);
+        return id !== undefined && id !== 0 && !schemeInsurers.includes(id);
+      });
+      if (off !== undefined) {
+        const mapping = byKey.get(off);
+        left.set(unit.key, { by: "insurer", reason: PLAN_TEXT.notOnScheme(mapping?.name || inMap(off)?.name || String(mapping?.sourceId ?? ""), later.targetId), causes: [] });
+        continue;
+      }
     }
     const broken = unit.needs.map((key) => byKey.get(key)).find((mapping) => mapping?.state === "broken" && mapping.sourceId !== null && !inMap(mapping.key));
     if (broken) left.set(unit.key, { by: "broken", reason: PLAN_TEXT.brokenLookup(mappingLabel(broken)), causes: [] });
@@ -594,7 +639,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   const idUnits = [...units.values()].filter((unit) => !left.has(unit.key) && heldRiskGroupText(unit).length > 0);
   const idGroups = [...new Set(idUnits.flatMap((unit) => heldRiskGroupText(unit).map((mapping) => mapping.name || String(mapping.sourceId))))];
   const twoPass = idUnits.some(({ kind }) => kind === "page" || kind === "question-set");
-  const required = publishIndex >= 0 && idUnits.length > 0 ? PLAN_TEXT.publishRequired(idGroups, twoPass) : undefined;
+  const laterGroups = groupKeys.map((key) => byKey.get(key)?.name || String((JSON.parse(key) as unknown[])[2]));
+  const required = laterPublish ? PLAN_TEXT.publishLater(laterGroups) : publishIndex >= 0 && idUnits.length > 0 ? PLAN_TEXT.publishRequired(idGroups, twoPass) : undefined;
   // The first save of two runs firstSaveOf on the kept settings and pages, as the step does. When it would stop at run
   // time, the question-set settings are open with the reason, so that the proposal blocks before Confirm (re-review O2).
   let firstSaveOpen: NeededId | undefined;
@@ -844,6 +890,14 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     findings: questionFindings,
   });
   checks.push({
+    id: "import:not-loaded",
+    level: "warn",
+    title: "Batch files not loaded",
+    source: "Task 12, review R1: a load of some batch files names each batch file that is neither loaded nor done",
+    state: notLoaded.length > 0 ? "failed" : "passed",
+    findings: notLoaded.map((file) => ({ target: file, message: PLAN_TEXT.notLoadedOne(file) })),
+  });
+  checks.push({
     id: "import:left-out",
     level: "warn",
     title: "Units left out of the import",
@@ -857,6 +911,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   if (schemeEntry && schemeNotCreated) issues.push({ id: "import:map-scheme", title: "The scheme of the import map", reason: PLAN_TEXT.mapScheme(schemeEntry.targetId), blocking: true });
   const missingBatches = earlierBatchProblems(manifest, loadedBatches, ownMap).flatMap((problem) => (problem.kind === "earlier-batch-missing" ? [problem] : []));
   if (missingBatches.length > 0) issues.push({ id: "import:earlier-batches", title: "An earlier batch is missing", reason: PLAN_TEXT.earlierBatches(missingBatches), blocking: true });
+  if (notLoaded.length > 0 && edits.onlyLoaded !== true) issues.push({ id: "import:not-loaded", title: "Batch files not loaded", reason: PLAN_TEXT.notLoaded(notLoaded), blocking: true });
+  if (later && !schemeInsurers) issues.push({ id: "import:scheme-insurers", title: "The insurers of the scheme", reason: PLAN_TEXT.schemeInsurers(later.targetId), blocking: true });
   if (!settingsReadable && scheme.settings.length > 0 && steps.some(({ included, kind }) => included && kind === "scheme")) {
     issues.push({ id: "import:settings-access", title: "Scheme settings need an AdmSuperUser", reason: PLAN_TEXT.settingsAccess, blocking: true });
   }
@@ -877,8 +933,21 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     checks,
     issues,
     ready,
-    ...(later ? { later: { schemeId: later.targetId, schemeName: later.name } } : {}),
+    ...(later ? { later: { schemeId: later.targetId, schemeName: later.name, ...(schemeInsurers ? { insurers: [...schemeInsurers] } : {}) } } : {}),
+    notLoaded,
+    unitSteps: unitStepsOf(units),
   };
+}
+
+// The steps (by n) that hold each unit. A held lookup that the person creates empty has no step of its own: the
+// empty-lookups step holds it (review O1 of Task 12).
+function unitStepsOf(units: ReadonlyMap<string, PlanUnit>): Record<string, number[]> {
+  const result: Record<string, number[]> = {};
+  for (const unit of units.values()) {
+    const empty = unit.steps.length === 0 && unit.own ? units.get(`empty-lookup:${unit.own}`) : undefined;
+    result[unit.key] = (empty ? empty.steps : unit.steps).map((index) => index + 1);
+  }
+  return result;
 }
 
 // True when the bundle holds the fields or the settings of the source scheme. A bundle of an older export has neither.

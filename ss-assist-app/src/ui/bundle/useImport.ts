@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { checkBundle, type BundleCheck } from "../../domain/bundle/check";
 import type { ImportMap } from "../../domain/bundle/import-map";
-import { earlierBatchProblems, loadedBatches } from "../../domain/bundle/later-batch";
+import { doneBatches, earlierBatchProblems, loadedBatches } from "../../domain/bundle/later-batch";
 import { manifestFormat, readBundleFiles, type LoadedFile, type LoadRefusal } from "../../domain/bundle/read";
 import type { BundleProblem } from "../../domain/bundle/types";
 
@@ -21,6 +21,8 @@ export type ImportChecked = {
   // The problems of checkBundle alone, so that a new import map can check the earlier batches again. Absent means the
   // problems of `check`.
   bundleProblems?: BundleProblem[];
+  // Review R1: the batch files of the manifest that are neither loaded nor done in the import map. Absent means none.
+  notLoaded?: string[];
   // The format that manifest.json states, to name an unknown version.
   format: { name: unknown; version: unknown } | undefined;
   readAt: string;
@@ -36,6 +38,14 @@ function withEarlier(check: BundleCheck, files: Map<string, Uint8Array>, map: Im
   const { manifest, problems } = check;
   if (!manifest || problems.length > 0) return problems;
   return earlierBatchProblems(manifest, loadedBatches(manifest, files), map);
+}
+
+// The batch files of the manifest that are neither loaded nor done in the import map.
+function notLoadedOf(check: BundleCheck, files: Map<string, Uint8Array>, map: ImportMap | undefined): string[] {
+  const { manifest } = check;
+  if (!manifest) return [];
+  const have = new Set([...loadedBatches(manifest, files), ...doneBatches(manifest, map)]);
+  return manifest.batches.map(({ file }) => file).filter((file) => !have.has(file));
 }
 
 export function useImport() {
@@ -68,6 +78,7 @@ export function useImport() {
         files: read.files,
         check: { ...check, problems: withEarlier(check, read.files, map) },
         bundleProblems: check.problems,
+        notLoaded: notLoadedOf(check, read.files, map),
         format: manifestFormat(read.files),
         readAt: new Date().toISOString(),
       };
@@ -87,7 +98,7 @@ export function useImport() {
     setState((current) => {
       if (current.status !== "checked" || current.check.manifest?.bundleId !== map.bundleId) return current;
       const base = { ...current.check, problems: current.bundleProblems ?? current.check.problems };
-      return { ...current, check: { ...current.check, problems: withEarlier(base, current.files, map) } };
+      return { ...current, check: { ...current.check, problems: withEarlier(base, current.files, map) }, notLoaded: notLoadedOf(base, current.files, map) };
     });
   }, []);
 

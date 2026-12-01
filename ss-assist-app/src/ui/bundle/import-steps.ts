@@ -25,7 +25,7 @@ import { IMPORT_OPERATION, PLAN_TEXT, planUnitKey, type ImportPlan, type ImportS
 import { isSchemeField, isSchemeSetting } from "../../domain/bundle/scheme-record";
 import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
-import { addDoneBatch, addEntry, entryOf, isBatchDone, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
+import { addDoneBatch, addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
@@ -391,9 +391,13 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // The items to create again leave the map first, so that their create goes through every check of a create.
   let prepared: ImportMap = only ? { ...input.map, entries: input.map.entries.filter(({ key }) => !only.has(key)) } : input.map;
   // The matched insurers and lookups join the map before step 1. Another target in the map for one of them stops.
+  // A matched insurer that the person removed from the new scheme, or that is not on the scheme of a later batch, does
+  // not join the map, so that no step can use it (review R3 of Task 12).
+  const removedKeys = new Set(plan.removedInsurers.map(({ key }) => key));
   for (const mapping of review.mappings) {
     if (mapping.state !== "matched" || !mapping.target || (mapping.idKind !== "insurer" && mapping.idKind !== "lookup")) continue;
     if (mapping.idKind === "insurer" && mapping.sourceId === 0) continue;
+    if (mapping.idKind === "insurer" && (removedKeys.has(mapping.key) || (plan.later?.insurers && !plan.later.insurers.includes(mapping.target.id)))) continue;
     const found = entryOf(prepared, mapping.key);
     if (found && found.targetId !== mapping.target.id) return { ok: false, reason: STEP_TEXT.matchedChanged(`${mapping.idKind} ${mapping.name || String(mapping.sourceId)}`) };
     prepared = addEntry(prepared, { key: mapping.key, idKind: mapping.idKind, sourceId: mapping.sourceId, name: mapping.name, targetId: mapping.target.id, how: "matched" });
@@ -1034,12 +1038,13 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // RiskGroupsApi/Controllers/RiskGroupsController.cs:43-46). Each risk group of the set joins the import map with the
   // id of the one record of its exact name, as Publish matches it (QuestionSetsApi/DAL/QuestionSetsData.cs:478). None
   // or two records of a name, or a map entry with another id, is a reason to fail.
-  const mapRiskGroups = async (tally: Tally, settings: BundleRecord, schemeId: number): Promise<{ stop?: Stop; reasons: string[] }> => {
+  const groupsOfSet = (settings: BundleRecord): { sourceId: SourceId; name: string }[] =>
+    settings.sourceIds.flatMap((slot) => (slot.idKind === "risk-group" && /^riskGroups\.[0-9]+\.id$/.test(slot.path) && slot.name !== undefined ? [{ sourceId: slot.sourceId, name: slot.name }] : []));
+  const mapRiskGroups = async (tally: Tally, groups: readonly { sourceId: SourceId; name: string }[], schemeId: number): Promise<{ stop?: Stop; reasons: string[] }> => {
     const records = await listSchemeRiskGroups(reads, schemeId);
     if (!records.ok) return { stop: { state: "outcome unknown", reason: `Assist could not read the risk groups of the new scheme. ${failureText(records.kind, "status" in records ? records.status : undefined)}` }, reasons: [] };
     const reasons: string[] = [];
-    for (const slot of settings.sourceIds) {
-      if (slot.idKind !== "risk-group" || !/^riskGroups\.[0-9]+\.id$/.test(slot.path) || slot.name === undefined) continue;
+    for (const slot of groups) {
       const named = records.data.filter((record) => record.name === slot.name);
       const key = mappingKey("risk-group", slot.sourceId);
       const entry = entryOf(map, key);
@@ -1107,7 +1112,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       keep({ key: publishKey1, idKind: "question-set", sourceId: null, name: "First publish of the question set", targetId: id, how: "created" });
       tally.exists.push(`the first published question set ${id}`);
     }
-    const groups = await mapRiskGroups(tally, settings, schemeId);
+    const groups = await mapRiskGroups(tally, groupsOfSet(settings), schemeId);
     if (groups.stop) return groups.stop;
     if (groups.reasons.length > 0) return { state: "failed", reason: groups.reasons.join(" ") };
     return undefined;
@@ -1158,10 +1163,42 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // group records (GET /riskgroups/scheme/{id}, RiskGroupsApi/Controllers/RiskGroupsController.cs:43-46), and puts the
   // new id of each risk group of the set in the import map by its exact name, as Publish matches it (:478). The rules
   // step then maps each risk-group id through the map.
+  // The publish of a later batch (review R2 of Task 12): the question-set batch ran in an earlier session without
+  // Publish, so the map has the saved set and no risk-group id. Publish with no query publishes the saved file, which
+  // the earlier run saved and checked. Then Assist reads the risk group records and maps each held risk group of the
+  // bundle by its exact name, as Task 11 does. No save body is in memory, so the published set is not compared here.
+  const laterPublishStep = async (step: ImportStep, tally: Tally): Promise<StepOutcome> => {
+    const scheme = entryOf(map, schemeKey);
+    const setUnit = manifest.units.find(({ kind }) => kind === "question-set");
+    const saved = setUnit ? entryOf(map, mappingKey("question-set", setUnit.sourceId)) : undefined;
+    if (!scheme || !setUnit || !saved) return tally.outcome({ state: "failed", reason: STEP_TEXT.noSavedSet });
+    progress(step, 0, 1);
+    const key = `publish:${mappingKey("question-set", setUnit.sourceId)}`;
+    const known = entryOf(map, key);
+    if (known) tally.kept.push(`the published question set ${known.targetId}`);
+    else {
+      const published = await write(() => publishQuestionSet(writes, scheme.targetId));
+      if (!published.ok) {
+        if (NOT_SENT_FAILURES.has(published.kind)) return tally.outcome({ state: "failed", reason: STEP_TEXT.publishNotSent });
+        return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.publishUnknown });
+      }
+      const id = isObject(published.data) ? published.data.questionSetId : undefined;
+      if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.noPublishedId });
+      keep({ key, idKind: "question-set", sourceId: null, name: "Published question set", targetId: id, how: "created" });
+      tally.exists.push(`the published question set ${id}`);
+    }
+    const held = manifest.references.flatMap((reference) => (reference.kind === "risk-group" && reference.held && reference.sourceId !== null ? [{ sourceId: reference.sourceId, name: reference.name }] : []));
+    const groups = await mapRiskGroups(tally, held, scheme.targetId);
+    if (groups.stop) return tally.outcome(groups.stop);
+    progress(step, 1, 1);
+    return groups.reasons.length > 0 ? tally.outcome({ state: "failed", reason: groups.reasons.join(" ") }) : tally.outcome();
+  };
+
   const publishStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     const tally = new Tally();
     if (only) return { state: "done", message: STEP_TEXT.onlyOther };
+    if (plan.later && !plan.steps.some(({ kind }) => kind === "question-set")) return laterPublishStep(step, tally);
     const draft = plan.steps.find((item) => item.kind === "question-set" && item.included);
     const { settings, pages } = draft ? setRecords(draft) : { settings: undefined, pages: [] };
     const scheme = entryOf(map, schemeKey);
@@ -1187,7 +1224,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const differ = checkRead(tally, built.body, read.data, "published set");
     if (differ) return tally.outcome({ state: "failed", reason: differ });
 
-    const groups = await mapRiskGroups(tally, settings, scheme.targetId);
+    const groups = await mapRiskGroups(tally, groupsOfSet(settings), scheme.targetId);
     if (groups.stop) return tally.outcome(groups.stop);
     progress(step, 1, 1);
     return groups.reasons.length > 0 ? tally.outcome({ state: "failed", reason: groups.reasons.join(" ") }) : tally.outcome();
@@ -1343,8 +1380,21 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   return { ok: true, runs, map: () => map };
 }
 
-// The watch of the done batches of a run (Task 12). A loaded batch is done when every step that holds its units, and
-// each step that those steps depend on, finished with "done". A batch with a question-set step also needs the publish
+// The target insurers of a scheme, from GET /schemes/{id} (SchemesApi/Controllers/SchemesController.cs:52), the read
+// that the scheme step uses for its read-back. A later batch keeps the insurers of the scheme on the target (review R3
+// of Task 12).
+export async function readSchemeInsurers(reads: ApiClient, schemeId: number): Promise<{ ok: true; ids: number[] } | { ok: false; reason: string }> {
+  const read = await getScheme(reads, schemeId);
+  if (!read.ok) return { ok: false, reason: `Assist could not read scheme ${schemeId} on the target. ${failureText(read.kind, read.status)}` };
+  const insurers = isObject(read.data) ? read.data.insurers : undefined;
+  if (!Array.isArray(insurers) || !insurers.every((id) => typeof id === "number" && Number.isSafeInteger(id))) {
+    return { ok: false, reason: `Assist could not read the insurers of scheme ${schemeId} on the target.` };
+  }
+  return { ok: true, ids: insurers as number[] };
+}
+
+// The watch of the done batches of a run (Task 12). A loaded batch is done when every step that holds its units
+// (plan.unitSteps, also a step of no batch), and each step that those steps depend on, finished with "done". A batch with a question-set step also needs the publish
 // step, when it is included, because Publish gives the ids of the risk groups. A batch is never done when a step of it
 // is left out, or when a unit of it is left out for any reason but a reference broken on the source: no later run can
 // move such a unit either. The returned function takes the state of each step as it finishes.
@@ -1356,9 +1406,16 @@ function doneBatchWatch(plan: ImportPlan, manifest: Manifest, records: readonly 
   const publish = plan.steps.find(({ kind, included }) => kind === "publish" && included);
   const pending: { file: string; sha256: string; needs: Set<number> }[] = [];
   for (const batch of manifest.batches) {
-    if (!loaded.has(batch.file) || isBatchDone(start, batch)) continue;
-    if (manifest.units.some((unit) => unit.batch === batch.file && leftOut.has(planUnitKey(unit)))) continue;
-    const own = plan.steps.filter((step) => step.batch === batch.file);
+    // A file that the map records with another hash is not recorded again (review O4).
+    if (!loaded.has(batch.file) || (start.batches ?? []).some(({ file }) => file === batch.file)) continue;
+    const units = manifest.units.filter((unit) => unit.batch === batch.file).map((unit) => planUnitKey(unit));
+    if (units.some((key) => leftOut.has(key))) continue;
+    // The steps that hold the units of the batch, with a step of no batch such as the empty-lookups step (review O1).
+    const held = new Set([...units.flatMap((key) => plan.unitSteps[key] ?? []), ...plan.steps.filter((step) => step.batch === batch.file).map(({ n }) => n)]);
+    const own = [...held].flatMap((n) => {
+      const step = byN.get(n);
+      return step ? [step] : [];
+    });
     if (own.some(({ included }) => !included)) continue;
     if (publish && own.some(({ kind }) => kind === "question-set")) own.push(publish);
     const needs = new Set<number>();
