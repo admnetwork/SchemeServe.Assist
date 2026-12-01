@@ -377,6 +377,13 @@ describe("the proposed new client", () => {
     expect(blockers({ newClient }).map((issue) => issue.id)).toEqual(["client-blank-name"]);
   });
 
+  it("names the company name in the client-blank-name issue when the name came from it", () => {
+    const [issue] = blockers({ newClient: proposedClient(firm, [{ questionName: "Firm", value: "   " }]) });
+    expect(issue).toMatchObject({ id: "client-blank-name", title: PROPOSED_CLIENT_TEXT.blankCompanyTitle, reason: PROPOSED_CLIENT_TEXT.blankCompanyReason });
+    const [contactIssue] = blockers({ newClient: proposedClient(contact, []) });
+    expect(contactIssue).toMatchObject({ title: PROPOSED_CLIENT_TEXT.blankTitle, reason: PROPOSED_CLIENT_TEXT.blankReason });
+  });
+
   it("does not block Confirm after a pick", () => {
     expect(blockers({ newClient: proposedClient(firm, []), clientId: 700001 })).toEqual([]);
     expect(blockers({ newClient: proposedClient(contact, []), clientId: 700001 })).toEqual([]);

@@ -555,6 +555,8 @@ describe("live", () => {
     expect(proposalPanel().queryByRole("listitem", { name: "Step 1: Create the quote" })).toBeNull();
     expect(proposalPanel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(quoteCalls(api, LIVE)).toHaveLength(0);
+    // Slice 5 Task 20: no automatic client search on live.
+    expect(api.calls.some((call) => call.url.startsWith(`${LIVE}/clients/`))).toBe(false);
   });
 });
 

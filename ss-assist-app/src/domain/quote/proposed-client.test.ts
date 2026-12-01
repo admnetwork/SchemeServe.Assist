@@ -156,6 +156,44 @@ describe("proposedClient", () => {
     expect(result.notes).toEqual([PROPOSED_CLIENT_TEXT.dateOfBirthUnsure("01/05/1980")]);
   });
 
+  it("keeps an earlier date of birth when a later question gives none, as Core sets it only when TryParse succeeds", () => {
+    const set = setWith(q("Firm", "Client.CompanyName"), q("BornA", "Client.DOB"), q("BornB", "Client.DOB"));
+    for (const later of ["", "unknown", "1980-02-30"]) {
+      const result = proposedClient(set, answers({ Firm: "Synthetic Ltd", BornA: "1980-05-01", BornB: later }));
+      expect(result.client.dateOfBirth).toBe("1980-05-01");
+      expect(result.dateOfBirthUnsure).toBe(false);
+    }
+    // A later date in another form may replace the earlier date, so the date is unsure.
+    const unsure = proposedClient(set, answers({ Firm: "Synthetic Ltd", BornA: "1980-05-01", BornB: "01/05/1980" }));
+    expect(unsure.client.dateOfBirth).toBeNull();
+    expect(unsure.dateOfBirthUnsure).toBe(true);
+    // A later sure date replaces the earlier one.
+    expect(proposedClient(set, answers({ Firm: "Synthetic Ltd", BornA: "1980-05-01", BornB: "1981-06-02" })).client.dateOfBirth).toBe("1981-06-02");
+  });
+
+  it("reads a date of birth with a valid time as sure, and with an out-of-range time as unsure", () => {
+    const set = setWith(q("Firm", "Client.CompanyName"), q("Born", "Client.DOB"));
+    expect(proposedClient(set, answers({ Firm: "Synthetic Ltd", Born: "1980-05-01 10:30:00" })).client.dateOfBirth).toBe("1980-05-01");
+    for (const value of ["1980-05-01 25:00", "1980-05-01T10:61", "1980-05-01T10:30:60"]) {
+      const result = proposedClient(set, answers({ Firm: "Synthetic Ltd", Born: value }));
+      expect(result.client.dateOfBirth).toBeNull();
+      expect(result.dateOfBirthUnsure).toBe(true);
+    }
+  });
+
+  it("gives client-blank-name from the company name when the company name holds only spaces", () => {
+    const result = proposedClient(setWith(q("Firm", "Client.CompanyName")), answers({ Firm: "   " }));
+    expect(result.client.name).toBe("   ");
+    expect(result.issue).toBe("client-blank-name");
+    expect(result.nameFrom).toBe("company");
+  });
+
+  it("says where the name came from", () => {
+    expect(proposedClient(setWith(q("Contact", "Client.ContactName")), answers({})).nameFrom).toBe("contact");
+    expect(proposedClient(setWith(q("Firm", "Client.CompanyName")), answers({ Firm: "Synthetic Ltd" })).nameFrom).toBe("company");
+    expect(proposedClient(setWith(q("Firm", "Client.CompanyName")), answers({})).nameFrom).toBe("none");
+  });
+
   it("reads the email of a Client.Email and a Client.EmailAndPassword question", () => {
     const firm = q("Firm", "Client.CompanyName");
     expect(proposedClient(setWith(firm, q("Mail", "Client.Email")), answers({ Firm: "Synthetic Ltd", Mail_Email: "sam@example.invalid" })).client.email).toBe(

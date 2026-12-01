@@ -125,9 +125,10 @@ function storedClient(change: Record<string, unknown> = {}) {
   };
 }
 
-type Options = { kind?: SetKind; matches?: string[]; client?: FetchHandler };
+// matches answer the automatic search. findMatches answer a search for the text "Synthetic" in Find.
+type Options = { kind?: SetKind; matches?: string[]; findMatches?: string[]; client?: FetchHandler };
 
-function routes({ kind = "firm", matches = [], client }: Options = {}) {
+function routes({ kind = "firm", matches = [], findMatches = matches, client }: Options = {}) {
   let sent: Answer[] = [];
   let clientId = NEW_CLIENT_ID;
   const table: Record<string, FetchHandler> = {
@@ -140,7 +141,7 @@ function routes({ kind = "firm", matches = [], client }: Options = {}) {
     [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, JSON.parse(JSON.stringify(questionSet(kind)))),
     [`${DEV}/quote/schemes/${SCHEME_ID}:initialise`]: () => json(200, initialiseReply(kind)),
     [`${DEV}/quote/${REQUEST_ID}:validate-all`]: (_url, init) => json(200, checkReply(kind, JSON.parse(String(init.body)) as Body)),
-    [`${DEV}/clients/`]: () => json(200, clientPage(matches)),
+    [`${DEV}/clients/`]: (url) => json(200, clientPage(new URL(url).searchParams.get("search") === "Synthetic" ? findMatches : matches)),
     [`${DEV}/quote/`]: (_url, init) => {
       const body = JSON.parse(String(init.body)) as Body & { clientId?: number };
       sent = body.answers;
@@ -306,6 +307,20 @@ describe("the new client card", () => {
     // One search for each proposed name.
     await waitFor(() => expect(searchCalls(api)).toHaveLength(2));
     expect(new URL(searchCalls(api)[1]!.url).searchParams.get("search")).toBe("Synthetic Second Ltd");
+  });
+
+  it("keeps the results of the person's own Find when an answer changes the proposed name", async () => {
+    const api = await toValid(routes({ findMatches: ["Synthetic Found By Find"] }));
+    await who().findByText(PICK_TEXT.noMatchCreates);
+    fireEvent.click(who().getByRole("button", { name: "Find a client" }));
+    fireEvent.change(who().getByLabelText("Client name"), { target: { value: "Synthetic" } });
+    fireEvent.click(who().getByRole("button", { name: "Search clients" }));
+    await who().findByRole("button", { name: `Pick Synthetic Found By Find, client ${OLD_CLIENT_ID}` });
+    await answerFirm("Synthetic Second Ltd");
+    await (await checkStatus()).findByText("Valid");
+    await waitFor(() => expect(searchCalls(api)).toHaveLength(3));
+    await settle();
+    expect(who().getByRole("button", { name: `Pick Synthetic Found By Find, client ${OLD_CLIENT_ID}` })).toBeTruthy();
   });
 
   it("locks the card after Confirm: no Pick button and no Find", async () => {
