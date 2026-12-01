@@ -255,3 +255,74 @@ export async function readDataLookupSummary(api: ApiClient, id: number): Promise
   if (typeof displayName !== "string" || typeof rowCount !== "number" || !Number.isInteger(rowCount) || rowCount < 0) return { ok: false, kind: "bad-json", status };
   return { ok: true, status, data: { dataLookupId: id, displayName, columns: data.columns, rowCount } };
 }
+
+// Task 9af: the source viewers of the Context panel read one page at a time, on demand. A lookup can be very large, so
+// the viewer never reads a whole lookup and keeps only the pages that it shows.
+// The size of one viewer page. Core takes a Size from 1 to 250,000 (DataLookupsApi/Models/DataLookupPageOptions.cs:9,
+// :14). With no query string, Core sends up to 100,000 rows (DataLookupPageOptions.cs:10, DataLookupsController.cs:117-120),
+// so each read sends Skip and Size.
+export const VIEW_PAGE_SIZE = 50;
+
+// One page of one lookup for the viewer. columns are the column names in position order. rowCount is the count of all
+// rows of the lookup (DataLookup.cs:77). Each row is its items in column order, as text or null.
+export type LookupPage = { dataLookupId: number; displayName: string; columns: string[]; rows: (string | null)[][]; rowCount: number };
+
+// The name of each column in position order. A column with no name shows its position.
+function columnNames(columns: readonly unknown[]): string[] {
+  return columns
+    .filter(isObject)
+    .map((column) => ({ position: column.position as number, name: column.name }))
+    .sort((a, b) => a.position - b.position)
+    .map(({ position, name }) => (typeof name === "string" && name.trim() !== "" ? name : `Column ${position}`));
+}
+
+// One page of the rows of one lookup, with GET only. Route: DataLookupsController.cs:105-131. With Skip and Size, Core
+// reads up to Size rows at offset Skip and gives the count of all rows (DataLookupDb.cs:166-176). Core orders the page
+// by the OrderBy column or by a ROW_NUMBER with no defined order (DataLookupDb.cs:143-170), so two pages can give one row
+// twice and miss another. The viewer says so.
+export async function readLookupPage(
+  api: ApiClient,
+  id: number,
+  skip: number,
+  size: number = VIEW_PAGE_SIZE,
+): Promise<ApiResult<LookupPage> | { ok: false; kind: "bad-id" }> {
+  if (!isId(id)) return { ok: false, kind: "bad-id" };
+  const result = await api.get(`/datalookups/${id}?Skip=${skip}&Size=${size}&SortDirection=ASC`);
+  if (!result.ok) return result;
+  const { status, data } = result;
+  const badJson = { ok: false, kind: "bad-json", status } as const;
+  if (!isObject(data) || data.dataLookupId !== id || !Array.isArray(data.rows) || !Array.isArray(data.columns)) return badJson;
+  if (!data.columns.every(isColumnShape)) return badJson;
+  const displayName = data.displayName ?? "";
+  const rowCount = data.rowCount ?? 0;
+  if (typeof displayName !== "string" || typeof rowCount !== "number" || !Number.isInteger(rowCount) || rowCount < 0) return badJson;
+  const rows: (string | null)[][] = [];
+  for (const value of data.rows) {
+    const row = toRow(value);
+    if (row === undefined) return badJson;
+    rows.push(row);
+  }
+  return { ok: true, status, data: { dataLookupId: id, displayName, columns: columnNames(data.columns), rows, rowCount } };
+}
+
+// One page of the lookup list of the account, for the viewer: ids and names only. Route: DataLookupsController.cs:57-58,
+// a PagedList (SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/PagedList.cs:15-20), ascending by id as in
+// listDataLookups.
+export type LookupListPage = { items: DataLookup[]; total: number };
+
+export async function readLookupListPage(api: ApiClient, skip: number, size: number = VIEW_PAGE_SIZE): Promise<ApiResult<LookupListPage>> {
+  const result = await api.get(`/datalookups?Skip=${skip}&Size=${size}&SortBy=DataLookupId&SortDirection=ASC`, { collection: true });
+  if (!result.ok) return result;
+  const { status, data } = result;
+  const badJson = { ok: false, kind: "bad-json", status } as const;
+  if (!isObject(data) || !Array.isArray(data.items)) return badJson;
+  const total = data.totalItemCount;
+  if (typeof total !== "number" || !Number.isInteger(total) || total < 0) return badJson;
+  const items: DataLookup[] = [];
+  for (const value of data.items) {
+    const lookup = toLookup(value);
+    if (lookup === undefined) return badJson;
+    items.push(lookup);
+  }
+  return { ok: true, status, data: { items, total } };
+}

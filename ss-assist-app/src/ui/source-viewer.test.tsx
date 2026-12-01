@@ -2,9 +2,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
-import { openSession, StaleSessionError, type Session } from "../client/session";
-import { bindToken } from "../client/token-access";
+import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { openCookieSession } from "../client/cookie-session";
+import type { Session } from "../client/session";
 import type { Source } from "../domain/proposal";
 import { ContextPart } from "./ContextPart";
 import { SourceReaderProvider } from "./parts/source-reader";
@@ -21,18 +21,9 @@ afterEach(() => {
 const DEV = "https://api.dev.schemeserve.com";
 
 function devSession(): Session {
-  const state = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 });
-  const identity = state.identity;
-  const session: Session = {
-    identity,
-    current: () => identity,
-    assertCurrent: (seen) => {
-      if (seen !== identity) throw new StaleSessionError();
-    },
-    signOut: () => {},
-  };
-  bindToken(session, () => "t-1");
-  return session;
+  const result = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  if (!result.ok) throw new Error(`no session: ${result.kind}`);
+  return result.session;
 }
 
 function source(id: string, name: string, path: string, extra: Partial<Source> = {}): Source {

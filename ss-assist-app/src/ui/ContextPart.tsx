@@ -1,3 +1,4 @@
+import { useId, useState } from "react";
 import type { Proposal, Source } from "../domain/proposal";
 import { NothingRead } from "./EmptyPanels";
 import { SchemeSourceRow, type SchemeSource } from "./parts/SchemeSourceRow";
@@ -48,12 +49,35 @@ function newestRead(sources: readonly Source[]): string {
   return sources.reduce((newest, source) => (Date.parse(source.readAt) > Date.parse(newest) ? source.readAt : newest), sources[0]!.readAt);
 }
 
+// Task 9af: the search of the Context list. It matches the name, the id, and the path of a source, with no regard to
+// case. It reads no data.
+export function sourceMatches(source: Source, text: string): boolean {
+  const query = text.trim().toLowerCase();
+  return query === "" || [source.name, source.id, source.path].some((value) => value.toLowerCase().includes(query));
+}
+
+// The rows of the list that match the search. A group keeps only its sources that match. A group with no match goes.
+export function filterItems(items: readonly SourceItem[], text: string): SourceItem[] {
+  if (text.trim() === "") return [...items];
+  const kept: SourceItem[] = [];
+  for (const item of items) {
+    if (item.kind === "card") {
+      if (sourceMatches(item.source, text)) kept.push(item);
+      continue;
+    }
+    const sources = item.sources.filter((source) => sourceMatches(source, text));
+    if (sources.length > 0) kept.push({ ...item, sources });
+  }
+  return kept;
+}
+
 // One collapsed row for the sources of one kind: "12 data lookups read, last read 10:03:00". Open, it lists the cards.
-function SourceGroup({ label, sources }: { label: string; sources: readonly Source[] }) {
+// During a search, the group shows its sources that match and starts open.
+function SourceGroup({ label, sources, searching = false }: { label: string; sources: readonly Source[]; searching?: boolean }) {
   const newest = newestRead(sources);
   return (
     <li className="source-row source-group">
-      <details className="source-group__details">
+      <details key={searching ? "search" : "all"} className="source-group__details" open={searching || undefined}>
         <summary className="source-group__summary">
           <span className="source-row__name">{label}</span>
           {", "}
@@ -73,17 +97,28 @@ function SourceGroup({ label, sources }: { label: string; sources: readonly Sour
 // For an open scheme, the sources show as one scheme row. The proposal data keeps each source.
 // A note is a plain line about the context, such as the lookup shortlist count of a scheme edit. With a scheme row,
 // each note is a line inside that row, as A02 shows the counts. Without one, each note is its own row.
+// Without a scheme row, a search box above the list filters the cards and the groups (Task 9af). A part not read and a
+// note stay visible, because each can tell a problem.
 export function ContextPart({ context, scheme, notes = [] }: { context: Proposal["context"]; scheme?: SchemeSource; notes?: readonly string[] }) {
+  const [search, setSearch] = useState("");
+  const searchId = useId();
   if (context.sources.length === 0 && context.notRead.length === 0) return <NothingRead />;
-  return (
+  const searching = search.trim() !== "";
+  const items = scheme ? [] : filterItems(groupSources(context.sources), search);
+  const list = (
     <ul className="source-list" aria-label="Sources">
       {scheme ? (
         <SchemeSourceRow {...scheme} reads={context.sources} notes={notes} />
       ) : (
-        groupSources(context.sources).map((item) =>
-          item.kind === "card" ? <SourceRow key={item.source.id} source={item.source} /> : <SourceGroup key={`group:${item.key}`} label={item.label} sources={item.sources} />,
+        items.map((item) =>
+          item.kind === "card" ? (
+            <SourceRow key={item.source.id} source={item.source} />
+          ) : (
+            <SourceGroup key={`group:${item.key}`} label={item.label} sources={item.sources} searching={searching} />
+          ),
         )
       )}
+      {!scheme && searching && items.length === 0 && <li className="source-row source-row--note">No source matches.</li>}
       {!scheme && notes.map((text, index) => (
         <li key={`note:${index}`} className="source-row source-row--note">
           {text}
@@ -93,5 +128,15 @@ export function ContextPart({ context, scheme, notes = [] }: { context: Proposal
         <NotReadRow key={`${index}:${text}`} text={text} />
       ))}
     </ul>
+  );
+  if (scheme || context.sources.length === 0) return list;
+  return (
+    <>
+      <div className="source-search">
+        <label htmlFor={searchId}>Search sources</label>
+        <input id={searchId} type="search" value={search} placeholder="Name, id, or path" onChange={(event) => setSearch(event.target.value)} />
+      </div>
+      {list}
+    </>
   );
 }
