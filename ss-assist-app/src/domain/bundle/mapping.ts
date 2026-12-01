@@ -91,6 +91,8 @@ export type Mapping = {
   // The source columns of a lookup, held or reference-only, to compare with a target lookup. Absent when the bundle
   // has none.
   columns?: unknown[];
+  // The row count of a held lookup, over all of its parts. Absent when the bundle holds no lookup record.
+  rowCount?: number;
   // The target lookups among the candidates whose columns Assist read and found to differ. The panel offers no "Use"
   // for them.
   otherColumns?: number[];
@@ -213,6 +215,24 @@ function heldLookupColumns(records: readonly BundleRecord[]): Map<string, unknow
     if (unit.kind === "lookup" && isObject(body) && Array.isArray(body.columns)) columns.set(mappingKey("lookup", unit.sourceId), body.columns);
   }
   return columns;
+}
+
+// The rows of a held lookup to create, with the count when the bundle holds the lookup record.
+function rowsText(count: number | undefined): string {
+  if (count === undefined) return "rows";
+  return count === 1 ? "1 row" : `${count} rows`;
+}
+
+// The row count of each held lookup, by mapping key. A split lookup holds a run of its rows in each part, so the count
+// adds the rows of all parts.
+function heldLookupRows(records: readonly BundleRecord[]): Map<string, number> {
+  const rows = new Map<string, number>();
+  for (const { unit, body } of records) {
+    if (unit.kind !== "lookup" || !isObject(body) || !Array.isArray(body.rows)) continue;
+    const key = mappingKey("lookup", unit.sourceId);
+    rows.set(key, (rows.get(key) ?? 0) + body.rows.length);
+  }
+  return rows;
 }
 
 // The target lookups whose columns the review needs: each one that is the single exact name match of a held lookup with
@@ -404,6 +424,7 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
   }
 
   const heldColumns = heldLookupColumns(records);
+  const heldRows = heldLookupRows(records);
   // A template id that import clears on every question that names it needs no mapping (unheld-templates.ts). The
   // proposal of the question set names it.
   const cleared = new Set(records.flatMap(({ cleared: fields }) => (fields ?? []).map(({ sourceId }) => mappingKey("template", sourceId))));
@@ -426,6 +447,8 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
     if (item.idKind === "lookup" && item.sourceId !== null) {
       const columns = item.reference?.lookup?.columns ?? (item.held ? heldColumns.get(key) : undefined);
       if (columns) base.columns = [...columns];
+      const rowCount = item.held ? heldRows.get(key) : undefined;
+      if (rowCount !== undefined) base.rowCount = rowCount;
     }
     const broken = brokenReason(item, manifest);
     if (broken !== undefined) {
@@ -562,7 +585,7 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
       }
       const matched = byNameMatch(base, match, "lookup", env);
       if (matched) return matched;
-      if (base.held) return { ...base, state: "create", reason: `No lookup with this name on ${env}. The import creates it with its rows.` };
+      if (base.held) return { ...base, state: "create", reason: `No lookup with this name on ${env}. The import creates it with its ${rowsText(base.rowCount)}.` };
       return { ...base, state: "unresolved", reason: reason ?? `The bundle does not hold this lookup. Pick a lookup of ${env}.` };
     }
     case "condition-type":
