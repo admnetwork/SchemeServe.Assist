@@ -151,8 +151,11 @@ export type QuoteInput = {
   adjustment?: AdjustmentQuote;
 };
 
-// How a submission starts: the model mapping, the manual form with no model, or a fixed review such as the sample.
-export type StartMode = "model" | "manual" | ReviewSource;
+// How a submission starts: the model mapping, the manual form with no model, a quote request with no model, or a fixed
+// review such as the sample.
+// "request" (quote request plan Task 21) loads as "manual" does, then puts each answer of the body in the draft, with the
+// source "request". It never reaches the model.
+export type StartMode = "model" | "manual" | "request" | ReviewSource;
 
 // One decision of the review with its row view.
 export type ReviewRow = { decision: Decision; view: DecisionView };
@@ -966,8 +969,14 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           }
           return await mapWithModel(own, mapped, target, controller.signal);
         }
+        if (mode === "request") {
+          // The answers of the body go into the draft as they are. A name that the set does not have goes out too.
+          const seeded = new Map<string, DraftAnswer>();
+          for (const item of submission.request?.answers ?? []) withAnswer(seeded, item.questionName, { value: item.value, source: "request" });
+          setDraft(seeded);
+        }
         // The effect of the check by itself sends the first check.
-        setState({ kind: "ready", submission, loaded: target, review: mode === "manual" ? null : mode });
+        setState({ kind: "ready", submission, loaded: target, review: mode === "manual" || mode === "request" ? null : mode });
       } catch (error) {
         if (error instanceof StaleSessionError || !isCurrent(own)) return;
         fail(INGEST_TEXT.unexpected);
@@ -1280,6 +1289,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     startByHand,
     convert,
     quote,
+    schemeId,
   };
 }
 

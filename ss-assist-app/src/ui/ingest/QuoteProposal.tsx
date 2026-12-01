@@ -110,6 +110,7 @@ const SOURCE_LABEL: Readonly<Record<AfterAnswer["source"], string>> = {
   case: "Case",
   derived: "Worked out by code",
   convention: "Scheme convention",
+  request: "Request",
 };
 
 function beforeText(before: BeforeAnswer | undefined): string {

@@ -1,6 +1,6 @@
 import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind } from "../../client/api";
 import { ATTACH_WAIT_MS, attachToCaseRecord, PASTED_FILE_NAME, uploadFile, uploadFileName, type AttachResult, type UploadFile, type UploadIds } from "../../client/documents";
-import type { OriginalFile, Submission } from "../../domain/ingest/submission";
+import { PASTED_REQUEST_NAME, type OriginalFile, type Submission } from "../../domain/ingest/submission";
 import type { StepOutcome } from "../useConfirm";
 
 // Step 2 of a new business proposal: attach the submission to the new case record (plan Task 15, artboards S06 and
@@ -39,9 +39,17 @@ export const ATTACH_STEP_TEXT = {
 // transcript, with the file headers, in UTF-8.
 export const BUNDLE_FILE_NAME = "submission-bundle.txt";
 
+// The file name of a pasted quote request.
+export const PASTED_REQUEST_FILE_NAME = "pasted-quote-request.json";
+
 export function submissionFile(submission: Submission, original?: OriginalFile): UploadFile {
   if (original !== undefined) return { name: uploadFileName(original.name), content: original };
   if (submission.kind === "bundle") return { name: BUNDLE_FILE_NAME, content: new Blob([submission.text], { type: "text/plain" }) };
+  // A quote request keeps its .json name. A pasted one gets a fixed name.
+  if (submission.kind === "quote-request") {
+    const name = submission.name === PASTED_REQUEST_NAME ? PASTED_REQUEST_FILE_NAME : uploadFileName(submission.name);
+    return { name, content: new Blob([submission.text], { type: "application/json" }) };
+  }
   const name = submission.kind === "pasted" ? PASTED_FILE_NAME : uploadFileName(submission.name);
   return { name, content: new Blob([submission.text], { type: "text/plain" }) };
 }

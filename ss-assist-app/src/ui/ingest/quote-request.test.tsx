@@ -230,7 +230,7 @@ describe("a dropped quote request for new business", () => {
     dropFiles([requestFile()]);
     expect(await (await checkStatus()).findByText("Valid")).toBeTruthy();
     // :initialise ran once, and the check sent the answers of the body over the defaults.
-    expect(api.calls.filter((call) => call.url === `${DEV}${INITIALISE_PATH}`)).toHaveLength(1);
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}${INITIALISE_PATH}`))).toHaveLength(1);
     const checks = api.calls.filter((call) => call.url === `${DEV}${CHECK_PATH}`);
     expect(checks).toHaveLength(1);
     const checked = (JSON.parse(String(checks[0]!.init.body)) as Body).answers;

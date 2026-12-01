@@ -16,6 +16,7 @@ import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
 import type { QuoteWrite } from "./useQuoteWrite";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
 import { offerView, type AdjustmentOffer } from "./adjustment-offer";
+import { requestNote } from "../../domain/quote/quote-request";
 
 // The proposal column of a submission, artboard S01 before the drop. After it: the progress of the model job, then the
 // facts review (slice 5 Tasks 10 and 11), or the manual form (Tasks 3 and 4). With the check Valid, part 3 shows the new
@@ -260,6 +261,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
       {state.kind === "empty" ? (
         <SubmissionDrop
           schemeName={schemeName}
+          schemeId={ingest.schemeId}
           onSubmission={(submission, mode, purpose) => void ingest.start(submission, mode, caseTarget(purpose, adjustment, renewal))}
           adjustment={adjustment === undefined ? undefined : offerView(adjustment)}
           renewal={renewal === undefined ? undefined : offerView(renewal)}
@@ -296,6 +298,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             )}
             {state.kind === "ready" && review === null && (
               <>
+                {state.submission.request !== undefined && <p className="proposal-part__text">{requestNote(state.submission.request)}</p>}
                 <h3 className="manual-form__heading">{INGEST_COLUMN_TEXT.decisions}</h3>
                 {rows.length === 0 ? (
                   <p className="proposal-part__text">{INGEST_COLUMN_TEXT.noRows}</p>

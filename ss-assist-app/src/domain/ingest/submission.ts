@@ -3,6 +3,7 @@ import type { Source } from "../proposal";
 import type { VisionPage } from "./page-vision";
 import type { UnreadPage } from "./pdf-layout";
 import { NOT_READ_TEXT, type BundleFile } from "./file-bundle";
+import type { QuoteRequest } from "../quote/quote-request";
 
 // A broker submission as Assist reads it in the browser. Phase 1 of slice 5 takes a .txt or .md file, or pasted text.
 // Phase 6 (Task 18) also takes a .pdf or .docx file. The browser reads a PDF with pdf.js (Task 18b). The Worker
@@ -10,7 +11,8 @@ import { NOT_READ_TEXT, type BundleFile } from "./file-bundle";
 // browser storage. A Source of a submission holds its name and its count of characters only.
 
 // A bundle (Task 18f) is the transcript of several files, or of an email and its attachments, under file headers.
-export type SubmissionKind = "text" | "markdown" | "pasted" | "bundle" | ConvertKind;
+// A quote request (Task 21 of the quote request plan) is the JSON body of a quote call. Code reads it with no model call.
+export type SubmissionKind = "text" | "markdown" | "pasted" | "bundle" | "quote-request" | ConvertKind;
 
 // A kind of file that Assist converts to text: a PDF in the browser, a DOCX in the Worker with env.AI.toMarkdown().
 export type ConvertKind = "pdf" | "docx";
@@ -54,6 +56,7 @@ export type Submission = {
   visionPages?: VisionPage[];
   formFieldValues?: number;
   files?: BundleFile[];
+  request?: QuoteRequest;
 };
 
 export type SubmissionRefusal = "kind" | "empty" | "too-long";
@@ -69,13 +72,30 @@ export const SUBMISSION_MAX_CHARACTERS = 200_000;
 const MAX_BYTES_PER_CHARACTER = 4;
 
 const PASTED_NAME = "Pasted text";
+export const PASTED_REQUEST_NAME = "Pasted quote request";
 
-// The kind of a file by its extension, or null for a kind that phase 1 does not take.
-export function submissionKind(name: string): "text" | "markdown" | null {
+// The kind of a file by its extension, or null for a kind that Assist does not read as text.
+export function submissionKind(name: string): "text" | "markdown" | "quote-request" | null {
   const lower = name.toLowerCase();
   if (lower.endsWith(".txt")) return "text";
   if (lower.endsWith(".md")) return "markdown";
+  if (lower.endsWith(".json")) return "quote-request";
   return null;
+}
+
+// True when pasted text is a quote request: its trimmed form starts with "{" and parses as an object with an Answers
+// list. The key matches with no regard to case. Other pasted text is a broker submission.
+export function looksLikeQuoteRequest(text: string): boolean {
+  if (!text.trim().startsWith("{")) return false;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return false;
+  const record = parsed as Record<string, unknown>;
+  return Object.keys(record).some((key) => key.toLowerCase() === "answers" && Array.isArray(record[key]));
 }
 
 // The kind of a file that the Worker converts, by its extension, or null.
@@ -118,15 +138,17 @@ export function convertedSubmission(name: string, kind: ConvertKind, text: strin
   return checked(name, kind, text);
 }
 
-// The submission of pasted text.
+// The submission of pasted text. Pasted text that looks like a quote request is one.
 export function pastedSubmission(text: string): SubmissionResult {
+  if (looksLikeQuoteRequest(text)) return checked(PASTED_REQUEST_NAME, "quote-request", text);
   return checked(PASTED_NAME, "pasted", text);
 }
 
 export const SUBMISSION_SOURCE_ID = "submission";
 
-function sourcePath(kind: SubmissionKind): string {
+function sourcePath(kind: SubmissionKind, name = ""): string {
   if (kind === "pasted") return "(pasted text)";
+  if (kind === "quote-request") return name === PASTED_REQUEST_NAME ? "(pasted quote request)" : "(local file, quote request)";
   if (kind === "bundle") return "(local files)";
   if (kind === "pdf" || kind === "docx") return `(local file, converted from ${CONVERT_LABEL[kind]})`;
   return "(local file)";
@@ -159,7 +181,7 @@ export function submissionSource(submission: Submission, environment: Environmen
     id: SUBMISSION_SOURCE_ID,
     name: submission.name,
     environment,
-    path: sourcePath(submission.kind),
+    path: sourcePath(submission.kind, submission.name),
     readAt,
     size: { characters: submission.characters },
     ...(isConverted(submission) ? { note: convertedNote(submission) } : {}),
