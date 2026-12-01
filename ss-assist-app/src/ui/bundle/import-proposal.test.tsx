@@ -312,3 +312,15 @@ describe("The scheme step of the import proposal (Task 10a)", () => {
     expect(within(screen.getByRole("listitem", { name: "Step 2" })).getByText(PLAN_TEXT.noSchemeSettings)).toBeTruthy();
   });
 });
+
+// Slice 7 Task 12: a later batch adds to the scheme that the import map records as created. The proposal names that
+// scheme and offers no name or insurer edit, because no step creates the scheme.
+describe("The proposal of a later batch", () => {
+  it("names the scheme of the import map, with no name field and no insurer edit", () => {
+    const built: ImportPlan = { ...plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), later: { schemeId: 70002, schemeName: "Synth Home" } };
+    renderProposal(built);
+    expect(screen.getByText("This import adds to the scheme Synth Home (id 70002) on dev, which an earlier run of this bundle created. The import map gives every id of the earlier batches.")).toBeTruthy();
+    expect(screen.queryByLabelText("Name of the new scheme")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Insurers of the new scheme" })).toBeNull();
+  });
+});
