@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
-import { AGENT_PAGE_SIZE, agentsPath, listAgents } from "./agents";
+import { AGENT_PAGE_SIZE, agentPath, agentsPath, getAgent, listAgents } from "./agents";
 import { createApiClient, type ApiClient } from "./api";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
@@ -84,5 +84,39 @@ describe("listAgents", () => {
 
   it("gives the failure of a refused read", async () => {
     expect(await listAgents(client(() => json(403, {})).api, "")).toMatchObject({ ok: false, kind: "http", status: 403 });
+  });
+});
+
+// Slice 5 Task 23: a quote request names an agent. GET /agents/{id} gives one Agent
+// (AgentsApi/Controllers/AgentsController.cs:55-60, AgentsApi/Models/Agent.cs:87-97).
+function agentDetail(agentId: number, name: string) {
+  return { ...agent(agentId, name), title: null, firstname: null, surname: null, logoPath: null, allowBrokerToInvoice: false, createdById: 1, createdDate: "2026-01-01T00:00:00" };
+}
+
+describe("getAgent", () => {
+  it("sends one GET and reads the id, the name, and the account reference", async () => {
+    const { api, fake } = client(() => json(200, agentDetail(600001, "Synthetic Agent A")));
+    const result = await getAgent(api, 600001);
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0]!.url).toBe(`${DEV}${agentPath(600001)}`);
+    expect(agentPath(600001)).toBe("/agents/600001");
+    expect(result).toEqual({ ok: true, status: 200, data: { agentId: 600001, name: "Synthetic Agent A", accountRef: "REF600001", badBroker: false } });
+  });
+
+  it("gives the 404 of an agent that does not exist", async () => {
+    expect(await getAgent(client(() => json(404, {})).api, 600001)).toMatchObject({ ok: false, kind: "http", status: 404 });
+  });
+
+  it("gives bad-json for a reply that does not parse, or that names another agent", async () => {
+    expect(await getAgent(client(() => json(200, [])).api, 600001)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+    expect(await getAgent(client(() => json(200, { name: "No id" })).api, 600001)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+    expect(await getAgent(client(() => json(200, agentDetail(600002, "Other"))).api, 600001)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+
+  it("sends no call for an id that is not a whole number above zero", async () => {
+    const { api, fake } = client(() => json(200, {}));
+    expect(await getAgent(api, 0)).toEqual({ ok: false, kind: "bad-path" });
+    expect(await getAgent(api, 1.5)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
   });
 });
