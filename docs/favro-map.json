@@ -350,7 +350,7 @@
   "cardId": "9c10c690fa48aed0724302b6",
   "column": "Doing",
   "deps": [],
-  "hash": "9017445680df09bc",
+  "hash": "ecf9f7562f39fcb0",
   "path": "docs/specs/doing/slice-5-quote-request-input.md",
   "sequentialId": 9520,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9520"
@@ -1545,6 +1545,59 @@
   "path": "docs/specs/doing/slice-5-ingestion-and-quotes-plan.md",
   "sequentialId": 9431,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9431"
+ },
+ "task:slice-5-quote-request-input-plan.md#21": {
+  "cardId": "7b38e6663cde9da0cc9fb954",
+  "column": null,
+  "deps": [],
+  "hash": "c01b4f8372b130d3",
+  "path": "docs/specs/doing/slice-5-quote-request-input-plan.md",
+  "sequentialId": 9525,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9525"
+ },
+ "task:slice-5-quote-request-input-plan.md#22": {
+  "cardId": "862e6574766150c1aba73a0f",
+  "column": null,
+  "deps": [
+   "task:slice-5-quote-request-input-plan.md#21"
+  ],
+  "hash": "c49f6c24532e2afe",
+  "path": "docs/specs/doing/slice-5-quote-request-input-plan.md",
+  "sequentialId": 9526,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9526"
+ },
+ "task:slice-5-quote-request-input-plan.md#23": {
+  "cardId": "470742e8be4b10751f24df70",
+  "column": null,
+  "deps": [
+   "task:slice-5-quote-request-input-plan.md#21"
+  ],
+  "hash": "59811c4bc10f72b0",
+  "path": "docs/specs/doing/slice-5-quote-request-input-plan.md",
+  "sequentialId": 9527,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9527"
+ },
+ "task:slice-5-quote-request-input-plan.md#24": {
+  "cardId": "9cd21d76dea70fd2bfb63d8f",
+  "column": null,
+  "deps": [
+   "task:slice-5-quote-request-input-plan.md#21"
+  ],
+  "hash": "fd6791758153487a",
+  "path": "docs/specs/doing/slice-5-quote-request-input-plan.md",
+  "sequentialId": 9528,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9528"
+ },
+ "task:slice-5-quote-request-input-plan.md#25": {
+  "cardId": "1cc1034ee459a3988cc7f472",
+  "column": null,
+  "deps": [
+   "task:slice-5-quote-request-input-plan.md#22"
+  ],
+  "hash": "01016cd222183bd6",
+  "path": "docs/specs/doing/slice-5-quote-request-input-plan.md",
+  "sequentialId": 9529,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9529"
  },
  "task:slice-7-scheme-export-import-plan.md#1": {
   "cardId": "9d379e575bc4d30ee875a689",

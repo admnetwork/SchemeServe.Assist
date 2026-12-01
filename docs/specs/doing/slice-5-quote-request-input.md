@@ -8,7 +8,7 @@ timestamp: 2026-12-01T00:00:00Z
 
 # Spec: Slice 5, quote request input
 
-Status: draft for Nic's review, 2026-12-01.
+Status: approved by Nic, 2026-12-01.
 Source: Nic's request of 2026-12-01 in session. He wants to test new scheme rates without Postman.
 Depends on: [Slice 5](slice-5-ingestion-and-quotes.md). It uses the drop, the `manual` start mode, the check, the new business, adjustment, and renewal proposals, and the read-back. Core facts are in [Facts from Core](slice-5-ingestion-and-quotes.md#facts-from-core).
 
