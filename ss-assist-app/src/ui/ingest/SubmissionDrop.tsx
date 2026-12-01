@@ -74,7 +74,7 @@ const REFUSAL: Record<SubmissionRefusal, string> = {
 };
 
 // The refusal of a whole quote request. It names the answer or the ids, never a value of the body.
-export function QUOTE_REQUEST_REFUSAL(refusal: QuoteRequestRefusal): string {
+export function quoteRequestRefusalText(refusal: QuoteRequestRefusal): string {
   switch (refusal.kind) {
     case "not-json":
       return "The quote request is not valid JSON.";
@@ -88,6 +88,8 @@ export function QUOTE_REQUEST_REFUSAL(refusal: QuoteRequestRefusal): string {
       return "The body has no SchemeId and no CaseId.";
     case "other-scheme":
       return `The body is for scheme ${refusal.given}, but the open scheme is ${refusal.open}.`;
+    case "not-scheme-id":
+      return "The SchemeId of the body is not a scheme id. Use a whole number.";
     case "no-answers":
       return "The body has no Answers list.";
     case "no-name":
@@ -188,7 +190,7 @@ export function SubmissionDrop({ schemeName, schemeId, onSubmission, onSample, c
   async function takeFiles(files: FileList | readonly File[] | null) {
     const list = files ? Array.from(files) : [];
     if (list.length === 0 || busy.current) return;
-    if (list.length > 1 && list.some((file) => submissionKind(file.name) === "quote-request")) return setRefusal(QUOTE_REQUEST_REFUSAL({ kind: "with-other-files" }));
+    if (list.length > 1 && list.some((file) => submissionKind(file.name) === "quote-request")) return setRefusal(quoteRequestRefusalText({ kind: "with-other-files" }));
     if (wantsBundle(list)) return readAndTake(list);
     const file = list[0]!;
     const toConvert = convertKind(file.name);
@@ -217,7 +219,7 @@ export function SubmissionDrop({ schemeName, schemeId, onSubmission, onSample, c
     }
     const read = parseQuoteRequest(submission.text, { schemeId });
     if (!read.ok) {
-      setRefusal(QUOTE_REQUEST_REFUSAL(read.refusal));
+      setRefusal(quoteRequestRefusalText(read.refusal));
       return false;
     }
     setRefusal(null);

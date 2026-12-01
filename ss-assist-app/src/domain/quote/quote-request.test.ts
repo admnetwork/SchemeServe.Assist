@@ -71,6 +71,13 @@ describe("parseQuoteRequest", () => {
     expect(requestNote(result.request)).toBe("1 answer read. Left out, because the value is null: BrokerName, Detail.");
   });
 
+  it("reads SchemeId, ClientId, and AgentId as a number or a string of digits, as Newtonsoft binds an int", () => {
+    const result = parseQuoteRequest(body(newBusiness({ SchemeId: "55", ClientId: "700001", AgentId: "600001" })), OPEN);
+    expect(result.ok && result.request).toMatchObject({ schemeId: 55, clientId: 700001, agentId: 600001 });
+    const open = parseQuoteRequest(body(newBusiness({ SchemeId: "71616" })), { schemeId: 71616 });
+    expect(open.ok && open.request.schemeId).toBe(71616);
+  });
+
   it("keeps an empty string value, because Core stores it", () => {
     const result = parseQuoteRequest(body(newBusiness({ Answers: [{ questionName: "RolloverYN", value: "" }] })), OPEN);
     expect(result.ok && result.request.answers).toEqual([{ questionName: "RolloverYN", value: "" }]);
@@ -116,8 +123,14 @@ describe("parseQuoteRequest", () => {
     });
 
     it("when SchemeId is not the open scheme, and names both ids", () => {
-      expect(parseQuoteRequest(body(newBusiness({ SchemeId: 71616 })), OPEN)).toEqual({ ok: false, refusal: { kind: "other-scheme", given: "71616", open: 55 } });
-      expect(parseQuoteRequest(body(newBusiness({ SchemeId: "55" })), OPEN)).toEqual({ ok: false, refusal: { kind: "other-scheme", given: '"55"', open: 55 } });
+      expect(parseQuoteRequest(body(newBusiness({ SchemeId: 71616 })), OPEN)).toEqual({ ok: false, refusal: { kind: "other-scheme", given: 71616, open: 55 } });
+      expect(parseQuoteRequest(body(newBusiness({ SchemeId: "71616" })), OPEN)).toEqual({ ok: false, refusal: { kind: "other-scheme", given: 71616, open: 55 } });
+    });
+
+    it("when SchemeId is not a scheme id, and holds no value of the body", () => {
+      for (const value of ["scheme 55", "5.5", "-55", "", 5.5, -55, true, { id: 55 }, ["55"], "x".repeat(5000)]) {
+        expect(parseQuoteRequest(body(newBusiness({ SchemeId: value })), OPEN)).toEqual({ ok: false, refusal: { kind: "not-scheme-id" } });
+      }
     });
 
     it("when the body has a CaseId, because adjustment and renewal bodies come in a later task", () => {

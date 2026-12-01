@@ -20,14 +20,16 @@ export type QuoteRequest = {
   agentId?: number;
 };
 
-// The refusals of the whole file. position counts the answers from 1. given is the SchemeId of the body as JSON text.
+// The refusals of the whole file. position counts the answers from 1. given is the SchemeId of the body as an id. A
+// SchemeId that is not an id gives "not-scheme-id", which holds no value of the body.
 export type QuoteRequestRefusal =
   | { kind: "not-json" }
   | { kind: "not-object" }
   | { kind: "too-long" }
   | { kind: "case-later" }
   | { kind: "no-scheme" }
-  | { kind: "other-scheme"; given: string; open: number }
+  | { kind: "other-scheme"; given: number; open: number }
+  | { kind: "not-scheme-id" }
   | { kind: "no-answers" }
   | { kind: "no-name"; position: number }
   | { kind: "value"; name: string }
@@ -55,8 +57,11 @@ function present(value: unknown): boolean {
   return value !== undefined && value !== null;
 }
 
-function wholeNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value) ? value : undefined;
+// An id as Core binds it: Newtonsoft reads an int from a number or from a string of digits.
+function idOf(value: unknown): number | undefined {
+  if (typeof value === "number") return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+  if (typeof value === "string" && /^\d{1,15}$/.test(value)) return Number(value);
+  return undefined;
 }
 
 function refuse(refusal: QuoteRequestRefusal): QuoteRequestResult {
@@ -75,7 +80,9 @@ export function parseQuoteRequest(text: string, context: QuoteRequestContext): Q
   if (present(field(parsed, "CaseId"))) return refuse({ kind: "case-later" });
   const schemeId = field(parsed, "SchemeId");
   if (!present(schemeId)) return refuse({ kind: "no-scheme" });
-  if (schemeId !== context.schemeId) return refuse({ kind: "other-scheme", given: JSON.stringify(schemeId), open: context.schemeId });
+  const given = idOf(schemeId);
+  if (given === undefined) return refuse({ kind: "not-scheme-id" });
+  if (given !== context.schemeId) return refuse({ kind: "other-scheme", given, open: context.schemeId });
   const list = field(parsed, "Answers");
   if (!Array.isArray(list)) return refuse({ kind: "no-answers" });
 
@@ -101,8 +108,8 @@ export function parseQuoteRequest(text: string, context: QuoteRequestContext): Q
   if (typeof inception === "string") cover.inceptionDate = inception;
   if (typeof expiry === "string") cover.expiryDate = expiry;
   const request: QuoteRequest = { kind: "new-business", schemeId: context.schemeId, answers, nullNames, cover };
-  const clientId = wholeNumber(field(parsed, "ClientId"));
-  const agentId = wholeNumber(field(parsed, "AgentId"));
+  const clientId = idOf(field(parsed, "ClientId"));
+  const agentId = idOf(field(parsed, "AgentId"));
   if (clientId !== undefined) request.clientId = clientId;
   if (agentId !== undefined) request.agentId = agentId;
   return { ok: true, request };

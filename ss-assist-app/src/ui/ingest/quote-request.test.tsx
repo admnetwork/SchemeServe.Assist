@@ -5,7 +5,7 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../te
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
-import { QUOTE_REQUEST_REFUSAL } from "./SubmissionDrop";
+import { quoteRequestRefusalText } from "./SubmissionDrop";
 
 // Slice 5 Task 21: a dropped or pasted quote request. Code reads the body with no model call. The check, the proposal,
 // Confirm, and the read-back then run as for the manual form. Synthetic data only. No value comes from inputs/.
@@ -205,6 +205,17 @@ function workerCalls(api: Api) {
   return api.calls.filter((call) => call.url.startsWith("/") && call.url !== SESSION_URL);
 }
 
+// One log argument as text. An object is serialised, so a value inside it is visible to the check.
+function logText(item: unknown): string {
+  if (typeof item === "string") return item;
+  if (item instanceof Error) return `${item.message}\n${item.stack ?? ""}`;
+  try {
+    return JSON.stringify(item) ?? String(item);
+  } catch {
+    return String(item);
+  }
+}
+
 async function settle() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -275,6 +286,13 @@ describe("a dropped quote request for new business", () => {
     expect(context.getAllByText("quote-request.json").length).toBeGreaterThan(0);
   });
 
+  it("reads a SchemeId given as a string of digits for the open scheme", async () => {
+    const api = routes();
+    await openDrop(api);
+    dropFiles([requestFile(requestBody({ SchemeId: String(SCHEME_ID) }))]);
+    expect(await (await checkStatus()).findByText("Valid")).toBeTruthy();
+  });
+
   it("reads a pasted quote request with no model call", async () => {
     const api = routes();
     await openDrop(api);
@@ -302,21 +320,27 @@ describe("a refused quote request", () => {
 
   it("refuses a body for another scheme, and names both ids", async () => {
     expect(await refused([requestFile(requestBody({ SchemeId: OTHER_SCHEME_ID }))])).toBe(
-      QUOTE_REQUEST_REFUSAL({ kind: "other-scheme", given: String(OTHER_SCHEME_ID), open: SCHEME_ID }),
+      quoteRequestRefusalText({ kind: "other-scheme", given: OTHER_SCHEME_ID, open: SCHEME_ID }),
     );
-    expect(QUOTE_REQUEST_REFUSAL({ kind: "other-scheme", given: String(OTHER_SCHEME_ID), open: SCHEME_ID })).toContain(String(OTHER_SCHEME_ID));
-    expect(QUOTE_REQUEST_REFUSAL({ kind: "other-scheme", given: String(OTHER_SCHEME_ID), open: SCHEME_ID })).toContain(String(SCHEME_ID));
+    expect(quoteRequestRefusalText({ kind: "other-scheme", given: OTHER_SCHEME_ID, open: SCHEME_ID })).toContain(String(OTHER_SCHEME_ID));
+    expect(quoteRequestRefusalText({ kind: "other-scheme", given: OTHER_SCHEME_ID, open: SCHEME_ID })).toContain(String(SCHEME_ID));
+  });
+
+  it("refuses a SchemeId that is not an id with a fixed text, and shows no value of the body", async () => {
+    const text = await refused([requestFile(requestBody({ SchemeId: "SYNTHETIC-NOT-AN-ID" }))]);
+    expect(text).toBe(quoteRequestRefusalText({ kind: "not-scheme-id" }));
+    expect(text).not.toContain("SYNTHETIC-NOT-AN-ID");
   });
 
   it("refuses a .json file in a drop of several files", async () => {
     const other = new File(["Synthetic note"], "note.txt", { type: "text/plain" });
-    expect(await refused([requestFile(), other])).toBe(QUOTE_REQUEST_REFUSAL({ kind: "with-other-files" }));
+    expect(await refused([requestFile(), other])).toBe(quoteRequestRefusalText({ kind: "with-other-files" }));
   });
 
   it("refuses a number value, and names the answer", async () => {
     const body = requestBody({ Answers: [{ questionName: "SumInsured", value: 250000 }] });
     const text = await refused([requestFile(body)]);
-    expect(text).toBe(QUOTE_REQUEST_REFUSAL({ kind: "value", name: "SumInsured" }));
+    expect(text).toBe(quoteRequestRefusalText({ kind: "value", name: "SumInsured" }));
     expect(text).toContain("SumInsured");
   });
 });
@@ -343,7 +367,7 @@ describe("the privacy of a quote request", () => {
     const stored = [localStorage, sessionStorage]
       .flatMap((store) => Array.from({ length: store.length }, (_, index) => store.getItem(store.key(index) ?? "") ?? ""))
       .join("\n");
-    const lines = logged.map((item) => (item instanceof Error ? item.message : String(item))).join("\n");
+    const lines = logged.map(logText).join("\n");
     for (const text of [written, stored, lines]) {
       expect(text).not.toContain(SECRET_DETAIL);
       expect(text).not.toContain(bodyText);
