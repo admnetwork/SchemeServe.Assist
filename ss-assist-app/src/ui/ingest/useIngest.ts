@@ -76,6 +76,8 @@ export const INGEST_TEXT = {
   setFailed: "Assist could not read the question set that the scheme defaults name.",
   setUnreadable: "SchemeServe sent the question set in a form that Assist does not expect.",
   setOtherScheme: "The question set that the scheme defaults name belongs to another scheme.",
+  // Run again (slice 5 Task 24) keeps the loaded question set. A new set needs a new drop.
+  setChanged: "The scheme defaults now name another question set. Remove the submission and drop it again.",
   checkFailed: "Assist did not run the check.",
   readOnly: "This session is read only.",
   unexpected: "Assist stopped because of an unexpected error.",
@@ -1215,6 +1217,43 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     if (state.kind === "failed") void start(state.submission, "manual", lastAdjust.current);
   }, [state, start]);
 
+  // Run again on a quote request (slice 5 Task 24). It reads :initialise again, so the check gets a new requestId. The
+  // submission, the draft, and the left-out items stay, so the picks of useQuoteWrite stay too. The check shows
+  // "checking" until the read ends, so no proposal shows with the old check. Then the check by itself runs. It writes
+  // nothing.
+  const runAgain = useCallback(async () => {
+    if (state.kind !== "ready" || state.submission.kind !== "quote-request" || schemeId === undefined) return;
+    const { submission, loaded: target } = state;
+    const own = token.current;
+    // A reply of an open check is not used.
+    checkNumber.current += 1;
+    setChecked(null);
+    setFailure(null);
+    setChecking(true);
+    const failed = (text: string) => {
+      setChecking(false);
+      setFailure({ key, text });
+    };
+    try {
+      const defaults = await initialise(api, schemeId, target.quoteType);
+      if (!isCurrent(own)) return;
+      if (!defaults.ok) {
+        if (ended(defaults.kind)) return endedRef.current();
+        const adjust = target.adjust;
+        const text = adjust === null ? INGEST_TEXT.initialiseFailed : adjust.purpose === "renewal" ? INGEST_TEXT.initialiseFailedRenewal : INGEST_TEXT.initialiseFailedAdjustment;
+        return failed(reasonOf(text, defaults.kind, defaults.status));
+      }
+      if (defaults.data.questionSetId !== target.initialise.questionSetId) return failed(INGEST_TEXT.setChanged);
+      setState((current) => (current.kind === "ready" && current.submission === submission ? { ...current, loaded: { ...current.loaded, initialise: defaults.data } } : current));
+      setChecking(false);
+      // With no check sent, the check by itself runs at once with the new requestId.
+      setSent(null);
+    } catch (error) {
+      if (error instanceof StaleSessionError || !isCurrent(own)) return;
+      failed(INGEST_TEXT.unexpected);
+    }
+  }, [state, schemeId, api, isCurrent, key]);
+
   // "Check now", "Check now anyway", and "Check again".
   const checkNow = useCallback(() => {
     if (!loaded) return;
@@ -1312,6 +1351,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     pageReads,
     start,
     clear,
+    runAgain,
     answer,
     checkNow,
     review,

@@ -61,6 +61,9 @@ export const QUOTE_PROPOSAL_VIEW_TEXT = {
   errors: "Errors from the platform",
   differences: "Read-back differences",
   documents: "Assist cannot read which documents and emails the platform produced. Check the case screen.",
+  // Slice 5 Task 24: on the result of a quote request.
+  runAgain: "Run again",
+  runAgainHint: "Run again sends the same answers again. It reads the scheme defaults again and runs the check. Nothing is written until you confirm again.",
 } as const;
 
 export const ADJUSTMENT_VIEW_TEXT = {
@@ -469,6 +472,7 @@ export function QuoteChange({ write, postmanNote = false }: { write: QuoteWrite;
   const attachRuns = attach !== undefined && write.attachIncluded;
   return (
     <>
+      {write.previousRun !== null && <p className="proposal-part__text">{write.previousRun}</p>}
       {/* An adjustment and a renewal keep the client and the agent of the case (CaseRecordCreationService.cs:394-396,
           :417-419). */}
       {write.purpose === "new-business" && (
@@ -536,6 +540,14 @@ export function QuoteResultPart({ write }: { write: QuoteWrite }) {
     <Part n={4} title="Result" subtitle="what happened">
       <QuoteResultView write={write} />
       <AttachResultView write={write} />
+      {write.runAgain !== undefined && (
+        <>
+          <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.runAgainHint}</p>
+          <button type="button" className="small-button" onClick={write.runAgain}>
+            {QUOTE_PROPOSAL_VIEW_TEXT.runAgain}
+          </button>
+        </>
+      )}
     </Part>
   );
 }
