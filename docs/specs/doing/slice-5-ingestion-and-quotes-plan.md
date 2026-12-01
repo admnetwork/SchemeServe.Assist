@@ -1498,7 +1498,7 @@ Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. 
 
 #### Task 20: Propose the new client
 
-Status: built, not merged (branch `feat/slice-5-propose-new-client`, 2026-12-01). Planned 2026-12-01. Nic decided on 2026-11-30: when no client matches the submission, Assist proposes the new client from the submission, and only Confirm creates it. On 2026-12-01 Nic agreed that Assist does not call `POST /clients` for this (spec A3 stays).
+Status: done. Branch `feat/slice-5-propose-new-client`, merged to `main` on 2026-12-01 (`77acfb31`). Nic still checks it on dev. Planned 2026-12-01. Nic decided on 2026-11-30: when no client matches the submission, Assist proposes the new client from the submission, and only Confirm creates it. On 2026-12-01 Nic agreed that Assist does not call `POST /clients` for this (spec A3 stays).
 
 **Facts from Core** (`../SchemeServe.Core`, QA is `SchemeServe.QuoteApi`, CL is `SchemeServe.ClientsApi`):
 - `POST /clients` is the `Post` of `CrudController` (`BaseApi/Controllers/CrudController.cs:150-182`). It has no validation and no duplicate check. The data layer only sets a unique client reference (`CL/DAL/ClientsData.cs:38-44`, `:94-113`).
