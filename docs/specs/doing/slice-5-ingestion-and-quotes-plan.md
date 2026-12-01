@@ -1309,7 +1309,7 @@ All pages that use `ContextPart` get the groups: ingestion, rules view, export, 
 
 #### Task 9af: Sources open to their content, read on demand
 
-Status: built, not merged (branch `feat/slice-5-source-viewers`, 2026-12-01). Nic on Task 9ae: "If we display something in there then the data context it refers to needs to be easily searchable and viewable for it to be useful context!" The design brief says each source "opens in place, so the person can check it" (`design/PROMPT-loop-workspace.md:37-41`). Today a `Source` holds a summary only (`src/domain/proposal.ts:8`), so a card of the generic `SourceRow` cannot show what was read. Nic, 2026-12-01: some lookups are huge, so Assist must not hold the content in memory. It reads data only when the person needs it.
+Status: done. Branch `feat/slice-5-source-viewers`, merged to `main` on 2026-12-01 (`1f0a159a`). Nic still checks it in the UI. Nic on Task 9ae: "If we display something in there then the data context it refers to needs to be easily searchable and viewable for it to be useful context!" The design brief says each source "opens in place, so the person can check it" (`design/PROMPT-loop-workspace.md:37-41`). Today a `Source` holds a summary only (`src/domain/proposal.ts:8`), so a card of the generic `SourceRow` cannot show what was read. Nic, 2026-12-01: some lookups are huge, so Assist must not hold the content in memory. It reads data only when the person needs it.
 
 **Facts from Core** (`../SchemeServe.Core/SchemeServe.DataLookupsApi`):
 - `GET /datalookups/{id}?Size=&Skip=` gives one page of rows (`Controllers/DataLookupsController.cs:105-128`). With no query string, Core sends up to 100,000 rows (`Models/DataLookupPageOptions.cs:9-10`), so Assist always sends `Size` and `Skip`.
