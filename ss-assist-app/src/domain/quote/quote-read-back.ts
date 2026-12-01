@@ -1,7 +1,9 @@
+import type { ClientDetail } from "../case/clients";
 import { parseCaseRecordReply, type CaseRecordReply } from "../case/record-reply";
 import { NOT_SENT_KINDS } from "../case/status-read-back";
 import { INVALID, isRecord, list, object, string, type CaseIssue } from "../case/read";
 import type { CaseAnswer } from "../rule-test/case";
+import type { ProposedClientField, ProposedClientResult } from "./proposed-client";
 import { isDateToken, ISO_DATE, rowName, type QuoteAnswer } from "./quote-answers";
 
 // The outcome of a new business quote and the read-back of its answers. Spec:
@@ -253,4 +255,43 @@ export function compareQuote(
   const kind = caseRecord.referred || caseRecord.recordStatus === "Declined" ? "held" : "done";
   const differences = readBack !== null && readBack.ok ? compareAnswers(sent, readBack.answers, today) : null;
   return { kind, record: caseRecord, differences };
+}
+
+// The fields of the new client that the read-back compares (slice 5 Task 20), in the order of the card. The email is
+// not a field of the client: Core sends it to the Emails API (CaseRecordCreationService.cs:1226-1234), so GET
+// /clients/{id} does not give it.
+const CLIENT_COMPARED: readonly Exclude<ProposedClientField, "email">[] = [
+  "name",
+  "title",
+  "firstname",
+  "surname",
+  "address1",
+  "address2",
+  "townCity",
+  "county",
+  "postcode",
+  "businessDescription",
+  "phoneNo",
+  "mobileNumber",
+  "dateOfBirth",
+];
+
+// The date part of Core's DateTime text, such as "1980-05-01" of "1980-05-01T00:00:00". Other text stays as it is.
+function datePart(value: string | null): string | null {
+  if (value === null) return null;
+  const match = /^(\d{4}-\d{2}-\d{2})(?:T.*)?$/.exec(value);
+  return match === null ? value : match[1]!;
+}
+
+// Each field of the new client that differs from the proposed client. Null and empty read the same. Other values compare
+// as exact text. A date of birth that Core reads with the server culture is not compared.
+export function compareClient(proposed: ProposedClientResult, stored: ClientDetail): ProposedClientField[] {
+  const differences: ProposedClientField[] = [];
+  for (const field of CLIENT_COMPARED) {
+    if (field === "dateOfBirth" && proposed.dateOfBirthUnsure) continue;
+    const want = proposed.client[field] ?? "";
+    const got = (field === "dateOfBirth" ? datePart(stored.dateOfBirth) : stored[field]) ?? "";
+    if (want !== got) differences.push(field);
+  }
+  return differences;
 }

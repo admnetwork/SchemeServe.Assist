@@ -4,9 +4,13 @@ import initialiseRaw from "../../../test/fixtures/quote/initialise.json?raw";
 import invalidRaw from "../../../test/fixtures/quote/quote-invalid.json?raw";
 import replyRaw from "../../../test/fixtures/quote/quote-reply.json?raw";
 import type { CaseAnswer } from "../rule-test/case";
+import type { ClientDetail } from "../case/clients";
+import { page, q, setOf } from "../../../test/property-owners-set";
+import { proposedClient } from "./proposed-client";
 import { parseInitialise, quoteAnswers, type QuoteAnswer, type QuoteDraft } from "./quote-answers";
 import {
   compareAnswers,
+  compareClient,
   ADJUSTMENT_TEXT,
   compareQuote,
   parseQuoteReply,
@@ -326,5 +330,57 @@ describe("compareQuote, the refusal of a renewal", () => {
     expect(invalid.kind).toBe("failed");
     expect(invalid.kind === "failed" && invalid.reason).toBe(RENEWAL_TEXT.invalid);
     expect(compareQuote({ ok: false, kind: "http", status: 500 }, null, [], TODAY, RENEWAL_TEXT)).toEqual({ kind: "unknown", reason: RENEWAL_TEXT.serverError(500) });
+  });
+});
+
+// Slice 5 Task 20: the read-back of the new client. Synthetic data only.
+describe("compareClient", () => {
+  const set = setOf([
+    page("Page1", [
+      q("Firm", "Client.CompanyName"),
+      q("Addr", "Client.Address"),
+      q("Born", "Client.DOB"),
+      q("Mail", "Client.Email"),
+    ]),
+  ]);
+  const sent: QuoteAnswer[] = [
+    { questionName: "Firm", value: "Synthetic Holdings Ltd" },
+    { questionName: "Addr_AddressLine1", value: "1 Synthetic Street" },
+    { questionName: "Addr_Postcode", value: "ZZ1 1ZZ" },
+    { questionName: "Born", value: "1980-05-01" },
+    { questionName: "Mail_Email", value: "sam@example.invalid" },
+  ];
+
+  function stored(change: Partial<ClientDetail> = {}): ClientDetail {
+    return {
+      clientId: 700005,
+      name: "Synthetic Holdings Ltd",
+      title: null,
+      firstname: null,
+      surname: null,
+      phoneNo: null,
+      address1: "1 Synthetic Street",
+      address2: "",
+      townCity: null,
+      county: null,
+      postcode: "ZZ1 1ZZ",
+      businessDescription: null,
+      mobileNumber: null,
+      dateOfBirth: "1980-05-01T00:00:00",
+      ...change,
+    };
+  }
+
+  it("gives no field when every field agrees, with null and empty as the same", () => {
+    expect(compareClient(proposedClient(set, sent), stored())).toEqual([]);
+  });
+
+  it("gives each field that differs", () => {
+    expect(compareClient(proposedClient(set, sent), stored({ name: "TEMP", postcode: "ZZ9 9ZZ", dateOfBirth: null }))).toEqual(["name", "postcode", "dateOfBirth"]);
+  });
+
+  it("does not compare a date of birth that Core reads with the server culture", () => {
+    const unsure = sent.map((answer) => (answer.questionName === "Born" ? { ...answer, value: "01/05/1980" } : answer));
+    expect(compareClient(proposedClient(set, unsure), stored())).toEqual([]);
   });
 });

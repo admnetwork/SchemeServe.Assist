@@ -1,10 +1,12 @@
 import type { ApiClient } from "../../client/api";
 import { getAnswers, getReferrals } from "../../client/cases";
+import { getClientDetail } from "../../client/clients";
 import { createAdjustment, createQuote, createRenewal, type CreateQuoteResult, type NewAdjustment, type NewQuote, type NewRenewal } from "../../client/quote";
 import { referralReasons } from "../../domain/case/referrals";
 import type { ReadBackRow } from "../../domain/proposal";
-import { ADJUSTMENT_TEXT, compareQuote, QUOTE_TEXT, RENEWAL_TEXT, type QuoteReadBack, type QuoteResult, type QuoteSendReply } from "../../domain/quote/quote-read-back";
+import { ADJUSTMENT_TEXT, compareClient, compareQuote, QUOTE_TEXT, RENEWAL_TEXT, type QuoteReadBack, type QuoteResult, type QuoteSendReply } from "../../domain/quote/quote-read-back";
 import type { QuoteAnswer } from "../../domain/quote/quote-answers";
+import type { ProposedClientField, ProposedClientResult } from "../../domain/quote/proposed-client";
 import type { StatusRunDetail } from "../case/status-step";
 import type { StepOutcome } from "../useConfirm";
 
@@ -36,6 +38,9 @@ export type QuoteRunDetail = {
   // The count of the draft answers that the read-back compared.
   compared: number;
   referrals?: NonNullable<StatusRunDetail["referrals"]>;
+  // The read-back of the client that the quote created (slice 5 Task 20): the fields that differ from the proposed
+  // client, or ok false when Assist could not read the client. Absent when the quote created no client.
+  client?: { ok: true; differences: ProposedClientField[] } | { ok: false };
 };
 
 // The write of the step: a new business quote, or an adjustment or a renewal of an open case.
@@ -64,6 +69,9 @@ export type QuoteStepInput = {
   sent: readonly QuoteAnswer[];
   // The local date as yyyy-MM-dd, for a date token.
   today: string;
+  // The client that the platform creates from the answers, for a new business quote with no client picked. After a
+  // done or held quote, Assist reads the client of the new record and compares it. It does not change the outcome.
+  newClient?: ProposedClientResult;
   onDetail: (detail: QuoteRunDetail) => void;
 };
 
@@ -88,6 +96,15 @@ async function readReferrals(api: ApiClient, caseRecordId: number, referred: boo
   try {
     const read = await getReferrals(api, caseRecordId);
     return read.ok ? { ok: true, parsed: read.data, reasons: referralReasons(read.data, referred) } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+async function readClient(api: ApiClient, clientId: number, proposed: ProposedClientResult): Promise<NonNullable<QuoteRunDetail["client"]>> {
+  try {
+    const read = await getClientDetail(api, clientId);
+    return read.ok ? { ok: true, differences: compareClient(proposed, read.data) } : { ok: false };
   } catch {
     return { ok: false };
   }
@@ -124,7 +141,7 @@ function outcomeOf(result: QuoteResult, compared: number, what: string): StepOut
 }
 
 // It never throws. A throw of the write is a reply with no clear answer, so the result is unknown.
-export async function quoteStep({ api, write, sent, today, onDetail }: QuoteStepInput): Promise<StepOutcome> {
+export async function quoteStep({ api, write, sent, today, newClient, onDetail }: QuoteStepInput): Promise<StepOutcome> {
   let reply: QuoteSendReply;
   try {
     reply = replyOf(await send(api, write));
@@ -136,6 +153,9 @@ export async function quoteStep({ api, write, sent, today, onDetail }: QuoteStep
   const result = compareQuote(reply, readBack, sent, today, RESULT_TEXT[write.kind]);
   const detail: QuoteRunDetail = { result, compared: sent.length };
   if (result.kind === "held") detail.referrals = await readReferrals(api, result.record.caseRecordId, result.record.referred);
+  if ((result.kind === "done" || result.kind === "held") && write.kind === "quote" && newClient !== undefined) {
+    detail.client = await readClient(api, result.record.clientId, newClient);
+  }
   onDetail(detail);
   return outcomeOf(result, sent.length, write.kind === "quote" ? "draft" : "change");
 }

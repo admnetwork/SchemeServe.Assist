@@ -6,6 +6,7 @@ import type { Issue, Proposal, Step } from "../proposal";
 import { compositeSuffixes } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { AdjustmentChange } from "./adjustment-delta";
+import { PROPOSED_CLIENT_TEXT, type ProposedClientResult } from "./proposed-client";
 import { isDateToken, rowName, type AnswerSource, type DraftAnswer, type QuoteAnswer, type QuoteDraft } from "./quote-answers";
 
 // The new business proposal. Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "domain/quote". Plan Task 14.
@@ -40,6 +41,9 @@ export type NewBusinessInput = {
   cover: Partial<Record<CoverField, string>>;
   clientId?: number;
   agentId?: number;
+  // The client that Core creates from the answers when no client is picked (slice 5 Task 20, proposed-client.ts). It
+  // never goes in the request. With no pick, its issue blocks Confirm.
+  newClient?: ProposedClientResult;
   // The time of the Valid check.
   checkedAt: string;
   // The decisions of the review or the form that are still open.
@@ -77,6 +81,22 @@ export const QUOTE_PROPOSAL_TEXT = {
 function openFactIssues(openFacts: number | undefined): Issue[] {
   if (openFacts === undefined || openFacts <= 0) return [];
   return [{ id: "quote:open-facts", title: QUOTE_PROPOSAL_TEXT.openFactsTitle, reason: QUOTE_PROPOSAL_TEXT.openFactsReason(openFacts), blocking: true }];
+}
+
+// The blocking issue of the new client (slice 5 Task 20): Core would name it TEMP, or give it a name of spaces only. None
+// after a pick, because Core then updates the picked client and creates none.
+function newClientIssues(input: NewBusinessInput): Issue[] {
+  if (input.clientId !== undefined || input.newClient === undefined) return [];
+  switch (input.newClient.issue) {
+    case "client-temp":
+      return [{ id: "client-temp", title: PROPOSED_CLIENT_TEXT.tempTitle, reason: PROPOSED_CLIENT_TEXT.tempReason, blocking: true }];
+    case "client-blank-name":
+      return input.newClient.nameFrom === "company"
+        ? [{ id: "client-blank-name", title: PROPOSED_CLIENT_TEXT.blankCompanyTitle, reason: PROPOSED_CLIENT_TEXT.blankCompanyReason, blocking: true }]
+        : [{ id: "client-blank-name", title: PROPOSED_CLIENT_TEXT.blankTitle, reason: PROPOSED_CLIENT_TEXT.blankReason, blocking: true }];
+    default:
+      return [];
+  }
 }
 
 function fold(name: string): string {
@@ -124,6 +144,7 @@ export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSessio
     issues.push({ id: "quote:open-decisions", title: QUOTE_PROPOSAL_TEXT.openTitle, reason: QUOTE_PROPOSAL_TEXT.openReason(input.openDecisions), blocking: true });
   }
   issues.push(...openFactIssues(input.openFacts));
+  issues.push(...newClientIssues(input));
   if (environment === "live") {
     issues.push({ id: "quote:live", title: QUOTE_PROPOSAL_TEXT.liveTitle, reason: QUOTE_PROPOSAL_TEXT.liveReason, blocking: false });
   } else {

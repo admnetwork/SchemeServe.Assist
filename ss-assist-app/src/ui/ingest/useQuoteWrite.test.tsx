@@ -2,6 +2,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
+import { setOf } from "../../../test/property-owners-set";
 import { openSession, StaleSessionError, type Session } from "../../client/session";
 import type { DraftAnswer } from "../../domain/quote/quote-answers";
 import type { useConfirm } from "../useConfirm";
@@ -35,6 +36,7 @@ const QUOTE: QuoteInput = {
   key: "k1",
   openDecisions: 0,
   openFacts: 0,
+  set: { ...setOf([]), schemeId: 55 },
 };
 
 const VALID: CheckState = { kind: "valid", at: "2026-11-27T10:00:00.000Z", answerCount: 1 };

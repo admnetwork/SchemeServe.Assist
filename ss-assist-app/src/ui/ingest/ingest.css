@@ -648,6 +648,16 @@
   background: var(--surface);
 }
 
+/* The new client card of slice 5 Task 20. */
+.quote-pick__card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
 .quote-pick__name {
   margin: 0;
   font-weight: 600;

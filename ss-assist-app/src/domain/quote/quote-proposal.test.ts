@@ -3,6 +3,7 @@ import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners
 import { ENVIRONMENTS } from "../environments";
 import { validateProposal } from "../validate-proposal";
 import type { DraftAnswer, QuoteAnswer } from "./quote-answers";
+import { PROPOSED_CLIENT_TEXT, proposedClient } from "./proposed-client";
 import type { AdjustmentChange } from "./adjustment-delta";
 import {
   adjustmentRequestOf,
@@ -353,5 +354,47 @@ describe("adjustmentRequestOf", () => {
       answers: [{ questionName: "FlatCount", value: "14" }],
       inceptionDate: "2026-12-01",
     });
+  });
+});
+
+// Slice 5 Task 20: the new client blocks Confirm when Core would name it TEMP or give it a blank name.
+describe("the proposed new client", () => {
+  const firm = setOf([page("Page1", [q("Firm", "Client.CompanyName")])]);
+  const contact = setOf([page("Page1", [q("Contact", "Client.ContactName")])]);
+
+  function blockers(change: Partial<NewBusinessInput>) {
+    return validateProposal(buildQuoteProposal(input(change), SESSION)).filter((issue) => issue.blocking);
+  }
+
+  it("blocks Confirm with client-temp when no answer names the client and no client is picked", () => {
+    const newClient = proposedClient(firm, []);
+    expect(blockers({ newClient }).map((issue) => issue.id)).toEqual(["client-temp"]);
+    expect(blockers({ newClient })[0]!.title).toBe(PROPOSED_CLIENT_TEXT.tempTitle);
+  });
+
+  it("blocks Confirm with client-blank-name when the contact name has no answer and no client is picked", () => {
+    const newClient = proposedClient(contact, []);
+    expect(blockers({ newClient }).map((issue) => issue.id)).toEqual(["client-blank-name"]);
+  });
+
+  it("names the company name in the client-blank-name issue when the name came from it", () => {
+    const [issue] = blockers({ newClient: proposedClient(firm, [{ questionName: "Firm", value: "   " }]) });
+    expect(issue).toMatchObject({ id: "client-blank-name", title: PROPOSED_CLIENT_TEXT.blankCompanyTitle, reason: PROPOSED_CLIENT_TEXT.blankCompanyReason });
+    const [contactIssue] = blockers({ newClient: proposedClient(contact, []) });
+    expect(contactIssue).toMatchObject({ title: PROPOSED_CLIENT_TEXT.blankTitle, reason: PROPOSED_CLIENT_TEXT.blankReason });
+  });
+
+  it("does not block Confirm after a pick", () => {
+    expect(blockers({ newClient: proposedClient(firm, []), clientId: 700001 })).toEqual([]);
+    expect(blockers({ newClient: proposedClient(contact, []), clientId: 700001 })).toEqual([]);
+  });
+
+  it("does not block Confirm when the answers name the client", () => {
+    expect(blockers({ newClient: proposedClient(firm, [{ questionName: "Firm", value: "Synthetic Holdings Ltd" }]) })).toEqual([]);
+  });
+
+  it("does not send the proposed client in the request", () => {
+    const request = quoteRequestOf(input({ newClient: proposedClient(firm, [{ questionName: "Firm", value: "Synthetic Holdings Ltd" }]) }));
+    expect(Object.keys(request)).toEqual(["schemeId", "answers"]);
   });
 });

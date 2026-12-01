@@ -2,6 +2,7 @@ import { useId } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Proposal, Step, StepResult } from "../../domain/proposal";
 import type { AfterAnswer, BeforeAnswer } from "../../domain/quote/quote-proposal";
+import { PROPOSED_CLIENT_TEXT } from "../../domain/quote/proposed-client";
 import { validateProposal } from "../../domain/validate-proposal";
 import { HeldReasons } from "../case/StatusResult";
 import { EnvTag } from "../EnvTag";
@@ -304,6 +305,16 @@ function QuoteResultView({ write }: { write: QuoteWrite }) {
           {hidePremium ? QUOTE_PROPOSAL_VIEW_TEXT.premiumHidden : QUOTE_PROPOSAL_VIEW_TEXT.premium(record.totalPremium, record.currency)}
         </p>
       )}
+      {detail?.client !== undefined &&
+        (detail.client.ok ? (
+          detail.client.differences.map((field) => (
+            <p key={field} className="proposal-part__text">
+              {PROPOSED_CLIENT_TEXT.differs(PROPOSED_CLIENT_TEXT.fields[field])}
+            </p>
+          ))
+        ) : (
+          <p className="proposal-part__text">{PROPOSED_CLIENT_TEXT.notRead}</p>
+        ))}
       {detail?.referrals !== undefined && <HeldReasons referrals={detail.referrals} />}
       {result?.kind === "failed" && result.errors.length > 0 && (
         <ul className="quote-result__errors" aria-label={QUOTE_PROPOSAL_VIEW_TEXT.errors}>
@@ -439,6 +450,8 @@ export function QuoteChange({ write }: { write: QuoteWrite }) {
           locked={write.confirmed}
           viaAgent={write.viaAgent}
           client={write.client}
+          newClient={write.newClient}
+          autoClientSearch={write.autoClientSearch}
           clientSearch={write.clientSearch}
           onClientSearch={write.searchClients}
           onClientPick={write.pickClient}

@@ -62,3 +62,48 @@ export function parseClient(json: unknown, clientId: number): CaseClient | undef
     return undefined;
   }
 }
+
+// The fields of one client of GET /clients/{id} that Core sets from the Client.* answers of a new quote
+// (QA/BLL/CaseRecordCreationService.cs:1130-1236). Slice 5 Task 20 compares them with the proposed client. The reply is
+// a Client (CL/Models/Client.cs:11-31, :68-72). dateOfBirth is Core's DateTime text, such as "1980-05-01T00:00:00".
+// The values stay in React state. They never go into a Source, the conversation, a log line, or browser storage.
+export type ClientDetail = CaseClient & {
+  phoneNo: string | null;
+  address1: string | null;
+  address2: string | null;
+  townCity: string | null;
+  county: string | null;
+  postcode: string | null;
+  businessDescription: string | null;
+  mobileNumber: string | null;
+  dateOfBirth: string | null;
+};
+
+const DETAIL_FIELDS = ["phoneNo", "address1", "address2", "townCity", "county", "postcode", "businessDescription", "mobileNumber", "dateOfBirth"] as const;
+
+// Checks the reply of GET /clients/{id} for the client clientId, as parseClient does, and reads the other fields too.
+// Each field must be a string or null. An absent field is null. It never throws.
+export function parseClientDetail(json: unknown, clientId: number): ClientDetail | undefined {
+  const base = parseClient(json, clientId);
+  if (base === undefined) return undefined;
+  const value = json as Record<string, unknown>;
+  const detail: ClientDetail = {
+    ...base,
+    phoneNo: null,
+    address1: null,
+    address2: null,
+    townCity: null,
+    county: null,
+    postcode: null,
+    businessDescription: null,
+    mobileNumber: null,
+    dateOfBirth: null,
+  };
+  for (const key of DETAIL_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    const field = value[key];
+    if (field !== null && typeof field !== "string") return undefined;
+    detail[key] = field;
+  }
+  return detail;
+}

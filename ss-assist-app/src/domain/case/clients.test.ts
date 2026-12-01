@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import clientsRaw from "../../../test/fixtures/case/clients.json?raw";
-import { parseClient, parseClientPage } from "./clients";
+import { parseClient, parseClientDetail, parseClientPage } from "./clients";
 
 type Node = Record<string, unknown>;
 
@@ -210,5 +210,70 @@ describe("parseClient", () => {
     );
     expect(() => parseClient(hostile, 700003)).not.toThrow();
     expect(parseClient(hostile, 700003)).toBeUndefined();
+  });
+});
+
+// Slice 5 Task 20: the fields of a new client for the read-back. Synthetic data only.
+describe("parseClientDetail", () => {
+  function single(fields: Node = {}): Node {
+    return {
+      clientId: 700005,
+      clientRef: "CL-0005",
+      name: "Synthetic Holdings Ltd",
+      title: null,
+      firstname: null,
+      surname: null,
+      phoneNo: "01632 960000",
+      address1: "1 Synthetic Street",
+      address2: null,
+      townCity: "Sampletown",
+      county: "",
+      postcode: "ZZ1 1ZZ",
+      businessDescription: "Synthetic trade",
+      mobileNumber: null,
+      faxNo: null,
+      dateOfBirth: "1980-05-01T00:00:00",
+      badClient: false,
+      ...fields,
+    };
+  }
+
+  it("reads the name, address, contact, and date of birth fields", () => {
+    expect(parseClientDetail(single(), 700005)).toEqual({
+      clientId: 700005,
+      name: "Synthetic Holdings Ltd",
+      title: null,
+      firstname: null,
+      surname: null,
+      phoneNo: "01632 960000",
+      address1: "1 Synthetic Street",
+      address2: null,
+      townCity: "Sampletown",
+      county: "",
+      postcode: "ZZ1 1ZZ",
+      businessDescription: "Synthetic trade",
+      mobileNumber: null,
+      dateOfBirth: "1980-05-01T00:00:00",
+    });
+  });
+
+  it("reads an absent field as null", () => {
+    const json = single();
+    delete json.townCity;
+    expect(parseClientDetail(json, 700005)?.townCity).toBeNull();
+  });
+
+  it.each([
+    ["clientId", "700005"],
+    ["name", 1],
+    ["postcode", {}],
+    ["dateOfBirth", 19800501],
+  ])("reads no client when %s has the wrong type", (key, value) => {
+    expect(parseClientDetail(single({ [key]: value }), 700005)).toBeUndefined();
+  });
+
+  it("reads no client for another client id or a reply that is not an object", () => {
+    expect(parseClientDetail(single(), 700006)).toBeUndefined();
+    for (const value of [null, "text", [single()]]) expect(parseClientDetail(value, 700005)).toBeUndefined();
   });
 });

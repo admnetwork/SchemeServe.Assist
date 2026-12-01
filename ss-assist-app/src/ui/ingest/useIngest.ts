@@ -146,6 +146,8 @@ export type QuoteInput = {
   openDecisions: number;
   // The facts of the review that are still open (Task 9n). They block Confirm, but not the check.
   openFacts: number;
+  // The question set of the scheme. The proposed new client reads its Client.* questions (slice 5 Task 20).
+  set: QuestionSet;
   adjustment?: AdjustmentQuote;
 };
 
@@ -661,7 +663,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     const dates: QuoteInput["cover"] = {};
     if (cover?.inceptionDate !== undefined) dates.inceptionDate = cover.inceptionDate.value;
     if (cover?.expiryDate !== undefined) dates.expiryDate = cover.expiryDate.value;
-    const input: QuoteInput = { submission, schemeId: loaded.initialise.schemeId, initialise: loaded.initialise.answers, body, draft: sendDraft, cover: dates, key, openDecisions: openCount, openFacts };
+    const input: QuoteInput = { submission, schemeId: loaded.initialise.schemeId, initialise: loaded.initialise.answers, body, draft: sendDraft, cover: dates, key, openDecisions: openCount, openFacts, set: loaded.set };
     const adjust = loaded.adjust;
     if (adjust !== null) {
       // The effective date of a fact: a cover date, or a fact on a question of control type InceptionDate. It fills the
