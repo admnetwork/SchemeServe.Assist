@@ -36,6 +36,9 @@ const AGENT_ID = 600001;
 
 const SUBMISSION_TEXT = "Synthetic submission: the insured is Synthetic Holdings Ltd, with one block of flats.";
 const DEFAULT_BROKER = "Synthetic Default Broker";
+// The default of the Client.CompanyName question. With no client picked, the platform names the new client by it
+// (slice 5 Task 20). Without a name, Confirm is blocked.
+const INSURED = "Synthetic Holdings Ltd";
 // A rule of the scheme writes the broker name when the quote is made, so the record holds another value.
 const RULE_BROKER = "Synthetic Broker From A Rule";
 const DETAIL_ANSWER = "Synthetic rollover detail";
@@ -72,6 +75,7 @@ function questionSet() {
         q("RolloverDetail", "TextArea", { required: true, text: "Rollover detail" }),
         q("PropertyType", "FileLookup", { required: true, text: "Property type", fileLookup: `DATALOOKUP_ID_${LOOKUP_ID}` }),
         q("BrokerName", "Text", { text: "Broker name", defaultValue: DEFAULT_BROKER }),
+        q("InsuredName", "Client.CompanyName", { text: "Insured name", defaultValue: INSURED }),
       ],
       [
         show("RolloverYN", rule("Start_Date", "GREATER_THAN", "Date", "2025-05-01")),
@@ -94,6 +98,7 @@ function initialiseReply() {
       { questionName: "RolloverDetail", value: "" },
       { questionName: "PropertyType", value: "" },
       { questionName: "BrokerName", value: DEFAULT_BROKER },
+      { questionName: "InsuredName", value: INSURED },
     ],
     quoteType: "First Premium",
     quoteStage: "Quote",
@@ -216,6 +221,8 @@ function routes({ quote, upload, attach, viaAgent = true, environment = "dev" }:
     [`${base}/datalookups/${LOOKUP_ID}`]: () => json(200, lookupReply()),
     [`${base}/clients/`]: () => json(200, clientPage()),
     [`${base}/agents/`]: () => json(200, agentPage()),
+    // The new client of a quote with no pick (slice 5 Task 20). Its fields agree with the answers.
+    [`${base}/clients/${CLIENT_ID}`]: () => json(200, { clientId: CLIENT_ID, name: INSURED, title: null, firstname: null, surname: null }),
     [`${base}/quote/`]: (url, init) => {
       sent = (JSON.parse(String(init.body)) as Body).answers;
       return quote ? quote(url, init) : json(200, { caseRecord: caseRecord() });
@@ -339,11 +346,13 @@ describe("the new business proposal", () => {
   it("shows the client and agent rows, one step, and Confirm once the check is Valid", async () => {
     await toValid();
     const who = within(proposalPanel().getByRole("group", { name: "Who the quote is for" }));
-    expect(who.getByText("None picked. The platform creates the client from the answers.")).toBeTruthy();
+    // Slice 5 Task 20: with no pick, the row shows the client that Confirm creates. The search finds a possible match.
+    expect(await who.findByText("None picked. Confirm creates this client:")).toBeTruthy();
+    expect(within(who.getByRole("group", { name: "New client" })).getByText(INSURED)).toBeTruthy();
     expect(who.getByText("This scheme sells through agents.")).toBeTruthy();
     expect(who.getByText("None picked. The platform uses your account as the agent.")).toBeTruthy();
     const step = within(await proposalPanel().findByRole("listitem", { name: "Step 1: Create the quote" }));
-    expect(step.getByText("New business quote with 6 answers")).toBeTruthy();
+    expect(step.getByText("New business quote with 7 answers")).toBeTruthy();
     expect(confirmButton()).toBeTruthy();
     expect((confirmButton() as HTMLButtonElement).disabled).toBe(false);
   });
@@ -481,7 +490,7 @@ describe("the client and agent picks", () => {
     fireEvent.click(who.getByRole("button", { name: "Search clients" }));
     fireEvent.click(await who.findByRole("button", { name: `Pick Synthetic Trading Ltd, client ${CLIENT_ID}` }));
     fireEvent.click(await who.findByRole("button", { name: "Remove the client" }));
-    await who.findByText("None picked. The platform creates the client from the answers.");
+    await who.findByText("None picked. Confirm creates this client:");
     fireEvent.click(confirmButton()!);
     await resultShows("Done");
     expect("clientId" in quoteBody(api)).toBe(false);

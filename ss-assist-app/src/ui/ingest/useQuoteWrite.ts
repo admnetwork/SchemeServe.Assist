@@ -7,6 +7,7 @@ import { StaleSessionError, type Session } from "../../client/session";
 import type { ClientRow } from "../../domain/case/clients";
 import type { Proposal, StepState } from "../../domain/proposal";
 import { localDate, type QuoteAnswer } from "../../domain/quote/quote-answers";
+import { proposedClient, type ProposedClientResult } from "../../domain/quote/proposed-client";
 import {
   adjustmentRequestOf,
   buildAdjustmentProposal,
@@ -42,6 +43,10 @@ import type { Ingest } from "./useIngest";
 // Slice 5 Task 17: for a renewal, step 1 makes the renewal of the open case with only the answers that change, and no
 // date. Core starts the renewal on the renewal date of the case (CaseRecordCreationService.cs:421). There is no pick.
 // Step 2 attaches the submission to the new record of the renewal.
+// Slice 5 Task 20: with no client picked, the client row shows the client that the platform creates from the answers
+// (proposed-client.ts). When the proposal shows, Assist searches the clients once for each proposed name, and shows the
+// matches with a Pick button. It never picks a client. A name of TEMP, or of spaces only, blocks Confirm with no pick.
+// After the quote, the step reads the new client and names each field that the platform made differently.
 
 export const QUOTE_WRITE_TEXT = {
   agentsFailed: "Assist could not read the agents.",
@@ -123,6 +128,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const [dateSet, setDateSet] = useState<string | null>(null);
   const [details, setDetails] = useState<ReadonlyMap<string, QuoteRunDetail>>(() => new Map());
   const agentRequest = useRef(0);
+  // The proposed name of the last automatic client search. Assist searches once for each name.
+  const autoSearched = useRef<string | null>(null);
   const mounted = useRef(false);
   const endedRef = useRef(onSessionEnded);
   endedRef.current = onSessionEnded;
@@ -152,6 +159,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setAttachIncluded(true);
     setVisible(true);
     setDateSet(null);
+    autoSearched.current = null;
   }, [submission]);
 
   // The file of step 2: the original file of a converted drop, or else the submission's own name and its text. It stays
@@ -202,6 +210,11 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   );
 
   const adjustment = quote?.adjustment;
+  // The client that the platform creates from the current answers of a new business quote. It follows each change.
+  const proposed: ProposedClientResult | null = useMemo(
+    () => (quote === null || quote.adjustment !== undefined ? null : proposedClient(quote.set, quote.body)),
+    [quote],
+  );
   const effectiveDate = dateSet ?? adjustment?.effectiveFact ?? "";
 
   // The input of the proposal: only with the check Valid for the current body.
@@ -231,16 +244,29 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
       openFacts: quote.openFacts,
     };
     if (client !== null) value.clientId = client.clientId;
+    else if (proposed !== null) value.newClient = proposed;
     if (agent !== null) value.agentId = agent.agentId;
     if (attach !== undefined) value.attach = attach;
     return { kind: "quote", input: value };
-  }, [quote, check, client, agent, file, visible, effectiveDate]);
+  }, [quote, check, client, agent, file, visible, effectiveDate, proposed]);
 
   const built = useMemo(() => {
     if (input === null || !writable) return null;
     return build(input, session.identity);
   }, [input, writable, session.identity]);
   const proposal = confirmed?.proposal ?? built;
+
+  // Search first: when the proposal shows with no client picked, one search goes with the proposed name. A name of TEMP
+  // or of spaces only sends no search.
+  const searchClients = clientSearch.search;
+  const inputClient = input?.kind === "quote" ? input.input.newClient : undefined;
+  const proposedName = inputClient?.client.name.trim();
+  const searchable = built !== null && confirmed === null && client === null && inputClient?.issue === null && proposedName !== undefined && proposedName !== "";
+  useEffect(() => {
+    if (!searchable || proposedName === undefined || autoSearched.current === proposedName) return;
+    autoSearched.current = proposedName;
+    searchClients(proposedName);
+  }, [searchable, proposedName, searchClients]);
 
   // Only the Confirm button calls it. The step function is made here, when the person presses it.
   const confirm = useCallback(() => {
@@ -252,6 +278,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     // sends.
     let write: QuoteWriteRequest;
     let sent: readonly QuoteAnswer[];
+    let newClient: ProposedClientResult | undefined;
     if (input.kind === "adjustment") {
       write = { kind: "adjustment", request: adjustmentRequestOf(input.input) };
       sent = write.request.answers;
@@ -261,6 +288,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     } else {
       write = { kind: "quote", request: quoteRequestOf(input.input) };
       sent = draftAnswersSent(input.input.body, input.input.draft);
+      if (input.input.clientId === undefined) newClient = input.input.newClient;
     }
     const runs: StepFn[] = [
       {
@@ -271,6 +299,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
             write,
             sent,
             today: localDate(new Date()),
+            ...(newClient === undefined ? {} : { newClient }),
             onDetail: (detail) => {
               if (detail.result.kind === "done" || detail.result.kind === "held") caseRecordId = detail.result.record.caseRecordId;
               if (mounted.current) setDetails((current) => new Map(current).set(id, detail));
@@ -333,6 +362,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setVisible,
     viaAgent,
     client,
+    // The client that Confirm creates: with no pick, from the current answers, and after Confirm, as it was confirmed.
+    newClient: confirmed !== null ? (confirmed.input.kind === "quote" ? (confirmed.input.input.newClient ?? null) : null) : client === null ? proposed : null,
     clientSearch: clientSearch.state.search,
     searchClients: clientSearch.search,
     pickClient: setClient,

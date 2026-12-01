@@ -1,5 +1,5 @@
 import type { CaseProblem, Page } from "../domain/case/read";
-import { parseClient, parseClientPage, type CaseClient, type ClientRow } from "../domain/case/clients";
+import { parseClient, parseClientDetail, parseClientPage, type CaseClient, type ClientDetail, type ClientRow } from "../domain/case/clients";
 import { parseCaseRecordPage } from "../domain/case/record-list";
 import type { ApiClient, ApiResult } from "./api";
 import type { CaseRecordListPage } from "./cases";
@@ -81,5 +81,15 @@ export async function getClient(api: ApiClient, clientId: number): Promise<ApiRe
   const result = await api.get(clientPath(clientId));
   if (!result.ok) return result;
   const client = parseClient(result.data, clientId);
+  return client ? { ok: true, status: result.status, data: client } : badJson(result.status);
+}
+
+// The fields of one client that Core sets from the answers of a new quote, for the read-back of slice 5 Task 20.
+// GET only. A reply that does not parse, or that names another client, is bad-json.
+export async function getClientDetail(api: ApiClient, clientId: number): Promise<ApiResult<ClientDetail>> {
+  if (!isId(clientId)) return { ok: false, kind: "bad-path" };
+  const result = await api.get(clientPath(clientId));
+  if (!result.ok) return result;
+  const client = parseClientDetail(result.data, clientId);
   return client ? { ok: true, status: result.status, data: client } : badJson(result.status);
 }

@@ -179,7 +179,13 @@ async function checkStatus() {
 }
 
 function confirmButton() {
-  return proposalPanel().queryByRole("button", { name: /^Confirm [12] changes? on dev$/ });
+  return proposalPanel().queryByRole("button", { name: /^Confirm [12] changes? on dev$/ }) as HTMLButtonElement | null;
+}
+
+// A blocked Confirm box shows a disabled button.
+function confirmEnabled() {
+  const button = confirmButton();
+  return button !== null && !button.disabled;
 }
 
 function searchCalls(api: Api) {
@@ -225,7 +231,7 @@ async function toValid(api: Api, name = FIRM) {
   await (await checkStatus()).findByText("Invalid: 1 question");
   await answerFirm(name);
   await (await checkStatus()).findByText("Valid");
-  await waitFor(() => expect(confirmButton()).toBeTruthy());
+  await waitFor(() => expect(confirmEnabled()).toBe(true));
   return api;
 }
 
@@ -274,6 +280,8 @@ describe("the new client card", () => {
     await within(await proposalPanel().findByRole("group", { name: "Quote result" })).findByText("Done");
     expect("clientId" in quoteBody(api)).toBe(false);
     expect(searchCalls(api)).toHaveLength(1);
+    // Assist never creates the client itself: only the quote does.
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/clients`) && (call.init.method ?? "GET") !== "GET")).toEqual([]);
   });
 
   it("puts the client id in the body after the person picks a match, and the card goes", async () => {
@@ -316,24 +324,25 @@ describe("the block on a client with no name", () => {
     const api = routes({ kind: "none", matches: ["Synthetic Existing Ltd"] });
     await open(api);
     await (await checkStatus()).findByText("Valid");
-    await proposalPanel().findByText(PROPOSED_CLIENT_TEXT.tempTitle);
-    expect(confirmButton()).toBeNull();
+    // The title shows in the issue list and as the reason of the Confirm box.
+    expect(await proposalPanel().findAllByText(PROPOSED_CLIENT_TEXT.tempTitle)).toHaveLength(2);
+    expect(confirmEnabled()).toBe(false);
     await settle();
     expect(searchCalls(api)).toHaveLength(0);
     fireEvent.click(who().getByRole("button", { name: "Find a client" }));
     fireEvent.change(who().getByLabelText("Client name"), { target: { value: "Synthetic" } });
     fireEvent.click(who().getByRole("button", { name: "Search clients" }));
     fireEvent.click(await who().findByRole("button", { name: `Pick Synthetic Existing Ltd, client ${OLD_CLIENT_ID}` }));
-    await waitFor(() => expect(confirmButton()).toBeTruthy());
-    expect(proposalPanel().queryByText(PROPOSED_CLIENT_TEXT.tempTitle)).toBeNull();
+    await waitFor(() => expect(confirmEnabled()).toBe(true));
+    expect(proposalPanel().queryAllByText(PROPOSED_CLIENT_TEXT.tempTitle)).toHaveLength(0);
   });
 
   it("blocks Confirm with client-blank-name when the contact name has no answer", async () => {
     const api = routes({ kind: "contact" });
     await open(api);
     await (await checkStatus()).findByText("Valid");
-    await proposalPanel().findByText(PROPOSED_CLIENT_TEXT.blankTitle);
-    expect(confirmButton()).toBeNull();
+    expect(await proposalPanel().findAllByText(PROPOSED_CLIENT_TEXT.blankTitle)).toHaveLength(2);
+    expect(confirmEnabled()).toBe(false);
     await settle();
     expect(searchCalls(api)).toHaveLength(0);
   });

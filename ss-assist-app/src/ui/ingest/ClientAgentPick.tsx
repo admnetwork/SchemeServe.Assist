@@ -1,6 +1,7 @@
-import { useId, useState, type FormEvent } from "react";
+import { Fragment, useId, useState, type FormEvent } from "react";
 import type { AgentRow } from "../../client/agents";
 import type { ClientRow } from "../../domain/case/clients";
+import { hasValue, PROPOSED_CLIENT_FIELDS, PROPOSED_CLIENT_TEXT, type ProposedClientResult } from "../../domain/quote/proposed-client";
 import { CLIENT_SEARCH_TEXT, clientName, type ClientSearchResult } from "../case/useClientSearch";
 import { QUOTE_WRITE_TEXT, type AgentSearch } from "./useQuoteWrite";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -10,12 +11,18 @@ import { WorkingLine } from "../parts/WorkingLine";
 // (CaseRecordCreationService.cs:643, :1121-1227). With a client, Core updates that client from the answers (:636).
 // The agent picker shows on every scheme, and it is optional (GET /agents). With no agent, Core uses the caller's
 // account (:381). A master user may name any permitted agent. Others may name only their own account (:143-153).
+// Slice 5 Task 20: with no client picked, the row shows the new client card: the fields that the platform sets from the
+// answers, with a value. The card has no edit control. It follows a changed answer, and it is locked after Confirm.
+// The matches of the automatic search show under it, each with a Pick button.
 
 export const PICK_TEXT = {
   title: "Who the quote is for",
   client: "Client",
   agent: "Agent",
   noClient: "None picked. The platform creates the client from the answers.",
+  noMatchCreates: "No client matches. Confirm creates this client:",
+  noneCreates: "None picked. Confirm creates this client:",
+  possibleMatches: "Possible matches",
   pickedClient: "The platform updates this client from the answers.",
   viaAgent: "This scheme sells through agents.",
   noAgent: "None picked. The platform uses your account as the agent.",
@@ -108,11 +115,37 @@ function AgentResults({ search, onPick }: { search: AgentSearch; onPick: (agent:
   );
 }
 
+// The new client card. Only the fields with a value show. The values are plain text.
+function NewClientCard({ proposed }: { proposed: ProposedClientResult }) {
+  const fields = PROPOSED_CLIENT_FIELDS.filter((field) => hasValue(proposed.client[field]));
+  return (
+    <div role="group" aria-label={PROPOSED_CLIENT_TEXT.cardLabel} className="quote-pick__card">
+      {fields.length > 0 && (
+        <dl className="step-row__groups">
+          {fields.map((field) => (
+            <Fragment key={field}>
+              <dt>{PROPOSED_CLIENT_TEXT.fields[field]}</dt>
+              <dd>{proposed.client[field]}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+      {proposed.notes.map((note) => (
+        <p key={note} className="proposal-part__text">
+          {note}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export type ClientAgentPickProps = {
   // True after Confirm. The picks then show as they were sent, with no control.
   locked: boolean;
   viaAgent: boolean | null;
   client: ClientRow | null;
+  // The client that Confirm creates, with no pick. Null when a client is picked, or before the answers are read.
+  newClient?: ProposedClientResult | null;
   clientSearch: ClientSearchResult;
   onClientSearch: (text: string) => void;
   onClientPick: (client: ClientRow) => void;
@@ -126,6 +159,12 @@ export type ClientAgentPickProps = {
 
 export function ClientAgentPick(props: ClientAgentPickProps) {
   const { locked, viaAgent, client, agent } = props;
+  const newClient = client === null ? (props.newClient ?? null) : null;
+  // The automatic search is the search with the proposed name.
+  const search = props.clientSearch;
+  const autoQuery = newClient?.client.name.trim() ?? "";
+  const autoSearch = newClient !== null && autoQuery !== "" && search.kind !== "none" && search.kind !== "blank" && search.query === autoQuery ? search : null;
+  const noMatch = autoSearch?.kind === "listed" && autoSearch.clients.length === 0;
   const [findClient, setFindClient] = useState(false);
   const [findAgent, setFindAgent] = useState(false);
   const pickClient = (picked: ClientRow) => {
@@ -141,7 +180,17 @@ export function ClientAgentPick(props: ClientAgentPickProps) {
       <h3 className="manual-form__heading">{PICK_TEXT.title}</h3>
       <div role="group" aria-label={PICK_TEXT.client} className="quote-pick__row">
         <p className="quote-pick__name">{PICK_TEXT.client}</p>
-        {client === null ? (
+        {newClient !== null ? (
+          <>
+            <p className="proposal-part__text">{noMatch ? PICK_TEXT.noMatchCreates : PICK_TEXT.noneCreates}</p>
+            <NewClientCard proposed={newClient} />
+            {!locked && !findClient && autoSearch !== null && !noMatch && (
+              <div role="group" aria-label={PICK_TEXT.possibleMatches}>
+                <ClientResults search={autoSearch} onPick={pickClient} />
+              </div>
+            )}
+          </>
+        ) : client === null ? (
           <p className="proposal-part__text">{PICK_TEXT.noClient}</p>
         ) : (
           <>
