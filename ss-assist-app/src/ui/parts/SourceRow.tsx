@@ -2,6 +2,8 @@ import { useId, useState } from "react";
 import type { Source } from "../../domain/proposal";
 import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
+import { useSourceReader } from "./source-reader";
+import { canView, SourceViewer } from "./SourceViewer";
 
 // "4 fields", "1 field". The size keys are plural nouns.
 function formatCount(key: string, count: number): string {
@@ -29,9 +31,15 @@ export type SourceRowProps = {
 // One source that the Load stage read, in every loop. It shows the name, the environment, the time read, and the size.
 // Debug adds the API path and the Field names control (Nic, decision D4 of 2026-11-26). Open, the control shows the
 // field names.
+// Task 9af: a source of a kind with a viewer has a Show control. Open, the card reads the source again, one page at a
+// time. Hide unmounts the viewer, so the data that it read goes.
 export function SourceRow({ source }: SourceRowProps) {
   const [open, setOpen] = useState(false);
+  const [showing, setShowing] = useState(false);
   const bodyId = useId();
+  const viewerId = useId();
+  const reader = useSourceReader();
+  const viewable = canView(source, reader);
   const { debug } = useDebug();
   const readOnly = source.environment === "live";
   const fields = source.fields ?? [];
@@ -49,6 +57,23 @@ export function SourceRow({ source }: SourceRowProps) {
         <span>{formatSize(source.size)}</span>
         {source.note && <span className="source-row__note">{source.note}</span>}
       </div>
+      {viewable && (
+        <>
+          <button
+            type="button"
+            className="small-button source-row__toggle"
+            aria-expanded={showing}
+            aria-controls={viewerId}
+            aria-label={`${showing ? "Hide" : "Show"} ${source.name}`}
+            onClick={() => setShowing((value) => !value)}
+          >
+            {showing ? "Hide" : "Show"}
+          </button>
+          <div id={viewerId} className="source-row__body">
+            {showing && <SourceViewer source={source} />}
+          </div>
+        </>
+      )}
       {debug && (
         <>
           <button

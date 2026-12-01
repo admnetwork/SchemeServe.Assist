@@ -1309,11 +1309,17 @@ All pages that use `ContextPart` get the groups: ingestion, rules view, export, 
 
 #### Task 9af: Sources open to their content, read on demand
 
-Status: planned 2026-12-01. Nic on Task 9ae: "If we display something in there then the data context it refers to needs to be easily searchable and viewable for it to be useful context!" The design brief says each source "opens in place, so the person can check it" (`design/PROMPT-loop-workspace.md:37-41`). Today a `Source` holds a summary only (`src/domain/proposal.ts:8`), so a card of the generic `SourceRow` cannot show what was read. Nic, 2026-12-01: some lookups are huge, so Assist must not hold the content in memory. It reads data only when the person needs it.
+Status: built, not merged (branch `feat/slice-5-source-viewers`, 2026-12-01). Nic on Task 9ae: "If we display something in there then the data context it refers to needs to be easily searchable and viewable for it to be useful context!" The design brief says each source "opens in place, so the person can check it" (`design/PROMPT-loop-workspace.md:37-41`). Today a `Source` holds a summary only (`src/domain/proposal.ts:8`), so a card of the generic `SourceRow` cannot show what was read. Nic, 2026-12-01: some lookups are huge, so Assist must not hold the content in memory. It reads data only when the person needs it.
 
 **Facts from Core** (`../SchemeServe.Core/SchemeServe.DataLookupsApi`):
 - `GET /datalookups/{id}?Size=&Skip=` gives one page of rows (`Controllers/DataLookupsController.cs:105-128`). With no query string, Core sends up to 100,000 rows (`Models/DataLookupPageOptions.cs:9-10`), so Assist always sends `Size` and `Skip`.
-- `GET /datalookups/{id}/column/{column}/contains/{value}` searches one column on the server (`DataLookupsController.cs:203-240`), with `AllowPartialMatch` and `IgnoreCase` (`Models/DataLookupOptions.cs:7-10`).
+- `GET /datalookups/{id}/column/{column}/contains/{value}` searches one column on the server (`DataLookupsController.cs:203-240`), with `AllowPartialMatch` and `IgnoreCase` (`Models/DataLookupOptions.cs:7-10`). Assist does not use it (Nic, 2026-12-01, option A):
+  - It matches the start of a value only: `LIKE '{value}%'` (`DAL/DataLookupDb.cs:215`).
+  - It has no paging. It gives every row that matches (`DataLookupDb.cs:243`), so a short search can read a whole large lookup.
+  - It puts the text into the SQL with no parameter (`DataLookupDb.cs:215`, `:219`). The only check refuses `]` (`BLL/DataLookupService.cs:187-189`).
+  - The API client refuses `%` in the route part (`src/client/api.ts`, `UNSAFE_ROUTE`), so encoded text cannot go in the route.
+  - A Core request covers a paged, parameterised contains search. The coordinator files it.
+- The paged read has no stable row order. Core orders a page by the `OrderBy` column or by a `ROW_NUMBER` with no defined order (`DataLookupDb.cs:143-170`), so two pages can give one row twice and miss another.
 - The list item and the lookup have `RowCount` (`Models/DataLookup.cs:57`, `:77`).
 
 **Build:**
@@ -1322,24 +1328,72 @@ Status: planned 2026-12-01. Nic on Task 9ae: "If we display something in there t
 3. **Size first.** Each card shows its size before it opens, as today. A lookup shows its row count. A source never opens in full when it has more than one page.
 4. **Search.**
    - A search box at the top of the Context list filters the cards and the 9ae groups by name, id and path. It reads no data. A group with a match opens.
-   - In an open lookup, a search box with a column choice sends the server search of step "Facts from Core" with partial match and ignore case, and shows the rows that match. Blank text shows the pages again.
-   - In another open viewer, a search box filters the rows of the pages already read.
+   - In an open viewer, a filter box filters only the rows of the pages already read, and sends no request. Its text says so, for example "Filters the 50 rows read so far." Blank text shows all the rows read. (Nic, 2026-12-01: no server column search. See "Facts from Core".)
    - No search reads the content of a source that is not open.
 5. **Errors.** A failed read shows the reason in the card and a "Try again" control. A read never goes to another environment. A stale session follows the existing session-ended path.
 
 **Acceptance criteria:**
-- [ ] No content read for a viewer is kept after its card closes, and none goes to browser storage.
-- [ ] A lookup read always sends `Size` and `Skip`. "More" sends the next `Skip`.
-- [ ] The lookup column search sends one request to the contains route with the column, the encoded text, partial match and ignore case.
-- [ ] The top search filters cards and groups by name, id and path, opens a group with a match, and sends no request.
-- [ ] A failed read shows its reason and can try again.
-- [ ] Tests fake `fetch`. No SchemeServe call from tests. Synthetic data only.
-- [ ] Nic: on the ingestion page of scheme 2313, open a data lookup in the group, page through it, and search a column.
+- [x] No content read for a viewer is kept after its card closes, and none goes to browser storage.
+- [x] A lookup read always sends `Size` and `Skip`. "More" sends the next `Skip`.
+- [x] The filter of an open viewer filters only the rows read so far, says so, and sends no request.
+- [x] The viewer says that "More" can show a row twice or miss a row.
+- [x] A source of another environment is not read. The card says why.
+- [x] The top search filters cards and groups by name, id and path, opens a group with a match, and sends no request.
+- [x] A failed read shows its reason and can try again.
+- [x] Tests fake `fetch`. No SchemeServe call from tests. Synthetic data only.
+- [ ] Nic: on the ingestion page of scheme 2313, open a data lookup in the group, page through it, and filter the rows read.
 
 **Verification:** `pnpm typecheck`, `pnpm test`, `pnpm build`.
 **Dependencies:** Task 9ae.
 **Files likely touched:** `src/ui/parts/SourceRow.tsx`, `src/ui/ContextPart.tsx`, a new `src/client/datalookup-rows.ts` or the existing lookup client, new viewer components under `src/ui/parts/`, `src/ui/parts.css`.
 **Estimated scope:** Medium.
+
+**Build notes (2026-12-01):**
+- Files: `src/client/data-lookups.ts` (`readLookupPage`, `readLookupListPage`, `VIEW_PAGE_SIZE` 50), `src/ui/parts/source-reader.tsx` (the reader context and `viewerOf`), `src/ui/parts/SourceViewer.tsx`, `src/ui/parts/SourceRow.tsx`, `src/ui/ContextPart.tsx`, `src/ui/LoopWorkspace.tsx` (the provider around the Context panel), `src/ui/parts.css`. Tests: `src/client/lookup-pages.test.ts`, `src/ui/source-viewer.test.tsx`.
+- The reader is a React context. `LoopWorkspace` gives it the session, `fetch`, and the session-ended path of the page. A page with no reader shows no "Show" control.
+- The viewer reads only when the environment of the source is the environment of the session. Otherwise the card says "Assist reads this source only in a session on <source env>. This session is on <session env>." and sends no request.
+- The viewer is mounted only while the card is open. "Hide" unmounts it, so its pages go. The next "Show" reads from the first page again.
+- Source kinds by page, and the viewers:
+
+  | Page | Source (path) | Viewer |
+  |------|---------------|--------|
+  | Ingestion | Data lookup (`/datalookups/<id>`), alone or in the 9ae group | Yes: a table of 50 rows a page, with "More" |
+  | Ingestion | Conventions from the scheme lookup (`/datalookups/<id>`) | Yes, the same table |
+  | Ingestion | Conventions from a local file (`dev-conventions/<id>.json`) | No: no API read |
+  | Ingestion | Submission and bundle files (local) | No change: the submission already opens |
+  | Ingestion | Question set (`/questionsets/<id>`) | No: one large GET with no paging |
+  | Ingestion | Scheme defaults (`/quote/schemes/<id>:initialise`) | No: not a plain GET |
+  | Ingestion | Answers of the case (`/cases/caserecords/<id>/answers`) | No: case data, which the case context already shows |
+  | Rules view | Rules (`/rules/...`) | No: one GET with no paging, and the view shows each rule |
+  | Rules view | Published set (`/questionsets/scheme/<id>/published`) | No: one large GET with no paging |
+  | Rules view | Insurers (`/insurers/{id}`) | No: a summary of many reads |
+  | Rules view | Endorsement library, document templates | No: full records, and no list view yet |
+  | Rules view | Case record of the rule test | No: case data, which the rule test already shows |
+  | Export | Scheme, question set, rules, endorsements, templates, insurers of the scheme | No: as above |
+  | Export | Lookups of the account (`/datalookups`) | Yes: one page of 50 ids and names, with "More" |
+  | Export | Lookups that the set and the rules name (`/datalookups/{id}`), template files (`/documenttemplates/{id}`) | No: a summary of many reads |
+  | Import | Bundle (local) | No: no API read |
+  | Import | Lookups of the account (`/datalookups/`) | Yes, the same list |
+  | Import | Insurers of the account (`/insurers/`) | No: full records, and no list view yet |
+  | Import | Columns of lookups (`/datalookups/{id}?Size=1`) | No: a summary of many reads |
+  | Proposal | Scheme and question set, as the scheme row | No change: `SchemeSourceRow` |
+  | Proposal | User (`/users/self`) | No: one record of the signed-in user, which the proposal already uses |
+  | Compare | The two set reads | No: one large GET each, with no paging |
+
+- The filter of the lookup viewer matches any column. The filter of the list viewer matches the id and the name.
+- The top search shows only when the panel has no scheme row and has at least one source. A part not read and a note stay visible during a search. A group keeps only its sources that match and starts open. With no match, the list says "No source matches."
+- The top search remounts a group when the search starts or ends. An open viewer in that group then closes, and its rows go.
+- Review (2026-12-01, approved with fixes, branch `feat/slice-5-source-viewers`):
+  - A 401 that comes after "Hide" still calls the session-ended path.
+  - A `StaleSessionError` shows "The session ended or changed." when the viewer is still open. App gives a new session a new `LoopWorkspace` (`key={identity.revision}`), so a session change unmounts the viewer.
+  - A viewer keeps at most 1,000 rows (20 pages). At the cap, "More" goes and the card says "Assist keeps at most 1,000 rows. Hide and show again to start over."
+  - "More" goes when the last page gave fewer than 50 rows, or none, even when the count of Core says more.
+  - The Show and Hide control has the name "Show <source name>" or "Hide <source name>". Each viewer table has the source name. The count line and "Reading…" are in a `role="status"` region.
+  - A regression test shows that a reply of an earlier open does not show after "Hide" and a new "Show".
+
+**Deviations:**
+- No server column search (Nic, 2026-12-01, option A). See "Facts from Core".
+- The RED commit of the UI tests bound a token with `token-access`. A guard test refuses that import in UI code, so the implementation commit opens the test session with `openCookieSession`, as the other UI tests do.
 
 #### Task 18c: Vision model for PDF pages that are not read
 

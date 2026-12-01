@@ -41,6 +41,7 @@ import { useQuoteWrite } from "./ingest/useQuoteWrite";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
+import { SourceReaderProvider } from "./parts/source-reader";
 import { Conversation } from "./Conversation";
 import { greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
@@ -899,7 +900,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={onSend} note={composerNote} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
-        context={context}
+        context={
+          // Task 9af: a source card of Context reads its content with the session of this page, on demand.
+          <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
+            {context}
+          </SourceReaderProvider>
+        }
         contextRail={contextRail}
         proposal={<div ref={panel}>{proposal}</div>}
       />
