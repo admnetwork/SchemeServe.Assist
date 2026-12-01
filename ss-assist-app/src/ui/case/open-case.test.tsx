@@ -1141,3 +1141,22 @@ describe("the case on live", () => {
     expect(within(contextPanel().getByRole("list", { name: "Sources" })).queryByText("Read only")).toBeNull();
   });
 });
+
+// Slice 7 Task 16: "Start" in the subject bar closes the open case with the subject and the case view.
+describe("Start with an open case", () => {
+  it("clears the scheme, the case, and the case view, keeps the history, and sends no request", async () => {
+    const api = await start();
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const callsBefore = api.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await act(async () => {});
+    expect(screen.queryByRole("group", { name: "Open case" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Open scheme" })).toBeNull();
+    expect(proposalPanel().getByRole("heading", { name: "What must happen?" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Import a bundle" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "History, 1 proposal" })).toBeTruthy();
+    expect(api.calls).toHaveLength(callsBefore);
+  });
+});
