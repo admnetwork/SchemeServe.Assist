@@ -335,7 +335,7 @@
   "cardId": "185223e53005bceeb313d552",
   "column": "Doing",
   "deps": [],
-  "hash": "b24e9c430f41601a",
+  "hash": "49f6cef0a139bc19",
   "path": "docs/specs/doing/slice-5-ingestion-and-quotes.md",
   "sequentialId": 9395,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9395"
@@ -1394,7 +1394,7 @@
   "deps": [
    "task:slice-5-ingestion-and-quotes-plan.md#14"
   ],
-  "hash": "7f47f974b91441f9",
+  "hash": "586ed70c73ccb34b",
   "path": "docs/specs/doing/slice-5-ingestion-and-quotes-plan.md",
   "sequentialId": 9437,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9437"
@@ -1449,6 +1449,18 @@
   "path": "docs/specs/doing/slice-5-ingestion-and-quotes-plan.md",
   "sequentialId": 9424,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9424"
+ },
+ "task:slice-5-ingestion-and-quotes-plan.md#20": {
+  "cardId": "b689f4a7238ba80dc40fa689",
+  "column": null,
+  "deps": [
+   "task:slice-5-ingestion-and-quotes-plan.md#12",
+   "task:slice-5-ingestion-and-quotes-plan.md#14"
+  ],
+  "hash": "00b7a1fecceb1dcc",
+  "path": "docs/specs/doing/slice-5-ingestion-and-quotes-plan.md",
+  "sequentialId": 9510,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9510"
  },
  "task:slice-5-ingestion-and-quotes-plan.md#3": {
   "cardId": "64713dde17b29a7653591fa7",
@@ -1512,9 +1524,9 @@
  },
  "task:slice-5-ingestion-and-quotes-plan.md#9": {
   "cardId": "527f9f4e8bb2d3f03bb3bc17",
-  "column": null,
+  "column": "Done",
   "deps": [],
-  "hash": "b9dca0fc731ed8f8",
+  "hash": "dd9db674dee3a635",
   "path": "docs/specs/doing/slice-5-ingestion-and-quotes-plan.md",
   "sequentialId": 9431,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9431"
