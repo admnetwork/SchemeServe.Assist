@@ -1307,6 +1307,40 @@ All pages that use `ContextPart` get the groups: ingestion, rules view, export, 
 - A failed Clef call has no row in the list, so "failed" does not count it. Its decision shows the failure.
 - A failed extract call gives no review and no list, so it cannot open the section.
 
+#### Task 9af: Sources open to their content, read on demand
+
+Status: planned 2026-12-01. Nic on Task 9ae: "If we display something in there then the data context it refers to needs to be easily searchable and viewable for it to be useful context!" The design brief says each source "opens in place, so the person can check it" (`design/PROMPT-loop-workspace.md:37-41`). Today a `Source` holds a summary only (`src/domain/proposal.ts:8`), so a card of the generic `SourceRow` cannot show what was read. Nic, 2026-12-01: some lookups are huge, so Assist must not hold the content in memory. It reads data only when the person needs it.
+
+**Facts from Core** (`../SchemeServe.Core/SchemeServe.DataLookupsApi`):
+- `GET /datalookups/{id}?Size=&Skip=` gives one page of rows (`Controllers/DataLookupsController.cs:105-128`). With no query string, Core sends up to 100,000 rows (`Models/DataLookupPageOptions.cs:9-10`), so Assist always sends `Size` and `Skip`.
+- `GET /datalookups/{id}/column/{column}/contains/{value}` searches one column on the server (`DataLookupsController.cs:203-240`), with `AllowPartialMatch` and `IgnoreCase` (`Models/DataLookupOptions.cs:7-10`).
+- The list item and the lookup have `RowCount` (`Models/DataLookup.cs:57`, `:77`).
+
+**Build:**
+1. **Read on open, drop on close.** A card of `SourceRow` whose kind Assist can show gets a "Show" control. Open, it reads the source again from its `path` and `environment`, with the session of the page, one page at a time, and shows it in place. "More" reads the next page. Close drops the data from React state. The `Source` type and the job storage do not change, and no content goes to browser storage.
+2. **Viewers by kind.** A data lookup: a table of 50 rows with its columns, and "More". Any other kind that the generic `SourceRow` shows today: find each kind that the pages produce (ingestion, rules view, export, import, proposal) and give it a viewer only when one page of it is small and the read is a GET that Assist already makes. List the kinds left with no viewer in the build notes. The case and scheme rows (`CaseSourceRow`, `SchemeSourceRow`) and the submission already open, so they do not change.
+3. **Size first.** Each card shows its size before it opens, as today. A lookup shows its row count. A source never opens in full when it has more than one page.
+4. **Search.**
+   - A search box at the top of the Context list filters the cards and the 9ae groups by name, id and path. It reads no data. A group with a match opens.
+   - In an open lookup, a search box with a column choice sends the server search of step "Facts from Core" with partial match and ignore case, and shows the rows that match. Blank text shows the pages again.
+   - In another open viewer, a search box filters the rows of the pages already read.
+   - No search reads the content of a source that is not open.
+5. **Errors.** A failed read shows the reason in the card and a "Try again" control. A read never goes to another environment. A stale session follows the existing session-ended path.
+
+**Acceptance criteria:**
+- [ ] No content read for a viewer is kept after its card closes, and none goes to browser storage.
+- [ ] A lookup read always sends `Size` and `Skip`. "More" sends the next `Skip`.
+- [ ] The lookup column search sends one request to the contains route with the column, the encoded text, partial match and ignore case.
+- [ ] The top search filters cards and groups by name, id and path, opens a group with a match, and sends no request.
+- [ ] A failed read shows its reason and can try again.
+- [ ] Tests fake `fetch`. No SchemeServe call from tests. Synthetic data only.
+- [ ] Nic: on the ingestion page of scheme 2313, open a data lookup in the group, page through it, and search a column.
+
+**Verification:** `pnpm typecheck`, `pnpm test`, `pnpm build`.
+**Dependencies:** Task 9ae.
+**Files likely touched:** `src/ui/parts/SourceRow.tsx`, `src/ui/ContextPart.tsx`, a new `src/client/datalookup-rows.ts` or the existing lookup client, new viewer components under `src/ui/parts/`, `src/ui/parts.css`.
+**Estimated scope:** Medium.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
