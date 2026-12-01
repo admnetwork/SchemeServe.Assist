@@ -172,3 +172,40 @@ describe("submissionSource of a converted file", () => {
     expect(submissionSource({ ...pdf.submission, formFieldValues: 4, unreadPages }, "dev", at).note).toBe("Converted from PDF. 4 form field values read. Page not read: 2.");
   });
 });
+
+// Slice 5 Task 21: the JSON body of a quote call. Synthetic bodies only.
+describe("a quote request", () => {
+  const REQUEST = JSON.stringify({ SchemeId: 55, Answers: [{ questionName: "RolloverYN", value: "No" }, { questionName: "BrokerName", value: null }] });
+  const at = "2026-12-01T10:00:00.000Z";
+
+  it("takes a .json file as a quote request, with no regard to case", () => {
+    expect(submissionKind("request.json")).toBe("quote-request");
+    expect(submissionKind("REQUEST.JSON")).toBe("quote-request");
+    const result = readSubmission("request.json", REQUEST);
+    expect(result.ok && result.submission.kind).toBe("quote-request");
+  });
+
+  it("takes pasted text that starts with { and holds an Answers list as a quote request", () => {
+    const result = pastedSubmission(`  \n${REQUEST}\n`);
+    expect(result.ok && result.submission).toMatchObject({ name: "Pasted quote request", kind: "quote-request" });
+    const lower = pastedSubmission(JSON.stringify({ schemeid: 55, answers: [] }));
+    expect(lower.ok && lower.submission.kind).toBe("quote-request");
+  });
+
+  it("keeps other pasted text as a broker submission", () => {
+    for (const text of [TEXT, "{ not JSON", JSON.stringify({ SchemeId: 55 }), JSON.stringify({ Answers: {} }), `Note: ${REQUEST}`, "[]"]) {
+      const result = pastedSubmission(text);
+      expect(result.ok && result.submission).toMatchObject({ name: "Pasted text", kind: "pasted" });
+    }
+  });
+
+  it("shows the file name, or Pasted quote request, and the size in Context", () => {
+    const dropped = readSubmission("request.json", REQUEST);
+    if (!dropped.ok) throw new Error("not read");
+    const source = submissionSource(dropped.submission, "dev", at);
+    expect(source).toMatchObject({ name: "request.json", path: "(local file, quote request)", size: { characters: REQUEST.length } });
+    const pasted = pastedSubmission(REQUEST);
+    if (!pasted.ok) throw new Error("not read");
+    expect(submissionSource(pasted.submission, "dev", at)).toMatchObject({ name: "Pasted quote request", path: "(pasted quote request)" });
+  });
+});
