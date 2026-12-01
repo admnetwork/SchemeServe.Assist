@@ -898,6 +898,80 @@ Fixes after the review of 2026-11-30:
 
 **Estimated scope:** Small
 
+### Phase 6: Fixes from the labs import of scheme 8258
+
+Found on 2026-12-01, when Nic imported labs scheme 8258 into another master account on labs. Nic approved Tasks 16 to 18 on 2026-12-01.
+
+#### Task 16: Go back to the start view
+
+**Description:** After the first open of a scheme, no control clears the subject. "Import a bundle" shows only with no subject (`src/ui/SubjectBar.tsx`), and the start cards show only with no subject and no proposal (`EmptyProposal` in `src/ui/LoopWorkspace.tsx`). So the person must reload the page to start a new import. Add a "Start" button to the subject bar. It clears the subject, the open case, and the proposal column, and shows the start cards again.
+
+**Acceptance criteria:**
+- [ ] The subject bar shows "Start" when a subject, an open case, or a proposal column is open.
+- [ ] A click on "Start" clears the subject, the open case, and the proposal column. The start cards and "Import a bundle" show again.
+- [ ] "Start" is off while a loop or a Confirm runs, with the same rule as "Import a bundle".
+- [ ] The proposal history stays. "History" still lists the earlier proposals.
+- [ ] "Start" sends no request.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic opens a scheme, presses "Start", and starts a new import without a reload.
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `src/ui/SubjectBar.tsx`
+- `src/ui/LoopWorkspace.tsx`
+
+**Estimated scope:** Small
+
+#### Task 17: Make the lookup create clear in the mapping review
+
+**Description:** A held lookup with no match on the target has the state "create" with its rows. That is the default, so the row shows no button for it. The only create button on the row is "Create it empty, with its columns". Nic read that button as the create action, and the empty create removed the rows. After an empty create, the row hides "Create it from the bundle", because that button needs a state other than "create" (`src/ui/bundle/MappingReview.tsx`). Only Undo gets the full create back.
+
+**Acceptance criteria:**
+- [ ] A held lookup in the default create state says that the import creates it with its rows, and gives the row count from the bundle.
+- [ ] The empty button of a held lookup reads "Create it empty instead (no rows)".
+- [ ] After an empty create of a held lookup, the row shows "Create it from the bundle". A click on it sets the full create.
+- [ ] A reference-only lookup keeps its current buttons and text.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic maps the labs bundle of scheme 8258 and switches a lookup between the empty create and the full create.
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `src/ui/bundle/MappingReview.tsx`
+- `src/domain/bundle/mapping.ts`
+
+**Estimated scope:** Small
+
+#### Task 18: Lookups created in the master account of the user
+
+**Description:** Core gives a new lookup the master account of the signed-in user (`SchemeServe.DataLookupsApi/DAL/DataLookupData.cs:51`). The lookup list gives only the lookups of that account (`DataLookupData.cs:103`, `DataLookupDb.cs:94`). After the import of scheme 8258, Nic did not find the new lookups. First, find in Core which account a new scheme gets, and whether a scheme can use a lookup of another master account. Record the answer with file and line. If the scheme and its lookups can be in different accounts, the proposal must show the account of the writes and block a mismatch before Confirm.
+
+**Acceptance criteria:**
+- [ ] The facts name the account of a new scheme and of a new lookup, with file and line.
+- [ ] If the two accounts can differ: the proposal names the master account that the lookups go to, and blocks the import when it is not the account of the target scheme.
+- [ ] If the two accounts are always the same: the mapping review says which account the lookups go to, and no block is added.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic imports a bundle with lookups on labs and finds the lookups in the account that the proposal names.
+
+**Dependencies:** None. Needs Nic's answer: which user ran the import, and from which account he looked for the lookups.
+
+**Files likely touched:**
+- `docs/core-contract-questions.md`
+- `src/domain/bundle/import-plan.ts`
+- `src/ui/bundle/MappingReview.tsx`
+
+**Estimated scope:** Medium
+
 ### Checkpoint: Complete
 - [ ] Every success criterion of the spec is met.
 - [ ] Tests pass offline. No test calls SchemeServe.
@@ -908,6 +982,7 @@ Found on 2026-12-01. Neither one blocks the slice.
 
 1. The export holds the templates of insurers that are not on the scheme, but not those insurers. The mapping review can then only pick a target insurer for them, not create one. The export must leave out these templates, or hold their insurers.
 2. The mapping review is slow to scroll with many lookups: each lookup row has a list of every target lookup. Collapse the matched rows, or show the list only when the person opens a row.
+3. On 2026-12-01, the labs import of scheme 8258 made scheme 16413, but 16413 still has the default question set of a new scheme. The cause is not known. It needs the step results of the run that made 16413, or its import map, from Nic.
 
 ## Risks and mitigations
 
