@@ -64,6 +64,7 @@ export function SourceRow({ source }: SourceRowProps) {
             className="small-button source-row__toggle"
             aria-expanded={showing}
             aria-controls={viewerId}
+            aria-label={`${showing ? "Hide" : "Show"} ${source.name}`}
             onClick={() => setShowing((value) => !value)}
           >
             {showing ? "Hide" : "Show"}
