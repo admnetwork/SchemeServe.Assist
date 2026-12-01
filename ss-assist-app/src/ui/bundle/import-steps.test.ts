@@ -4,12 +4,12 @@ import { BLOCKED_UNITS, COLUMNS, extraRule, MANIFEST, OFFSET, RECORDS, RESOLVING
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
-import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
+import { addEntry, emptyImportMap, entryOf, importMapFile, isBatchDone, parseImportMap, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
 import { importResultMarkdown } from "./import-result";
-import { dependsOnItem, importRuns, STEP_TEXT, type MissingItem } from "./import-steps";
+import { dependsOnItem, importRuns, readSchemeInsurers, STEP_TEXT, type MissingItem } from "./import-steps";
 
 // Slice 7 Task 10: the steps for insurers, the scheme, lookups, and endorsements. A fake Core on dev gives every new
 // record an id far from every source id, and the target items of the fixture differ from their source ids by OFFSET.
@@ -363,8 +363,11 @@ describe("importRuns: a whole run", () => {
     const core = fakeCore();
     const { saved, map } = await run(core);
     // The map saves once for the matched items, then once for each of the six creates, and once for the save of the
-    // question set and for each of the three rules (Task 11).
-    expect(saved).toHaveLength(11);
+    // question set and for each of the three rules (Task 11). Task 12 adds one save for each batch that the run
+    // completed, with no new entry.
+    const batchSaves = saved.filter((item, at) => at > 0 && item.entries.length === saved[at - 1].entries.length);
+    expect(saved.length - batchSaves.length).toBe(11);
+    expect(batchSaves.length).toBe(map.batches?.length);
     expect(saved[1].entries.some(({ key }) => key === mappingKey("insurer", 9))).toBe(true);
     expect(saved[2].entries.some(({ key }) => key === mappingKey("scheme", 501))).toBe(true);
     for (const entry of map.entries) expect(Object.keys(entry).sort()).toEqual(["how", "idKind", "key", "name", "sourceId", "targetId"]);
@@ -1440,7 +1443,9 @@ describe("importRuns: the rules (Task 11)", () => {
     const { map, saved } = await run(core);
     for (const id of [42, 43, 44]) expect(entryOf(map, mappingKey("rule", id)), String(id)).toMatchObject({ idKind: "rule", sourceId: id, how: "created" });
     const ruleSaves = saved.filter((item) => item.entries.some(({ idKind }) => idKind === "rule"));
-    expect(ruleSaves.map((item) => item.entries.filter(({ idKind }) => idKind === "rule").length)).toEqual([1, 2, 3]);
+    // A save of a done batch after the last rule (Task 12) adds no rule.
+    const counts = ruleSaves.map((item) => item.entries.filter(({ idKind }) => idKind === "rule").length);
+    expect(counts.filter((count, at) => at === 0 || count !== counts[at - 1])).toEqual([1, 2, 3]);
   });
 
   it("keeps a rule under any insurer as 0, and lists it as not moved with the reason when SchemeServe refuses insurer 0 (R3)", async () => {
@@ -1578,5 +1583,299 @@ describe("importRuns: review fixes of Task 11", () => {
     const saved = { key: "s", idKind: "question-set" as const, sourceId: 900, name: "Saved question set", targetId: 70002, how: "created" as const };
     expect(dependsOnItem(saved, { key: "t", idKind: "template", sourceId: "31", name: "Schedule", targetId: 70007, how: "created" }, [set])).toBe(true);
     expect(dependsOnItem(saved, { key: "t", idKind: "template", sourceId: 32, name: "Other", targetId: 70008, how: "created" }, [set])).toBe(false);
+  });
+});
+
+// Slice 7 Task 12: a later batch. Nic's decisions of 2026-12-01: the question set never splits, so a later batch never
+// adds pages. The person loads manifest.json and only the batch files to run now. A batch that the import map records
+// as done is skipped. The map records each batch that a run completed, and gives every target id of the earlier
+// batches: the scheme, insurers, lookups, templates, and risk groups. Every target id differs from its source id.
+describe("importRuns: a later batch (Task 12)", () => {
+  // Rule 47 is in rules-3.json. It names every kind of id that an earlier batch creates: insurer 9 (created), lookup 5
+  // (created from two parts), risk group 11 (created by Publish), and template 31 (created).
+  const LATER: BundleRecord = {
+    unit: { kind: "rule", sourceId: 47 },
+    sourceIds: [
+      { path: "ruleId", idKind: "rule", sourceId: 47 },
+      { path: "insurerId", idKind: "insurer", sourceId: 9 },
+      { path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 4, name: "Get Answer" },
+      { path: "conditions.0.testValue", idKind: "lookup", sourceId: 5, match: "5", at: 0 },
+      { path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 11, match: "11", at: 0 },
+      { path: "actions.1.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31", at: 0 },
+    ],
+    body: {
+      insurerId: 9,
+      conditions: [{ conditionTypeId: 4, testValue: "5" }],
+      actions: [
+        { actionTypeId: 9, parameters: [{ name: "RiskGroup", value: "11" }] },
+        { actionTypeId: 30, parameters: [{ name: "Template", value: "DOCUMENTTEMPLATE_ID_31" }] },
+      ],
+    },
+  };
+  // Rule 48 is in rules-4.json, under insurer 7 (matched). It needs lookups-1.json only.
+  const RULE_48: BundleRecord = {
+    unit: { kind: "rule", sourceId: 48 },
+    sourceIds: [
+      { path: "ruleId", idKind: "rule", sourceId: 48 },
+      { path: "insurerId", idKind: "insurer", sourceId: 7 },
+    ],
+    body: { insurerId: 7, conditions: [], actions: [] },
+  };
+  // Rule 49 is in rules-4.json, under any insurer. It names insurer 7 in a parameter, outside its insurerId.
+  const RULE_49: BundleRecord = {
+    unit: { kind: "rule", sourceId: 49 },
+    sourceIds: [
+      { path: "ruleId", idKind: "rule", sourceId: 49 },
+      { path: "insurerId", idKind: "insurer", sourceId: 0 },
+      { path: "actions.0.parameters.0.value", idKind: "insurer", sourceId: 7, match: "7", at: 0 },
+    ],
+    body: { insurerId: 0, conditions: [], actions: [{ actionTypeId: 9, parameters: [{ name: "Insurer", value: "7" }] }] },
+  };
+  const LATER_MANIFEST: Manifest = {
+    ...MANIFEST_6,
+    units: [...MANIFEST_6.units, { kind: "rule", sourceId: 47, batch: "rules-3.json" }, { kind: "rule", sourceId: 48, batch: "rules-4.json" }, { kind: "rule", sourceId: 49, batch: "rules-4.json" }],
+    batches: [
+      ...MANIFEST_6.batches.map((batch, index) => ({ ...batch, sha256: String(index + 1).repeat(64) })),
+      { file: "rules-3.json", kinds: [], unitCount: 1, bytes: 1, sha256: "f".repeat(64), dependsOn: ["lookups-1.json", "templates-1.json", "question-set-1.json"] },
+      { file: "rules-4.json", kinds: [], unitCount: 2, bytes: 1, sha256: "e".repeat(64), dependsOn: ["lookups-1.json"] },
+    ],
+  };
+  const RULES_2 = new Set([45, 46]);
+  // Every batch but rules-2.json and rules-3.json.
+  const FIRST = RECORDS_6.filter(({ unit }) => !(unit.kind === "rule" && RULES_2.has(unit.sourceId as number)));
+  const rulePosts = (core: ReturnType<typeof fakeCore>, from = 0) => core.posts.slice(from).filter(({ path }) => path === "/rules/");
+  const doneFiles = (map: ImportMap) => (map.batches ?? []).map(({ file }) => file).sort();
+
+  // The person chose "Import only these batches" (review R1), unless a test says otherwise.
+  function laterSetup(records: BundleRecord[], map: ImportMap | undefined, edits: Partial<ImportEdits> = {}, schemeInsurers?: readonly number[]) {
+    const review = reviewMappings(buildMappings(LATER_MANIFEST, records, TARGET), new Map(RESOLVING), TARGET);
+    const plan = buildImportPlan({
+      manifest: LATER_MANIFEST,
+      records,
+      review,
+      environment: "dev",
+      targetInsurers: TARGET.insurers,
+      settingsReadable: true,
+      edits: { ...NO_EDITS, onlyLoaded: true, ...edits },
+      ...(map ? { map } : {}),
+      ...(schemeInsurers ? { schemeInsurers } : {}),
+    });
+    const proposal = importProposal(plan, { manifest: LATER_MANIFEST, accountId: 4471, sources: [], notRead: [] });
+    return { review, plan, proposal, manifest: LATER_MANIFEST, records, target: TARGET };
+  }
+
+  // The first session: every batch but rules-2.json and rules-3.json, with Publish, so that risk group 11 gets its id.
+  async function firstSession(core: ReturnType<typeof fakeCore>) {
+    const first = laterSetup(FIRST, undefined, { publish: true });
+    expect(first.plan.ready).toBe(true);
+    return run(core, first, emptyImportMap(LATER_MANIFEST.bundleId, "dev"));
+  }
+
+  // The insurers of the scheme of the map, as the panel reads them for a later batch (review R3).
+  async function insurersOf(core: ReturnType<typeof fakeCore>, map: ImportMap): Promise<number[]> {
+    const read = await readSchemeInsurers(core.api, entryOf(map, mappingKey("scheme", 501))?.targetId ?? 0);
+    if (!read.ok) throw new Error(read.reason);
+    return read.ids;
+  }
+
+  // The map as a new session reads it: from the downloaded file, or from browser storage, as JSON text.
+  const newSession = (map: ImportMap): ImportMap => {
+    const read = parseImportMap(new TextDecoder().decode(importMapFile(map).bytes));
+    if (!read) throw new Error("the map did not parse");
+    return read;
+  };
+
+  it("records each batch that the run completed, by file name and the hash of its manifest entry", async () => {
+    const { map } = await firstSession(fakeCore());
+    expect(doneFiles(map)).toEqual(["endorsements-1.json", "lookups-1.json", "lookups-2.json", "question-set-1.json", "rules-1.json", "templates-1.json"]);
+    for (const batch of LATER_MANIFEST.batches.filter(({ file }) => doneFiles(map).includes(file))) expect(isBatchDone(map, batch)).toBe(true);
+  });
+
+  it("records no batch with a step that failed or did not run, and no batch with a unit that the person left out", async () => {
+    let endorsementPosts = 0;
+    const core = fakeCore((method, path) => (method === "POST" && path === "/endorsements/" && ++endorsementPosts === 2 ? json(500, {}) : undefined));
+    const failed = await run(core, laterSetup(FIRST, undefined, { publish: true }), emptyImportMap(LATER_MANIFEST.bundleId, "dev"));
+    expect(doneFiles(failed.map)).toContain("lookups-1.json");
+    expect(doneFiles(failed.map)).not.toContain("endorsements-1.json");
+    expect(doneFiles(failed.map)).not.toContain("rules-1.json");
+    const left = await run(fakeCore(), laterSetup(FIRST, undefined, { publish: true, leftOutUnits: [planUnitKey({ kind: "rule", sourceId: 43 })] }), emptyImportMap(LATER_MANIFEST.bundleId, "dev"));
+    expect(doneFiles(left.map)).toContain("question-set-1.json");
+    expect(doneFiles(left.map)).not.toContain("rules-1.json");
+  });
+
+  it("adds a second batch in a new session to the same scheme, with every id mapped through the stored import map", async () => {
+    const core = fakeCore();
+    const first = await firstSession(core);
+    const map = newSession(first.map);
+    const id = (idKind: Parameters<typeof mappingKey>[0], sourceId: number) => {
+      const found = entryOf(map, mappingKey(idKind, sourceId))?.targetId;
+      if (found === undefined) throw new Error(`no ${idKind} ${sourceId} in the map`);
+      return found;
+    };
+    const before = core.posts.length;
+    const second = laterSetup([LATER], map, {}, await insurersOf(core, map));
+    expect(second.plan.ready).toBe(true);
+    expect(second.plan.later).toEqual({ schemeId: id("scheme", 501), schemeName: "Synth Home", insurers: [7 + OFFSET, id("insurer", 9)] });
+    expect(second.plan.steps.map(({ key }) => key)).toEqual(["rules:rules-3.json"]);
+    const { stateOf, map: after } = await run(core, second, map);
+    expect(stateOf("rules:rules-3.json")?.state).toBe("done");
+    // No scheme, insurer, lookup, endorsement, template, or question-set write: only the rule.
+    expect(core.posts.slice(before).map(({ path }) => path)).toEqual(["/rules/"]);
+    const [{ body }] = rulePosts(core, before);
+    expect(body.schemeId).toBe(id("scheme", 501));
+    expect(body.insurerId).toBe(id("insurer", 9));
+    expect(body.conditions).toEqual([{ conditionTypeId: 4, testValue: String(id("lookup", 5)) }]);
+    expect(body.actions).toEqual([
+      { actionTypeId: 9, parameters: [{ name: "RiskGroup", value: String(id("risk-group", 11)) }] },
+      { actionTypeId: 30, parameters: [{ name: "Template", value: `DOCUMENTTEMPLATE_ID_${String(id("template", 31))}` }] },
+    ]);
+    const text = JSON.stringify(body);
+    for (const source of ["\"5\"", "\"11\"", "DOCUMENTTEMPLATE_ID_31\""]) expect(text).not.toContain(source);
+    expect(doneFiles(after)).toContain("rules-3.json");
+    expect(entryOf(after, mappingKey("rule", 47))).toBeDefined();
+  });
+
+  it("skips the steps of each batch that the import map records as done, when the person loads it again", async () => {
+    const core = fakeCore();
+    const first = await firstSession(core);
+    const before = core.posts.length;
+    const again = laterSetup([...FIRST, LATER], newSession(first.map), {}, await insurersOf(core, first.map));
+    expect(again.plan.steps.map(({ key }) => key)).toEqual(["rules:rules-3.json"]);
+    await run(core, again, newSession(first.map));
+    expect(core.posts.slice(before).map(({ path }) => path)).toEqual(["/rules/"]);
+  });
+
+  it("refuses a batch whose earlier batch is neither loaded nor done, and names each missing batch file", async () => {
+    const none = laterSetup([LATER], undefined);
+    expect(none.plan.ready).toBe(false);
+    const issue = none.plan.issues.find(({ id }) => id === "import:earlier-batches");
+    expect(issue?.blocking).toBe(true);
+    expect(issue?.reason).toMatch(/rules-3\.json/);
+    for (const file of ["lookups-1.json", "templates-1.json", "question-set-1.json"]) expect(issue?.reason).toContain(file);
+    const first = await firstSession(fakeCore());
+    const partial = newSession({ ...first.map, batches: (first.map.batches ?? []).filter(({ file }) => file !== "question-set-1.json") });
+    const reason = laterSetup([LATER], partial).plan.issues.find(({ id }) => id === "import:earlier-batches")?.reason ?? "";
+    expect(reason).toContain("question-set-1.json");
+    expect(reason).not.toContain("templates-1.json");
+  });
+
+  it("refuses the import map of another bundle", async () => {
+    const first = await firstSession(fakeCore());
+    const other = laterSetup([LATER], { ...first.map, bundleId: "b-other" });
+    expect(other.plan.ready).toBe(false);
+    expect(other.plan.issues.find(({ id }) => id === "import:other-map")?.blocking).toBe(true);
+    expect(other.plan.later).toBeUndefined();
+  });
+
+  it("refuses a target scheme that the import map does not record as created", async () => {
+    const first = await firstSession(fakeCore());
+    const matched = { ...first.map, entries: first.map.entries.map((entry) => (entry.idKind === "scheme" ? { ...entry, how: "matched" as const } : entry)) };
+    const plan = laterSetup([LATER], matched).plan;
+    expect(plan.ready).toBe(false);
+    expect(plan.later).toBeUndefined();
+    expect(plan.issues.find(({ id }) => id === "import:map-scheme")?.blocking).toBe(true);
+    // A run of such a plan refuses too.
+    const map = addEntry(emptyImportMap(LATER_MANIFEST.bundleId, "dev"), { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: 88001, how: "matched" });
+    expect(laterSetup([LATER], map).plan.issues.some(({ id }) => id === "import:map-scheme")).toBe(true);
+  });
+
+  // Review R1: a load with batch files that are neither loaded nor done needs the person's choice.
+  it("names each batch file that is neither loaded nor done, and blocks until the person imports only the loaded batches", () => {
+    const chosen = laterSetup(FIRST, undefined, { publish: true });
+    expect(chosen.plan.notLoaded).toEqual(["rules-2.json", "rules-3.json", "rules-4.json"]);
+    expect(chosen.plan.ready).toBe(true);
+    expect(chosen.plan.checks.find(({ id }) => id === "import:not-loaded")?.findings.map(({ target }) => target)).toEqual(["rules-2.json", "rules-3.json", "rules-4.json"]);
+    const open = laterSetup(FIRST, undefined, { publish: true, onlyLoaded: false });
+    expect(open.plan.ready).toBe(false);
+    const issue = open.plan.issues.find(({ id }) => id === "import:not-loaded");
+    expect(issue?.blocking).toBe(true);
+    expect(issue?.reason).toContain("rules-2.json, rules-3.json and rules-4.json");
+    const all = setup();
+    expect(all.plan.notLoaded).toEqual([]);
+    expect(all.plan.issues.some(({ id }) => id === "import:not-loaded")).toBe(false);
+  });
+
+  // Review R2: the question-set batch ran without Publish, so the map has the saved set and no risk-group id.
+  it("publishes the saved set and reads the risk-group ids by name before a later rule that names a risk group by id", async () => {
+    const core = fakeCore();
+    const QS_ONLY = new Set(["lookups-1.json", "lookups-2.json", "templates-1.json", "question-set-1.json"]);
+    const batchOf = new Map(LATER_MANIFEST.units.map((unit) => [JSON.stringify([unit.kind, unit.sourceId, unit.part ?? null]), unit.batch]));
+    const records = RECORDS_6.filter(({ unit }) => QS_ONLY.has(batchOf.get(JSON.stringify([unit.kind, unit.sourceId, unit.part ?? null])) ?? ""));
+    const first = await run(core, laterSetup(records, undefined), emptyImportMap(LATER_MANIFEST.bundleId, "dev"));
+    expect(core.publishedSets.size).toBe(0);
+    expect(doneFiles(first.map)).toEqual(["lookups-1.json", "lookups-2.json", "question-set-1.json", "templates-1.json"]);
+    expect(entryOf(first.map, mappingKey("risk-group", 11))).toBeUndefined();
+    const map = newSession(first.map);
+    const second = laterSetup([LATER], map, {}, await insurersOf(core, map));
+    expect(second.plan.ready).toBe(true);
+    expect(second.plan.steps.map(({ key }) => key)).toEqual(["publish", "rules:rules-3.json"]);
+    const publish = second.plan.steps[0];
+    expect(publish.included).toBe(true);
+    expect(publish.required).toMatch(/Publish is required/);
+    expect(second.plan.steps[1].dependsOn).toContain(publish.n);
+    const before = core.posts.length;
+    const { stateOf, map: after } = await run(core, second, map);
+    expect(stateOf("publish")?.state).toBe("done");
+    // The fake lists a POST with a body only. Publish has no body, so the published set proves it.
+    expect(core.publishedSets.has(entryOf(map, mappingKey("scheme", 501))?.targetId ?? 0)).toBe(true);
+    expect(core.posts.slice(before).map(({ path }) => path)).toEqual(["/rules/"]);
+    const groupId = entryOf(after, mappingKey("risk-group", 11))?.targetId;
+    expect(groupId).toBeDefined();
+    const [{ body }] = rulePosts(core, before);
+    expect((body.actions as Row[])[0]).toEqual({ actionTypeId: 9, parameters: [{ name: "RiskGroup", value: String(groupId) }] });
+  });
+
+  // Review R3: a later batch keeps the insurers of the scheme that the first run created.
+  it("does not put a matched insurer that the person removed in the import map", async () => {
+    const { map } = await run(fakeCore(), setup({ removedInsurers: [mappingKey("insurer", 7)] }));
+    expect(entryOf(map, mappingKey("insurer", 7))).toBeUndefined();
+  });
+
+  it("reads the insurers of the scheme of the map, and leaves out a later rule under any other insurer, with the reason", async () => {
+    const core = fakeCore();
+    const first = await firstSession(core);
+    const map = newSession(first.map);
+    const onScheme = await insurersOf(core, map);
+    expect(onScheme).toEqual([7 + OFFSET, entryOf(map, mappingKey("insurer", 9))?.targetId]);
+    // The scheme as if the first run had removed insurer 7.
+    const without7 = onScheme.filter((id) => id !== 7 + OFFSET);
+    const plan = laterSetup([LATER, RULE_48], map, {}, without7).plan;
+    expect(plan.ready).toBe(true);
+    const left = plan.leftOut.find(({ key }) => key === planUnitKey({ kind: "rule", sourceId: 48 }));
+    expect(left?.by).toBe("insurer");
+    expect(left?.reason).toMatch(/Synth Insurer/);
+    expect(left?.reason).toMatch(new RegExp(String(entryOf(map, mappingKey("scheme", 501))?.targetId)));
+    expect(plan.leftOut.some(({ key }) => key === planUnitKey({ kind: "rule", sourceId: 47 }))).toBe(false);
+    const unread = laterSetup([LATER], map).plan;
+    expect(unread.ready).toBe(false);
+    expect(unread.issues.find(({ id }) => id === "import:scheme-insurers")?.blocking).toBe(true);
+  });
+
+  // Review O1: a batch whose units sit in a step of no batch, such as the empty-lookups step, waits for that step.
+  it("records no batch whose lookup the failed empty-lookups step holds", async () => {
+    const choices: [string, MappingChoice][] = [[mappingKey("lookup", 5), { kind: "create", empty: true }]];
+    const towns = (method: string, path: string, body: Row | undefined) => (method === "POST" && path === "/datalookups/" && body?.displayName === "Synth Towns" ? json(400, {}) : undefined);
+    const failed = await run(fakeCore(towns), setup({ leftOutUnits: BLOCKED_UNITS }, RECORDS_6, MANIFEST_6, { choices }));
+    expect(failed.stateOf("empty-lookups")?.state).not.toBe("done");
+    expect(doneFiles(failed.map)).not.toContain("lookups-1.json");
+    expect(doneFiles(failed.map)).not.toContain("lookups-2.json");
+    const passed = await run(fakeCore(), setup({ leftOutUnits: BLOCKED_UNITS }, RECORDS_6, MANIFEST_6, { choices }));
+    expect(passed.stateOf("empty-lookups")?.state).toBe("done");
+    expect(doneFiles(passed.map)).toContain("lookups-1.json");
+  });
+
+  // Re-review of Task 12: the check of the scheme insurers covers each insurer slot of a unit, not only insurerId.
+  it("leaves out a later rule that names an insurer that is not on the scheme outside its insurerId", async () => {
+    const core = fakeCore();
+    const first = await firstSession(core);
+    const map = newSession(first.map);
+    const without7 = (await insurersOf(core, map)).filter((id) => id !== 7 + OFFSET);
+    const plan = laterSetup([LATER, RULE_49], map, {}, without7).plan;
+    const left = plan.leftOut.find(({ key }) => key === planUnitKey({ kind: "rule", sourceId: 49 }));
+    expect(left?.by).toBe("insurer");
+    expect(left?.reason).toMatch(/Synth Insurer/);
+    expect(plan.ready).toBe(true);
+    const kept = laterSetup([LATER, RULE_49], map, {}, await insurersOf(core, map)).plan;
+    expect(kept.leftOut.some(({ key }) => key === planUnitKey({ kind: "rule", sourceId: 49 }))).toBe(false);
   });
 });

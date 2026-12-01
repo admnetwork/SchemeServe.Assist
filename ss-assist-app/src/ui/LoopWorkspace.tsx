@@ -674,7 +674,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         onLoad={(files) => {
           // A new bundle drops the mappings of the last one.
           mapper.clear();
-          void importer.load(files).then((next) => {
+          // Task 12: the stored import map of the bundle on this environment names the batches that are done.
+          void importer.load(files, (bundleId) => importRun.mapFor(bundleId, environment)).then((next) => {
             if (next?.status === "checked") loop.say("assist", importReply(next, environment));
           });
         }}
@@ -693,6 +694,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         accountId={session.identity.accountId}
         onBuilt={(built) => loop.say("assist", proposalReply(built, environment))}
         runner={importRun}
+        onLoadMap={(file) => {
+          const manifest = importState.status === "checked" ? importState.check.manifest : undefined;
+          if (!manifest) return;
+          void importRun.loadMapFile(file, manifest.bundleId, environment).then((map) => {
+            if (map) importer.applyMap(map);
+          });
+        }}
       />
     );
   } else if (view.kind === "rules" && rules.data) {

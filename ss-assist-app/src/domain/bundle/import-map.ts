@@ -26,7 +26,11 @@ export type ImportMapEntry = {
   how: ImportMapHow;
 };
 
-export type ImportMap = { format: typeof IMPORT_MAP_FORMAT; bundleId: string; environment: EnvironmentName; entries: ImportMapEntry[] };
+// A batch that a run completed (Task 12): the file name and the SHA-256 of its manifest entry. A later session skips it.
+export type DoneBatch = { file: string; sha256: string };
+
+// `batches` is optional, so that a map of version 1 from before Task 12 still loads. The format stays version 1.
+export type ImportMap = { format: typeof IMPORT_MAP_FORMAT; bundleId: string; environment: EnvironmentName; entries: ImportMapEntry[]; batches?: DoneBatch[] };
 
 // The part of Storage that the map uses. Each call can throw, for example in a private window.
 export type MapStorage = Pick<Storage, "getItem" | "setItem">;
@@ -52,6 +56,34 @@ export function addEntry(map: ImportMap, entry: ImportMapEntry): ImportMap {
     return map;
   }
   return { ...map, entries: [...map.entries, { key: entry.key, idKind: entry.idKind, sourceId: entry.sourceId, name: entry.name, targetId: entry.targetId, how: entry.how }] };
+}
+
+// The map with the batch recorded as done. A batch that the map has already gives the same map. Another hash for a file
+// that the map has throws, because one file has one hash (review O4).
+export function addDoneBatch(map: ImportMap, batch: DoneBatch): ImportMap {
+  if (isBatchDone(map, batch)) return map;
+  if ((map.batches ?? []).some(({ file }) => file === batch.file)) throw new Error(`The import map already records ${batch.file} with another hash.`);
+  return { ...map, batches: [...(map.batches ?? []), { file: batch.file, sha256: batch.sha256 }] };
+}
+
+// True when the map records the batch as done, with the same file name and the same hash.
+export function isBatchDone(map: ImportMap, batch: DoneBatch): boolean {
+  return (map.batches ?? []).some((item) => item.file === batch.file && item.sha256 === batch.sha256);
+}
+
+// The stored map with the entries and the done batches of a loaded map added (Task 12: the person loads the downloaded
+// file in a new session). Undefined when the maps are of another bundle or environment, name another target for one
+// key, or name another hash for one batch file.
+export function mergeImportMaps(stored: ImportMap, loaded: ImportMap): ImportMap | undefined {
+  if (stored.bundleId !== loaded.bundleId || stored.environment !== loaded.environment) return undefined;
+  let map = stored;
+  try {
+    for (const entry of loaded.entries) map = addEntry(map, entry);
+    for (const batch of loaded.batches ?? []) map = addDoneBatch(map, batch);
+  } catch {
+    return undefined;
+  }
+  return map;
 }
 
 // True when the map says that the target id of the source id of this kind is equal to the source id. This is the
@@ -96,8 +128,21 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function hasOnly(value: Record<string, unknown>, keys: readonly string[]): boolean {
-  return Object.keys(value).every((key) => keys.includes(key)) && keys.every((key) => Object.hasOwn(value, key));
+function hasOnly(value: Record<string, unknown>, keys: readonly string[], optional: readonly string[] = []): boolean {
+  return Object.keys(value).every((key) => keys.includes(key) || optional.includes(key)) && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function toBatches(value: unknown): DoneBatch[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const list: DoneBatch[] = [];
+  for (const item of value) {
+    if (!isObject(item) || !hasOnly(item, ["file", "sha256"])) return undefined;
+    const { file, sha256 } = item;
+    if (!isText(file) || file === "" || !isText(sha256) || sha256 === "") return undefined;
+    if (list.some((batch) => batch.file === file)) return undefined;
+    list.push({ file, sha256 });
+  }
+  return list;
 }
 
 function isText(value: unknown): value is string {
@@ -126,8 +171,10 @@ export function parseImportMap(text: string): ImportMap | undefined {
   } catch {
     return undefined;
   }
-  if (!isObject(value) || !hasOnly(value, ["format", "bundleId", "environment", "entries"])) return undefined;
+  if (!isObject(value) || !hasOnly(value, ["format", "bundleId", "environment", "entries"], ["batches"])) return undefined;
   const { format, bundleId, environment, entries } = value;
+  const batches = value.batches === undefined ? undefined : toBatches(value.batches);
+  if (value.batches !== undefined && !batches) return undefined;
   if (!isObject(format) || format.name !== IMPORT_MAP_FORMAT.name || format.version !== IMPORT_MAP_FORMAT.version) return undefined;
   if (!isText(bundleId) || bundleId === "" || !isEnvironmentName(environment) || !Array.isArray(entries)) return undefined;
   const list: ImportMapEntry[] = [];
@@ -138,7 +185,7 @@ export function parseImportMap(text: string): ImportMap | undefined {
     keys.add(entry.key);
     list.push(entry);
   }
-  return { format: IMPORT_MAP_FORMAT, bundleId, environment, entries: list };
+  return { format: IMPORT_MAP_FORMAT, bundleId, environment, entries: list, ...(batches ? { batches } : {}) };
 }
 
 // The map as a file to download. A later session on another machine can load it (Task 12).

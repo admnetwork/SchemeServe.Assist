@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeStorage } from "../../../test/fake-fetch";
 import {
+  addDoneBatch,
   addEntry,
   declaresEqual,
   emptyImportMap,
@@ -8,7 +9,9 @@ import {
   IMPORT_MAP_FORMAT,
   importMapFile,
   importMapStorageKey,
+  isBatchDone,
   loadImportMap,
+  mergeImportMaps,
   parseImportMap,
   saveImportMap,
   type ImportMapEntry,
@@ -89,5 +92,66 @@ describe("the import map", () => {
     expect(parseImportMap("{")).toBeUndefined();
     expect(parseImportMap(JSON.stringify({ format: { name: "other", version: 1 }, bundleId: "b", environment: "dev", entries: [] }))).toBeUndefined();
     expect(parseImportMap(JSON.stringify({ format: IMPORT_MAP_FORMAT, bundleId: "b", environment: "moon", entries: [] }))).toBeUndefined();
+  });
+});
+
+// Slice 7 Task 12: the map records each batch that a run completed, by its file name and the SHA-256 of its manifest
+// entry, so that a later session knows what is done. The field is optional, so a map of version 1 with no batches
+// still loads.
+describe("the done batches of the import map (Task 12)", () => {
+  const rules = { file: "rules-1.json", sha256: "a".repeat(64) };
+
+  it("records a batch as done once, by file name and hash", () => {
+    const map = addDoneBatch(addDoneBatch(emptyImportMap("b-1", "dev"), rules), rules);
+    expect(map.batches).toEqual([rules]);
+    expect(isBatchDone(map, rules)).toBe(true);
+    expect(isBatchDone(map, { ...rules, sha256: "b".repeat(64) })).toBe(false);
+    expect(isBatchDone(map, { ...rules, file: "rules-2.json" })).toBe(false);
+    expect(isBatchDone(emptyImportMap("b-1", "dev"), rules)).toBe(false);
+  });
+
+  it("keeps the done batches through browser storage and the file", () => {
+    const storage = fakeStorage();
+    const map = addDoneBatch(addEntry(emptyImportMap("b-1", "dev"), insurer), rules);
+    expect(saveImportMap(storage, map)).toBe(true);
+    expect(loadImportMap(storage, "b-1", "dev")).toEqual(map);
+    expect(parseImportMap(new TextDecoder().decode(importMapFile(map).bytes))).toEqual(map);
+  });
+
+  it("reads a map of version 1 with no done batches", () => {
+    const text = JSON.stringify({ format: IMPORT_MAP_FORMAT, bundleId: "b-1", environment: "dev", entries: [insurer] });
+    expect(parseImportMap(text)?.batches).toBeUndefined();
+    expect(IMPORT_MAP_FORMAT.version).toBe(1);
+  });
+
+  it("refuses a done batch with a field that the map does not define, with no hash, or two times", () => {
+    const base = { format: IMPORT_MAP_FORMAT, bundleId: "b-1", environment: "dev", entries: [] };
+    expect(parseImportMap(JSON.stringify({ ...base, batches: [{ ...rules, units: 3 }] }))).toBeUndefined();
+    expect(parseImportMap(JSON.stringify({ ...base, batches: [{ file: "rules-1.json" }] }))).toBeUndefined();
+    expect(parseImportMap(JSON.stringify({ ...base, batches: [rules, rules] }))).toBeUndefined();
+    expect(parseImportMap(JSON.stringify({ ...base, batches: "rules-1.json" }))).toBeUndefined();
+  });
+
+  it("merges a loaded map into the stored map, and refuses another target for one key or another bundle", () => {
+    const stored = addEntry(emptyImportMap("b-1", "dev"), insurer);
+    const loaded = addDoneBatch(addEntry(emptyImportMap("b-1", "dev"), lookup), rules);
+    const merged = mergeImportMaps(stored, loaded);
+    expect(merged?.entries.map(({ key }) => key)).toEqual([insurer.key, lookup.key]);
+    expect(merged?.batches).toEqual([rules]);
+    expect(mergeImportMaps(stored, addEntry(emptyImportMap("b-1", "dev"), { ...insurer, targetId: 1010 }))).toBeUndefined();
+    expect(mergeImportMaps(stored, emptyImportMap("b-2", "dev"))).toBeUndefined();
+    expect(mergeImportMaps(stored, emptyImportMap("b-1", "labs"))).toBeUndefined();
+  });
+});
+
+// Review O4 of Task 12: one batch file with two hashes is a conflict.
+describe("a done batch with another hash", () => {
+  const rules = { file: "rules-1.json", sha256: "a".repeat(64) };
+  const other = { file: "rules-1.json", sha256: "b".repeat(64) };
+
+  it("refuses a second hash for one file, in the map and in a merge", () => {
+    const map = addDoneBatch(emptyImportMap("b-1", "dev"), rules);
+    expect(() => addDoneBatch(map, other)).toThrow();
+    expect(mergeImportMaps(map, addDoneBatch(emptyImportMap("b-1", "dev"), other))).toBeUndefined();
   });
 });

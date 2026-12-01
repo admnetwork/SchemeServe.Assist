@@ -403,6 +403,62 @@ describe("the parts of a unit", () => {
   });
 });
 
+// Slice 7 Task 12: a later batch loads as a subset: manifest.json and only the batch files to run now. With the subset
+// option, an absent batch file is not a problem, but each loaded file still gets every check, and a split lookup must
+// load whole.
+describe("a subset of the batch files (Task 12)", () => {
+  it("accepts the manifest with some batch files, and still refuses a missing file without the option", async () => {
+    const files = await wholeBundle();
+    files.delete("question-set-1.json");
+    expect((await checkBundle(files, { subset: true })).problems).toEqual([]);
+    expect((await checkBundle(files)).problems).toEqual([{ kind: "missing-file", file: "question-set-1.json" }]);
+  });
+
+  it("accepts the manifest alone", async () => {
+    const files = await wholeBundle();
+    files.delete("question-set-1.json");
+    files.delete("rules-1.json");
+    const check = await checkBundle(files, { subset: true });
+    expect(check.problems).toEqual([]);
+    expect(check.manifest?.bundleId).toBe("b-1");
+  });
+
+  it("checks the hash and the size of each loaded file", async () => {
+    const files = await wholeBundle();
+    files.delete("question-set-1.json");
+    const bytes = files.get("rules-1.json");
+    if (!bytes) throw new Error("expected the file");
+    files.set("rules-1.json", new Uint8Array([...bytes, 0x20]));
+    expect((await checkBundle(files, { subset: true })).problems).toEqual([{ kind: "changed-hash", file: "rules-1.json" }]);
+  });
+
+  it("refuses a split lookup with a part that is not loaded, and accepts it with all parts or with none", async () => {
+    const part = (index: number): BundleRecord => ({ unit: { kind: "lookup", sourceId: 3301, part: index, parts: 2 }, sourceIds: [], body: { rows: [] } });
+    const result = await buildManifest({
+      bundleId: "b-parts",
+      source: { environment: "live", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "saved", readAt: "2026-11-27T10:00:00Z" },
+      scheme: { primaryCategory: { sourceId: 4, name: "" }, insurers: [] },
+      cut: { kinds: ["lookups"], riskGroups: [], insurers: [] },
+      batches: [
+        { file: "lookups-1.json", dependsOn: [], records: [part(0)] },
+        { file: "lookups-2.json", dependsOn: [], records: [part(1)] },
+        { file: "lookups-3.json", dependsOn: [], records: [{ unit: { kind: "lookup", sourceId: 3302 }, sourceIds: [], body: { rows: [] } }] },
+      ],
+      references: [],
+      unmoved: [],
+    });
+    if (!result.ok) throw new Error("expected a manifest");
+    const partial = new Map(result.files);
+    partial.delete("lookups-2.json");
+    expect((await checkBundle(partial, { subset: true })).problems).toEqual([{ kind: "missing-file", file: "lookups-2.json" }]);
+    const none = new Map(result.files);
+    none.delete("lookups-1.json");
+    none.delete("lookups-2.json");
+    expect((await checkBundle(none, { subset: true })).problems).toEqual([]);
+    expect((await checkBundle(new Map(result.files), { subset: true })).problems).toEqual([]);
+  });
+});
+
 // The review of slice 7 Task 8: a reason code is optional, so that a version-1 bundle from before the codes still loads.
 describe("reason codes", () => {
   it("accepts a known code on a reference and on an unmoved item, and a bundle with no codes", async () => {

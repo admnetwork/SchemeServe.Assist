@@ -301,18 +301,42 @@ function unitProblems(manifest: Manifest, held: ReadonlyMap<string, UnitKey[]>):
   return [...twice, ...withoutBatch, ...unlisted, ...parts];
 }
 
+// The options of the check. With `subset` (Task 12), the person loads manifest.json and only the batch files to run
+// now, so a batch file that is not loaded is not a problem. A split lookup must still load whole: a batch of its group
+// that is not loaded, while another batch of the group is, stays a missing file.
+export type CheckOptions = { subset?: boolean };
+
+// The batch files that a subset may leave out: each one that is not loaded and that shares no split-lookup group with a
+// loaded batch file.
+function absentAllowed(manifest: Manifest, files: BundleFiles): Set<string> {
+  const absent = new Set(manifest.batches.map(({ file }) => file).filter((file) => !files.get(file)));
+  const groups = new Map<string, Set<string>>();
+  for (const unit of manifest.units) {
+    if (unit.parts === undefined) continue;
+    const key = JSON.stringify([unit.kind, typeof unit.sourceId, unit.sourceId]);
+    groups.set(key, (groups.get(key) ?? new Set()).add(unit.batch));
+  }
+  for (const group of groups.values()) {
+    const list = [...group];
+    if (list.some((file) => !absent.has(file))) for (const file of list) absent.delete(file);
+  }
+  return absent;
+}
+
 // Check that a loaded bundle is whole: a known format, every listed file present with its hash,
 // and every unit in exactly one batch. Files that the manifest does not list, such as summary.md, are ignored.
+// With the subset option, each loaded file gets the same checks, and a file that is not loaded is left out.
 // It never throws. It returns each problem by kind.
-export async function checkBundle(files: BundleFiles): Promise<BundleCheck> {
+export async function checkBundle(files: BundleFiles, { subset = false }: CheckOptions = {}): Promise<BundleCheck> {
   const read = readManifest(files);
   if ("problem" in read) return { problems: [read.problem], manifest: undefined };
   const { manifest } = read;
 
   const problems: BundleProblem[] = [];
   const held = new Map<string, UnitKey[]>();
+  const skip = subset ? absentAllowed(manifest, files) : new Set<string>();
   for (const entry of manifest.batches) {
-    if (held.has(entry.file)) continue;
+    if (held.has(entry.file) || skip.has(entry.file)) continue;
     const batch = await readBatch(manifest, entry, files);
     if ("problem" in batch) problems.push(batch.problem);
     else {
