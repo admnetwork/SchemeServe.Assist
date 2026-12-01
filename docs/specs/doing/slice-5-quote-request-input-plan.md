@@ -44,6 +44,8 @@ Tasks 22, 23, and 24 can run in any order after Task 21. Task 25 needs Task 22 f
 
 #### Task 21: New business from a dropped or pasted body
 
+Status: done. Commits `5bd4399a` (RED), `8f363acd`, `43f5e0b7`. Review: approved, four optional points fixed. Deviation: `parseQuoteRequest` takes `(text, { schemeId })`, because the other-scheme refusal needs the open scheme at the drop. Ids accept a number or a string of digits, as Core's Newtonsoft binding does.
+
 **Description:** `src/domain/quote/quote-request.ts` gives `parseQuoteRequest(text)`. It returns a refusal, or the kind, the answers, the cover dates as written, the ids, and the names whose value is null. Keys match without regard to case. In this task, a body with `CaseId` is refused with a text that says adjustment and renewal bodies come later. `submissionKind` takes `.json` as `"quote-request"`. Pasted text that starts with `{` and parses as an object with an `Answers` list is a quote request. The drop refuses a whole file for each reason in [the spec](slice-5-quote-request-input.md#refusals-of-the-whole-file), and names the answer or the ids where the spec says so. A valid body starts `start` in the new mode `"request"`. Each answer goes into the draft with the new `AnswerSource` `"request"`. A null value leaves out its answer, with a note. The Context source shows the file name, or "Pasted quote request", and the size. In this task, an unknown name goes out as it is, and the cover dates are not sent. The attach step is off by default for a quote request.
 
 **Acceptance criteria:**
@@ -74,6 +76,7 @@ Tasks 22, 23, and 24 can run in any order after Task 21. Task 25 needs Task 22 f
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic drops a body with a misspelled name and leaves it out. Spec success criterion 3.
 **Dependencies:** Task 21.
+**Carried from the review of Task 21:** `X_Row0` and `X_Row#0` in one body are not refused as duplicates, and `quoteAnswers` folds them to one key with no note. Make that an issue. Also, `inPlayDraft` drops a request answer whose question is out of play, which Postman would send. Add it to the note of the differences from a Postman call.
 **Files likely touched:** `src/domain/quote/quote-request.ts`, `src/ui/ingest/useIngest.ts`, `src/ui/ingest/IngestColumn.tsx`, `src/ui/ingest/QuoteProposal.tsx`, `src/domain/quote/quote-proposal.ts`, tests.
 **Estimated scope:** Medium.
 
@@ -122,6 +125,7 @@ Tasks 22, 23, and 24 can run in any order after Task 21. Task 25 needs Task 22 f
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic sends an adjustment body and a renewal body on an On Cover case of scheme 71616. Spec success criterion 4.
 **Dependencies:** Task 22.
+**Carried from the review of Task 21:** a body with `SchemeId` starts new business even when the person picked Adjustment or Renewal. Refuse it with a text that says to pick New business. A body with both `SchemeId` and `CaseId` now gets the temporary `case-later` refusal; give it the spec's own refusal.
 **Files likely touched:** `src/domain/quote/quote-request.ts`, `src/ui/ingest/SubmissionDrop.tsx`, `src/ui/ingest/useIngest.ts`, tests.
 **Estimated scope:** Medium.
 

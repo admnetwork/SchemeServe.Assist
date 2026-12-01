@@ -159,7 +159,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setAgent(null);
     setAgentSearch({ kind: "none" });
     setConfirmed(null);
-    setAttachIncluded(true);
+    // The attach of a quote request is off by default. The person can turn it on (quote request plan, question 1).
+    setAttachIncluded(submission?.kind !== "quote-request");
     setVisible(true);
     setDateSet(null);
     autoSearched.current = null;

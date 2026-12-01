@@ -14,6 +14,7 @@ import {
   type SubmissionRefusal,
 } from "../../domain/ingest/submission";
 import { unreadBlock } from "../../domain/ingest/pdf-layout";
+import { parseQuoteRequest, type QuoteRequestRefusal } from "../../domain/quote/quote-request";
 import type { ConvertRefusal, ConvertResult } from "./convert-file";
 import { readBundle, wantsBundle } from "./read-bundle";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -35,8 +36,11 @@ import { WorkingLine } from "../parts/WorkingLine";
 // and the reason shows with the two conditions (artboard S11).
 // Slice 5 Task 18f: the drop takes several files in one action, and a .eml or .msg email. They become one bundle
 // (read-bundle.ts). One file that is not an email reads as before.
+// Quote request plan Task 21: a .json file, or pasted text that looks like a quote request, is the JSON body of a quote
+// call. Code reads it with no model call, and it starts in the mode "request". A refusal of the whole file starts
+// nothing. A .json file goes on its own, never in a drop of several files.
 
-const TEXT_ACCEPT = ".txt,.md,text/plain,text/markdown";
+const TEXT_ACCEPT = ".txt,.md,text/plain,text/markdown,.json,application/json";
 
 // The email kinds of a bundle drop (Task 18f): .eml (message/rfc822) and Outlook .msg.
 const EMAIL_ACCEPT = ".eml,.msg,message/rfc822,application/vnd.ms-outlook";
@@ -51,7 +55,7 @@ export const DROP_TEXT = {
   byModel: "Map it with the model",
   byHand: "Answer the required questions by hand",
   byHandNote: "By hand, no model reads the submission. Assist shows each required question that has no answer.",
-  kinds: `Text or Markdown, .txt or .md, a PDF or DOCX file, which Assist converts to text, or an email, .eml or .msg, with its attachments. A PDF does not leave the browser. An image of each page that Assist cannot read goes to the vision model, for one request, when the model maps the submission. This includes each PDF of a bundle. Drop several files of one submission together. Up to ${LIMIT} characters in all.`,
+  kinds: `Text or Markdown, .txt or .md, a PDF or DOCX file, which Assist converts to text, or an email, .eml or .msg, with its attachments. A PDF does not leave the browser. An image of each page that Assist cannot read goes to the vision model, for one request, when the model maps the submission. This includes each PDF of a bundle. Drop several files of one submission together. Up to ${LIMIT} characters in all. Or drop or paste the JSON body of a quote call, .json, on its own. Code reads it with no model call.`,
   converting: "Converting the file to text.",
   purpose: "What the submission is for",
   newBusiness: "New business",
@@ -64,10 +68,42 @@ export const DROP_TEXT = {
 } as const;
 
 const REFUSAL: Record<SubmissionRefusal, string> = {
-  kind: "Assist cannot read this kind of file. Use a .txt, .md, .pdf, or .docx file, or paste the text.",
+  kind: "Assist cannot read this kind of file. Use a .txt, .md, .pdf, .docx, or .json file, or paste the text.",
   empty: "The submission has no text.",
   "too-long": `The submission has more than ${LIMIT} characters.`,
 };
+
+// The refusal of a whole quote request. It names the answer or the ids, never a value of the body.
+export function quoteRequestRefusalText(refusal: QuoteRequestRefusal): string {
+  switch (refusal.kind) {
+    case "not-json":
+      return "The quote request is not valid JSON.";
+    case "not-object":
+      return "The quote request must be one JSON object.";
+    case "too-long":
+      return `The quote request has more than ${LIMIT} characters.`;
+    case "case-later":
+      return "The body has a CaseId. Assist does not read adjustment and renewal bodies yet. Use a new business body with a SchemeId.";
+    case "no-scheme":
+      return "The body has no SchemeId and no CaseId.";
+    case "other-scheme":
+      return `The body is for scheme ${refusal.given}, but the open scheme is ${refusal.open}.`;
+    case "not-scheme-id":
+      return "The SchemeId of the body is not a scheme id. Use a whole number.";
+    case "no-answers":
+      return "The body has no Answers list.";
+    case "no-name":
+      return `Answer ${refusal.position} has no questionName text.`;
+    case "value":
+      return `The value of ${refusal.name} is not text or null. Assist does not change a number or a true or false value to text. Put the value in quotes.`;
+    case "duplicate":
+      return `Two answers have the same name: ${refusal.names.join(" and ")}.`;
+    case "with-other-files":
+      return "Drop a quote request on its own, with no other file.";
+  }
+}
+
+const NO_SCHEME_OPEN = "Open a scheme before you drop a quote request.";
 
 export const CONVERT_REFUSAL: Record<ConvertRefusal, string> = {
   kind: "Assist converts a PDF or a DOCX file only.",
@@ -94,6 +130,9 @@ function fileText(file: File): Promise<string> {
 // How the submission goes on: to the model mapping, or to the manual form with no model call.
 export type ReadMode = "model" | "manual";
 
+// How a dropped submission starts: the read mode, or "request" for a quote request, which code reads.
+export type DropMode = ReadMode | "request";
+
 // What the submission is for.
 export type Purpose = "new-business" | "adjustment" | "renewal";
 
@@ -102,7 +141,9 @@ export type AdjustmentOfferView = { offered: true; text: string } | { offered: f
 
 export type SubmissionDropProps = {
   schemeName: string;
-  onSubmission: (submission: Submission, mode: ReadMode, purpose: Purpose) => void;
+  onSubmission: (submission: Submission, mode: DropMode, purpose: Purpose) => void;
+  // The open scheme. A quote request for another scheme is refused.
+  schemeId?: number;
   // The adjustment purpose. Without it, the adjustment is off with no reason.
   adjustment?: AdjustmentOfferView;
   // The renewal purpose. Without it, the renewal is off with no reason.
@@ -114,7 +155,7 @@ export type SubmissionDropProps = {
   convert?: (file: File, kind: ConvertKind) => Promise<ConvertResult>;
 };
 
-export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, adjustment, renewal }: SubmissionDropProps) {
+export function SubmissionDrop({ schemeName, schemeId, onSubmission, onSample, convert, adjustment, renewal }: SubmissionDropProps) {
   const [converting, setConverting] = useState(false);
   const [over, setOver] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -149,6 +190,7 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, ad
   async function takeFiles(files: FileList | readonly File[] | null) {
     const list = files ? Array.from(files) : [];
     if (list.length === 0 || busy.current) return;
+    if (list.length > 1 && list.some((file) => submissionKind(file.name) === "quote-request")) return setRefusal(quoteRequestRefusalText({ kind: "with-other-files" }));
     if (wantsBundle(list)) return readAndTake(list);
     const file = list[0]!;
     const toConvert = convertKind(file.name);
@@ -163,8 +205,26 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, ad
     }
     const result = readSubmission(file.name, text);
     if (!result.ok) return setRefusal(REFUSAL[result.reason]);
+    if (result.submission.kind === "quote-request") return takeRequest(result.submission);
     setRefusal(null);
     onSubmission(result.submission, mode, purpose);
+  }
+
+  // A quote request: code reads the body against the open scheme. A refusal starts nothing. A body with a SchemeId is
+  // new business.
+  function takeRequest(submission: Submission): boolean {
+    if (schemeId === undefined) {
+      setRefusal(NO_SCHEME_OPEN);
+      return false;
+    }
+    const read = parseQuoteRequest(submission.text, { schemeId });
+    if (!read.ok) {
+      setRefusal(quoteRequestRefusalText(read.refusal));
+      return false;
+    }
+    setRefusal(null);
+    onSubmission({ ...submission, request: read.request }, "request", "new-business");
+    return true;
   }
 
   // A bundle of files (Task 18f): each file is read, and the bundle becomes one submission.
@@ -218,6 +278,10 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, ad
     if (busy.current) return;
     const result = pastedSubmission(pasted);
     if (!result.ok) return setRefusal(REFUSAL[result.reason]);
+    if (result.submission.kind === "quote-request") {
+      if (takeRequest(result.submission)) setPasted("");
+      return;
+    }
     setRefusal(null);
     setPasted("");
     onSubmission(result.submission, mode, purpose);
