@@ -346,6 +346,15 @@
   "sequentialId": 9395,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9395"
  },
+ "spec:slice-5-quote-request-input.md": {
+  "cardId": "9c10c690fa48aed0724302b6",
+  "column": "Doing",
+  "deps": [],
+  "hash": "9017445680df09bc",
+  "path": "docs/specs/doing/slice-5-quote-request-input.md",
+  "sequentialId": 9520,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9520"
+ },
  "spec:slice-7-scheme-export-import.md": {
   "cardId": "0055aee1629a444d871e0f03",
   "column": "Doing",
