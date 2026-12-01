@@ -290,7 +290,9 @@ export type BundleProblem =
   // The parts of one unit are not parts 0 to n-1 with one part count, or the same unit is also whole.
   | { kind: "unit-parts"; unit: UnitKey }
   // The manifest entry of a batch gives a unit count or kinds that differ from the records of the batch file.
-  | { kind: "batch-mismatch"; file: string };
+  | { kind: "batch-mismatch"; file: string }
+  // Task 12: a loaded batch depends on batches that are neither loaded nor recorded done in the import map.
+  | { kind: "earlier-batch-missing"; file: string; missing: string[] };
 
 export type UnitInTwoBatches = { kind: "unit-in-two-batches"; unit: UnitKey; batches: string[] };
 

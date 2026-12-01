@@ -25,7 +25,7 @@ import { IMPORT_OPERATION, PLAN_TEXT, planUnitKey, type ImportPlan, type ImportS
 import { isSchemeField, isSchemeSetting } from "../../domain/bundle/scheme-record";
 import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
-import { addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
+import { addDoneBatch, addEntry, entryOf, isBatchDone, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
@@ -33,7 +33,7 @@ import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/r
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { checkWriteBody, sourceIdIndex, type SourceIdIndex, type WriteRefusal } from "../../domain/bundle/write-check";
-import type { ReadBackRow } from "../../domain/proposal";
+import type { ReadBackRow, StepState } from "../../domain/proposal";
 import type { StepFn, StepOutcome } from "../useConfirm";
 
 // The import steps for insurers, the scheme, lookups, and endorsements, slice 7 Task 10, and for templates, Task 14.
@@ -71,6 +71,8 @@ import type { StepFn, StepOutcome } from "../useConfirm";
 // - A lookup in parts is joined in the browser and sent in one create (Nic, 2026-11-30: Core has no route that adds
 //   rows). Above 250,000 rows Core's read after the create gives 400, so Assist finds the lookup by name. The row count
 //   comes from one paged read: Core counts every row of the table for any page (DataLookupsApi/DAL/DataLookupDb.cs:164-176).
+// - Task 12: the map records each loaded batch that the run completed, by its file name and the hash of its manifest
+//   entry (doneBatchWatch). A later session skips such a batch.
 
 export const STEP_TEXT = {
   laterTask: "This step comes in a later task. Assist did not run it.",
@@ -1300,7 +1302,13 @@ export function importRuns(input: ImportRunInput): ImportRuns {
 
   const laterTask = async (): Promise<StepOutcome> => ({ state: "not run", message: STEP_TEXT.laterTask });
 
-  const runs: StepFn[] = plan.steps.map((step) => {
+  // Task 12: record each loaded batch as done when the run completed it. A run that creates one item again records none.
+  const finished = only ? () => {} : doneBatchWatch(plan, manifest, records, input.map, (batch) => {
+    map = addDoneBatch(map, batch);
+    onMap(map);
+  });
+
+  const steps: StepFn[] = plan.steps.map((step) => {
     const operation = IMPORT_OPERATION[step.kind];
     switch (step.kind) {
       case "insurers":
@@ -1324,5 +1332,51 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         return { operation, run: laterTask };
     }
   });
+  const runs: StepFn[] = steps.map((fn, at) => ({
+    ...fn,
+    run: async () => {
+      const outcome = await fn.run();
+      finished(plan.steps[at].n, outcome.state);
+      return outcome;
+    },
+  }));
   return { ok: true, runs, map: () => map };
+}
+
+// The watch of the done batches of a run (Task 12). A loaded batch is done when every step that holds its units, and
+// each step that those steps depend on, finished with "done". A batch with a question-set step also needs the publish
+// step, when it is included, because Publish gives the ids of the risk groups. A batch is never done when a step of it
+// is left out, or when a unit of it is left out for any reason but a reference broken on the source: no later run can
+// move such a unit either. The returned function takes the state of each step as it finishes.
+function doneBatchWatch(plan: ImportPlan, manifest: Manifest, records: readonly BundleRecord[], start: ImportMap, keep: (batch: { file: string; sha256: string }) => void): (n: number, state: StepState) => void {
+  const unitBatch = new Map(manifest.units.map((unit) => [JSON.stringify([planUnitKey(unit), unit.part ?? null]), unit.batch]));
+  const loaded = new Set(records.map((record) => unitBatch.get(JSON.stringify([planUnitKey(record.unit), record.unit.part ?? null]))));
+  const leftOut = new Set(plan.leftOut.filter(({ by }) => by !== "broken").map(({ key }) => key));
+  const byN = new Map(plan.steps.map((step) => [step.n, step]));
+  const publish = plan.steps.find(({ kind, included }) => kind === "publish" && included);
+  const pending: { file: string; sha256: string; needs: Set<number> }[] = [];
+  for (const batch of manifest.batches) {
+    if (!loaded.has(batch.file) || isBatchDone(start, batch)) continue;
+    if (manifest.units.some((unit) => unit.batch === batch.file && leftOut.has(planUnitKey(unit)))) continue;
+    const own = plan.steps.filter((step) => step.batch === batch.file);
+    if (own.some(({ included }) => !included)) continue;
+    if (publish && own.some(({ kind }) => kind === "question-set")) own.push(publish);
+    const needs = new Set<number>();
+    const add = (n: number) => {
+      if (needs.has(n)) return;
+      needs.add(n);
+      for (const before of byN.get(n)?.dependsOn ?? []) add(before);
+    };
+    for (const step of own) add(step.n);
+    pending.push({ file: batch.file, sha256: batch.sha256, needs });
+  }
+  const states = new Map<number, StepState>();
+  return (n, state) => {
+    states.set(n, state);
+    const complete = pending.filter((batch) => [...batch.needs].every((need) => states.get(need) === "done"));
+    for (const batch of complete) {
+      pending.splice(pending.indexOf(batch), 1);
+      keep({ file: batch.file, sha256: batch.sha256 });
+    }
+  };
 }

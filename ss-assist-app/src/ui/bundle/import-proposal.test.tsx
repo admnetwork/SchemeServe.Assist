@@ -323,4 +323,10 @@ describe("The proposal of a later batch", () => {
     expect(screen.queryByLabelText("Name of the new scheme")).toBeNull();
     expect(screen.queryByRole("list", { name: "Insurers of the new scheme" })).toBeNull();
   });
+
+  it("says in the conversation that Confirm adds to the scheme of the import map", () => {
+    const built: ImportPlan = { ...plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), later: { schemeId: 70002, schemeName: "Synth Home" } };
+    expect(built.ready).toBe(true);
+    expect(proposalReply(built, "dev")).toMatch(/Your Confirm adds the loaded batches to scheme 70002, which an earlier run created\. I wrote nothing\.$/);
+  });
 });

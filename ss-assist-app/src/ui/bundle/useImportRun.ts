@@ -5,7 +5,8 @@ import type { FetchLike } from "../../client/auth";
 import { pacedReads, READ_PAUSE_MS } from "../../client/retry";
 import type { Session } from "../../client/session";
 import type { ImportPlan } from "../../domain/bundle/import-plan";
-import { emptyImportMap, importMapFile, loadImportMap, saveImportMap, type ImportMap, type MapStorage } from "../../domain/bundle/import-map";
+import { emptyImportMap, importMapFile, loadImportMap, mergeImportMaps, parseImportMap, saveImportMap, type ImportMap, type MapStorage } from "../../domain/bundle/import-map";
+import type { LoadedFile } from "../../domain/bundle/read";
 import type { MappingReview, TargetItem } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import type { Proposal } from "../../domain/proposal";
@@ -21,6 +22,8 @@ import { browserLocks, withRunLock, type LockManagerLike } from "./run-lock";
 // storage at once. The map holds ids and names only. The person can download it, and the result as markdown.
 // A second Confirm after a run is a new run of the same proposal. It continues from the map and creates nothing again.
 // recreate creates one missing item again, behind its own Confirm in the panel (Nic, 2026-11-30).
+// Task 12: loadMapFile reads the downloaded import map of an earlier session, and adds it to the stored map of the
+// bundle and the environment. A later batch then continues from it.
 
 // The wait from the last create of the run before the next create (Nic, 2026-11-30: keep 1 second). The read queue
 // waits the same time after each read, the pace with which the experiment read 1,555 rules on dev with no 429
@@ -53,6 +56,20 @@ type Options = {
   locks?: LockManagerLike;
 };
 
+// The result of the last load of an import map file, for the panel.
+export type MapFileNote = { ok: boolean; text: string };
+
+export const MAP_FILE_TEXT = {
+  notMap: "This file is not an import map that Assist can read. Load the import-map JSON file that Assist downloaded.",
+  other: (bundleId: string, environment: string) =>
+    `This import map is of another bundle or another environment. Load the import map of bundle ${bundleId} on ${environment}.`,
+  conflict: "This import map names another target for an item than the import map in this browser. Assist kept the map in this browser. Check both maps.",
+  busy: "A run is going. Load the import map after it finishes.",
+  loaded: (items: number, batches: number) =>
+    `Assist loaded the import map: ${items === 1 ? "1 item" : `${items} items`}, ${batches === 1 ? "1 batch" : `${batches} batches`} done. It is in this browser now.`,
+  notSaved: "Assist loaded the import map, and browser storage refused it. It stays in this page only.",
+} as const;
+
 export const RUN_TEXT = {
   busy: "Another run is going, or Assist refused the proposal. Assist wrote nothing.",
   otherTab: "Another tab of this browser runs this import on this environment. Assist did not start. Wait for it to finish, or close it.",
@@ -66,6 +83,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const [missing, setMissing] = useState<MissingItem[]>([]);
   // False after browser storage refused a save of the map. The panel then asks for the download.
   const [saved, setSaved] = useState(true);
+  const [mapFile, setMapFile] = useState<MapFileNote | undefined>(undefined);
   const runs = useRef(0);
   const savedRef = useRef(true);
   // A ref, so that a second click before the next render finds the first run (review O6).
@@ -85,6 +103,56 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
       setMap((current) => (current && current.bundleId === bundleId && current.environment === environment ? current : stored));
     },
     [storage],
+  );
+
+  // The import map of the bundle on the environment: the stored map, else the map of this page (Task 12).
+  const mapFor = useCallback(
+    (bundleId: string, environment: ImportPlan["environment"]): ImportMap | undefined => {
+      const held = mapRef.current;
+      return loadImportMap(storage, bundleId, environment) ?? (held && held.bundleId === bundleId && held.environment === environment ? held : undefined);
+    },
+    [storage],
+  );
+
+  // Load the downloaded import map of an earlier session (Task 12). The map must be of this bundle and environment. Its
+  // entries and done batches join the map in this browser. Another target for one key refuses the whole file.
+  const loadMapFile = useCallback(
+    async (file: LoadedFile, bundleId: string, environment: ImportPlan["environment"]): Promise<ImportMap | undefined> => {
+      if (running.current) {
+        setMapFile({ ok: false, text: MAP_FILE_TEXT.busy });
+        return undefined;
+      }
+      let text: string;
+      try {
+        text = new TextDecoder().decode(await file.arrayBuffer());
+      } catch {
+        setMapFile({ ok: false, text: MAP_FILE_TEXT.notMap });
+        return undefined;
+      }
+      const loaded = parseImportMap(text);
+      if (!loaded) {
+        setMapFile({ ok: false, text: MAP_FILE_TEXT.notMap });
+        return undefined;
+      }
+      if (loaded.bundleId !== bundleId || loaded.environment !== environment) {
+        setMapFile({ ok: false, text: MAP_FILE_TEXT.other(bundleId, environment) });
+        return undefined;
+      }
+      const current = mapFor(bundleId, environment);
+      const merged = current ? mergeImportMaps(current, loaded) : loaded;
+      if (!merged) {
+        setMapFile({ ok: false, text: MAP_FILE_TEXT.conflict });
+        return undefined;
+      }
+      mapRef.current = merged;
+      setMap(merged);
+      const ok = saveImportMap(storage, merged);
+      savedRef.current = ok;
+      setSaved(ok);
+      setMapFile({ ok: true, text: ok ? MAP_FILE_TEXT.loaded(merged.entries.length, merged.batches?.length ?? 0) : MAP_FILE_TEXT.notSaved });
+      return merged;
+    },
+    [storage, mapFor],
   );
 
   const run = useCallback(
@@ -210,11 +278,12 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     setMap(undefined);
     setMissing([]);
     setSaved(true);
+    setMapFile(undefined);
     savedRef.current = true;
     last.current = undefined;
   }, []);
 
-  return { state, map, saved, missing, show, start, recreate, download, downloadResult, forget, clear };
+  return { state, map, saved, missing, mapFile, show, mapFor, loadMapFile, start, recreate, download, downloadResult, forget, clear };
 }
 
 export type ImportRunner = ReturnType<typeof useImportRun>;

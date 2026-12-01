@@ -15,6 +15,7 @@ import { ImportProposal } from "./ImportProposal";
 import { blockedText, MappingReview } from "./MappingReview";
 import type { MappingRead } from "./useMapping";
 import { WorkingLine } from "../parts/WorkingLine";
+import type { ImportMap } from "../../domain/bundle/import-map";
 import type { ImportRunner } from "./useImportRun";
 
 // The import panel, slice 7 Task 6. Artboards E07 (entry and drop), E08 (bundle refused), and E09 (bundle summary).
@@ -24,6 +25,9 @@ import type { ImportRunner } from "./useImportRun";
 // of Task 8 (ImportProposal.tsx) under it. The proposal builds again on each choice and each edit. With a runner
 // (Task 10), the person's Confirm runs the steps of the proposal. Nothing else writes.
 // The panel shows on dev, labs, and beta only. LoopWorkspace does not offer it on live.
+// Task 12: the person can load manifest.json with only the batch files to run now. A loaded batch whose earlier batch
+// is neither loaded nor done in the import map shows as a problem that names each missing batch file. The person can
+// load the import map file of an earlier session. The proposal then adds to the scheme that the map records.
 
 export const IMPORT_TEXT = {
   title: "Import a bundle: no proposal open",
@@ -31,6 +35,10 @@ export const IMPORT_TEXT = {
   dropLead: "Assist checks the whole bundle against its manifest, then maps each reference to this environment by name. Nothing is written until you press Confirm.",
   choose: "Choose a file",
   kinds: "A zip from an export, or manifest.json with its batch files. A zip suits a bundle below 50 MB. Load a larger bundle as its JSON files. Assist does not check summary.md.",
+  later: "For a later batch, load manifest.json with only the batch files to run now. Assist skips each batch that the import map records as done.",
+  mapTitle: "Import map of an earlier run",
+  mapLead: "Assist reads the import map of this bundle and environment from this browser. On another browser or machine, load the import map file that an earlier run downloaded.",
+  mapLoad: "Load an import map",
   checking: "Assist is checking the files against the manifest.",
   whole: "The whole bundle passed every check against its manifest.",
   refusedTitle: "Assist cannot use this bundle",
@@ -56,6 +64,12 @@ const REFUSAL_TEXT: Readonly<Record<LoadRefusal, string>> = {
 };
 
 const EXPORT_AGAIN = "Export the scheme again.";
+
+// A list of names as text: "a", "a and b", or "a, b, and c".
+function listText(items: readonly string[]): string {
+  if (items.length <= 2) return items.join(" and ");
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+}
 
 function unitText(unit: UnitKey): string {
   const [one] = UNIT_TEXT[unit.kind];
@@ -144,6 +158,14 @@ export function problemView(problem: BundleProblem, checked: ImportChecked): Pro
       };
     case "batch-mismatch":
       return { title: "A batch does not match the manifest", file: problem.file, detail: `Its unit count or its kinds are not those of the manifest. ${EXPORT_AGAIN}` };
+    case "earlier-batch-missing": {
+      const one = problem.missing.length === 1;
+      return {
+        title: "An earlier batch is missing",
+        file: problem.file,
+        detail: `${problem.file} needs ${listText(problem.missing)}. ${one ? "It is" : "They are"} not loaded, and the import map in this browser does not record ${one ? "it" : "them"} as done. Load the missing batch files with it, or load the import map file of the earlier run.`,
+      };
+    }
   }
 }
 
@@ -204,6 +226,50 @@ function exportedText(readAt: string): string {
   const date = new Date(readAt);
   if (Number.isNaN(date.getTime())) return readAt;
   return date.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+// The load of an import map file (Task 12), with the result of the last load.
+function MapFileLoad({ onLoad, note }: { onLoad: (file: File) => void; note: { ok: boolean; text: string } | undefined }) {
+  const titleId = useId();
+  const inputId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <section className="export-card" aria-labelledby={titleId}>
+      <h2 id={titleId} className="export-card__title">
+        {IMPORT_TEXT.mapTitle}
+      </h2>
+      <p className="compare__note">{IMPORT_TEXT.mapLead}</p>
+      <div className="export-row">
+        <button type="button" className="small-button" onClick={() => input.current?.click()}>
+          {IMPORT_TEXT.mapLoad}
+        </button>
+      </div>
+      <label htmlFor={inputId} className="visually-hidden">
+        Import map file
+      </label>
+      <input
+        id={inputId}
+        name="import-map-file"
+        ref={input}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) onLoad(file);
+          event.target.value = "";
+        }}
+      />
+      {note &&
+        (note.ok ? (
+          <p className="compare__note">{note.text}</p>
+        ) : (
+          <p className="error" role="alert">
+            {note.text}
+          </p>
+        ))}
+    </section>
+  );
 }
 
 type MapProps = { mapping: MappingRead; review: Review | undefined; onMap: () => void; onChoose: (key: string, choice: MappingChoice | undefined) => void };
@@ -323,6 +389,9 @@ function ProblemList({ checked }: { checked: ImportChecked }) {
 export function proposalReply(plan: ImportPlan, environment: EnvironmentName): string {
   const included = plan.steps.filter(({ included: on }) => on).length;
   const base = `I built the import proposal: ${plural(plan.steps.length, "step", "steps")}, ${included} included, on ${environment}.`;
+  if (plan.ready && plan.later) {
+    return `${base} Every id that a kept unit needs has a mapping or an entry in the import map. Your Confirm adds the loaded batches to scheme ${plan.later.schemeId}, which an earlier run created. I wrote nothing.`;
+  }
   if (plan.ready) return `${base} Every id that a kept unit needs has a mapping. Your Confirm writes the insurers, the scheme, lookups, endorsements, templates, the question set, Publish when you turn it on, and the rules. I wrote nothing.`;
   const reasons: string[] = [];
   if (plan.blocked.length > 0) reasons.push(`${plural(plan.blocked.length, "unit is", "units are")} blocked by a mapping that is not resolved. Resolve it, or leave out those units.`);
@@ -345,10 +414,12 @@ export type ImportPanelProps = {
   // settings blocks Confirm unless the person leaves out the scheme step.
   settingsReadable?: boolean;
   // The run of the proposal (Task 10). Without it, Confirm stays off.
-  runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "show" | "start" | "recreate" | "download" | "downloadResult" | "forget">;
+  runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "mapFile" | "show" | "start" | "recreate" | "download" | "downloadResult" | "forget">;
+  // Load the import map file of an earlier session (Task 12).
+  onLoadMap?: (file: File) => void;
 } & MapProps;
 
-export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose, accountId = "", onBuilt, runner, settingsReadable = false }: ImportPanelProps) {
+export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose, accountId = "", onBuilt, runner, settingsReadable = false, onLoadMap }: ImportPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -356,10 +427,14 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
   // The import proposal: shown after "Build the proposal", with the edits of the person. A new map drops both.
   const [built, setBuilt] = useState(false);
   const [edits, setEdits] = useState<ImportEdits>(NO_EDITS);
+  // The import map when the person built the proposal (Task 12). The plan keeps it, so that the saves of a run do not
+  // change the steps that the run shows.
+  const [planMap, setPlanMap] = useState<ImportMap | undefined>(undefined);
   const mapped = mapping.status === "ready" ? mapping.mappings : undefined;
   useEffect(() => {
     setBuilt(false);
     setEdits(NO_EDITS);
+    setPlanMap(undefined);
   }, [mapped]);
 
   // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
@@ -383,17 +458,17 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
   const files = checked?.files;
   const records = useMemo(() => (files && whole ? bundleRecords(files, whole) : []), [files, whole]);
   const targetInsurers = mapping.status === "ready" ? mapping.target.insurers : undefined;
-  const planFor = (next: ImportEdits): ImportPlan | undefined =>
-    whole && review && targetInsurers ? buildImportPlan({ manifest: whole, records, review, environment, targetInsurers, edits: next, settingsReadable }) : undefined;
-  const plan = useMemo(() => (built ? planFor(edits) : undefined), [built, edits, whole, records, review, environment, targetInsurers, settingsReadable]);
+  const planFor = (next: ImportEdits, map: ImportMap | undefined): ImportPlan | undefined =>
+    whole && review && targetInsurers ? buildImportPlan({ manifest: whole, records, review, environment, targetInsurers, edits: next, settingsReadable, ...(map ? { map } : {}) }) : undefined;
+  const plan = useMemo(() => (built ? planFor(edits, planMap) : undefined), [built, edits, whole, records, review, environment, targetInsurers, settingsReadable, planMap]);
   const proposal = useMemo(() => (plan && whole ? importProposal(plan, { manifest: whole, accountId, sources: [], notRead: [] }) : undefined), [plan, whole, accountId]);
   const issues = useMemo(() => (proposal ? validateProposal(proposal) : []), [proposal]);
   // The import map of an earlier run of this bundle on this environment, so that the proposal can say so.
   const show = runner?.show;
   const bundleId = whole?.bundleId;
   useEffect(() => {
-    if (show && bundleId && built) show(bundleId, environment);
-  }, [show, bundleId, environment, built]);
+    if (show && bundleId) show(bundleId, environment);
+  }, [show, bundleId, environment]);
   const refused = state.status === "refused";
   // The loop strip of E08 and E09. Load ends with the check. Act and Apply wait for the mapping review (Task 7).
   const loadStatus =
@@ -466,8 +541,10 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
           lookups={mapping.target.lookups}
           onChoose={onChoose}
           onBuild={() => {
+            const map = runner?.map;
             setBuilt(true);
-            const next = planFor(edits);
+            setPlanMap(map);
+            const next = planFor(edits, map);
             if (next) onBuilt?.(next);
           }}
         />
@@ -498,6 +575,7 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
         />
       )}
       {checked && !whole && <ProblemList checked={checked} />}
+      {checked?.check.manifest && onLoadMap && <MapFileLoad onLoad={onLoadMap} note={runner?.mapFile} />}
       <div
         role="group"
         aria-label="Bundle drop"
@@ -534,6 +612,7 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
           }}
         />
         <p className="submission-drop__small">{IMPORT_TEXT.kinds}</p>
+        <p className="submission-drop__small">{IMPORT_TEXT.later}</p>
         <p className="submission-drop__small">{EXPORT_PANEL_TEXT.names}</p>
         {refused && (
           <p className="error" role="alert">

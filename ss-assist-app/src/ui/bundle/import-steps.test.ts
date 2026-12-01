@@ -363,8 +363,11 @@ describe("importRuns: a whole run", () => {
     const core = fakeCore();
     const { saved, map } = await run(core);
     // The map saves once for the matched items, then once for each of the six creates, and once for the save of the
-    // question set and for each of the three rules (Task 11).
-    expect(saved).toHaveLength(11);
+    // question set and for each of the three rules (Task 11). Task 12 adds one save for each batch that the run
+    // completed, with no new entry.
+    const batchSaves = saved.filter((item, at) => at > 0 && item.entries.length === saved[at - 1].entries.length);
+    expect(saved.length - batchSaves.length).toBe(11);
+    expect(batchSaves.length).toBe(map.batches?.length);
     expect(saved[1].entries.some(({ key }) => key === mappingKey("insurer", 9))).toBe(true);
     expect(saved[2].entries.some(({ key }) => key === mappingKey("scheme", 501))).toBe(true);
     for (const entry of map.entries) expect(Object.keys(entry).sort()).toEqual(["how", "idKind", "key", "name", "sourceId", "targetId"]);
@@ -1440,7 +1443,9 @@ describe("importRuns: the rules (Task 11)", () => {
     const { map, saved } = await run(core);
     for (const id of [42, 43, 44]) expect(entryOf(map, mappingKey("rule", id)), String(id)).toMatchObject({ idKind: "rule", sourceId: id, how: "created" });
     const ruleSaves = saved.filter((item) => item.entries.some(({ idKind }) => idKind === "rule"));
-    expect(ruleSaves.map((item) => item.entries.filter(({ idKind }) => idKind === "rule").length)).toEqual([1, 2, 3]);
+    // A save of a done batch after the last rule (Task 12) adds no rule.
+    const counts = ruleSaves.map((item) => item.entries.filter(({ idKind }) => idKind === "rule").length);
+    expect(counts.filter((count, at) => at === 0 || count !== counts[at - 1])).toEqual([1, 2, 3]);
   });
 
   it("keeps a rule under any insurer as 0, and lists it as not moved with the reason when SchemeServe refuses insurer 0 (R3)", async () => {

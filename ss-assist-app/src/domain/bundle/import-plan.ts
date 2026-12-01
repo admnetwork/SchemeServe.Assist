@@ -1,7 +1,9 @@
 import type { CheckResult, Finding } from "../checks/types";
 import { ENVIRONMENTS, type EnvironmentName } from "../environments";
 import type { Destination, Issue, Proposal, RecordValues, Source, Step } from "../proposal";
+import { entryOf, type ImportMap } from "./import-map";
 import { firstSaveOf } from "./import-set";
+import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
 import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
@@ -18,6 +20,9 @@ import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type Sc
 // The person can rename the scheme, add or remove insurers, leave out a step, and leave out single units. A unit that
 // needs an item that is left out is left out too, with the reason. A unit that needs an id with no mapping is blocked.
 // The plan writes nothing. Tasks 10, 14, and 11 add the writes. The plan holds ids and names only.
+// Task 12: with the import map of earlier runs, the plan skips each batch that the map records as done, and a need that
+// the map gives a target id for needs no unit of the plan. When the map holds the scheme that an earlier run created,
+// the plan is a later batch: it adds to that scheme and has no insurer or scheme step.
 
 export type ImportEdits = {
   // Undefined keeps the name of the source scheme.
@@ -118,6 +123,8 @@ export type ImportPlan = {
   checks: CheckResult[];
   issues: Issue[];
   ready: boolean;
+  // Task 12: the scheme that an earlier run of the bundle created, when this plan adds to it.
+  later?: { schemeId: number; schemeName: string };
 };
 
 export type ImportPlanInput = {
@@ -132,6 +139,8 @@ export type ImportPlanInput = {
   // setting the access group AdmSuperUsers (SchemesApi/Models/Schemes/SchemeSetting.cs:14), so no other user can read
   // the settings back. A bundle with settings then blocks Confirm, unless the person leaves out the scheme step.
   settingsReadable: boolean;
+  // Task 12: the import map of the earlier runs of this bundle on this environment.
+  map?: ImportMap;
 };
 
 // One key for each unit, without the part, so that the parts of a split lookup are one unit.
@@ -153,6 +162,11 @@ export const PLAN_TEXT = {
   you: "You left out this unit.",
   youStep: (n: number) => `You left out step ${n}.`,
   nothing: "No step is included, so the import has nothing to do.",
+  otherMap: "The import map is of another bundle or another environment. Load the import map of this bundle on this environment, or start a new import map.",
+  mapScheme: (id: number) =>
+    `The import map names scheme ${id} as matched, not as created by an earlier run of this bundle. A later batch adds only to the scheme that the first batch created. Start a new import map.`,
+  earlierBatches: (items: readonly { file: string; missing: readonly string[] }[]) =>
+    `${items.map(({ file, missing }) => `${file} needs ${and(missing)}, which ${missing.length === 1 ? "is" : "are"} not loaded and not done in the import map.`).join(" ")} Load the missing batch files with it, or load the import map of the earlier run.`,
   noSchemeSettings: "The bundle does not hold the fields and settings of the source scheme, because an older export made it. The new scheme gets the defaults of SchemeServe.",
   settingsAccess:
     "Only an AdmSuperUser can import scheme settings: SchemeServe gives each new setting to AdmSuperUsers only, so an Administrator cannot read them back. Leave out the scheme step, or ask an AdmSuperUser to run the import.",
@@ -245,7 +259,20 @@ type Draft = { key: string; kind: ImportStepKind; batch: string | null; units: s
 
 type LeftState = { by: LeftOutBy; reason: string; causes: number[] };
 
-export function buildImportPlan({ manifest, records, review, environment, targetInsurers, edits, settingsReadable }: ImportPlanInput): ImportPlan {
+export function buildImportPlan({ manifest, records: loaded, review, environment, targetInsurers, edits, settingsReadable, map }: ImportPlanInput): ImportPlan {
+  // Task 12: the map counts only when it is of this bundle and environment. The target scheme must be one that an
+  // earlier run created.
+  const ownMap = map && map.bundleId === manifest.bundleId && map.environment === environment ? map : undefined;
+  const schemeEntry = ownMap ? entryOf(ownMap, mappingKey("scheme", manifest.source.schemeId)) : undefined;
+  const schemeNotCreated = schemeEntry !== undefined && schemeEntry.how !== "created";
+  const later = schemeNotCreated ? undefined : laterScheme(manifest, ownMap);
+  const inMap = (key: string) => (ownMap ? entryOf(ownMap, key) : undefined);
+  // The batch of each record, and the records of the batches that the map does not record as done.
+  const unitBatch = new Map(manifest.units.map((unit) => [JSON.stringify([planUnitKey(unit), unit.part ?? null]), unit.batch]));
+  const batchOf = (record: BundleRecord) => unitBatch.get(JSON.stringify([planUnitKey(record.unit), record.unit.part ?? null]));
+  const done = new Set(doneBatches(manifest, ownMap));
+  const records = loaded.filter((record) => !done.has(batchOf(record) ?? ""));
+  const loadedBatches = [...new Set(loaded.map(batchOf).filter((file): file is string => file !== undefined))];
   const byKey = new Map(review.mappings.map((mapping) => [mapping.key, mapping]));
   // The endorsement and template mappings with a source id, by kind and name, and the insurer of each held endorsement.
   const byName = new Map<string, ReviewedMapping[]>();
@@ -347,7 +374,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
       ...(create ? { create: true as const } : {}),
       open: !mapping || !(mapping.state === "matched" || create),
     });
-    if (create) units.set(`insurer:${key}`, { key: `insurer:${key}`, label: `Insurer ${name}`, kind: "insurer", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
+    if (create && !later) units.set(`insurer:${key}`, { key: `insurer:${key}`, label: `Insurer ${name}`, kind: "insurer", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
   }
   const targetIds = new Set(insurers.flatMap(({ target }) => (target ? [target.id] : [])));
   // An added insurer must be an insurer that Assist read from the target. Any other id is refused, so that no source
@@ -361,7 +388,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
   // The scheme needs the category and each insurer of the new scheme.
   const categoryKey = review.mappings.find(({ idKind }) => idKind === "primary-category")?.key;
   const secondaryKey = review.mappings.find(({ idKind }) => idKind === "secondary-category")?.key;
-  units.set("scheme", {
+  if (!later) units.set("scheme", {
     key: "scheme",
     label: "The scheme",
     kind: "scheme",
@@ -373,7 +400,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
   });
   // Each reference-only or held lookup that the person creates empty.
   for (const mapping of review.mappings) {
-    if (mapping.state === "create" && mapping.create?.kind === "empty-lookup") {
+    if (mapping.state === "create" && mapping.create?.kind === "empty-lookup" && !(later && inMap(mapping.key))) {
       const key = `empty-lookup:${mapping.key}`;
       units.set(key, { key, label: `Lookup ${mapping.name}`, kind: "empty-lookup", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
     }
@@ -383,7 +410,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
   const drafts: Draft[] = [];
   const insurerUnits = [...units.values()].filter(({ kind }) => kind === "insurer").map(({ key }) => key);
   if (insurerUnits.length > 0) drafts.push({ key: "insurers", kind: "insurers", batch: null, units: insurerUnits });
-  drafts.push({ key: "scheme", kind: "scheme", batch: null, units: ["scheme"] });
+  if (!later) drafts.push({ key: "scheme", kind: "scheme", batch: null, units: ["scheme"] });
   const empty = [...units.values()].filter(({ kind }) => kind === "empty-lookup").map(({ key }) => key);
   if (empty.length > 0) drafts.push({ key: "empty-lookups", kind: "empty-lookups", batch: null, units: empty });
   const reusedIn = new Map<string, number>();
@@ -463,7 +490,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
       left.set(unit.key, { by: "insurer", reason: PLAN_TEXT.insurer(mapping ? mapping.name || String(mapping.sourceId) : ""), causes: [] });
       continue;
     }
-    const broken = unit.needs.map((key) => byKey.get(key)).find((mapping) => mapping?.state === "broken" && mapping.sourceId !== null);
+    const broken = unit.needs.map((key) => byKey.get(key)).find((mapping) => mapping?.state === "broken" && mapping.sourceId !== null && !inMap(mapping.key));
     if (broken) left.set(unit.key, { by: "broken", reason: PLAN_TEXT.brokenLookup(mappingLabel(broken)), causes: [] });
   }
   for (let changed = true; changed; ) {
@@ -476,6 +503,8 @@ export function buildImportPlan({ manifest, records, review, environment, target
           const mapping = byKey.get(key);
           if (!mapping || removed.has(key)) return [];
           const creator = creatorOf(mapping);
+          // An item that no unit of this plan creates and that the import map has comes from an earlier run (Task 12).
+          if (creator !== undefined && !units.has(creator) && inMap(key)) return [];
           return creator !== undefined && creator !== unit.key ? [{ key: creator, label: units.get(creator)?.label ?? mappingLabel(mapping) }] : [];
         }),
         ...unit.units.map((key) => ({ key, label: units.get(key)?.label ?? "an item of the bundle" })),
@@ -491,6 +520,11 @@ export function buildImportPlan({ manifest, records, review, environment, target
   // The needs of a unit with their mappings.
   const neededId = (key: string): NeededId => {
     const mapping = byKey.get(key);
+    // Task 12: the import map gives the target id of an item of an earlier run. It wins over the review.
+    const entry = inMap(key);
+    if (entry) {
+      return { key, idKind: entry.idKind, sourceId: entry.sourceId, name: mapping?.name ?? entry.name, state: mapping?.state ?? "matched", target: { id: entry.targetId, name: entry.name }, open: false };
+    }
     if (!mapping) {
       const [idKind, , sourceId] = JSON.parse(key) as [IdKind, string, SourceId | null];
       return { key, idKind, sourceId, name: "", state: "missing", open: true, reason: PLAN_TEXT.missing };
@@ -629,7 +663,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
   });
 
   // The name, the category, and the values of each step.
-  const schemeName = (edits.schemeName ?? manifest.source.schemeName).trim();
+  const schemeName = later ? later.name : (edits.schemeName ?? manifest.source.schemeName).trim();
   const category = categoryKey ? byKey.get(categoryKey) : undefined;
   const primaryCategory = category?.state === "matched" ? category.target : undefined;
   const secondary = secondaryKey ? byKey.get(secondaryKey) : undefined;
@@ -819,6 +853,10 @@ export function buildImportPlan({ manifest, records, review, environment, target
   });
 
   const issues: Issue[] = [];
+  if (map && !ownMap) issues.push({ id: "import:other-map", title: "Import map of another bundle", reason: PLAN_TEXT.otherMap, blocking: true });
+  if (schemeEntry && schemeNotCreated) issues.push({ id: "import:map-scheme", title: "The scheme of the import map", reason: PLAN_TEXT.mapScheme(schemeEntry.targetId), blocking: true });
+  const missingBatches = earlierBatchProblems(manifest, loadedBatches, ownMap).flatMap((problem) => (problem.kind === "earlier-batch-missing" ? [problem] : []));
+  if (missingBatches.length > 0) issues.push({ id: "import:earlier-batches", title: "An earlier batch is missing", reason: PLAN_TEXT.earlierBatches(missingBatches), blocking: true });
   if (!settingsReadable && scheme.settings.length > 0 && steps.some(({ included, kind }) => included && kind === "scheme")) {
     issues.push({ id: "import:settings-access", title: "Scheme settings need an AdmSuperUser", reason: PLAN_TEXT.settingsAccess, blocking: true });
   }
@@ -839,6 +877,7 @@ export function buildImportPlan({ manifest, records, review, environment, target
     checks,
     issues,
     ready,
+    ...(later ? { later: { schemeId: later.targetId, schemeName: later.name } } : {}),
   };
 }
 
