@@ -3,7 +3,7 @@ import clientsRaw from "../../test/fixtures/case/clients.json?raw";
 import recordPageRaw from "../../test/fixtures/case/record-page.json?raw";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
-import { CLIENT_SEARCH_PAGE_SIZE, clientPath, clientRecordsPath, clientSearchPath, getClient, getClientDetail, listClientCaseRecords, searchClients } from "./clients";
+import { CLIENT_SEARCH_PAGE_SIZE, clientPath, clientRecordsPath, clientSearchPath, getClient, getClientDetail, getClientRow, listClientCaseRecords, searchClients } from "./clients";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -209,5 +209,35 @@ describe("getClientDetail", () => {
     expect(await getClientDetail(api, 0)).toEqual({ ok: false, kind: "bad-path" });
     expect(fake.calls).toHaveLength(0);
     expect(await getClientDetail(api, 700005)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+});
+
+// Slice 5 Task 23: the pick of the ClientId of a quote request. Client has ClientRef and BadClient
+// (ClientsApi/Models/Client.cs:71-72).
+describe("getClientRow", () => {
+  function single(fields: Record<string, unknown> = {}) {
+    return { clientId: 700003, clientRef: "CL-0003", name: "Synthetic Lettings Ltd", title: null, firstname: null, surname: null, badClient: true, ...fields };
+  }
+
+  it("reads the client reference and the bad client flag", async () => {
+    const { api, fake } = client(() => json(200, single()));
+    expect(await getClientRow(api, 700003)).toEqual({
+      ok: true,
+      status: 200,
+      data: { clientId: 700003, clientRef: "CL-0003", name: "Synthetic Lettings Ltd", title: null, firstname: null, surname: null, badClient: true },
+    });
+    expect(fake.calls[0].url).toBe(`${DEV}/clients/700003`);
+  });
+
+  it("takes an absent reference as null and an absent flag as false", async () => {
+    const { clientRef: _ref, badClient: _bad, ...rest } = single();
+    const result = await getClientRow(client(() => json(200, rest)).api, 700003);
+    expect(result.ok && result.data).toMatchObject({ clientRef: null, badClient: false });
+  });
+
+  it("gives bad-json for a flag or a reference of another type, or another client", async () => {
+    expect(await getClientRow(client(() => json(200, single({ badClient: "yes" }))).api, 700003)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+    expect(await getClientRow(client(() => json(200, single({ clientRef: 5 }))).api, 700003)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+    expect(await getClientRow(client(() => json(200, single({ clientId: 700004 }))).api, 700003)).toEqual({ ok: false, kind: "bad-json", status: 200 });
   });
 });

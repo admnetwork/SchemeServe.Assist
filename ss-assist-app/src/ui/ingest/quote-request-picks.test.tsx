@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
@@ -40,6 +40,20 @@ function schemePage(items: unknown[]) {
 // One Agent of GET /agents/{id} (AgentsApi/Models/Agent.cs:87-97). Synthetic.
 function agentReply() {
   return { agentId: AGENT_ID, masterAccountId: 7, accountRef: "AG-1", name: AGENT_NAME, insurer: "", badBroker: false, sendAgentStatementsTo: null };
+}
+
+// One Client of GET /clients/{id} (ClientsApi/Models/Client.cs:68-72). Synthetic.
+function clientReply(fields: Record<string, unknown> = {}) {
+  return { clientId: CLIENT_ID, clientRef: "CL-1", name: INSURED, title: null, firstname: null, surname: null, badClient: false, ...fields };
+}
+
+// A handler that answers only when the test calls release. With no call, the read never ends.
+function deferred() {
+  let release: (response: Response) => void = () => {};
+  const answer = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  return { handler: (() => answer) as FetchHandler, release: (response: Response) => release(response) };
 }
 
 function questionSet() {
@@ -143,7 +157,7 @@ function routes(overrides: Record<string, FetchHandler> = {}) {
     [`${DEV}/datalookups/${LOOKUP_ID}`]: () => json(200, { dataLookupId: LOOKUP_ID, rowCount: 1, rows: [{ items: ["Residential - Flat", "R"] }] }),
     [`${DEV}/clients/`]: () => json(200, { skip: 0, size: 100, sortBy: null, sortDirection: "DESC", totalItemCount: 0, items: [] }),
     [`${DEV}/agents/`]: () => json(200, { skip: 0, size: 100, sortBy: null, sortDirection: "ASC", totalItemCount: 0, items: [] }),
-    [`${DEV}/clients/${CLIENT_ID}`]: () => json(200, { clientId: CLIENT_ID, name: INSURED, title: null, firstname: null, surname: null }),
+    [`${DEV}/clients/${CLIENT_ID}`]: () => json(200, clientReply()),
     [`${DEV}/quote/`]: (_url, init) => {
       sent = (JSON.parse(String(init.body)) as Body).answers;
       return json(200, { caseRecord: caseRecord() });
@@ -225,6 +239,12 @@ async function confirmBody(api: Api): Promise<Record<string, unknown>> {
   return JSON.parse(String(quotes[0]!.init.body)) as Record<string, unknown>;
 }
 
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -263,7 +283,7 @@ describe("the ClientId of a quote request", () => {
     await openDrop(api);
     dropFiles([requestFile(requestBody({ ClientId: CLIENT_ID }))]);
     await (await checkStatus()).findByText("Valid");
-    expect(await who().findByText(`Client ${CLIENT_ID} does not exist on dev. Assist left it out.`)).toBeTruthy();
+    expect(await who().findByText(`Client ${CLIENT_ID} does not exist on dev, or you cannot see it. Assist left it out.`)).toBeTruthy();
     const body = await confirmBody(api);
     expect("clientId" in body).toBe(false);
   });
@@ -336,7 +356,7 @@ describe("the AgentId of a quote request", () => {
     await openDrop(api);
     dropFiles([requestFile(requestBody({ AgentId: AGENT_ID }))]);
     await (await checkStatus()).findByText("Valid");
-    expect(await who().findByText(`Agent ${AGENT_ID} does not exist on dev. Assist left it out.`)).toBeTruthy();
+    expect(await who().findByText(`Agent ${AGENT_ID} does not exist on dev, or you cannot see it. Assist left it out.`)).toBeTruthy();
     const body = await confirmBody(api);
     expect("agentId" in body).toBe(false);
   });
@@ -349,5 +369,105 @@ describe("the AgentId of a quote request", () => {
     expect(await who().findByText(`Assist could not read agent ${AGENT_ID}, so Assist left it out. The answer is not JSON that Assist can read.`)).toBeTruthy();
     const body = await confirmBody(api);
     expect("agentId" in body).toBe(false);
+  });
+});
+
+describe("the picks of a quote request after the review of Task 23", () => {
+  it("shows the bad client mark on a client that the ClientId picks", async () => {
+    const api = routes({ [`${DEV}/clients/${CLIENT_ID}`]: () => json(200, clientReply({ badClient: true })) });
+    await openDrop(api);
+    dropFiles([requestFile(requestBody({ ClientId: CLIENT_ID }))]);
+    await (await checkStatus()).findByText("Valid");
+    await who().findByText(`${INSURED}, client ${CLIENT_ID}`);
+    expect(within(who().getByRole("group", { name: "Client" })).getByText("Marked as a bad client")).toBeTruthy();
+  });
+
+  it("shows no bad client mark on a client that is not marked", async () => {
+    const api = routes();
+    await openDrop(api);
+    dropFiles([requestFile(requestBody({ ClientId: CLIENT_ID }))]);
+    await (await checkStatus()).findByText("Valid");
+    await who().findByText(`${INSURED}, client ${CLIENT_ID}`);
+    expect(who().queryByText("Marked as a bad client")).toBeNull();
+  });
+
+  it("shows the bad broker mark on an agent that the AgentId picks", async () => {
+    const api = routes({ [`${DEV}/agents/${AGENT_ID}`]: () => json(200, { ...agentReply(), badBroker: true }) });
+    await openDrop(api);
+    dropFiles([requestFile(requestBody({ AgentId: AGENT_ID }))]);
+    await (await checkStatus()).findByText("Valid");
+    await who().findByText(`${AGENT_NAME}, agent ${AGENT_ID}`);
+    expect(within(who().getByRole("group", { name: "Agent" })).getByText("Marked as a bad broker")).toBeTruthy();
+  });
+
+  it("lets the person leave out a client read that does not end, and then shows the proposal with no clientId", async () => {
+    const read = deferred();
+    const api = routes({ [`${DEV}/clients/${CLIENT_ID}`]: read.handler });
+    await openDrop(api);
+    dropFiles([requestFile(requestBody({ ClientId: CLIENT_ID }))]);
+    await (await checkStatus()).findByText("Valid");
+    expect(await who().findByText(`Assist reads client ${CLIENT_ID} of the quote request.`)).toBeTruthy();
+    expect(confirmButton()).toBeNull();
+    fireEvent.click(who().getByRole("button", { name: `Leave out client ${CLIENT_ID}` }));
+    expect(who().queryByText(`Assist reads client ${CLIENT_ID} of the quote request.`)).toBeNull();
+    // The read ends after Leave out. Assist does not use it. The read-back after the quote reads the same path.
+    read.release(json(200, clientReply()));
+    await settle();
+    expect(who().queryByText(`${INSURED}, client ${CLIENT_ID}`)).toBeNull();
+    const body = await confirmBody(api);
+    expect("clientId" in body).toBe(false);
+  });
+
+  it("lets the person leave out an agent read that does not end, and then sends no agentId", async () => {
+    const read = deferred();
+    const api = routes({ [`${DEV}/agents/${AGENT_ID}`]: read.handler });
+    await openDrop(api);
+    dropFiles([requestFile(requestBody({ AgentId: AGENT_ID }))]);
+    await (await checkStatus()).findByText("Valid");
+    fireEvent.click(await who().findByRole("button", { name: `Leave out agent ${AGENT_ID}` }));
+    const body = await confirmBody(api);
+    expect("agentId" in body).toBe(false);
+  });
+
+  it("keeps the client that the person picks from Find when the read of the ClientId ends later", async () => {
+    const read = deferred();
+    const other = 700002;
+    const found = { clientId: other, agentId: 7, masterAccountId: 7, clientRef: "CL-2", name: "Synthetic Other Ltd", title: "", firstname: "", surname: "", badClient: false };
+    const api = routes({
+      [`${DEV}/clients/${CLIENT_ID}`]: read.handler,
+      [`${DEV}/clients/`]: () => json(200, { skip: 0, size: 100, sortBy: null, sortDirection: "DESC", totalItemCount: 1, items: [found] }),
+    });
+    await openDrop(api);
+    dropFiles([requestFile(requestBody({ ClientId: CLIENT_ID }))]);
+    await (await checkStatus()).findByText("Valid");
+    await who().findByText(`Assist reads client ${CLIENT_ID} of the quote request.`);
+    fireEvent.click(who().getByRole("button", { name: "Find a client" }));
+    fireEvent.change(who().getByLabelText("Client name"), { target: { value: "Synthetic" } });
+    fireEvent.click(who().getByRole("button", { name: "Search clients" }));
+    fireEvent.click(await who().findByRole("button", { name: `Pick Synthetic Other Ltd, client ${other}` }));
+    await who().findByText(`Synthetic Other Ltd, client ${other}`);
+    read.release(json(200, clientReply()));
+    await settle();
+    expect(who().getByText(`Synthetic Other Ltd, client ${other}`)).toBeTruthy();
+    expect(who().queryByText(`${INSURED}, client ${CLIENT_ID}`)).toBeNull();
+    const body = await confirmBody(api);
+    expect(body.clientId).toBe(other);
+  });
+
+  it("clears the failure note of the row after a pick or a remove", async () => {
+    const api = routes({
+      [`${DEV}/agents/${AGENT_ID}`]: () => json(404, {}),
+      [`${DEV}/agents/`]: () => json(200, { skip: 0, size: 100, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [agentReply()] }),
+    });
+    await openDrop(api);
+    dropFiles([requestFile(requestBody({ AgentId: AGENT_ID }))]);
+    await (await checkStatus()).findByText("Valid");
+    const note = `Agent ${AGENT_ID} does not exist on dev, or you cannot see it. Assist left it out.`;
+    await who().findByText(note);
+    fireEvent.click(who().getByRole("button", { name: "Find an agent" }));
+    fireEvent.click(who().getByRole("button", { name: "Search agents" }));
+    fireEvent.click(await who().findByRole("button", { name: `Pick ${AGENT_NAME}, agent ${AGENT_ID}` }));
+    await who().findByText(`${AGENT_NAME}, agent ${AGENT_ID}`);
+    expect(who().queryByText(note)).toBeNull();
   });
 });
