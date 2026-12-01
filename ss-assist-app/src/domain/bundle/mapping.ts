@@ -217,10 +217,11 @@ function heldLookupColumns(records: readonly BundleRecord[]): Map<string, unknow
   return columns;
 }
 
-// The rows of a held lookup to create, with the count when the bundle holds the lookup record.
-function rowsText(count: number | undefined): string {
-  if (count === undefined) return "rows";
-  return count === 1 ? "1 row" : `${count} rows`;
+// How the import creates a held lookup, with the row count when the bundle holds the lookup record.
+export function heldCreateText(count: number | undefined): string {
+  if (count === 0) return "The import creates it with its columns and no rows.";
+  if (count === undefined) return "The import creates it with its rows.";
+  return `The import creates it with its ${count === 1 ? "1 row" : `${count} rows`}.`;
 }
 
 // The row count of each held lookup, by mapping key. A split lookup holds a run of its rows in each part, so the count
@@ -585,7 +586,7 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
       }
       const matched = byNameMatch(base, match, "lookup", env);
       if (matched) return matched;
-      if (base.held) return { ...base, state: "create", reason: `No lookup with this name on ${env}. The import creates it with its ${rowsText(base.rowCount)}.` };
+      if (base.held) return { ...base, state: "create", reason: `No lookup with this name on ${env}. ${heldCreateText(base.rowCount)}` };
       return { ...base, state: "unresolved", reason: reason ?? `The bundle does not hold this lookup. Pick a lookup of ${env}.` };
     }
     case "condition-type":
