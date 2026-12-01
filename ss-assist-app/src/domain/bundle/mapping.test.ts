@@ -236,6 +236,21 @@ describe("buildMappings", () => {
     expect(created.state).toBe("create");
   });
 
+  it("gives the row count of a held lookup to create, from all of its parts", () => {
+    const manifest = manifestOf({ references: [{ kind: "lookup", sourceId: 40, name: "Synth New", held: true }] });
+    const columns = [{ position: 0, name: "Key", dataType: "nvarchar" }];
+    const part = (index: number, rows: unknown[]): BundleRecord => ({
+      unit: { kind: "lookup", sourceId: 40, part: index, parts: 2 },
+      sourceIds: [{ path: "dataLookupId", idKind: "lookup", sourceId: 40 }],
+      body: { displayName: "Synth New", columns, rows },
+    });
+    const records = [part(0, [["A"], ["B"], ["C"]]), part(1, [["D"], ["E"]])];
+    const created = find(buildMappings(manifest, records, targetOf()), "lookup", 40);
+    expect(created.state).toBe("create");
+    expect(created.rowCount).toBe(5);
+    expect(created.reason).toBe("No lookup with this name on dev. The import creates it with its 5 rows.");
+  });
+
   it("matches a reference-only lookup only with the same columns", () => {
     expect(find(mappings, "lookup", 13).state).toBe("matched");
     const moved = find(mappings, "lookup", 15);
