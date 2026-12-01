@@ -1501,6 +1501,7 @@ Status: built, not merged (branch `feat/slice-5-propose-new-client`, 2026-12-01)
 - Core's answer lookup (`caseRecord.Answers[...]`) is in the Monolith assembly, which is not in Core's source. The build matches an answer name with no regard to case, as the request answers do (`QuoteApi/Models/Answers.cs:43-68`). A rule that changes a `Client.*` answer before Core creates the client shows as a read-back difference.
 - The new business tests (`new-business.test.tsx`) got a `Client.CompanyName` question with a default, so that a quote with no pick is not blocked by `client-temp`.
 - After the RED commit, two queries of `new-client.test.tsx` changed: a blocked Confirm box shows a disabled button, not no button, and the issue title shows twice (the issue list and the reason of the box).
+- Review (2026-12-01, four points fixed on this branch): a later date of birth question that is empty or that no culture reads keeps the earlier date, because Core sets the date only when TryParse succeeds. A time with an hour, a minute, or a second out of range is unsure. A company name of spaces only gives `client-blank-name` with a company name text (`nameFrom`). The automatic search has its own state, so it never replaces the results of Find. A test checks that live sends no automatic search.
 
 **Verification:** `pnpm test`, `pnpm build`. Nic: a new business quote on dev for scheme 2313 and 7452 with no client picked shows the card, and the new case has that client.
 **Dependencies:** Task 12 (the quote write and the read-back) and Task 14 (the new business proposal).

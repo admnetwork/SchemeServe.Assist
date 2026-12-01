@@ -146,6 +146,8 @@ export type ClientAgentPickProps = {
   client: ClientRow | null;
   // The client that Confirm creates, with no pick. Null when a client is picked, or before the answers are read.
   newClient?: ProposedClientResult | null;
+  // The automatic search with the proposed name. It is apart from clientSearch, the search of Find.
+  autoClientSearch?: ClientSearchResult;
   clientSearch: ClientSearchResult;
   onClientSearch: (text: string) => void;
   onClientPick: (client: ClientRow) => void;
@@ -161,7 +163,7 @@ export function ClientAgentPick(props: ClientAgentPickProps) {
   const { locked, viaAgent, client, agent } = props;
   const newClient = client === null ? (props.newClient ?? null) : null;
   // The automatic search is the search with the proposed name.
-  const search = props.clientSearch;
+  const search = props.autoClientSearch ?? { kind: "none" };
   const autoQuery = newClient?.client.name.trim() ?? "";
   const autoSearch = newClient !== null && autoQuery !== "" && search.kind !== "none" && search.kind !== "blank" && search.query === autoQuery ? search : null;
   const noMatch = autoSearch?.kind === "listed" && autoSearch.clients.length === 0;

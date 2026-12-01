@@ -8,7 +8,9 @@ import type { QuoteAnswer } from "./quote-answers";
 // - ForEachQuestion (:1534-1546) visits each question of each page in order. Child questions are not visited.
 // - Only a control type that starts with "Client." counts. StartsWith is case-sensitive there (:1148). The type then
 //   parses with no regard to case (QuestionControlType.Parse).
-// - A later question of the same type replaces each field that an earlier one set, also with null for no answer.
+// - A later question of the same type replaces each field that an earlier one set, also with null for no answer. The
+//   date of birth is the exception: Core sets it only when TryParse succeeds, so an empty or invalid later answer keeps
+//   the earlier date.
 // - The name rule (:1170-1222): a Client.ContactName question gives "Title Firstname Surname", also with no answer, and
 //   Core then never uses the company name. With no contact name question, the name is the last company name answer
 //   that was not empty, or else TEMP.
@@ -47,6 +49,8 @@ export type ProposedClientResult = {
   // True when the date of birth answer is in a form that the server culture reads. Assist then cannot say what Core
   // stores, so the card shows no date and the read-back does not compare it.
   dateOfBirthUnsure: boolean;
+  // Where the name came from: a Client.ContactName question, a Client.CompanyName answer, or none (TEMP).
+  nameFrom: "contact" | "company" | "none";
 };
 
 export const PROPOSED_CLIENT_TEXT = {
@@ -74,6 +78,8 @@ export const PROPOSED_CLIENT_TEXT = {
   tempReason: "No answer gives the client a name, so the platform would create a client named TEMP.",
   blankTitle: "Pick a client, or answer the contact name",
   blankReason: "The contact name question has no answer, so the platform would create a client with a blank name.",
+  blankCompanyTitle: "Pick a client, or answer the company name",
+  blankCompanyReason: "The company name holds only spaces, so the platform would create a client with a blank name.",
   differs: (field: string) => `The platform made the client differently: ${field}`,
   notRead: "Assist could not read the new client again.",
 } as const;
@@ -91,9 +97,11 @@ export function questionName(parent: string, child: string): string {
 }
 
 // DateTime.TryParse for the form that gives one sure result in every culture: yyyy-MM-dd, with an optional time.
-// sure: a valid date, or a text that no culture reads (empty, an invalid yyyy-MM-dd date, or no digit and no month name).
-// unsure: any other text, which the server culture may read.
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?)?$/;
+// sure: a valid date with no time or a time in range, or a text that no culture reads (empty, an invalid yyyy-MM-dd
+// date, or no digit and no month name).
+// unsure: any other text, which the server culture may read. A time with an hour, a minute, or a second out of range is
+// unsure too. TryParse refuses it, but code here does not prove each culture.
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,7})?)?)?$/;
 const MONTH_NAMES = /jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec/i;
 
 type ReadDate = { kind: "date"; value: string } | { kind: "none" } | { kind: "unsure" };
@@ -104,6 +112,8 @@ function readDate(text: string | null): ReadDate {
   const match = ISO_DATE.exec(value);
   if (match === null) return /\d/.test(value) || MONTH_NAMES.test(value) ? { kind: "unsure" } : { kind: "none" };
   const [year, month, day] = match.slice(1, 4).map(Number) as [number, number, number];
+  const [hour, minute, second] = match.slice(4, 7).map((part) => Number(part ?? "0")) as [number, number, number];
+  if (hour > 23 || minute > 59 || second > 59) return { kind: "unsure" };
   const date = new Date(0);
   date.setUTCFullYear(year, month - 1, day);
   const valid = year > 0 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
@@ -175,10 +185,16 @@ export function proposedClient(set: QuestionSet, answers: readonly QuoteAnswer[]
           nameSet = true;
           useCompanyName = false;
           break;
-        case "Client.DOB":
-          dateOfBirthText = value(form)?.trim() ?? "";
-          dateOfBirth = readDate(dateOfBirthText);
+        case "Client.DOB": {
+          // Core sets the date only when TryParse succeeds (:1178-1184). An answer that no culture reads keeps it.
+          const text = value(form)?.trim() ?? "";
+          const read = readDate(text);
+          if (read.kind !== "none") {
+            dateOfBirth = read;
+            dateOfBirthText = text;
+          }
           break;
+        }
         case "Client.Email":
         case "Client.EmailAndPassword":
           client.email = part("Email");
@@ -212,7 +228,8 @@ export function proposedClient(set: QuestionSet, answers: readonly QuoteAnswer[]
   let issue: ProposedClientIssue | null = null;
   if (useCompanyName && client.name === "TEMP") issue = "client-temp";
   else if (client.name.trim() === "") issue = "client-blank-name";
-  return { client, issue, notes, dateOfBirthUnsure };
+  const nameFrom = !useCompanyName ? "contact" : companyName !== null && companyName !== "" ? "company" : "none";
+  return { client, issue, notes, dateOfBirthUnsure, nameFrom };
 }
 
 // True when the field shows on the card: a value that is not only spaces.

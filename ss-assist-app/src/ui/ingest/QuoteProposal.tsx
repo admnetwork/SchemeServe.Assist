@@ -451,6 +451,7 @@ export function QuoteChange({ write }: { write: QuoteWrite }) {
           viaAgent={write.viaAgent}
           client={write.client}
           newClient={write.newClient}
+          autoClientSearch={write.autoClientSearch}
           clientSearch={write.clientSearch}
           onClientSearch={write.searchClients}
           onClientPick={write.pickClient}

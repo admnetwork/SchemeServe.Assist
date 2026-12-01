@@ -117,6 +117,9 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const { environment, readOnly } = session.identity;
   const writable = !readOnly && environment !== "live";
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
+  // The automatic search with the proposed name (slice 5 Task 20). It has its own state, so that it never replaces the
+  // results of the person's own search in Find.
+  const autoClientSearch = useClientSearch({ session, fetch, onSessionEnded });
   const [client, setClient] = useState<ClientRow | null>(null);
   const [agent, setAgent] = useState<AgentRow | null>(null);
   const [agentSearch, setAgentSearch] = useState<AgentSearch>({ kind: "none" });
@@ -258,7 +261,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
 
   // Search first: when the proposal shows with no client picked, one search goes with the proposed name. A name of TEMP
   // or of spaces only sends no search.
-  const searchClients = clientSearch.search;
+  const searchClients = autoClientSearch.search;
   const inputClient = input?.kind === "quote" ? input.input.newClient : undefined;
   const proposedName = inputClient?.client.name.trim();
   const searchable = built !== null && confirmed === null && client === null && inputClient?.issue === null && proposedName !== undefined && proposedName !== "";
@@ -365,6 +368,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     // The client that Confirm creates: with no pick, from the current answers, and after Confirm, as it was confirmed.
     newClient: confirmed !== null ? (confirmed.input.kind === "quote" ? (confirmed.input.input.newClient ?? null) : null) : client === null ? proposed : null,
     clientSearch: clientSearch.state.search,
+    autoClientSearch: autoClientSearch.state.search,
     searchClients: clientSearch.search,
     pickClient: setClient,
     clearClient: () => setClient(null),

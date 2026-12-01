@@ -91,7 +91,9 @@ function newClientIssues(input: NewBusinessInput): Issue[] {
     case "client-temp":
       return [{ id: "client-temp", title: PROPOSED_CLIENT_TEXT.tempTitle, reason: PROPOSED_CLIENT_TEXT.tempReason, blocking: true }];
     case "client-blank-name":
-      return [{ id: "client-blank-name", title: PROPOSED_CLIENT_TEXT.blankTitle, reason: PROPOSED_CLIENT_TEXT.blankReason, blocking: true }];
+      return input.newClient.nameFrom === "company"
+        ? [{ id: "client-blank-name", title: PROPOSED_CLIENT_TEXT.blankCompanyTitle, reason: PROPOSED_CLIENT_TEXT.blankCompanyReason, blocking: true }]
+        : [{ id: "client-blank-name", title: PROPOSED_CLIENT_TEXT.blankTitle, reason: PROPOSED_CLIENT_TEXT.blankReason, blocking: true }];
     default:
       return [];
   }
