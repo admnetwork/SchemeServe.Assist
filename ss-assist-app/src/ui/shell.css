@@ -21,6 +21,12 @@
   stroke-linejoin: round;
 }
 
+/* The hidden attribute always hides. A class rule that sets display, such as display: flex on a collapsible body,
+   must not show an element that is hidden. Nic found the case Context toggle doing nothing, 2026-12-01. */
+[hidden] {
+  display: none !important;
+}
+
 /* Top bar */
 /* Two groups. The end group keeps its place at the right edge. On a narrow page it wraps below the
    start group, and its items wrap inside it. No child has a fixed width, so nothing goes past the edge. */
