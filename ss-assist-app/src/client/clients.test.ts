@@ -3,7 +3,7 @@ import clientsRaw from "../../test/fixtures/case/clients.json?raw";
 import recordPageRaw from "../../test/fixtures/case/record-page.json?raw";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
-import { CLIENT_SEARCH_PAGE_SIZE, clientPath, clientRecordsPath, clientSearchPath, getClient, listClientCaseRecords, searchClients } from "./clients";
+import { CLIENT_SEARCH_PAGE_SIZE, clientPath, clientRecordsPath, clientSearchPath, getClient, getClientDetail, listClientCaseRecords, searchClients } from "./clients";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -190,5 +190,24 @@ describe("getClient", () => {
     const { api, fake } = client(() => json(403, {}));
     expect(await getClient(api, 700003)).toMatchObject({ ok: false, kind: "http", status: 403 });
     expect(fake.calls).toHaveLength(1);
+  });
+});
+
+// Slice 5 Task 20: the fields of the new client of a quote, for the read-back.
+describe("getClientDetail", () => {
+  it("reads one client with GET /clients/{id}", async () => {
+    const { api, fake } = client(() => json(200, { clientId: 700005, name: "Synthetic Holdings Ltd", postcode: "ZZ1 1ZZ" }));
+    const result = await getClientDetail(api, 700005);
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0].init.method).toBe("GET");
+    expect(fake.calls[0].url).toBe(`${DEV}/clients/700005`);
+    expect(result).toMatchObject({ ok: true, data: { clientId: 700005, name: "Synthetic Holdings Ltd", postcode: "ZZ1 1ZZ", townCity: null } });
+  });
+
+  it("sends no call for a bad id, and gives bad-json for another client", async () => {
+    const { api, fake } = client(() => json(200, { clientId: 700006 }));
+    expect(await getClientDetail(api, 0)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
+    expect(await getClientDetail(api, 700005)).toEqual({ ok: false, kind: "bad-json", status: 200 });
   });
 });
