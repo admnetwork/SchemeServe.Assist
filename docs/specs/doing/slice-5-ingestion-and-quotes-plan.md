@@ -1382,6 +1382,14 @@ Status: built, not merged (branch `feat/slice-5-source-viewers`, 2026-12-01). Ni
 
 - The filter of the lookup viewer matches any column. The filter of the list viewer matches the id and the name.
 - The top search shows only when the panel has no scheme row and has at least one source. A part not read and a note stay visible during a search. A group keeps only its sources that match and starts open. With no match, the list says "No source matches."
+- The top search remounts a group when the search starts or ends. An open viewer in that group then closes, and its rows go.
+- Review (2026-12-01, approved with fixes, branch `feat/slice-5-source-viewers`):
+  - A 401 that comes after "Hide" still calls the session-ended path.
+  - A `StaleSessionError` shows "The session ended or changed." when the viewer is still open. App gives a new session a new `LoopWorkspace` (`key={identity.revision}`), so a session change unmounts the viewer.
+  - A viewer keeps at most 1,000 rows (20 pages). At the cap, "More" goes and the card says "Assist keeps at most 1,000 rows. Hide and show again to start over."
+  - "More" goes when the last page gave fewer than 50 rows, or none, even when the count of Core says more.
+  - The Show and Hide control has the name "Show <source name>" or "Hide <source name>". Each viewer table has the source name. The count line and "Reading…" are in a `role="status"` region.
+  - A regression test shows that a reply of an earlier open does not show after "Hide" and a new "Show".
 
 **Deviations:**
 - No server column search (Nic, 2026-12-01, option A). See "Facts from Core".
