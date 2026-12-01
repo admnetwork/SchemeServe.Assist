@@ -742,7 +742,7 @@ Fixes after the re-review of 2026-11-30:
 
 #### Task 12: A later batch
 
-Status: built, branch feat/slice-7-later-batch, not merged. Nic's manual check on dev is open.
+Status: built and reviewed, branch `feat/slice-7-later-batch`, merged to `main` on 2026-12-01 (`b58f59e7`). Nic's manual check on dev is open.
 
 Nic's decisions of 2026-12-01:
 
