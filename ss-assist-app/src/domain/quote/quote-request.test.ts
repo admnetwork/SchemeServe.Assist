@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { SUBMISSION_MAX_CHARACTERS } from "../ingest/submission";
-import { parseQuoteRequest, requestNote } from "./quote-request";
+import { leftOutNames, parseQuoteRequest, readCoverDate, requestCover, requestIssues, requestNote, type QuoteRequest } from "./quote-request";
 
 // Slice 5 Task 21: code reads the JSON body of a POST /quote/ call. Synthetic bodies only.
 
@@ -146,5 +147,141 @@ describe("parseQuoteRequest", () => {
       const padding = " ".repeat(SUBMISSION_MAX_CHARACTERS);
       expect(parseQuoteRequest(`${body(newBusiness())}${padding}`, OPEN)).toEqual({ ok: false, refusal: { kind: "too-long" } });
     });
+  });
+});
+
+// Slice 5 Task 22: the issues that block Confirm. A synthetic set with a question and a multi-page with one column.
+function issueSet() {
+  return setOf([
+    page("Page1", [
+      q("PolicyholderType", "DropDown"),
+      q("RolloverYN", "Radio"),
+      q("Properties", "MultiPage", { columns: [col("Type", "Text"), col("Value", "Money"), col("Location", "Address")] }),
+      q("Extras", "Text", { columns: [col("Note", "Text")] }),
+      q("Address", "Address"),
+    ]),
+  ]);
+}
+
+function requestOf(answers: { questionName: string; value: string }[], cover: QuoteRequest["cover"] = {}): QuoteRequest {
+  return { kind: "new-business", schemeId: 55, answers, nullNames: [], cover };
+}
+
+function answer(questionName: string, value = "x") {
+  return { questionName, value };
+}
+
+describe("requestIssues", () => {
+  it("gives no issue for names of the set, without regard to case", () => {
+    const request = requestOf([answer("PolicyholderType"), answer("rolloveryn"), answer("PROPERTIES_TYPE_ROW#0")]);
+    expect(requestIssues(request, issueSet(), "new-business")).toEqual([]);
+  });
+
+  it("gives an issue for a name that is not in the set, and names it", () => {
+    const request = requestOf([answer("PolicyholderType"), answer("PolicyholderTyp")]);
+    expect(requestIssues(request, issueSet(), "new-business")).toEqual([{ key: "name:policyholdertyp", kind: "unknown-name", name: "PolicyholderTyp" }]);
+  });
+
+  it("matches a _Row<n> and a _Row#<n> cell to its column", () => {
+    const request = requestOf([answer("Properties_Type_Row0"), answer("properties_value_row#0"), answer("Properties_Type_Row#1"), answer("Properties_Value_Row12")]);
+    expect(requestIssues(request, issueSet(), "new-business")).toEqual([]);
+  });
+
+  it("gives an issue for a row suffix on a name that is not a column of a multi-row question", () => {
+    const request = requestOf([answer("RolloverYN_Row0"), answer("Extras_Note_Row#0"), answer("Properties_Row0")]);
+    expect(requestIssues(request, issueSet(), "new-business").map((issue) => issue.key)).toEqual(["name:rolloveryn_row0", "name:extras_note_row#0", "name:properties_row0"]);
+  });
+
+  it("gives an issue for a column of a multi-row question with no row suffix, because it is not a cell", () => {
+    const request = requestOf([answer("Properties_Type")]);
+    expect(requestIssues(request, issueSet(), "new-business")).toEqual([{ key: "name:properties_type", kind: "unknown-name", name: "Properties_Type" }]);
+  });
+
+  it("gives no issue for a generated name of a composite question, or for a column of a question that is not multi-row", () => {
+    const request = requestOf([answer("Address_AddressLine1"), answer("Extras_Note")]);
+    expect(requestIssues(request, issueSet(), "new-business")).toEqual([]);
+  });
+
+  it("knows a generated name of a composite column of a multi-row question only with a row suffix", () => {
+    const known = requestOf([answer("Properties_Location_AddressLine1_Row#0"), answer("properties_location_postcode_row1")]);
+    expect(requestIssues(known, issueSet(), "new-business")).toEqual([]);
+    const bare = requestOf([answer("Properties_Location_AddressLine1")]);
+    expect(requestIssues(bare, issueSet(), "new-business")).toEqual([
+      { key: "name:properties_location_addressline1", kind: "unknown-name", name: "Properties_Location_AddressLine1" },
+    ]);
+  });
+
+  it("gives an issue for a row cell of a column that the set does not have", () => {
+    const request = requestOf([answer("Properties_Colour_Row0")]);
+    expect(requestIssues(request, issueSet(), "new-business")).toEqual([{ key: "name:properties_colour_row0", kind: "unknown-name", name: "Properties_Colour_Row0" }]);
+  });
+
+  it("gives an issue when one body names the same cell in both row forms", () => {
+    const request = requestOf([answer("Properties_Type_Row0", "a"), answer("Properties_Type_Row1", "b"), answer("properties_type_Row#0", "c")]);
+    const issues = requestIssues(request, issueSet(), "new-business");
+    expect(issues).toEqual([{ key: "row:properties_type_row#0", kind: "same-cell", names: ["Properties_Type_Row0", "properties_type_Row#0"] }]);
+    // Leave out drops the _Row<n> form. Core drops it on the write too.
+    expect(leftOutNames(issues, new Set(["row:properties_type_row#0"]))).toEqual(["Properties_Type_Row0"]);
+  });
+
+  it("reads both forms of a cover date, and gives an issue for any other form", () => {
+    const readable = requestOf([], { inceptionDate: "2026-12-08", expiryDate: "2027-12-07T00:00:00.0000000Z" });
+    expect(requestIssues(readable, issueSet(), "new-business")).toEqual([]);
+    expect(requestCover(readable)).toEqual({ inceptionDate: "2026-12-08", expiryDate: "2027-12-07" });
+
+    const unreadable = requestOf([], { inceptionDate: "08/12/2026", expiryDate: "2027-12-07T10:30:00" });
+    expect(requestIssues(unreadable, issueSet(), "new-business")).toEqual([
+      { key: "date:inceptionDate", kind: "cover-date", field: "inceptionDate" },
+      { key: "date:expiryDate", kind: "cover-date", field: "expiryDate" },
+    ]);
+    // A date that Assist cannot read is never sent.
+    expect(requestCover(unreadable)).toEqual({});
+  });
+
+  it("gives the names to leave out for the left-out issues only", () => {
+    const request = requestOf([answer("Nope1"), answer("Nope2")], { inceptionDate: "soon" });
+    const issues = requestIssues(request, issueSet(), "new-business");
+    expect(issues.map((issue) => issue.key)).toEqual(["name:nope1", "name:nope2", "date:inceptionDate"]);
+    expect(leftOutNames(issues, new Set(["name:nope2", "date:inceptionDate"]))).toEqual(["Nope2"]);
+    expect(leftOutNames(issues, new Set())).toEqual([]);
+  });
+});
+
+describe("a cover date that is not text", () => {
+  it("gives a cover-date issue, and the date is not sent", () => {
+    for (const value of [20261208, true, {}, ["2026-12-08"]]) {
+      const result = parseQuoteRequest(body(newBusiness({ InceptionDate: value, ExpiryDate: "2027-12-07" })), OPEN);
+      expect(result.ok).toBe(true);
+      if (!result.ok) continue;
+      expect(requestIssues(result.request, issueSet(), "new-business")).toEqual([{ key: "date:inceptionDate", kind: "cover-date", field: "inceptionDate" }]);
+      expect(requestCover(result.request)).toEqual({ expiryDate: "2027-12-07" });
+    }
+  });
+
+  it("gives no issue for a null cover date", () => {
+    const result = parseQuoteRequest(body(newBusiness({ InceptionDate: null })), OPEN);
+    expect(result.ok && requestIssues(result.request, issueSet(), "new-business")).toEqual([]);
+  });
+});
+
+describe("readCoverDate", () => {
+  it("reads yyyy-MM-dd as it is", () => {
+    expect(readCoverDate("2026-12-08")).toBe("2026-12-08");
+  });
+
+  it("reads yyyy-MM-ddT00:00:00 with an optional fraction and an optional Z as its date part", () => {
+    for (const value of ["2026-12-08T00:00:00", "2026-12-08T00:00:00Z", "2026-12-08T00:00:00.000", "2026-12-08T00:00:00.0000000Z"]) {
+      expect(readCoverDate(value)).toBe("2026-12-08");
+    }
+  });
+
+  it("reads no other form", () => {
+    for (const value of ["", "08/12/2026", "2026-12-8", "2026-12-08T10:30:00", "2026-12-08T00:00:00+01:00", "2026-12-08 00:00:00", "2026-12-08T00:00", "2026-12-08T00:00:00.Z", " 2026-12-08"]) {
+      expect(readCoverDate(value)).toBeNull();
+    }
+  });
+
+  it("reads no date that the calendar does not have", () => {
+    for (const value of ["2026-02-30", "2026-13-01", "2026-00-10", "2026-12-32T00:00:00"]) expect(readCoverDate(value)).toBeNull();
   });
 });

@@ -36,6 +36,7 @@ const QUOTE: QuoteInput = {
   key: "k1",
   openDecisions: 0,
   openFacts: 0,
+  openRequestIssues: 0,
   set: { ...setOf([]), schemeId: 55 },
 };
 

@@ -16,7 +16,7 @@ import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
 import type { QuoteWrite } from "./useQuoteWrite";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
 import { offerView, type AdjustmentOffer } from "./adjustment-offer";
-import { requestNote } from "../../domain/quote/quote-request";
+import { COVER_KEYS, requestNote, type RequestIssue } from "../../domain/quote/quote-request";
 
 // The proposal column of a submission, artboard S01 before the drop. After it: the progress of the model job, then the
 // facts review (slice 5 Tasks 10 and 11), or the manual form (Tasks 3 and 4). With the check Valid, part 3 shows the new
@@ -49,6 +49,69 @@ export const INGEST_COLUMN_TEXT = {
   waiting: "The proposal shows here when the check is Valid.",
   liveCheck: "On live, Assist sends the check only. SchemeServe saves a copy of each check.",
 } as const;
+
+// The rows of the issues of a quote request (slice 5 Task 22). Each issue blocks Confirm until the person leaves it out.
+// A left-out issue shows as one line with Undo, as a fact marked as not needed does. The texts hold answer names only.
+export const REQUEST_ISSUE_TEXT = {
+  heading: "Issues of the quote request",
+  leaveOut: "Leave out",
+  undo: "Undo",
+  leftOut: "left out",
+  unknownName: (name: string) => `${name}: the published question set has no question or column of this name. Leave out removes the answer from the body.`,
+  coverDate: (key: string) => `${key}: Assist cannot read this date. Use yyyy-MM-dd, or yyyy-MM-ddT00:00:00. Leave out sends no ${key}.`,
+  sameCell: (plain: string, hash: string) => `${plain} and ${hash} are the same cell. Leave out sends ${hash} only.`,
+} as const;
+
+// The name of an issue, for its row label and its left-out line.
+function issueName(issue: RequestIssue): string {
+  if (issue.kind === "unknown-name") return issue.name;
+  if (issue.kind === "cover-date") return COVER_KEYS[issue.field];
+  return `${issue.names[0]} and ${issue.names[1]}`;
+}
+
+function issueText(issue: RequestIssue): string {
+  if (issue.kind === "unknown-name") return REQUEST_ISSUE_TEXT.unknownName(issue.name);
+  if (issue.kind === "cover-date") return REQUEST_ISSUE_TEXT.coverDate(COVER_KEYS[issue.field]);
+  return REQUEST_ISSUE_TEXT.sameCell(issue.names[0], issue.names[1]);
+}
+
+function RequestIssues({ ingest }: { ingest: Ingest }) {
+  const { requestIssues, leftOut } = ingest;
+  if (requestIssues.length === 0) return null;
+  return (
+    <>
+      <h3 className="manual-form__heading">{REQUEST_ISSUE_TEXT.heading}</h3>
+      <ul className="manual-form__rows">
+        {requestIssues.map((issue) => {
+          const name = issueName(issue);
+          const done = leftOut.has(issue.key);
+          return (
+            <li key={issue.key}>
+              <div role="group" aria-label={`Issue: ${name}`} className={done ? "fact-row fact-row--marked" : "fact-row"}>
+                {done ? (
+                  <>
+                    <span className="fact-row__marked">{`${name}: ${REQUEST_ISSUE_TEXT.leftOut}`}</span>
+                    <span aria-hidden="true">·</span>
+                    <button type="button" className="check-status__link" onClick={() => ingest.undoLeaveOut(issue.key)}>
+                      {REQUEST_ISSUE_TEXT.undo}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="proposal-part__text">{issueText(issue)}</p>
+                    <button type="button" className="small-button" onClick={() => ingest.leaveOut(issue.key)}>
+                      {REQUEST_ISSUE_TEXT.leaveOut}
+                    </button>
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
 
 // The id of decision row n. The validation status links to it.
 export const decisionId = reviewDecisionId;
@@ -299,6 +362,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             {state.kind === "ready" && review === null && (
               <>
                 {state.submission.request !== undefined && <p className="proposal-part__text">{requestNote(state.submission.request)}</p>}
+                <RequestIssues ingest={ingest} />
                 <h3 className="manual-form__heading">{INGEST_COLUMN_TEXT.decisions}</h3>
                 {rows.length === 0 ? (
                   <p className="proposal-part__text">{INGEST_COLUMN_TEXT.noRows}</p>
@@ -331,7 +395,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             {live || quote === undefined || !quote.writable ? (
               <p className="proposal-part__text">{INGEST_COLUMN_TEXT.noWrite}</p>
             ) : state.kind === "ready" ? (
-              <QuoteChange write={quote} />
+              <QuoteChange write={quote} postmanNote={state.submission.kind === "quote-request"} />
             ) : (
               <p className="proposal-part__text">{INGEST_COLUMN_TEXT.waiting}</p>
             )}

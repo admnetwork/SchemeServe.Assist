@@ -1,5 +1,8 @@
+import type { CoverField } from "../ingest/facts";
 import { characterCount, SUBMISSION_MAX_CHARACTERS } from "../ingest/submission";
-import type { QuoteAnswer } from "./quote-answers";
+import { buildNameIndex, type NameEntry } from "../question-set/names";
+import type { QuestionSet } from "../question-set/types";
+import { rowName, type QuoteAnswer } from "./quote-answers";
 
 // A quote request (slice 5 Task 21): the JSON body of a POST /quote/ call, such as a body from Postman. Code reads it
 // with no model call. The shape is Core's NewQuoteRequest (QA/Models/CaseRecordCreation/NewQuoteRequest.cs:10-20), with
@@ -8,7 +11,9 @@ import type { QuoteAnswer } from "./quote-answers";
 // In this task a body with CaseId is refused. Adjustment and renewal bodies come in Task 25.
 // The body and its answers stay in React state only. A refusal holds answer names and ids only, never a value.
 
-// cover holds the cover dates as written. Task 22 checks their form. clientId and agentId are the ids as written, when
+// cover holds the cover dates as written. requestIssues checks their form. coverNotText names each cover date that is
+// present but not a string, such as a number. Core binds DateTime? (NewQuoteRequest.cs:16-17), so such a date fails in
+// Postman. Assist gives it an issue and never sends it. clientId and agentId are the ids as written, when
 // they are whole numbers. nullNames are the names of the answers whose value is null. Assist leaves them out.
 export type QuoteRequest = {
   kind: "new-business";
@@ -16,6 +21,7 @@ export type QuoteRequest = {
   answers: QuoteAnswer[];
   nullNames: string[];
   cover: { inceptionDate?: string; expiryDate?: string };
+  coverNotText?: CoverField[];
   clientId?: number;
   agentId?: number;
 };
@@ -105,9 +111,13 @@ export function parseQuoteRequest(text: string, context: QuoteRequestContext): Q
   const cover: QuoteRequest["cover"] = {};
   const inception = field(parsed, "InceptionDate");
   const expiry = field(parsed, "ExpiryDate");
-  if (typeof inception === "string") cover.inceptionDate = inception;
-  if (typeof expiry === "string") cover.expiryDate = expiry;
+  const coverNotText: CoverField[] = [];
+  for (const [name, value] of [["inceptionDate", inception], ["expiryDate", expiry]] as const) {
+    if (typeof value === "string") cover[name] = value;
+    else if (present(value)) coverNotText.push(name);
+  }
   const request: QuoteRequest = { kind: "new-business", schemeId: context.schemeId, answers, nullNames, cover };
+  if (coverNotText.length > 0) request.coverNotText = coverNotText;
   const clientId = idOf(field(parsed, "ClientId"));
   const agentId = idOf(field(parsed, "AgentId"));
   if (clientId !== undefined) request.clientId = clientId;
@@ -121,4 +131,114 @@ export function requestNote(request: QuoteRequest): string {
   const read = `${count} ${count === 1 ? "answer" : "answers"} read.`;
   if (request.nullNames.length === 0) return read;
   return `${read} Left out, because the value is null: ${request.nullNames.join(", ")}.`;
+}
+
+// Slice 5 Task 22: the issues that block Confirm. requestIssues runs after the load, because the unknown-name check
+// needs the published set. Each issue has a key. The person can leave out each issue, and undo it, in React state only.
+// An issue holds answer names only, never a value.
+
+// The purpose of the open submission. Task 25 adds the issue of a cover date on a renewal body.
+export type RequestPurpose = "new-business" | "adjustment" | "renewal";
+
+// unknown-name: the set has no such name. cover-date: a cover date that Assist cannot read, or that is not a string. same-cell: one body names the
+// same cell as <name>_Row<n> and as <name>_Row#<n>. names holds the _Row<n> name first.
+export type RequestIssue =
+  | { key: string; kind: "unknown-name"; name: string }
+  | { key: string; kind: "cover-date"; field: CoverField }
+  | { key: string; kind: "same-cell"; names: [string, string] };
+
+// The body key of each cover date, for the issue text.
+export const COVER_KEYS: Readonly<Record<CoverField, string>> = { inceptionDate: "InceptionDate", expiryDate: "ExpiryDate" };
+
+const ROW_SUFFIX = /_Row#?\d+$/i;
+const PLAIN_ROW_SUFFIX = /_Row\d+$/i;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MIDNIGHT = /^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.\d+)?Z?$/;
+
+// True when the date is in the calendar.
+function inCalendar(date: string): boolean {
+  const match = DATE.exec(date);
+  if (match === null) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const value = new Date(Date.UTC(year, month - 1, day));
+  return value.getUTCFullYear() === year && value.getUTCMonth() === month - 1 && value.getUTCDate() === day;
+}
+
+// The cover date as yyyy-MM-dd, or null when Assist cannot read it. Assist reads yyyy-MM-dd, and yyyy-MM-ddT00:00:00
+// with an optional fraction and an optional Z. The second form goes out as its date part.
+export function readCoverDate(value: string): string | null {
+  const date = MIDNIGHT.exec(value)?.[1] ?? value;
+  return inCalendar(date) ? date : null;
+}
+
+// True when the entry is a cell of a multi-row question: a column, or a generated name of a column. Such a name is
+// known only with a row suffix, and a row suffix is known only on such a name.
+function isCell(entry: NameEntry): boolean {
+  return entry.multiRow && entry.columnIndex !== null && (entry.kind === "column" || entry.kind === "composite");
+}
+
+// The names of a set in lower case, from buildNameIndex and the names that Core's serializer adds. cells holds the
+// names that take a row suffix. names holds the other names.
+function knownNames(set: QuestionSet): { names: Set<string>; cells: Set<string> } {
+  const index = buildNameIndex(set);
+  const names = new Set<string>();
+  const cells = new Set<string>();
+  for (const entry of [...index.entries, ...index.addedByCore]) (isCell(entry) ? cells : names).add(entry.name.toLowerCase());
+  return { names, cells };
+}
+
+// True when the set has the name: a cell with a row suffix, or another name with none.
+function isKnown(name: string, known: { names: Set<string>; cells: Set<string> }): boolean {
+  const lower = name.toLowerCase();
+  const base = lower.replace(ROW_SUFFIX, "");
+  return base === lower ? known.names.has(lower) : known.cells.has(base);
+}
+
+// The issues of a read body against the published set, in the order of the body: the names, then the cover dates.
+// purpose is not read yet. Task 25 uses it for the date on a renewal.
+export function requestIssues(request: QuoteRequest, set: QuestionSet, purpose: RequestPurpose): RequestIssue[] {
+  void purpose;
+  const known = knownNames(set);
+  const issues: RequestIssue[] = [];
+  // The _Row<n> name of each cell, by its _Row#<n> form in lower case.
+  const plainRows = new Map<string, string>();
+  for (const { questionName } of request.answers) {
+    if (PLAIN_ROW_SUFFIX.test(questionName)) plainRows.set(rowName(questionName).toLowerCase(), questionName);
+  }
+  for (const { questionName } of request.answers) {
+    if (!isKnown(questionName, known)) {
+      issues.push({ key: `name:${questionName.toLowerCase()}`, kind: "unknown-name", name: questionName });
+    }
+    const cell = questionName.toLowerCase();
+    const plain = plainRows.get(cell);
+    if (plain !== undefined && plain.toLowerCase() !== cell) issues.push({ key: `row:${cell}`, kind: "same-cell", names: [plain, questionName] });
+  }
+  for (const field of ["inceptionDate", "expiryDate"] as const) {
+    const value = request.cover[field];
+    const notText = request.coverNotText?.includes(field) ?? false;
+    if (notText || (value !== undefined && readCoverDate(value) === null)) issues.push({ key: `date:${field}`, kind: "cover-date", field });
+  }
+  return issues;
+}
+
+// The cover dates to send, as yyyy-MM-dd. A date that Assist cannot read is never sent.
+export function requestCover(request: QuoteRequest): Partial<Record<CoverField, string>> {
+  const cover: Partial<Record<CoverField, string>> = {};
+  for (const field of ["inceptionDate", "expiryDate"] as const) {
+    const value = request.cover[field];
+    const date = value === undefined ? null : readCoverDate(value);
+    if (date !== null) cover[field] = date;
+  }
+  return cover;
+}
+
+// The answer names that leave the draft for the left-out issues. A same-cell issue leaves out the _Row<n> name, because
+// Core drops that form on the write. A cover-date issue leaves out no answer.
+export function leftOutNames(issues: readonly RequestIssue[], leftOut: ReadonlySet<string>): string[] {
+  return issues.flatMap((issue) => {
+    if (!leftOut.has(issue.key)) return [];
+    if (issue.kind === "unknown-name") return [issue.name];
+    if (issue.kind === "same-cell") return [issue.names[0]];
+    return [];
+  });
 }

@@ -67,6 +67,8 @@ Status: done. Commits `5bd4399a` (RED), `8f363acd`, `43f5e0b7`. Review: approved
 
 #### Task 22: The issues that block Confirm, and Leave out
 
+Status: done. Commits `746930e7` (RED), `ba6a277e`, `734bec18`, `4d0a2550`. Review: one Required point fixed, a cover date that is not a string now gives an issue. A row suffix is known only on a cell of a multi-row question, and a bare cell name is unknown. A date that is not in the calendar, such as 2026-02-30, gives an issue. Leave out on the same cell in both row forms keeps `_Row#<n>`.
+
 **Description:** `requestIssues(request, set, purpose)` gives the issues of [the spec](slice-5-quote-request-input.md#issues-that-block-confirm). An unknown name is not in `buildNameIndex` of the set, without regard to case, after removing a `_Row<n>` or `_Row#<n>` suffix. A cover date must be `yyyy-MM-dd`, or `yyyy-MM-ddT00:00:00` with an optional fraction and an optional `Z`. The second form goes out as its date part. A readable cover date now goes into the `quote` memo's cover dates. Each issue has a row with "Leave out" and Undo. While an issue is open, the proposal blocks Confirm with a new issue `quote:request-issues`. The proposal shows the note of the differences from a Postman call, once.
 
 **Acceptance criteria:**
@@ -105,6 +107,7 @@ Status: done. Commits `5bd4399a` (RED), `8f363acd`, `43f5e0b7`. Review: approved
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic changes a rate on dev, clicks Run again, confirms, and sees both premiums. Spec success criterion 2.
 **Dependencies:** Task 21.
+**Carried from the review of Task 23:** the client and agent prefill keys on the identity of the submission object. If Run again moves the state away from ready and back, the reset clears the picks and the prefill does not run again. Run again must keep the picks.
 **Files likely touched:** `src/ui/ingest/useIngest.ts`, `src/ui/ingest/useQuoteWrite.ts`, `src/ui/ingest/QuoteProposal.tsx`, tests.
 **Estimated scope:** Medium.
 

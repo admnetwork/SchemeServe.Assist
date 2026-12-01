@@ -105,6 +105,18 @@ describe("buildQuoteProposal", () => {
     expect(validateProposal(buildQuoteProposal(input(), SESSION)).some((issue) => issue.id === "quote:open-facts")).toBe(false);
   });
 
+  // Slice 5 Task 22: an issue of a quote request blocks Confirm until the person leaves it out.
+  it("blocks Confirm while an issue of a quote request is open, and not with no open issue", () => {
+    const issues = validateProposal(buildQuoteProposal(input({ openRequestIssues: 2 }), SESSION));
+    expect(issues.find((issue) => issue.id === "quote:request-issues")).toMatchObject({
+      blocking: true,
+      title: "Leave out each issue of the quote request before Confirm",
+      reason: "2 issues of the quote request are open.",
+    });
+    expect(validateProposal(buildQuoteProposal(input({ openRequestIssues: 0 }), SESSION)).some((issue) => issue.id === "quote:request-issues")).toBe(false);
+    expect(validateProposal(buildQuoteProposal(input(), SESSION)).some((issue) => issue.id === "quote:request-issues")).toBe(false);
+  });
+
   it("gives no step on live", () => {
     const proposal = buildQuoteProposal(input(), { environment: "live", accountId: 7 });
     expect(proposal.change.steps).toEqual([]);

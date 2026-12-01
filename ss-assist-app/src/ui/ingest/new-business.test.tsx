@@ -366,6 +366,8 @@ describe("the new business proposal", () => {
     expect(policy.getByText("Company")).toBeTruthy();
     // A default that the draft does not change is not a row.
     expect(table.queryByRole("row", { name: /BrokerName/ })).toBeNull();
+    // The note of the differences from a Postman call is for a quote request only (slice 5 Task 22).
+    expect(proposalPanel().queryByRole("note", { name: "Differences from a Postman call" })).toBeNull();
   });
 
   it("does not say that the scheme sells through agents when it does not", async () => {

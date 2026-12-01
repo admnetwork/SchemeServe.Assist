@@ -246,6 +246,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
       checkedAt: check.at,
       openDecisions: quote.openDecisions,
       openFacts: quote.openFacts,
+      openRequestIssues: quote.openRequestIssues,
     };
     if (client !== null) value.clientId = client.clientId;
     else if (proposed !== null) value.newClient = proposed;
