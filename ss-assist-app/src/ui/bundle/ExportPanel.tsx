@@ -25,7 +25,7 @@ export const EXPORT_PANEL_TEXT = {
   names: "Scheme configuration can hold staff names, such as a user list. Keep the files safe.",
   version: "Version of the question set",
   readTitle: "Read",
-  readOff: "Read and the kinds are off during the read.",
+  readOff: "You cannot change the version or the kinds until the read is complete.",
   // Task 10a (Nic, 2026-11-30). SchemeServe gives every scheme setting except AddressLookup only to AdmSuperUsers.
   settingsLimited:
     "You are not signed in as an AdmSuperUser. SchemeServe gives every scheme setting except AddressLookup only to AdmSuperUsers, so the bundle holds at most one scheme setting, AddressLookup.",
