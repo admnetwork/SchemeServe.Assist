@@ -70,7 +70,93 @@ describe("The uses of a mapping", () => {
         onChoose={(key, choice) => chosen.push([key, choice])}
       />,
     );
-    within(screen.getByRole("listitem", { name: "Lookup Synth Flood" })).getByRole("button", { name: "Create it empty, with its columns" }).click();
+    within(screen.getByRole("listitem", { name: "Lookup Synth Flood" })).getByRole("button", { name: "Create it empty instead (no rows)" }).click();
     expect(chosen).toEqual([["lookup-14", { kind: "create", empty: true }]]);
+  });
+});
+
+// Slice 7 Task 17: the person read the empty button as the create action. The row names the full create, and after an
+// empty create it offers the full create again. Synthetic data only.
+describe("The create of a held lookup", () => {
+  const columns = [{ position: 0, name: "Postcode", dataType: "NVarChar" }];
+  function heldRow(overrides: Partial<ReviewedMapping> = {}): ReviewedMapping {
+    return {
+      key: "lookup-40",
+      idKind: "lookup",
+      sourceId: 40,
+      name: "Synth New",
+      state: "create",
+      byName: "create",
+      candidates: [],
+      held: true,
+      columns,
+      rowCount: 5,
+      reason: "No lookup with this name on dev. The import creates it with its 5 rows.",
+      create: { kind: "lookup" },
+      problems: [],
+      uses: [],
+      ...overrides,
+    };
+  }
+  function renderRow(mapping: ReviewedMapping, chosen: unknown[] = []) {
+    render(
+      <MappingReview
+        schemeName="Synth Home"
+        sourceEnvironment="labs"
+        environment="dev"
+        review={{ mappings: [mapping], counts: { matched: 0, choice: 0, create: 1, unresolved: 0, broken: 0 } }}
+        insurers={[]}
+        lookups={[]}
+        onChoose={(key, choice) => chosen.push([key, choice])}
+      />,
+    );
+    return within(screen.getByRole("listitem", { name: "Lookup Synth New" }));
+  }
+
+  it("says that the import creates it with its rows, and names the empty create as the other choice", () => {
+    const row = renderRow(heldRow());
+    expect(row.getByText("No lookup with this name on dev. The import creates it with its 5 rows.")).toBeTruthy();
+    expect(row.getByRole("button", { name: "Create it empty instead (no rows)" })).toBeTruthy();
+    expect(row.queryByRole("button", { name: "Create it empty, with its columns" })).toBeNull();
+    expect(row.queryByRole("button", { name: "Create it from the bundle" })).toBeNull();
+  });
+
+  it("offers Create it from the bundle after an empty create, and sends the full create", () => {
+    const chosen: unknown[] = [];
+    const row = renderRow(heldRow({ create: { kind: "empty-lookup", columns }, choice: { kind: "create", empty: true }, chosen: true }), chosen);
+    expect(row.queryByRole("button", { name: "Create it empty instead (no rows)" })).toBeNull();
+    row.getByRole("button", { name: "Create it from the bundle" }).click();
+    expect(chosen).toEqual([["lookup-40", { kind: "create" }]]);
+  });
+
+  it("says that the import creates it with its rows after a click on Create it from the bundle", () => {
+    const row = renderRow(heldRow({ byName: "matched", choice: { kind: "create" }, chosen: true }));
+    expect(row.getByText("The import creates it with its 5 rows.")).toBeTruthy();
+    expect(row.getByRole("button", { name: "Create it empty instead (no rows)" })).toBeTruthy();
+  });
+
+  it("offers no empty create for a held lookup with no rows", () => {
+    const row = renderRow(heldRow({ rowCount: 0, reason: "No lookup with this name on dev. The import creates it with its columns and no rows." }));
+    expect(row.getByText("No lookup with this name on dev. The import creates it with its columns and no rows.")).toBeTruthy();
+    expect(row.queryByRole("button", { name: "Create it empty instead (no rows)" })).toBeNull();
+  });
+
+  it("keeps the buttons of a reference-only lookup", () => {
+    const { chosen: _chosen, ...reference } = lookupRow(1);
+    render(
+      <MappingReview
+        schemeName="Synth Home"
+        sourceEnvironment="labs"
+        environment="dev"
+        review={{ mappings: [{ ...reference, state: "unresolved", create: undefined, choice: undefined }], counts: { matched: 0, choice: 0, create: 0, unresolved: 1, broken: 0 } }}
+        insurers={[]}
+        lookups={[]}
+        onChoose={() => {}}
+      />,
+    );
+    const row = within(screen.getByRole("listitem", { name: "Lookup Synth Flood" }));
+    expect(row.getByRole("button", { name: "Create it empty, with its columns" })).toBeTruthy();
+    expect(row.queryByRole("button", { name: "Create it empty instead (no rows)" })).toBeNull();
+    expect(row.queryByRole("button", { name: "Create it from the bundle" })).toBeNull();
   });
 });

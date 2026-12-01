@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { fieldName } from "./field-name";
 import {
+  heldCreateText,
   INSURER_FIELDS,
   insurerFieldsOf,
   type InsurerFields,
@@ -237,6 +238,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
           {`${environment} already has an insurer with this name: ${mapping.sameName.map(({ name, id }) => `${name} (${id})`).join(", ")}. Create makes a second insurer with the same name.`}
         </p>
       )}
+      {mapping.held && mapping.chosen && mapping.create?.kind === "lookup" && <p className="compare__note">{heldCreateText(mapping.rowCount)}</p>}
       {emptyLookup && (
         <p className="export-panel__flag export-panel__flag--warning">
           Created empty, with its columns and no rows. An In_File or Not_In_File test against an empty lookup gives a different result, with no error.
@@ -292,12 +294,12 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
               Create it empty, with its columns
             </button>
           )}
-          {!mapping.referenceOnly && mapping.held && mapping.columns && !emptyLookup && (
+          {!mapping.referenceOnly && mapping.held && mapping.columns && mapping.rowCount !== 0 && !emptyLookup && (
             <button type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "create", empty: true })}>
-              Create it empty, with its columns
+              Create it empty instead (no rows)
             </button>
           )}
-          {!mapping.referenceOnly && mapping.held && mapping.state !== "create" && (
+          {!mapping.referenceOnly && mapping.held && (mapping.state !== "create" || emptyLookup) && (
             <button type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "create" })}>
               Create it from the bundle
             </button>
