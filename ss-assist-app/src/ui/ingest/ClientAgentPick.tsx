@@ -14,6 +14,7 @@ import { WorkingLine } from "../parts/WorkingLine";
 // Slice 5 Task 20: with no client picked, the row shows the new client card: the fields that the platform sets from the
 // answers, with a value. The card has no edit control. It follows a changed answer, and it is locked after Confirm.
 // The matches of the automatic search show under it, each with a Pick button.
+// Slice 5 Task 23: each row shows the note of the read of the ClientId or the AgentId of a quote request.
 
 export const PICK_TEXT = {
   title: "Who the quote is for",
@@ -152,12 +153,20 @@ export type ClientAgentPickProps = {
   onClientSearch: (text: string) => void;
   onClientPick: (client: ClientRow) => void;
   onClientClear: () => void;
+  // The note of the read of the ClientId of a quote request (slice 5 Task 23).
+  clientNote?: string | null;
   agent: AgentRow | null;
   agentSearch: AgentSearch;
   onAgentSearch: (text: string) => void;
   onAgentPick: (agent: AgentRow) => void;
   onAgentClear: () => void;
+  // The note of the read of the AgentId of a quote request (slice 5 Task 23).
+  agentNote?: string | null;
 };
+
+function PickNote({ text }: { text: string | null | undefined }) {
+  return text ? <p className="proposal-part__text">{text}</p> : null;
+}
 
 export function ClientAgentPick(props: ClientAgentPickProps) {
   const { locked, viaAgent, client, agent } = props;
@@ -182,6 +191,7 @@ export function ClientAgentPick(props: ClientAgentPickProps) {
       <h3 className="manual-form__heading">{PICK_TEXT.title}</h3>
       <div role="group" aria-label={PICK_TEXT.client} className="quote-pick__row">
         <p className="quote-pick__name">{PICK_TEXT.client}</p>
+        <PickNote text={props.clientNote} />
         {newClient !== null ? (
           <>
             <p className="proposal-part__text">{noMatch ? PICK_TEXT.noMatchCreates : PICK_TEXT.noneCreates}</p>
@@ -222,6 +232,7 @@ export function ClientAgentPick(props: ClientAgentPickProps) {
       </div>
       <div role="group" aria-label={PICK_TEXT.agent} className="quote-pick__row">
         <p className="quote-pick__name">{PICK_TEXT.agent}</p>
+        <PickNote text={props.agentNote} />
         {viaAgent === true && <p className="proposal-part__text">{PICK_TEXT.viaAgent}</p>}
         {agent === null ? (
           <p className="proposal-part__text">{PICK_TEXT.noAgent}</p>

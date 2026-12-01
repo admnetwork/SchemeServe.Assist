@@ -457,11 +457,13 @@ export function QuoteChange({ write }: { write: QuoteWrite }) {
           onClientSearch={write.searchClients}
           onClientPick={write.pickClient}
           onClientClear={write.clearClient}
+          clientNote={write.clientNote}
           agent={write.agent}
           agentSearch={write.agentSearch}
           onAgentSearch={write.searchAgents}
           onAgentPick={write.pickAgent}
           onAgentClear={write.clearAgent}
+          agentNote={write.agentNote}
         />
       )}
       {proposal === null || step === undefined ? (
