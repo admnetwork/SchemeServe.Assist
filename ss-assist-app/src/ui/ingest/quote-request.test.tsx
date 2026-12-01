@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { quoteRequestRefusalText } from "./SubmissionDrop";
+import { QUOTE_PROPOSAL_TEXT } from "../../domain/quote/quote-proposal";
+
+const REQUEST_ISSUES_TITLE = QUOTE_PROPOSAL_TEXT.requestIssuesTitle;
 
 // Slice 5 Task 21: a dropped or pasted quote request. Code reads the body with no model call. The check, the proposal,
 // Confirm, and the read-back then run as for the manual form. Synthetic data only. No value comes from inputs/.
@@ -234,6 +237,11 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
+// Wait until the fake has answered count checks.
+async function waitForCheck(api: Api, count: number) {
+  await waitFor(() => expect(api.calls.filter((call) => call.url === `${DEV}${CHECK_PATH}`).length).toBeGreaterThanOrEqual(count), { timeout: 3000 });
+}
+
 describe("a dropped quote request for new business", () => {
   it("loads the defaults, checks the body, and writes the quote after Confirm, with no model call", async () => {
     const api = routes();
@@ -374,5 +382,80 @@ describe("the privacy of a quote request", () => {
       expect(text).not.toContain("Residential - Flat");
     }
     for (const call of workerCalls(api)) expect(String(call.init.body ?? "")).not.toContain(SECRET_DETAIL);
+  });
+});
+
+// Slice 5 Task 22: the issues of a quote request block Confirm until the person leaves each one out.
+describe("the issues of a quote request", () => {
+  function checkBodies(api: Api): Answer[][] {
+    return api.calls.filter((call) => call.url === `${DEV}${CHECK_PATH}`).map((call) => (JSON.parse(String(call.init.body)) as Body).answers);
+  }
+
+  function issueRow(name: RegExp) {
+    return within(proposalPanel().getByRole("group", { name }));
+  }
+
+  it("blocks Confirm for an unknown name until Leave out, and blocks it again after Undo", async () => {
+    const api = routes();
+    await openDrop(api);
+    const body = requestBody({ Answers: [...requestBody().Answers, { questionName: "PolicyholderTyp", value: "Company" }] });
+    dropFiles([requestFile(body)]);
+    await (await checkStatus()).findByText("Valid");
+    // The unknown name goes out until the person leaves it out.
+    expect(checkBodies(api).at(-1)).toContainEqual({ questionName: "PolicyholderTyp", value: "Company" });
+    await proposalPanel().findByRole("table", { name: "Answers of the draft" });
+    expect((confirmButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(proposalPanel().getAllByText(REQUEST_ISSUES_TITLE).length).toBeGreaterThan(0);
+
+    fireEvent.click(issueRow(/PolicyholderTyp/).getByRole("button", { name: "Leave out" }));
+    await waitForCheck(api, 2);
+    await (await checkStatus()).findByText("Valid");
+    expect(checkBodies(api).at(-1)!.map((item) => item.questionName)).not.toContain("PolicyholderTyp");
+    await waitFor(() => expect((confirmButton() as HTMLButtonElement).disabled).toBe(false));
+
+    fireEvent.click(issueRow(/PolicyholderTyp/).getByRole("button", { name: "Undo" }));
+    await waitForCheck(api, 3);
+    await (await checkStatus()).findByText("Valid");
+    expect(checkBodies(api).at(-1)).toContainEqual({ questionName: "PolicyholderTyp", value: "Company" });
+    await waitFor(() => expect((confirmButton() as HTMLButtonElement).disabled).toBe(true));
+  });
+
+  it("sends a readable InceptionDate in the POST /quote/ body as inceptionDate, as its date part", async () => {
+    const api = routes();
+    await openDrop(api);
+    dropFiles([requestFile(requestBody({ InceptionDate: "2026-12-08T00:00:00", ExpiryDate: "2027-12-07" }))]);
+    await (await checkStatus()).findByText("Valid");
+    fireEvent.click(confirmButton()!);
+    await within(await proposalPanel().findByRole("group", { name: "Quote result" })).findByText("Done");
+    const quotes = api.calls.filter((call) => call.url === `${DEV}/quote/`);
+    const sent = JSON.parse(String(quotes[0]!.init.body)) as Record<string, unknown>;
+    expect(sent.inceptionDate).toBe("2026-12-08");
+    expect(sent.expiryDate).toBe("2027-12-07");
+  });
+
+  it("blocks Confirm for a cover date that Assist cannot read, and sends no date after Leave out", async () => {
+    const api = routes();
+    await openDrop(api);
+    dropFiles([requestFile(requestBody({ InceptionDate: "08/12/2026" }))]);
+    await (await checkStatus()).findByText("Valid");
+    await proposalPanel().findByRole("table", { name: "Answers of the draft" });
+    expect((confirmButton() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(issueRow(/InceptionDate/).getByRole("button", { name: "Leave out" }));
+    await waitFor(() => expect((confirmButton() as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(confirmButton()!);
+    await within(await proposalPanel().findByRole("group", { name: "Quote result" })).findByText("Done");
+    const sent = JSON.parse(String(api.calls.filter((call) => call.url === `${DEV}/quote/`)[0]!.init.body)) as Record<string, unknown>;
+    expect(Object.keys(sent)).toEqual(["schemeId", "answers"]);
+  });
+
+  it("shows the note of the differences from a Postman call once, for a quote request only", async () => {
+    const api = routes();
+    await openDrop(api);
+    dropFiles([requestFile()]);
+    await (await checkStatus()).findByText("Valid");
+    await proposalPanel().findByRole("table", { name: "Answers of the draft" });
+    const notes = proposalPanel().getAllByRole("note", { name: "Differences from a Postman call" });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.textContent).toContain("out of play");
   });
 });
