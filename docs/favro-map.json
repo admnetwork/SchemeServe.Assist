@@ -1626,18 +1626,18 @@
  },
  "task:slice-7-scheme-export-import-plan.md#16": {
   "cardId": "e651956adc28e336e41b1362",
-  "column": null,
+  "column": "Done",
   "deps": [],
-  "hash": "17e6b646f929daab",
+  "hash": "6a239fbcaf7d0912",
   "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
   "sequentialId": 9517,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9517"
  },
  "task:slice-7-scheme-export-import-plan.md#17": {
   "cardId": "9c326f895782a0a4c8cdf4b1",
-  "column": null,
+  "column": "Done",
   "deps": [],
-  "hash": "02f72f95a5e3c30c",
+  "hash": "316bd6b006cd4511",
   "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
   "sequentialId": 9518,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9518"
