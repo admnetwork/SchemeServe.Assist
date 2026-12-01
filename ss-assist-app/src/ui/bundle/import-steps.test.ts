@@ -1621,13 +1621,23 @@ describe("importRuns: a later batch (Task 12)", () => {
     ],
     body: { insurerId: 7, conditions: [], actions: [] },
   };
+  // Rule 49 is in rules-4.json, under any insurer. It names insurer 7 in a parameter, outside its insurerId.
+  const RULE_49: BundleRecord = {
+    unit: { kind: "rule", sourceId: 49 },
+    sourceIds: [
+      { path: "ruleId", idKind: "rule", sourceId: 49 },
+      { path: "insurerId", idKind: "insurer", sourceId: 0 },
+      { path: "actions.0.parameters.0.value", idKind: "insurer", sourceId: 7, match: "7", at: 0 },
+    ],
+    body: { insurerId: 0, conditions: [], actions: [{ actionTypeId: 9, parameters: [{ name: "Insurer", value: "7" }] }] },
+  };
   const LATER_MANIFEST: Manifest = {
     ...MANIFEST_6,
-    units: [...MANIFEST_6.units, { kind: "rule", sourceId: 47, batch: "rules-3.json" }, { kind: "rule", sourceId: 48, batch: "rules-4.json" }],
+    units: [...MANIFEST_6.units, { kind: "rule", sourceId: 47, batch: "rules-3.json" }, { kind: "rule", sourceId: 48, batch: "rules-4.json" }, { kind: "rule", sourceId: 49, batch: "rules-4.json" }],
     batches: [
       ...MANIFEST_6.batches.map((batch, index) => ({ ...batch, sha256: String(index + 1).repeat(64) })),
       { file: "rules-3.json", kinds: [], unitCount: 1, bytes: 1, sha256: "f".repeat(64), dependsOn: ["lookups-1.json", "templates-1.json", "question-set-1.json"] },
-      { file: "rules-4.json", kinds: [], unitCount: 1, bytes: 1, sha256: "e".repeat(64), dependsOn: ["lookups-1.json"] },
+      { file: "rules-4.json", kinds: [], unitCount: 2, bytes: 1, sha256: "e".repeat(64), dependsOn: ["lookups-1.json"] },
     ],
   };
   const RULES_2 = new Set([45, 46]);
@@ -1852,5 +1862,20 @@ describe("importRuns: a later batch (Task 12)", () => {
     const passed = await run(fakeCore(), setup({ leftOutUnits: BLOCKED_UNITS }, RECORDS_6, MANIFEST_6, { choices }));
     expect(passed.stateOf("empty-lookups")?.state).toBe("done");
     expect(doneFiles(passed.map)).toContain("lookups-1.json");
+  });
+
+  // Re-review of Task 12: the check of the scheme insurers covers each insurer slot of a unit, not only insurerId.
+  it("leaves out a later rule that names an insurer that is not on the scheme outside its insurerId", async () => {
+    const core = fakeCore();
+    const first = await firstSession(core);
+    const map = newSession(first.map);
+    const without7 = (await insurersOf(core, map)).filter((id) => id !== 7 + OFFSET);
+    const plan = laterSetup([LATER, RULE_49], map, {}, without7).plan;
+    const left = plan.leftOut.find(({ key }) => key === planUnitKey({ kind: "rule", sourceId: 49 }));
+    expect(left?.by).toBe("insurer");
+    expect(left?.reason).toMatch(/Synth Insurer/);
+    expect(plan.ready).toBe(true);
+    const kept = laterSetup([LATER, RULE_49], map, {}, await insurersOf(core, map)).plan;
+    expect(kept.leftOut.some(({ key }) => key === planUnitKey({ kind: "rule", sourceId: 49 }))).toBe(false);
   });
 });

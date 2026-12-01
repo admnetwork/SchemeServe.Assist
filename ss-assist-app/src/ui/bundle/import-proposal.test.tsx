@@ -5,7 +5,8 @@ import { BLOCKED_UNITS, keyOf, MANIFEST, MAPPINGS, plan, RECORDS, RESOLVING, rev
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { unitKeyText } from "../../domain/bundle/types";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
-import { buildMappings, reviewMappings } from "../../domain/bundle/mapping";
+import { addDoneBatch, addEntry, emptyImportMap } from "../../domain/bundle/import-map";
+import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
 import { validateProposal } from "../../domain/validate-proposal";
 import { ImportPanel, mappingReply, proposalReply } from "./ImportPanel";
 import { ImportProposal } from "./ImportProposal";
@@ -394,5 +395,52 @@ describe("The proposal of a subset", () => {
     expect(screen.getByRole("list", { name: "Steps" })).toBeTruthy();
     rerender(panel({ ok: true, text: "Assist loaded the import map." }));
     expect(screen.queryByRole("list", { name: "Steps" })).toBeNull();
+  });
+});
+
+// Re-review of Task 12: a failed read of the scheme insurers offers "Read again".
+describe("The read of the scheme insurers of a later batch", () => {
+  it("shows the reason of a failed read and reads again on Read again", () => {
+    const map = addDoneBatch(
+      addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: 70002, how: "created" }),
+      { file: "rules-1.json", sha256: "0" },
+    );
+    const readLater = vi.fn(async () => {});
+    const byUnit = new Map(MANIFEST.units.map((unit) => [unitKeyText(unit), unit.batch]));
+    const files = new Map(MANIFEST.batches.map((batch) => [batch.file, encodeBatchFile(MANIFEST.bundleId, batch.file, RECORDS.filter(({ unit }) => byUnit.get(unitKeyText(unit)) === batch.file))]));
+    const runner = {
+      state: { status: "idle" as const },
+      map,
+      saved: true,
+      missing: [],
+      mapFile: undefined,
+      later: { status: "failed" as const, schemeId: 70002, reason: "Assist could not read scheme 70002 on the target." },
+      show: () => {},
+      readLater,
+      start: async () => undefined,
+      recreate: async () => undefined,
+      download: () => {},
+      downloadResult: () => {},
+      forget: () => {},
+    };
+    render(
+      <ImportPanel
+        environment="dev"
+        state={{ status: "checked", files, check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-11-30T10:00:00Z" } as never}
+        onLoad={() => {}}
+        mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
+        review={reviewOf([...RESOLVING])}
+        onMap={() => {}}
+        onChoose={() => {}}
+        accountId={4471}
+        runner={runner as never}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(readLater).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe("Assist could not read scheme 70002 on the target.");
+    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+    expect(readLater).toHaveBeenCalledTimes(2);
+    expect(readLater).toHaveBeenLastCalledWith(70002);
   });
 });
