@@ -5,6 +5,9 @@ import type { Session } from "../client/session";
 import { FindScheme, type SchemeChoice } from "./FindScheme";
 import { SchemeChip } from "./SchemeChip";
 
+// The reason that Start is off.
+const START_BUSY = "Assist is busy. Start is off until the run ends.";
+
 export type SubjectBarProps = {
   session: Session;
   fetch: FetchLike;
@@ -33,6 +36,12 @@ export type SubjectBarProps = {
   onImport?: () => void;
   // True while a run is in progress. Import a bundle is then off.
   importOff?: boolean;
+  // Clears the subject, the open case, and the proposal column, so the start cards show again (slice 7 Task 16).
+  // Give it only while a subject, an open case, or a proposal column is open.
+  onStart?: () => void;
+  // True while a loop, a scheme edit, a Confirm, an import run, a request in words, a submission run, or an export
+  // read is in progress. Start is then off, and its title gives the reason.
+  startOff?: boolean;
   onSessionEnded?: () => void;
   // Give both to control the find panel from outside, such as from a starting point.
   // Without them, the bar keeps the open state itself.
@@ -41,7 +50,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSubmission, onExport, onImport, importOff = false, onSessionEnded } =
+  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSubmission, onExport, onImport, importOff = false, onStart, startOff = false, onSessionEnded } =
     props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
@@ -59,6 +68,18 @@ export function SubjectBar(props: SubjectBarProps) {
     <>
       <div className="subject-bar">
         <span className="subject-bar__label">Subject</span>
+        {onStart && (
+          <button
+            type="button"
+            className="small-button"
+            disabled={startOff}
+            aria-disabled={startOff}
+            title={startOff ? START_BUSY : undefined}
+            onClick={onStart}
+          >
+            Start
+          </button>
+        )}
         {subject ? (
           <SchemeChip subject={subject} failed={subjectFailed} onVersion={(version) => onVersion?.(version)} />
         ) : (

@@ -98,6 +98,9 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const savedRef = useRef(true);
   // A ref, so that a second click before the next render finds the first run (review O6).
   const running = useRef(false);
+  // The same flag as state, so the page renders again when a run starts or ends. It is true also while the run waits
+  // for the lock of the browser, before its Confirm starts (Task 16, review O1).
+  const [runningNow, setRunningNow] = useState(false);
   const mapRef = useRef<ImportMap | undefined>(undefined);
   mapRef.current = map;
   // The last start, so that recreate can run the same proposal for one item.
@@ -191,6 +194,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     async (start: ImportStart, only?: ReadonlySet<string>): Promise<ConfirmRun | undefined> => {
       if (running.current) return undefined;
       running.current = true;
+      setRunningNow(true);
       try {
         const { plan, proposal, manifest, records, review, target } = start;
         // One run of one import at a time across the tabs of the browser (re-review 4).
@@ -260,6 +264,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
         return locked.value;
       } finally {
         running.current = false;
+        setRunningNow(false);
       }
     },
     [storage, writes, queue, confirmer, pauseMs, locks, session],
@@ -316,7 +321,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     last.current = undefined;
   }, []);
 
-  return { state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear };
+  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear };
 }
 
 export type ImportRunner = ReturnType<typeof useImportRun>;

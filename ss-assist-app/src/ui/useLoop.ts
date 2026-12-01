@@ -454,6 +454,15 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     return true;
   }, []);
 
+  // "Start" in the subject bar: the start cards take the proposal column again. While any loop runs, the panel stays,
+  // as for showImport. It returns false when it does nothing. The proposals of the session stay.
+  const showStart = useCallback((): boolean => {
+    if (!mounted.current || running.current || viewRef.current.kind === "running") return false;
+    viewToken.current += 1;
+    setView({ kind: "empty" });
+    return true;
+  }, []);
+
   return {
     messages,
     draft,
@@ -477,6 +486,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     showIngest,
     showExport,
     showImport,
+    showStart,
   };
 }
 

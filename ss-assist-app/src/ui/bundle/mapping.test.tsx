@@ -147,6 +147,37 @@ describe("The mapping review", () => {
     expect(proposalPanel().getByRole("button", { name: "Download the import map" })).toBeTruthy();
   });
 
+  // Slice 7 Task 16, review O1: the run waits for the lock of the browser before its Confirm starts. Start and
+  // Import a bundle are off for that wait too.
+  it("keeps Start and Import a bundle off while the run waits for its lock", async () => {
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const locks = {
+      request: async <T,>(name: string, _options: { ifAvailable: true }, callback: (lock: { name: string } | null) => Promise<T>): Promise<T> => {
+        await gate;
+        return callback({ name });
+      },
+    };
+    Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+    try {
+      await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], [{ id: 1003, name: "Synth Postcodes" }], { columns: { 1003: SYNTH_COLUMNS } });
+      fireEvent.click(proposalPanel().getByRole("button", { name: "Build the proposal" }));
+      fireEvent.click(proposalPanel().getByRole("button", { name: /^Confirm/ }));
+      const startButton = () => screen.getByRole("button", { name: "Start" });
+      const importButton = () => screen.getByRole("button", { name: "Import a bundle" });
+      await waitFor(() => expect(startButton().hasAttribute("disabled")).toBe(true));
+      expect(importButton().hasAttribute("disabled")).toBe(true);
+      open();
+      await proposalPanel().findByRole("list", { name: "Result" }, { timeout: 5000 });
+      await waitFor(() => expect(startButton().hasAttribute("disabled")).toBe(false));
+      expect(importButton().hasAttribute("disabled")).toBe(false);
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
+  });
+
   it("lists the reads of the target in Context, and what Assist cannot read", async () => {
     await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], []);
     const context = within(screen.getByRole("list", { name: "Sources" }));

@@ -441,5 +441,15 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     [changeBase],
   );
 
-  return { subject, status, openedSet, editBase, currentBase, isOpenBase, isRetired, retireBase, replaceBase, open, changeVersion };
+  // "Start" in the subject bar: no scheme is open after it. A later reply of an earlier open is dropped.
+  // A retired base stays retired.
+  const clear = useCallback(() => {
+    latest.current += 1;
+    setSubject(undefined);
+    setStatus("opening");
+    setOpenedSet(undefined);
+    changeBase(undefined);
+  }, [changeBase]);
+
+  return { subject, status, openedSet, editBase, currentBase, isOpenBase, isRetired, retireBase, replaceBase, open, changeVersion, clear };
 }
