@@ -81,6 +81,20 @@ export type ClientDetail = CaseClient & {
 
 const DETAIL_FIELDS = ["phoneNo", "address1", "address2", "townCity", "county", "postcode", "businessDescription", "mobileNumber", "dateOfBirth"] as const;
 
+// Checks the reply of GET /clients/{id} for the client clientId, as parseClient does, and reads the fields of a ClientRow
+// too: ClientRef and BadClient (CL/Models/Client.cs:71-72). It is the pick of the ClientId of a quote request (slice 5
+// Task 23). An absent clientRef is null, and an absent badClient is false. Another type gives undefined. It never throws.
+export function parseClientRow(json: unknown, clientId: number): ClientRow | undefined {
+  const base = parseClient(json, clientId);
+  if (base === undefined) return undefined;
+  const value = json as Record<string, unknown>;
+  const clientRef = Object.prototype.hasOwnProperty.call(value, "clientRef") ? value.clientRef : null;
+  const badClient = Object.prototype.hasOwnProperty.call(value, "badClient") ? value.badClient : false;
+  if (clientRef !== null && typeof clientRef !== "string") return undefined;
+  if (typeof badClient !== "boolean") return undefined;
+  return { ...base, clientRef, badClient };
+}
+
 // Checks the reply of GET /clients/{id} for the client clientId, as parseClient does, and reads the other fields too.
 // Each field must be a string or null. An absent field is null. It never throws.
 export function parseClientDetail(json: unknown, clientId: number): ClientDetail | undefined {

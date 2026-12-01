@@ -1,5 +1,6 @@
 import type { ApiClient, ApiResult } from "./api";
 import { escapeLike } from "./clients";
+import { isId } from "./schemes";
 
 // The agent picker of a new business quote (slice 5 Task 14, spec A2). GET only. Source: ../SchemeServe.Core.
 // AG is SchemeServe.AgentsApi.
@@ -8,6 +9,10 @@ import { escapeLike } from "./clients";
 //   (AG/Models/AgentQueryOptions.cs:8-14). Core matches Name or FullTextSearch with LIKE %text% (AG/DAL/AgentsDb.cs:55-59).
 //   A master user gets the agents of the master account. Any other user gets only the own account (AgentsDb.cs:63-71).
 // - Each item is an AgentListItem (AG/Models/AgentListItem.cs:7-18). AccountId is not sent. AgentId is.
+// - GET /agents/{id} (AG/Controllers/AgentsController.cs:55-60): the GetSingle of CrudController
+//   (BaseApi/Controllers/CrudController.cs:48-73). Core gives 404 when the agent is not found or not permitted, and 403
+//   when the access check fails. The reply is an Agent (AG/Models/Agent.cs:87-97, with AgentBase at :10-45). AgentId is
+//   set from AccountId (AG/BLL/AgentTranslationService.cs:23). Name, AccountRef, and BadBroker come from AgentBase.
 // The search text and the agent names stay in memory with the caller.
 
 // One page. PageOptions.MAX_SIZE is 100 (Core.Data/DataStructures/PageOptions.cs:25).
@@ -58,4 +63,18 @@ export async function listAgents(api: ApiClient, text: string): Promise<ApiResul
     agents.push(agent);
   }
   return { ok: true, status: result.status, data: { agents, more: data.totalItemCount > agents.length } };
+}
+
+export function agentPath(agentId: number): string {
+  return `/agents/${agentId}`;
+}
+
+// One agent, for the agent named by a quote request (slice 5 Task 23). A reply that does not parse, or that names
+// another agent, is bad-json.
+export async function getAgent(api: ApiClient, agentId: number): Promise<ApiResult<AgentRow>> {
+  if (!isId(agentId)) return { ok: false, kind: "bad-path" };
+  const result = await api.get(agentPath(agentId));
+  if (!result.ok) return result;
+  const agent = toAgent(result.data);
+  return agent !== undefined && agent.agentId === agentId ? { ok: true, status: result.status, data: agent } : { ok: false, kind: "bad-json", status: result.status };
 }

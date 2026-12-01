@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { listAgents, type AgentRow } from "../../client/agents";
-import { createApiClient } from "../../client/api";
+import { getAgent, listAgents, type AgentRow } from "../../client/agents";
+import { createApiClient, type ApiFailureKind, type ApiResult } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
+import { getClientRow } from "../../client/clients";
 import { getScheme } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
 import type { ClientRow } from "../../domain/case/clients";
@@ -47,6 +48,11 @@ import type { Ingest } from "./useIngest";
 // (proposed-client.ts). When the proposal shows, Assist searches the clients once for each proposed name, and shows the
 // matches with a Pick button. It never picks a client. A name of TEMP, or of spaces only, blocks Confirm with no pick.
 // After the quote, the step reads the new client and names each field that the platform made differently.
+// Slice 5 Task 23: a new business quote request can name ClientId and AgentId. Assist reads each one once, when the body
+// is read, and picks it. The proposal waits for the reads. The person can leave out a read that does not end. A 404 or
+// another failure gives a note, and no pick, so no id goes in the body. Core gives 404 also for an id that the user may
+// not see (CrudController.cs:54-59). The person can change or clear each pick. A pick or a clear removes the note of the
+// row. The reset for a new submission runs before the reads.
 
 export const QUOTE_WRITE_TEXT = {
   agentsFailed: "Assist could not read the agents.",
@@ -57,7 +63,38 @@ export const QUOTE_WRITE_TEXT = {
   attachFailed: "The attach failed, so no file is on the case.",
   attachUnknown: "The attach has an unknown outcome. Check the documents of the case.",
   attachNotRun: "The attach did not run, so no file is on the case.",
+  // The reads of the ClientId and the AgentId of a quote request (slice 5 Task 23).
+  prefillReading: (what: PrefillWhat, id: number) => `Assist reads ${what} ${id} of the quote request.`,
+  prefillNotFound: (what: PrefillWhat, id: number, environment: string) =>
+    `${what === "client" ? "Client" : "Agent"} ${id} does not exist on ${environment}, or you cannot see it. Assist left it out.`,
+  prefillFailed: (what: PrefillWhat, id: number) => `Assist could not read ${what} ${id}, so Assist left it out.`,
+  leaveOut: "Leave out",
+  prefillLeaveOut: (what: PrefillWhat, id: number) => `Leave out ${what} ${id}`,
 } as const;
+
+export type PrefillWhat = "client" | "agent";
+
+function noteView(what: PrefillWhat, prefill: Prefill, leaveOut: () => void): PickNoteView | null {
+  if (prefill.note === null) return null;
+  if (!prefill.reading) return { text: prefill.note };
+  return { text: prefill.note, leaveOut: { label: QUOTE_WRITE_TEXT.prefillLeaveOut(what, prefill.id), run: leaveOut } };
+}
+
+// The read of the ClientId or the AgentId of a quote request. note is the text that the pick row shows, or null.
+export type Prefill = { reading: boolean; id: number; note: string | null };
+
+const NO_PREFILL: Prefill = { reading: false, id: 0, note: null };
+
+// The note that the pick row shows. With a read open, leaveOut stops the use of that read.
+export type PickNoteView = { text: string; leaveOut?: { label: string; run: () => void } };
+
+// The note of a failed read. A 404 says that the id does not exist on the environment.
+function prefillFailure(what: PrefillWhat, id: number, environment: string, result: { kind: ApiFailureKind | "unexpected"; status?: number }): string {
+  if (result.kind === "http" && result.status === 404) return QUOTE_WRITE_TEXT.prefillNotFound(what, id, environment);
+  const base = QUOTE_WRITE_TEXT.prefillFailed(what, id);
+  if (result.kind === "unexpected") return `${base} ${QUOTE_WRITE_TEXT.unexpected}`;
+  return failureReason(base, result.kind, result.status);
+}
 
 export type AgentSearch =
   | { kind: "none" }
@@ -130,7 +167,14 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   // The effective date of an adjustment, after the person changed it. Null: the date of the fact, or none.
   const [dateSet, setDateSet] = useState<string | null>(null);
   const [details, setDetails] = useState<ReadonlyMap<string, QuoteRunDetail>>(() => new Map());
+  const [clientPrefill, setClientPrefill] = useState<Prefill>(NO_PREFILL);
+  const [agentPrefill, setAgentPrefill] = useState<Prefill>(NO_PREFILL);
   const agentRequest = useRef(0);
+  // The count of each prefill read. A pick, a clear, or a new submission makes an open read stale.
+  const clientPrefillRequest = useRef(0);
+  const agentPrefillRequest = useRef(0);
+  // The submission whose ids Assist read. Assist reads them once for each submission.
+  const prefilled = useRef<unknown>(undefined);
   // The proposed name of the last automatic client search. Assist searches once for each name.
   const autoSearched = useRef<string | null>(null);
   const mounted = useRef(false);
@@ -155,8 +199,12 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     if (lastSubmission.current === submission) return;
     lastSubmission.current = submission;
     agentRequest.current += 1;
+    clientPrefillRequest.current += 1;
+    agentPrefillRequest.current += 1;
     setClient(null);
     setAgent(null);
+    setClientPrefill(NO_PREFILL);
+    setAgentPrefill(NO_PREFILL);
     setAgentSearch({ kind: "none" });
     setConfirmed(null);
     // The attach of a quote request is off by default. The person can turn it on (quote request plan, question 1).
@@ -165,6 +213,75 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setDateSet(null);
     autoSearched.current = null;
   }, [submission]);
+
+  // The reads of the ClientId and the AgentId of a new business quote request. This effect comes after the reset above,
+  // so the reset of the same submission does not clear the picks. Each read runs once for each submission.
+  const request = quote !== null && quote.adjustment === undefined && writable ? submission?.request : undefined;
+  useEffect(() => {
+    if (submission === null || prefilled.current === submission) return;
+    prefilled.current = submission;
+    if (request === undefined) return;
+    const read = <T,>(
+      what: PrefillWhat,
+      id: number,
+      counter: { current: number },
+      setPrefill: (value: Prefill) => void,
+      run: () => Promise<ApiResult<T>>,
+      pick: (data: T) => void,
+    ) => {
+      const count = ++counter.current;
+      setPrefill({ reading: true, id, note: QUOTE_WRITE_TEXT.prefillReading(what, id) });
+      const isCurrent = () => mounted.current && count === counter.current && session.current() === session.identity;
+      void (async () => {
+        let result: ApiResult<T> | { ok: false; kind: "unexpected" };
+        try {
+          result = await run();
+        } catch (error) {
+          if (error instanceof StaleSessionError) return;
+          result = { ok: false, kind: "unexpected" };
+        }
+        if (!result.ok && (result.kind === "session-ended" || result.kind === "signed-out")) {
+          if (mounted.current) endedRef.current();
+          return;
+        }
+        if (!isCurrent()) return;
+        if (result.ok) {
+          pick(result.data);
+          setPrefill(NO_PREFILL);
+          return;
+        }
+        setPrefill({ reading: false, id, note: prefillFailure(what, id, environment, result) });
+      })();
+    };
+    const { clientId, agentId } = request;
+    if (clientId !== undefined) {
+      read("client", clientId, clientPrefillRequest, setClientPrefill, () => getClientRow(api, clientId), setClient);
+    }
+    if (agentId !== undefined) read("agent", agentId, agentPrefillRequest, setAgentPrefill, () => getAgent(api, agentId), setAgent);
+  }, [submission, request, api, session, environment]);
+
+  // A pick or a clear by the person makes an open read of the quote request stale. Its result is not used. The note of
+  // the row goes.
+  const pickClient = useCallback((value: ClientRow | null) => {
+    clientPrefillRequest.current += 1;
+    setClientPrefill(NO_PREFILL);
+    setClient(value);
+  }, []);
+  const pickAgent = useCallback((value: AgentRow | null) => {
+    agentPrefillRequest.current += 1;
+    setAgentPrefill(NO_PREFILL);
+    setAgent(value);
+  }, []);
+  // Leave out: the open read becomes stale, no pick is set, and the proposal shows.
+  const leaveOutClient = useCallback(() => {
+    clientPrefillRequest.current += 1;
+    setClientPrefill(NO_PREFILL);
+  }, []);
+  const leaveOutAgent = useCallback(() => {
+    agentPrefillRequest.current += 1;
+    setAgentPrefill(NO_PREFILL);
+  }, []);
+  const prefillReading = clientPrefill.reading || agentPrefill.reading;
 
   // The file of step 2: the original file of a converted drop, or else the submission's own name and its text. It stays
   // in memory.
@@ -222,8 +339,9 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const effectiveDate = dateSet ?? adjustment?.effectiveFact ?? "";
 
   // The input of the proposal: only with the check Valid for the current body.
+  // The proposal waits for the reads of the ids of a quote request.
   const input: WriteInput | null = useMemo(() => {
-    if (quote === null || check.kind !== "valid") return null;
+    if (quote === null || check.kind !== "valid" || prefillReading) return null;
     const attach = file === null ? undefined : { fileName: file.name, bytes: file.content.size, visibleToAgentsAndClients: visible };
     if (quote.adjustment?.purpose === "renewal") {
       const { caseId, caseRecordId, changes, inceptionQuestions } = quote.adjustment;
@@ -253,7 +371,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     if (agent !== null) value.agentId = agent.agentId;
     if (attach !== undefined) value.attach = attach;
     return { kind: "quote", input: value };
-  }, [quote, check, client, agent, file, visible, effectiveDate, proposed]);
+  }, [quote, check, client, agent, file, visible, effectiveDate, proposed, prefillReading]);
 
   const built = useMemo(() => {
     if (input === null || !writable) return null;
@@ -372,13 +490,17 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     clientSearch: clientSearch.state.search,
     autoClientSearch: autoClientSearch.state.search,
     searchClients: clientSearch.search,
-    pickClient: setClient,
-    clearClient: () => setClient(null),
+    pickClient,
+    clearClient: () => pickClient(null),
+    // The note of the read of the ClientId of a quote request, or null.
+    clientNote: noteView("client", clientPrefill, leaveOutClient),
     agent,
     agentSearch,
     searchAgents: (text: string) => void searchAgents(text),
-    pickAgent: setAgent,
-    clearAgent: () => setAgent(null),
+    pickAgent,
+    clearAgent: () => pickAgent(null),
+    // The note of the read of the AgentId of a quote request, or null.
+    agentNote: noteView("agent", agentPrefill, leaveOutAgent),
   };
 }
 

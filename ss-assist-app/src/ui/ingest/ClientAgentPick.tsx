@@ -3,7 +3,7 @@ import type { AgentRow } from "../../client/agents";
 import type { ClientRow } from "../../domain/case/clients";
 import { hasValue, PROPOSED_CLIENT_FIELDS, PROPOSED_CLIENT_TEXT, type ProposedClientResult } from "../../domain/quote/proposed-client";
 import { CLIENT_SEARCH_TEXT, clientName, type ClientSearchResult } from "../case/useClientSearch";
-import { QUOTE_WRITE_TEXT, type AgentSearch } from "./useQuoteWrite";
+import { QUOTE_WRITE_TEXT, type AgentSearch, type PickNoteView } from "./useQuoteWrite";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // "Who the quote is for", artboard S06: the client and the agent of a new business quote. Spec A2 and A3.
@@ -14,6 +14,8 @@ import { WorkingLine } from "../parts/WorkingLine";
 // Slice 5 Task 20: with no client picked, the row shows the new client card: the fields that the platform sets from the
 // answers, with a value. The card has no edit control. It follows a changed answer, and it is locked after Confirm.
 // The matches of the automatic search show under it, each with a Pick button.
+// Slice 5 Task 23: each row shows the note of the read of the ClientId or the AgentId of a quote request. While the
+// read is open, the note has a Leave out button. A picked client or agent shows its bad client or bad broker mark.
 
 export const PICK_TEXT = {
   title: "Who the quote is for",
@@ -152,12 +154,30 @@ export type ClientAgentPickProps = {
   onClientSearch: (text: string) => void;
   onClientPick: (client: ClientRow) => void;
   onClientClear: () => void;
+  // The note of the read of the ClientId of a quote request (slice 5 Task 23).
+  clientNote?: PickNoteView | null;
   agent: AgentRow | null;
   agentSearch: AgentSearch;
   onAgentSearch: (text: string) => void;
   onAgentPick: (agent: AgentRow) => void;
   onAgentClear: () => void;
+  // The note of the read of the AgentId of a quote request (slice 5 Task 23).
+  agentNote?: PickNoteView | null;
 };
+
+function PickNote({ note, locked }: { note: PickNoteView | null | undefined; locked: boolean }) {
+  if (!note) return null;
+  return (
+    <p className="proposal-part__text">
+      {note.text}{" "}
+      {note.leaveOut && !locked && (
+        <button type="button" className="small-button" aria-label={note.leaveOut.label} onClick={note.leaveOut.run}>
+          {QUOTE_WRITE_TEXT.leaveOut}
+        </button>
+      )}
+    </p>
+  );
+}
 
 export function ClientAgentPick(props: ClientAgentPickProps) {
   const { locked, viaAgent, client, agent } = props;
@@ -182,6 +202,7 @@ export function ClientAgentPick(props: ClientAgentPickProps) {
       <h3 className="manual-form__heading">{PICK_TEXT.title}</h3>
       <div role="group" aria-label={PICK_TEXT.client} className="quote-pick__row">
         <p className="quote-pick__name">{PICK_TEXT.client}</p>
+        <PickNote note={props.clientNote} locked={locked} />
         {newClient !== null ? (
           <>
             <p className="proposal-part__text">{noMatch ? PICK_TEXT.noMatchCreates : PICK_TEXT.noneCreates}</p>
@@ -197,6 +218,7 @@ export function ClientAgentPick(props: ClientAgentPickProps) {
         ) : (
           <>
             <p className="proposal-part__strong">{clientLabel(client)}</p>
+            {client.badClient && <span className="quote-pick__flag">{PICK_TEXT.badClient}</span>}
             <p className="proposal-part__text">{PICK_TEXT.pickedClient}</p>
           </>
         )}
@@ -222,12 +244,14 @@ export function ClientAgentPick(props: ClientAgentPickProps) {
       </div>
       <div role="group" aria-label={PICK_TEXT.agent} className="quote-pick__row">
         <p className="quote-pick__name">{PICK_TEXT.agent}</p>
+        <PickNote note={props.agentNote} locked={locked} />
         {viaAgent === true && <p className="proposal-part__text">{PICK_TEXT.viaAgent}</p>}
         {agent === null ? (
           <p className="proposal-part__text">{PICK_TEXT.noAgent}</p>
         ) : (
           <>
             <p className="proposal-part__strong">{agentLabel(agent)}</p>
+            {agent.badBroker && <span className="quote-pick__flag">{PICK_TEXT.badBroker}</span>}
             <p className="proposal-part__text">{PICK_TEXT.pickedAgent}</p>
           </>
         )}
