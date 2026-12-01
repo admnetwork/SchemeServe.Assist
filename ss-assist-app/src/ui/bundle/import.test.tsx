@@ -290,14 +290,20 @@ describe("Load a later batch", () => {
     fireEvent.change(proposalPanel().getByLabelText("Import map file"), { target: { files: [new File([file.bytes.slice()], file.name, { type: "application/json" })] } });
   }
 
-  it("accepts the manifest with a subset of the batch files whose earlier batches are loaded", async () => {
+  it("accepts a subset whose earlier batches are loaded, does not call it whole, and names each batch file not loaded (review R1)", async () => {
     await start("dev");
     await openImport();
     const bundle = await syntheticBundle();
     bundle.delete("rules-1.json");
     load(filesOf(bundle));
     await proposalPanel().findByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` });
-    expect(proposalPanel().getByRole("button", { name: "Map to dev" }).hasAttribute("disabled")).toBe(false);
+    const panel = proposalPanel();
+    expect(panel.queryByText("The whole bundle passed every check against its manifest.")).toBeNull();
+    expect(panel.getByText("The loaded batch files passed every check against the manifest. 1 batch file is not loaded and not done in the import map: rules-1.json.")).toBeTruthy();
+    expect(panel.getByRole("checkbox", { name: "Import only these batches" })).toBeTruthy();
+    expect(panel.getByRole("button", { name: "Map to dev" }).hasAttribute("disabled")).toBe(false);
+    expect(await screen.findByText(/^The loaded batch files passed every check: 3 of 4 batch files, from labs\. rules-1\.json is not loaded and not done in the import map\./)).toBeTruthy();
+    expect(screen.queryByText(/^The bundle is whole/)).toBeNull();
   });
 
   it("accepts a zip that holds only the later batch, when the stored import map records its earlier batches as done", async () => {
@@ -307,6 +313,8 @@ describe("Load a later batch", () => {
     localStorage.setItem(importMapStorageKey(BUNDLE_ID, "dev"), JSON.stringify(doneMap(bundle, ["lookups-1.json", "lookups-2.json", "question-set-1.json"])));
     load([new File([zipBundle(onlyRules(bundle)).slice()], "later.zip", { type: "application/zip" })]);
     await proposalPanel().findByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` });
+    expect(proposalPanel().getByText("The loaded batch files passed every check against the manifest. The import map records every other batch as done.")).toBeTruthy();
+    expect(proposalPanel().queryByRole("checkbox", { name: "Import only these batches" })).toBeNull();
   });
 
   it("names each missing earlier batch, then accepts the batch after the person loads the import map file", async () => {
@@ -316,7 +324,7 @@ describe("Load a later batch", () => {
     load(filesOf(onlyRules(bundle)));
     await proposalPanel().findByRole("heading", { name: "Assist cannot use this bundle" });
     const problem = within(proposalPanel().getByRole("listitem", { name: "An earlier batch is missing" }));
-    expect(problem.getByText(/needs lookups-1\.json, lookups-2\.json, and question-set-1\.json/)).toBeTruthy();
+    expect(problem.getByText(/needs lookups-1\.json, lookups-2\.json and question-set-1\.json/)).toBeTruthy();
     loadMap(doneMap(bundle, ["lookups-1.json", "lookups-2.json", "question-set-1.json"]));
     await proposalPanel().findByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` });
     expect(localStorage.getItem(importMapStorageKey(BUNDLE_ID, "dev"))).not.toBeNull();

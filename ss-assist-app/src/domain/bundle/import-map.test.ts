@@ -143,3 +143,15 @@ describe("the done batches of the import map (Task 12)", () => {
     expect(mergeImportMaps(stored, emptyImportMap("b-1", "labs"))).toBeUndefined();
   });
 });
+
+// Review O4 of Task 12: one batch file with two hashes is a conflict.
+describe("a done batch with another hash", () => {
+  const rules = { file: "rules-1.json", sha256: "a".repeat(64) };
+  const other = { file: "rules-1.json", sha256: "b".repeat(64) };
+
+  it("refuses a second hash for one file, in the map and in a merge", () => {
+    const map = addDoneBatch(emptyImportMap("b-1", "dev"), rules);
+    expect(() => addDoneBatch(map, other)).toThrow();
+    expect(mergeImportMaps(map, addDoneBatch(emptyImportMap("b-1", "dev"), other))).toBeUndefined();
+  });
+});

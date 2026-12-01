@@ -317,7 +317,7 @@ describe("The scheme step of the import proposal (Task 10a)", () => {
 // scheme and offers no name or insurer edit, because no step creates the scheme.
 describe("The proposal of a later batch", () => {
   it("names the scheme of the import map, with no name field and no insurer edit", () => {
-    const built: ImportPlan = { ...plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), later: { schemeId: 70002, schemeName: "Synth Home" } };
+    const built: ImportPlan = { ...plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), later: { schemeId: 70002, schemeName: "Synth Home", insurers: [1007] } };
     renderProposal(built);
     expect(screen.getByText("This import adds to the scheme Synth Home (id 70002) on dev, which an earlier run of this bundle created. The import map gives every id of the earlier batches.")).toBeTruthy();
     expect(screen.queryByLabelText("Name of the new scheme")).toBeNull();
@@ -325,8 +325,74 @@ describe("The proposal of a later batch", () => {
   });
 
   it("says in the conversation that Confirm adds to the scheme of the import map", () => {
-    const built: ImportPlan = { ...plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), later: { schemeId: 70002, schemeName: "Synth Home" } };
+    const built: ImportPlan = { ...plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), later: { schemeId: 70002, schemeName: "Synth Home", insurers: [1007] } };
     expect(built.ready).toBe(true);
     expect(proposalReply(built, "dev")).toMatch(/Your Confirm adds the loaded batches to scheme 70002, which an earlier run created\. I wrote nothing\.$/);
+  });
+});
+
+// Review R1 and O2 of Task 12: Build the proposal waits for the person's choice when a batch file is not loaded, and a
+// load of an import map file drops the built proposal.
+describe("The proposal of a subset", () => {
+  function subsetFiles(): Map<string, Uint8Array> {
+    const byUnit = new Map(MANIFEST.units.map((unit) => [unitKeyText(unit), unit.batch]));
+    const map = new Map<string, Uint8Array>();
+    for (const batch of MANIFEST.batches) {
+      if (batch.file === "rules-2.json") continue;
+      const records = RECORDS.filter(({ unit }) => byUnit.get(unitKeyText(unit)) === batch.file);
+      map.set(batch.file, encodeBatchFile(MANIFEST.bundleId, batch.file, records));
+    }
+    return map;
+  }
+  const state = { status: "checked" as const, files: subsetFiles(), check: { problems: [], manifest: MANIFEST }, notLoaded: ["rules-2.json"], format: undefined, readAt: "2026-11-30T10:00:00Z" };
+  const runner = (mapFile?: { ok: boolean; text: string }) => ({
+    state: { status: "idle" as const },
+    map: undefined,
+    saved: true,
+    missing: [],
+    mapFile,
+    later: undefined,
+    show: () => {},
+    readLater: async () => {},
+    start: async () => undefined,
+    recreate: async () => undefined,
+    download: () => {},
+    downloadResult: () => {},
+    forget: () => {},
+  });
+  const panel = (mapFile?: { ok: boolean; text: string }) => (
+    <ImportPanel
+      environment="dev"
+      state={state as never}
+      onLoad={() => {}}
+      mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
+      review={reviewOf([...RESOLVING])}
+      onMap={() => {}}
+      onChoose={() => {}}
+      accountId={4471}
+      runner={runner(mapFile) as never}
+      onLoadMap={() => {}}
+    />
+  );
+
+  it("keeps Build the proposal off until the person chooses to import only the loaded batches", () => {
+    render(panel());
+    const build = screen.getByRole("button", { name: "Build the proposal" }) as HTMLButtonElement;
+    expect(build.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Import only these batches" }));
+    expect((screen.getByRole("button", { name: "Build the proposal" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const steps = within(screen.getByRole("list", { name: "Steps" }));
+    expect(steps.queryByText(/rules-2\.json/)).toBeNull();
+    expect(screen.getAllByText(/rules-2\.json/).length).toBeGreaterThan(0);
+  });
+
+  it("drops the built proposal after a load of an import map file", () => {
+    const { rerender } = render(panel());
+    fireEvent.click(screen.getByRole("checkbox", { name: "Import only these batches" }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(screen.getByRole("list", { name: "Steps" })).toBeTruthy();
+    rerender(panel({ ok: true, text: "Assist loaded the import map." }));
+    expect(screen.queryByRole("list", { name: "Steps" })).toBeNull();
   });
 });
