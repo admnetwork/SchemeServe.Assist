@@ -129,6 +129,18 @@ describe("The create of a held lookup", () => {
     expect(chosen).toEqual([["lookup-40", { kind: "create" }]]);
   });
 
+  it("says that the import creates it with its rows after a click on Create it from the bundle", () => {
+    const row = renderRow(heldRow({ byName: "matched", choice: { kind: "create" }, chosen: true }));
+    expect(row.getByText("The import creates it with its 5 rows.")).toBeTruthy();
+    expect(row.getByRole("button", { name: "Create it empty instead (no rows)" })).toBeTruthy();
+  });
+
+  it("offers no empty create for a held lookup with no rows", () => {
+    const row = renderRow(heldRow({ rowCount: 0, reason: "No lookup with this name on dev. The import creates it with its columns and no rows." }));
+    expect(row.getByText("No lookup with this name on dev. The import creates it with its columns and no rows.")).toBeTruthy();
+    expect(row.queryByRole("button", { name: "Create it empty instead (no rows)" })).toBeNull();
+  });
+
   it("keeps the buttons of a reference-only lookup", () => {
     const { chosen: _chosen, ...reference } = lookupRow(1);
     render(

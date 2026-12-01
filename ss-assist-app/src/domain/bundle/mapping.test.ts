@@ -5,6 +5,7 @@ import {
   buildMappings,
   bundleRecords,
   columnReadsNeeded,
+  heldCreateText,
   insurerFieldProblems,
   pendingColumnReads,
   reviewMappings,
@@ -249,6 +250,32 @@ describe("buildMappings", () => {
     expect(created.state).toBe("create");
     expect(created.rowCount).toBe(5);
     expect(created.reason).toBe("No lookup with this name on dev. The import creates it with its 5 rows.");
+  });
+
+  it("says how the import creates a held lookup, by its row count", () => {
+    expect(heldCreateText(undefined)).toBe("The import creates it with its rows.");
+    expect(heldCreateText(1)).toBe("The import creates it with its 1 row.");
+    expect(heldCreateText(0)).toBe("The import creates it with its columns and no rows.");
+    expect(heldCreateText(5)).toBe("The import creates it with its 5 rows.");
+  });
+
+  it("says that a held lookup with no rows is created with its columns and no rows", () => {
+    const manifest = manifestOf({ references: [{ kind: "lookup", sourceId: 41, name: "Synth Bare", held: true }] });
+    const record: BundleRecord = {
+      unit: { kind: "lookup", sourceId: 41 },
+      sourceIds: [{ path: "dataLookupId", idKind: "lookup", sourceId: 41 }],
+      body: { displayName: "Synth Bare", columns: [{ position: 0, name: "Key", dataType: "nvarchar" }], rows: [] },
+    };
+    const created = find(buildMappings(manifest, [record], targetOf()), "lookup", 41);
+    expect(created.rowCount).toBe(0);
+    expect(created.reason).toBe("No lookup with this name on dev. The import creates it with its columns and no rows.");
+  });
+
+  it("says that the import creates a held lookup with its rows when the bundle holds no lookup record", () => {
+    const manifest = manifestOf({ references: [{ kind: "lookup", sourceId: 40, name: "Synth New", held: true }] });
+    const created = find(buildMappings(manifest, [], targetOf()), "lookup", 40);
+    expect(created.rowCount).toBeUndefined();
+    expect(created.reason).toBe("No lookup with this name on dev. The import creates it with its rows.");
   });
 
   it("matches a reference-only lookup only with the same columns", () => {
