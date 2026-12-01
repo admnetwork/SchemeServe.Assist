@@ -1464,7 +1464,7 @@ Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. 
 
 #### Task 20: Propose the new client
 
-Status: planned 2026-12-01. Nic decided on 2026-11-30: when no client matches the submission, Assist proposes the new client from the submission, and only Confirm creates it. On 2026-12-01 Nic agreed that Assist does not call `POST /clients` for this (spec A3 stays).
+Status: built, not merged (branch `feat/slice-5-propose-new-client`, 2026-12-01). Planned 2026-12-01. Nic decided on 2026-11-30: when no client matches the submission, Assist proposes the new client from the submission, and only Confirm creates it. On 2026-12-01 Nic agreed that Assist does not call `POST /clients` for this (spec A3 stays).
 
 **Facts from Core** (`../SchemeServe.Core`, QA is `SchemeServe.QuoteApi`, CL is `SchemeServe.ClientsApi`):
 - `POST /clients` is the `Post` of `CrudController` (`BaseApi/Controllers/CrudController.cs:150-182`). It has no validation and no duplicate check. The data layer only sets a unique client reference (`CL/DAL/ClientsData.cs:38-44`, `:94-113`).
@@ -1481,13 +1481,26 @@ Status: planned 2026-12-01. Nic decided on 2026-11-30: when no client matches th
 4. **Read back.** After a new quote, Assist reads the client of the new case (`GET /clients/{id}`, `src/client/clients.ts`) and compares the fields with the card. A difference shows in the result as "The platform made the client differently: <field>". It does not change done, held, or failed.
 
 **Acceptance criteria:**
-- [ ] `proposedClient` has a test for each branch of `:1130-1236`: address with and without postcode, contact name, contact name with no answer, company name, no name, date of birth that parses and that does not, email, phone, mobile, business description.
-- [ ] Confirm is blocked with `client-temp` or `client-blank-name` and no pick, and is not blocked after a pick.
-- [ ] One search goes with the proposed name. No search goes with no name. No automatic pick.
-- [ ] The card shows only fields with a value, and follows a changed answer.
-- [ ] The read-back shows a field that differs, and shows nothing when all fields agree.
-- [ ] No `POST /clients` in `src/`.
-- [ ] No case or client data in a test or a doc: synthetic names only.
+- [x] `proposedClient` has a test for each branch of `:1130-1236`: address with and without postcode, contact name, contact name with no answer, company name, no name, date of birth that parses and that does not, email, phone, mobile, business description.
+- [x] Confirm is blocked with `client-temp` or `client-blank-name` and no pick, and is not blocked after a pick.
+- [x] One search goes with the proposed name. No search goes with no name. No automatic pick.
+- [x] The card shows only fields with a value, and follows a changed answer.
+- [x] The read-back shows a field that differs, and shows nothing when all fields agree.
+- [x] No `POST /clients` in `src/`.
+- [x] No case or client data in a test or a doc: synthetic names only.
+
+**Build notes:**
+- The date of birth. Core reads it with `DateTime.TryParse` and the culture of its server (`:1178-1184`). Code reads only `yyyy-MM-dd`, with an optional time, as sure. Empty text, an invalid `yyyy-MM-dd` date, and text with no digit and no month name give no date. Other text, such as `01/05/1980`, gives no date on the card, a note that Assist cannot say which date Core stores, and no compare in the read-back.
+- The email. Core sends it to the Emails API by a second call (`:1226-1234`). It is not a field of the client, so the card shows it, but the read-back does not compare it.
+- The read-back uses a new `getClientDetail` and `parseClientDetail` (`src/client/clients.ts`, `src/domain/case/clients.ts`). They read the name, address, phone, mobile, business description, and date of birth fields. `getClient` and `parseClient` stay as they were. Null and empty read the same in the compare. The date of birth compares by its date part.
+- The read-back runs after a done or held quote with no pick. It reads the client of `clientId` in the record of the reply. A read that fails shows "Assist could not read the new client again." Neither line changes done, held, or failed.
+- The search goes once for each proposed name, so a changed name sends one more search. A name of `TEMP` or of spaces only sends none. The matches show only when the search text is the proposed name, and not while the person uses Find.
+- Before Confirm, the card shows the client of the current answers, also before the check is Valid. After Confirm, it shows the client that the confirmed proposal sent.
+- `QuoteInput` (`useIngest.ts`) now carries the question set, so that `proposedClient` can read the `Client.*` questions.
+- The contact name note and the date of birth note show in the card. They are not proposal issues: a proposal issue that does not block still blocks Confirm with "Assist has no way to apply this proposal".
+- Core's answer lookup (`caseRecord.Answers[...]`) is in the Monolith assembly, which is not in Core's source. The build matches an answer name with no regard to case, as the request answers do (`QuoteApi/Models/Answers.cs:43-68`). A rule that changes a `Client.*` answer before Core creates the client shows as a read-back difference.
+- The new business tests (`new-business.test.tsx`) got a `Client.CompanyName` question with a default, so that a quote with no pick is not blocked by `client-temp`.
+- After the RED commit, two queries of `new-client.test.tsx` changed: a blocked Confirm box shows a disabled button, not no button, and the issue title shows twice (the issue list and the reason of the box).
 
 **Verification:** `pnpm test`, `pnpm build`. Nic: a new business quote on dev for scheme 2313 and 7452 with no client picked shows the card, and the new case has that client.
 **Dependencies:** Task 12 (the quote write and the read-back) and Task 14 (the new business proposal).

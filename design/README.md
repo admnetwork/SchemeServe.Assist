@@ -270,6 +270,7 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 | `S06`, `S07`, `B02` | Client kind "Business". | Core stores no client kind. Mark it as Assist's reading of the answers. |
 | `S07`, `B02` | "The quote is created for this agent." | A master user may name any permitted agent. Others may name only their own account. Show Core's refusal when it comes. |
 | `S07` | Emails go to the agent and to the client's email in the answers. | Core has no email redirect, and sends only when `EmailOnCreation` is set. Use the `C05` text. Do not name recipients. |
+| `S06` | The client row with no pick says only that the platform creates the client. | With no pick, the row shows the new client card: the fields that the platform sets from the answers, with a value, and no edit control. One client search goes with the proposed name, and its matches show with a Pick button. A name of `TEMP` or of spaces only blocks Confirm (slice 5 Task 20). |
 | `S08` | A client name on the case chip. | A case record holds `clientId` only. Show the name only after Assist reads the client. |
 | `S08`, `B02` | The read-back compares every answer sent with the answer stored. | Turn `Today` into its date, and `_Row<n>` into `_Row#<n>`, before the compare. |
 | `S08` | "The platform stores postcodes in capitals." | No source proves it. Show it as Assist's reading. |
