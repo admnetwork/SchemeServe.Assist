@@ -1,5 +1,8 @@
+import type { CoverField } from "../ingest/facts";
 import { characterCount, SUBMISSION_MAX_CHARACTERS } from "../ingest/submission";
-import type { QuoteAnswer } from "./quote-answers";
+import { buildNameIndex } from "../question-set/names";
+import type { QuestionSet } from "../question-set/types";
+import { rowName, type QuoteAnswer } from "./quote-answers";
 
 // A quote request (slice 5 Task 21): the JSON body of a POST /quote/ call, such as a body from Postman. Code reads it
 // with no model call. The shape is Core's NewQuoteRequest (QA/Models/CaseRecordCreation/NewQuoteRequest.cs:10-20), with
@@ -8,7 +11,7 @@ import type { QuoteAnswer } from "./quote-answers";
 // In this task a body with CaseId is refused. Adjustment and renewal bodies come in Task 25.
 // The body and its answers stay in React state only. A refusal holds answer names and ids only, never a value.
 
-// cover holds the cover dates as written. Task 22 checks their form. clientId and agentId are the ids as written, when
+// cover holds the cover dates as written. requestIssues checks their form. clientId and agentId are the ids as written, when
 // they are whole numbers. nullNames are the names of the answers whose value is null. Assist leaves them out.
 export type QuoteRequest = {
   kind: "new-business";
@@ -121,4 +124,96 @@ export function requestNote(request: QuoteRequest): string {
   const read = `${count} ${count === 1 ? "answer" : "answers"} read.`;
   if (request.nullNames.length === 0) return read;
   return `${read} Left out, because the value is null: ${request.nullNames.join(", ")}.`;
+}
+
+// Slice 5 Task 22: the issues that block Confirm. requestIssues runs after the load, because the unknown-name check
+// needs the published set. Each issue has a key. The person can leave out each issue, and undo it, in React state only.
+// An issue holds answer names only, never a value.
+
+// The purpose of the open submission. Task 25 adds the issue of a cover date on a renewal body.
+export type RequestPurpose = "new-business" | "adjustment" | "renewal";
+
+// unknown-name: the set has no such name. cover-date: a cover date that Assist cannot read. same-cell: one body names the
+// same cell as <name>_Row<n> and as <name>_Row#<n>. names holds the _Row<n> name first.
+export type RequestIssue =
+  | { key: string; kind: "unknown-name"; name: string }
+  | { key: string; kind: "cover-date"; field: CoverField }
+  | { key: string; kind: "same-cell"; names: [string, string] };
+
+// The body key of each cover date, for the issue text.
+export const COVER_KEYS: Readonly<Record<CoverField, string>> = { inceptionDate: "InceptionDate", expiryDate: "ExpiryDate" };
+
+const ROW_SUFFIX = /_Row#?\d+$/i;
+const PLAIN_ROW_SUFFIX = /_Row\d+$/i;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MIDNIGHT = /^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.\d+)?Z?$/;
+
+// True when the date is in the calendar.
+function inCalendar(date: string): boolean {
+  const match = DATE.exec(date);
+  if (match === null) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const value = new Date(Date.UTC(year, month - 1, day));
+  return value.getUTCFullYear() === year && value.getUTCMonth() === month - 1 && value.getUTCDate() === day;
+}
+
+// The cover date as yyyy-MM-dd, or null when Assist cannot read it. Assist reads yyyy-MM-dd, and yyyy-MM-ddT00:00:00
+// with an optional fraction and an optional Z. The second form goes out as its date part.
+export function readCoverDate(value: string): string | null {
+  const date = MIDNIGHT.exec(value)?.[1] ?? value;
+  return inCalendar(date) ? date : null;
+}
+
+// The names of a set in lower case: the names of buildNameIndex, and the names that Core's serializer adds.
+function knownNames(set: QuestionSet): Set<string> {
+  const index = buildNameIndex(set);
+  return new Set([...index.entries, ...index.addedByCore].map((entry) => entry.name.toLowerCase()));
+}
+
+// The issues of a read body against the published set, in the order of the body: the names, then the cover dates.
+// purpose is not read yet. Task 25 uses it for the date on a renewal.
+export function requestIssues(request: QuoteRequest, set: QuestionSet, purpose: RequestPurpose): RequestIssue[] {
+  void purpose;
+  const known = knownNames(set);
+  const issues: RequestIssue[] = [];
+  // The _Row<n> name of each cell, by its _Row#<n> form in lower case.
+  const plainRows = new Map<string, string>();
+  for (const { questionName } of request.answers) {
+    if (PLAIN_ROW_SUFFIX.test(questionName)) plainRows.set(rowName(questionName).toLowerCase(), questionName);
+  }
+  for (const { questionName } of request.answers) {
+    if (!known.has(questionName.replace(ROW_SUFFIX, "").toLowerCase())) {
+      issues.push({ key: `name:${questionName.toLowerCase()}`, kind: "unknown-name", name: questionName });
+    }
+    const cell = questionName.toLowerCase();
+    const plain = plainRows.get(cell);
+    if (plain !== undefined && plain.toLowerCase() !== cell) issues.push({ key: `row:${cell}`, kind: "same-cell", names: [plain, questionName] });
+  }
+  for (const field of ["inceptionDate", "expiryDate"] as const) {
+    const value = request.cover[field];
+    if (value !== undefined && readCoverDate(value) === null) issues.push({ key: `date:${field}`, kind: "cover-date", field });
+  }
+  return issues;
+}
+
+// The cover dates to send, as yyyy-MM-dd. A date that Assist cannot read is never sent.
+export function requestCover(request: QuoteRequest): Partial<Record<CoverField, string>> {
+  const cover: Partial<Record<CoverField, string>> = {};
+  for (const field of ["inceptionDate", "expiryDate"] as const) {
+    const value = request.cover[field];
+    const date = value === undefined ? null : readCoverDate(value);
+    if (date !== null) cover[field] = date;
+  }
+  return cover;
+}
+
+// The answer names that leave the draft for the left-out issues. A same-cell issue leaves out the _Row<n> name, because
+// Core drops that form on the write. A cover-date issue leaves out no answer.
+export function leftOutNames(issues: readonly RequestIssue[], leftOut: ReadonlySet<string>): string[] {
+  return issues.flatMap((issue) => {
+    if (!leftOut.has(issue.key)) return [];
+    if (issue.kind === "unknown-name") return [issue.name];
+    if (issue.kind === "same-cell") return [issue.names[0]];
+    return [];
+  });
 }

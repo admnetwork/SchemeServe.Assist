@@ -51,6 +51,8 @@ export type NewBusinessInput = {
   // The facts of the review that are still open (Task 9n): each fact with an issue, and each fact that no question
   // takes, that the person did not mark as not needed. Absent counts as 0.
   openFacts?: number;
+  // The issues of a quote request that the person did not leave out (slice 5 Task 22). Absent counts as 0.
+  openRequestIssues?: number;
   // The attach step. Without it the proposal has step 1 only.
   attach?: AttachChoice;
 };
@@ -74,6 +76,8 @@ export const QUOTE_PROPOSAL_TEXT = {
   openFactsTitle: "Resolve each open fact before Confirm",
   openFactsReason: (count: number) =>
     `${count} ${count === 1 ? "fact is" : "facts are"} open. Each fact with an issue, and each fact that no question takes, needs your resolution.`,
+  requestIssuesTitle: "Leave out each issue of the quote request before Confirm",
+  requestIssuesReason: (count: number) => `${count} ${count === 1 ? "issue of the quote request is" : "issues of the quote request are"} open.`,
 } as const;
 
 // The blocking issue of the open facts of the review (Task 9n, Nic's rule of 2026-11-29: every fact is resolved before
@@ -81,6 +85,12 @@ export const QUOTE_PROPOSAL_TEXT = {
 function openFactIssues(openFacts: number | undefined): Issue[] {
   if (openFacts === undefined || openFacts <= 0) return [];
   return [{ id: "quote:open-facts", title: QUOTE_PROPOSAL_TEXT.openFactsTitle, reason: QUOTE_PROPOSAL_TEXT.openFactsReason(openFacts), blocking: true }];
+}
+
+// The blocking issue of the open issues of a quote request (slice 5 Task 22). None when no issue is open.
+function requestIssueIssues(open: number | undefined): Issue[] {
+  if (open === undefined || open <= 0) return [];
+  return [{ id: "quote:request-issues", title: QUOTE_PROPOSAL_TEXT.requestIssuesTitle, reason: QUOTE_PROPOSAL_TEXT.requestIssuesReason(open), blocking: true }];
 }
 
 // The blocking issue of the new client (slice 5 Task 20): Core would name it TEMP, or give it a name of spaces only. None
@@ -144,6 +154,7 @@ export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSessio
     issues.push({ id: "quote:open-decisions", title: QUOTE_PROPOSAL_TEXT.openTitle, reason: QUOTE_PROPOSAL_TEXT.openReason(input.openDecisions), blocking: true });
   }
   issues.push(...openFactIssues(input.openFacts));
+  issues.push(...requestIssueIssues(input.openRequestIssues));
   issues.push(...newClientIssues(input));
   if (environment === "live") {
     issues.push({ id: "quote:live", title: QUOTE_PROPOSAL_TEXT.liveTitle, reason: QUOTE_PROPOSAL_TEXT.liveReason, blocking: false });

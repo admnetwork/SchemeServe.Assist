@@ -434,8 +434,33 @@ function confirmState(proposal: Proposal, write: QuoteWrite): ConfirmState {
   return { kind: "enabled", onConfirm: write.confirm };
 }
 
-// Part 3, Change. On live, or with a read-only session, the caller does not show it.
-export function QuoteChange({ write }: { write: QuoteWrite }) {
+// The differences from a Postman call (slice 5 spec, "Differences from a Postman call"). The proposal of a quote request
+// shows them once.
+export const POSTMAN_NOTE_TEXT = {
+  label: "Differences from a Postman call",
+  lines: [
+    "Assist sends the scheme defaults for the questions that the body does not answer. A date token such as Today goes out as a date. A placeholder such as - Select - is left out. Postman sends only the body. Core falls back to the default in both cases, so the result is expected to be the same. A rule that reads a placeholder may differ.",
+    "Assist sends _Row#<n> names only. Core drops _Row<n> cells on the write.",
+    "Assist leaves out an answer whose question is out of play. Postman sends it.",
+  ],
+} as const;
+
+function PostmanNote() {
+  return (
+    <div role="note" aria-label={POSTMAN_NOTE_TEXT.label}>
+      <p className="proposal-part__text">{`${POSTMAN_NOTE_TEXT.label}:`}</p>
+      <ul className="quote-step__counts">
+        {POSTMAN_NOTE_TEXT.lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// Part 3, Change. On live, or with a read-only session, the caller does not show it. postmanNote is true for a quote
+// request.
+export function QuoteChange({ write, postmanNote = false }: { write: QuoteWrite; postmanNote?: boolean }) {
   const { proposal } = write;
   const step = proposal?.change.steps[0];
   const attach = proposal?.change.steps.find((entry) => entry.operation === "case.attach-file");
@@ -476,6 +501,7 @@ export function QuoteChange({ write }: { write: QuoteWrite }) {
               ))}
             </ul>
           )}
+          {postmanNote && <PostmanNote />}
           <ol className="step-list" aria-label="Changes">
             {step.operation === "quote.adjust" || step.operation === "quote.renew" ? (
               <CaseStepRow step={step} state={stateOf(results.find((result) => result.n === step.n), true)} write={write} />

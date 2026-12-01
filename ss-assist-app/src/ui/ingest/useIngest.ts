@@ -33,6 +33,7 @@ import {
   type QuoteDraft,
 } from "../../domain/quote/quote-answers";
 import { inPlayDraft } from "../../domain/quote/quote-proposal";
+import { leftOutNames, requestCover, requestIssues, type RequestIssue } from "../../domain/quote/quote-request";
 import { adjustmentDelta, caseDraft, effectiveDateFact, overCase, type AdjustmentChange, type DateCandidate } from "../../domain/quote/adjustment-delta";
 import { parseControlType } from "../../domain/question-set/control-types";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
@@ -146,6 +147,9 @@ export type QuoteInput = {
   openDecisions: number;
   // The facts of the review that are still open (Task 9n). They block Confirm, but not the check.
   openFacts: number;
+  // The issues of a quote request that the person did not leave out (slice 5 Task 22). They block Confirm, but not the
+  // check. Absent counts as 0.
+  openRequestIssues?: number;
   // The question set of the scheme. The proposed new client reads its Client.* questions (slice 5 Task 20).
   set: QuestionSet;
   adjustment?: AdjustmentQuote;
@@ -400,7 +404,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const environment = session.identity.environment;
   const [state, setState] = useState<IngestState>({ kind: "empty" });
-  const [draft, setDraft] = useState<QuoteDraft>(EMPTY_DRAFT);
+  // The draft as the person and code set it. draft below is this draft without the answers that the person left out.
+  const [draftState, setDraft] = useState<QuoteDraft>(EMPTY_DRAFT);
   // The latest reply, the failure of the latest check, the key of the latest check sent, and whether it is in flight.
   const [checked, setChecked] = useState<Checked | null>(null);
   const [failure, setFailure] = useState<{ key: string; text: string } | null>(null);
@@ -420,6 +425,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // The facts that the person marked as not needed (Task 9n, sub-task 4), each with the key of the issues that the mark
   // resolved (review R4). It holds fact ids and issue kinds only, in React state.
   const [notNeeded, setNotNeeded] = useState<ReadonlyMap<string, string>>(new Map());
+  // The keys of the issues of a quote request that the person left out (slice 5 Task 22). React state only.
+  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(() => new Set());
   // The decisions seen since the review opened, with their numbers. An effect saves it after a commit, so a render
   // that React discards uses up no number.
   const [registry, setRegistry] = useState<DecisionRegistry>(() => new Map());
@@ -474,6 +481,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     setPageReads([]);
     setSelected([]);
     setNotNeeded(new Map());
+    setLeftOut(new Set());
     setDeclined(new Set());
     setRegistry(new Map());
     setRetrying(new Set());
@@ -498,6 +506,19 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const today = localDate(new Date());
 
   const quoteType: QuoteType = loaded?.quoteType ?? "FirstPremium";
+  // The issues of a quote request (slice 5 Task 22). They need the published set, so they wait for the load.
+  const request = state.kind === "ready" ? state.submission.request : undefined;
+  const issuesOfRequest: RequestIssue[] = useMemo(
+    () => (loaded && request ? requestIssues(request, loaded.set, loaded.adjust?.purpose ?? "new-business") : []),
+    [loaded, request],
+  );
+  // A left-out answer leaves the draft, so it leaves the body and the proposal. Undo puts it back.
+  const draft: QuoteDraft = useMemo(() => {
+    const names = new Set(leftOutNames(issuesOfRequest, leftOut).map(fold));
+    if (names.size === 0) return draftState;
+    return new Map([...draftState].filter(([name]) => !names.has(fold(name))));
+  }, [draftState, issuesOfRequest, leftOut]);
+  const openRequestIssues = issuesOfRequest.filter((issue) => !leftOut.has(issue.key)).length;
   // The base of the body: the case's answers for an adjustment (spec A13), and nothing more for new business.
   const base = useMemo(() => (loaded?.adjust ? caseDraft(loaded.adjust.answers, loaded.ratingFigures) : EMPTY_DRAFT), [loaded]);
   // The options of each choice question, so that a default with an HTML entity goes out as its option (Task 9q, R15).
@@ -663,10 +684,23 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const cover = unmarked?.cover;
   const quote: QuoteInput | null = useMemo(() => {
     if (!loaded || submission === null) return null;
-    const dates: QuoteInput["cover"] = {};
+    // A quote request gives its readable cover dates from the body. A date that Assist cannot read is never sent.
+    const dates: QuoteInput["cover"] = request ? requestCover(request) : {};
     if (cover?.inceptionDate !== undefined) dates.inceptionDate = cover.inceptionDate.value;
     if (cover?.expiryDate !== undefined) dates.expiryDate = cover.expiryDate.value;
-    const input: QuoteInput = { submission, schemeId: loaded.initialise.schemeId, initialise: loaded.initialise.answers, body, draft: sendDraft, cover: dates, key, openDecisions: openCount, openFacts, set: loaded.set };
+    const input: QuoteInput = {
+      submission,
+      schemeId: loaded.initialise.schemeId,
+      initialise: loaded.initialise.answers,
+      body,
+      draft: sendDraft,
+      cover: dates,
+      key,
+      openDecisions: openCount,
+      openFacts,
+      openRequestIssues,
+      set: loaded.set,
+    };
     const adjust = loaded.adjust;
     if (adjust !== null) {
       // The effective date of a fact: a cover date, or a fact on a question of control type InceptionDate. It fills the
@@ -690,7 +724,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       };
     }
     return input;
-  }, [loaded, submission, cover, body, sendDraft, key, openCount, openFacts, today]);
+  }, [loaded, submission, request, cover, body, sendDraft, key, openCount, openFacts, openRequestIssues, today]);
 
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {
@@ -970,7 +1004,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           return await mapWithModel(own, mapped, target, controller.signal);
         }
         if (mode === "request") {
-          // The answers of the body go into the draft as they are. A name that the set does not have goes out too.
+          // The answers of the body go into the draft as they are. A name that the set does not have goes out too, and its
+          // issue blocks Confirm until the person leaves it out (Task 22).
           const seeded = new Map<string, DraftAnswer>();
           for (const item of submission.request?.answers ?? []) withAnswer(seeded, item.questionName, { value: item.value, source: "request" });
           setDraft(seeded);
@@ -1221,6 +1256,18 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     [],
   );
 
+  // Leave out an issue of a quote request, or take it back (slice 5 Task 22). It writes nothing.
+  const leaveOut = useCallback((key: string) => setLeftOut((current) => new Set([...current, key])), []);
+  const undoLeaveOut = useCallback(
+    (key: string) =>
+      setLeftOut((current) => {
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      }),
+    [],
+  );
+
   // The current value of each answer name of the rows, from the body.
   const values = useMemo(() => {
     const byName = new Map(body.map((item) => [item.questionName.toLowerCase(), item.value]));
@@ -1272,6 +1319,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     notNeeded,
     markNotNeeded,
     undoNotNeeded,
+    requestIssues: issuesOfRequest,
+    leftOut,
+    leaveOut,
+    undoLeaveOut,
     selected,
     select: setSelected,
     marks,

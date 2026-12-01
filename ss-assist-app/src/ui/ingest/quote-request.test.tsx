@@ -275,7 +275,7 @@ describe("a dropped quote request for new business", () => {
     expect(quotes).toHaveLength(1);
     const body = JSON.parse(String(quotes[0]!.init.body)) as Record<string, unknown> & Body;
     expect(body.schemeId).toBe(SCHEME_ID);
-    // In this task the cover dates are not sent.
+    // The body has no cover dates, so none are sent.
     expect(Object.keys(body)).toEqual(["schemeId", "answers"]);
     expect(body.answers).toContainEqual({ questionName: "RolloverYN", value: "No" });
     // No upload: the attach is off.
