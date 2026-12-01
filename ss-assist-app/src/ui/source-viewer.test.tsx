@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { openCookieSession } from "../client/cookie-session";
 import type { Session } from "../client/session";
 import type { Source } from "../domain/proposal";
@@ -80,7 +80,7 @@ describe("the data lookup viewer", () => {
     // The size shows before the card opens, and no read goes.
     expect(within(row).getByText("120 rows")).toBeTruthy();
     expect(calls).toHaveLength(0);
-    fireEvent.click(within(row).getByRole("button", { name: "Show" }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Show\b/ }));
     const table = await within(row).findByRole("table");
     expect(calls.map((call) => call.url)).toEqual([`${DEV}/datalookups/12?Skip=0&Size=50&SortDirection=ASC`]);
     expect(within(table).getByRole("columnheader", { name: "Code" })).toBeTruthy();
@@ -105,7 +105,7 @@ describe("the data lookup viewer", () => {
       </ul>,
     );
     const row = card("Synthetic lookup");
-    fireEvent.click(within(row).getByRole("button", { name: "Show" }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Show\b/ }));
     const table = await within(row).findByRole("table");
     expect(within(row).getByText("Filters the 50 rows read so far.")).toBeTruthy();
     fireEvent.change(within(row).getByRole("searchbox", { name: "Filter rows" }), { target: { value: "row name 7" } });
@@ -125,14 +125,14 @@ describe("the data lookup viewer", () => {
       </ul>,
     );
     const row = card("Synthetic lookup");
-    fireEvent.click(within(row).getByRole("button", { name: "Show" }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Show\b/ }));
     await within(row).findByRole("table");
     fireEvent.click(within(row).getByRole("button", { name: "More" }));
     await within(row).findByText("Rows 1 to 100 of 120.");
-    fireEvent.click(within(row).getByRole("button", { name: "Hide" }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Hide\b/ }));
     expect(within(row).queryByRole("table")).toBeNull();
     expect(within(row).queryByText("C1")).toBeNull();
-    fireEvent.click(within(row).getByRole("button", { name: "Show" }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Show\b/ }));
     await within(row).findByText("Rows 1 to 50 of 120.");
     expect(skips(calls)).toEqual([0, 50, 0]);
     expect(setItem).not.toHaveBeenCalled();
@@ -150,7 +150,7 @@ describe("the data lookup viewer", () => {
       },
     );
     const row = card("Synthetic lookup");
-    fireEvent.click(within(row).getByRole("button", { name: "Show" }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Show\b/ }));
     await within(row).findByText("Assist could not read this source. SchemeServe returned status 500.");
     fail = false;
     fireEvent.click(within(row).getByRole("button", { name: "Try again" }));
@@ -165,7 +165,7 @@ describe("the data lookup viewer", () => {
       </ul>,
     );
     const row = card("Synthetic lookup");
-    fireEvent.click(within(row).getByRole("button", { name: "Show" }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Show\b/ }));
     expect(within(row).getByText("Assist reads this source only in a session on beta. This session is on dev.")).toBeTruthy();
     expect(calls).toHaveLength(0);
   });
@@ -177,8 +177,128 @@ describe("the data lookup viewer", () => {
       </ul>,
       () => json(401, {}),
     );
-    fireEvent.click(within(card("Synthetic lookup")).getByRole("button", { name: "Show" }));
+    fireEvent.click(within(card("Synthetic lookup")).getByRole("button", { name: /^Show\b/ }));
     await waitFor(() => expect(onSessionEnded).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("the task 9af review points", () => {
+  it("calls the session-ended path for a 401 that arrives after Hide", async () => {
+    const reply = deferred<Response>();
+    const { onSessionEnded } = setup(
+      <ul>
+        <SourceRow source={LOOKUP} />
+      </ul>,
+      () => reply.promise,
+    );
+    const row = card("Synthetic lookup");
+    fireEvent.click(within(row).getByRole("button", { name: "Show Synthetic lookup" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Hide Synthetic lookup" }));
+    reply.resolve(json(401, {}));
+    await waitFor(() => expect(onSessionEnded).toHaveBeenCalledTimes(1));
+  });
+
+  it("drops a reply of an earlier open: only the page of the second Show shows", async () => {
+    const first = deferred<Response>();
+    let count = 0;
+    setup(
+      <ul>
+        <SourceRow source={LOOKUP} />
+      </ul>,
+      (url) => {
+        count += 1;
+        if (count === 1) return first.promise;
+        return pagedLookups(url);
+      },
+    );
+    const row = card("Synthetic lookup");
+    fireEvent.click(within(row).getByRole("button", { name: "Show Synthetic lookup" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Hide Synthetic lookup" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Show Synthetic lookup" }));
+    const table = await within(row).findByRole("table", { name: "Synthetic lookup" });
+    const other = lookupPage(0, 3);
+    other.rows = other.rows.map((value, index) => ({ ...value, items: [`Stale ${index}`, "Stale"] }));
+    first.resolve(json(200, other));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(within(table).queryByText("Stale 0")).toBeNull();
+    expect(within(table).getByText("C1")).toBeTruthy();
+    expect(within(row).getByText("Rows 1 to 50 of 120.")).toBeTruthy();
+  });
+
+  it("keeps at most 1,000 rows: at the cap, More goes and the card says how to start over", async () => {
+    const { calls } = setup(
+      <ul>
+        <SourceRow source={{ ...LOOKUP, size: { rows: 5000 } }} />
+      </ul>,
+      (url) => {
+        const skip = Number(new URL(url).searchParams.get("Skip"));
+        return json(200, lookupPage(skip, 50, 5000));
+      },
+    );
+    const row = card("Synthetic lookup");
+    fireEvent.click(within(row).getByRole("button", { name: "Show Synthetic lookup" }));
+    await within(row).findByText("Rows 1 to 50 of 5000.");
+    for (let page = 2; page <= 20; page += 1) {
+      fireEvent.click(within(row).getByRole("button", { name: "More" }));
+      await within(row).findByText(`Rows 1 to ${page * 50} of 5000.`);
+    }
+    expect(calls).toHaveLength(20);
+    expect(within(row).queryByRole("button", { name: "More" })).toBeNull();
+    expect(within(row).getByText("Assist keeps at most 1,000 rows. Hide and show again to start over.")).toBeTruthy();
+  });
+
+  it("hides More when the last page gave fewer than 50 rows, even when the count says more", async () => {
+    setup(
+      <ul>
+        <SourceRow source={LOOKUP} />
+      </ul>,
+      () => json(200, lookupPage(0, 30, 120)),
+    );
+    const row = card("Synthetic lookup");
+    fireEvent.click(within(row).getByRole("button", { name: "Show Synthetic lookup" }));
+    await within(row).findByText("Rows 1 to 30 of 120.");
+    expect(within(row).queryByRole("button", { name: "More" })).toBeNull();
+  });
+
+  it("hides More when the last page gave no rows", async () => {
+    setup(
+      <ul>
+        <SourceRow source={LOOKUP} />
+      </ul>,
+      () => json(200, lookupPage(0, 0, 120)),
+    );
+    const row = card("Synthetic lookup");
+    fireEvent.click(within(row).getByRole("button", { name: "Show Synthetic lookup" }));
+    await within(row).findByText("No rows of 120.");
+    expect(within(row).queryByRole("button", { name: "More" })).toBeNull();
+  });
+
+  it("names the control and the table with the source name, and puts the state lines in a status region", async () => {
+    setup(
+      <ul>
+        <SourceRow source={LOOKUP} />
+      </ul>,
+    );
+    const row = card("Synthetic lookup");
+    const show = within(row).getByRole("button", { name: "Show Synthetic lookup" });
+    expect(show.textContent).toBe("Show");
+    fireEvent.click(show);
+    expect(within(row).getByRole("status").textContent).toContain("Reading");
+    await within(row).findByRole("table", { name: "Synthetic lookup" });
+    expect(within(row).getByRole("status").textContent).toContain("Rows 1 to 50 of 120.");
+    const hide = within(row).getByRole("button", { name: "Hide Synthetic lookup" });
+    expect(hide.textContent).toBe("Hide");
+  });
+
+  it("names the list table with the source name", async () => {
+    setup(
+      <ul>
+        <SourceRow source={source("map-lookups", "Lookups of the account", "/datalookups/", { size: { lookups: 1 } })} />
+      </ul>,
+      () => json(200, { skip: 0, size: 50, totalItemCount: 1, items: [{ dataLookupId: 4, displayName: "Synthetic list A" }] }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show Lookups of the account" }));
+    expect(await screen.findByRole("table", { name: "Lookups of the account" })).toBeTruthy();
   });
 });
 
@@ -201,7 +321,7 @@ describe("the lookup list viewer", () => {
         }),
     );
     const row = card("Lookups of the account");
-    fireEvent.click(within(row).getByRole("button", { name: "Show" }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Show\b/ }));
     const table = await within(row).findByRole("table");
     expect(calls.map((call) => call.url)).toEqual([`${DEV}/datalookups/?Skip=0&Size=50&SortBy=DataLookupId&SortDirection=ASC`]);
     expect(within(table).getByText("Synthetic list A")).toBeTruthy();
@@ -220,7 +340,7 @@ describe("the lookup list viewer", () => {
         <SourceRow source={source("export-lookup-names", "Lookups of the account", "/datalookups", { size: { lookups: 2 } })} />
       </ul>,
     );
-    expect(within(card("Lookups of the account")).getByRole("button", { name: "Show" })).toBeTruthy();
+    expect(within(card("Lookups of the account")).getByRole("button", { name: /^Show\b/ })).toBeTruthy();
   });
 });
 
@@ -233,14 +353,14 @@ describe("sources with no viewer", () => {
         <SourceRow source={source("map-columns", "Columns of lookups", "/datalookups/{id}?Size=1")} />
       </ul>,
     );
-    expect(screen.queryByRole("button", { name: "Show" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Show\b/ })).toBeNull();
     cleanup();
     render(
       <ul>
         <SourceRow source={LOOKUP} />
       </ul>,
     );
-    expect(screen.queryByRole("button", { name: "Show" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Show\b/ })).toBeNull();
   });
 });
 
