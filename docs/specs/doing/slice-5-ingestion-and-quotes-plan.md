@@ -1721,7 +1721,7 @@ Status: done. Commits `2feba7c1` (RED), `c12635f1`, `c7b25689`. Review: approved
 
 #### Task 9al: Prove a value before code asks for a conversion, and offer an "of which" part to its question
 
-Status: doing.
+Status: done. Commits `8f59fbe1` (RED), `1bbf2e88`, `163a887e`. Review: pending.
 
 **Description:** In a run of a public house submission (a Heron case) on 2026-12-02, the line "Sum insured (£) 27,132" was followed by "Of which electronic equipment (£) 2,000". The model mapped the total to the trade contents question, and the "of which" logic of Tasks 9r and 9w made the decision 25132. The model mapped the part as "2000" with no conversion text. `checkMapped` raised `missing-conversion` before the proof of Task 9l ran, so 2000 never reached the electronic equipment question. The same cause blocked 9 other comma amounts in the run, such as "200,000" as "200000". When the model gave a conversion text, code proved the same kind of value. In other runs the model does not map the part to a number question at all, and the person must find the question and type the part.
 
@@ -1730,12 +1730,12 @@ Status: doing.
 2. When code offers the whole less an "of which" part of a second fact (Tasks 9r and 9w), and the part fact gives no passing answer to a number question, code offers the part to the part question as a decision of its own. The part question is the one whole number question of the context that the mapper sees, in play or possibly in play, with no answer of another fact, and not the question of the whole, whose text holds every word of the part label as a whole word, with case folded. The part label is the words between "of which" and the amount, with a currency label in brackets and the punctuation removed. The value is the part that code read from the submission, in plain digits. With zero or several matching questions, code offers nothing, and the decision of the whole says that code found no single question for the part.
 
 **Acceptance criteria:**
-- [ ] A comma amount with no conversion text on a Money question passes with the conversion text of code. A differing value that code cannot prove, with no conversion text, still blocks with `missing-conversion`. The same holds for a date question, a cover date, and the parts of a composite question.
-- [ ] The two-line layout with synthetic labels gives the whole 25132 and the part 2000 when the model gives no conversion text on the part.
-- [ ] A part that the model did not map, or mapped to a question that is not a number question, gives one decision that offers 2000 to the single matching question. The value goes to the body only after the person accepts it.
-- [ ] Two matching questions, or none, give no offer and a note on the decision of the whole.
-- [ ] A part that maps correctly to a number question gives no extra offer.
-- [ ] An answer of the person on the decision of the whole puts nothing in the part question.
+- [x] A comma amount with no conversion text on a Money question passes with the conversion text of code. A differing value that code cannot prove, with no conversion text, still blocks with `missing-conversion`. The same holds for a date question, a cover date, and the parts of a composite question.
+- [x] The two-line layout with synthetic labels gives the whole 25132 and the part 2000 when the model gives no conversion text on the part.
+- [x] A part that the model did not map, or mapped to a question that is not a number question, gives one decision that offers 2000 to the single matching question. The value goes to the body only after the person accepts it.
+- [x] Two matching questions, or none, give no offer and a note on the decision of the whole.
+- [x] A part that maps correctly to a number question gives no extra offer.
+- [x] An answer of the person on the decision of the whole puts nothing in the part question.
 
 **Build notes (2026-12-02):** `checkMapped` and `coverOutcome` run `provenConversion` (and `provenParts` for a composite value) before the `missing-conversion` check. `ofWhichRemainder` also returns the part in plain digits and the words of the part label. `offerParts` runs at the end of `checkMapping`, after the in-play loop, and sets `partQuestion` on the `sub-limit-value` issue: a question, or null for no single question. `resolve.ts` makes a second "of-which" decision with `partOffer: true` on the part question, keyed `of-which-part:<name>`, with the part preselected. The person accepts or changes each decision apart, so an answer to the whole never fills the part. The offer comes before a Required decision of the same question, which it replaces. Two existing tests changed: "£40,000" as "40000" and "12 employees" as "12" with no conversion text now pass, as the goal says.
 
