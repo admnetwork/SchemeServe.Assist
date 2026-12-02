@@ -12,7 +12,7 @@ import { and, buildImportPlan, importProposal, NO_EDITS, type ImportEdits, type 
 import { laterScheme } from "../../domain/bundle/later-batch";
 import { bundleRecords, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
 import { validateProposal } from "../../domain/validate-proposal";
-import { ImportProposal } from "./ImportProposal";
+import { IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
 import { blockedText, MappingReview } from "./MappingReview";
 import type { MappingRead } from "./useMapping";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -45,6 +45,11 @@ export const IMPORT_TEXT = {
     `${plural(files.length, "batch file is", "batch files are")} not loaded and not done in the import map: ${and(files)}.`,
   onlyLoaded: "Import only these batches",
   readAgain: "Read again",
+  schemeGone: (id: number, environment: string) =>
+    `Scheme ${id} is not on ${environment}. The import map in this browser names it as the scheme that an earlier run of this bundle created. Start a new import map, then build the proposal again. The first batch then creates a new scheme.`,
+  startNewMap: "Start a new import map",
+  confirmNewMap: "Confirm: forget this import map in this browser",
+  cancel: "Cancel",
   onlyLoadedNote: "The batch files that are not loaded stay out of this import. A later import can add them to the same scheme.",
   mapLoad: "Load an import map",
   checking: "Assist is checking the files against the manifest.",
@@ -457,6 +462,8 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
   const [planMap, setPlanMap] = useState<ImportMap | undefined>(undefined);
   // Review R1: the person's choice to import only the loaded batches. A new load drops it.
   const [onlyLoaded, setOnlyLoaded] = useState(false);
+  // The person pressed Start a new import map after the scheme of the map was not on the target. Confirm forgets it.
+  const [forgetting, setForgetting] = useState(false);
   const mapped = mapping.status === "ready" ? mapping.mappings : undefined;
   useEffect(() => {
     setBuilt(false);
@@ -609,7 +616,40 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
               })}
         />
       )}
-      {built && laterRead?.status === "failed" && laterRead.schemeId === laterId && (
+      {built && laterRead?.status === "failed" && laterRead.schemeId === laterId && laterRead.gone && (
+        <div className="export-row">
+          <p className="error" role="alert">
+            {IMPORT_TEXT.schemeGone(laterRead.schemeId, environment)}
+          </p>
+          {runner &&
+            (forgetting ? (
+              <>
+                <button
+                  type="button"
+                  className="small-button"
+                  disabled={runner.state.status === "running"}
+                  onClick={() => {
+                    setForgetting(false);
+                    runner.forget();
+                    setBuilt(false);
+                    setPlanMap(undefined);
+                  }}
+                >
+                  {IMPORT_TEXT.confirmNewMap}
+                </button>
+                <button type="button" className="small-button" onClick={() => setForgetting(false)}>
+                  {IMPORT_TEXT.cancel}
+                </button>
+              </>
+            ) : (
+              <button type="button" className="small-button" disabled={runner.state.status === "running"} onClick={() => setForgetting(true)}>
+                {IMPORT_TEXT.startNewMap}
+              </button>
+            ))}
+          {forgetting && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.forget}</p>}
+        </div>
+      )}
+      {built && laterRead?.status === "failed" && laterRead.schemeId === laterId && !laterRead.gone && (
         <div className="export-row">
           <p className="error" role="alert">
             {laterRead.reason}

@@ -1382,13 +1382,16 @@ export function importRuns(input: ImportRunInput): ImportRuns {
 
 // The target insurers of a scheme, from GET /schemes/{id} (SchemesApi/Controllers/SchemesController.cs:52), the read
 // that the scheme step uses for its read-back. A later batch keeps the insurers of the scheme on the target (review R3
-// of Task 12).
-export async function readSchemeInsurers(reads: ApiClient, schemeId: number): Promise<{ ok: true; ids: number[] } | { ok: false; reason: string }> {
+// of Task 12). A 404 sets gone: the scheme of the import map is not on the target, for example after a person deleted it.
+export async function readSchemeInsurers(reads: ApiClient, schemeId: number): Promise<{ ok: true; ids: number[] } | { ok: false; gone: boolean; reason: string }> {
   const read = await getScheme(reads, schemeId);
-  if (!read.ok) return { ok: false, reason: `Assist could not read scheme ${schemeId} on the target. ${failureText(read.kind, read.status)}` };
+  if (!read.ok) {
+    const gone = read.kind === "http" && read.status === 404;
+    return { ok: false, gone, reason: `Assist could not read scheme ${schemeId} on the target. ${failureText(read.kind, read.status)}` };
+  }
   const insurers = isObject(read.data) ? read.data.insurers : undefined;
   if (!Array.isArray(insurers) || !insurers.every((id) => typeof id === "number" && Number.isSafeInteger(id))) {
-    return { ok: false, reason: `Assist could not read the insurers of scheme ${schemeId} on the target.` };
+    return { ok: false, gone: false, reason: `Assist could not read the insurers of scheme ${schemeId} on the target.` };
   }
   return { ok: true, ids: insurers as number[] };
 }

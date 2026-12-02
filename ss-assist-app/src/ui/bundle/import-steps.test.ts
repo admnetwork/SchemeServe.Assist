@@ -1879,3 +1879,19 @@ describe("importRuns: a later batch (Task 12)", () => {
     expect(kept.leftOut.some(({ key }) => key === planUnitKey({ kind: "rule", sourceId: 49 }))).toBe(false);
   });
 });
+
+// A scheme that the import map names can be gone from the target, for example after a person deleted it. The read
+// says so, so that the panel can offer a new import map in place of Read again.
+describe("readSchemeInsurers", () => {
+  const reads = (status: number) => ({ get: async () => ({ ok: false, kind: "http", status }) }) as never;
+
+  it("marks a 404 as a scheme that is gone from the target", async () => {
+    const read = await readSchemeInsurers(reads(404), 70002);
+    expect(read).toEqual({ ok: false, gone: true, reason: "Assist could not read scheme 70002 on the target. SchemeServe returned status 404." });
+  });
+
+  it("does not mark another failure as gone", async () => {
+    const read = await readSchemeInsurers(reads(500), 70002);
+    expect(read.ok === false && read.gone).toBe(false);
+  });
+});
