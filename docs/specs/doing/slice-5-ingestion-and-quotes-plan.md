@@ -1658,17 +1658,27 @@ Status: planned by Nic on 2026-12-02. Building.
 
 #### Task 9aj: A long wrapped question with its answer on the first line
 
-Status: planned by Nic on 2026-12-02. Building.
+Status: done. Commits `7b5717a1` (RED), `fa084e02`, `565b0ce3` (refactor), `152ad71a`. Review: approved. A comparison of 140,000 random quotes found every difference from the earlier code to be one of the planned changes below.
 
 **Description:** In Nic's runs of case 16837420 (4 facts) and case 16837811 (2 facts) on 2026-12-02, the quote check dropped declaration facts. Each is a long question that wraps over four or more lines, with its answer, such as "No", on the first line after a column gap. The model quoted the question text, then the answer. The wrapped-label fold of Task 9x, with the pieces of Task 9ah, covers a label whose rest B is at most two lines.
 
 **Goal:** the fold of Task 9x accepts a rest B of up to 8 lines with text, each line with one part, directly after the first line "<A> <gap> <V>". A line with a column gap, a blank line run of more than one line, or a page marker ends B. The keys, the piece forms of Task 9ah, the spans, and the order rules and window of Tasks 9j and 9k stay the same. A quote that is a prefix of the label, then V, is not accepted unless it matches a key.
 
 **Acceptance criteria:**
-- [ ] On a synthetic transcript with a question over 5 lines and "No" on line 1, the quote of the whole question then "No" matches as one quote and in the piece forms of Task 9ah.
-- [ ] A label of 9 lines, a B line with a column gap, a page marker inside B, and a V that is not on the first line are refused.
-- [ ] The timing tests of `facts.test.ts` pass at low load, and a new timing test covers many long labels.
-- [ ] The tests of Tasks 9j, 9k, 9x, and 9ah still pass.
+- [x] On a synthetic transcript with a question over 5 lines and "No" on line 1, the quote of the whole question then "No" matches as one quote and in the piece forms of Task 9ah.
+- [x] A label of 9 lines, a B line with a column gap, a page marker inside B, and a V that is not on the first line are refused.
+- [x] The timing tests of `facts.test.ts` pass at low load, and a new timing test covers many long labels.
+- [x] The tests of Tasks 9j, 9k, 9x, and 9ah still pass.
+
+**Build notes (2026-12-02):**
+- `wrappedLabels` lists each label once, by the start of A, with its V and the folded text of each rest line. It builds no key strings. A lookup tries each space of the piece as the end of A, then compares the rest line by line.
+- The rest B is 1 to 8 lines with text, each with one part. A line with a column gap, a run of more than one blank line, or a page marker ends B. The page marker also matches the header of a page that the vision model read.
+- Changed from Task 9x: a rest of 3 or more lines now matches. One blank line between A and B is still accepted, but two or more end the label, and a page marker can no longer be B. The PDF layout writes no blank lines inside a page, so this affects only a label at the foot of a page, which was never a real label.
+- In the piece forms of Task 9ah, the window of 8 lines still applies, so a rest of 8 lines matches only as one quote. In pieces, a rest of up to 7 lines matches.
+
+**Known limits:**
+- L1: B takes any following lines with one part, up to 8. So a quote can run on into a heading or the text of the next question and still pass. The value is still the answer on the first line of the question.
+- L2: a quote can stop at the end of any line of the rest and leave out the last lines of the question. A quote that stops in the middle of a line is refused.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic's next runs of the two cases drop none of these declaration facts.
 **Files likely touched:** `src/domain/ingest/facts.ts`, `src/domain/ingest/facts.test.ts`.
