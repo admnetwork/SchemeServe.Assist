@@ -34,6 +34,7 @@ Playwright drives the real UI in Chromium against a local e2e Worker. Strict moc
 ```
 Task 26 harness, e2e Worker, first entry to the transcript snapshot
    └── Task 27 decision signature (pure, vitest)
+          └── Task 27b complete review copy
           └── Task 28 recorder and the record and replay binding
                  └── Task 29 live tier on the first synthetic entry, baseline command
                         └── Task 30 replay tier: signature and stale recording
@@ -80,6 +81,20 @@ Status: done. Commits `42ebdd63` (RED), `3cde7110`, `ecf7745a`, review round `dd
 **Files likely touched:** `e2e/helpers/signature.ts`, `e2e/helpers/signature.test.ts`.
 **Estimated scope:** Small.
 
+#### Task 27b: A complete review copy for the signature
+
+**Description:** Nic decided on 2026-12-02 to close the gaps that Task 27 found in "Copy the review as text" with a production change to `src/ui/ingest/review-text.ts`. The copy gets: the kind on each Done line; a "Body" section with every answer that goes to the quote body, with its question name or cell, its value, and its source (mapped fact, decided fact, default, or case); the file and the checked state of each page that the vision model read; and the count of dropped quotes, by reason, beside the extract counts. `e2e/helpers/signature.ts` then reads the new lines. The body answers of the signature come from the "Body" section, not from the "Mapped facts" rows. The copy keeps its rule: it holds case data, so it goes only to the clipboard on the person's click.
+
+**Acceptance criteria:**
+- [ ] `review-text.test.ts` covers each new line, and the copy of the sample review shows each one.
+- [ ] The signature holds the kind of a closed decision, the full body, the vision file and checked state, and the dropped quote counts. A change of each one gives a diff that names it.
+- [ ] A test proves that the "Body" section lists the same answers as the body that the quote request sends.
+
+**Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic copies the review of a real run and checks the new sections.
+**Dependencies:** Task 27.
+**Files likely touched:** `src/ui/ingest/review-text.ts`, `src/ui/ingest/review-text.test.ts`, `src/ui/ingest/FactsReview.tsx`, `e2e/helpers/signature.ts`, `e2e/helpers/signature.test.ts`.
+**Estimated scope:** Medium.
+
 ### Checkpoint: after Tasks 26 and 27
 
 - [ ] `pnpm test`, `pnpm build`, and `pnpm e2e` pass.
@@ -112,7 +127,7 @@ Status: done. Commits `42ebdd63` (RED), `3cde7110`, `ecf7745a`, review round `dd
 - [ ] `pnpm e2e` never makes a live model call.
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: the agent runs `pnpm e2e:live presentation` once, at low load, and Nic approves `e2e/corpus/presentation/baseline.json`.
-**Dependencies:** Tasks 27 and 28.
+**Dependencies:** Tasks 27b and 28.
 **Files likely touched:** `e2e/tests/ingest/live.spec.ts`, `e2e/tasks/ingest/runIngestion.ts`, `e2e/helpers/report.ts`, `e2e/scripts/baseline.mjs`, `package.json`, `e2e/playwright.config.ts`.
 **Estimated scope:** Medium.
 
