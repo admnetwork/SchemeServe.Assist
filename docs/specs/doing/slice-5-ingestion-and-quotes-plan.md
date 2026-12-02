@@ -597,7 +597,7 @@ Status: not started. Found in the second review of Task 9k (2026-11-29). Do not 
   1. Number: the value is a plain number (digits, an optional decimal part) that equals an amount of the text after code removes a currency sign or code, thousands separators, spaces, and a zero decimal part. A `k` or `m` after the amount multiplies it by 1,000 or 1,000,000. `isAmountOf` and `numberOf` in `conversions.ts` are the start.
   2. Date: the value is `yyyy-MM-dd`, and the text holds one date that code reads as the same day: `d/M/yyyy` (UK order), `d-M-yyyy`, `d.M.yyyy`, `d Month yyyy` with a full or short month name, or `yyyy-MM-dd`. A two-digit year or an order that code cannot be sure of gives no proof.
   3. Text: the value equals the text after a fold of case, white space, and punctuation at each end, or the value is a run of whole tokens of the text (`isTokenOf`).
-- **No proof.** The value does not go to the body. The fact gets a decision for the person, as a convention or a derived value does now: the row shows the fact, its quote, the model's value preselected, and the model's conversion text with the state "Not proved by code. Not accepted yet." The person accepts the value, or changes it. Until then the question has no answer, and the proposal blocks Confirm through the open decision. The old `missing-conversion` issue stays for a value that differs and has no conversion text.
+- **No proof.** The value does not go to the body. The fact gets a decision for the person, as a convention or a derived value does now: the row shows the fact, its quote, the model's value preselected, and the model's conversion text with the state "Not proven by code. Not accepted yet." The person accepts the value, or changes it. Until then the question has no answer, and the proposal blocks Confirm through the open decision. The old `missing-conversion` issue stays for a value that differs and has no conversion text.
 - **Code fills the conversion text of a proved value**, such as "Currency sign and thousands separators removed", so the review shows the proof of code, not the model's words.
 - **E3.** The agent runs E3 once after the merge, when no other test run is active, and records in `docs/model-results.md` how many decisions this adds and whether any proved value was wrong.
 
@@ -607,6 +607,18 @@ Status: not started. Found in the second review of Task 9k (2026-11-29). Do not 
 - [ ] A proved value goes to the body with the conversion text of code.
 - [ ] A cover date that code cannot prove gives the decision and is not sent until accepted.
 - [ ] The choice and Yes or No paths and the code-filled paths are unchanged. Their tests still pass.
+
+**Built (2026-12-02), with the review decisions:**
+- The proof reads the quote pieces. The fact value counts only when a quote piece holds it as whole words, because the fact value is model text and the conversion text of code must be true of the submission.
+- Added to the closed set after the review: the date proof on `Client.DOB`, and one trailing `%` on a Percentage question.
+- A composite question is one Conversion decision with each part in its own control. Each part must be whole words of one text of the fact, in the order of that text. Accept skips a part that holds the person's answer.
+- A cover date answer that is not a calendar `yyyy-MM-dd` keeps its decision open.
+
+**Known limits:**
+- L1: a quote piece with two amounts proves either of them, such as "Contents £40,000, stock £27,000". The "of which" checks catch only the "of which" form (with O2 and O3 of Task 9k).
+- L2: a name in another order, such as "Smith, John", gives a decision, though the parts are right.
+- L3: an amount right after a digit and a space, such as "Line 2 £40,000", gives no proof inside a longer text, so the value becomes a decision.
+- L4: the build touched 9 source files, past the plan's limit of 6. The decision row was not split into its own task.
 
 **Verification:** `pnpm test`, `pnpm build`, then E3 as above. Manual: Nic maps one synthetic submission and checks the decision rows.
 **Dependencies:** none open.
