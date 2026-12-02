@@ -83,12 +83,13 @@ Status: done. Commits `42ebdd63` (RED), `3cde7110`, `ecf7745a`, review round `dd
 
 #### Task 27b: A complete review copy for the signature
 
-**Description:** Nic decided on 2026-12-02 to close the gaps that Task 27 found in "Copy the review as text" with a production change to `src/ui/ingest/review-text.ts`. The copy gets: the kind on each Done line; a "Body" section with every answer that goes to the quote body, with its question name or cell, its value, and its source (mapped fact, decided fact, default, or case); the file and the checked state of each page that the vision model read; and the count of dropped quotes, by reason, beside the extract counts. `e2e/helpers/signature.ts` then reads the new lines. The body answers of the signature come from the "Body" section, not from the "Mapped facts" rows. The copy keeps its rule: it holds case data, so it goes only to the clipboard on the person's click.
+**Description:** Nic decided on 2026-12-02 to close the gaps that Task 27 found in "Copy the review as text" with a production change to `src/ui/ingest/review-text.ts`. The copy gets: the kind on each Done line; a "Body" section with every answer that goes to the quote body, with its question name or cell, its value, and its source (mapped fact, decided fact, default, or case); the file and the checked state of each page that the vision model read; and the count of dropped quotes, by reason, beside the extract counts. The copy also folds white space in each excerpt, quote, note, platform message, conversion, and model question, as the dropped-fact line does with `short()`. A quote that crosses a line break in the PDF then stays on one line of the copy (review R2 of Task 27). `e2e/helpers/signature.ts` then reads the new lines. The body answers of the signature come from the "Body" section, not from the "Mapped facts" rows. The copy keeps its rule: it holds case data, so it goes only to the clipboard on the person's click.
 
 **Acceptance criteria:**
 - [ ] `review-text.test.ts` covers each new line, and the copy of the sample review shows each one.
 - [ ] The signature holds the kind of a closed decision, the full body, the vision file and checked state, and the dropped quote counts. A change of each one gives a diff that names it.
 - [ ] A test proves that the "Body" section lists the same answers as the body that the quote request sends.
+- [ ] A fact quote across a line break gives one line in the copy, and the signature parses it.
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic copies the review of a real run and checks the new sections.
 **Dependencies:** Task 27.
