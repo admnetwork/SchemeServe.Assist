@@ -1746,6 +1746,8 @@ Status: done. Commits `8f59fbe1` (RED), `1bbf2e88`, `163a887e`. Review 1: fixed,
 - O1: a question that a disposition of another fact targets, passing or not, is no candidate.
 - O3: tests for the question of the whole, a question not in play, a question that another fact answers, a part with a failing value on the right question (one decision), and a part line with no label words.
 
+**Re-review: R1 two-piece case fixed.** A fact of two quote pieces, the whole and the "of which" part line, held a part line in each proof text alone, so "27132" or "2000" with no conversion text passed. Now the part-line exception applies only when every quote piece of the fact is an "of which" part line. Any other "of which" in the fact keeps `missing-conversion`.
+
 **Known limits:**
 - L1: the word match is narrow. A part named in other words than its question, such as "EPOS" for "Electronic Equipment", or a plural that the question writes in the singular, gives no offer. The person then enters the part.
 - L2: code cannot prove that the part question is the right question. The match of the words is the only evidence, so the person must accept the offer.
