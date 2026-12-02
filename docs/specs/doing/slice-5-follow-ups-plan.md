@@ -342,3 +342,11 @@ Status: done. Commits `7b5717a1` (RED), `fa084e02`, `565b0ce3`, `152ad71a`. Revi
 Slice 5 plan: section "Task 9aj: A long wrapped question with its answer on the first line".
 
 **Description:** The quote check dropped declaration facts whose question wraps over four or more lines with the answer on the first line, in cases 16837420 and 16837811. The wrapped-label fold now takes a rest of up to 8 lines.
+
+#### Task 39: 9ai, Show the value that failed a form check, and the fact behind a Required decision
+
+Status: done. Commits `6f97b32f` (RED), `fa4a5d72`, `66228399`. Review: approved after one Required round.
+
+Slice 5 plan: section "Task 9ai: Show the value that failed a form check, and the fact behind a Required decision".
+
+**Description:** In case 16837420 the year built failed the number check with no sign of the model's value, and its Required decision said "No fact". The review now shows the failed value, names the fact behind a Required decision, and offers the fact value when it passes the check.

@@ -1639,7 +1639,7 @@ Status: done. Commits `fa6c009f` (plan), `26ccc1e5` (RED), `4c4af850`, `336c94fc
 
 #### Task 9ai: Show the value that failed a form check, and the fact behind a Required decision
 
-Status: planned by Nic on 2026-12-02. Building.
+Status: done. Commits `6f97b32f` (RED), `fa4a5d72`, `66228399`. Review: approved after one Required round.
 
 **Description:** In Nic's run of case 16837420 on 2026-12-02, the fact "Year property built 1600" got the issue "The question needs a plain number" on `3829PropertyAge`. The fact value is a plain number, so the model's mapped value was something else, but the review does not show it. The Required decision of the same question then said "No fact in the submission for this question", which is false.
 
@@ -1649,8 +1649,18 @@ Status: planned by Nic on 2026-12-02. Building.
 3. When the model's value fails the number or date form check of a whole question, and the fact value itself, or a value that code proves from the quote pieces by the closed set of Task 9l, passes that check, the question gets a Conversion decision of Task 9l with that value preselected and the note that the model's value failed the form check. Nothing goes to the body until the person accepts or changes it. Otherwise the issue stays as today.
 
 **Acceptance criteria:**
-- [ ] Tests for each of the three goals, on synthetic facts.
-- [ ] The `bad-form` path of a postcode and of a composite part is unchanged apart from showing the value.
+- [x] Tests for each of the three goals, on synthetic facts.
+- [x] The `bad-form` path of a postcode and of a composite part is unchanged apart from showing the value.
+
+**Build notes (2026-12-02):**
+- The scope also covers the `join-value` issue (Nic, 2026-12-02): its row shows the model's value.
+- The offer of goal 3 is a Conversion decision with the state "Worked out by code. Not accepted yet." Its note says why the model's value failed, then "The model's conversion: <text>" when the model gave one. The accept writes the source `derived`, because the value is code's proven value.
+- A table cell whose row has no other answer keeps the blocking `bad-form`, with the model's value. An offered value never puts a row in play before the accept.
+- When another fact gives the question the same value as the offer, the offer is the same answer, so no false Conflict shows. A different value keeps the Conflict of Task 9l.
+- A fact whose quote holds "of which" gets no offer, so code never offers the whole of an "of which" amount.
+- The review data block gets the optional fields `issues[].failedValue` and `decisions[].issueFacts`. An added optional field keeps version 1. `e2e/helpers/signature.ts` reads both.
+
+**Known limit:** in the same-value case, the mapped row shows the model's conversion text, which the model wrote for its failed value.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic's next run of case 16837420 shows the year built as a decision or a mapped value, never with "No fact".
 **Files likely touched:** `src/domain/ingest/check-mapping.ts`, `src/domain/ingest/resolve.ts`, `src/ui/ingest/FactRow.tsx`, `src/ui/ingest/DecisionRow.tsx`, `src/ui/ingest/review-text.ts`, tests.
