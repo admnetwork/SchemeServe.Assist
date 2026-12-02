@@ -43,8 +43,9 @@ export function useSourceReader(): SourceReader | null {
 }
 
 // Slice 7 Task 19: with a scheme open, a rules card has the Rules control that opens the rules view of that scheme.
-// The page gives the scheme id of the open scheme and the open function. Undefined when no scheme is open.
-export type RulesControl = { schemeId: number; open: () => void };
+// The page gives the scheme id of the open scheme and the open function. Undefined when no scheme is open. disabled is
+// true while a loop or a Confirm runs, so the control shows off.
+export type RulesControl = { schemeId: number; open: () => void; disabled?: boolean };
 
 const RulesControlContext = createContext<RulesControl | undefined>(undefined);
 

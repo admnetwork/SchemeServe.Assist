@@ -428,7 +428,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     ? { ...schemeOfShown, set: questionSet, tree, onRules: () => void openRules(schemeOfShown) }
     : undefined;
 
-  // Slice 7 Task 19: with a scheme open, a rules card of Context opens the rules view of that scheme. It does nothing
+  // Slice 7 Task 19: with a scheme open, a rules card of Context opens the rules view of that scheme. The control is off
   // while a loop or a Confirm runs. While the rules view shows, the cards have no Rules control.
   const openRef = view.kind === "rules" ? undefined : scheme.editBase?.scheme;
   const rulesOff = confirmer.running || loop.busy;
@@ -437,6 +437,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       openRef
         ? {
             schemeId: openRef.schemeId,
+            disabled: rulesOff,
             open: () => {
               if (!rulesOff) void openRules(openRef);
             },

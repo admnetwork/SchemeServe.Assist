@@ -64,7 +64,7 @@ export function SourceRow({ source }: SourceRowProps) {
         {source.note && <span className="source-row__note">{source.note}</span>}
       </div>
       {opensRules && (
-        <button type="button" className="small-button source-row__toggle" onClick={() => rulesControl?.open()}>
+        <button type="button" className="small-button source-row__toggle" disabled={rulesControl?.disabled} onClick={() => rulesControl?.open()}>
           Rules
         </button>
       )}
