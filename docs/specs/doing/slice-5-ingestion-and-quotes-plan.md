@@ -1721,7 +1721,7 @@ Status: done. Commits `2feba7c1` (RED), `c12635f1`, `c7b25689`. Review: approved
 
 #### Task 9al: Prove a value before code asks for a conversion, and offer an "of which" part to its question
 
-Status: done. Commits `8f59fbe1` (RED), `1bbf2e88`, `163a887e`. Review: pending.
+Status: done. Commits `8f59fbe1` (RED), `1bbf2e88`, `163a887e`. Review 1: fixed, re-review pending.
 
 **Description:** In a run of a public house submission (a Heron case) on 2026-12-02, the line "Sum insured (£) 27,132" was followed by "Of which electronic equipment (£) 2,000". The model mapped the total to the trade contents question, and the "of which" logic of Tasks 9r and 9w made the decision 25132. The model mapped the part as "2000" with no conversion text. `checkMapped` raised `missing-conversion` before the proof of Task 9l ran, so 2000 never reached the electronic equipment question. The same cause blocked 9 other comma amounts in the run, such as "200,000" as "200000". When the model gave a conversion text, code proved the same kind of value. In other runs the model does not map the part to a number question at all, and the person must find the question and type the part.
 
@@ -1739,10 +1739,17 @@ Status: done. Commits `8f59fbe1` (RED), `1bbf2e88`, `163a887e`. Review: pending.
 
 **Build notes (2026-12-02):** `checkMapped` and `coverOutcome` run `provenConversion` (and `provenParts` for a composite value) before the `missing-conversion` check. `ofWhichRemainder` also returns the part in plain digits and the words of the part label. `offerParts` runs at the end of `checkMapping`, after the in-play loop, and sets `partQuestion` on the `sub-limit-value` issue: a question, or null for no single question. `resolve.ts` makes a second "of-which" decision with `partOffer: true` on the part question, keyed `of-which-part:<name>`, with the part preselected. The person accepts or changes each decision apart, so an answer to the whole never fills the part. The offer comes before a Required decision of the same question, which it replaces. Two existing tests changed: "£40,000" as "40000" and "12 employees" as "12" with no conversion text now pass, as the goal says.
 
+**Review 1 (2026-12-02): C1, R1, R2, O1, O3 fixed.** Commits `a6dc9b9a` (RED), `a70cefb7`, the two fixes after it, and a test type fix.
+- C1: the offer of a part ties to its fact for display only. When the fact has an answer in the body, `buildReview` keeps every mapped row of the fact, also after the person accepts the offer.
+- R1: when a proof text of the fact holds "of which" and is not an "of which" part line (a line that starts with "of which" and holds one number), a value with no conversion text keeps `missing-conversion`. "Contents £40,000 of which stock £12,000" as "40000" or "12000" stays blocked.
+- R2: when the parts of two or more facts match the same question, code offers none of them, and each decision of a whole shows the note.
+- O1: a question that a disposition of another fact targets, passing or not, is no candidate.
+- O3: tests for the question of the whole, a question not in play, a question that another fact answers, a part with a failing value on the right question (one decision), and a part line with no label words.
+
 **Known limits:**
 - L1: the word match is narrow. A part named in other words than its question, such as "EPOS" for "Electronic Equipment", or a plural that the question writes in the singular, gives no offer. The person then enters the part.
 - L2: code cannot prove that the part question is the right question. The match of the words is the only evidence, so the person must accept the offer.
-- L3: a part fact that is in the decision does not show its own mapped row. A passing answer of that fact to a question that is not a number question still goes to the body.
+- L3: a part fact with a passing answer to a question that is not a number question keeps its mapped row in the review beside the offer (review 1 C1). A part fact with no answer in the body shows only in the offer.
 
 **Verification:** `pnpm test`, `pnpm typecheck`. Manual: Nic's next run of the public house submission shows 25132 for the trade contents and 2000 for the electronic equipment, and the other comma amounts with no conversion text pass.
 **Files likely touched:** `src/domain/ingest/check-mapping.ts`, `src/domain/ingest/conversions.ts`, `src/domain/ingest/resolve.ts`, `src/ui/ingest/useIngest.ts`, `src/ui/ingest/DecisionRow.tsx`, tests.
