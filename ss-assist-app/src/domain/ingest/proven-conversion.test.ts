@@ -21,7 +21,9 @@ Name: John Smith
 Name again: Smith, John
 Born: 13/10/1972
 Rate: 15%
-Mixed contents: £40,000 of which stock £12,000`;
+Mixed contents: £40,000 of which stock £12,000
+Sum insured (£) 27,132
+Of which electronic equipment (£) 2,000`;
 
 const NOW = new Date("2026-11-27T10:00:00Z");
 
@@ -120,6 +122,15 @@ describe("checkMapping: a conversion that code proves", () => {
     const mixed = fact("x", "£40,000 of which stock £12,000", "Mixed contents: £40,000 of which stock £12,000");
     const result = check([mixed], [mapped(mixed, question("Contents_SI"), value)]);
     expect(result.issues).toEqual([expect.objectContaining({ kind: "missing-conversion", factId: "x", blocking: true })]);
+    expect(result.answers).toEqual([]);
+  });
+
+  // Re-review of Task 9al (R1): a fact of two pieces, the whole and the part line, holds more than the part.
+  it.each(["27132", "2000"])("keeps missing-conversion for %s from a fact of a whole piece and an \"of which\" part piece", (value) => {
+    const pieces = ["Sum insured (£) 27,132", "Of which electronic equipment (£) 2,000"];
+    const two: Fact = { ...fact("w", "27,132", pieces.join(" ... ")), quoteParts: pieces };
+    const result = check([two], [mapped(two, question("Contents_SI"), value)]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "missing-conversion", factId: "w", blocking: true })]);
     expect(result.answers).toEqual([]);
   });
 
