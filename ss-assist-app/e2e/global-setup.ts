@@ -45,6 +45,11 @@ export function recorderOptionsOf(env: ProcessEnv): RecorderOptions | undefined 
   return { mode, recordingsDirs, port };
 }
 
+// The recorder URL for a client in Node, such as the live spec: 127.0.0.1 and the port of the env.
+export function recorderUrlOf(env: ProcessEnv): string {
+  return `http://127.0.0.1:${portOf(env)}`;
+}
+
 // The --var flags of wrangler dev that give the mode and the recorder URL to the e2e Worker (e2e/ai-mode.ts). Refuse mode
 // gives no flag, so the default run does not change.
 export function workerVarFlags(env: ProcessEnv): string {

@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import { workerVarFlags } from "./global-setup";
+import { liveTokenOfProcess, projectsOf, webServerOf } from "./helpers/configParts";
 import { syntheticEntries } from "./helpers/corpus";
 import type { CorpusEntry } from "./helpers/corpusEntry";
 
@@ -16,20 +16,18 @@ import type { CorpusEntry } from "./helpers/corpusEntry";
 // ASSIST_E2E_AI_MODE record or replay starts the recorder in the global setup (e2e/global-setup.ts), and gives the mode and
 // the recorder URL to the Worker as --var flags. With no mode, the global setup does nothing and the command has no flag,
 // so pnpm e2e does not change.
+//
+// Record mode is the live tier (slice 5 Task 29). Only its launcher, `pnpm e2e:live <entry-id>` (e2e/scripts/live.mjs),
+// sets it, with the keychain token. Then each entry project runs live.spec.ts only, and the web server is
+// e2e/wrangler.live.toml with a remote AI binding. In every other mode, no project runs live.spec.ts. The parts that
+// change with the mode are in e2e/helpers/configParts.ts.
 
 const port = Number(process.env.ASSIST_E2E_PORT ?? 8791);
 const baseURL = `http://127.0.0.1:${port}`;
 
-// The web server env: no Cloudflare credentials, no metrics, and no version check.
-const serverEnv: Record<string, string> = Object.fromEntries(
-  Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && !entry[0].startsWith("CLOUDFLARE_")),
-);
-serverEnv.WRANGLER_SEND_METRICS = "false";
-// The banner of wrangler runs an npm version check. Hide it, so wrangler sends no request off the machine.
-serverEnv.WRANGLER_HIDE_BANNER = "true";
-
-// The specs that check the harness, not a corpus entry.
-const HARNESS_SPECS = /.*\/strictMocks\.spec\.ts$/;
+// The web server: no Cloudflare credentials, no metrics, and no version check, except the token of the live tier. A test
+// worker loads this config again, with no token. It starts no web server.
+const webServer = webServerOf(process.env, { port, token: liveTokenOfProcess(), worker: process.env.TEST_WORKER_INDEX !== undefined });
 
 const entries = syntheticEntries();
 
@@ -56,29 +54,12 @@ export default defineConfig<{ entry: CorpusEntry | undefined }>({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: `../node_modules/.bin/wrangler dev --config wrangler.toml --local --ip 127.0.0.1 --port ${port} --infer-origin-from-routes=false${workerVarFlags(process.env)}`,
+    command: webServer.command,
     url: `${baseURL}/apps/assist/api/session`,
     reuseExistingServer: false,
-    env: serverEnv,
+    env: webServer.env,
     stdout: "ignore",
     stderr: "pipe",
   },
-  projects: [
-    { name: "setup", testMatch: /.*\.setup\.ts$/ },
-    // The specs of the corpus run once for each entry.
-    ...entries.map((entry) => ({
-      name: `chromium-${entry.id}`,
-      testMatch: /.*\.spec\.ts$/,
-      testIgnore: HARNESS_SPECS,
-      use: { ...chromium, entry },
-      dependencies: ["setup"],
-    })),
-    // The specs of the harness, such as the strict mocks, need one entry only. They run once, on the first entry.
-    {
-      name: "chromium-harness",
-      testMatch: HARNESS_SPECS,
-      use: { ...chromium, entry: entries[0] },
-      dependencies: ["setup"],
-    },
-  ],
+  projects: projectsOf(entries, process.env, chromium),
 });

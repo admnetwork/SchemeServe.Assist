@@ -1,0 +1,28 @@
+// Types for live-tier.mjs, so that live-tier.test.ts can import it.
+type ProcessEnv = Record<string, string | undefined>;
+
+export const NO_TOKEN_TEXT: string;
+
+export type LiveDeps = {
+  args: string[];
+  env: ProcessEnv;
+  lookup: () => string | null;
+  gitCommonDir: () => string;
+  now: () => Date;
+  packageDir: string;
+  corpusDir: string;
+  run: (command: string, args: string[], env: ProcessEnv) => Promise<number>;
+  log: (text: string) => void;
+  error: (text: string) => void;
+};
+
+export type BaselineDeps = { args: string[]; corpusDir: string; cwd?: string; log: (text: string) => void; error: (text: string) => void };
+
+export function parseLiveArgs(args: string[]): { entryId: string; runs: number | undefined };
+export function parseBaselineArgs(args: string[]): { entryId: string; from: string };
+export function runsRootOf(input: { env: ProcessEnv; gitCommonDir: string }): string;
+export function localDate(date: Date): string;
+export function nextRunNumber(names: string[]): number;
+export function mainLive(deps: LiveDeps): Promise<number>;
+export function writeBaseline(input: { entryId: string; from: string; corpusDir: string }): string;
+export function mainBaseline(deps: BaselineDeps): number;

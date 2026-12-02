@@ -18,7 +18,13 @@ import { STALE_PREFIX, staleReport, type RecordedCall } from "./stale";
 // - POST /replay (replay mode): { key, parts }. It gives { reply } with the raw reply of the next sequence number of the
 //   key, or 409 with { stale } and a stale report. It never calls a model.
 // - GET /misses: { misses }, the stale reports since the start or the last reset.
-// - POST /reset: sets each sequence count and the list of misses back to the start.
+// - POST /attempt and POST /failed (record mode): { key }. The record binding counts each call before the real call,
+//   and each real call that failed. A failed real call records nothing, so the live tier compares the counts to find a
+//   run with a failed call (slice 5 Task 29).
+// - GET /status: { attempts, recorded, failed } since the start or the last reset.
+// - POST /reset: sets each sequence count, each call count, and the list of misses back to the start. In record mode a
+//   body { run: <n> } also sends the next recordings to <outDir>/run-<n>/recordings. n is a whole number from 1, so a
+//   caller cannot name another folder.
 
 export const RECORDING_VERSION = 1;
 
@@ -27,7 +33,9 @@ export type RecordingFile = { version: 1; key: CallKey; parts: PartHashes; seque
 // maxBodyBytes is the largest request body. The default is MAX_BODY_BYTES. A test sets a small value.
 export type RecorderOptions = ({ mode: "record"; outDir: string } | { mode: "replay"; recordingsDirs: readonly string[] }) & { port?: number; maxBodyBytes?: number };
 
-export type Recorder = { url: string; port: number; misses(): string[]; stop(): Promise<void> };
+export type CallCounts = { attempts: number; recorded: number; failed: number };
+
+export type Recorder = { url: string; port: number; misses(): string[]; status(): CallCounts; stop(): Promise<void> };
 
 // The largest request body: a read-page call holds an image of up to 6 MiB as a data URI.
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
@@ -55,7 +63,8 @@ class HttpError extends Error {
 
 // A body larger than maxBytes gets 413. The recorder reads the rest of the body and drops it, so that the client gets the
 // answer and not a reset connection.
-function readBody(request: IncomingMessage, maxBytes: number): Promise<unknown> {
+// With optional true, an empty body gives undefined.
+function readBody(request: IncomingMessage, maxBytes: number, optional = false): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -68,8 +77,13 @@ function readBody(request: IncomingMessage, maxBytes: number): Promise<unknown> 
         reject(new HttpError(413, "The body is too large."));
         return;
       }
+      const text = Buffer.concat(chunks).toString("utf8");
+      if (optional && text === "") {
+        resolve(undefined);
+        return;
+      }
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        resolve(JSON.parse(text));
       } catch {
         reject(new HttpError(400, "The body must be JSON."));
       }
@@ -154,6 +168,9 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
   const counts = new Map<string, number>();
   const maxBodyBytes = options.maxBodyBytes ?? MAX_BODY_BYTES;
   let misses: string[] = [];
+  let calls: CallCounts = { attempts: 0, recorded: 0, failed: 0 };
+  // Record mode: the folder of the next recordings. A reset with a run changes it.
+  let outDir = options.mode === "record" ? options.outDir : "";
 
   // Replay mode: the replies of each key in the order of their sequence numbers.
   const replies = new Map<string, unknown[]>();
@@ -181,11 +198,32 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
     const file: RecordingFile = { version: RECORDING_VERSION, key, parts, sequence, request, reply: body.reply };
     const name = recordingFileName(key, sequence);
     try {
-      writeFileSync(join(options.outDir, name), `${JSON.stringify(file, null, 2)}\n`, { flag: "wx" });
+      writeFileSync(join(outDir, name), `${JSON.stringify(file, null, 2)}\n`, { flag: "wx" });
     } catch {
       throw new HttpError(409, `The recording ${name} exists or cannot be written.`);
     }
+    calls = { ...calls, recorded: calls.recorded + 1 };
     return { file: name };
+  }
+
+  // A count of the record binding. The key only shows that the body is a call. The count holds no request data.
+  function count(body: unknown, field: "attempts" | "failed"): void {
+    if (options.mode !== "record") throw new HttpError(404, "The recorder is not in record mode.");
+    if (!isObject(body) || !isObject(body.key) || typeof body.key.id !== "string") throw new HttpError(400, "The body must be { key }.");
+    calls = { ...calls, [field]: calls[field] + 1 };
+  }
+
+  function reset(body: unknown): void {
+    const run = isObject(body) ? body.run : undefined;
+    if (run !== undefined) {
+      if (options.mode !== "record") throw new HttpError(404, "The recorder is not in record mode.");
+      if (typeof run !== "number" || !Number.isSafeInteger(run) || run < 1) throw new HttpError(400, "run must be a whole number from 1.");
+      outDir = join(options.outDir, `run-${run}`, "recordings");
+      mkdirSync(outDir, { recursive: true });
+    }
+    counts.clear();
+    misses = [];
+    calls = { attempts: 0, recorded: 0, failed: 0 };
   }
 
   function replay(body: unknown): { status: 200; reply: unknown } | { status: 409; stale: string } {
@@ -222,10 +260,13 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
       return result.status === 200 ? send(response, 200, { reply: result.reply }) : send(response, 409, { stale: result.stale });
     }
     if (request.method === "GET" && path === "/misses") return send(response, 200, { misses });
+    if (request.method === "GET" && path === "/status") return send(response, 200, calls);
+    if (request.method === "POST" && (path === "/attempt" || path === "/failed")) {
+      count(await readBody(request, maxBodyBytes), path === "/attempt" ? "attempts" : "failed");
+      return send(response, 204);
+    }
     if (request.method === "POST" && path === "/reset") {
-      request.resume();
-      counts.clear();
-      misses = [];
+      reset(await readBody(request, maxBodyBytes, true));
       return send(response, 204);
     }
     throw new HttpError(404, "Not found.");
@@ -254,6 +295,7 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
     url: `http://127.0.0.1:${port}`,
     port,
     misses: () => [...misses],
+    status: () => ({ ...calls }),
     stop: () =>
       new Promise<void>((resolve, reject) => {
         server.closeAllConnections();

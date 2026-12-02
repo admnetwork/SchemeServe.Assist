@@ -1,0 +1,31 @@
+# The local e2e Worker of the live tier (slice 5 Task 29). It is e2e/wrangler.toml plus a remote AI binding.
+# e2e/config.test.ts checks that the two files differ only in [ai]. Only record mode uses it: the launcher
+# `pnpm e2e:live <entry-id>` (e2e/scripts/live.mjs) gives Playwright the keychain token, and Playwright runs
+# `wrangler dev --config wrangler.live.toml --ip 127.0.0.1 --port <port> --infer-origin-from-routes=false` from e2e/
+# (e2e/helpers/configParts.ts). The Worker runs on this machine, so it reaches the recorder on 127.0.0.1. The AI binding
+# reaches Workers AI in the sandpit account through the remote proxy session of wrangler. --local would turn it off.
+# pnpm e2e never uses this file, so the offline run needs no credential and no network.
+# Do not deploy it. It has no route, no deploy environment, no workers.dev URL, and no preview URL.
+name = "ss-assist-e2e-local"
+main = "worker.ts"
+compatibility_date = "2026-05-08"
+workers_dev = false
+preview_urls = false
+
+# The built UI of the tests. pnpm e2e:live builds it into e2e/.dist.
+[assets]
+directory = "./.dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
+
+# Local dev mode needs DEPLOYMENT_ENV dev on loopback (src/worker/access.ts, isLocalDev). The model is the one of the
+# dev environment.
+[vars]
+DEPLOYMENT_ENV = "dev"
+AI_MODEL = "@cf/zai-org/glm-5.3"
+
+# Each model call goes to Workers AI and costs money. remote = true says so, and stops the warning of wrangler.
+[ai]
+binding = "AI"
+remote = true

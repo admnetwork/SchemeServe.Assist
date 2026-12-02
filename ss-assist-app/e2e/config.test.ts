@@ -22,7 +22,7 @@ function entry(id: string): CorpusEntry {
 const ENTRIES = [entry("alpha"), entry("presentation")];
 const LIVE_ENV = { ASSIST_E2E_AI_MODE: "record", ASSIST_E2E_RECORD_DIR: "/runs/out", ASSIST_E2E_LIVE_ACCOUNT: ACCOUNT, ASSIST_E2E_LIVE_XDG: XDG };
 
-function matches(pattern: RegExp | RegExp[] | string | string[] | undefined, file: string): boolean {
+function matches(pattern: RegExp | string | (RegExp | string)[] | undefined, file: string): boolean {
   const list = pattern === undefined ? [] : Array.isArray(pattern) ? pattern : [pattern];
   return list.some((item) => (typeof item === "string" ? file.endsWith(item) : item.test(file)));
 }
