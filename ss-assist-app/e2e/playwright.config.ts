@@ -36,6 +36,8 @@ const chromium = {
   ...devices["Desktop Chrome"],
   contextOptions: { serviceWorkers: "block" as const },
   viewport: { width: 1680, height: 900 },
+  // The browser runs in UTC, so the local date that the UI reads follows from the clock of the entry on each machine.
+  timezoneId: "UTC",
   permissions: ["clipboard-read", "clipboard-write"],
 };
 

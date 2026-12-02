@@ -15,8 +15,10 @@ function readJson(path: string): unknown {
 
 export function readEntry(dir: string): CorpusEntry {
   const entry = readJson(join(dir, "entry.json")) as { id: string; name: string; schemeId: number; schemeName: string; clock?: unknown };
-  // A whole UTC time, so that the date of the page is the same on each machine and each day.
-  if (typeof entry.clock !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(entry.clock) || Number.isNaN(Date.parse(entry.clock))) {
+  // A whole UTC time, so that the date of the page is the same on each machine and each day. Date.parse accepts a time
+  // that does not exist, such as 2026-02-30T09:00:00Z or T24:00:00Z, so the time must also give itself back.
+  const real = (clock: string): boolean => !Number.isNaN(Date.parse(clock)) && new Date(clock).toISOString() === clock.replace("Z", ".000Z");
+  if (typeof entry.clock !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(entry.clock) || !real(entry.clock)) {
     throw new Error(`The entry.json of ${dir} needs a clock as a UTC time, such as 2026-01-15T09:00:00Z.`);
   }
   const clock = entry.clock;
