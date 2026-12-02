@@ -9,5 +9,7 @@ export type CorpusEntry = {
   schemeId: number;
   schemeName: string;
   submissionPath: string;
+  // The fixed time of the browser, as an ISO time in UTC, from entry.json. The fixtures install it before the page loads.
+  clock: string;
   mocks: NamedMock[];
 };

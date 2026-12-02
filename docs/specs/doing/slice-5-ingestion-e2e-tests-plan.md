@@ -138,6 +138,13 @@ Status: done. Commits `1ac93b56` (RED), `7505211e` (RED), `50430eb2`, `ca216ac1`
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: the agent runs `pnpm e2e:live presentation` once, at low load, and Nic approves `e2e/corpus/presentation/baseline.json`.
 Notes from the Task 28 review: do not add `[ai]` to `e2e/wrangler.toml`, because a remote AI binding can need credentials and a network session at start and break the offline `pnpm e2e`. Give the live tier its own config, for example `e2e/wrangler.live.toml`, chosen only when `ASSIST_E2E_AI_MODE=record` (review O2). A failed real model call records nothing, so a run with a failed call must not become the recordings (review O4).
+Known limits from the Task 29 review:
+- The baseline holds the signature only, not recordings. When all runs agree with each other but differ from the baseline, the report names the decision, but it cannot name a model call. It names the first differing call only between two runs (review O4).
+- The `presentation` entry mocks `POST /quote/{requestId}:validate-all` with a fixed `Valid` reply. So the live tier does not cover an `Invalid` reply, which can add decisions and late choose-option calls (review O8). An entry that needs that path gets its own mock.
+- A model call of an earlier run that reaches the recorder only after the next run's reset counts in the next run. The window is a few milliseconds, the counts stay balanced, and the signature does not change. At most one extra recording file lands in the next run folder (re-review nit 1).
+Result of the first live runs on `presentation` (2026-12-02): runs 4 to 6 were complete and gave 3 different signatures. Run 6 changed the Turnover decision from a conversion to a required answer. All 3 runs differed in the issues, the unused facts, and the worker-check drop count (2, 0, 4). The body and the mapped answers were equal. Nic kept the exact match of decision 4: the live tier measures drift and shows the diff of each run, and the replay tier is the stable gate.
+
+Status: done. Commits `797968fa` (RED), `a1b653ca`, `e7422c63`, review round `a6ff6305` (RED), `f2cc2108`, live-run fixes `2568fc3f` (RED), `e61893ec`, `865efabf`, clock `25785df5` (RED), `c8c93f76`, `57adf5e6` (RED), `20e174f6`, baseline `c51ab1a2`, corpus test `53133e7b`. Review: approved after three rounds. The agent ran 9 live runs on 2026-12-02: runs 1 to 3 found a failed extract-facts call and a missing client search mock, runs 4 to 6 found the run date in the body, and runs 7 to 9 were complete on the fixed clock. Nic approved run 7 as the baseline. Deviations: `presentation` mocks `validate-all` (Valid) and the client search (no client); the browser runs on the fixed clock of the entry (`entry.json` `clock`) in UTC; the recorder has `/status`, `/attempt` and `/failed`, and a generation for each run; the error text of a failed call is cleaned of credentials and kept in `run.json`.
 
 **Dependencies:** Tasks 35 and 28.
 **Files likely touched:** `e2e/tests/ingest/live.spec.ts`, `e2e/tasks/ingest/runIngestion.ts`, `e2e/helpers/report.ts`, `e2e/scripts/baseline.mjs`, `package.json`, `e2e/playwright.config.ts`.
@@ -179,6 +186,7 @@ Notes from the Task 28 review: the model adapter turns each error into a fixed m
 - [ ] The live tier result of case 16837811 is recorded in `docs/model-results.md` as counts and decision kinds only, with no client data (spec success criteria 4 and 5).
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic runs the capture on both cases, then reviews both baselines.
+Note from the Task 29 review: the error text of a failed model call is cleaned of credentials, not of case data. It reaches the `expect` message, so it lands in `e2e/test-results/` and `e2e/playwright-report/`. Those folders are gitignored, but they are outside `inputs/`. Before a real entry runs, keep the error texts in `run.json` only, and print only a count in the `expect` message. Do the same for traces of a failed run.
 **Dependencies:** Task 30.
 **Files likely touched:** `e2e/scripts/capture.mjs`, `e2e/helpers/capture-filter.ts`, `e2e/helpers/corpus.ts`, `package.json`, `docs/model-results.md`.
 **Estimated scope:** Medium.
@@ -206,6 +214,7 @@ Notes from the Task 28 review: the model adapter turns each error into a fixed m
 - [ ] A change to the page render that changes the image fails the test with "stale recording" and names the page.
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic approves the baseline.
+Note from the Task 29 review: a read-page reply that arrives after the vision time limit is recorded, but the UI leaves that page not read. Replay gives the reply at once, so replay differs from the live run. Before this task, decide if the run verdict counts a late page or a failed unit as incomplete (review O7).
 **Dependencies:** Task 32.
 **Files likely touched:** `e2e/corpus/<entry-id>/*`, `e2e/recorder/key.ts`, `test/pdf-fixture.ts`.
 **Estimated scope:** Small.

@@ -1,4 +1,5 @@
 import type { AiBinding } from "../../src/worker/model";
+import { errorText } from "./errorText";
 import { callKey, partHashes, type ModelCall } from "./key";
 import { STALE_PREFIX } from "./stale";
 
@@ -23,6 +24,12 @@ function postJson(fetcher: RecorderFetch, recorder: URL, path: string, body: unk
 // The record binding: it calls the real env.AI, posts the call and the raw reply to the recorder, and returns the raw
 // reply unchanged. A failed real call records nothing and gives the error of the real call. A refused recording gives an
 // error, so a live run never passes with a missing recording.
+// The adapter turns each model error into a fixed message, so the live tier cannot see a failed call in the review. So
+// the binding counts each call at the recorder before the real call (POST /attempt), and each call that failed or was
+// not recorded (POST /failed). The live tier compares the counts (slice 5 Task 29). A refused count stops the call
+// before the real call. /attempt gives the generation of the run, and /record and /failed send it back. So a call that
+// ends after the reset of the next run is a stray, and its recording never goes into the folder of the next run
+// (review R1 of Task 29).
 export function recordingAi(real: AiBinding | undefined, recorder: URL, fetcher: RecorderFetch = defaultFetch): AiBinding {
   return {
     run: async (model: string, inputs: Record<string, unknown>, options?: Record<string, unknown>): Promise<unknown> => {
@@ -31,11 +38,22 @@ export function recordingAi(real: AiBinding | undefined, recorder: URL, fetcher:
       // The key and the parts come from the request as the adapter sent it, before the real call.
       const key = await callKey(request);
       const parts = await partHashes(request);
-      const run = real.run.bind(real) as RunWithOptions;
-      const reply = options === undefined ? await run(model, inputs) : await run(model, inputs, options);
-      const response = await postJson(fetcher, recorder, "/record", { key, parts, request, reply });
-      if (!response.ok) throw new Error(`The recorder refused the recording of ${key.id} with HTTP ${response.status}.`);
-      return reply;
+      const attempt = await postJson(fetcher, recorder, "/attempt", { key });
+      const counted: unknown = attempt.ok ? await attempt.json().catch(() => undefined) : undefined;
+      const generation = typeof counted === "object" && counted !== null ? (counted as Record<string, unknown>).generation : undefined;
+      if (!attempt.ok || typeof generation !== "number") throw new Error(`The recorder refused the count of ${key.id} with HTTP ${attempt.status}. No model call was sent.`);
+      try {
+        const run = real.run.bind(real) as RunWithOptions;
+        const reply = options === undefined ? await run(model, inputs) : await run(model, inputs, options);
+        const response = await postJson(fetcher, recorder, "/record", { key, parts, request, reply, generation });
+        if (!response.ok) throw new Error(`The recorder refused the recording of ${key.id} with HTTP ${response.status}.`);
+        return reply;
+      } catch (error) {
+        // The count is the best that the binding can do. The error of the call stays the error that the adapter gets.
+        // The short error text: name, status, and message only, cleaned of anything that looks like a credential.
+        await postJson(fetcher, recorder, "/failed", { key, generation, error: errorText(error) }).catch(() => undefined);
+        throw error;
+      }
     },
   };
 }

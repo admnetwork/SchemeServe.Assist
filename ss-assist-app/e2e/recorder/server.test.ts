@@ -31,8 +31,9 @@ async function started(options: Parameters<typeof startRecorder>[0]): Promise<Re
   return recorder;
 }
 
-async function payload(call: ModelCall, reply: unknown): Promise<Record<string, unknown>> {
-  return { key: await callKey(call), parts: await partHashes(call), request: call, reply };
+// generation is the run of the recorder that the call started in (slice 5 Task 29). It starts at 1, and each reset adds 1.
+async function payload(call: ModelCall, reply: unknown, generation = 1): Promise<Record<string, unknown>> {
+  return { key: await callKey(call), parts: await partHashes(call), request: call, reply, generation };
 }
 
 function post(recorder: Recorder, path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> {
@@ -264,5 +265,154 @@ describe("the recorder checks of review round 1", () => {
     expect(stale).toContain(`${files(second)[0]} in ${second}`);
     expect(stale).not.toContain(first);
     expect(recorder.misses()).toEqual([stale]);
+  });
+});
+
+// The live tier (slice 5 Task 29). A failed real model call records nothing, so the recorder counts each call that the
+// record binding starts, each call that it records, and each call that failed. A run with a failed call is incomplete.
+describe("the call counts and the run folders of the live tier", () => {
+  async function count(recorder: Recorder, path: "/attempt" | "/failed", call: ModelCall, generation = 1): Promise<number> {
+    return (await post(recorder, path, { key: await callKey(call), generation })).status;
+  }
+
+  async function status(recorder: Recorder): Promise<unknown> {
+    return (await fetch(`${recorder.url}/status`)).json();
+  }
+
+  it("counts the calls that started, the calls that it recorded, and the calls that failed", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 0, failures: [] });
+    expect(await count(recorder, "/attempt", call)).toBe(200);
+    await post(recorder, "/record", await payload(call, REPLY));
+    expect(await count(recorder, "/attempt", call)).toBe(200);
+    expect(await count(recorder, "/failed", call)).toBe(200);
+    expect(await count(recorder, "/attempt", call)).toBe(200);
+    expect(await status(recorder)).toEqual({ attempts: 3, recorded: 1, failed: 1, stray: 0, failures: ["no error text"] });
+    expect(recorder.status()).toEqual({ attempts: 3, recorded: 1, failed: 1, stray: 0, failures: ["no error text"] });
+  });
+
+  it("refuses a count with no key, and a count in replay mode", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    expect((await post(recorder, "/attempt", {})).status).toBe(400);
+    expect((await post(recorder, "/failed", { key: "x" })).status).toBe(400);
+    const replay = await started({ mode: "replay", recordingsDirs: [folder()], port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    expect(await count(replay, "/attempt", call)).toBe(404);
+  });
+
+  it("sets the counts back to zero at a reset, and writes the next recordings to the folder of the run", async () => {
+    const out = folder();
+    const recorder = await started({ mode: "record", outDir: out, port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    await count(recorder, "/attempt", call);
+    await post(recorder, "/record", await payload(call, REPLY));
+    expect((await post(recorder, "/reset", { run: 2 })).status).toBe(204);
+    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 0, failures: [] });
+    await post(recorder, "/record", await payload(call, OTHER_REPLY, 2));
+    const runFiles = files(join(out, "run-2", "recordings"));
+    expect(runFiles).toHaveLength(1);
+    expect(JSON.parse(readFileSync(join(out, "run-2", "recordings", runFiles[0]!), "utf8"))).toMatchObject({ sequence: 1, reply: OTHER_REPLY });
+    expect(files(out)).toHaveLength(1);
+  });
+
+  it("refuses a run that is not a whole number from 1, and keeps the folder", async () => {
+    const out = folder();
+    const recorder = await started({ mode: "record", outDir: out, port: 0 });
+    for (const run of [0, -1, 1.5, "2", "../x"]) expect((await post(recorder, "/reset", { run })).status).toBe(400);
+    const call = await modelCallOf(extractFactsBody());
+    await post(recorder, "/record", await payload(call, REPLY));
+    expect(files(out)).toHaveLength(1);
+  });
+});
+
+// Review R1 of Task 29: a call of an earlier run can end after the reset of the next run. Each reset starts a new
+// generation. /attempt gives the generation, and /record and /failed send it back. A call of an earlier generation is a
+// stray: the recorder counts it, and writes no file into the folder of the new run.
+describe("the generations of the live tier", () => {
+  async function status(recorder: Recorder): Promise<unknown> {
+    return (await fetch(`${recorder.url}/status`)).json();
+  }
+
+  it("gives the generation at /attempt, and a new generation at each reset", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    const first = await post(recorder, "/attempt", { key: await callKey(call) });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ generation: 1 });
+    await post(recorder, "/reset", { run: 2 });
+    expect(await (await post(recorder, "/attempt", { key: await callKey(call) })).json()).toEqual({ generation: 2 });
+  });
+
+  it("counts a recording of an earlier generation as a stray, and writes no file into the folder of the new run", async () => {
+    const out = folder();
+    const recorder = await started({ mode: "record", outDir: out, port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    await post(recorder, "/reset", { run: 1 });
+    await post(recorder, "/attempt", { key: await callKey(call) });
+    await post(recorder, "/reset", { run: 2 });
+    const late = await post(recorder, "/record", await payload(call, REPLY, 2));
+    expect(late.status).toBe(200);
+    expect(await late.json()).toEqual({ stray: true });
+    expect(files(join(out, "run-2", "recordings"))).toEqual([]);
+    expect(files(join(out, "run-1", "recordings"))).toEqual([]);
+    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 1, failures: [] });
+  });
+
+  it("counts a failure of an earlier generation as a stray, not as a failure of the new run", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    await post(recorder, "/reset", { run: 2 });
+    expect((await post(recorder, "/failed", { key: await callKey(call), generation: 1 })).status).toBe(200);
+    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 1, failures: [] });
+  });
+
+  it("refuses a recording or a failure with no generation", async () => {
+    const out = folder();
+    const recorder = await started({ mode: "record", outDir: out, port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    const { generation: _generation, ...noGeneration } = await payload(call, REPLY);
+    expect((await post(recorder, "/record", noGeneration)).status).toBe(400);
+    expect((await post(recorder, "/failed", { key: await callKey(call) })).status).toBe(400);
+    expect(files(out)).toEqual([]);
+  });
+
+  it("refuses /attempt and /status with an Origin header", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    expect((await post(recorder, "/attempt", { key: await callKey(call) }, { origin: "http://127.0.0.1:8791" })).status).toBe(403);
+    expect((await fetch(`${recorder.url}/status`, { headers: { origin: "http://127.0.0.1:8791" } })).status).toBe(403);
+    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 0, failures: [] });
+  });
+});
+
+// The first live run (2026-12-02): a failed extract-facts call left no reason. /failed now carries a short error text.
+// The recorder cleans it again (errorText.ts), keeps it in the status, and drops it at a reset.
+describe("the error text of a failed call", () => {
+  async function status(recorder: Recorder): Promise<Record<string, unknown>> {
+    return (await (await fetch(`${recorder.url}/status`)).json()) as Record<string, unknown>;
+  }
+
+  it("keeps the cleaned error text of each failed call of the run", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    const error = `Error (status 504): upstream timeout. Authorization: Bearer abc.DEF-123_xyz ${"x".repeat(400)}`;
+    expect((await post(recorder, "/failed", { key: await callKey(call), generation: 1, error })).status).toBe(200);
+    const failures = (await status(recorder)).failures as string[];
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/^Error \(status 504\): upstream timeout\./);
+    expect(failures[0]).not.toContain("abc.DEF-123_xyz");
+    expect(failures[0]!.length).toBeLessThanOrEqual(300);
+  });
+
+  it("keeps no text of a stray failure, drops the texts at a reset, and refuses an error that is not text", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    await post(recorder, "/failed", { key: await callKey(call), generation: 1, error: "Error: one" });
+    await post(recorder, "/reset", { run: 2 });
+    expect((await status(recorder)).failures).toEqual([]);
+    await post(recorder, "/failed", { key: await callKey(call), generation: 1, error: "Error: late" });
+    expect((await status(recorder)).failures).toEqual([]);
+    expect((await post(recorder, "/failed", { key: await callKey(call), generation: 2, error: { stack: "x" } })).status).toBe(400);
   });
 });

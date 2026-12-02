@@ -1,0 +1,13 @@
+{
+  "openapi": {
+    "api": "QuoteApi",
+    "method": "POST",
+    "route": "/quote/{requestId}:validate-all",
+    "tag": "Validation"
+  },
+  "data": {
+    "status": "Valid",
+    "questions": {},
+    "pages": {}
+  }
+}

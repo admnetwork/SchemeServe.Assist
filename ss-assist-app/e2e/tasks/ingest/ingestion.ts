@@ -1,15 +1,24 @@
 import type { Page, Request } from "@playwright/test";
+import { FactsReview } from "../../components/ingest/factsReview";
 import { SubmissionDrop } from "../../components/ingest/submissionDrop";
 import { SignIn } from "../../components/signIn/signIn";
 import { SubjectBar } from "../../components/workspace/subjectBar";
 import { signInData } from "../../data/signIn";
 import type { CorpusEntry } from "../../helpers/corpusEntry";
+import { waitForRunEnd, type RunEnd, type WaitOptions } from "../../helpers/settle";
 
 export const ACT_ROUTE = "/apps/assist/api/act";
 
 // What one drop gives. transcript is the submission of the extract-facts request: the exact text that the model gets
 // (Nic, 2026-12-02). The UI shows the submission only after the review opens.
 export type IngestionRun = { transcript: string };
+
+// The options of the wait of the live tier, without the review and the clock, which the task gives (helpers/settle.ts).
+export type SettleOptions = Omit<WaitOptions, "reviewOpen" | "now" | "sleep">;
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function extractFactsBody(request: Request): { task: string; submission: string } | null {
   if (request.method() !== "POST" || new URL(request.url()).pathname !== ACT_ROUTE) return null;
@@ -24,6 +33,7 @@ export class Ingestion {
   readonly signIn: SignIn;
   readonly subjectBar: SubjectBar;
   readonly submissionDrop: SubmissionDrop;
+  readonly factsReview: FactsReview;
 
   // failure rejects with the report of the strict mocks at the first unmocked call, so each step stops with the URL.
   constructor(
@@ -33,6 +43,7 @@ export class Ingestion {
     this.signIn = new SignIn(page);
     this.subjectBar = new SubjectBar(page);
     this.submissionDrop = new SubmissionDrop(page);
+    this.factsReview = new FactsReview(page);
   }
 
   private stopOnFailure<T>(steps: Promise<T>): Promise<T> {
@@ -63,5 +74,15 @@ export class Ingestion {
         return { transcript: body.submission };
       })(),
     );
+  }
+
+  // The live tier: waits for the end of the run with the review of this page and the real clock (helpers/settle.ts).
+  async waitForRunEnd(options: SettleOptions): Promise<RunEnd> {
+    return this.stopOnFailure(waitForRunEnd({ ...options, reviewOpen: () => this.factsReview.actions.isOpen(), now: () => Date.now(), sleep: pause }));
+  }
+
+  // The copy of the review as text, with its data block (src/ui/ingest/review-text.ts).
+  async copyReview(): Promise<string> {
+    return this.stopOnFailure(this.factsReview.actions.copyAsText());
   }
 }

@@ -18,7 +18,9 @@
     "eval:vision": "node eval/run-vision.mjs",
     "e2e": "vite build --outDir e2e/.dist --emptyOutDir && playwright test -c e2e",
     "e2e:transcript": "sh -c 'if [ -z \"$1\" ]; then echo \"Usage: pnpm e2e:transcript <entry-id>\" >&2; exit 2; fi; vite build --outDir e2e/.dist --emptyOutDir && playwright test -c e2e replay.spec --update-snapshots=all --project=\"chromium-$1\"' e2e:transcript",
-    "e2e:corpus": "ASSIST_E2E_WRITE_CORPUS=1 vitest run e2e/corpus/corpus.test.ts"
+    "e2e:corpus": "ASSIST_E2E_WRITE_CORPUS=1 vitest run e2e/corpus/corpus.test.ts",
+    "e2e:live": "node e2e/scripts/live.mjs",
+    "e2e:baseline": "node e2e/scripts/baseline.mjs"
   },
   "dependencies": {
     "fflate": "0.8.3",

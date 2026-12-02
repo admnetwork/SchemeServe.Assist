@@ -19,7 +19,14 @@ export type Entry = {
   quoteType: "FirstPremium";
   startMode: "model";
   liveRuns: number;
+  // The fixed time of the browser in each test of the entry, as an ISO time in UTC. See SYNTHETIC_CLOCK.
+  clock: string;
 };
+
+// The browser time of the synthetic entries. A date default, such as Start_Date "Today", becomes the date of the run, so
+// with the real date each baseline fails the next day (second live run, 2026-12-02). The e2e projects run the browser
+// in UTC (playwright.config.ts), so the local date is the date of this time. The date is made up.
+export const SYNTHETIC_CLOCK = "2026-01-15T09:00:00Z";
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
@@ -105,6 +112,7 @@ export function presentationEntry(): EntryFiles {
     quoteType: "FirstPremium",
     startMode: "model",
     liveRuns: 3,
+    clock: SYNTHETIC_CLOCK,
   };
   return {
     "entry.json": json(entry),
@@ -139,6 +147,22 @@ export function presentationEntry(): EntryFiles {
       openapi: { api: "QuoteApi", method: "GET", route: "/quote/schemes/{id}:initialise", tag: "Validation" },
       query: { quoteStage: "Quote", quoteType: "FirstPremium" },
       data: presentationInitialise(),
+    }),
+    // The check by itself runs once the review is ready (src/ui/ingest/useIngest.ts), so the live tier needs it (slice 5
+    // Task 29). The reply is a QuoteResponse (QA/Models/Validation/QuoteResponse.cs:20-38) with no question and no page
+    // invalid: a fixed Valid, so the check adds no message, and a run depends on the model only.
+    // The proposal sends one client search with the client name that the model extracted (src/ui/ingest/useQuoteWrite.ts,
+    // "Search first"), GET /clients/?search=<name>&Size=100&Skip=0 (src/client/clients.ts). The name is model output, so
+    // the mock has no query and answers any name. The reply is a PagedList<ClientListItem>
+    // (ClientsApi/Controllers/ClientsController.cs:34-62, Core.Data/DataStructures/PagedList.cs:13-20) with no client: the
+    // proposal keeps the new client, and no read of client records follows, because that read needs a pick.
+    "mocks/clients-search.json": mockFile({
+      openapi: { api: "ClientsApi", method: "GET", route: "/clients/", tag: "Clients" },
+      data: { skip: 0, size: 100, sortBy: null, sortDirection: "ASC", totalItemCount: 0, items: [] },
+    }),
+    "mocks/quote-validate-all.json": mockFile({
+      openapi: { api: "QuoteApi", method: "POST", route: "/quote/{requestId}:validate-all", tag: "Validation" },
+      data: { status: "Valid", questions: {}, pages: {} },
     }),
   };
 }
