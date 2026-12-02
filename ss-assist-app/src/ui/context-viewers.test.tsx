@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import rulesRaw from "../../test/fixtures/rules/scheme-rules.json?raw";
@@ -36,19 +36,25 @@ function source(id: string, name: string, path: string, extra: Partial<Source> =
   return { id, name, environment: "dev", path, readAt: "2026-12-02T10:00:00Z", size: {}, ...extra };
 }
 
-function setup(children: ReactNode, handler: FetchHandler, options: { debug?: boolean; rules?: { schemeId: number; open: () => void; disabled?: boolean } } = {}) {
+function setup(
+  children: ReactNode,
+  handler: FetchHandler,
+  options: { debug?: boolean; rules?: { schemeId: number; open: () => void; disabled?: boolean }; strict?: boolean } = {},
+) {
   const fake = fakeFetch(handler);
   const onSessionEnded = vi.fn();
   const storage = { getItem: () => String(options.debug ?? false), setItem: () => {} };
-  render(
+  const page = (
     <DebugProvider available storage={storage}>
       <SourceReaderProvider session={devSession()} fetch={fake.fetch} onSessionEnded={onSessionEnded}>
         <RulesControlProvider value={options.rules}>
           <ul>{children}</ul>
         </RulesControlProvider>
       </SourceReaderProvider>
-    </DebugProvider>,
+    </DebugProvider>
   );
+  // StrictMode mounts each component twice, as pnpm dev does (src/ui/main.tsx).
+  render(options.strict ? <StrictMode>{page}</StrictMode> : page);
   return { calls: fake.calls, onSessionEnded };
 }
 
@@ -202,9 +208,13 @@ describe("the insurers viewer", () => {
       if (pathOf(url) === "/insurers/42") return json(404, {});
       return noRoute(url);
     });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const row = show("Insurers on the scheme");
     // The paced queue waits 1 second between two reads.
-    const table = await within(row).findByRole("table", { name: "Insurers on the scheme" }, { timeout: 4000 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    const table = await within(row).findByRole("table", { name: "Insurers on the scheme" });
     await within(table).findByText("Synthetic Mutual");
     expect(within(table).getByText("Not read. SchemeServe returned status 404.")).toBeTruthy();
     expect(calls.map((call) => pathOf(call.url)).sort()).toEqual(["/insurers/41", "/insurers/42"]);
@@ -212,6 +222,47 @@ describe("the insurers viewer", () => {
 });
 
 describe("the reads by id go through the paced queue", () => {
+  function insurerRecords(count: number) {
+    return Array.from({ length: count }, (_value, index) => ({ id: 41 + index, name: `Synthetic insurer ${41 + index}` }));
+  }
+
+  function insurerById(url: string): Response {
+    const id = Number(pathOf(url).split("/").pop());
+    return json(200, { insurerId: id, name: `Synthetic insurer ${id}` });
+  }
+
+  it("reads each record once under StrictMode, which mounts the viewer twice", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { calls } = setup(<SourceRow source={source("insurers", "Insurers on the scheme", "/insurers/{id}", { records: insurerRecords(2) })} />, insurerById, {
+      strict: true,
+    });
+    const row = show("Insurers on the scheme");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    const table = await within(row).findByRole("table", { name: "Insurers on the scheme" });
+    expect(within(table).getByText("Synthetic insurer 42")).toBeTruthy();
+    expect(calls.map((call) => pathOf(call.url))).toEqual(["/insurers/41", "/insurers/42"]);
+  });
+
+  it("reads 10 records a page, and More reads the next page after a full page", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { calls } = setup(<SourceRow source={source("insurers", "Insurers on the scheme", "/insurers/{id}", { records: insurerRecords(12) })} />, insurerById);
+    const row = show("Insurers on the scheme");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    await within(row).findByText("Insurers 1 to 10 of 12.");
+    expect(calls).toHaveLength(10);
+    fireEvent.click(within(row).getByRole("button", { name: "More" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    await within(row).findByText("Insurers 1 to 12 of 12.");
+    expect(calls).toHaveLength(12);
+    expect(within(row).queryByRole("button", { name: "More" })).toBeNull();
+  });
+
   it("reads one record at a time, waits after a 429, and reads the record again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const records = [
