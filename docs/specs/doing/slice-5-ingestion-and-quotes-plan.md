@@ -1634,6 +1634,8 @@ Status: done. Branch `feat/slice-5-propose-new-client`, merged to `main` on 2026
 
 #### Task 19: Docs
 
+Status: docs written on 2026-12-02 (`de522241`, `a228e22b`, `77375bda`): Core contract questions 53 to 58, the E3 contents, 11 design differences, and R13 fixed on Core master in `0a382949a`. Open: move the spec and the plan to `done/` after the last checkpoint.
+
 **Description:** Record what slice 5 learned. `docs/core-contract-questions.md`: any new contract fact. `docs/model-results.md`: the E3 run and the Clef threshold. `design/README.md`: any new difference from the S artboards. Move the spec and the plan to `done/` after the last checkpoint.
 
 **Acceptance criteria:**
