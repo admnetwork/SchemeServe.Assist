@@ -138,7 +138,7 @@ export function decidedLine(fact: DecidedFact): string {
 function decisionLines(rows: readonly { decision: Decision; view: DecisionView }[]): string[] {
   if (rows.length === 0) return ["None."];
   return rows.flatMap(({ decision, view }) => {
-    const name = view.text === null ? view.name : `${view.name} (${plainText(view.text)})`;
+    const name = view.text === null ? fold(view.name) : `${fold(view.name)} (${fold(plainText(view.text))})`;
     const value = decisionValue(decision, view);
     const status = statusText(view);
     const lines = [`D${decision.number} ${KIND_LABEL[view.kind]}: ${name}. State: ${status}${status.endsWith(".") ? "" : "."}${value === null ? "" : ` Value: ${value}.`}`];
@@ -174,9 +174,13 @@ function section(title: string, lines: readonly string[]): string[] {
 }
 
 // What the copy names beside the review (Task 9ad): the submission with its files and its pages not read, the calls of
-// the model job, and the titles of the pages by page id. body is each answer of the quote body with its source (Task
-// 35): the request sends the same answers without the sources (useIngest.ts, quote).
-export type ReviewTextSources = { submission?: Submission; calls?: readonly MappingCall[]; titles?: ReadonlyMap<string, string>; body?: readonly SourcedAnswer[] };
+// the model job, and the titles of the pages by page id. body is each answer of the body of the check with its source
+// (Task 35): the check and a new business write send the same answers without the sources (useIngest.ts, quote).
+// changesOnly is true for an adjustment or a renewal, whose write sends only the changes.
+export type ReviewTextSources = { submission?: Submission; calls?: readonly MappingCall[]; titles?: ReadonlyMap<string, string>; body?: readonly SourcedAnswer[]; changesOnly?: boolean };
+
+// The line under the title of the body of an adjustment or a renewal (review O4 of Task 35).
+const CHANGES_ONLY = "The write sends only the changes.";
 
 // The most characters of a dropped quote in the copy.
 const DROPPED_QUOTE_MAX = 120;
@@ -298,9 +302,8 @@ function decisionData({ decision, view }: { decision: Decision; view: DecisionVi
       issue: pick.issue,
       model: { conversion: pick.conversion },
     })),
-    notes: [...view.notes],
     because: becauseLines(view.because ?? []),
-    model: { label: answers ? view.name : null },
+    model: { label: answers ? view.name : null, notes: [...view.notes] },
   };
 }
 
@@ -336,7 +339,7 @@ function sourcesData({ submission, calls = [], titles }: ReviewTextSources): Rev
     notReadPages: unread.map(({ file, page }) => ({ file, page: page.page, reason: page.reason, detail: page.detail })),
     visionPages: (submission?.visionPages ?? []).map((page) => ({ page: page.page, file: page.file ?? null, checked: page.checked })),
     extract: extract === undefined ? null : { given: extract.facts + extract.dropped + extract.merged, kept: extract.facts, dropped: extract.dropped, merged: extract.merged },
-    drops: extract === undefined ? [] : [...extract.drops.map(({ reason, count }) => ({ reason, count })), { reason: "copy-merged", count: extract.merged }],
+    drops: extract === undefined ? [] : extract.drops.map(({ reason, count }) => ({ reason, count })),
     failedUnits: calls.flatMap((call) => (call.kind === "unit" && call.failure !== null ? [{ number: call.number, pages: call.pageIds.map((id) => titles?.get(id) ?? id), kind: call.failure.kind }] : [])),
     repairedTexts: repairedTexts(calls),
   };
@@ -358,6 +361,7 @@ export function reviewData(
     decisions: rows.map(decisionData),
     decided: review.pages.flatMap((page) => (page.decided ?? []).map((fact) => ({ decision: fact.decision, value: fact.value, model: { label: fact.label } }))),
     body: sources.body === undefined ? null : sources.body.map((answer) => ({ name: answer.questionName, value: answer.value, source: answer.source })),
+    changesOnly: sources.changesOnly === true,
     mapped: review.pages.flatMap((page) =>
       page.facts.map((fact) => ({
         page: page.title,
@@ -380,7 +384,7 @@ export function reviewData(
 
 // The review as text, then the data block after its marker line. rows are the decisions as the review shows them.
 // marks holds the issue key of each mark of the person, by fact id (useIngest, notNeeded). sources adds the Sources, the
-// Body, and the Dropped facts sections (Task 9ad, Task 35).
+// Body of the check, and the Dropped facts sections (Task 9ad, Task 35).
 export function reviewText(
   review: ReviewModel,
   rows: readonly { decision: Decision; view: DecisionView }[],
@@ -413,7 +417,7 @@ export function reviewText(
     ...section("No question in this scheme takes these facts", review.notMapped.map((item) => openLine(item, marks))),
     ...section("Facts that a failed unit may take", review.unplaced.map((item) => openLine(item, marks))),
     ...section("Mapped facts", mapped),
-    ...section("Body", (sources.body ?? []).map(bodyLine)),
+    ...section("Body of the check", sources.body === undefined || sources.body.length === 0 ? [] : [...(sources.changesOnly === true ? [CHANGES_ONLY] : []), ...sources.body.map(bodyLine)]),
     ...section("Not relevant and replaced", unused),
     ...section("Dropped facts", (sources.calls ?? []).flatMap((call) => (call.kind === "extract" ? call.droppedFacts.map(droppedLine) : []))),
     ...section("Repaired facts", repairedFacts(sources.calls ?? []).map(repairedLine)),

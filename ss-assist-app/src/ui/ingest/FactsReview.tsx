@@ -195,7 +195,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
       // Task 35: and each answer of the body that the quote request sends, with its source.
       const { state, quote } = ingest;
       const run = state.kind === "ready" ? state.review?.run : undefined;
-      const sources = state.kind === "ready" ? { submission: state.submission, calls: run?.calls, titles: run?.titles, body: quote?.sourcedBody } : {};
+      const sources = state.kind === "ready" ? { submission: state.submission, calls: run?.calls, titles: run?.titles, body: quote?.sourcedBody, changesOnly: quote?.adjustment !== undefined } : {};
       clipboard.writeText(reviewText(review, reviewRows, ingest.notNeeded, sources)).then(done, failed);
     } catch {
       failed();

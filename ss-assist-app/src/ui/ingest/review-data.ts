@@ -39,8 +39,8 @@ export type ReviewDataPick = {
 
 // One decision. name is the question name, or null for an "answers" decision, whose name is the label of its fact.
 // value is the value of an open decision, else null. closed holds the answers of a closed decision. facts holds the
-// quotes of the decision as code found them. notes and because are text for people: a note can quote the model, so a
-// reader of code fields leaves them out.
+// quotes of the decision as code found them. because is code text for people. The notes are in model, because a note
+// can quote the model, such as the model's value or a note of a derived value.
 export type ReviewDataDecision = {
   number: number;
   kind: DecisionKind;
@@ -57,9 +57,8 @@ export type ReviewDataDecision = {
   choices: string[] | null;
   message: string | null;
   answers: ReviewDataPick[];
-  notes: string[];
   because: string[];
-  model: { label: string | null };
+  model: { label: string | null; notes: string[] };
 };
 
 // A fact whose value came from a closed decision: the number of that decision, and the value.
@@ -112,7 +111,8 @@ export type ReviewDataSources = {
   notReadPages: { file: string; page: number; reason: string; detail: string }[];
   visionPages: { page: number; file: string | null; checked: boolean }[];
   extract: { given: number; kept: number; dropped: number; merged: number } | null;
-  drops: { reason: DropReason | "copy-merged"; count: number }[];
+  // The quotes that code dropped, by reason. A merged copy is no drop: extract gives its count.
+  drops: { reason: DropReason; count: number }[];
   failedUnits: { number: number; pages: string[]; kind: UnitFailureKind }[];
   repairedTexts: number;
 };
@@ -123,8 +123,10 @@ export type ReviewData = {
   sources: ReviewDataSources;
   decisions: ReviewDataDecision[];
   decided: ReviewDataDecided[];
-  // null when the copy does not know the body.
+  // null when the copy does not know the body. changesOnly is true for an adjustment or a renewal, whose write sends
+  // only the changes, not the body of the check.
   body: ReviewDataBodyAnswer[] | null;
+  changesOnly: boolean;
   mapped: ReviewDataMapped[];
   issues: ReviewDataIssue[];
   unused: ReviewDataUnused[];
