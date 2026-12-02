@@ -490,13 +490,21 @@ describe("checkMapping: the forms", () => {
     expect(check([a], [mapped(a, question("Start_Date"))]).issues).toEqual([]);
     const b = fact("2026-12-01", "Cover to start on 2026-12-01.");
     const result = check([b], [mapped(b, question("Start_Date"), "01/12/2026", "Day first.")]);
-    expect(result.issues).toEqual([expect.objectContaining({ kind: "bad-form", form: "date", blocking: true })]);
+    // Task 9ai: code offers the fact value, which passes the check, for the person's accept.
+    expect(result.answers).toEqual([]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "unproven-conversion", value: "2026-12-01", blocking: true, formFailed: expect.objectContaining({ value: "01/12/2026", form: "date" }) })]);
+    const c = fact("12/01/2026", "Cover to start on 2026-12-01.");
+    const kept = check([c], [mapped(c, question("Start_Date"), "12/01/2026")]);
+    expect(kept.issues).toEqual([expect.objectContaining({ kind: "bad-form", form: "date", blocking: true, value: "12/01/2026" })]);
   });
 
   it("blocks a date that does not exist", () => {
     const f = fact("2026-12-01", "Cover to start on 2026-12-01.");
+    const g = fact("2026-02-30", "Cover to start on 2026-12-01.");
+    expect(check([g], [mapped(g, question("Start_Date"))]).issues).toEqual([expect.objectContaining({ kind: "bad-form", form: "date", value: "2026-02-30" })]);
+    // Task 9ai: the fact value passes the check, so code offers it.
     const result = check([f], [mapped(f, question("Start_Date"), "2026-02-30", "A test.")]);
-    expect(result.issues).toEqual([expect.objectContaining({ kind: "bad-form", form: "date" })]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "unproven-conversion", value: "2026-12-01" })]);
   });
 
   it("passes a plain number, and blocks a value that is not one", () => {

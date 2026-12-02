@@ -44,6 +44,10 @@ export type BecauseSource =
 // One true condition of the reason: the answer name, the question text, the value, and its source, or null.
 export type BecauseCondition = { name: string; text: string | null; value: string; source: BecauseSource | null };
 
+// A fact with an issue on the question of a Required or Invalid decision (Task 9ai): its id, label, line, and the
+// quote as code found it in the submission.
+export type IssueFactRef = { factId: string; label: string; line: number | null; file?: string; quote: string };
+
 // One answer of an "answers" decision (Task 9aa). value is the model's value, and given the accepted value, each with
 // the label of its option. parts are the parts of the question's control for the state "choose".
 export type PickRow = {
@@ -94,6 +98,8 @@ export type DecisionView = {
   because?: BecauseCondition[][];
   // The answers of an "answers" decision (Task 9aa).
   picks?: PickRow[];
+  // The facts with an issue on the question of a Required or Invalid decision (Task 9ai).
+  issueFacts?: IssueFactRef[];
 };
 
 export type DecisionRowProps = {
@@ -178,6 +184,8 @@ export const DECISION_TEXT = {
   shownBecause: "Shown because",
   alsoShownBecause: "Also shown because",
   showFact: (label: string) => `Show the fact ${label}`,
+  // Task 9ai: a fact for the question of a Required or Invalid decision has an issue.
+  issueFact: "A fact for this question has an issue:",
   // Task 9aa: the answers of a fact with more than one answer.
   answers: "Answers",
   pickGroup: (name: string) => `Answer to ${name}`,
@@ -240,6 +248,35 @@ export function becauseLines(because: readonly (readonly BecauseCondition[])[]):
   return because.map(
     (branch, index) =>
       `${index === 0 ? DECISION_TEXT.shownBecause : DECISION_TEXT.alsoShownBecause} ${branch.map((condition, at) => joiner(branch, at) + becauseCondition(condition)).join("")}.`,
+  );
+}
+
+// The line of each fact with an issue of a Required or Invalid decision as plain text (Task 9ai), for the row and for
+// "Copy the review as text".
+export function issueFactLines(facts: readonly IssueFactRef[]): string[] {
+  return facts.map((fact) => `${DECISION_TEXT.issueFact} ${fact.label}${factLine(fact.line, fact.file)}.`);
+}
+
+// The line of one fact with an issue (Task 9ai). The label is a link to the fact row when the review gives onShowFact.
+function IssueFactLine({ fact, onShowFact }: { fact: IssueFactRef; onShowFact?: (factId: string) => void }) {
+  if (onShowFact === undefined) return <p className="decision-row__note">{issueFactLines([fact])[0]}</p>;
+  return (
+    <p className="decision-row__note">
+      {`${DECISION_TEXT.issueFact} `}
+      <button
+        type="button"
+        className="check-status__link"
+        aria-label={DECISION_TEXT.showFact(fact.label)}
+        onClick={(event) => {
+          // The row's own click selects the facts of the decision. This link shows the fact with the issue.
+          event.stopPropagation();
+          onShowFact(fact.factId);
+        }}
+      >
+        {fact.label}
+      </button>
+      {factLine(fact.line, fact.file)}.
+    </p>
   );
 }
 
@@ -658,6 +695,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
         </p>
       )}
       {row.because?.map((branch, index) => <BecauseLine key={index} branch={branch} first={index === 0} onShowFact={onShowFact} />)}
+      {row.issueFacts?.map((fact) => <IssueFactLine key={fact.factId} fact={fact} onShowFact={onShowFact} />)}
       {row.notes.map((note) => (
         <p key={note} className="decision-row__note">
           {note}

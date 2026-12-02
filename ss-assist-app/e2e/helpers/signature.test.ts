@@ -228,6 +228,24 @@ describe("signatureOf", () => {
     ]);
   });
 
+  it("holds the model's value that failed a form check, and names a change of it (Task 9ai)", () => {
+    const base = run();
+    const withValue = (value: string): Run => ({
+      ...base,
+      review: { ...base.review, withIssue: [issueFact({ id: "x4", excerpt: "Floors: about four", message: "The question needs a plain number.", failedValue: value })] },
+    });
+    expect(signatureOf(text(withValue("four"))).issues).toContainEqual({ section: "issue", quote: "Floors: about four", issue: "The question needs a plain number.", marked: false, failedValue: "four" });
+    expect(diff(withValue("four"), withValue("4 floors"))).toEqual(['Fact with an issue "Floors: about four" (issue): failedValue "four" -> "4 floors"']);
+  });
+
+  it("holds the facts with an issue of a Required decision by their quotes (Task 9ai)", () => {
+    const base = run();
+    const changed = withRow(base, "YearBuilt", (row) => ({ ...row, view: { ...row.view, issueFacts: [{ factId: "x2", label: "Synthetic fact", line: 3, quote: "Synthetic: 2" }] } }));
+    const required = signatureOf(text(changed)).decisions.find((decision) => decision.kind === "required");
+    expect(required?.issueFacts).toEqual(["Synthetic: 2"]);
+    expect(signatureOf(text(base)).decisions.find((decision) => decision.kind === "required")).not.toHaveProperty("issueFacts");
+  });
+
   it("holds each unused fact with its quote, value, and state, without the model's reason", () => {
     expect(signatureOf(text(run())).unused).toEqual([
       { quote: "Start date: to be confirmed", value: "to be confirmed", state: "replaced" },

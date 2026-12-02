@@ -86,7 +86,10 @@ export type IssueDetail =
     // A value that differs from its fact, with a conversion of the model that code cannot prove (Task 9l). value and
     // conversion are the model's. resolve.ts makes a decision of it, with the value preselected for the person's accept.
     // A cover date has the name coverAnswerName(field). parts holds each part of a composite question (review of Task 9l).
-    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; cover?: CoverField; parts?: { name: string; value: string }[] }
+    // formFailed is present when the model's value failed the number or date form check of a whole question, and code
+    // proved a value of the fact that passes it (Task 9ai). value is then that value of code. formFailed.value is the
+    // model's value, and proof is the conversion text of code, or null when value is the fact value itself.
+    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
     // The value of a part of a split is not the part that its conversion names (review of T9e).
     | { kind: "split-value"; name: string }
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
@@ -97,7 +100,8 @@ export type IssueDetail =
     | { kind: "sub-limit-value"; name: string; whole?: true; ofWhich?: OfWhichBlock }
     // A value that joins names with t/a, t/as, or trading as, that is not the fact value, and that code cannot prove as
     // the join of the proposer name and the trading name (Task 9n, sub-task 3).
-    | { kind: "join-value"; name: string }
+    // value is the model's value that failed the check (Task 9ai). The review shows it beside the fixed message.
+    | { kind: "join-value"; name: string; value?: string }
     // derivation names the calculation that code makes from the value before an option fits (T9f). reading is true
     // for a mapped value of a tick box whose column code cannot prove (Task 9v). value is then the model's value, which
     // the decision preselects for the person's accept, and options is empty.
@@ -105,7 +109,8 @@ export type IssueDetail =
     // A number question that takes a value only after a calculation that code makes from the fact value (T9f).
     | { kind: "derive"; name: string; value: string; derivation: Derivation }
     | { kind: "lookup-not-read"; name: string; lookupId: string }
-    | { kind: "bad-form"; name: string; form: "date" | "number" | "postcode" }
+    // value is the value that failed the check (Task 9ai). The review shows it beside the fixed message.
+    | { kind: "bad-form"; name: string; form: "date" | "number" | "postcode"; value: string }
     | { kind: "postcode-form-unreadable"; name: string; pattern: string }
     // with is the other fact, or null for the person's answer. misfit is true when the fact has a misfit on the name and
     // the other fact a fitted answer (review R1 of Task 9q).
@@ -116,6 +121,12 @@ export type IssueDetail =
     | { kind: "gate"; name: string; gate: string; gateValue: string }
     | { kind: "required"; name: string; inPlay: true | "unknown" }
   );
+
+// The model's value that failed the number or date form check of a whole question (Task 9ai).
+export type FormFailed = { value: string; form: "number" | "date"; proof: string | null };
+
+// The message of a value of the fact that code offers in place of a model's value that failed a form check (Task 9ai).
+export const FORM_OFFER_MESSAGE = "The model's value does not have the form that the question needs. Accept the value of the fact, or enter another.";
 
 export type CheckedMapping = {
   // The facts whose quote is in the submission.
@@ -337,17 +348,17 @@ function postcodeForm(options: CheckOptions): RegExp | null {
 function formIssue(factId: string, target: Target, part: string | null, name: string, value: string, options: CheckOptions): Draft | null {
   const type = parseControlType(target.scoped.controlType);
   if (part === null && type !== null && DATE_TYPES.includes(type) && !isIsoDate(value)) {
-    return { kind: "bad-form", form: "date", factId, blocking: true, name };
+    return { kind: "bad-form", form: "date", factId, blocking: true, name, value };
   }
   if (part === null && type !== null && NUMBER_TYPES.includes(type) && !PLAIN_NUMBER.test(value)) {
-    return { kind: "bad-form", form: "number", factId, blocking: true, name };
+    return { kind: "bad-form", form: "number", factId, blocking: true, name, value };
   }
   if (part === "Postcode" && type !== null && POSTCODE_TYPES.includes(type)) {
     const form = postcodeForm(options);
     // A .NET pattern that JavaScript cannot compile is the cause, not the postcode.
     if (form === null) return { kind: "postcode-form-unreadable", factId, blocking: true, name, pattern: options.postcodeRegex ?? DEFAULT_POSTCODE };
     if (!form.test(value)) {
-      return { kind: "bad-form", form: "postcode", factId, blocking: true, name };
+      return { kind: "bad-form", form: "postcode", factId, blocking: true, name, value };
     }
   }
   return null;
@@ -407,6 +418,56 @@ function proofTexts(fact: Fact): string[] {
   // The fact value counts only as whole tokens of a piece, so "7,000" is not held by "£27,000" (re-review of Task 9l).
   const held = pieces.some((piece) => isTokenOf(fact.value, piece));
   return held ? [fact.value, ...pieces] : pieces;
+}
+
+const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+// A plain number or a yyyy-MM-dd date that a fact value can stand for (Task 9ai). It is only a candidate:
+// provenConversion of conversions.ts must still prove it from the quote pieces by the closed set of Task 9l. A number
+// loses a currency sign or code, thousands separators, and spaces, and a k or m multiplies it. A date reads day first.
+function formCandidate(kind: ProofKind, text: string): string | null {
+  if (kind === "number" || kind === "percent") {
+    let rest = text.replace(/^(?:GBP|USD|EUR|[£$€])\s?/iu, "").replace(/\s?(?:GBP|USD|EUR)$/iu, "");
+    if (kind === "percent") rest = rest.replace(/\s?%$/u, "");
+    const match = /^(\d{1,3}(?:[ ,]\d{3})+|\d+)(\.\d+)?\s?([km])?$/iu.exec(rest);
+    if (match === null) return null;
+    const multiplier = match[3] === undefined ? 1 : match[3].toLowerCase() === "k" ? 1_000 : 1_000_000;
+    return String(Math.round(Number(match[1]!.replace(/[ ,]/gu, "") + (match[2] ?? "")) * multiplier * 100) / 100);
+  }
+  if (kind !== "date") return null;
+  if (ISO_DATE.test(text)) return text;
+  const numeric = /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4})$/u.exec(text);
+  const named = /^(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})$/iu.exec(text);
+  let parts: [number, number, number] | null = null;
+  if (numeric !== null) parts = [Number(numeric[4]), Number(numeric[3]), Number(numeric[1])];
+  else if (named !== null) {
+    const month = MONTH_NAMES.indexOf(named[2]!.slice(0, 3).toLowerCase()) + 1;
+    if (month > 0) parts = [Number(named[3]), month, Number(named[1])];
+  }
+  if (parts === null) return null;
+  const [year, month, day] = parts;
+  const iso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  return isIsoDate(iso) ? iso : null;
+}
+
+// The value of the fact that code offers when the model's value failed the number or date form check of a whole
+// question (Task 9ai): the fact value, or its form by the closed set of Task 9l. The value must pass the form check, and
+// code must prove it from the quote pieces with provenConversion. Null when no value passes. proof is null when the
+// value is the fact value itself.
+function formOffer(fact: Fact, target: Target, form: "number" | "date"): { value: string; proof: string | null } | null {
+  const kind = proofKind(target);
+  if (kind === null || kind === "text") return null;
+  // A fact with "of which" keeps its issue: the fact value can be the whole, which the checks of Task 9k block.
+  if (quotePieces(fact).some((piece) => /of\s+which/iu.test(piece))) return null;
+  const passes = (value: string) => (form === "date" ? isIsoDate(value) : PLAIN_NUMBER.test(value));
+  const own = foldWhiteSpace(fact.value);
+  const candidates = [own, formCandidate(kind, own)];
+  for (const value of candidates) {
+    if (value === null || value === "" || !passes(value)) continue;
+    const proof = provenConversion(kind, proofTexts(fact), value);
+    if (proof !== null) return { value, proof: value === own ? null : proof };
+  }
+  return null;
 }
 
 // The conversion text of code for the parts of a composite value, or null. Each part is whole words of one text of the
@@ -511,6 +572,15 @@ function checkMapped(
     // A value of tick marks only never goes to the body of a question that is not a choice (Task 9t, sub-task 2).
     if (isTickMarks(choice.value)) return { answers: [], disposition: filled, issue: { kind: "bad-value", factId: fact.id, blocking: true, name: label } };
     const issue = formIssue(fact.id, target, part, name, choice.value, context.options);
+    // Task 9ai: a whole number or date question whose value fails its form check gets the value of the fact that code
+    // proves, for the person's accept. A split part, an "of which" remainder, and a value of code keep the issue.
+    if (issue?.kind === "bad-form" && issue.form !== "postcode" && part === null && split === null && remainder === null && !codeFilled) {
+      const offer = formOffer(fact, target, issue.form);
+      if (offer !== null) {
+        const formFailed: FormFailed = { value: choice.value, form: issue.form, proof: offer.proof };
+        return { answers: [], disposition: filled, issue: { kind: "unproven-conversion", factId: fact.id, blocking: true, name, value: offer.value, conversion: disposition.conversion ?? "", formFailed } };
+      }
+    }
     if (issue !== null) return { answers: [], disposition: filled, issue };
     answers.push({ factId: fact.id, name, value: choice.value });
   }
@@ -561,7 +631,7 @@ function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "ma
   if (differs && disposition.conversion === undefined) {
     return { answers: [], disposition, issue: { kind: "missing-conversion", factId: fact.id, blocking: true, name: field } };
   }
-  if (!isIsoDate(value)) return { answers: [], disposition, issue: { kind: "bad-form", form: "date", factId: fact.id, blocking: true, name: field } };
+  if (!isIsoDate(value)) return { answers: [], disposition, issue: { kind: "bad-form", form: "date", factId: fact.id, blocking: true, name: field, value } };
   if (!differs || disposition.conversion === undefined) return { answers: [], disposition, issue: null, sent: value };
   const proof = provenConversion("date", proofTexts(fact), value);
   if (proof !== null) return { answers: [], disposition: { ...disposition, conversion: proof }, issue: null, sent: value };
@@ -692,6 +762,7 @@ function messageOf(issue: Draft): string {
     case "missing-conversion":
       return "The value differs from the fact, and no conversion says why.";
     case "unproven-conversion":
+      if (issue.formFailed !== undefined) return FORM_OFFER_MESSAGE;
       return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
     case "split-value":
       return "The value differs from the part of the fact that its conversion names.";
@@ -1156,6 +1227,10 @@ function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" 
   if (issue === null) return { pick: { ...own, answers: answers.map(({ name, value }) => ({ name, value })), state: "offer", issue: null }, target };
   // A tick reading that code cannot prove is the model's value for the person's accept (Task 9v).
   if (issue.kind === "misfit" && issue.reading === true) return { pick: { ...own, answers: [{ name: issue.name, value: issue.value }], state: "offer", issue: TICK_READING_NOTE }, target };
+  // A model's value that failed a form check keeps the question's control here (Task 9ai), as the issue did before.
+  if (issue.kind === "unproven-conversion" && issue.formFailed !== undefined) {
+    return { pick: { ...own, state: "choose", issue: messageOf({ kind: "bad-form", factId: fact.id, blocking: true, name: issue.name, form: issue.formFailed.form, value: issue.formFailed.value }) }, target };
+  }
   // A value that code cannot prove is the model's value for the person's accept (Task 9l).
   if (issue.kind === "unproven-conversion") return { pick: { ...own, answers: issue.parts ?? [{ name: issue.name, value: issue.value }], state: "offer", issue: UNPROVEN_NOTE }, target };
   if (issue.kind === "misfit") return { pick: { ...own, name: issue.name, state: "choose", issue: messageOf(issue), options: issue.options }, target };
@@ -1318,6 +1393,9 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   let answers: MappedAnswer[] = [];
   const cover: CheckedMapping["cover"] = {};
   const targets: { factId: string; target: Target; answers: MappedAnswer[] }[] = [];
+  // The values of the fact that code offers for a model's value that failed a form check, with the in-play entry of
+  // each (Task 9ai).
+  const offers: { issue: Draft; entry: (typeof targets)[number] }[] = [];
   // The cover dates that go in the request fields. Each name is a CoverField.
   const covers: MappedAnswer[] = [];
   // The answers of an "answers" decision, each with its target for the in-play check (Task 9aa).
@@ -1375,7 +1453,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
         }
         const joined = joins.get(disposition);
         if (joined === undefined && "target" in resolved && isJoinLike(fact, disposition.value)) {
-          issues.push({ kind: "join-value", factId: fact.id, blocking: true, name: resolved.target.label });
+          issues.push({ kind: "join-value", factId: fact.id, blocking: true, name: resolved.target.label, value: valueText(disposition.value) });
           dispositions.push(disposition);
           break;
         }
@@ -1406,7 +1484,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           issues.push(outcome.issue);
           // A misfit, or a value that code cannot prove (Task 9l), gets the in-play check of a clarification with the
           // same destination. It gives no answer.
-          if ((outcome.issue.kind === "misfit" || outcome.issue.kind === "unproven-conversion") && "target" in resolved) targets.push({ factId: fact.id, target: resolved.target, answers: [] });
+          if ((outcome.issue.kind === "misfit" || outcome.issue.kind === "unproven-conversion") && "target" in resolved) {
+            const entry = { factId: fact.id, target: resolved.target, answers: [] as MappedAnswer[] };
+            targets.push(entry);
+            if (outcome.issue.kind === "unproven-conversion" && outcome.issue.formFailed !== undefined) offers.push({ issue: outcome.issue, entry });
+          }
           break;
         }
         if ("target" in resolved) targets.push({ factId: fact.id, target: resolved.target, answers: outcome.answers });
@@ -1414,6 +1496,33 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
         break;
       }
     }
+  }
+
+  // Review R2 of Task 9ai: an offer whose value another fact already gives to the same name is the same answer. The
+  // offer then gives that answer too, so no false conflict shows. The body does not change, because it already holds
+  // the value. A different value keeps the conflict of Task 9l.
+  // Review R1 of Task 9ai: an offer on a table cell whose row has no other answer keeps the blocking bad-form issue.
+  // With no answer, the row is not in play, so the offer would become a "not in play" issue that does not block. Code
+  // does not let the offered value put the row in play, because a value that the person did not accept must not drive
+  // a trigger.
+  for (const { issue, entry } of offers) {
+    if (issue.kind !== "unproven-conversion" || issue.formFailed === undefined) continue;
+    const at = issues.indexOf(issue);
+    const same = answers.some((answer) => answer.factId !== issue.factId && fold(answer.name) === fold(issue.name) && answer.value === issue.value);
+    if (same && issue.factId !== null) {
+      issues.splice(at, 1);
+      const answer: MappedAnswer = { factId: issue.factId, name: issue.name, value: issue.value };
+      entry.answers.push(answer);
+      answers.push(answer);
+      continue;
+    }
+    const { row, scoped } = entry.target;
+    if (row === null || scoped.parent === null) continue;
+    const prefix = fold(`${scoped.parent}_`);
+    const inRow = (name: string) => fold(name).startsWith(prefix) && rowOf(fold(name)) === row;
+    if (answers.some((answer) => inRow(answer.name)) || Object.keys(options.answers ?? {}).some(inRow)) continue;
+    issues.splice(at, 1, { kind: "bad-form", form: issue.formFailed.form, factId: issue.factId, blocking: true, name: issue.name, value: issue.formFailed.value });
+    targets.splice(targets.indexOf(entry), 1);
   }
 
   // The person's answer wins (plan Task 6). A mapped answer that differs from it is a conflict that does not block,

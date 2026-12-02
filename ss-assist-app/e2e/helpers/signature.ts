@@ -37,6 +37,8 @@ export type SignatureDecision = {
   choices: string | null;
   message: string | null;
   answers: SignatureAnswer[];
+  // The quotes of the facts with an issue on the question (Task 9ai). Present only when the decision has such a fact.
+  issueFacts?: string[];
 };
 
 // A closed decision: its kind, its value, who gave it, and the answers of an "answers" decision.
@@ -52,7 +54,8 @@ export type SignatureBodyAnswer = { name: string; value: string; source: string 
 export type SignatureMapped = { question: string; value: string; quote: string };
 
 // A fact with an issue: its section, its quote, the fixed issue text of check-mapping.ts, and the person's mark.
-export type SignatureIssue = { section: ReviewDataIssueSection; quote: string; issue: string; marked: boolean };
+// failedValue is the model's value that failed a form check or the join check (Task 9ai). Present only when known.
+export type SignatureIssue = { section: ReviewDataIssueSection; quote: string; issue: string; marked: boolean; failedValue?: string };
 
 // A fact that is not relevant, replaced, or not in play: its quote, its value, and its state.
 export type SignatureUnused = { quote: string; value: string | null; state: string };
@@ -204,6 +207,7 @@ function signatureOfData(data: ReviewData): Signature {
         choices: decision.choices === null ? null : decision.choices.join(", "),
         message: decision.message,
         answers: answersOf(decision.answers),
+        ...((decision.issueFacts ?? []).length === 0 ? {} : { issueFacts: [...(decision.issueFacts ?? [])].sort(compare) }),
       }))
       .sort(byKeys((item) => item.name, (item) => item.facts.join("\n"), (item) => item.kind, (item) => item.value ?? "", (item) => item.state)),
     done: closed
@@ -212,7 +216,7 @@ function signatureOfData(data: ReviewData): Signature {
     decided: data.decided.map((fact) => ({ decision: names.get(fact.decision) ?? "unknown decision", value: fact.value })).sort(byKeys((item) => item.decision, (item) => item.value)),
     body: data.body!.map((answer) => ({ name: answer.name, value: answer.value, source: answer.source })).sort(byKeys((item) => item.name, (item) => item.value, (item) => item.source)),
     mapped: data.mapped.map((fact) => ({ question: fact.question ?? fact.questionText ?? "", value: fact.value, quote: fact.quote })).sort(byKeys((item) => item.question, (item) => item.quote, (item) => item.value)),
-    issues: data.issues.map((item) => ({ section: item.section, quote: item.quote, issue: item.issue, marked: item.marked })).sort(byKeys((item) => item.section, (item) => item.quote, (item) => item.issue)),
+    issues: data.issues.map((item) => ({ section: item.section, quote: item.quote, issue: item.issue, marked: item.marked, ...(item.failedValue === null || item.failedValue === undefined ? {} : { failedValue: item.failedValue }) })).sort(byKeys((item) => item.section, (item) => item.quote, (item) => item.issue)),
     unused: data.unused.map((item) => ({ quote: item.quote, value: item.value, state: item.state })).sort(byKeys((item) => item.quote, (item) => item.value ?? "", (item) => item.state)),
     notRead: [
       ...sources.files.flatMap((file) => (file.notRead === null ? [] : [{ file: file.name, page: null, reason: file.notRead }])),
@@ -261,13 +265,14 @@ function entriesOf(signature: Signature): Map<string, Entry> {
         ...optional("choices", item.choices),
         ...optional("message", item.message),
         ...optional("answers", answersText(item.answers)),
+        ...optional("issueFacts", item.issueFacts?.join(" | ")),
       },
     })),
     ...signature.done.map((item) => ({ label: `Done ${item.name}`, rank: 1, fields: { kind: item.kind, value: item.value, source: item.source, ...optional("answers", answersText(item.answers)) } })),
     ...signature.decided.map((item) => ({ label: `Decided fact of ${item.decision}`, rank: 2, fields: { value: item.value } })),
     ...signature.body.map((item) => ({ label: `Body answer ${item.name}`, rank: 3, fields: { value: item.value, source: item.source } })),
     ...signature.mapped.map((item) => ({ label: `Mapped fact ${item.question}`, rank: 4, fields: { value: item.value, quote: item.quote } })),
-    ...signature.issues.map((item) => ({ label: `Fact with an issue ${JSON.stringify(item.quote)} (${item.section})`, rank: 5, fields: { issue: item.issue, marked: item.marked ? "yes" : "no" } })),
+    ...signature.issues.map((item) => ({ label: `Fact with an issue ${JSON.stringify(item.quote)} (${item.section})`, rank: 5, fields: { issue: item.issue, marked: item.marked ? "yes" : "no", ...optional("failedValue", item.failedValue) } })),
     // The value is in the label, so that two facts of one quote keep their labels when a value changes.
     ...signature.unused.map((item) => ({ label: `Unused fact ${JSON.stringify(item.quote)} value ${shown(item.value)}`, rank: 6, fields: { state: item.state } })),
     ...signature.notRead.map((item) => ({ label: item.page === null ? `File not read ${item.file}` : `Page not read ${item.file} page ${item.page}`, rank: 7, fields: { reason: item.reason } })),

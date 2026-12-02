@@ -42,7 +42,7 @@ import { parseControlType } from "../../domain/question-set/control-types";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { CaseAnswer } from "../../domain/rule-test/case";
 import { failureReason } from "../text";
-import { DECISION_TEXT, type BecauseCondition, type DecisionView, type LookupState, type PickRow } from "./DecisionRow";
+import { DECISION_TEXT, type BecauseCondition, type DecisionView, type IssueFactRef, type LookupState, type PickRow } from "./DecisionRow";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, sampleSubmission } from "../../domain/ingest/sample-review";
 import { isLongList } from "../../domain/ingest/long-lists";
 import { namedLookupIds } from "../../domain/ingest/mapping-context";
@@ -301,6 +301,13 @@ export function decisionView(
       },
     ];
   });
+  // Task 9ai: the facts with an issue on the question, each with its label and the line of its quote.
+  const issueFacts: IssueFactRef[] = (decision.issueFacts ?? []).flatMap((factId) => {
+    const fact = context.facts.get(factId);
+    if (fact === undefined) return [];
+    const { quote: span, excerpt } = factLocation(context.text, fact, context.visionPages);
+    return [{ factId, label: fact.label ?? factId, line: span === null ? null : span.line, ...(span?.file === undefined ? {} : { file: span.file }), quote: excerpt }];
+  });
   const notes: string[] = [];
   let message: string | null = context.invalid.get(fold(decision.name)) ?? null;
   const { derived } = decision;
@@ -321,7 +328,8 @@ export function decisionView(
       notes.push(decision.message);
       break;
     case "required":
-      notes.push(DECISION_TEXT.noFact);
+      // Task 9ai: a question with a fact that the row can show names the fact in its own line, not "No fact" (review O3).
+      if (issueFacts.length === 0) notes.push(DECISION_TEXT.noFact);
       if (decision.inPlay === "unknown") notes.push(DECISION_TEXT.possibly);
       break;
     case "invalid":
@@ -394,6 +402,7 @@ export function decisionView(
     choices: decision.kind === "conflict" && decision.values.length > 0 ? decision.values : undefined,
     ...(decision.kind === "answers" ? { picks: decision.picks.map((pick) => pickRow(pick, context.labels)) } : {}),
     ...(decision.shownBecause === undefined ? {} : { because: becauseOf(decision.shownBecause, context) }),
+    ...(issueFacts.length === 0 ? {} : { issueFacts }),
   };
 }
 
