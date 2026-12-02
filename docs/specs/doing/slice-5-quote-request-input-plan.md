@@ -100,6 +100,8 @@ Status: done. Commits `f6b7327a` (RED), `8b24c10b`, `efa6f935`. Review: one Requ
 
 #### Task 24: Run again
 
+Status: done. Commits `b2eb87a4` (RED), `3e2f97e7`, `dfb68cbf`. Run again stays in the ready state with the same submission, so the picks, the draft, and the left-out items stay. It reads `:initialise` again, and the check and Confirm are blocked until that read ends. A failed read shows Try again. A new question set stops the submission. Run again is for new business only, because an adjustment or a renewal would keep a stale case record. A rate change does not publish a new question set, because rates and ratings have the key `SchemeId` (`SchemeServe.RatesApi/Models/Rate.cs:13`). Each run with no client picked makes a new client in Core, and the hint says so.
+
 **Description:** The result of a quote from a request shows "Run again". It keeps the draft, the left-out items, and the picks. It reads `:initialise` again, so the check gets a new `requestId`, and runs the check. The proposal shows again and needs a new Confirm. A line above the new proposal shows the previous run: "Previous run: record <id>, total premium <amount> <currency>", or that it was referred or declined. The line stays in React state only. A new drop clears it.
 
 **Acceptance criteria:**

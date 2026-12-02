@@ -26,7 +26,7 @@ import { failureReason } from "../text";
 import type { StepFn, useConfirm } from "../useConfirm";
 import type { Loop } from "../useLoop";
 import { attachStep, submissionFile } from "./attach-step";
-import { quoteStep, type QuoteRunDetail, type QuoteWriteRequest } from "./quote-step";
+import { QUOTE_STEP_TEXT, quoteStep, type QuoteRunDetail, type QuoteWriteRequest } from "./quote-step";
 import type { Ingest } from "./useIngest";
 
 // The new business proposal of a submission (slice 5 Task 14, artboards S06, S08, S09). Spec A2 and A3.
@@ -53,6 +53,10 @@ import type { Ingest } from "./useIngest";
 // another failure gives a note, and no pick, so no id goes in the body. Core gives 404 also for an id that the user may
 // not see (CrudController.cs:54-59). The person can change or clear each pick. A pick or a clear removes the note of the
 // row. The reset for a new submission runs before the reads.
+// Slice 5 Task 24: the result of a new business quote request shows Run again. It keeps the submission object, so the reset and the
+// reads above do not run again, and the picks stay. It frees the proposal, and useIngest reads :initialise again and
+// runs the check. The new proposal needs a new Confirm. One line keeps the previous run, in React state only. A new
+// submission clears it.
 
 export const QUOTE_WRITE_TEXT = {
   agentsFailed: "Assist could not read the agents.",
@@ -70,7 +74,24 @@ export const QUOTE_WRITE_TEXT = {
   prefillFailed: (what: PrefillWhat, id: number) => `Assist could not read ${what} ${id}, so Assist left it out.`,
   leaveOut: "Leave out",
   prefillLeaveOut: (what: PrefillWhat, id: number) => `Leave out ${what} ${id}`,
+  // The line of the previous run of a quote request (slice 5 Task 24).
+  previousRun: (caseRecordId: number, premium: number, currency: string) => `Previous run: record ${caseRecordId}, total premium ${premium.toFixed(2)} ${currency}`,
+  previousHeld: (caseRecordId: number, held: string) => `Previous run: record ${caseRecordId}. ${held}`,
+  previousFailed: "Previous run: failed, with no record.",
+  previousUnknown: "Previous run: outcome unknown. SchemeServe may have made the quote.",
 } as const;
+
+// The line of the previous run. A referred or declined record shows no premium, as the result does.
+export function previousRunText(state: StepState, detail: QuoteRunDetail | undefined): string {
+  const result = detail?.result;
+  if (result === undefined || (result.kind !== "done" && result.kind !== "held")) {
+    return state === "failed" || state === "not run" ? QUOTE_WRITE_TEXT.previousFailed : QUOTE_WRITE_TEXT.previousUnknown;
+  }
+  const { caseRecordId, referred, recordStatus, totalPremium, currency } = result.record;
+  if (referred) return QUOTE_WRITE_TEXT.previousHeld(caseRecordId, QUOTE_STEP_TEXT.referred);
+  if (recordStatus === "Declined") return QUOTE_WRITE_TEXT.previousHeld(caseRecordId, QUOTE_STEP_TEXT.declined);
+  return QUOTE_WRITE_TEXT.previousRun(caseRecordId, totalPremium, currency);
+}
 
 export type PrefillWhat = "client" | "agent";
 
@@ -135,7 +156,7 @@ type Options = {
   onSessionEnded: () => void;
   loop: Pick<Loop, "say">;
   confirmer: ReturnType<typeof useConfirm>;
-  ingest: Pick<Ingest, "quote" | "check">;
+  ingest: Pick<Ingest, "quote" | "check"> & Partial<Pick<Ingest, "runAgain">>;
 };
 
 // The line for each state of step 2 that is not done. Held does not occur for the attach.
@@ -169,6 +190,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const [details, setDetails] = useState<ReadonlyMap<string, QuoteRunDetail>>(() => new Map());
   const [clientPrefill, setClientPrefill] = useState<Prefill>(NO_PREFILL);
   const [agentPrefill, setAgentPrefill] = useState<Prefill>(NO_PREFILL);
+  // The line of the previous run of a quote request, or null.
+  const [previousRun, setPreviousRun] = useState<string | null>(null);
   const agentRequest = useRef(0);
   // The count of each prefill read. A pick, a clear, or a new submission makes an open read stale.
   const clientPrefillRequest = useRef(0);
@@ -211,6 +234,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setAttachIncluded(submission?.kind !== "quote-request");
     setVisible(true);
     setDateSet(null);
+    setPreviousRun(null);
     autoSearched.current = null;
   }, [submission]);
 
@@ -460,6 +484,19 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const purpose: WritePurpose = confirmed !== null ? purposeOf(confirmed.input.kind) : (adjustment?.purpose ?? "new-business");
   const detail = proposal ? details.get(proposal.id) : undefined;
 
+  // Run again: only on the finished result of a new business quote request. An adjustment or a renewal would keep the
+  // latest record of the case from before the first run. It sends no write.
+  const runAgainIngest = ingest.runAgain;
+  const finishedStep = confirmed !== null && progress?.kind === "finished" ? progress.run.result.steps[0] : undefined;
+  const canRunAgain = submission?.kind === "quote-request" && quote?.adjustment === undefined && finishedStep !== undefined && runAgainIngest !== undefined && !confirmer.running;
+  const runAgain = useCallback(() => {
+    if (!canRunAgain || finishedStep === undefined || runAgainIngest === undefined) return;
+    // The result stays when the read of useIngest does not start.
+    if (!runAgainIngest()) return;
+    setPreviousRun(previousRunText(finishedStep.state, detail));
+    setConfirmed(null);
+  }, [canRunAgain, finishedStep, detail, runAgainIngest]);
+
   return {
     writable,
     proposal,
@@ -478,6 +515,10 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     detail,
     running: confirmer.running,
     confirm,
+    // Run again on the result of a quote request, or undefined when it does not show.
+    runAgain: canRunAgain ? runAgain : undefined,
+    // The line of the previous run, above the new proposal, or null.
+    previousRun,
     // Step 2: whether it runs, and whether the file is visible to agents and clients. After Confirm, the choice of the run.
     attachIncluded: confirmed?.attachIncluded ?? attachIncluded,
     setAttachIncluded,
