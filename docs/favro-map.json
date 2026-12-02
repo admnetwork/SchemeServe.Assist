@@ -359,7 +359,7 @@
   "cardId": "eec79e9210e41f72f34127d3",
   "column": "Doing",
   "deps": [],
-  "hash": "4add2ccb92822bf5",
+  "hash": "9ec88c5cb4d97a97",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests.md",
   "sequentialId": 9530,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9530"
@@ -1881,20 +1881,20 @@
  },
  "task:slice-5-ingestion-e2e-tests-plan.md#26": {
   "cardId": "8e3b8445844222852897a4b5",
-  "column": "done",
+  "column": "Done",
   "deps": [],
-  "hash": "8f3b527514cdd7bc",
+  "hash": "86623ba07148bd52",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
   "sequentialId": 9531,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9531"
  },
  "task:slice-5-ingestion-e2e-tests-plan.md#27": {
   "cardId": "db734bf16064b1d409acdcfe",
-  "column": "doing",
+  "column": "done",
   "deps": [
    "task:slice-5-ingestion-e2e-tests-plan.md#26"
   ],
-  "hash": "3ba32fd09938b72e",
+  "hash": "e4b2b31808f7b186",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
   "sequentialId": 9532,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9532"
@@ -1914,7 +1914,7 @@
   "cardId": "500a61ed440a8ca239460ff8",
   "column": null,
   "deps": [],
-  "hash": "853b5a60e25a21e2",
+  "hash": "8ef83207c22773e0",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
   "sequentialId": 9534,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9534"
@@ -1973,6 +1973,17 @@
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
   "sequentialId": 9539,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9539"
+ },
+ "task:slice-5-ingestion-e2e-tests-plan.md#35": {
+  "cardId": "145869783f3d89060ad38ef3",
+  "column": null,
+  "deps": [
+   "task:slice-5-ingestion-e2e-tests-plan.md#27"
+  ],
+  "hash": "126fb3c0ac7d6074",
+  "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
+  "sequentialId": 9577,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9577"
  },
  "task:slice-5-quote-request-input-plan.md#21": {
   "cardId": "7b38e6663cde9da0cc9fb954",
