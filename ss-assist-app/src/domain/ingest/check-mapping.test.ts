@@ -605,9 +605,10 @@ describe("checkMapping: conversions", () => {
     expect(result.answers).toEqual([]);
   });
 
-  it("blocks a single value that differs from the fact and has no conversion", () => {
+  // Task 9al: code proves "12" from "12 employees", so the test uses a value that code cannot prove.
+  it("blocks a single value that differs from the fact, that code cannot prove, and has no conversion", () => {
     const f = fact("12 employees", "Staff: 12 employees");
-    const result = check([f], [mapped(f, question("Employees"), "12")]);
+    const result = check([f], [mapped(f, question("Employees"), "13")]);
     expect(result.issues).toEqual([expect.objectContaining({ kind: "missing-conversion", factId: f.id, blocking: true })]);
   });
 
