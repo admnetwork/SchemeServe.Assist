@@ -149,6 +149,9 @@ function isDeniedRead(path: string): boolean {
 // A GET goes out unless isDeniedRead refuses it. Under /documents, only the document list of one case goes out.
 // A call to CHECK_ROUTES needs canCheck.
 // Any other call that is not GET must match WRITE_ROUTES and also needs canWrite.
+// canSend matches the path as text. It relies on isSafePath and urlFor in api.ts, which run first: they refuse a path
+// with "//", "..", "%", or a backslash, and a URL that the parser changes. So a path such as "//documents/1/file",
+// "/x/../documents/1/file", or "/%64ocuments/1/file" never reaches canSend (api.test.ts).
 export function canSend(session: WriteScope, method: string, path: string): boolean {
   if (!isKnownBase(session.base)) return false;
   if (method === "GET") return !isDeniedRead(path);
