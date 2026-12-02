@@ -112,6 +112,8 @@ Status: passed. Nic ran the skeleton and agreed with the page object layout on 2
 
 #### Task 28: The recorder and the record and replay binding
 
+Status: done. Commits `1ac93b56` (RED), `7505211e` (RED), `50430eb2`, `ca216ac1`, review round `ab38458a` (RED), `31483fff`. Review: approved; a real replay through `wrangler dev` named the changed transcript in `/misses`. Deviations: the key reads the call kind from the request (schema name, Clef model, or an image part); a map unit's key holds its page ids; read-page has no unit; the recorder also refuses an Origin header and a Host other than `127.0.0.1:<port>`, and has `GET /misses` and `POST /reset`; a duplicate key gets a sequence number; at load the recorder checks only the stored hash. Notes for Tasks 29 and 30 are under those tasks.
+
 **Description:** `e2e/recorder/` gives a loopback HTTP server with two modes. `e2e/worker.ts` gives an `env.AI` binding for each mode. Each call has a key: the call kind, the unit or the page, and a SHA-256 hash of the request (model, messages, schema, effort). The record binding calls the real `env.AI`, then posts the request, the key, and the raw reply to the recorder. The replay binding asks the recorder for the key. When no recording has the key, the reply names which part changed: the system prompt, the transcript, or the curated context. The replay binding then gives an error that the test reports as "stale recording". It never calls the real `env.AI`. Vitest tests the key, the hash, the stale-part report, and the recorder, with `FakeAi` from `test/fake-ai.ts`.
 
 **Acceptance criteria:**
