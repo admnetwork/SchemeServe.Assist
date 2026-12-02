@@ -1,4 +1,5 @@
 import type { AiBinding } from "../../src/worker/model";
+import { errorText } from "./errorText";
 import { callKey, partHashes, type ModelCall } from "./key";
 import { STALE_PREFIX } from "./stale";
 
@@ -49,7 +50,8 @@ export function recordingAi(real: AiBinding | undefined, recorder: URL, fetcher:
         return reply;
       } catch (error) {
         // The count is the best that the binding can do. The error of the call stays the error that the adapter gets.
-        await postJson(fetcher, recorder, "/failed", { key, generation }).catch(() => undefined);
+        // The short error text: name, status, and message only, cleaned of anything that looks like a credential.
+        await postJson(fetcher, recorder, "/failed", { key, generation, error: errorText(error) }).catch(() => undefined);
         throw error;
       }
     },

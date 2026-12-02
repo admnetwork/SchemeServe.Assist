@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { callKey, canonicalJson, partHashes, requestHash, type CallKey, type ModelCall, type PartHashes } from "./key";
+import { cleanErrorText } from "./errorText";
 import { STALE_PREFIX, staleReport, type RecordedCall } from "./stale";
 
 // The recorder of the e2e tests (slice 5 Task 28, plan "One recorder for record and replay"). It is a Node HTTP server
@@ -19,12 +20,14 @@ import { STALE_PREFIX, staleReport, type RecordedCall } from "./stale";
 //   key, or 409 with { stale } and a stale report. It never calls a model.
 // - GET /misses: { misses }, the stale reports since the start or the last reset.
 // - POST /attempt (record mode): { key }. It gives { generation }. The record binding counts each call before the real
-//   call. POST /failed (record mode): { key, generation }. The binding counts each real call that failed. A failed real
+//   call. POST /failed (record mode): { key, generation, error? }. The binding counts each real call that failed, with a
+//   short error text (errorText.ts). The recorder cleans the text again, and keeps it for the status. A failed real
 //   call records nothing, so the live tier compares the counts to find a run with a failed call (slice 5 Task 29).
 // - Generations (review R1 of Task 29): each reset starts a new generation. A call of an earlier generation can end
 //   after the reset of the next run. Its /record or /failed counts as a stray, gives 200 with { stray: true }, and
 //   writes no file. So it never lands in the folder of the next run, and never counts as a call of that run.
-// - GET /status: { attempts, recorded, failed, stray } since the start or the last reset.
+// - GET /status: { attempts, recorded, failed, stray, failures } since the start or the last reset. failures holds the
+//   error text of each failed call of this generation, at most MAX_FAILURES.
 // - POST /reset: starts a new generation, and sets each sequence count, each call count, and the list of misses back to
 //   the start. In record mode a body { run: <n> } also sends the next recordings to <outDir>/run-<n>/recordings. n is a
 //   whole number from 1, so a caller cannot name another folder.
@@ -41,7 +44,13 @@ export type CallCounts = { attempts: number; recorded: number; failed: number; s
 
 const NO_CALLS: CallCounts = { attempts: 0, recorded: 0, failed: 0, stray: 0 };
 
-export type Recorder = { url: string; port: number; misses(): string[]; status(): CallCounts; stop(): Promise<void> };
+// The status: the counts, and the error texts of the failed calls of the run.
+export type RecorderStatus = CallCounts & { failures: string[] };
+
+export type Recorder = { url: string; port: number; misses(): string[]; status(): RecorderStatus; stop(): Promise<void> };
+
+const MAX_FAILURES = 20;
+const NO_ERROR_TEXT = "no error text";
 
 // The largest request body: a read-page call holds an image of up to 6 MiB as a data URI.
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
@@ -176,6 +185,8 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
   let misses: string[] = [];
   let calls: CallCounts = { ...NO_CALLS };
   let generation = 1;
+  let failures: string[] = [];
+  const statusNow = (): RecorderStatus => ({ ...calls, failures: [...failures] });
   // Record mode: the folder of the next recordings. A reset with a run changes it.
   let outDir = options.mode === "record" ? options.outDir : "";
 
@@ -239,9 +250,12 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
   }
 
   function failed(body: unknown): { stray: boolean } {
-    const from = generationOf(keyed(body));
+    const checked = keyed(body);
+    const from = generationOf(checked);
+    if (checked.error !== undefined && typeof checked.error !== "string") throw new HttpError(400, "error must be text.");
     const stray = from !== generation;
     calls = stray ? { ...calls, stray: calls.stray + 1 } : { ...calls, failed: calls.failed + 1 };
+    if (!stray && failures.length < MAX_FAILURES) failures.push(typeof checked.error === "string" && checked.error.trim() !== "" ? cleanErrorText(checked.error) : NO_ERROR_TEXT);
     return { stray };
   }
 
@@ -256,6 +270,7 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
     counts.clear();
     misses = [];
     calls = { ...NO_CALLS };
+    failures = [];
     generation += 1;
   }
 
@@ -296,7 +311,7 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
       return result.status === 200 ? send(response, 200, { reply: result.reply }) : send(response, 409, { stale: result.stale });
     }
     if (request.method === "GET" && path === "/misses") return send(response, 200, { misses });
-    if (request.method === "GET" && path === "/status") return send(response, 200, calls);
+    if (request.method === "GET" && path === "/status") return send(response, 200, statusNow());
     if (request.method === "POST" && path === "/attempt") return send(response, 200, attempt(await readBody(request, maxBodyBytes)));
     if (request.method === "POST" && path === "/failed") return send(response, 200, failed(await readBody(request, maxBodyBytes)));
     if (request.method === "POST" && path === "/reset") {
@@ -329,7 +344,7 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
     url: `http://127.0.0.1:${port}`,
     port,
     misses: () => [...misses],
-    status: () => ({ ...calls }),
+    status: statusNow,
     stop: () =>
       new Promise<void>((resolve, reject) => {
         server.closeAllConnections();

@@ -31,12 +31,22 @@ for (const n of plan.runs) {
     test.setTimeout(RUN_TIMEOUT_MS);
     if (entry === undefined) throw new Error("No corpus entry.");
     const dir = runDir(n);
-    const file = (complete: boolean, reason: string | null, calls: CallCounts | null): RunFile => ({ version: 1, entry: entry.id, run: n, complete, reason, calls });
+    // run.json keeps the counts and the error texts of the failed calls, so an incomplete run says why.
+    const file = (complete: boolean, reason: string | null, calls: CallCounts | null, failures: string[] = []): RunFile => ({
+      version: 1,
+      entry: entry.id,
+      run: n,
+      complete,
+      reason,
+      calls: calls === null ? null : { attempts: calls.attempts, recorded: calls.recorded, failed: calls.failed, stray: calls.stray },
+      failures,
+    });
     writeRunFile(dir, file(false, "the run did not end", null));
     await recorder.reset(n);
 
     let calls: CallCounts | null = null;
     let callsAfterCopy: CallCounts | null | undefined;
+    let failures: string[] = [];
     let reviewOpen = false;
     let signature: Signature | null = null;
     try {
@@ -44,6 +54,7 @@ for (const n of plan.runs) {
       await ingestion.dropSubmission(entry);
       const end = await ingestion.waitForRunEnd({ status: () => recorder.status(), timeoutMs: SETTLE_TIMEOUT_MS });
       ({ calls, reviewOpen } = end);
+      failures = (await recorder.status().catch(() => null))?.failures ?? [];
       if (end.end === "ended") {
         try {
           signature = signatureOf(await ingestion.copyReview());
@@ -55,13 +66,14 @@ for (const n of plan.runs) {
         callsAfterCopy = await recorder.status().catch(() => null);
       }
     } catch (error) {
-      writeRunFile(dir, file(false, "the run stopped with an error. See the Playwright report", calls));
+      failures = (await recorder.status().catch(() => null))?.failures ?? failures;
+      writeRunFile(dir, file(false, "the run stopped with an error. See the Playwright report", calls, failures));
       throw error;
     }
 
-    let verdict = runVerdict({ calls, callsAfterCopy, reviewOpen, signature });
+    let verdict = runVerdict({ calls, callsAfterCopy, failures, reviewOpen, signature });
     if (mockSession.unmocked.length > 0 || mockSession.outside.length > 0) verdict = { complete: false, reason: "a request had no mock or left loopback" };
-    writeRunFile(dir, file(verdict.complete, verdict.reason, calls), signature ?? undefined);
+    writeRunFile(dir, file(verdict.complete, verdict.reason, calls, failures), signature ?? undefined);
 
     expect(verdict.reason, `run-${n} is incomplete, so it cannot be a baseline`).toBeNull();
     expect(mockSession.unmocked, "SchemeServe calls with no mock").toEqual([]);

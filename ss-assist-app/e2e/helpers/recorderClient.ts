@@ -1,9 +1,9 @@
 import { recorderUrlOf } from "../global-setup";
-import type { CallCounts } from "../recorder/server";
+import type { RecorderStatus } from "../recorder/server";
 
 // The client of the recorder for the live spec (slice 5 Task 29). It runs in the Playwright worker, in Node, so it
 // sends no Origin header. The recorder answers on 127.0.0.1 only.
-export type RecorderClient = { reset(run: number): Promise<void>; status(): Promise<CallCounts> };
+export type RecorderClient = { reset(run: number): Promise<void>; status(): Promise<RecorderStatus> };
 
 export function recorderClient(env: Record<string, string | undefined> = process.env): RecorderClient {
   const url = recorderUrlOf(env);
@@ -15,7 +15,7 @@ export function recorderClient(env: Record<string, string | undefined> = process
     async status() {
       const response = await fetch(`${url}/status`);
       if (!response.ok) throw new Error(`The recorder gave HTTP ${response.status} for its status.`);
-      return (await response.json()) as CallCounts;
+      return (await response.json()) as RecorderStatus;
     },
   };
 }
