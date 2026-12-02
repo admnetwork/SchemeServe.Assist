@@ -986,14 +986,16 @@ Nic asked on 2026-12-02. Not approved yet.
 
 #### Task 19: A Show control for each source of scheme configuration
 
-**Description:** In the export context, only the lookup cards have a Show control. `viewerOf` (`src/ui/parts/source-reader.tsx:43`) gives a viewer only for a `/datalookups` path. The scheme row of the edit loop shows the question-set tree, but the export, the mapping review, and the rules loop show plain cards. Nic expects one behaviour: each card of a question set, insurers, rules, endorsements, or document templates has Show, in every loop. Document templates show Show in debug only, for now.
+**Description:** In the export context, only the lookup cards have a Show control. `viewerOf` (`src/ui/parts/source-reader.tsx:43`) gives a viewer only for a `/datalookups` path. The scheme row of the edit loop shows the question-set tree, but the export, the mapping review, and the rules loop show plain cards. Nic expects one behaviour: each card of a question set, insurers, rules, endorsements, lookups, or document templates has Show, in every loop. Document templates show Show in debug only, for now. The lookup row viewer exists (`LookupViewer`, `src/ui/parts/SourceViewer.tsx:159`), but export records the lookups that it reads as one source with the path `/datalookups/{id}`, so no card shows the rows. The viewers reuse the question-set search and the rule search of the scheme edit. Task 19 adds no new search (Nic, 2026-12-02).
 
 The viewers use the rules of Task 9af of slice 5. Show reads the source again with the session of the person. Hide unmounts the viewer, and the data goes. A source of another environment is not read. Nothing goes to browser storage.
 
 **Acceptance criteria:**
-- [ ] A question-set card shows the question-set tree, the same component as the scheme row.
+- [ ] A question-set card shows the question-set tree with its existing search, the same component as the scheme row.
 - [ ] An insurers card lists the id and the name of each insurer.
-- [ ] A rules card lists each rule with its id, name, insurer, and on or off. With a scheme open, it also has the Rules control that opens the rules view.
+- [ ] A rules card lists each rule with its id, name, insurer, and on or off, with the existing rule search. With a scheme open, it also has the Rules control that opens the rules view.
+- [ ] The card of the lookups that a job reads lists each lookup. Each one opens the row viewer of that lookup.
+- [ ] In the list of the lookups of the account, each lookup opens the row viewer of that lookup.
 - [ ] An endorsements card lists the id, the code or name, and the insurer of each endorsement.
 - [ ] A document-templates card has Show only in debug. Open, it lists the id, the name, and the insurer of each template. It reads no template file.
 - [ ] `viewerOf` finds each kind from the path of the source. A test covers the path of each loop that reads the kind: export, the mapping review, the rules loop, the scheme edit, the compare, the case, and the ingestion.
@@ -1002,7 +1004,7 @@ The viewers use the rules of Task 9af of slice 5. Show reads the source again wi
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic reads scheme 2313 for export on labs and opens each card.
+- [ ] Manual check: Nic reads scheme 2313 for export on labs, opens each card, and reads the rows of one lookup.
 
 **Dependencies:** None
 
