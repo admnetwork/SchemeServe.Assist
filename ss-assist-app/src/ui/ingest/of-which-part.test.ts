@@ -73,6 +73,12 @@ function named(decisions: Decision[], name: string): Decision | undefined {
   return decisions.find((decision) => decision.name === name);
 }
 
+// The "of which" decision of the name, or undefined.
+function ofWhichNamed(decisions: Decision[], name: string): Extract<Decision, { kind: "of-which" }> | undefined {
+  const found = named(decisions, name);
+  return found?.kind === "of-which" ? found : undefined;
+}
+
 function viewOf(result: ReturnType<typeof run>, decision: Decision, extra: ReturnType<typeof q>[] = []) {
   const facts = new Map(result.checked.facts.map((fact) => [fact.id, fact]));
   return decisionView(decision, { text: LAYOUT, facts, labels: optionLabels(set(extra)), invalid: new Map(), clefFailed: new Set() });
@@ -218,8 +224,8 @@ End of schedule
       { text, facts: [whole, part, cellar, cellarPart], extra },
     );
     expect(offers(result.decisions)).toEqual([]);
-    expect(named(result.decisions, "Trade_SI")?.partQuestion).toBeNull();
-    expect(named(result.decisions, "Cellar_SI")?.partQuestion).toBeNull();
+    expect(ofWhichNamed(result.decisions, "Trade_SI")?.partQuestion).toBeNull();
+    expect(ofWhichNamed(result.decisions, "Cellar_SI")?.partQuestion).toBeNull();
   });
 
   const tills: Fact = { id: "fe", topic: "risk", label: "Tills", value: "1,500", source: "submission", quote: "Tills (£) 1,500" };
@@ -240,7 +246,7 @@ End of schedule
 
   it("offers no part to the question of the whole", () => {
     const result = run([to(whole, "Elec_SI", "27132", "Removed the comma."), notMapped]);
-    expect(named(result.decisions, "Elec_SI")?.partOffer).toBeUndefined();
+    expect(ofWhichNamed(result.decisions, "Elec_SI")?.partOffer).toBeUndefined();
     expect(offers(result.decisions)).toEqual([]);
   });
 
@@ -249,7 +255,7 @@ End of schedule
     const triggers = [show("Elec_SI", rule("Elec_YN", "EQUAL", "String", "Yes"))];
     const result = run([to(whole, "Trade_SI", "27132", "Removed the comma."), notMapped], { extra, triggers, answers: { Elec_YN: "No" } });
     expect(offers(result.decisions)).toEqual([]);
-    expect(named(result.decisions, "Trade_SI")?.partQuestion).toBeNull();
+    expect(ofWhichNamed(result.decisions, "Trade_SI")?.partQuestion).toBeNull();
   });
 
   it("gives one decision when the part maps to the right question with a value that fails", () => {
@@ -262,6 +268,6 @@ End of schedule
     const bare: Fact = { ...part, quote: "Of which (£) 2,000" };
     const result = run([to(whole, "Trade_SI", "27132", "Removed the comma."), notMapped], { text, facts: [whole, bare] });
     expect(offers(result.decisions)).toEqual([]);
-    expect(named(result.decisions, "Trade_SI")?.partQuestion).toBeNull();
+    expect(ofWhichNamed(result.decisions, "Trade_SI")?.partQuestion).toBeNull();
   });
 });
