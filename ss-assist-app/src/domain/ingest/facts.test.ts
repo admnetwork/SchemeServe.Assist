@@ -352,14 +352,105 @@ describe("quoteFinder: the wrapped-label fold", () => {
     // A next line with a column gap holds another column, so it is not the rest of the label.
     const columns = ["Year business established       2019", "(yyyy):     Trade   Cafe"].join("\n");
     expect(quoteMatcher(columns)("Year business established (yyyy): 2019")).toBe(false);
-    // Three lines of the rest of the label are too many.
+    // Task 9aj: the rest of the label can be up to 8 lines, so three lines match now.
     const long = ["All staff (inc.         No", "casual,", "trainees)", "paid:"].join("\n");
-    expect(quoteMatcher(long)("All staff (inc. casual, trainees) paid: No")).toBe(false);
+    expect(quoteMatcher(long)("All staff (inc. casual, trainees) paid: No")).toBe(true);
   });
 
   it("skips blank lines between the first line and the rest of the label", () => {
     const text = ["Year business established       2019", "   ", "(yyyy):"].join("\n");
     expect(quoteMatcher(text)("Year business established (yyyy): 2019")).toBe(true);
+  });
+});
+
+// Task 9aj: a long question that wraps over more than two lines, with its answer on the first line after a column gap.
+// The rest of the label B is up to 8 lines with text, each with one part. A line with a column gap, a run of more than
+// one blank line, or a page marker ends B. Synthetic text only.
+describe("quoteFinder: a long wrapped question", () => {
+  const LINES = [
+    "      Have you, any other person                    No",
+    "      whose property is to be",
+    "      insured or any other person",
+    "      normally residing at the",
+    "      insured address ever had a claim declined?",
+  ];
+  const PAGE = ["Page 3", "Declarations", ...LINES, "      Any other declaration                         Yes", "Footer line"].join("\n");
+  const find = quoteFinder(PAGE);
+  const match = quoteMatcher(PAGE);
+  const A = "Have you, any other person";
+  const B = "whose property is to be insured or any other person normally residing at the insured address ever had a claim declined?";
+  const V = "No";
+  const QUESTION = `${A} ${B}`;
+
+  it("accepts the whole question, then the answer, as one quote", () => {
+    expect(match(`${QUESTION} ${V}`)).toBe(true);
+    expect(match(`${QUESTION}: ${V}`)).toBe(true);
+  });
+
+  it("accepts the whole question and the answer in the piece forms of Task 9ah", () => {
+    expect(match([A, B, V])).toBe(true);
+    expect(match([A, `${B}:`, V])).toBe(true);
+    expect(match([A, `${B} ${V}`])).toBe(true);
+    expect(match([QUESTION, V])).toBe(true);
+    expect(match(["Declarations", A, B, V])).toBe(true);
+  });
+
+  it("gives the span from the start of the question to the end of the answer", () => {
+    const start = PAGE.indexOf(A);
+    const valueStart = PAGE.indexOf(`${V}\n`);
+    const end = valueStart + V.length;
+    const restStart = PAGE.indexOf("whose property");
+    const restEnd = PAGE.indexOf("declined?") + "declined?".length;
+    expect(find(`${QUESTION} ${V}`)).toEqual([{ start, end, line: 3 }]);
+    expect(find([A, B, V])).toEqual([{ start, end, line: 3 }, { start: restStart, end: restEnd, line: 4 }, { start: valueStart, end, line: 3 }]);
+  });
+
+  it("accepts one blank line inside the rest of the label", () => {
+    const text = [LINES[0], LINES[1], LINES[2], "", LINES[3], LINES[4]].join("\n");
+    expect(quoteMatcher(text)(`${QUESTION} ${V}`)).toBe(true);
+  });
+
+  it("accepts a rest of 8 lines and refuses a rest of 9 lines", () => {
+    const rest = Array.from({ length: 9 }, (_line, index) => `      part ${index + 1} of the question`);
+    const text = ["      Long question                    No", ...rest, "Footer line"].join("\n");
+    const words = rest.map((line) => line.trim());
+    expect(quoteMatcher(text)(`Long question ${words.slice(0, 8).join(" ")} No`)).toBe(true);
+    expect(quoteMatcher(text)(`Long question ${words.join(" ")} No`)).toBe(false);
+    expect(quoteMatcher(text)(["Long question", words.join(" "), "No"])).toBe(false);
+  });
+
+  it("refuses a rest of the label with a line that has a column gap", () => {
+    const text = [LINES[0], LINES[1], "      insured or any        other person", LINES[3], LINES[4]].join("\n");
+    expect(quoteMatcher(text)(`${QUESTION} ${V}`)).toBe(false);
+    expect(quoteMatcher(text)([A, B, V])).toBe(false);
+  });
+
+  it("refuses a rest of the label with a page marker inside it", () => {
+    const marked = [LINES[0], LINES[1], LINES[2], "", "Page 4", LINES[3], LINES[4]].join("\n");
+    expect(quoteMatcher(marked)(`${QUESTION} ${V}`)).toBe(false);
+    expect(quoteMatcher(marked)(`${A} whose property is to be insured or any other person Page 4 normally residing at the insured address ever had a claim declined? ${V}`)).toBe(false);
+    const direct = [LINES[0], LINES[1], "Page 4", LINES[2], LINES[3], LINES[4]].join("\n");
+    expect(quoteMatcher(direct)(`${QUESTION} ${V}`)).toBe(false);
+  });
+
+  it("refuses a rest of the label after a run of more than one blank line", () => {
+    const text = [LINES[0], LINES[1], LINES[2], "", "", LINES[3], LINES[4]].join("\n");
+    expect(quoteMatcher(text)(`${QUESTION} ${V}`)).toBe(false);
+  });
+
+  it("refuses an answer that is not on the first line of the question", () => {
+    // An answer after the last line of the question is in the order of the text, so that quote matches as before.
+    const middle = ["      Have you, any other person", LINES[1], "      insured or any other person                   No", LINES[3], LINES[4]].join("\n");
+    expect(quoteMatcher(middle)(`${QUESTION} ${V}`)).toBe(false);
+    expect(quoteMatcher(middle)([A, B, V])).toBe(false);
+    const second = ["      Have you, any other person", "      whose property is to be                       No", LINES[2], LINES[3], LINES[4]].join("\n");
+    expect(quoteMatcher(second)(`${QUESTION} ${V}`)).toBe(false);
+  });
+
+  it("refuses a part of the question that ends inside a line, or a word left out", () => {
+    expect(match(`${A} whose property is ${V}`)).toBe(false);
+    expect(match(`${A} whose property is to be insured or any person normally residing at the insured address ever had a claim declined? ${V}`)).toBe(false);
+    expect(match(`${QUESTION} Yes`)).toBe(false);
   });
 });
 
@@ -642,6 +733,20 @@ describe("quoteMatcher: a quote in pieces", () => {
     const started = performance.now();
     // Two runs: "Label" and "(x): 1", then "Label (x):" and "1". The last piece is outside each window.
     expect(find(["Label", "(x): 1", "Label (x):", "1", "ZZZ"])).toBeNull();
+    expect(performance.now() - started).toBeLessThan(300);
+  });
+
+  // Task 9aj: a rest of the label of up to 8 lines adds forms for each place. The first call reads the fold, so this time
+  // includes that read.
+  it("finds no fit in a long text with many long wrapped labels, in a short time", () => {
+    const rest = Array.from({ length: 8 }, (_line, index) => `      part ${index + 1} of a long question\n`).join("");
+    const text = `${`      Long question                    No\n${rest}`.repeat(10000)}${"b\n".repeat(10)}ZZZ`;
+    const words = Array.from({ length: 8 }, (_line, index) => `part ${index + 1} of a long question`).join(" ");
+    const find = quoteFinder(text);
+    const started = performance.now();
+    expect(find(`Long question ${words} Yes`)).toBeNull();
+    expect(find([`Long question ${words} No`, "ZZZ"])).toBeNull();
+    expect(find(["Long question", "part 1 of a long question", "No", "ZZZ"])).toBeNull();
     expect(performance.now() - started).toBeLessThan(300);
   });
 
