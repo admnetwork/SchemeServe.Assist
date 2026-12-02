@@ -1,5 +1,5 @@
 import { expect, test } from "../../fixtures/corpusFixtures";
-import { recorderClient } from "../../helpers/recorderClient";
+import { isReplayRun, recorderClient } from "../../helpers/recorderClient";
 import { diffSignatures, signatureOf } from "../../helpers/signature";
 import type { TestInfo } from "@playwright/test";
 
@@ -20,10 +20,8 @@ const recorder = recorderClient();
 // The replay of a run takes seconds. The limits only stop a run that hangs.
 const RUN_END = { timeoutMs: 60_000, quietMs: 1_000, pollMs: 200, noCallMs: 30_000 };
 
-// True when the recorder runs in replay mode: the mode that the config chose (metadata), or the mode of the env.
 function replayMode(testInfo: TestInfo): boolean {
-  const chosen = (testInfo.config.metadata as { aiEnv?: Record<string, string> }).aiEnv ?? {};
-  return (chosen.ASSIST_E2E_AI_MODE ?? process.env.ASSIST_E2E_AI_MODE) === "replay";
+  return isReplayRun(testInfo.config.metadata);
 }
 
 // Each test starts with the replies of its own entry, from reply 1 of each key (review O3 of Task 28). An entry with no

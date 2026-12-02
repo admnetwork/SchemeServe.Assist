@@ -1,3 +1,4 @@
+import { delimiter } from "node:path";
 import { workerVarFlags } from "../global-setup";
 import type { CorpusEntry } from "./corpusEntry";
 
@@ -18,6 +19,18 @@ export const HARNESS_SPECS = /.*\/strictMocks\.spec\.ts$/;
 export const LIVE_SPEC = /.*\/live\.spec\.ts$/;
 
 const CORPUS_SPECS = /.*\.spec\.ts$/;
+
+// The mode of pnpm e2e (slice 5 Task 30). With no ASSIST_E2E_AI_MODE, an entry with recordings gives replay mode, with
+// the recordings folder of each such entry. With no recordings, the mode stays refuse. A mode in the env stays as it
+// is. The result holds only the values to add to the env. It never gives record mode, so pnpm e2e never calls a model.
+// The config gives the result to the web server, and to the global setup in its metadata. It does not change
+// process.env.
+export function defaultAiEnvOf(env: ProcessEnv, entries: readonly CorpusEntry[]): Record<string, string> {
+  if (env.ASSIST_E2E_AI_MODE !== undefined && env.ASSIST_E2E_AI_MODE !== "") return {};
+  const folders = entries.map((entry) => entry.recordings).filter((folder): folder is string => folder !== null);
+  if (folders.length === 0) return {};
+  return { ASSIST_E2E_AI_MODE: "replay", ASSIST_E2E_RECORDINGS_DIR: folders.join(delimiter) };
+}
 
 export function isLiveMode(env: ProcessEnv): boolean {
   return env.ASSIST_E2E_AI_MODE === "record";

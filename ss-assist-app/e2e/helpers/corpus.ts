@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CorpusEntry } from "./corpusEntry";
+import { RECORDINGS_FOLDER, readBaseline } from "./live";
 import type { MockFile } from "./mocks";
 
 // The corpus loader of the e2e tests. Only playwright.config.ts imports it: it gives each entry its own project. Task 26
@@ -28,7 +29,14 @@ export function readEntry(dir: string): CorpusEntry {
     .filter((name) => name.endsWith(".json"))
     .sort()
     .map((name) => ({ name: `mocks/${name}`, file: readJson(join(mocksDir, name)) as MockFile }));
-  return { id: entry.id, dir, name: entry.name, schemeId: entry.schemeId, schemeName: entry.schemeName, submissionPath: join(dir, "submission.pdf"), mocks, clock };
+  return { id: entry.id, dir, name: entry.name, schemeId: entry.schemeId, schemeName: entry.schemeName, submissionPath: join(dir, "submission.pdf"), mocks, clock, recordings: recordingsOf(dir), baseline: readBaseline(dir) };
+}
+
+// The recordings folder of an entry when it holds a recording file (slice 5 Task 30). The replay tier runs the entry with
+// these recordings, and checks the signature against baseline.json.
+function recordingsOf(dir: string): string | null {
+  const recordings = join(dir, RECORDINGS_FOLDER);
+  return existsSync(recordings) && readdirSync(recordings).some((name) => name.endsWith(".json")) ? recordings : null;
 }
 
 export function syntheticEntries(): CorpusEntry[] {
