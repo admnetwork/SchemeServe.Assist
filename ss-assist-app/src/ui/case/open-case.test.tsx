@@ -1267,6 +1267,49 @@ describe("the documents on the case", () => {
     for (const value of [DOCUMENT_TYPE, "830001", "830002"]) expect(stored).not.toContain(value);
   });
 
+  // Core refuses the whole page when the user may not open one document (DocumentsController.cs:43-50).
+  it("says that SchemeServe refused the list on a 403", async () => {
+    await start(routes({ [`${DEV}/documents/`]: () => json(403, {}) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    fireEvent.click(documentsCard().getByRole("button", { name: `Show ${DOCUMENTS}` }));
+    expect(
+      await documentsCard().findByText("SchemeServe refused the list. One or more documents on this case are not open to this user.", { exact: false }),
+    ).toBeTruthy();
+    expect(documentsCard().queryByText(/status 403/)).toBeNull();
+  });
+
+  it("says that SchemeServe sent a shape that Assist does not read, for an item of another case", async () => {
+    const other = (url: string) => {
+      const reply = documentList(2)(url) as Response;
+      return reply.json().then((body: { items: Record<string, unknown>[] }) => {
+        body.items[1] = { ...body.items[1], caseId: CASE_ID + 1 };
+        return json(200, body);
+      });
+    };
+    await start(routes({ [`${DEV}/documents/`]: other as FetchHandler }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    fireEvent.click(documentsCard().getByRole("button", { name: `Show ${DOCUMENTS}` }));
+    expect(await documentsCard().findByText("Assist could not read this source. SchemeServe sent a shape that Assist does not read.", { exact: false })).toBeTruthy();
+    expect(documentsCard().queryByRole("table", { name: DOCUMENTS })).toBeNull();
+  });
+
+  it("shows not known for a missing type and a missing status, as for the created date", async () => {
+    const empty: FetchHandler = () =>
+      json(200, { skip: 0, size: 50, sortBy: "DocumentId", sortDirection: "ASC", totalItemCount: 1, items: [documentItem(830009, { type: null, generatedAtStatus: null, createdDate: null })] });
+    await start(routes({ [`${DEV}/documents/`]: empty }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    fireEvent.click(documentsCard().getByRole("button", { name: `Show ${DOCUMENTS}` }));
+    const table = within(await documentsCard().findByRole("table", { name: DOCUMENTS }));
+    const row = table.getAllByRole("row")[1]!;
+    expect(within(row).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["830009", "not known", "not known", "not known", "31"]);
+  });
+
   it("lists the documents on live, because the list is a GET", async () => {
     const api = await start(routes({ [`${LIVE}/documents/`]: documentList(2) }, LIVE, "live"), "acme.schemeserve.com");
     openCase(String(CASE_ID));
