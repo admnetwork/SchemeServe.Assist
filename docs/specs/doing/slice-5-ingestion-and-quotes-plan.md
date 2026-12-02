@@ -1674,6 +1674,25 @@ Status: planned by Nic on 2026-12-02. Building.
 **Files likely touched:** `src/domain/ingest/facts.ts`, `src/domain/ingest/facts.test.ts`.
 **Estimated scope:** Small.
 
+#### Task 9ak: Ordinal dates, one date of several, and the forms of the name join
+
+Status: planned by Nic on 2026-12-02. Building.
+
+**Description:** In Nic's run of case 16837309 on 2026-12-02, three correct values became Conversion decisions of Task 9l. The inception date 2026-12-07 came from "07/12/2026 to 06/12/2027", and the date proof accepts a text with exactly one date. Two claim dates came from "23rd Sep 2024" and "18th Oct 2024", and the closed set has no ordinal suffix. The join of the client name and the trading name also failed on both facts. The join proof of Task 9n accepts only the form "<A> t/as <B>".
+
+**Goal:**
+1. The date proof of Task 9l reads `d Month yyyy` with an ordinal suffix on the day (st, nd, rd, th, in any case), such as "23rd Sep 2024" and "1st December 2026".
+2. The date proof accepts a value that equals one of several dates in a proof text, when code reads each date of that text with certainty. The conversion text of code names the date it read. Known limit: the choice between the dates, such as the start or the end of a period, stays the model's, as L1 of Task 9l is for two amounts.
+3. The join proof of Task 9n accepts the markers t/a, t/as, and trading as, in any case, and sends the value with the one form "t/as". All other rules of the join stay.
+
+**Acceptance criteria:**
+- [ ] Unit tests for each goal, and refusals: an ordinal with a wrong day ("32nd"), a text with two dates where one is in an order that code cannot be sure of, and a join whose names are not the two fact values.
+- [ ] The tests of Tasks 9l and 9n still pass.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic's next run of case 16837309 shows no Conversion decision for these three dates and no join issue.
+**Files likely touched:** `src/domain/ingest/conversions.ts`, `src/domain/ingest/check-mapping.ts` (`joinsOf`), tests.
+**Estimated scope:** Small.
+
 #### Task 9g: The part marker of a split breaks the JSON reply
 
 Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. E3 run 5 confirmed it.
