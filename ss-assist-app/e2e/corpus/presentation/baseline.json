@@ -1,0 +1,267 @@
+{
+  "decisions": [
+    {
+      "kind": "conversion",
+      "name": "StockSumInsured",
+      "state": "derived-chose",
+      "value": "40000",
+      "source": "model",
+      "facts": [
+        "Sum insured (£)                                            40,000"
+      ],
+      "choices": null,
+      "message": null,
+      "answers": []
+    },
+    {
+      "kind": "conversion",
+      "name": "Turnover",
+      "state": "derived-chose",
+      "value": "250000",
+      "source": "model",
+      "facts": [
+        "Turnover (next twelve months) … 250,000"
+      ],
+      "choices": null,
+      "message": null,
+      "answers": []
+    }
+  ],
+  "done": [],
+  "decided": [],
+  "body": [
+    {
+      "name": "BurglarAlarm",
+      "value": "No",
+      "source": "fact"
+    },
+    {
+      "name": "ClaimsLastFiveYears",
+      "value": "No",
+      "source": "fact"
+    },
+    {
+      "name": "CompanyName",
+      "value": "Synthetic Widget Co Ltd",
+      "source": "fact"
+    },
+    {
+      "name": "Employees",
+      "value": "14",
+      "source": "fact"
+    },
+    {
+      "name": "SmokeAlarms",
+      "value": "Yes",
+      "source": "fact"
+    },
+    {
+      "name": "Start_Date",
+      "value": "2026-01-15",
+      "source": "default"
+    },
+    {
+      "name": "StockSumInsured",
+      "value": "",
+      "source": "default"
+    },
+    {
+      "name": "Turnover",
+      "value": "",
+      "source": "default"
+    },
+    {
+      "name": "YearEstablished",
+      "value": "2011",
+      "source": "fact"
+    }
+  ],
+  "mapped": [
+    {
+      "question": "BurglarAlarm",
+      "value": "No",
+      "quote": "Burglar alarm fitted                 [ ]  Yes  [x]  No"
+    },
+    {
+      "question": "ClaimsLastFiveYears",
+      "value": "No",
+      "quote": "Any claims in the last five years?                                                                          [ ]       [x]"
+    },
+    {
+      "question": "CompanyName",
+      "value": "Synthetic Widget Co Ltd",
+      "quote": "Company name:                       Synthetic Widget Co Ltd"
+    },
+    {
+      "question": "CompanyName",
+      "value": "Synthetic Widget Co Ltd",
+      "quote": "Full Client Name                    Synthetic Widget Co Ltd"
+    },
+    {
+      "question": "Employees",
+      "value": "14",
+      "quote": "Number of employees:                                       14"
+    },
+    {
+      "question": "SmokeAlarms",
+      "value": "Yes",
+      "quote": "Smoke alarms fitted                  [x]  Yes  [ ]  No"
+    },
+    {
+      "question": "YearEstablished",
+      "value": "2011",
+      "quote": "Year business established (yyyy):   2011"
+    }
+  ],
+  "issues": [
+    {
+      "section": "no question",
+      "quote": "02 Oct 2023",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "14 Mar 2022",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Any flat roofs?                                                                                             [ ]       [x]",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Break-in via rear … door, till taken",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Burst pipe in the … cellar, stock … damaged",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "CCTV                                             [x]",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Claim … Yes",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Claims History [2 Claims]",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Contact Ref                         SYN-000123",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Escape of … water",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Fire alarm                                       [x]",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Had special terms imposed                                                [x]",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Is the building listed?                                                                                     [x]       [ ]",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Paid (£) … -",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Paid (£) … 3,180.00",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Recovery … -",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Reserve … -",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Theft",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Total (£) … 3,180.00",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Unit 4 Example Park … Sample Road … Testbury … Mockshire … ZZ1 1ZZ",
+      "issue": "No question takes this fact.",
+      "marked": false
+    }
+  ],
+  "unused": [],
+  "notRead": [],
+  "visionPages": [
+    {
+      "page": 4,
+      "file": null,
+      "checked": false
+    },
+    {
+      "page": 5,
+      "file": null,
+      "checked": false
+    }
+  ],
+  "drops": [
+    {
+      "reason": "browser-check",
+      "count": 0
+    },
+    {
+      "reason": "worker-check",
+      "count": 3
+    }
+  ],
+  "merged": 1,
+  "failedUnits": [],
+  "info": {
+    "repairedTexts": 0
+  }
+}
