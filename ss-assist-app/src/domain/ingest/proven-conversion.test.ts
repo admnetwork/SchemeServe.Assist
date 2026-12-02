@@ -126,8 +126,10 @@ describe("checkMapping: a conversion that code proves", () => {
   });
 
   it("keeps the form check before the proof", () => {
+    // Task 9ai: a value that fails the form check gets the value of the fact that code proves, for the person's accept.
     const result = check([contents], [mapped(contents, question("Contents_SI"), "27,000", "Less the part.")]);
-    expect(result.issues).toEqual([expect.objectContaining({ kind: "bad-form", form: "number" })]);
+    expect(result.answers).toEqual([]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "unproven-conversion", value: "40000", formFailed: expect.objectContaining({ value: "27,000", form: "number" }) })]);
   });
 
   it("leaves a choice and a Yes or No question on their own path", () => {
