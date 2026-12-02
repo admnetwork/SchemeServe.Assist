@@ -119,7 +119,24 @@ export function canCheck(session: WriteScope): boolean {
 // So a GET under questionsets/scheme/{id}/ may name only "saved" or "published". Core routes ignore case.
 const SCHEME_SET_ROUTE = /^\/questionsets\/scheme\/[^/]+\/(.+)$/i;
 
+// Slice 7 Task 21: a GET under /documents may only be the document list of one case, with paging. The list is
+// DocumentsController.GetList (DocumentsApi/Controllers/DocumentsController.cs:31-34, prefix from RoutePrefixes.cs:38),
+// with one Cases filter (DocumentsApi/Models/DocumentsSearch.cs:22) and PageOptions (Core.Data/DataStructures/
+// PageOptions.cs:25-50). The list item has no file name and no file link (DocumentsApi/Models/DocumentListItem.cs:13-30).
+// The route has the slash, because Core answers 307 to "/documents" (BaseApi/Middleware/CourtesyRedirect.cs:29-32).
+// Every other GET under /documents is refused, such as a single document, its file, and the deleted documents.
+// Only documents.ts sends the list.
+const DOCUMENTS_ROUTE = /^\/documents(?:[/?]|$)/i;
+const DOCUMENT_LIST =
+  /^\/documents\/\?Cases=([1-9][0-9]{0,9})&Skip=(?:0|[1-9][0-9]{0,9})&Size=(?:[1-9]|[1-9][0-9]|100)&SortBy=DocumentId&SortDirection=ASC$/;
+
+function isDocumentList(path: string): boolean {
+  const match = DOCUMENT_LIST.exec(path);
+  return match !== null && Number(match[1]) <= MAX_ID;
+}
+
 function isDeniedRead(path: string): boolean {
+  if (DOCUMENTS_ROUTE.test(path)) return !isDocumentList(path);
   const query = path.indexOf("?");
   const route = query === -1 ? path : path.slice(0, query);
   const match = SCHEME_SET_ROUTE.exec(route);
@@ -129,7 +146,7 @@ function isDeniedRead(path: string): boolean {
 }
 
 // A call goes only to a known base. POST to an exact auth route needs nothing more.
-// A GET goes out unless isDeniedRead refuses it.
+// A GET goes out unless isDeniedRead refuses it. Under /documents, only the document list of one case goes out.
 // A call to CHECK_ROUTES needs canCheck.
 // Any other call that is not GET must match WRITE_ROUTES and also needs canWrite.
 export function canSend(session: WriteScope, method: string, path: string): boolean {

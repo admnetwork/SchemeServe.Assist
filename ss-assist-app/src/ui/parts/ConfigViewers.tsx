@@ -1,6 +1,7 @@
 import { memo, useCallback, useRef, useState, type ReactNode } from "react";
 import type { ApiClient, ApiResult } from "../../client/api";
 import { VIEW_PAGE_SIZE } from "../../client/data-lookups";
+import { readCaseDocumentPage, type CaseDocument } from "../../client/documents";
 import { readInsurerPage } from "../../client/insurers";
 import { getTemplateRecord, readEndorsementPage, readTemplatePage, type EndorsementListItem } from "../../client/library";
 import { getInsurer, getRules, insurerName } from "../../client/rules";
@@ -12,6 +13,7 @@ import { parseRules } from "../../domain/rules/parse";
 import { searchQuery } from "../../domain/rules/search";
 import type { Rule } from "../../domain/rules/types";
 import { ruleSummary, wordsText, type QuestionTexts } from "../../domain/rules/words";
+import { findDateText } from "../case/find-format";
 import { QuestionSetTree } from "../QuestionSetTree";
 import { insurerLabel, type InsurerNames } from "../rules/insurer-label";
 import { RuleSearchInput } from "../rules/RulesToolbar";
@@ -285,4 +287,21 @@ const TEMPLATE_BY_ID_COLUMNS: readonly Column<ByIdItem<TemplateRow>>[] = [
 export function TemplatesByIdViewer({ reader, records, name }: { reader: SourceReader; records: readonly SourceRecord[]; name: string }) {
   const read = useCallback((skip: number, isCurrent: () => boolean) => readByIds(reader, records, skip, isCurrent, readTemplateRow), [reader, records]);
   return <ListViewer reader={reader} read={read} pageSize={BY_ID_PAGE_SIZE} name={name} noun="Templates" columns={TEMPLATE_BY_ID_COLUMNS} keyOf={(item) => item.id} />;
+}
+
+// Slice 7 Task 21: the documents on a case. The card shows the fields of the list item. Template 0 means that no template
+// made the document, such as an upload.
+const CASE_DOCUMENT_COLUMNS: readonly Column<CaseDocument>[] = [
+  { header: "Id", cell: (item) => item.documentId },
+  { header: "Type", cell: (item) => item.type ?? "" },
+  { header: "Status at generation", cell: (item) => item.generatedAtStatus ?? "" },
+  { header: "Created", cell: (item) => findDateText(item.createdDate) },
+  { header: "Template", cell: (item) => (item.documentTemplateId === null ? "" : item.documentTemplateId === 0 ? "None" : item.documentTemplateId) },
+];
+
+// The documents on a case, 50 a page with More. The viewer reads the list only, never a document by id or a file. The
+// rows stay in React state of the open viewer only, and Hide drops them. Nothing goes to browser storage.
+export function CaseDocumentsViewer({ reader, caseId, name }: { reader: SourceReader; caseId: number; name: string }) {
+  const read = useCallback((skip: number) => readCaseDocumentPage(reader.api, caseId, skip, VIEW_PAGE_SIZE), [reader, caseId]);
+  return <ListViewer reader={reader} read={read} name={name} noun="Documents" columns={CASE_DOCUMENT_COLUMNS} keyOf={(item) => item.documentId} />;
 }

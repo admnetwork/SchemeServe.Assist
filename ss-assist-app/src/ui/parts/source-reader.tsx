@@ -75,7 +75,9 @@ export type SourceViewerKind =
   | { kind: "rules"; schemeId: number }
   | { kind: "endorsements"; schemeId: number }
   | { kind: "templates"; schemeId: number }
-  | { kind: "templates-by-id"; templates: SourceRecord[] };
+  | { kind: "templates-by-id"; templates: SourceRecord[] }
+  // Slice 7 Task 21: the documents on a case, from the card "Documents on the case".
+  | { kind: "case-documents"; caseId: number };
 
 // The kinds whose card has Show only in debug (Nic, 2026-12-02).
 export const DEBUG_ONLY_KINDS: ReadonlySet<SourceViewerKind["kind"]> = new Set(["templates", "templates-by-id"]);
@@ -92,6 +94,8 @@ const PATHS: readonly [RegExp, (match: RegExpExecArray) => SourceViewerKind][] =
   [/^\/rules\/?\?schemes=(\d+)$/i, (match) => ({ kind: "rules", schemeId: Number(match[1]) })],
   [/^\/endorsements\/?\?schemes=(\d+)$/i, (match) => ({ kind: "endorsements", schemeId: Number(match[1]) })],
   [/^\/documenttemplates\/?\?schemes=(\d+)$/i, (match) => ({ kind: "templates", schemeId: Number(match[1]) })],
+  // Slice 7 Task 21: the path of caseDocumentsPath (src/client/documents.ts). The case id has no leading zero.
+  [/^\/documents\/\?Cases=([1-9]\d*)$/, (match) => ({ kind: "case-documents", caseId: Number(match[1]) })],
 ];
 
 // The paths of many reads by id. The records of the source name each read.

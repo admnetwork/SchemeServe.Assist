@@ -10,6 +10,7 @@ import { formatSize } from "../parts/SourceRow";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { CaseAnswers } from "./CaseAnswers";
+import { CaseDocumentsRow } from "./CaseDocumentsRow";
 import { CaseSourceRow } from "./CaseSourceRow";
 import { amountText, countText, findDateText } from "./find-format";
 import { RecordField } from "./RecordRow";
@@ -43,11 +44,9 @@ export const CASE_TEXT = {
   liveNote: "No status control on live. Open this case on an environment that can be written to.",
 } as const;
 
-// What Assist never reads for a case, as in C03. Context always lists them as not read.
-export const CASE_NOT_READ = [
-  "Documents already on the case not read. Assist cannot list them.",
-  "Notes and diary entries on the case not read.",
-] as const;
+// What Assist never reads for a case, as in C03. Context always lists them as not read. Slice 7 Task 21 removed the
+// documents line: the card "Documents on the case" lists them on Show.
+export const CASE_NOT_READ = ["Notes and diary entries on the case not read."] as const;
 
 // The question set source of the answers, when Assist read one for this case.
 function setSourceOf(questions: CaseQuestions) {
@@ -210,7 +209,8 @@ function NotReadBox({ lines }: { lines: readonly string[] }) {
 }
 
 // Part 1 for the open case, as in C03: the latest record, the client, the history, the answers, the question set of the
-// answers, and the referrals. Each source starts open. Then what was not read.
+// answers, and the referrals. Each source starts open. Then the card of the documents on the case (slice 7 Task 21),
+// which reads nothing until Show. Then what was not read.
 export function CaseContext({ state, questions }: { state: OpenCaseState; questions: CaseQuestions }) {
   if (state.kind !== "open") return <NothingRead />;
   const { openCase } = state;
@@ -263,6 +263,7 @@ export function CaseContext({ state, questions }: { state: OpenCaseState; questi
           <ReferralLines referrals={openCase.referrals} />
         </CaseSourceRow>
       )}
+      {recordSource && <CaseDocumentsRow caseId={caseId} environment={recordSource.environment} />}
       <NotReadBox lines={notRead} />
     </ul>
   );

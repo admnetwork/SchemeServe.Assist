@@ -2,6 +2,7 @@ import { Fragment, useCallback, useId, useRef, useState } from "react";
 import { readLookupListPage, readLookupPage, VIEW_PAGE_SIZE } from "../../client/data-lookups";
 import type { Source, SourceRecord } from "../../domain/proposal";
 import { EndorsementsViewer, InsurersByIdViewer, InsurersViewer, QuestionSetViewer, RulesViewer, TemplatesByIdViewer, TemplatesViewer } from "./ConfigViewers";
+import { CaseDocumentsViewer } from "./ConfigViewers";
 import { DEBUG_ONLY_KINDS, useSourceReader, viewerOf, type SourceReader, type SourceViewerKind } from "./source-reader";
 import { FilterBox, matches, MAX_VIEWER_ROWS, PageControls, SOURCE_VIEWER_TEXT, usePages, type PageRead, type Pages } from "./viewer-pages";
 
@@ -202,6 +203,8 @@ function KindViewer({ reader, kind, name }: { reader: SourceReader; kind: Source
       return <TemplatesViewer reader={reader} schemeId={kind.schemeId} name={name} />;
     case "templates-by-id":
       return <TemplatesByIdViewer reader={reader} records={kind.templates} name={name} />;
+    case "case-documents":
+      return <CaseDocumentsViewer reader={reader} caseId={kind.caseId} name={name} />;
   }
 }
 
