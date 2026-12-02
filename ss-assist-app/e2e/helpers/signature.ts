@@ -16,8 +16,9 @@ import {
 // block: the label of a fact, a conversion, a question or a reason of the model. Values stay. Each list has a stable sort.
 // The count of the texts whose encoding code repaired is information only (spec decision 11). It is in info, and
 // diffSignatures leaves it out.
-// A copy that has no block, or a block that does not parse or has another version, is refused. The error holds fixed
-// text only, never the block, because the block holds case data (spec decision 8).
+// A copy that has no block, or a block that does not parse, has another version, has no body, or has a bad item, is
+// refused. The e2e copy runs after the quote input exists, so a block with no body is a fault (review O5 of Task 35).
+// The error holds fixed text only, never the block, because the block holds case data (spec decision 8).
 
 // One answer of an "answers" decision: the question name, the model's value, the person's value, and the state.
 export type SignatureAnswer = { name: string; value: string; given: string | null; state: string };
@@ -80,6 +81,8 @@ export type Signature = {
   notRead: SignatureNotRead[];
   visionPages: SignatureVisionPage[];
   drops: SignatureDrop[];
+  // The count of the copies of a fact that code merged. A merged copy is no drop (mapping-run.ts).
+  merged: number;
   failedUnits: SignatureFailedUnit[];
   info: SignatureInfo;
 };
@@ -96,13 +99,14 @@ const NO_BLOCK = "The copy has no review data block.";
 const NOT_JSON = "The review data block is not valid JSON.";
 const UNKNOWN_VERSION = "The review data block has an unknown version.";
 const BAD_SHAPE = "The review data block does not have the expected shape.";
+const NO_BODY = "The review data block has no body.";
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// The lists of the block that the signature reads. A check of each item is not needed: the block comes from
-// reviewData, and the version names its shape. The check stops a reader from a crash with a message that holds data.
+// The lists of the block that the signature reads. signatureOf turns a fault in an item into the same fixed error, so a
+// reader never gets a message that holds data.
 const LISTS = ["decisions", "decided", "mapped", "issues", "unused"] as const;
 const SOURCE_LISTS = ["files", "notReadPages", "visionPages", "drops", "failedUnits"] as const;
 
@@ -124,7 +128,8 @@ function readBlock(copy: string): ReviewData {
   if (LISTS.some((name) => !Array.isArray(value[name])) || !isObject(sources) || SOURCE_LISTS.some((name) => !Array.isArray(sources[name]))) {
     throw new SignatureReadError(BAD_SHAPE);
   }
-  if (body !== null && !Array.isArray(body)) throw new SignatureReadError(BAD_SHAPE);
+  if (body === null) throw new SignatureReadError(NO_BODY);
+  if (!Array.isArray(body)) throw new SignatureReadError(BAD_SHAPE);
   if (typeof sources.repairedTexts !== "number") throw new SignatureReadError(BAD_SHAPE);
   return value as ReviewData;
 }
@@ -171,9 +176,18 @@ function closedValueOf(answers: readonly { name: string; value: string }[]): str
   return answers.map((answer) => `${answer.name} = ${answer.value}`).join(", ");
 }
 
-// The signature of the copy of a facts review.
+// The signature of the copy of a facts review. A fault in an item of the block, such as a list that is null, gives the
+// fixed error of a bad shape (review O6 of Task 35).
 export function signatureOf(copy: string): Signature {
   const data = readBlock(copy);
+  try {
+    return signatureOfData(data);
+  } catch {
+    throw new SignatureReadError(BAD_SHAPE);
+  }
+}
+
+function signatureOfData(data: ReviewData): Signature {
   const names = new Map(data.decisions.map((decision) => [decision.number, nameOf(decision)]));
   const open = data.decisions.filter((decision) => decision.closed === null);
   const closed = data.decisions.flatMap((decision) => (decision.closed === null ? [] : [{ decision, closed: decision.closed }]));
@@ -196,7 +210,7 @@ export function signatureOf(copy: string): Signature {
       .map(({ decision, closed: by }) => ({ kind: decision.kind, name: nameOf(decision), value: closedValueOf(by.answers), source: by.source, answers: answersOf(decision.answers) }))
       .sort(byKeys((item) => item.name, (item) => item.value, (item) => item.kind, (item) => item.source)),
     decided: data.decided.map((fact) => ({ decision: names.get(fact.decision) ?? "unknown decision", value: fact.value })).sort(byKeys((item) => item.decision, (item) => item.value)),
-    body: (data.body ?? []).map((answer) => ({ name: answer.name, value: answer.value, source: answer.source })).sort(byKeys((item) => item.name, (item) => item.value, (item) => item.source)),
+    body: data.body!.map((answer) => ({ name: answer.name, value: answer.value, source: answer.source })).sort(byKeys((item) => item.name, (item) => item.value, (item) => item.source)),
     mapped: data.mapped.map((fact) => ({ question: fact.question ?? fact.questionText ?? "", value: fact.value, quote: fact.quote })).sort(byKeys((item) => item.question, (item) => item.quote, (item) => item.value)),
     issues: data.issues.map((item) => ({ section: item.section, quote: item.quote, issue: item.issue, marked: item.marked })).sort(byKeys((item) => item.section, (item) => item.quote, (item) => item.issue)),
     unused: data.unused.map((item) => ({ quote: item.quote, value: item.value, state: item.state })).sort(byKeys((item) => item.quote, (item) => item.value ?? "", (item) => item.state)),
@@ -206,6 +220,7 @@ export function signatureOf(copy: string): Signature {
     ].sort(byKeys((item) => item.file, (item) => padded(item.page), (item) => item.reason)),
     visionPages: sources.visionPages.map((page) => ({ page: page.page, file: page.file, checked: page.checked })).sort(byKeys((item) => padded(item.page), (item) => item.file ?? "")),
     drops: sources.drops.map((drop) => ({ reason: drop.reason, count: drop.count })).sort(byKeys((item) => item.reason)),
+    merged: sources.extract?.merged ?? 0,
     failedUnits: sources.failedUnits.map((unit) => ({ pages: unit.pages.join(", "), kind: unit.kind })).sort(byKeys((item) => item.pages, (item) => item.kind)),
     info: { repairedTexts: sources.repairedTexts },
   };
@@ -258,7 +273,8 @@ function entriesOf(signature: Signature): Map<string, Entry> {
     ...signature.notRead.map((item) => ({ label: item.page === null ? `File not read ${item.file}` : `Page not read ${item.file} page ${item.page}`, rank: 7, fields: { reason: item.reason } })),
     ...signature.visionPages.map((item) => ({ label: `Vision page ${item.page}`, rank: 8, fields: { file: item.file, checked: item.checked ? "yes" : "no" } })),
     ...signature.drops.map((item) => ({ label: `Drops ${item.reason}`, rank: 9, fields: { count: String(item.count) } })),
-    ...signature.failedUnits.map((item) => ({ label: `Failed unit, pages ${item.pages}`, rank: 10, fields: { kind: item.kind } })),
+    { label: "Merged copies", rank: 10, fields: { count: String(signature.merged) } },
+    ...signature.failedUnits.map((item) => ({ label: `Failed unit, pages ${item.pages}`, rank: 11, fields: { kind: item.kind } })),
   ]);
 }
 
