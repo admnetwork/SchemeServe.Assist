@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { classify, findMock, unmockedReport, type MockFile } from "./mocks";
+import { assertAllMocked, classify, findMock, unmockedReport, unusedMocks, type MockFile, type NamedMock } from "./mocks";
 
 // The pure parts of the strict mock router of the e2e tests (slice 5 Task 26). All routes and values are synthetic.
 
-function mock(method: string, route: string, extra: Partial<MockFile> = {}): MockFile {
-  return { openapi: { method, route }, data: { route }, ...extra };
+function mock(method: string, route: string, extra: Partial<MockFile> = {}): NamedMock {
+  return { name: `${method} ${route}`, file: { openapi: { method, route }, data: { route }, ...extra } };
 }
 
 const SCHEME = mock("GET", "/schemes/{schemeId}");
@@ -57,6 +57,13 @@ describe("classify", () => {
 describe("unmockedReport", () => {
   it("gives null when every call matched a mock", () => {
     expect(unmockedReport({ unmocked: [], outside: [] })).toBeNull();
+    expect(() => assertAllMocked({ unmocked: [], outside: [] })).not.toThrow();
+  });
+
+  it("makes the teardown check throw with the URL of a call that came after the last step", () => {
+    expect(() => assertAllMocked({ unmocked: ["GET https://api.dev.schemeserve.com/cases/1"], outside: [] })).toThrow(
+      "GET https://api.dev.schemeserve.com/cases/1",
+    );
   });
 
   it("names each unmocked call by its method and URL, and each request outside loopback", () => {
@@ -66,5 +73,12 @@ describe("unmockedReport", () => {
     });
     expect(report).toContain("GET https://api.dev.schemeserve.com/insurers/scheme/55");
     expect(report).toContain("GET https://example.invalid/x");
+  });
+});
+
+describe("unusedMocks", () => {
+  it("names each mock that no call used, in the order of the list", () => {
+    expect(unusedMocks(MOCKS, { served: new Set([SCHEME.name, TOKEN.name]) })).toEqual([SEARCH.name, INITIALISE.name]);
+    expect(unusedMocks(MOCKS, { served: new Set(MOCKS.map((item) => item.name)) })).toEqual([]);
   });
 });

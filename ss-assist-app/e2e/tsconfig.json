@@ -1,0 +1,11 @@
+{
+  // The type check of the e2e tests (slice 5 Task 26). It adds the Node types, which the Playwright harness and the
+  // corpus loader need. The root tsconfig.json leaves e2e/ out, so the Node types never reach the program of src/.
+  // pnpm typecheck runs both programs.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"]
+  },
+  "include": ["."],
+  "exclude": [".wrangler", ".dist", "test-results", "playwright-report"]
+}

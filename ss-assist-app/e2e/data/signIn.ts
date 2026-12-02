@@ -1,5 +1,5 @@
 import { fakeAccessToken } from "../../test/fake-fetch";
-import type { MockFile } from "../helpers/mocks";
+import type { MockFile, NamedMock } from "../helpers/mocks";
 
 // The sign-in of the e2e tests: the tool's own login on dev, with made-up credentials. A mock answers the token request
 // with an unsigned fake token that code builds for each run. No real token exists, and no token is written to disk.
@@ -31,6 +31,9 @@ function userMock(): MockFile {
   return { openapi: { api: "UsersApi", method: "GET", route: "/users/self", tag: "Users" }, data: { firstname, surname, username: signInData.username } };
 }
 
-export function signInMocks(): MockFile[] {
-  return [tokenMock(), userMock()];
+export function signInMocks(): NamedMock[] {
+  return [
+    { name: "sign-in: POST /auth/token", file: tokenMock() },
+    { name: "sign-in: GET /users/self", file: userMock() },
+  ];
 }

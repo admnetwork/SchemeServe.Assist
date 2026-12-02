@@ -1,11 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
+import { syntheticEntries } from "./helpers/corpus";
+import type { CorpusEntry } from "./helpers/corpusEntry";
 
 // The Playwright config of the ingestion e2e tests (slice 5 spec "Tech Stack"). Run it from ss-assist-app/ with
-// `pnpm e2e`. It follows the Mono config (SchemeServe.Frontend.Mono/tests/playwright.config.ts): a setup project and a
-// chromium project. Chromium only, because the tests check ingestion, not browser support.
+// `pnpm e2e`. It follows the Mono config (SchemeServe.Frontend.Mono/tests/playwright.config.ts): a setup project, and
+// a chromium project for each corpus entry, named chromium-<entry-id>, with the entry as the `entry` option. So the specs
+// need no Node module to read the corpus. Chromium only, because the tests check ingestion, not browser support.
 //
 // The web server is the local e2e Worker (e2e/wrangler.toml) in local `wrangler dev`. It serves the built UI from
-// dist/ and refuses each model call. It gets no Cloudflare token, and wrangler sends no metrics.
+// e2e/.dist, which `pnpm e2e` builds, and refuses each model call. It gets no Cloudflare token, and wrangler sends no metrics.
 
 const port = Number(process.env.ASSIST_E2E_PORT ?? 8791);
 const baseURL = `http://127.0.0.1:${port}`;
@@ -18,7 +21,7 @@ serverEnv.WRANGLER_SEND_METRICS = "false";
 // The banner of wrangler runs an npm version check. Hide it, so wrangler sends no request off the machine.
 serverEnv.WRANGLER_HIDE_BANNER = "true";
 
-export default defineConfig({
+export default defineConfig<{ entry: CorpusEntry | undefined }>({
   testDir: "./tests",
   outputDir: "./test-results",
   // A missing or changed transcript.txt fails. Only `pnpm e2e:transcript <entry-id>` writes it (--update-snapshots).
@@ -42,16 +45,17 @@ export default defineConfig({
   },
   projects: [
     { name: "setup", testMatch: /.*\.setup\.ts$/ },
-    {
-      name: "chromium",
+    ...syntheticEntries().map((entry) => ({
+      name: `chromium-${entry.id}`,
       testMatch: /.*\.spec\.ts$/,
       use: {
         ...devices["Desktop Chrome"],
-        contextOptions: { serviceWorkers: "block" },
+        contextOptions: { serviceWorkers: "block" as const },
         viewport: { width: 1680, height: 900 },
         permissions: ["clipboard-read", "clipboard-write"],
+        entry,
       },
       dependencies: ["setup"],
-    },
+    })),
   ],
 });

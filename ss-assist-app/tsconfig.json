@@ -12,5 +12,5 @@
     "types": ["vite/client"],
     "skipLibCheck": true
   },
-  "include": ["src", "eval", "e2e/worker.ts", "e2e/refusing-ai.ts", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "eval", "vite.config.ts", "vitest.config.ts"]
 }

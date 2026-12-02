@@ -6,7 +6,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && (test ! -d e2e || tsc --noEmit -p e2e)",
     "build:dev": "npm run build && wrangler deploy --env dev --dry-run --outdir .wrangler/ci-dev",
     "deploy:dev": "wrangler deploy --env dev",
     "copy:workers": "bash scripts/copy-to-workers.sh",
@@ -16,8 +16,8 @@
     "eval:e5": "node eval/run-e1.mjs --set e5",
     "eval:e6": "node eval/run-e1.mjs --set e6",
     "eval:vision": "node eval/run-vision.mjs",
-    "e2e": "vite build && playwright test -c e2e",
-    "e2e:transcript": "vite build && playwright test -c e2e --update-snapshots=all -g",
+    "e2e": "vite build --outDir e2e/.dist --emptyOutDir && playwright test -c e2e",
+    "e2e:transcript": "sh -c 'if [ -z \"$1\" ]; then echo \"Usage: pnpm e2e:transcript <entry-id>\" >&2; exit 2; fi; vite build --outDir e2e/.dist --emptyOutDir && playwright test -c e2e replay.spec --update-snapshots=all --project=\"chromium-$1\"' e2e:transcript",
     "e2e:corpus": "ASSIST_E2E_WRITE_CORPUS=1 vitest run e2e/corpus/corpus.test.ts"
   },
   "dependencies": {
@@ -31,6 +31,7 @@
     "@playwright/test": "1.64.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
+    "@types/node": "22.20.5",
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7",
     "jsdom": "30.1.3",

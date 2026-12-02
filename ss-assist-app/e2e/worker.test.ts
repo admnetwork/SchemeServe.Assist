@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parse } from "smol-toml";
 import { describe, expect, it } from "vitest";
+import type { Env } from "../src/worker/index";
 import { NO_RECORDING } from "./refusing-ai";
 import worker from "./worker";
 
@@ -9,9 +10,24 @@ import worker from "./worker";
 
 const ORIGIN = "http://127.0.0.1:8791";
 
-function env() {
+// A key store that the Worker must not read: local dev mode skips the access check and loads no key.
+const unusedStore = {
+  get: async (): Promise<string> => {
+    throw new Error("Local dev mode must not read a key.");
+  },
+};
+
+function env(): Env {
   const assets = { fetch: async () => new Response("<!doctype html><title>Assist</title>", { status: 200, headers: { "Content-Type": "text/html" } }) };
-  return { ASSETS: assets, DEPLOYMENT_ENV: "dev", AI_MODEL: "@cf/zai-org/glm-5.3" };
+  return {
+    ASSETS: assets,
+    DEPLOYMENT_ENV: "dev",
+    AI_MODEL: "@cf/zai-org/glm-5.3",
+    JWT_SIGNING_KEY_A_STORE: unusedStore,
+    JWT_SIGNING_KEY_B_STORE: unusedStore,
+    JWT_AUDIENCE_STORE: unusedStore,
+    JWT_ISSUER_STORE: unusedStore,
+  };
 }
 
 function act(body: unknown): Request {
@@ -64,6 +80,6 @@ describe("e2e/wrangler.toml", () => {
     const devVars = (main.env as Record<string, { vars: Record<string, string> }>).dev.vars;
     expect(vars.DEPLOYMENT_ENV).toBe("dev");
     expect(vars.AI_MODEL).toBe(devVars.AI_MODEL);
-    expect(config.assets).toMatchObject({ directory: "../dist", binding: "ASSETS", run_worker_first: true });
+    expect(config.assets).toMatchObject({ directory: "./.dist", binding: "ASSETS", run_worker_first: true });
   });
 });

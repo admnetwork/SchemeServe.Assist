@@ -17,10 +17,6 @@ export class SubmissionDrop {
     return this.page.getByRole("heading", { name: "Quote from a submission: no proposal open" });
   }
 
-  get zone(): Locator {
-    return this.page.getByRole("group", { name: "Submission drop" });
-  }
-
   get file(): Locator {
     return this.page.getByLabel("Submission file");
   }
