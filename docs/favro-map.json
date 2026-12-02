@@ -1890,7 +1890,7 @@
  },
  "task:slice-5-ingestion-e2e-tests-plan.md#27": {
   "cardId": "db734bf16064b1d409acdcfe",
-  "column": null,
+  "column": "doing",
   "deps": [
    "task:slice-5-ingestion-e2e-tests-plan.md#26"
   ],
