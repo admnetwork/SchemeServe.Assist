@@ -73,7 +73,7 @@ trap on_fail ERR
 trap 'on_fail; exit 130' INT
 trap 'on_fail; exit 143' TERM
 
-# Step 2: copy only the files that git tracks, and leave out eval/. scripts/copy-files.sh holds the excludes,
+# Step 2: copy only the files that git tracks, and leave out eval/ and e2e/. scripts/copy-files.sh holds the excludes,
 # which are a second guard. --delete applies only inside the destination folder.
 bash "$script_dir/copy-files.sh" "$package_dir" "$dest"
 

@@ -2,7 +2,8 @@
 # The file selection step of copy-to-workers.sh. scripts/copy-files.test.mjs runs it in a temporary git repository.
 # Usage: scripts/copy-files.sh <package-dir> <dest>
 # It copies only the files that git tracks in <package-dir> to <dest>, with rsync --delete inside <dest>.
-# The excludes are a second guard. eval/ holds the local E1 eval Worker and runner. The Workers repo never gets it.
+# The excludes are a second guard. eval/ holds the local E1 eval Worker and runner. e2e/ holds the local e2e Worker and
+# the Playwright tests. The Workers repo never gets either.
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
@@ -17,6 +18,7 @@ excludes=(
   --exclude='/dist/'
   --exclude='/.wrangler/'
   --exclude='/eval/'
+  --exclude='/e2e/'
   --exclude='/pnpm-lock.yaml'
   --exclude='.dev.vars*'
   --exclude='.env*'
@@ -30,6 +32,8 @@ git -C "$package_dir" ls-files -z -- . \
   | rsync -a --from0 --files-from=- "${excludes[@]}" "$package_dir/" "$staging/"
 mkdir -p "$dest"
 rsync -a --delete "${excludes[@]}" "$staging/" "$dest/"
-# An excluded path in the destination is safe from --delete. Remove an old pnpm lockfile and an old eval/ here.
+# An excluded path in the destination is safe from --delete. Remove an old pnpm lockfile, an old eval/, and an old e2e/
+# here.
 rm -f "$dest/pnpm-lock.yaml"
 rm -rf "$dest/eval"
+rm -rf "$dest/e2e"
