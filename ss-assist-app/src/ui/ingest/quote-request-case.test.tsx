@@ -6,7 +6,7 @@ import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { QUOTE_PROPOSAL_TEXT } from "../../domain/quote/quote-proposal";
 import { App } from "../App";
-import { quoteRequestRefusalText } from "./SubmissionDrop";
+import { quoteRequestCaseOffText, quoteRequestRefusalText } from "./SubmissionDrop";
 
 // Quote request plan Task 25: an adjustment or a renewal body. The body has a CaseId and no SchemeId. The purpose that
 // the person picks decides the kind, and the CaseId must be the open case. The before values come from the case. Code
@@ -86,10 +86,10 @@ function caseAnswers() {
   ];
 }
 
-function latestRecord() {
+function latestRecord(status: string) {
   return {
     lcid: 2057,
-    status: "On Cover",
+    status,
     type: "First Premium",
     inceptionDate: "2026-10-01T00:00:00",
     expiryDate: "2027-09-30T23:59:59",
@@ -108,12 +108,12 @@ function latestRecord() {
   };
 }
 
-function recordList() {
-  const items = [{ caseRecordId: RECORD_ID, caseId: CASE_ID, schemeId: SCHEME_ID, status: "On Cover", type: "First Premium", masterAccountId: 7 }];
+function recordList(status: string) {
+  const items = [{ caseRecordId: RECORD_ID, caseId: CASE_ID, schemeId: SCHEME_ID, status, type: "First Premium", masterAccountId: 7 }];
   return { skip: 0, size: 100, sortBy: null, sortDirection: "DESC", totalItemCount: items.length, items };
 }
 
-function history() {
+function history(status: string) {
   const items = [
     {
       caseRecordId: RECORD_ID,
@@ -121,7 +121,7 @@ function history() {
       clientId: CLIENT_ID,
       schemeId: SCHEME_ID,
       referred: false,
-      status: "On Cover",
+      status,
       type: "First Premium",
       inceptionDate: "2026-10-01T00:00:00",
       expiryDate: "2027-09-30T23:59:59",
@@ -169,7 +169,7 @@ function checkReply(body: Body) {
   return { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, status: valid ? "Valid" : "Invalid", pages: {}, questions };
 }
 
-function routes() {
+function routes(status = "On Cover") {
   let sent: Answer[] = [];
   const write = (recordType: string): FetchHandler => (_url, init) => {
     sent = (JSON.parse(String(init.body)) as Body).answers;
@@ -186,9 +186,9 @@ function routes() {
     [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, questionSet()),
     [`${DEV}${INITIALISE_PATH}`]: () => json(200, initialiseReply()),
     [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body)),
-    [`${DEV}/cases/caserecords/`]: () => json(200, recordList()),
-    [`${DEV}/cases/caserecords/${RECORD_ID}`]: () => json(200, latestRecord()),
-    [`${DEV}/cases/${CASE_ID}/history`]: () => json(200, history()),
+    [`${DEV}/cases/caserecords/`]: () => json(200, recordList(status)),
+    [`${DEV}/cases/caserecords/${RECORD_ID}`]: () => json(200, latestRecord(status)),
+    [`${DEV}/cases/${CASE_ID}/history`]: () => json(200, history(status)),
     [`${DEV}/cases/caserecords/${RECORD_ID}/referrals`]: () => json(200, []),
     [`${DEV}/cases/caserecords/${RECORD_ID}/answers`]: () => json(200, caseAnswers()),
     [`${DEV}/clients/${CLIENT_ID}`]: () => json(200, { clientId: CLIENT_ID, clientRef: "SYN-1", name: "Synthetic Lettings Ltd", badClient: false }),
@@ -433,5 +433,88 @@ describe("the refusals of a body with a CaseId", () => {
     dropBody(caseBody({ SchemeId: SCHEME_ID }));
     expect(await refusal()).toBe(quoteRequestRefusalText({ kind: "both-ids" }));
     expect(sentAfter(api, before)).toEqual([]);
+  });
+});
+
+// The points of the review of Task 25.
+describe("the review points of Task 25", () => {
+  async function adjustmentReady(api: Api, body: unknown) {
+    await openDrop(api);
+    fireEvent.click(purpose("Adjustment"));
+    dropBody(body);
+    await (await checkStatus()).findByText("Valid");
+    return within(await proposalPanel().findByRole("listitem", { name: "Step 1: Create the adjustment" }));
+  }
+
+  it("shows the expiry of the case before the ExpiryDate of the body", async () => {
+    const step = await adjustmentReady(routes(), caseBody({ InceptionDate: "2099-12-01", ExpiryDate: "2100-09-30" }));
+    expect(step.getByText("Expiry date: 2027-09-30 on the case, 2100-09-30 from the quote request. The platform sets it on the new record.")).toBeTruthy();
+  });
+
+  it("blocks Confirm for an ExpiryDate on or before the effective date, and sends no expiryDate after Leave out", async () => {
+    const api = routes();
+    await adjustmentReady(api, caseBody({ InceptionDate: "2026-12-01", ExpiryDate: "2026-11-01" }));
+    expect((confirmButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(issueRow(/ExpiryDate/).getByText(/2026-11-01 is on or before 2026-12-01/)).toBeTruthy();
+    fireEvent.click(issueRow(/ExpiryDate/).getByRole("button", { name: "Leave out" }));
+    await waitFor(() => expect((confirmButton() as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(confirmButton()!);
+    await within(await proposalPanel().findByRole("group", { name: "Adjustment result" })).findByText("Done");
+    const sent = JSON.parse(String(writeCalls(api, "/quote/adjustment")[0]!.init.body)) as Record<string, unknown>;
+    expect(sent).not.toHaveProperty("expiryDate");
+    expect(sent.inceptionDate).toBe("2026-12-01");
+  });
+
+  it("shows a note beside an effective date from the body on or before the start of the latest record", async () => {
+    const step = await adjustmentReady(routes(), caseBody({ InceptionDate: "2026-10-01" }));
+    expect(step.getByText("From the submission.")).toBeTruthy();
+    expect(
+      step.getByText("This date is on or before 2026-10-01, the start of the latest record. If the scheme allows back-dating, SchemeServe rates the adjustment from this date."),
+    ).toBeTruthy();
+  });
+
+  it("shows no back-dating note for an effective date after today", async () => {
+    const step = await adjustmentReady(routes(), caseBody({ InceptionDate: "2099-12-01" }));
+    expect(step.queryByText(/back-dating/)).toBeNull();
+  });
+
+  it("says in the Postman note that an answer that equals the record is not sent", async () => {
+    await adjustmentReady(routes(), caseBody());
+    const note = proposalPanel().getByRole("note", { name: "Differences from a Postman call" });
+    expect(note.textContent).toContain("Assist sends only the answers that differ from the latest record of the case.");
+    expect(note.textContent).toContain("the premium can differ");
+  });
+
+  it("shows no Run again after an adjustment result", async () => {
+    const api = routes();
+    await adjustmentReady(api, caseBody());
+    fireEvent.click(confirmButton()!);
+    await within(await proposalPanel().findByRole("group", { name: "Adjustment result" })).findByText("Done");
+    expect(proposalPanel().queryByRole("button", { name: "Run again" })).toBeNull();
+  });
+
+  it("shows no Run again after a renewal result", async () => {
+    const api = routes();
+    await openDrop(api);
+    fireEvent.click(purpose("Renewal"));
+    dropBody(caseBody());
+    await (await checkStatus()).findByText("Valid");
+    await proposalPanel().findByRole("listitem", { name: "Step 1: Create the renewal" });
+    fireEvent.click(confirmButton()!);
+    await within(await proposalPanel().findByRole("group", { name: "Renewal result" })).findByText("Done");
+    expect(proposalPanel().queryByRole("button", { name: "Run again" })).toBeNull();
+  });
+
+  it("gives the reason of the off offer, not Pick Adjustment or Renewal, when the open case is not On Cover", async () => {
+    const api = routes("Quotation");
+    await openDrop(api);
+    expect(purpose("Adjustment").disabled).toBe(true);
+    expect(purpose("Renewal").disabled).toBe(true);
+    const before = api.calls.length;
+    dropBody(caseBody());
+    const text = await refusal();
+    expect(text).toBe(quoteRequestCaseOffText(CASE_ID, `Case ${CASE_ID} is at Quotation. An adjustment needs an On Cover case.`));
+    expect(text).not.toContain("Pick Adjustment or Renewal");
+    expect(api.calls.slice(before)).toEqual([]);
   });
 });

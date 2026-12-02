@@ -7,6 +7,7 @@ import { PROPOSED_CLIENT_TEXT, proposedClient } from "./proposed-client";
 import type { AdjustmentChange } from "./adjustment-delta";
 import {
   adjustmentRequestOf,
+  backDate,
   buildAdjustmentProposal,
   buildQuoteProposal,
   buildRenewalProposal,
@@ -430,5 +431,51 @@ describe("the proposed new client", () => {
   it("does not send the proposed client in the request", () => {
     const request = quoteRequestOf(input({ newClient: proposedClient(firm, [{ questionName: "Firm", value: "Synthetic Holdings Ltd" }]) }));
     expect(Object.keys(request)).toEqual(["schemeId", "answers"]);
+  });
+});
+
+// The points of the review of Task 25.
+describe("the review points of Task 25: adjustment dates", () => {
+  const base = { caseId: 910001, caseRecordId: 920001, checkedAt: "2026-11-27T10:00:00.000Z", openDecisions: 0 };
+  const changes: AdjustmentChange[] = [{ questionName: "FlatCount", before: "12", after: "14", source: "request" }];
+
+  it("blocks Confirm for an expiry date on or before the effective date", () => {
+    const blocked = validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2026-11-01" }, SESSION));
+    expect(blocked.find((issue) => issue.id === "adjust:expiry-date")).toMatchObject({ blocking: true });
+    const same = validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2026-12-01" }, SESSION));
+    expect(same.some((issue) => issue.id === "adjust:expiry-date")).toBe(true);
+    expect(validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2027-09-30" }, SESSION))).toEqual([]);
+    expect(validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "2026-12-01" }, SESSION))).toEqual([]);
+  });
+
+  it("compares the expiry date with the day of the check when no effective date is set", () => {
+    const issues = validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "", expiryDate: "2026-11-27" }, SESSION));
+    expect(issues.some((issue) => issue.id === "adjust:expiry-date")).toBe(true);
+  });
+
+  it("shows the record's expiry as the before value of an expiry date, and the record's inception", () => {
+    const input = { ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2027-12-31", recordInception: "2026-10-01T00:00:00", recordExpiry: "2027-09-30T23:59:59" };
+    const [step] = buildAdjustmentProposal(input, SESSION).change.steps;
+    expect(step!.before).toMatchObject({ inceptionDate: "2026-10-01", expiryDate: "2027-09-30" });
+    const [plain] = buildAdjustmentProposal({ ...input, expiryDate: undefined }, SESSION).change.steps;
+    expect(plain!.before).not.toHaveProperty("expiryDate");
+  });
+
+  it("compares the inception date answer with the effective date by the date part", () => {
+    const dated: AdjustmentChange[] = [{ questionName: "Start_Date", before: "2026-10-01T00:00:00", after: "2026-12-01T00:00:00", source: "request" }];
+    const ok = validateProposal(buildAdjustmentProposal({ ...base, changes: dated, effectiveDate: "2026-12-01", inceptionQuestions: ["Start_Date"] }, SESSION));
+    expect(ok.some((issue) => issue.id === "adjust:inception-date")).toBe(false);
+    const clash = validateProposal(buildAdjustmentProposal({ ...base, changes: dated, effectiveDate: "2026-12-02", inceptionQuestions: ["Start_Date"] }, SESSION));
+    expect(clash.some((issue) => issue.id === "adjust:inception-date")).toBe(true);
+  });
+});
+
+describe("backDate", () => {
+  it("names an effective date on or before the start of the latest record, or before today", () => {
+    expect(backDate("2026-10-01", "2026-10-01T00:00:00", "2026-09-01")).toBe("not-after-start");
+    expect(backDate("2026-11-01", "2026-10-01T00:00:00", "2026-12-02")).toBe("before-today");
+    expect(backDate("2026-12-05", "2026-10-01T00:00:00", "2026-12-02")).toBeNull();
+    expect(backDate("2026-12-05", null, "2026-12-02")).toBeNull();
+    expect(backDate("", "2026-10-01T00:00:00", "2026-12-02")).toBeNull();
   });
 });

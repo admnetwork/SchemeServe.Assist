@@ -34,6 +34,13 @@ export function renewalOffer(openCase: OpenCase | undefined, schemeId: number | 
   if (status === null) return { offered: false, reason: RENEWAL_OFFER_TEXT.noStatus(caseId) };
   if (status !== "On Cover") return { offered: false, reason: RENEWAL_OFFER_TEXT.notOnCover(caseId, status) };
   if (!openCase.answers.ok) return { offered: false, reason: RENEWAL_OFFER_TEXT.noAnswers(caseId) };
-  const target: AdjustTarget = { purpose: "renewal", caseId, caseRecordId: record.caseRecordId, answers: openCase.answers.answers, inceptionDate: recordText(record, "InceptionDate") };
+  const target: AdjustTarget = {
+    purpose: "renewal",
+    caseId,
+    caseRecordId: record.caseRecordId,
+    answers: openCase.answers.answers,
+    inceptionDate: recordText(record, "InceptionDate"),
+    expiryDate: recordText(record, "ExpiryDate"),
+  };
   return { offered: true, text: RENEWAL_OFFER_TEXT.offered(caseId, record.caseRecordId), target };
 }

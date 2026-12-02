@@ -199,6 +199,7 @@ export type RequestIssue =
   | { key: string; kind: "cover-date"; field: CoverField }
   | { key: string; kind: "same-cell"; names: [string, string] }
   | { key: string; kind: "renewal-date"; field: CoverField }
+  | { key: string; kind: "expiry-order"; expiry: string; from: string }
   | { key: string; kind: "unused-id"; field: IdField; purpose: "adjustment" | "renewal" };
 
 // The body key of each id that an adjustment or a renewal does not use, for the issue text.
@@ -253,7 +254,10 @@ function isKnown(name: string, known: { names: Set<string>; cells: Set<string> }
 
 // The issues of a read body against the published set, in the order of the body: the names, then the cover dates, then
 // the ids that Core does not use. purpose is the purpose of the load.
-export function requestIssues(request: QuoteRequest, set: QuestionSet, purpose: RequestPurpose): RequestIssue[] {
+// today (yyyy-MM-dd) gives the issue expiry-order of an adjustment: a readable ExpiryDate on or before the readable
+// InceptionDate, or on or before today when the body has no InceptionDate. Core writes the expiry with no check
+// (CaseRecordCreationService.cs:2301-2304). With no today, Assist does not give this issue.
+export function requestIssues(request: QuoteRequest, set: QuestionSet, purpose: RequestPurpose, today?: string): RequestIssue[] {
   const known = knownNames(set);
   const issues: RequestIssue[] = [];
   // The _Row<n> name of each cell, by its _Row#<n> form in lower case.
@@ -278,10 +282,21 @@ export function requestIssues(request: QuoteRequest, set: QuestionSet, purpose: 
       issues.push({ key: `date:${field}`, kind: "cover-date", field });
     }
   }
+  if (purpose === "adjustment") {
+    const { inceptionDate, expiryDate } = requestCover(request);
+    const from = inceptionDate ?? today;
+    if (expiryDate !== undefined && from !== undefined && expiryDate <= from) issues.push({ key: "expiry-order:expiryDate", kind: "expiry-order", expiry: expiryDate, from });
+  }
   if (purpose !== "new-business") {
     for (const field of request.unusedIds ?? []) issues.push({ key: `unused:${field}`, kind: "unused-id", field, purpose });
   }
   return issues;
+}
+
+// True when the read body fits the start: its kind is the purpose, and its CaseId is the case of the adjustment or the
+// renewal. useIngest checks this before the load, so Assist never switches the case from the body.
+export function requestFitsStart(request: QuoteRequest, start: { purpose: RequestPurpose; caseId?: number }): boolean {
+  return request.kind === start.purpose && request.caseId === start.caseId;
 }
 
 // The cover dates to send, as yyyy-MM-dd. A date that Assist cannot read is never sent.
@@ -296,7 +311,13 @@ export function requestCover(request: QuoteRequest): Partial<Record<CoverField, 
 }
 
 // The answer names that leave the draft for the left-out issues. A same-cell issue leaves out the _Row<n> name, because
-// Core drops that form on the write. A cover-date, renewal-date, or unused-id issue leaves out no answer.
+// Core drops that form on the write. A cover-date, renewal-date, expiry-order, or unused-id issue leaves out no answer.
+// Leave out on expiry-order sends no ExpiryDate (expiryLeftOut).
+// True when the person left out the ExpiryDate of an adjustment body for its expiry-order issue.
+export function expiryLeftOut(leftOut: ReadonlySet<string>): boolean {
+  return leftOut.has("expiry-order:expiryDate");
+}
+
 export function leftOutNames(issues: readonly RequestIssue[], leftOut: ReadonlySet<string>): string[] {
   return issues.flatMap((issue) => {
     if (!leftOut.has(issue.key)) return [];

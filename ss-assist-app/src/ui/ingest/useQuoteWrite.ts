@@ -383,7 +383,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
       return { kind: "renewal", input: value };
     }
     if (quote.adjustment !== undefined) {
-      const { caseId, caseRecordId, changes, inceptionQuestions, expiryDate } = quote.adjustment;
+      const { caseId, caseRecordId, changes, inceptionQuestions, expiryDate, recordInception, recordExpiry } = quote.adjustment;
       const value: AdjustmentInput = {
         caseId,
         caseRecordId,
@@ -394,6 +394,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
         openDecisions: quote.openDecisions,
         openFacts: quote.openFacts,
         openRequestIssues: quote.openRequestIssues,
+        recordInception,
+        recordExpiry,
       };
       if (expiryDate !== undefined) value.expiryDate = expiryDate;
       if (attach !== undefined) value.attach = attach;

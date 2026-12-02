@@ -113,6 +113,13 @@ export function quoteRequestRefusalText(refusal: QuoteRequestRefusal): string {
   }
 }
 
+// The refusal of a body for the open case when the drop offers no adjustment and no renewal. reason is the reason of
+// the off offer, or null when the drop has none.
+export function quoteRequestCaseOffText(caseId: number, reason: string | null): string {
+  const lead = `The body is for case ${caseId}, so it is an adjustment or a renewal. Assist offers no adjustment and no renewal of this case.`;
+  return reason === null ? lead : `${lead} ${reason}`;
+}
+
 const NO_SCHEME_OPEN = "Open a scheme before you drop a quote request.";
 
 export const CONVERT_REFUSAL: Record<ConvertRefusal, string> = {
@@ -232,12 +239,20 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
     }
     const read = parseQuoteRequest(submission.text, { schemeId, caseId, purpose });
     if (!read.ok) {
-      setRefusal(quoteRequestRefusalText(read.refusal));
+      setRefusal(caseOffRefusal(read.refusal) ?? quoteRequestRefusalText(read.refusal));
       return false;
     }
     setRefusal(null);
     onSubmission({ ...submission, request: read.request }, "request", read.request.kind);
     return true;
+  }
+
+  // A body for the open case with Adjustment and Renewal both off (Task 25 review): the reason of the off offer, not
+  // "Pick Adjustment or Renewal". Null for another refusal, or when an offer is on.
+  function caseOffRefusal(refusal: QuoteRequestRefusal): string | null {
+    if (refusal.kind !== "pick-case-purpose" || adjustOffered || renewOffered) return null;
+    const reason = adjustment?.offered === false ? adjustment.reason : renewal?.offered === false ? renewal.reason : null;
+    return quoteRequestCaseOffText(refusal.caseId, reason);
   }
 
   // A bundle of files (Task 18f): each file is read, and the bundle becomes one submission.

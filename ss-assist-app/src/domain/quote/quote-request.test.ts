@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { SUBMISSION_MAX_CHARACTERS } from "../ingest/submission";
-import { leftOutNames, parseQuoteRequest, readCoverDate, requestCover, requestIssues, requestNote, type QuoteRequest } from "./quote-request";
+import { expiryLeftOut, leftOutNames, parseQuoteRequest, requestFitsStart, readCoverDate, requestCover, requestIssues, requestNote, type QuoteRequest } from "./quote-request";
 
 // Slice 5 Task 21: code reads the JSON body of a POST /quote/ call. Synthetic bodies only.
 
@@ -406,5 +406,50 @@ describe("readCoverDate", () => {
 
   it("reads no date that the calendar does not have", () => {
     for (const value of ["2026-02-30", "2026-13-01", "2026-00-10", "2026-12-32T00:00:00"]) expect(readCoverDate(value)).toBeNull();
+  });
+});
+
+// The points of the review of Task 25.
+describe("the expiry order of an adjustment body", () => {
+  function adjustmentOf(cover: QuoteRequest["cover"]): QuoteRequest {
+    return { kind: "adjustment", schemeId: 55, caseId: CASE_ID, answers: [], nullNames: [], cover };
+  }
+
+  it("gives an issue for an ExpiryDate on or before the InceptionDate", () => {
+    const issues = requestIssues(adjustmentOf({ inceptionDate: "2026-12-01", expiryDate: "2026-11-01" }), issueSet(), "adjustment", "2026-11-15");
+    expect(issues).toEqual([{ key: "expiry-order:expiryDate", kind: "expiry-order", expiry: "2026-11-01", from: "2026-12-01" }]);
+    expect(requestIssues(adjustmentOf({ inceptionDate: "2026-12-01", expiryDate: "2026-12-01" }), issueSet(), "adjustment", "2026-11-15")).toHaveLength(1);
+    expect(leftOutNames(issues, new Set(["expiry-order:expiryDate"]))).toEqual([]);
+    expect(expiryLeftOut(new Set(["expiry-order:expiryDate"]))).toBe(true);
+    expect(expiryLeftOut(new Set())).toBe(false);
+  });
+
+  it("compares with today when the body has no InceptionDate", () => {
+    expect(requestIssues(adjustmentOf({ expiryDate: "2026-12-02" }), issueSet(), "adjustment", "2026-12-02")).toEqual([
+      { key: "expiry-order:expiryDate", kind: "expiry-order", expiry: "2026-12-02", from: "2026-12-02" },
+    ]);
+    expect(requestIssues(adjustmentOf({ expiryDate: "2027-09-30" }), issueSet(), "adjustment", "2026-12-02")).toEqual([]);
+  });
+
+  it("gives no issue for an ExpiryDate after the InceptionDate, or on a new business body", () => {
+    expect(requestIssues(adjustmentOf({ inceptionDate: "2026-12-01", expiryDate: "2027-09-30" }), issueSet(), "adjustment", "2026-12-02")).toEqual([]);
+    expect(requestIssues(requestOf([], { inceptionDate: "2026-12-01", expiryDate: "2026-11-01" }), issueSet(), "new-business", "2026-11-15")).toEqual([]);
+  });
+});
+
+describe("requestFitsStart", () => {
+  const adjustment: QuoteRequest = { kind: "adjustment", schemeId: 55, caseId: CASE_ID, answers: [], nullNames: [], cover: {} };
+  const newBusinessRequest: QuoteRequest = { kind: "new-business", schemeId: 55, answers: [], nullNames: [], cover: {} };
+
+  it("fits a body of the same kind and case", () => {
+    expect(requestFitsStart(adjustment, { purpose: "adjustment", caseId: CASE_ID })).toBe(true);
+    expect(requestFitsStart(newBusinessRequest, { purpose: "new-business" })).toBe(true);
+  });
+
+  it("does not fit another kind or another case, so the start stops", () => {
+    expect(requestFitsStart(adjustment, { purpose: "renewal", caseId: CASE_ID })).toBe(false);
+    expect(requestFitsStart(adjustment, { purpose: "adjustment", caseId: 910099 })).toBe(false);
+    expect(requestFitsStart(adjustment, { purpose: "new-business" })).toBe(false);
+    expect(requestFitsStart(newBusinessRequest, { purpose: "adjustment", caseId: CASE_ID })).toBe(false);
   });
 });

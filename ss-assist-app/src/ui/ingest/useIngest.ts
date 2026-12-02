@@ -33,7 +33,7 @@ import {
   type QuoteDraft,
 } from "../../domain/quote/quote-answers";
 import { inPlayDraft } from "../../domain/quote/quote-proposal";
-import { leftOutNames, requestCover, requestIssues, type RequestIssue } from "../../domain/quote/quote-request";
+import { expiryLeftOut, leftOutNames, requestCover, requestFitsStart, requestIssues, type RequestIssue } from "../../domain/quote/quote-request";
 import { adjustmentDelta, caseDraft, effectiveDateFact, overCase, type AdjustmentChange, type DateCandidate } from "../../domain/quote/adjustment-delta";
 import { parseControlType } from "../../domain/question-set/control-types";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
@@ -103,7 +103,15 @@ function noPageRead(submission: Submission): boolean {
 // inceptionDate is the InceptionDate of the latest record, or null.
 // purpose is "renewal" for a renewal of the case (slice 5 Task 17). A renewal takes the same base and the same delta.
 export type CasePurpose = "adjustment" | "renewal";
-export type AdjustTarget = { purpose: CasePurpose; caseId: number; caseRecordId: number; answers: readonly CaseAnswer[]; inceptionDate: string | null };
+// expiryDate is the ExpiryDate of the latest record, or null. It is absent when the caller did not read it.
+export type AdjustTarget = {
+  purpose: CasePurpose;
+  caseId: number;
+  caseRecordId: number;
+  answers: readonly CaseAnswer[];
+  inceptionDate: string | null;
+  expiryDate?: string | null;
+};
 
 // quoteType is FirstPremium for new business, Adjustment for an adjustment, and Renewal for a renewal. adjust is the
 // case of an adjustment or a renewal.
@@ -139,6 +147,9 @@ export type AdjustmentQuote = {
   changes: AdjustmentChange[];
   effectiveFact: string | null;
   expiryDate?: string;
+  // The InceptionDate and the ExpiryDate of the latest record, or null. Absent when not read.
+  recordInception?: string | null;
+  recordExpiry?: string | null;
   inceptionQuestions: string[];
 };
 
@@ -520,8 +531,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // The issues of a quote request (slice 5 Task 22). They need the published set, so they wait for the load.
   const request = state.kind === "ready" ? state.submission.request : undefined;
   const issuesOfRequest: RequestIssue[] = useMemo(
-    () => (loaded && request ? requestIssues(request, loaded.set, loaded.adjust?.purpose ?? "new-business") : []),
-    [loaded, request],
+    () => (loaded && request ? requestIssues(request, loaded.set, loaded.adjust?.purpose ?? "new-business", today) : []),
+    [loaded, request, today],
   );
   // A left-out answer leaves the draft, so it leaves the body and the proposal. Undo puts it back.
   const draft: QuoteDraft = useMemo(() => {
@@ -734,12 +745,14 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         caseRecordId: adjust.caseRecordId,
         changes,
         effectiveFact: adjust.purpose === "renewal" ? null : effectiveFact,
+        recordInception: adjust.inceptionDate,
+        recordExpiry: adjust.expiryDate ?? null,
         inceptionQuestions,
       };
-      if (adjust.purpose === "adjustment" && fromRequest.expiryDate !== undefined) input.adjustment.expiryDate = fromRequest.expiryDate;
+      if (adjust.purpose === "adjustment" && fromRequest.expiryDate !== undefined && !expiryLeftOut(leftOut)) input.adjustment.expiryDate = fromRequest.expiryDate;
     }
     return input;
-  }, [loaded, submission, request, cover, body, sendDraft, key, openCount, openFacts, openRequestIssues, today]);
+  }, [loaded, submission, request, cover, body, sendDraft, key, openCount, openFacts, openRequestIssues, today, leftOut]);
 
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {
@@ -940,7 +953,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       try {
         // A quote request starts only for its own kind and case. The drop checks this. Assist never switches the case.
         const request = submission.request;
-        if (request !== undefined && (request.kind !== (adjust?.purpose ?? "new-business") || request.caseId !== adjust?.caseId)) {
+        if (request !== undefined && !requestFitsStart(request, adjust === null ? { purpose: "new-business" } : { purpose: adjust.purpose, caseId: adjust.caseId })) {
           return fail(INGEST_TEXT.requestOtherCase);
         }
         const quoteType: QuoteType = adjust === null ? "FirstPremium" : adjust.purpose === "renewal" ? "Renewal" : "Adjustment";

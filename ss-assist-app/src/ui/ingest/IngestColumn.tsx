@@ -64,6 +64,8 @@ export const REQUEST_ISSUE_TEXT = {
   sameCell: (plain: string, hash: string) => `${plain} and ${hash} are the same cell. Leave out sends ${hash} only.`,
   // Quote request plan Task 25.
   renewalDate: (key: string) => `${key}: a renewal has no date. SchemeServe starts the renewal on the renewal date of the case. Leave out sends no ${key}.`,
+  expiryOrder: (expiry: string, from: string) =>
+    `ExpiryDate: ${expiry} is on or before ${from}. SchemeServe writes the expiry date with no check. Leave out sends no ExpiryDate.`,
   unusedId: (key: string, purpose: string) => `${key}: not used for ${purpose}. The case keeps its own. Leave out sends no ${key}.`,
 } as const;
 
@@ -72,6 +74,7 @@ function issueName(issue: RequestIssue): string {
   if (issue.kind === "unknown-name") return issue.name;
   if (issue.kind === "cover-date" || issue.kind === "renewal-date") return COVER_KEYS[issue.field];
   if (issue.kind === "unused-id") return ID_KEYS[issue.field];
+  if (issue.kind === "expiry-order") return COVER_KEYS.expiryDate;
   return `${issue.names[0]} and ${issue.names[1]}`;
 }
 
@@ -79,6 +82,7 @@ function issueText(issue: RequestIssue): string {
   if (issue.kind === "unknown-name") return REQUEST_ISSUE_TEXT.unknownName(issue.name);
   if (issue.kind === "cover-date") return REQUEST_ISSUE_TEXT.coverDate(COVER_KEYS[issue.field]);
   if (issue.kind === "renewal-date") return REQUEST_ISSUE_TEXT.renewalDate(COVER_KEYS[issue.field]);
+  if (issue.kind === "expiry-order") return REQUEST_ISSUE_TEXT.expiryOrder(issue.expiry, issue.from);
   if (issue.kind === "unused-id") return REQUEST_ISSUE_TEXT.unusedId(ID_KEYS[issue.field], issue.purpose === "renewal" ? "a renewal" : "an adjustment");
   return REQUEST_ISSUE_TEXT.sameCell(issue.names[0], issue.names[1]);
 }
