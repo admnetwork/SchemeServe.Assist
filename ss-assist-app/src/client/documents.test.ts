@@ -3,7 +3,16 @@ import attachRaw from "../../test/fixtures/documents/attach-reply.json?raw";
 import uploadRaw from "../../test/fixtures/documents/upload-reply.json?raw";
 import { fakeFetch, header, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient } from "./api";
-import { ATTACH_TRIES, ATTACH_WAIT_MS, attachToCaseRecord, PASTED_FILE_NAME, uploadFile, uploadFileName } from "./documents";
+import {
+  ATTACH_TRIES,
+  ATTACH_WAIT_MS,
+  attachToCaseRecord,
+  caseDocumentsPath,
+  PASTED_FILE_NAME,
+  readCaseDocumentPage,
+  uploadFile,
+  uploadFileName,
+} from "./documents";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -284,5 +293,93 @@ describe("the retry values", () => {
   it("sends at most 5 times, with a fixed wait of 2000 ms", () => {
     expect(ATTACH_TRIES).toBe(5);
     expect(ATTACH_WAIT_MS).toBe(2000);
+  });
+});
+
+// Slice 7 Task 21: one page of the documents on a case. GET /documents/?Cases={id} with paging
+// (DocumentsApi/Controllers/DocumentsController.cs:31-34). A list item has no file name and no file link
+// (DocumentsApi/Models/DocumentListItem.cs:13-30). Synthetic values only.
+describe("readCaseDocumentPage", () => {
+  const CASE_ID = 620001;
+
+  function item(documentId: number, fields: Record<string, unknown> = {}) {
+    return {
+      documentId,
+      caseId: CASE_ID,
+      caseRecordId: 790001,
+      schemeId: 55,
+      claimId: 0,
+      type: "Synthetic schedule",
+      generatedAtStatus: "Quotation",
+      createdDate: "2026-11-30T10:15:00",
+      modifiedLastDate: "2026-11-30T10:15:00",
+      documentTemplateId: 31,
+      accountId: 7,
+      masterAccountId: 7,
+      clientId: 5,
+      visibleToSubAccount: false,
+      ...fields,
+    };
+  }
+
+  function listPage(items: unknown[], totalItemCount = items.length) {
+    return { skip: 0, size: 50, sortBy: "DocumentId", sortDirection: "ASC", totalItemCount, items };
+  }
+
+  it("names the list of the case as its source path", () => {
+    expect(caseDocumentsPath(CASE_ID)).toBe("/documents/?Cases=620001");
+  });
+
+  it("reads one page of the list of the case with GET, sorted by id, and keeps the fields that the card shows", async () => {
+    const { api, fake } = client(() => json(200, listPage([item(830001), item(830002, { documentTemplateId: 0, type: null, generatedAtStatus: null, createdDate: null })], 2)));
+    const result = await readCaseDocumentPage(api, CASE_ID, 50, 50);
+    expect(fake.calls.map((call) => [call.init.method, call.url])).toEqual([
+      ["GET", `${DEV}/documents/?Cases=620001&Skip=50&Size=50&SortBy=DocumentId&SortDirection=ASC`],
+    ]);
+    expect(result).toEqual({
+      ok: true,
+      status: 200,
+      data: {
+        total: 2,
+        items: [
+          { documentId: 830001, type: "Synthetic schedule", generatedAtStatus: "Quotation", createdDate: "2026-11-30T10:15:00", documentTemplateId: 31 },
+          { documentId: 830002, type: null, generatedAtStatus: null, createdDate: null, documentTemplateId: 0 },
+        ],
+      },
+    });
+  });
+
+  it("reads the list on live, because it is a GET", async () => {
+    const { api, fake } = client(() => json(200, listPage([item(830001)])), "live");
+    const result = await readCaseDocumentPage(api, CASE_ID, 0, 50);
+    expect(result.ok).toBe(true);
+    expect(fake.calls.map((call) => call.url)).toEqual([`${LIVE}/documents/?Cases=620001&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC`]);
+  });
+
+  it.each([
+    ["an item with no id", { documentId: undefined }],
+    ["an item of another case", { caseId: 620002 }],
+  ])("gives bad-json for %s", async (_name, fields) => {
+    const { api } = client(() => json(200, listPage([item(830001), item(830002, fields)])));
+    expect(await readCaseDocumentPage(api, CASE_ID, 0, 50)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+
+  it.each<[string, number, number, number]>([
+    ["a case id of 0", 0, 0, 50],
+    ["a case id that is not whole", 1.5, 0, 50],
+    ["a negative skip", CASE_ID, -1, 50],
+    ["a size of 0", CASE_ID, 0, 0],
+    ["a size above 100", CASE_ID, 0, 101],
+  ])("sends nothing for %s", async (_name, caseId, skip, size) => {
+    const { api, fake } = client(() => json(200, listPage([])));
+    expect(await readCaseDocumentPage(api, caseId, skip, size)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("keeps no file link and sends no other request, even when the reply holds one", async () => {
+    const { api, fake } = client(() => json(200, listPage([item(830001, { fileUrl: SIGNED_URL })])));
+    const result = await readCaseDocumentPage(api, CASE_ID, 0, 50);
+    expect(JSON.stringify(result)).not.toContain(SIGNED_URL);
+    expect(fake.calls).toHaveLength(1);
   });
 });

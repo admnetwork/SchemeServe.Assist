@@ -655,3 +655,65 @@ describe("canSend with the template routes", () => {
     expect(canSend(dev, "POST", path)).toBe(false);
   });
 });
+
+// Slice 7 Task 21: the documents on the case. GET /documents/ lists the documents
+// (DocumentsApi/Controllers/DocumentsController.cs:31-34, prefix from RoutePrefixes.cs:38), with the filters of
+// DocumentsSearch (DocumentsApi/Models/DocumentsSearch.cs:18-22) and PageOptions (Core.Data/DataStructures/PageOptions.cs).
+// Assist sends only the list of one case with paging. Every other GET under /documents is refused, the file first.
+describe("canSend with the document list", () => {
+  const LIST = "/documents/?Cases=620001&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC";
+
+  it.each([
+    LIST,
+    "/documents/?Cases=620001&Skip=50&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=1&Skip=950&Size=100&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=2147483647&Skip=0&Size=1&SortBy=DocumentId&SortDirection=ASC",
+  ])("allows GET %s on dev and on live", (path) => {
+    expect(canSend(dev, "GET", path)).toBe(true);
+    expect(canSend(live, "GET", path)).toBe(true);
+  });
+
+  it.each([
+    "/documents",
+    "/documents/",
+    "/documents?Cases=620001&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/Documents/?Cases=620001&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/830001",
+    "/documents/830001/",
+    "/documents/830001/file",
+    "/Documents/830001/File",
+    "/documents/deleted",
+    "/documents/deleted?Cases=620001&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/deleted/830001",
+    "/documents/GetList?Cases=620001",
+    "/documents/?Cases=620001",
+    "/documents/?Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=0&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=0620001&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=2147483648&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=620001&Cases=620002&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=620001&Clients=5&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=620001&Schemes=55&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=620001&Claims=1&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Clients=5&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=620001&Skip=0&Size=101&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=620001&Skip=0&Size=0&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=620001&Skip=-1&Size=50&SortBy=DocumentId&SortDirection=ASC",
+    "/documents/?Cases=620001&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC&StartDate=2026-01-01",
+    "/documents/?Cases=620001&Skip=0&Size=50&SortBy=Type&SortDirection=ASC",
+    "/documents/?Cases=620001&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC&x=1",
+    "/documents/?cases=620001&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC",
+  ])("refuses GET %s on dev and on live", (path) => {
+    expect(canSend(dev, "GET", path)).toBe(false);
+    expect(canSend(live, "GET", path)).toBe(false);
+  });
+
+  it("still allows the other GETs that share the start of the path", () => {
+    expect(canSend(dev, "GET", "/documenttemplates/?Schemes=12&Skip=0&Size=50&SortBy=DocumentTemplateId&SortDirection=ASC")).toBe(true);
+    expect(canSend(dev, "GET", "/documenttemplates/31001")).toBe(true);
+  });
+
+  it.each(["POST", "PUT", "PATCH", "DELETE"])("refuses %s to the list route on dev", (method) => {
+    expect(canSend(dev, method, LIST)).toBe(false);
+  });
+});
