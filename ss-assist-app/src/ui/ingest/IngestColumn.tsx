@@ -46,6 +46,8 @@ export const INGEST_COLUMN_TEXT = {
   runsAgain: "The check runs again after each change.",
   noWrite: "Nothing is written here. Live and a read-only session have no Confirm.",
   remove: "Remove the submission",
+  // After a failed read of the scheme defaults by Run again (slice 5 Task 24).
+  tryAgain: "Try again",
   waiting: "The proposal shows here when the check is Valid.",
   liveCheck: "On live, Assist sends the check only. SchemeServe saves a copy of each check.",
 } as const;
@@ -383,7 +385,19 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                     ))}
                   </ul>
                 )}
-                <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
+                {ingest.defaultsRead?.kind === "failed" ? (
+                  // A failed read of Run again blocks the check and Confirm until a read of :initialise ends well.
+                  <>
+                    <p className="error" role="alert">
+                      {ingest.defaultsRead.text}
+                    </p>
+                    <button type="button" className="small-button" onClick={ingest.retryDefaults}>
+                      {INGEST_COLUMN_TEXT.tryAgain}
+                    </button>
+                  </>
+                ) : (
+                  <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
+                )}
               </>
             )}
             {/* The quote run reads this submission's answers, so Remove waits until the run ends. */}

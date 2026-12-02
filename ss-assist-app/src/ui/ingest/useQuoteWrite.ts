@@ -53,7 +53,7 @@ import type { Ingest } from "./useIngest";
 // another failure gives a note, and no pick, so no id goes in the body. Core gives 404 also for an id that the user may
 // not see (CrudController.cs:54-59). The person can change or clear each pick. A pick or a clear removes the note of the
 // row. The reset for a new submission runs before the reads.
-// Slice 5 Task 24: the result of a quote request shows Run again. It keeps the submission object, so the reset and the
+// Slice 5 Task 24: the result of a new business quote request shows Run again. It keeps the submission object, so the reset and the
 // reads above do not run again, and the picks stay. It frees the proposal, and useIngest reads :initialise again and
 // runs the check. The new proposal needs a new Confirm. One line keeps the previous run, in React state only. A new
 // submission clears it.
@@ -77,13 +77,16 @@ export const QUOTE_WRITE_TEXT = {
   // The line of the previous run of a quote request (slice 5 Task 24).
   previousRun: (caseRecordId: number, premium: number, currency: string) => `Previous run: record ${caseRecordId}, total premium ${premium.toFixed(2)} ${currency}`,
   previousHeld: (caseRecordId: number, held: string) => `Previous run: record ${caseRecordId}. ${held}`,
-  previousNoRecord: (state: string) => `Previous run: ${state}, with no record.`,
+  previousFailed: "Previous run: failed, with no record.",
+  previousUnknown: "Previous run: outcome unknown. SchemeServe may have made the quote.",
 } as const;
 
 // The line of the previous run. A referred or declined record shows no premium, as the result does.
-function previousRunText(state: StepState, detail: QuoteRunDetail | undefined): string {
+export function previousRunText(state: StepState, detail: QuoteRunDetail | undefined): string {
   const result = detail?.result;
-  if (result === undefined || (result.kind !== "done" && result.kind !== "held")) return QUOTE_WRITE_TEXT.previousNoRecord(STATE_WORD[state]);
+  if (result === undefined || (result.kind !== "done" && result.kind !== "held")) {
+    return state === "failed" || state === "not run" ? QUOTE_WRITE_TEXT.previousFailed : QUOTE_WRITE_TEXT.previousUnknown;
+  }
   const { caseRecordId, referred, recordStatus, totalPremium, currency } = result.record;
   if (referred) return QUOTE_WRITE_TEXT.previousHeld(caseRecordId, QUOTE_STEP_TEXT.referred);
   if (recordStatus === "Declined") return QUOTE_WRITE_TEXT.previousHeld(caseRecordId, QUOTE_STEP_TEXT.declined);
@@ -481,15 +484,17 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const purpose: WritePurpose = confirmed !== null ? purposeOf(confirmed.input.kind) : (adjustment?.purpose ?? "new-business");
   const detail = proposal ? details.get(proposal.id) : undefined;
 
-  // Run again: only on the finished result of a quote request. It sends no write.
+  // Run again: only on the finished result of a new business quote request. An adjustment or a renewal would keep the
+  // latest record of the case from before the first run. It sends no write.
   const runAgainIngest = ingest.runAgain;
   const finishedStep = confirmed !== null && progress?.kind === "finished" ? progress.run.result.steps[0] : undefined;
-  const canRunAgain = submission?.kind === "quote-request" && finishedStep !== undefined && runAgainIngest !== undefined && !confirmer.running;
+  const canRunAgain = submission?.kind === "quote-request" && quote?.adjustment === undefined && finishedStep !== undefined && runAgainIngest !== undefined && !confirmer.running;
   const runAgain = useCallback(() => {
     if (!canRunAgain || finishedStep === undefined || runAgainIngest === undefined) return;
+    // The result stays when the read of useIngest does not start.
+    if (!runAgainIngest()) return;
     setPreviousRun(previousRunText(finishedStep.state, detail));
     setConfirmed(null);
-    void runAgainIngest();
   }, [canRunAgain, finishedStep, detail, runAgainIngest]);
 
   return {

@@ -63,7 +63,7 @@ export const QUOTE_PROPOSAL_VIEW_TEXT = {
   documents: "Assist cannot read which documents and emails the platform produced. Check the case screen.",
   // Slice 5 Task 24: on the result of a quote request.
   runAgain: "Run again",
-  runAgainHint: "Run again sends the same answers again. It reads the scheme defaults again and runs the check. Nothing is written until you confirm again.",
+  runAgainHint: "Run again sends the same answers again. It reads the scheme defaults again and runs the check. Assist writes nothing until you confirm again. Each run with no client picked makes a new client.",
 } as const;
 
 export const ADJUSTMENT_VIEW_TEXT = {

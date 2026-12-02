@@ -5,6 +5,7 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../te
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
+import { INGEST_TEXT } from "./useIngest";
 
 // Slice 5 Task 24: "Run again" on the result of a quote from a quote request. It keeps the draft, the left-out items,
 // and the picks. It reads :initialise again, runs the check with the new requestId, and shows the proposal again. Only
@@ -18,7 +19,12 @@ const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic property owners";
 const QUESTION_SET_ID = 9;
 // Each read of :initialise gives the next requestId.
-const REQUEST_IDS = ["0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01", "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e02", "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e03"];
+const REQUEST_IDS = [
+  "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01",
+  "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e02",
+  "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e03",
+  "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e04",
+];
 const INITIALISE_PATH = `/quote/schemes/${SCHEME_ID}:initialise`;
 const LOOKUP_ID = 9001;
 const CASE_ID = 910001;
@@ -134,8 +140,11 @@ function caseRecord(index: number, fields: Record<string, unknown>) {
 
 const CHECK = /^\/quote\/([0-9a-f-]+):validate-all$/;
 
-// recordFields gives extra fields for the record of each quote, by its index.
-function routes(recordFields: (index: number) => Record<string, unknown> = () => ({})) {
+// recordFields gives extra fields for the record of each quote, by its index. initialise can answer a read of
+// :initialise, by its index, in place of the normal reply.
+type Options = { recordFields?: (index: number) => Record<string, unknown>; initialise?: (index: number) => Response | Promise<Response> | undefined };
+
+function routes({ recordFields = () => ({}), initialise = () => undefined }: Options = {}) {
   let sent: Answer[] = [];
   let initialised = 0;
   let quoted = 0;
@@ -147,7 +156,10 @@ function routes(recordFields: (index: number) => Record<string, unknown> = () =>
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, questionSet()),
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, questionSet()),
     [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, questionSet()),
-    [`${DEV}${INITIALISE_PATH}`]: () => json(200, initialiseReply(REQUEST_IDS[initialised++]!)),
+    [`${DEV}${INITIALISE_PATH}`]: () => {
+      const index = initialised++;
+      return initialise(index) ?? json(200, initialiseReply(REQUEST_IDS[index]!));
+    },
     [`${DEV}/datalookups/${LOOKUP_ID}`]: () => json(200, { dataLookupId: LOOKUP_ID, rowCount: 1, rows: [{ items: ["Residential - Flat", "R"] }] }),
     [`${DEV}/clients/`]: () => json(200, { skip: 0, size: 100, sortBy: null, sortDirection: "DESC", totalItemCount: 0, items: [] }),
     [`${DEV}/agents/`]: () => json(200, { skip: 0, size: 100, sortBy: null, sortDirection: "ASC", totalItemCount: 0, items: [] }),
@@ -315,13 +327,23 @@ describe("Run again on a quote request", () => {
   });
 
   it("says that the previous run was referred, with no premium", async () => {
-    const api = routes((index) => (index === 0 ? { referred: true, totalPremium: 0 } : {}));
+    const api = routes({ recordFields: (index) => (index === 0 ? { referred: true, totalPremium: 0 } : {}) });
     await openDrop(api);
     dropFiles([requestFile()]);
     await (await checkStatus()).findByText("Valid");
     await confirmAndWait();
     await runAgain(api, REQUEST_IDS[1]!);
     expect(proposalPanel().getByText(`Previous run: record ${RECORDS[0]!.caseRecordId}. The rules referred the quote.`)).toBeTruthy();
+  });
+
+  it("says that the previous run was declined, with no premium", async () => {
+    const api = routes({ recordFields: (index) => (index === 0 ? { recordStatus: "Declined" } : {}) });
+    await openDrop(api);
+    dropFiles([requestFile()]);
+    await (await checkStatus()).findByText("Valid");
+    await confirmAndWait();
+    await runAgain(api, REQUEST_IDS[1]!);
+    expect(proposalPanel().getByText(`Previous run: record ${RECORDS[0]!.caseRecordId}. The record is Declined.`)).toBeTruthy();
   });
 
   it("clears the previous-run line on a new drop", async () => {
@@ -374,4 +396,73 @@ describe("Run again on a quote request", () => {
     expect(sent[1]!.answers.map((item) => item.questionName)).not.toContain("PolicyholderTyp");
     expect(sent[1]!.answers).toEqual(sent[0]!.answers);
   });
+
+  it("stops the submission when :initialise names another question set, and sends no check", async () => {
+    const api = routes({ initialise: (index) => (index === 1 ? json(200, { ...initialiseReply(REQUEST_IDS[1]!), questionSetId: QUESTION_SET_ID + 1 }) : undefined) });
+    await openDrop(api);
+    dropFiles([requestFile()]);
+    await (await checkStatus()).findByText("Valid");
+    await confirmAndWait();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Run again" }));
+    expect((await proposalPanel().findByRole("alert")).textContent).toBe(INGEST_TEXT.setChanged);
+    await settle();
+    expect(checksFor(api, REQUEST_IDS[1]!)).toHaveLength(0);
+    expect(confirmButton()).toBeNull();
+    expect(proposalPanel().queryByRole("status", { name: "Validation check" })).toBeNull();
+    expect(quotes(api)).toHaveLength(1);
+  });
+
+  it("blocks the check and Confirm after a failed read, and reads again on Try again", async () => {
+    const api = routes({ initialise: (index) => (index === 1 ? json(500, { error: "synthetic" }) : undefined) });
+    await openDrop(api);
+    dropFiles([requestFile()]);
+    await (await checkStatus()).findByText("Valid");
+    await confirmAndWait();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Run again" }));
+    const alert = await proposalPanel().findByRole("alert");
+    expect(alert.textContent).toContain(INGEST_TEXT.initialiseFailed);
+    await settle();
+    expect(checksFor(api, REQUEST_IDS[0]!)).toHaveLength(1);
+    expect(confirmButton()).toBeNull();
+    expect(proposalPanel().queryByRole("status", { name: "Validation check" })).toBeNull();
+
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(checksFor(api, REQUEST_IDS[2]!).length).toBeGreaterThanOrEqual(1), { timeout: 3000 });
+    await (await checkStatus()).findByText("Valid");
+    await waitFor(() => expect((confirmButton() as HTMLButtonElement | null)?.disabled).toBe(false));
+    expect(proposalPanel().queryByRole("alert")).toBeNull();
+    expect(quotes(api)).toHaveLength(1);
+  });
+
+  it("sends no check with the old requestId when an answer changes while the read is open", async () => {
+    let release: (response: Response) => void = () => {};
+    const open = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const api = routes({ initialise: (index) => (index === 1 ? open : undefined) });
+    await openDrop(api);
+    const body = requestBody({ Answers: [...requestBody().Answers, { questionName: "PolicyholderTyp", value: "Company" }] });
+    dropFiles([requestFile(body)]);
+    await (await checkStatus()).findByText("Valid");
+    await proposalPanel().findByRole("table", { name: "Answers of the draft" });
+    fireEvent.click(within(proposalPanel().getByRole("group", { name: /PolicyholderTyp/ })).getByRole("button", { name: "Leave out" }));
+    await confirmAndWait();
+    const before = checksFor(api, REQUEST_IDS[0]!).length;
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Run again" }));
+    fireEvent.click(within(proposalPanel().getByRole("group", { name: /PolicyholderTyp/ })).getByRole("button", { name: "Undo" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    expect(checksFor(api, REQUEST_IDS[0]!)).toHaveLength(before);
+    expect(proposalPanel().queryByRole("table", { name: "Answers of the draft" })).toBeNull();
+    expect(confirmButton()).toBeNull();
+
+    await act(async () => {
+      release(json(200, initialiseReply(REQUEST_IDS[1]!)));
+    });
+    await waitFor(() => expect(checksFor(api, REQUEST_IDS[1]!).length).toBeGreaterThanOrEqual(1), { timeout: 3000 });
+    const checked = (JSON.parse(String(checksFor(api, REQUEST_IDS[1]!).at(-1)!.init.body)) as Body).answers;
+    expect(checked).toContainEqual({ questionName: "PolicyholderTyp", value: "Company" });
+    expect(checksFor(api, REQUEST_IDS[0]!)).toHaveLength(before);
+  }, 10000);
 });

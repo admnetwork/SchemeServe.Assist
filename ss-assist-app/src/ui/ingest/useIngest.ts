@@ -429,6 +429,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const [notNeeded, setNotNeeded] = useState<ReadonlyMap<string, string>>(new Map());
   // The keys of the issues of a quote request that the person left out (slice 5 Task 22). React state only.
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(() => new Set());
+  // The read of :initialise of Run again (slice 5 Task 24): open, failed with its text, or none.
+  const [defaultsRead, setDefaultsRead] = useState<{ kind: "reading" } | { kind: "failed"; text: string } | null>(null);
   // The decisions seen since the review opened, with their numbers. An effect saves it after a commit, so a render
   // that React discards uses up no number.
   const [registry, setRegistry] = useState<DecisionRegistry>(() => new Map());
@@ -484,6 +486,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     setSelected([]);
     setNotNeeded(new Map());
     setLeftOut(new Set());
+    setDefaultsRead(null);
     setDeclined(new Set());
     setRegistry(new Map());
     setRetrying(new Set());
@@ -764,7 +767,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // The check by itself: once after the load, then after each change once no decision is open. A change waits
   // CHECK_DELAY_MS, and a later change starts the wait again. A check is sent once for the same answers.
   const sentKey = sent?.key ?? null;
-  const due = loaded !== undefined && sentKey !== key && (sent === null || openCount === 0);
+  const due = loaded !== undefined && defaultsRead === null && sentKey !== key && (sent === null || openCount === 0);
   useEffect(() => {
     if (!due || !loaded) return;
     if (sentKey === null) {
@@ -1217,48 +1220,66 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     if (state.kind === "failed") void start(state.submission, "manual", lastAdjust.current);
   }, [state, start]);
 
-  // Run again on a quote request (slice 5 Task 24). It reads :initialise again, so the check gets a new requestId. The
-  // submission, the draft, and the left-out items stay, so the picks of useQuoteWrite stay too. The check shows
-  // "checking" until the read ends, so no proposal shows with the old check. Then the check by itself runs. It writes
-  // nothing.
-  const runAgain = useCallback(async () => {
-    if (state.kind !== "ready" || state.submission.kind !== "quote-request" || schemeId === undefined) return;
-    const { submission, loaded: target } = state;
-    const own = token.current;
-    // A reply of an open check is not used.
-    checkNumber.current += 1;
-    setChecked(null);
-    setFailure(null);
-    setChecking(true);
-    const failed = (text: string) => {
-      setChecking(false);
-      setFailure({ key, text });
-    };
-    try {
-      const defaults = await initialise(api, schemeId, target.quoteType);
-      if (!isCurrent(own)) return;
-      if (!defaults.ok) {
-        if (ended(defaults.kind)) return endedRef.current();
-        const adjust = target.adjust;
-        const text = adjust === null ? INGEST_TEXT.initialiseFailed : adjust.purpose === "renewal" ? INGEST_TEXT.initialiseFailedRenewal : INGEST_TEXT.initialiseFailedAdjustment;
-        return failed(reasonOf(text, defaults.kind, defaults.status));
+  // Run again on a new business quote request (slice 5 Task 24). It reads :initialise again, so the check gets a new
+  // requestId. The submission, the draft, and the left-out items stay, so the picks of useQuoteWrite stay too. While the
+  // read is open, or after it failed, no check runs and the check is not Valid, so no proposal shows. After the read, the
+  // check by itself runs with the new requestId. A failed read shows Try again. A new question set stops the submission,
+  // because the rows came from the old set. It writes nothing.
+  const readDefaultsAgain = useCallback(
+    async (submission: Submission, target: Loaded, own: number) => {
+      if (schemeId === undefined) return;
+      // A reply of an open check is not used.
+      checkNumber.current += 1;
+      setChecked(null);
+      setFailure(null);
+      setChecking(true);
+      setDefaultsRead({ kind: "reading" });
+      const failed = (text: string) => {
+        setChecking(false);
+        setDefaultsRead({ kind: "failed", text });
+      };
+      try {
+        const defaults = await initialise(api, schemeId, target.quoteType);
+        if (!isCurrent(own)) return;
+        if (!defaults.ok) {
+          if (ended(defaults.kind)) return endedRef.current();
+          return failed(reasonOf(INGEST_TEXT.initialiseFailed, defaults.kind, defaults.status));
+        }
+        setChecking(false);
+        setDefaultsRead(null);
+        if (defaults.data.questionSetId !== target.initialise.questionSetId) {
+          setState({ kind: "failed", submission, text: INGEST_TEXT.setChanged });
+          return;
+        }
+        setState((current) => (current.kind === "ready" && current.submission === submission ? { ...current, loaded: { ...current.loaded, initialise: defaults.data } } : current));
+        // With no check sent, the check by itself runs at once with the new requestId.
+        setSent(null);
+      } catch (error) {
+        if (error instanceof StaleSessionError || !isCurrent(own)) return;
+        failed(INGEST_TEXT.unexpected);
       }
-      if (defaults.data.questionSetId !== target.initialise.questionSetId) return failed(INGEST_TEXT.setChanged);
-      setState((current) => (current.kind === "ready" && current.submission === submission ? { ...current, loaded: { ...current.loaded, initialise: defaults.data } } : current));
-      setChecking(false);
-      // With no check sent, the check by itself runs at once with the new requestId.
-      setSent(null);
-    } catch (error) {
-      if (error instanceof StaleSessionError || !isCurrent(own)) return;
-      failed(INGEST_TEXT.unexpected);
-    }
-  }, [state, schemeId, api, isCurrent, key]);
+    },
+    [schemeId, api, isCurrent],
+  );
+
+  // True when the read starts. The caller frees the result only then.
+  const runAgain = useCallback((): boolean => {
+    if (state.kind !== "ready" || state.submission.kind !== "quote-request" || state.loaded.adjust !== null || defaultsRead !== null) return false;
+    void readDefaultsAgain(state.submission, state.loaded, token.current);
+    return true;
+  }, [state, defaultsRead, readDefaultsAgain]);
+
+  // Try again after a failed read of Run again.
+  const retryDefaults = useCallback(() => {
+    if (state.kind !== "ready" || defaultsRead?.kind !== "failed") return;
+    void readDefaultsAgain(state.submission, state.loaded, token.current);
+  }, [state, defaultsRead, readDefaultsAgain]);
 
   // "Check now", "Check now anyway", and "Check again".
   const checkNow = useCallback(() => {
-    if (!loaded) return;
+    if (!loaded || defaultsRead !== null) return;
     void runCheck(loaded, body, key);
-  }, [loaded, body, key, runCheck]);
+  }, [loaded, body, key, runCheck, defaultsRead]);
 
   const check: CheckState = useMemo(() => {
     if (checking) return { kind: "checking", answerCount: sent?.count ?? 0 };
@@ -1352,6 +1373,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     start,
     clear,
     runAgain,
+    retryDefaults,
+    defaultsRead,
     answer,
     checkNow,
     review,
