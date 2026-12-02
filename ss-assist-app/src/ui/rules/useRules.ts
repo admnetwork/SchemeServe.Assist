@@ -310,6 +310,8 @@ export async function loadRules(
       readAt: new Date().toISOString(),
       size: { insurers: insurerNames.size },
       fields: listFieldNames(records),
+      // Each insurer read by id with its name, so that the card lists them (slice 7 Task 19).
+      records: [...insurerNames].map(([id, name]) => ({ id, name })),
     });
   }
 

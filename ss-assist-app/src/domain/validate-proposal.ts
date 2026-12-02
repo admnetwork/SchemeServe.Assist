@@ -103,8 +103,14 @@ function isSource(source: Record<string, unknown>): boolean {
     isObject(source.size) &&
     Object.values(source.size).every(isFiniteNumber) &&
     optional(source.fields, isStringList) &&
-    optional(source.note, isString)
+    optional(source.note, isString) &&
+    optional(source.records, isRecordList)
   );
+}
+
+// Each record of a source is an id from 1 and a name.
+function isRecordList(value: unknown): boolean {
+  return Array.isArray(value) && value.every((item) => isObject(item) && Number.isInteger(item.id) && (item.id as number) >= 1 && isString(item.name));
 }
 
 function isEvidence(item: Record<string, unknown>): boolean {

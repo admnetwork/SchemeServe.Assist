@@ -3,7 +3,7 @@ import type { Source } from "../../domain/proposal";
 import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
 import { CaseSourceIcon, Chevron, type CaseSourceIconName } from "../icons";
-import { formatTime } from "../parts/SourceRow";
+import { formatTime, SourceShow } from "../parts/SourceRow";
 
 // One source of the open case in Context, artboard C03. It starts open, as in C03, and the head opens and closes it.
 // The head shows the title, the environment, the code, the time read, and the summary. Debug adds the API path.
@@ -68,6 +68,8 @@ export function CaseSourceRow({ title, icon, source, code, summary, children }: 
       ) : (
         <div className="scheme-source__head case-source__head--fixed">{head}</div>
       )}
+      {/* Slice 7 Task 19: a source with a viewer, such as the question set, has Show. */}
+      <SourceShow source={source} />
       {opens && (
         <div id={bodyId} className="scheme-source__body" hidden={!open}>
           {children}

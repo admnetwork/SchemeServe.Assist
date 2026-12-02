@@ -1,7 +1,7 @@
 import type { SchemeInsurer } from "../domain/change/insurers";
 import type { ApiClient, ApiResult } from "./api";
 import { postCreate, type CreateResult } from "./write-issues";
-import { MAX_PAGE_SIZE, readAllPages, type PagedListResult } from "./paged-list";
+import { MAX_PAGE_SIZE, readAllPages, readListPage, type ListPage, type PagedListResult } from "./paged-list";
 import { isId } from "./schemes";
 
 // Read the insurers of one scheme, with GET only. Source: ../SchemeServe.Core at 247c7db46.
@@ -55,6 +55,16 @@ export async function listAccountInsurers(api: ApiClient, isCurrent?: () => bool
     idOf: (insurer) => insurer.insurerId,
     isCurrent,
   });
+}
+
+// One page of the insurers of a scheme, or of the account when schemeId is null, for the source viewer (slice 7
+// Task 19). The same route and filter as listSchemeInsurers and listAccountInsurers: InsurersController.cs:36-37,
+// InsurersApi/DAL/InsurersDb.cs:56-80. A list item gives the id and the name (InsurerListItem.cs:8, Insurer.cs:39).
+// Size is from 1 to 100 (PageOptions.cs:25, :37).
+export function readInsurerPage(api: ApiClient, schemeId: number | null, skip: number, size: number): Promise<ApiResult<ListPage<SchemeInsurer>>> {
+  if (schemeId !== null && !isId(schemeId)) return Promise.resolve({ ok: false, kind: "bad-path" });
+  const filter = schemeId === null ? "" : `schemes=${schemeId}&`;
+  return readListPage(api, `/insurers?${filter}Skip=${skip}&Size=${size}&SortBy=InsurerId&SortDirection=ASC`, toInsurer);
 }
 
 // One insurer of a scheme with the fields that import needs to create it on another environment. Source:

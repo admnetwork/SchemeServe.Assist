@@ -190,6 +190,11 @@ describe("withLookups and the account insurers", () => {
     };
   }
 
+  it("gives the scheme insurers the path of the scheme filter, so that the card can show them (slice 7 Task 19)", () => {
+    const edit = withLookups(open(), { ok: true, list: [], readAt: READ_AT }, "dev", SCHEME, ACCOUNT);
+    expect(edit.sources.find((source) => source.name === "Scheme insurers")?.path).toBe(`/insurers?schemes=${SCHEME_ID}`);
+  });
+
   it("adds the account insurers as a source with the count, and no list values", () => {
     const edit = withLookups(open(), { ok: true, list: [], readAt: READ_AT }, "dev", SCHEME, ACCOUNT);
     expect(edit.accountInsurers).toEqual(ACCOUNT);

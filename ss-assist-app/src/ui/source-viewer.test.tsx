@@ -348,7 +348,7 @@ describe("sources with no viewer", () => {
   it("has no Show control for a kind with no viewer, a summary of many reads, or a page with no reader", () => {
     setup(
       <ul>
-        <SourceRow source={source("ingest-question-set", "Question set, Quote", "/questionsets/7")} />
+        <SourceRow source={source("export-scheme", "Scheme", "/schemes/7")} />
         <SourceRow source={source("export-lookups", "Lookups that the set and the rules name", "/datalookups/{id}")} />
         <SourceRow source={source("map-columns", "Columns of lookups", "/datalookups/{id}?Size=1")} />
       </ul>,

@@ -1,157 +1,17 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { ApiResult } from "../../client/api";
+import { Fragment, useCallback, useId, useRef, useState } from "react";
 import { readLookupListPage, readLookupPage, VIEW_PAGE_SIZE } from "../../client/data-lookups";
-import { StaleSessionError } from "../../client/session";
-import type { Source } from "../../domain/proposal";
-import { failureReason } from "../text";
-import { useSourceReader, viewerOf, type SourceReader } from "./source-reader";
+import type { Source, SourceRecord } from "../../domain/proposal";
+import { EndorsementsViewer, InsurersByIdViewer, InsurersViewer, QuestionSetViewer, RulesViewer, TemplatesByIdViewer, TemplatesViewer } from "./ConfigViewers";
+import { DEBUG_ONLY_KINDS, useSourceReader, viewerOf, type SourceReader, type SourceViewerKind } from "./source-reader";
+import { FilterBox, matches, MAX_VIEWER_ROWS, PageControls, SOURCE_VIEWER_TEXT, usePages, type PageRead, type Pages } from "./viewer-pages";
 
 // Task 9af (Nic, 2026-12-01): an open source card shows what Assist can read of the source. Some lookups are very
 // large, so the viewer reads one page on open and the next page on More. The pages stay in React state of the open
 // viewer only. The card unmounts the viewer on Hide, so the data goes. Nothing goes to browser storage.
+// Slice 7 Task 19 (Nic, 2026-12-02) adds a viewer for each source of scheme configuration (ConfigViewers.tsx), and a
+// row viewer for each lookup of a list of lookups.
 
-export const SOURCE_VIEWER_TEXT = {
-  failed: "Assist could not read this source.",
-  unexpected: "Assist could not read this source. An unexpected error occurred.",
-  noReader: "Assist cannot read this source on this page.",
-  otherEnvironment: (source: string, session: string) => `Assist reads this source only in a session on ${source}. This session is on ${session}.`,
-  stale: "Assist could not read this source. The session ended or changed.",
-  cap: "Assist keeps at most 1,000 rows. Hide and show again to start over.",
-  reading: "Reading…",
-  order: "SchemeServe gives the rows in no fixed order, so More can show a row twice or miss a row.",
-  noMatch: "No row read so far matches.",
-  more: "More",
-  tryAgain: "Try again",
-} as const;
-
-// Nic's rule: a viewer never holds a whole lookup. It keeps at most this many rows, 20 pages of VIEW_PAGE_SIZE.
-export const MAX_VIEWER_ROWS = 1000;
-
-type PageRead<T> = ApiResult<{ items: T[]; total: number }> | { ok: false; kind: "bad-id" };
-
-// last is the count of items of the last page read. A page shorter than VIEW_PAGE_SIZE ends the reads, even when the
-// count of Core says that more items exist: the order of the rows is not stable, so the count can be wrong for the read.
-type Pages<T> =
-  | { status: "reading"; items: T[]; total: number | null }
-  | { status: "failed"; items: T[]; total: number | null; text: string }
-  | { status: "read"; items: T[]; total: number; last: number };
-
-// The pages of one open viewer. read gives the page that starts at skip. The first page reads on mount. A reply that
-// comes after the viewer closed is dropped.
-function usePages<T>(reader: SourceReader, read: (skip: number) => Promise<PageRead<T>>) {
-  const [pages, setPages] = useState<Pages<T>>({ status: "reading", items: [], total: null });
-  const mounted = useRef(true);
-  const latest = useRef(0);
-  const readRef = useRef(read);
-  readRef.current = read;
-  const readerRef = useRef(reader);
-  readerRef.current = reader;
-
-  const load = useCallback(async (items: T[], total: number | null) => {
-    const request = ++latest.current;
-    setPages({ status: "reading", items, total });
-    const isCurrent = () => mounted.current && request === latest.current;
-    let result: PageRead<T> | { ok: false; kind: "unexpected" };
-    try {
-      result = await readRef.current(items.length);
-    } catch (error) {
-      // The session ended or changed. App gives a new session a new LoopWorkspace (key identity.revision), so this
-      // viewer unmounts. If it is still current, it shows the reason and does not stay on "Reading".
-      if (error instanceof StaleSessionError) {
-        if (isCurrent()) setPages({ status: "failed", items, total, text: SOURCE_VIEWER_TEXT.stale });
-        return;
-      }
-      result = { ok: false, kind: "unexpected" };
-    }
-    // The session ended. The page must know, even when the person closed the viewer before the reply came.
-    if (!result.ok && (result.kind === "session-ended" || result.kind === "signed-out")) {
-      readerRef.current.onSessionEnded();
-      return;
-    }
-    if (!isCurrent()) return;
-    if (!result.ok) {
-      const text =
-        result.kind === "unexpected" ? SOURCE_VIEWER_TEXT.unexpected : result.kind === "bad-id" ? SOURCE_VIEWER_TEXT.failed : failureReason(SOURCE_VIEWER_TEXT.failed, result.kind, result.status);
-      setPages({ status: "failed", items, total, text });
-      return;
-    }
-    const room = MAX_VIEWER_ROWS - items.length;
-    const page = result.data.items.slice(0, Math.max(0, room));
-    setPages({ status: "read", items: [...items, ...page], total: result.data.total, last: result.data.items.length });
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-    void load([], null);
-    return () => {
-      mounted.current = false;
-      latest.current += 1;
-    };
-  }, [load]);
-
-  const more = useCallback(() => {
-    if (pages.status === "read") void load(pages.items, pages.total);
-  }, [pages, load]);
-  const retry = useCallback(() => {
-    if (pages.status === "failed") void load(pages.items, pages.total);
-  }, [pages, load]);
-  return { pages, more, retry };
-}
-
-// The filter box of an open viewer. It filters the items already read and sends no request.
-function FilterBox({ label, hint, value, onChange }: { label: string; hint: string; value: string; onChange: (text: string) => void }) {
-  const id = useId();
-  return (
-    <div className="source-viewer__filter">
-      <label htmlFor={id}>{label}</label>
-      <input id={id} type="search" value={value} onChange={(event) => onChange(event.target.value)} aria-describedby={`${id}-hint`} />
-      <span id={`${id}-hint`} className="source-viewer__hint">
-        {hint}
-      </span>
-    </div>
-  );
-}
-
-// True when More can read a next page: the last page was full, the count says more, and the cap leaves room.
-function hasMore<T>(pages: Extract<Pages<T>, { status: "read" }>): boolean {
-  return pages.last >= VIEW_PAGE_SIZE && pages.items.length < pages.total && pages.items.length < MAX_VIEWER_ROWS;
-}
-
-// The state line, the failure with Try again, and More.
-function PageControls<T>({ pages, noun, onMore, onRetry }: { pages: Pages<T>; noun: string; onMore: () => void; onRetry: () => void }) {
-  const total = pages.total;
-  const count = pages.items.length;
-  const atCap = count >= MAX_VIEWER_ROWS && total !== null && total > count;
-  return (
-    <>
-      <div role="status" className="source-viewer__status">
-        {total !== null && (
-          <p className="source-viewer__count">{count === 0 ? `No ${noun.toLowerCase()} of ${total}.` : `${noun} 1 to ${count} of ${total}.`}</p>
-        )}
-        {pages.status === "reading" && <p className="source-viewer__reading">{SOURCE_VIEWER_TEXT.reading}</p>}
-        {pages.status === "read" && atCap && <p className="source-viewer__hint">{SOURCE_VIEWER_TEXT.cap}</p>}
-      </div>
-      {pages.status === "failed" && (
-        <p className="source-viewer__failed" role="alert">
-          {pages.text}{" "}
-          <button type="button" className="small-button" onClick={onRetry}>
-            {SOURCE_VIEWER_TEXT.tryAgain}
-          </button>
-        </p>
-      )}
-      {pages.status === "read" && hasMore(pages) && (
-        <button type="button" className="small-button source-viewer__more" onClick={onMore}>
-          {SOURCE_VIEWER_TEXT.more}
-        </button>
-      )}
-    </>
-  );
-}
-
-function matches(values: readonly (string | number | null)[], text: string): boolean {
-  const query = text.trim().toLowerCase();
-  return query === "" || values.some((value) => value !== null && String(value).toLowerCase().includes(query));
-}
+export { MAX_VIEWER_ROWS, SOURCE_VIEWER_TEXT } from "./viewer-pages";
 
 type LookupRows = { columns: string[]; rows: (string | null)[][] };
 
@@ -206,19 +66,88 @@ function LookupViewer({ reader, id, name }: { reader: SourceReader; id: number; 
   );
 }
 
-// The lookup list of the account: the id and the name of each lookup, 50 a page.
+// The name that a lookup shows. A lookup with no name shows its id.
+function lookupLabel(lookup: SourceRecord): string {
+  return lookup.name.trim() || `Data lookup ${lookup.id}`;
+}
+
+// A table of lookups, the id and the name of each. Show on a lookup opens the row viewer of that lookup below it, and
+// Hide unmounts that viewer, so its rows go.
+function LookupTable({ reader, name, lookups }: { reader: SourceReader; name: string; lookups: readonly SourceRecord[] }) {
+  const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+  const prefix = useId();
+  const toggle = (id: number) =>
+    setOpen((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  return (
+    <div className="source-viewer__scroll">
+      <table className="source-viewer__table" aria-label={name}>
+        <thead>
+          <tr>
+            <th scope="col">Id</th>
+            <th scope="col">Name</th>
+            <th scope="col">
+              <span className="visually-hidden">Rows</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {lookups.map((lookup) => {
+            const label = lookupLabel(lookup);
+            const showing = open.has(lookup.id);
+            const rowsId = `${prefix}-${lookup.id}`;
+            return (
+              <Fragment key={lookup.id}>
+                <tr>
+                  <td>{lookup.id}</td>
+                  <td>{label}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="small-button"
+                      aria-expanded={showing}
+                      aria-controls={rowsId}
+                      aria-label={`${showing ? "Hide" : "Show"} rows of ${label}`}
+                      onClick={() => toggle(lookup.id)}
+                    >
+                      {showing ? "Hide" : "Show"}
+                    </button>
+                  </td>
+                </tr>
+                {showing && (
+                  <tr id={rowsId}>
+                    <td colSpan={3}>
+                      <LookupViewer reader={reader} id={lookup.id} name={`Rows of ${label}`} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// The lookup list of the account: the id and the name of each lookup, 50 a page. Each lookup opens its rows.
 function LookupListViewer({ reader, name }: { reader: SourceReader; name: string }) {
   const read = useCallback(
-    async (skip: number): Promise<PageRead<{ dataLookupId: number; displayName: string }>> => {
+    async (skip: number): Promise<PageRead<SourceRecord>> => {
       const result = await readLookupListPage(reader.api, skip, VIEW_PAGE_SIZE);
       if (!result.ok) return result;
-      return { ok: true, status: result.status, data: result.data };
+      const items = result.data.items.map(({ dataLookupId, displayName }) => ({ id: dataLookupId, name: displayName }));
+      return { ok: true, status: result.status, data: { items, total: result.data.total } };
     },
     [reader],
   );
   const { pages, more, retry } = usePages(reader, read);
   const [filter, setFilter] = useState("");
-  const shown = pages.items.filter((lookup) => matches([lookup.dataLookupId, lookup.displayName], filter));
+  const shown = pages.items.filter((lookup) => matches([lookup.id, lookup.name], filter));
   return (
     <div className="source-viewer">
       {pages.items.length > 0 && (
@@ -229,30 +158,51 @@ function LookupListViewer({ reader, name }: { reader: SourceReader; name: string
           onChange={setFilter}
         />
       )}
-      {pages.items.length > 0 && (
-        <div className="source-viewer__scroll">
-          <table className="source-viewer__table" aria-label={name}>
-            <thead>
-              <tr>
-                <th scope="col">Id</th>
-                <th scope="col">Name</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((lookup) => (
-                <tr key={lookup.dataLookupId}>
-                  <td>{lookup.dataLookupId}</td>
-                  <td>{lookup.displayName}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {pages.items.length > 0 && <LookupTable reader={reader} name={name} lookups={shown} />}
       {pages.items.length > 0 && shown.length === 0 && <p className="source-viewer__empty">{SOURCE_VIEWER_TEXT.noMatch}</p>}
       <PageControls pages={pages} noun="Lookups" onMore={more} onRetry={retry} />
     </div>
   );
+}
+
+// The lookups that a job read by id, from the records of the source: 50 a page with More, and at most 1,000. The list
+// needs no request. Each lookup opens its rows, which the row viewer reads again.
+function LookupRecordsViewer({ name, reader, lookups }: { reader: SourceReader; name: string; lookups: readonly SourceRecord[] }) {
+  const [count, setCount] = useState(VIEW_PAGE_SIZE);
+  const items = lookups.slice(0, Math.min(count, MAX_VIEWER_ROWS));
+  // The list is whole, so More shows while records remain under the cap. last only tells PageControls that a page was full.
+  const pages: Pages<SourceRecord> = { status: "read", items, total: lookups.length, last: VIEW_PAGE_SIZE, size: VIEW_PAGE_SIZE };
+  return (
+    <div className="source-viewer">
+      {items.length > 0 && <LookupTable reader={reader} name={name} lookups={items} />}
+      <PageControls pages={pages} noun="Lookups" onMore={() => setCount((value) => value + VIEW_PAGE_SIZE)} onRetry={() => {}} />
+    </div>
+  );
+}
+
+function KindViewer({ reader, kind, name }: { reader: SourceReader; kind: SourceViewerKind; name: string }) {
+  switch (kind.kind) {
+    case "lookup":
+      return <LookupViewer reader={reader} id={kind.id} name={name} />;
+    case "lookup-list":
+      return <LookupListViewer reader={reader} name={name} />;
+    case "lookups":
+      return <LookupRecordsViewer reader={reader} name={name} lookups={kind.lookups} />;
+    case "question-set":
+      return <QuestionSetViewer reader={reader} kind={kind} />;
+    case "insurers":
+      return <InsurersViewer reader={reader} schemeId={kind.schemeId} name={name} />;
+    case "insurers-by-id":
+      return <InsurersByIdViewer reader={reader} records={kind.insurers} name={name} />;
+    case "rules":
+      return <RulesViewer reader={reader} schemeId={kind.schemeId} name={name} />;
+    case "endorsements":
+      return <EndorsementsViewer reader={reader} schemeId={kind.schemeId} name={name} />;
+    case "templates":
+      return <TemplatesViewer reader={reader} schemeId={kind.schemeId} name={name} />;
+    case "templates-by-id":
+      return <TemplatesByIdViewer reader={reader} records={kind.templates} name={name} />;
+  }
 }
 
 // The content of an open source. A source of another environment is not read.
@@ -263,10 +213,11 @@ export function SourceViewer({ source }: { source: Source }) {
   if (source.environment !== reader.environment) {
     return <p className="source-viewer__failed">{SOURCE_VIEWER_TEXT.otherEnvironment(source.environment, reader.environment)}</p>;
   }
-  return kind.kind === "lookup" ? <LookupViewer reader={reader} id={kind.id} name={source.name} /> : <LookupListViewer reader={reader} name={source.name} />;
+  return <KindViewer reader={reader} kind={kind} name={source.name} />;
 }
 
-// True when the card of the source can show a Show control.
-export function canView(source: Source, reader: SourceReader | null): boolean {
-  return reader !== null && viewerOf(source) !== undefined;
+// True when the card of the source can show a Show control. A kind of DEBUG_ONLY_KINDS needs Debug on.
+export function canView(source: Source, reader: SourceReader | null, debug: boolean): boolean {
+  const kind = viewerOf(source);
+  return reader !== null && kind !== undefined && (debug || !DEBUG_ONLY_KINDS.has(kind.kind));
 }

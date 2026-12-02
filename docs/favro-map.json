@@ -2125,9 +2125,9 @@
  },
  "task:slice-7-scheme-export-import-plan.md#19": {
   "cardId": "12efc3100c062346bb85fea9",
-  "column": null,
+  "column": "done",
   "deps": [],
-  "hash": "9ede7a2632af61b9",
+  "hash": "7654c5158c0f7e84",
   "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
   "sequentialId": 9540,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9540"

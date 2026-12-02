@@ -124,7 +124,8 @@ export function withLookups(open: OpenBase, read: LookupsRead, environment: Sour
       id: INSURERS_SOURCE_ID,
       name: "Scheme insurers",
       environment,
-      path: "/insurers",
+      // The read is listSchemeInsurers, so the path names the scheme filter. The card shows the list from it.
+      path: `/insurers?schemes=${open.scheme.schemeId}`,
       readAt: insurers.readAt,
       size: { insurers: insurers.list.length },
       fields: ["insurerId", "name"],

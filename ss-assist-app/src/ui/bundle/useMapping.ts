@@ -110,7 +110,10 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
         { id: "map-lookups", name: "Lookups of the account", environment, path: "/datalookups/", readAt: lookupsAt, size: { lookups: targetLookups.length }, note: "Names only." },
       ];
       if (lookupColumns.size > 0) {
-        sources.push({ id: "map-columns", name: "Columns of lookups", environment, path: "/datalookups/{id}?Size=1", readAt: lookupsAt, size: { lookups: lookupColumns.size } });
+        // Each lookup by id and name, so that the card lists them and opens the rows of each (slice 7 Task 19).
+        const names = new Map(targetLookups.map(({ id, name }) => [id, name]));
+        const records = [...lookupColumns.keys()].map((id) => ({ id, name: names.get(id) ?? "" }));
+        sources.push({ id: "map-columns", name: "Columns of lookups", environment, path: "/datalookups/{id}?Size=1", readAt: lookupsAt, size: { lookups: lookupColumns.size }, records });
       }
       if (types) {
         const conditions = types.filter(({ kind }) => kind === "condition-type").length;

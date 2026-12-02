@@ -986,6 +986,8 @@ Nic asked on 2026-12-02. Not approved yet.
 
 #### Task 19: A Show control for each source of scheme configuration
 
+Status: done. Branch `feat/slice-7-context-viewers`, merged to `main` on 2026-12-02. Commits `15b58de6` (RED), `a0a21061`, then the review fixes `0d084f2d` (RED), `3e8e365d`, `d5e98f42`, `045387ed` (RED), `7bcde641`, `d023bb0b` (RED), `88ca6407`, `cc824bff`, then the re-review fixes `b9dfeab9` (RED) and `0e035403`. The reads by id go through the paced queue, one record at a time, 10 records a page. The question-set card of a case also has Show now. No page state shows the Rules control while a loop or a Confirm runs, so only a component test covers its off state. Nic's manual check is open.
+
 **Description:** In the export context, only the lookup cards have a Show control. `viewerOf` (`src/ui/parts/source-reader.tsx:43`) gives a viewer only for a `/datalookups` path. The scheme row of the edit loop shows the question-set tree, but the export, the mapping review, and the rules loop show plain cards. Nic expects one behaviour: each card of a question set, insurers, rules, endorsements, lookups, or document templates has Show, in every loop. Document templates show Show in debug only, for now. The lookup row viewer exists (`LookupViewer`, `src/ui/parts/SourceViewer.tsx:159`), but export records the lookups that it reads as one source with the path `/datalookups/{id}`, so no card shows the rows. The viewers reuse the question-set search and the rule search of the scheme edit. Task 19 adds no new search (Nic, 2026-12-02).
 
 The viewers use the rules of Task 9af of slice 5. Show reads the source again with the session of the person. Hide unmounts the viewer, and the data goes. A source of another environment is not read. Nothing goes to browser storage.
@@ -1015,6 +1017,11 @@ The viewers use the rules of Task 9af of slice 5. Show reads the source again wi
 - `src/ui/QuestionSetTree.tsx`
 
 **Estimated scope:** Medium. If a list route does not give the fields above, the task records the fact from Core with file and line, and shows the fields that the route gives.
+
+**Facts from Core (2026-12-02):**
+- A rule has no name (`SchemeServe.RulesApi/Models/Rule.cs:21-42`). The rules card shows the summary of each rule in words.
+- The rules list has no paging. The query has no Skip or Size (`RulesController.cs:28-44`, `RulesSearch.cs:5-13`). The rules card reads the list once and keeps at most 1,000 rules. It shows 50 rules a page from memory.
+- The rules, endorsements, and templates cards show the insurer as its id, such as "Insurer 41", or "Any insurer" for 0. The cards do not read the insurer names.
 
 ### Checkpoint: Complete
 - [ ] Every success criterion of the spec is met.

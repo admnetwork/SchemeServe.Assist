@@ -268,6 +268,8 @@ describe("useExport and 429", () => {
     if (state.status === "ready") {
       expect(state.plan.unmoved).toBe(1);
       expect(state.plan.sources.find((source) => source.id === "export-lookups")?.size).toEqual({ lookups: 1, rows: 0 });
+      // Slice 7 Task 19: the source records each lookup by id, so that its card lists them.
+      expect(state.plan.sources.find((source) => source.id === "export-lookups")?.records?.map((record) => record.id)).toEqual([3302]);
     }
   });
 
@@ -493,6 +495,7 @@ describe("useExport and 429", () => {
       expect(state.plan.batchList.map((batch) => batch.file)).toContain("templates-1.json");
       expect(state.plan.unmoved).toBe(0);
       expect(state.plan.sources.find((source) => source.id === "export-template-files")?.size).toEqual({ templates: 1, bytes: 4 });
+      expect(state.plan.sources.find((source) => source.id === "export-template-files")?.records).toEqual([{ id: 8401, name: "Synth schedule" }]);
       // The file read goes to storage with no token and no cookie.
       const file = api.fake.calls.find((call) => call.url.startsWith(LINK));
       expect(file?.init.credentials).toBe("omit");

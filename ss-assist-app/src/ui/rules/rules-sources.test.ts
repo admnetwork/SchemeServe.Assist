@@ -3,7 +3,7 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import type { ApiClient, ApiResult } from "../../client/api";
 import { openSession } from "../../client/session";
 import type { OpenSchemeRef } from "../useLoop";
-import { DOCUMENT_TEMPLATES_SOURCE_ID, ENDORSEMENT_LIBRARY_SOURCE_ID, loadRules } from "./useRules";
+import { DOCUMENT_TEMPLATES_SOURCE_ID, ENDORSEMENT_LIBRARY_SOURCE_ID, INSURERS_SOURCE_ID, loadRules } from "./useRules";
 
 // The check sources of the rules view: the endorsement library, the document templates, the insurer ids of the
 // scheme, and the name index of the Published set. Synthetic data only.
@@ -77,6 +77,11 @@ describe("the check sources of the rules view", () => {
     expect(data.checkSources.templates?.map((item) => item.name)).toEqual(["Synthetic Schedule"]);
     expect(data.checkSources.insurerIds).toEqual([41]);
     expect(data.checkSources.nameIndex?.entries.length).toBeGreaterThan(0);
+  });
+
+  it("records the id and the name of each insurer that it read by id, so that the card can show them (slice 7 Task 19)", async () => {
+    const { data } = await load();
+    expect(data.sources.find((source) => source.id === INSURERS_SOURCE_ID)).toMatchObject({ path: "/insurers/{id}", records: [{ id: 41, name: "Synthetic Mutual" }] });
   });
 
   it("lists a short count in Not read, and gives the checks no library", async () => {

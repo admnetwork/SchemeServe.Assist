@@ -247,6 +247,11 @@ describe("The mapping review", () => {
     expect(lookup.queryByRole("button", { name: "Use Synth Postcodes (dev 1003)" })).toBeNull();
     fireEvent.click(lookup.getByRole("button", { name: "Create it from the bundle" }));
     expect(row("Lookup Synth Postcodes").getByText("Create")).toBeTruthy();
+    // Slice 7 Task 19: the card of the column reads lists each lookup that it read, and each opens its rows.
+    const context = within(screen.getByRole("list", { name: "Sources" }));
+    const columns = context.getByText("Columns of lookups").closest("li")!;
+    fireEvent.click(within(columns).getByRole("button", { name: "Show Columns of lookups" }));
+    expect(within(columns).getByRole("button", { name: "Show rows of Synth Postcodes" })).toBeTruthy();
   });
 
   it("matches the primary category to the same id, and lets the person change it", async () => {

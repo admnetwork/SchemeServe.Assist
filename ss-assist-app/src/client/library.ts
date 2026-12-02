@@ -3,6 +3,7 @@ import { TEMPLATE_FILE_ORIGINS, TEMPLATE_FILE_PATH, type EnvironmentName } from 
 import type { DocumentTemplateItem, LibraryEndorsement } from "../domain/rules/library";
 import type { ApiClient, ApiResult } from "./api";
 import type { FetchLike } from "./auth";
+import { readListPage, type ListPage } from "./paged-list";
 import { isId } from "./schemes";
 import { REQUEST_ID } from "../domain/quote/quote-answers";
 import { isInsurerIdOrAny, postCreate, saveIssuesOf, type CreateResult, type SaveRefused } from "./write-issues";
@@ -168,6 +169,30 @@ export function getDocumentTemplates(
     },
     isCurrent,
   );
+}
+
+// One page of the endorsement library of a scheme, for the source viewer (slice 7 Task 19). The list item gives the id,
+// the identifier (the code), the title, and the insurer (EndorsementsApi/Models/EndorsementLibs.cs:39-58, :124-127).
+// The viewer keeps no body. Size is from 1 to 100 (PageOptions.cs:25, :37).
+export type EndorsementListItem = LibraryEndorsement & { title: string | null };
+
+function toEndorsementItem(value: unknown): EndorsementListItem | undefined {
+  const endorsement = toEndorsement(value);
+  if (endorsement === undefined || !isObject(value) || !isText(value.title ?? null)) return undefined;
+  return { ...endorsement, title: (value.title ?? null) as string | null };
+}
+
+export function readEndorsementPage(api: ApiClient, schemeId: number, skip: number, size: number): Promise<ApiResult<ListPage<EndorsementListItem>>> {
+  if (!isId(schemeId)) return Promise.resolve({ ok: false, kind: "bad-path" });
+  return readListPage(api, `/endorsements?Schemes=${schemeId}&Skip=${skip}&Size=${size}&SortBy=EndorsementLibId&SortDirection=ASC`, toEndorsementItem);
+}
+
+// One page of the document templates of a scheme, for the source viewer (slice 7 Task 19). The list item gives the id,
+// the name, and the insurer (DocumentTemplatesApi/Models/DocumentTemplateListItem.cs:12-16), and no file link. Core
+// gives 403 for the whole page when the user may not read one template (DocumentTemplateController.cs:58-65).
+export function readTemplatePage(api: ApiClient, schemeId: number, skip: number, size: number): Promise<ApiResult<ListPage<DocumentTemplateItem>>> {
+  if (!isId(schemeId)) return Promise.resolve({ ok: false, kind: "bad-path" });
+  return readListPage(api, `/documenttemplates?Schemes=${schemeId}&Skip=${skip}&Size=${size}&SortBy=DocumentTemplateId&SortDirection=ASC`, toTemplate);
 }
 
 // Every endorsement of the scheme's library, page by page, as the whole record, for the export. The list item holds the

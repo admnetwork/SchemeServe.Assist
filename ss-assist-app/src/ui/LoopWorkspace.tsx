@@ -41,7 +41,7 @@ import { useQuoteWrite } from "./ingest/useQuoteWrite";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
-import { SourceReaderProvider } from "./parts/source-reader";
+import { RulesControlProvider, SourceReaderProvider, type RulesControl } from "./parts/source-reader";
 import { Conversation } from "./Conversation";
 import { greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
@@ -427,6 +427,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const schemeSource = schemeOfShown
     ? { ...schemeOfShown, set: questionSet, tree, onRules: () => void openRules(schemeOfShown) }
     : undefined;
+
+  // Slice 7 Task 19: with a scheme open, a rules card of Context opens the rules view of that scheme. The control is off
+  // while a loop or a Confirm runs. While the rules view shows, the cards have no Rules control.
+  const openRef = view.kind === "rules" ? undefined : scheme.editBase?.scheme;
+  const rulesOff = confirmer.running || loop.busy;
+  const rulesControl = useMemo<RulesControl | undefined>(
+    () =>
+      openRef
+        ? {
+            schemeId: openRef.schemeId,
+            disabled: rulesOff,
+            open: () => {
+              if (!rulesOff) void openRules(openRef);
+            },
+          }
+        : undefined,
+    [openRef, openRules, rulesOff],
+  );
 
   // A pick in History or in the "This session" strip moves focus to the heading of its proposal, after the panel
   // shows it.
@@ -922,7 +940,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         context={
           // Task 9af: a source card of Context reads its content with the session of this page, on demand.
           <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
-            {context}
+            <RulesControlProvider value={rulesControl}>{context}</RulesControlProvider>
           </SourceReaderProvider>
         }
         contextRail={contextRail}
