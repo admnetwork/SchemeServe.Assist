@@ -48,6 +48,9 @@ beforeEach(() => {
     "eval/worker.ts",
     "eval/wrangler.toml",
     "eval/e1/cases.json",
+    "e2e/worker.ts",
+    "e2e/wrangler.toml",
+    "e2e/corpus/presentation/submission.pdf",
     "src/eval/kept.ts",
     "pnpm-lock.yaml",
     "dist/index.html",
@@ -64,6 +67,9 @@ beforeEach(() => {
     "eval/worker.ts",
     "eval/wrangler.toml",
     "eval/e1/cases.json",
+    "e2e/worker.ts",
+    "e2e/wrangler.toml",
+    "e2e/corpus/presentation/submission.pdf",
     "src/eval/kept.ts",
     "pnpm-lock.yaml",
     "dist/index.html",
@@ -80,12 +86,13 @@ function run() {
 }
 
 describe.skipIf(!hasRsync())("copy-files.sh", () => {
-  it("copies the tracked files and leaves out eval/", () => {
+  it("copies the tracked files and leaves out eval/ and e2e/", () => {
     run();
     expect(existsSync(join(dest, "package.json"))).toBe(true);
     expect(existsSync(join(dest, "src/worker/index.ts"))).toBe(true);
     expect(existsSync(join(dest, "scripts/copy-to-workers.sh"))).toBe(true);
     expect(existsSync(join(dest, "eval"))).toBe(false);
+    expect(existsSync(join(dest, "e2e"))).toBe(false);
     // Only the top-level eval/ is left out.
     expect(existsSync(join(dest, "src/eval/kept.ts"))).toBe(true);
   });
@@ -97,12 +104,14 @@ describe.skipIf(!hasRsync())("copy-files.sh", () => {
     }
   });
 
-  it("removes an old eval/ and an old pnpm-lock.yaml from the destination, and deletes stale files", () => {
+  it("removes an old eval/, an old e2e/, and an old pnpm-lock.yaml from the destination, and deletes stale files", () => {
     write(dest, "eval/old.ts");
+    write(dest, "e2e/old.ts");
     write(dest, "pnpm-lock.yaml");
     write(dest, "src/stale.ts");
     run();
     expect(existsSync(join(dest, "eval"))).toBe(false);
+    expect(existsSync(join(dest, "e2e"))).toBe(false);
     expect(existsSync(join(dest, "pnpm-lock.yaml"))).toBe(false);
     expect(existsSync(join(dest, "src/stale.ts"))).toBe(false);
     expect(existsSync(join(dest, "src/worker/index.ts"))).toBe(true);

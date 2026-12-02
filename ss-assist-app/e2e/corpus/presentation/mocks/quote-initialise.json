@@ -1,0 +1,57 @@
+{
+  "openapi": {
+    "api": "QuoteApi",
+    "method": "GET",
+    "route": "/quote/schemes/{id}:initialise",
+    "tag": "Validation"
+  },
+  "query": {
+    "quoteStage": "Quote",
+    "quoteType": "FirstPremium"
+  },
+  "data": {
+    "requestId": "3f6c1e2a-8b4d-4c7e-9a1f-0d2e4b6c8a10",
+    "schemeId": 910055,
+    "questionSetId": 920009,
+    "answers": [
+      {
+        "questionName": "Start_Date",
+        "value": "Today"
+      },
+      {
+        "questionName": "CompanyName",
+        "value": ""
+      },
+      {
+        "questionName": "YearEstablished",
+        "value": ""
+      },
+      {
+        "questionName": "Turnover",
+        "value": ""
+      },
+      {
+        "questionName": "Employees",
+        "value": ""
+      },
+      {
+        "questionName": "StockSumInsured",
+        "value": ""
+      },
+      {
+        "questionName": "SmokeAlarms",
+        "value": ""
+      },
+      {
+        "questionName": "BurglarAlarm",
+        "value": ""
+      },
+      {
+        "questionName": "ClaimsLastFiveYears",
+        "value": ""
+      }
+    ],
+    "quoteType": "First Premium",
+    "quoteStage": "Quote"
+  }
+}

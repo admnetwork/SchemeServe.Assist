@@ -1,0 +1,263 @@
+{
+  "openapi": {
+    "api": "QuestionSetsApi",
+    "method": "GET",
+    "route": "/questionsets/scheme/{id}/saved",
+    "tag": "QuestionSets"
+  },
+  "data": {
+    "schemeId": 910055,
+    "questionSetId": 920009,
+    "masterAccountId": 7,
+    "questionPages": [
+      {
+        "questions": [
+          {
+            "cancellationCalculation": "ProRata",
+            "controlType": "InceptionDate",
+            "formName": "Start_Date",
+            "group": "Standard",
+            "helpText": "The trading name.",
+            "maxWordLength": 100,
+            "options": [],
+            "required": false,
+            "resetIfHidden": false,
+            "showOnFirstPremiumQuote": true,
+            "showOnMtaQuote": true,
+            "showOnRenewalQuote": true,
+            "text": "Start date",
+            "uploadTypes": "",
+            "terms": [],
+            "charges": [],
+            "modifiers": [],
+            "columns": [],
+            "defaultValue": "Today"
+          },
+          {
+            "cancellationCalculation": "ProRata",
+            "controlType": "Client.CompanyName",
+            "formName": "CompanyName",
+            "group": "Standard",
+            "helpText": "The trading name.",
+            "maxWordLength": 100,
+            "options": [],
+            "required": true,
+            "resetIfHidden": false,
+            "showOnFirstPremiumQuote": true,
+            "showOnMtaQuote": true,
+            "showOnRenewalQuote": true,
+            "text": "Company name",
+            "uploadTypes": "",
+            "terms": [],
+            "charges": [],
+            "modifiers": [],
+            "columns": [],
+            "defaultValue": null
+          },
+          {
+            "cancellationCalculation": "ProRata",
+            "controlType": "Number",
+            "formName": "YearEstablished",
+            "group": "Standard",
+            "helpText": "The trading name.",
+            "maxWordLength": 100,
+            "options": [],
+            "required": true,
+            "resetIfHidden": false,
+            "showOnFirstPremiumQuote": true,
+            "showOnMtaQuote": true,
+            "showOnRenewalQuote": true,
+            "text": "Year business established",
+            "uploadTypes": "",
+            "terms": [],
+            "charges": [],
+            "modifiers": [],
+            "columns": [],
+            "defaultValue": null
+          },
+          {
+            "cancellationCalculation": "ProRata",
+            "controlType": "Currency",
+            "formName": "Turnover",
+            "group": "Standard",
+            "helpText": "The trading name.",
+            "maxWordLength": 100,
+            "options": [],
+            "required": true,
+            "resetIfHidden": false,
+            "showOnFirstPremiumQuote": true,
+            "showOnMtaQuote": true,
+            "showOnRenewalQuote": true,
+            "text": "Turnover for the next twelve months",
+            "uploadTypes": "",
+            "terms": [],
+            "charges": [],
+            "modifiers": [],
+            "columns": [],
+            "defaultValue": null
+          },
+          {
+            "cancellationCalculation": "ProRata",
+            "controlType": "Number",
+            "formName": "Employees",
+            "group": "Standard",
+            "helpText": "The trading name.",
+            "maxWordLength": 100,
+            "options": [],
+            "required": true,
+            "resetIfHidden": false,
+            "showOnFirstPremiumQuote": true,
+            "showOnMtaQuote": true,
+            "showOnRenewalQuote": true,
+            "text": "Number of employees",
+            "uploadTypes": "",
+            "terms": [],
+            "charges": [],
+            "modifiers": [],
+            "columns": [],
+            "defaultValue": null
+          }
+        ],
+        "showOnFirstPremiumQuote": true,
+        "showOnMtaQuote": true,
+        "showOnRenewalQuote": true,
+        "pageTitle": "Synthetic Page1",
+        "questionPageId": "Page1",
+        "stubTitle": "Shop",
+        "validators": [],
+        "questionTriggers": [],
+        "isPostQuote": false,
+        "isCalculationPage": false,
+        "isUnwritingPage": false
+      },
+      {
+        "questions": [
+          {
+            "cancellationCalculation": "ProRata",
+            "controlType": "Currency",
+            "formName": "StockSumInsured",
+            "group": "Standard",
+            "helpText": "The trading name.",
+            "maxWordLength": 100,
+            "options": [],
+            "required": true,
+            "resetIfHidden": false,
+            "showOnFirstPremiumQuote": true,
+            "showOnMtaQuote": true,
+            "showOnRenewalQuote": true,
+            "text": "Stock sum insured",
+            "uploadTypes": "",
+            "terms": [],
+            "charges": [],
+            "modifiers": [],
+            "columns": [],
+            "defaultValue": null
+          },
+          {
+            "cancellationCalculation": "ProRata",
+            "controlType": "Radio",
+            "formName": "SmokeAlarms",
+            "group": "Standard",
+            "helpText": "The trading name.",
+            "maxWordLength": 100,
+            "options": [
+              {
+                "key": "Yes",
+                "value": "Yes"
+              },
+              {
+                "key": "No",
+                "value": "No"
+              }
+            ],
+            "required": true,
+            "resetIfHidden": false,
+            "showOnFirstPremiumQuote": true,
+            "showOnMtaQuote": true,
+            "showOnRenewalQuote": true,
+            "text": "Smoke alarms fitted",
+            "uploadTypes": "",
+            "terms": [],
+            "charges": [],
+            "modifiers": [],
+            "columns": [],
+            "defaultValue": null
+          },
+          {
+            "cancellationCalculation": "ProRata",
+            "controlType": "Radio",
+            "formName": "BurglarAlarm",
+            "group": "Standard",
+            "helpText": "The trading name.",
+            "maxWordLength": 100,
+            "options": [
+              {
+                "key": "Yes",
+                "value": "Yes"
+              },
+              {
+                "key": "No",
+                "value": "No"
+              }
+            ],
+            "required": true,
+            "resetIfHidden": false,
+            "showOnFirstPremiumQuote": true,
+            "showOnMtaQuote": true,
+            "showOnRenewalQuote": true,
+            "text": "Burglar alarm fitted",
+            "uploadTypes": "",
+            "terms": [],
+            "charges": [],
+            "modifiers": [],
+            "columns": [],
+            "defaultValue": null
+          },
+          {
+            "cancellationCalculation": "ProRata",
+            "controlType": "Radio",
+            "formName": "ClaimsLastFiveYears",
+            "group": "Standard",
+            "helpText": "The trading name.",
+            "maxWordLength": 100,
+            "options": [
+              {
+                "key": "Yes",
+                "value": "Yes"
+              },
+              {
+                "key": "No",
+                "value": "No"
+              }
+            ],
+            "required": true,
+            "resetIfHidden": false,
+            "showOnFirstPremiumQuote": true,
+            "showOnMtaQuote": true,
+            "showOnRenewalQuote": true,
+            "text": "Any claims in the last five years",
+            "uploadTypes": "",
+            "terms": [],
+            "charges": [],
+            "modifiers": [],
+            "columns": [],
+            "defaultValue": null
+          }
+        ],
+        "showOnFirstPremiumQuote": true,
+        "showOnMtaQuote": true,
+        "showOnRenewalQuote": true,
+        "pageTitle": "Synthetic Page2",
+        "questionPageId": "Page2",
+        "stubTitle": "Shop",
+        "validators": [],
+        "questionTriggers": [],
+        "isPostQuote": false,
+        "isCalculationPage": false,
+        "isUnwritingPage": false
+      }
+    ],
+    "pageTriggers": [],
+    "riskGroups": []
+  }
+}

@@ -98,7 +98,7 @@ The agent session never calls SchemeServe (CLAUDE.md, agent session rules). Nic 
 
 The replay tier asserts, for each entry:
 
-1. The transcript is equal to `transcript.txt`. This is the direct guard for a change to the PDF reader.
+1. The transcript is equal to `transcript.txt`. This is the direct guard for a change to the PDF reader. The test reads the transcript from the `submission` of the browser's `extract-facts` request to the act route, which is the exact text that the model gets (Nic, 2026-12-02).
 2. The signature is equal to `baseline.json`.
 3. Every SchemeServe call matched a mock. An unmocked call fails the test with the URL.
 

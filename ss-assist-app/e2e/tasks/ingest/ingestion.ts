@@ -1,0 +1,67 @@
+import type { Page, Request } from "@playwright/test";
+import { SubmissionDrop } from "../../components/ingest/submissionDrop";
+import { SignIn } from "../../components/signIn/signIn";
+import { SubjectBar } from "../../components/workspace/subjectBar";
+import { signInData } from "../../data/signIn";
+import type { CorpusEntry } from "../../helpers/corpusEntry";
+
+export const ACT_ROUTE = "/apps/assist/api/act";
+
+// What one drop gives. transcript is the submission of the extract-facts request: the exact text that the model gets
+// (Nic, 2026-12-02). The UI shows the submission only after the review opens.
+export type IngestionRun = { transcript: string };
+
+function extractFactsBody(request: Request): { task: string; submission: string } | null {
+  if (request.method() !== "POST" || new URL(request.url()).pathname !== ACT_ROUTE) return null;
+  const body = request.postDataJSON() as unknown;
+  if (typeof body !== "object" || body === null) return null;
+  const { task, submission } = body as Record<string, unknown>;
+  return task === "extract-facts" && typeof submission === "string" ? { task, submission } : null;
+}
+
+/** The ingestion workflow: sign in and open the submission drop of the entry's scheme, then drop its submission. */
+export class Ingestion {
+  readonly signIn: SignIn;
+  readonly subjectBar: SubjectBar;
+  readonly submissionDrop: SubmissionDrop;
+
+  // failure rejects with the report of the strict mocks at the first unmocked call, so each step stops with the URL.
+  constructor(
+    readonly page: Page,
+    private readonly failure: Promise<never>,
+  ) {
+    this.signIn = new SignIn(page);
+    this.subjectBar = new SubjectBar(page);
+    this.submissionDrop = new SubmissionDrop(page);
+  }
+
+  private stopOnFailure<T>(steps: Promise<T>): Promise<T> {
+    return Promise.race([steps, this.failure]);
+  }
+
+  async openDrop(entry: CorpusEntry): Promise<void> {
+    await this.stopOnFailure(
+      (async () => {
+        await this.signIn.actions.open();
+        await this.signIn.actions.signInWith(signInData);
+        await this.subjectBar.actions.waitForUser(signInData.displayName);
+        await this.subjectBar.actions.openScheme(entry.schemeName, entry.schemeId);
+        await this.subjectBar.actions.addSubmission();
+        await this.submissionDrop.actions.waitForOpen();
+      })(),
+    );
+  }
+
+  // Drops the submission of the entry in the open drop, and gives the transcript of the extract-facts request.
+  async dropSubmission(entry: CorpusEntry): Promise<IngestionRun> {
+    return this.stopOnFailure(
+      (async () => {
+        const request = this.page.waitForRequest((candidate) => extractFactsBody(candidate) !== null);
+        await this.submissionDrop.actions.chooseFile(entry.submissionPath);
+        const body = extractFactsBody(await request);
+        if (body === null) throw new Error("The captured request is not an extract-facts request.");
+        return { transcript: body.submission };
+      })(),
+    );
+  }
+}

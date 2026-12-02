@@ -1,0 +1,27 @@
+{
+  "openapi": {
+    "api": "SchemesApi",
+    "method": "GET",
+    "route": "/schemes/",
+    "tag": "Schemes"
+  },
+  "data": {
+    "skip": 0,
+    "size": 25,
+    "sortBy": null,
+    "sortDirection": "ASC",
+    "totalItemCount": 1,
+    "items": [
+      {
+        "schemeId": 910055,
+        "name": "Synthetic shop and stock",
+        "description": "Synthetic e2e scheme",
+        "lcid": 2057,
+        "currencyCode": "GBP",
+        "masterAccountId": 7,
+        "insurers": [],
+        "viaAgent": true
+      }
+    ]
+  }
+}
