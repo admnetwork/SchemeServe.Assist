@@ -1,5 +1,9 @@
-// Find imports in a src/domain file that reach client, worker, or ui.
-// Return one message for each forbidden import. An empty list means the file is clean.
+import { builtinModules } from "node:module";
+
+// Two checks of the source text of src/:
+// - violations: find imports in a src/domain file that reach client, worker, or ui.
+// - nodeViolations: find Node in any source file of src/ (src/node-free.test.ts).
+// Each returns one message for each find. An empty list means the file is clean.
 
 const FORBIDDEN = ["src/client", "src/worker", "src/ui"];
 
@@ -87,5 +91,38 @@ export function violations(file: string, source: string): string[] {
     else found.push(`${file}: new URL with a specifier that is not a literal`);
   }
 
+  return found;
+}
+
+// The Node built-in modules, without the "node:" prefix. A subpath such as "fs/promises" counts as its module.
+const NODE_BUILTINS: ReadonlySet<string> = new Set(builtinModules.map((name) => name.replace(/^node:/, "")));
+
+function isNodeBuiltin(specifier: string): boolean {
+  if (specifier.startsWith("node:")) return true;
+  return NODE_BUILTINS.has(specifier.split("/")[0]!);
+}
+
+// The source without its comments, so that the word "process" in a comment is not a use. A "//" inside a string can cut
+// the rest of its line. That only hides text from the process check, and the import checks read the full source.
+function withoutComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " ");
+}
+
+// Find Node in a source file of src/: an import of a Node built-in, or a use of the global process. The browser and the
+// Worker have no Node runtime. Return one message for each find. An empty list means the file is clean.
+export function nodeViolations(file: string, source: string): string[] {
+  const found: string[] = [];
+  const check = (specifier: string): void => {
+    if (isNodeBuiltin(specifier)) found.push(`${file}: ${specifier}`);
+  };
+  // Static imports and re-exports.
+  for (const match of source.matchAll(/\b(?:from|import)\s*(["'])([^"'\n]*)\1/g)) check(match[2]!);
+  // Dynamic imports with a literal argument. The domain check refuses any other argument in src/domain.
+  for (const match of source.matchAll(/\bimport\s*\(/g)) {
+    const literal = readLiteral(source.slice((match.index ?? 0) + match[0].length));
+    if (literal) check(literal.value);
+  }
+  // A member of the global process, or process read from globalThis.
+  if (/(?<![\w$.])process\s*[.[]|\bglobalThis\s*\.\s*process\b/.test(withoutComments(source))) found.push(`${file}: process`);
   return found;
 }
