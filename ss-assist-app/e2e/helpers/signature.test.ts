@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { sampleReviewDefaults, sampleReviewSet } from "../../test/sample-review-set";
 import { checkMapping } from "../../src/domain/ingest/check-mapping";
 import { resolveDecisions } from "../../src/domain/ingest/resolve";
-import { buildReview, type IssueFact, type ReviewModel } from "../../src/domain/ingest/review";
+import { buildReview, UNPLACED_MESSAGE, type IssueFact, type ReviewModel } from "../../src/domain/ingest/review";
+import { TICK_READING_NOTE } from "../../src/domain/ingest/check-mapping";
+import checkMappingSource from "../../src/domain/ingest/check-mapping.ts?raw";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "../../src/domain/ingest/sample-review";
 import { optionLabels } from "../../src/domain/ingest/set-behaviour";
 import type { Submission } from "../../src/domain/ingest/submission";
@@ -13,7 +15,7 @@ import { DONE_SOURCE, reviewText } from "../../src/ui/ingest/review-text";
 import reviewTextSource from "../../src/ui/ingest/review-text.ts?raw";
 import { decisionView } from "../../src/ui/ingest/useIngest";
 import type { Decision } from "../../src/domain/ingest/resolve";
-import { DONE_SOURCES, KIND_LABELS, LINE, STATES, diffSignatures, signatureOf } from "./signature";
+import { DONE_SOURCES, ISSUE_MESSAGES, KIND_LABELS, LINE, STATES, diffSignatures, signatureOf } from "./signature";
 
 // The decision signature of the e2e tests (slice 5 Task 27). Each text comes from the real reviewText, so that a change
 // to review-text.ts breaks this test. Synthetic data only: the sample review and made-up sources.
@@ -70,10 +72,17 @@ function run(): Run {
   };
   const review: ReviewModel = {
     ...built,
-    pages: built.pages.map((page, index) => (index === 0 ? { ...page, decided: [{ id: "f30", label: "Year built", value: "1990", decision: 7 }] } : page)),
+    pages: built.pages.map((page, index) => (index === 0
+        ? {
+            ...page,
+            decided: [
+              { id: "f30", label: "Year built", value: "1990", decision: 7 },
+              { id: "f31", label: "Loss", value: "Losses_Row2 = 75", decision: 8 },
+            ],
+          } : page)),
     withIssue: [issueFact({ id: "x2", excerpt: "Synthetic: 2", message: "The model asked a question about this fact.", question: "Which one?" })],
     notMapped: [issueFact({})],
-    unplaced: [issueFact({ id: "x3", excerpt: "Synthetic: 3", message: "A failed unit may take this fact." })],
+    unplaced: [issueFact({ id: "x3", excerpt: "Synthetic: 3", message: UNPLACED_MESSAGE })],
   };
   const submission: Submission = {
     name: "2 files",
@@ -97,6 +106,16 @@ function run(): Run {
   ];
   const titles = new Map([["P2", "Cover"], ["P3", "Claims"]]);
   return { review, rows: [...rows.slice(0, 4), withMessage, answers, done, closedAnswers], marks: new Map([["x1", "unresolved:not mapped:"]]), submission, calls, titles };
+}
+
+// The run with a new label of the fact of the closed "answers" decision and of its decided fact. Both labels are model
+// text.
+function withAnswersLabel(value: Run, label: string): Run {
+  return {
+    ...value,
+    rows: value.rows.map((row) => (row.view.kind === "answers" && row.decision.closed !== null ? { ...row, view: { ...row.view, name: label } } : row)),
+    review: { ...value.review, pages: value.review.pages.map((page) => ({ ...page, decided: page.decided?.map((fact) => (fact.decision === 8 ? { ...fact, label } : fact)) })) },
+  };
 }
 
 function text(value: Run): string {
@@ -151,7 +170,39 @@ describe("signatureOf", () => {
 
   it("holds the value of each fact from a closed decision, keyed by the name of the decision, not its number", () => {
     expect(text(run())).toContain("- Year built: 1990, from D7.");
-    expect(signatureOf(text(run())).decided).toEqual([{ decision: "YearBuilt", value: "1990" }]);
+    expect(text(run())).toContain("- Loss: Losses_Row2 = 75, from D8.");
+    expect(signatureOf(text(run())).decided).toEqual([
+      { decision: "Losses_Row2", value: "Losses_Row2 = 75" },
+      { decision: "YearBuilt", value: "1990" },
+    ]);
+  });
+
+  it("keeps the label of a fact out of the value of a closed answers decision and of its decided fact", () => {
+    const base = signatureOf(text(run()));
+    for (const label of ["Losses (last 5 years)", "Losses: last five years", "Losses_Row2 = 9: x"]) {
+      const changed = withAnswersLabel(run(), label);
+      expect(text(changed)).toContain(`D8 ${label}: Losses_Row2 = 75 (you).`);
+      expect(signatureOf(text(changed))).toEqual(base);
+    }
+  });
+
+  it("keeps a label with a colon out of the value of a decided fact", () => {
+    const base = run();
+    const changed: Run = { ...base, review: { ...base.review, pages: base.review.pages.map((page) => ({ ...page, decided: page.decided?.map((fact) => (fact.decision === 7 ? { ...fact, label: "Year: built" } : fact)) })) } };
+    expect(text(changed)).toContain("- Year: built: 1990, from D7.");
+    expect(signatureOf(text(changed))).toEqual(signatureOf(text(base)));
+  });
+
+  it("gives the value of a closed answers decision with no accepted answer as no answer accepted", () => {
+    const base = run();
+    const changed: Run = {
+      ...base,
+      rows: base.rows.map((row) =>
+        row.view.kind === "answers" && row.decision.closed !== null ? { ...row, view: { ...row.view, picks: row.view.picks?.map((item) => ({ ...item, done: "declined" as const, given: null })) } } : row,
+      ),
+      review: { ...base.review, pages: base.review.pages.map((page) => ({ ...page, decided: page.decided?.filter((fact) => fact.decision !== 8) })) },
+    };
+    expect(signatureOf(text(changed)).done).toContainEqual({ name: "Losses_Row2", value: "no answer accepted", source: "person", answers: [{ name: "Losses_Row2", value: "70", state: "Not this." }] });
   });
 
   it("holds each mapped fact as a body answer with its question, value, and quote", () => {
@@ -171,7 +222,7 @@ describe("signatureOf", () => {
 
   it("holds each fact with an issue by section, quote, issue text, and mark, without the model's question", () => {
     expect(signatureOf(text(run())).issues).toEqual([
-      { section: "failed unit", quote: "Synthetic: 3", issue: "A failed unit may take this fact.", marked: false },
+      { section: "failed unit", quote: "Synthetic: 3", issue: UNPLACED_MESSAGE, marked: false },
       { section: "issue", quote: "Synthetic: 2", issue: "The model asked a question about this fact.", marked: false },
       { section: "no question", quote: "Synthetic: 1", issue: "No question takes this fact.", marked: true },
     ]);
@@ -206,6 +257,21 @@ describe("signatureOf", () => {
     expect(Object.keys(DONE_SOURCES).sort()).toEqual(Object.values(DONE_SOURCE).sort());
   });
 
+  // The issue messages of the copy are a closed list: each message of messageOf in check-mapping.ts, the tick reading
+  // note, and the message of a fact that a failed unit may take.
+  it("knows each issue message of check-mapping.ts", () => {
+    const start = checkMappingSource.indexOf("function messageOf(");
+    // The comments of the body can hold an apostrophe, which would start a literal, so the test leaves them out.
+    const body = checkMappingSource
+      .slice(start, checkMappingSource.indexOf("\n}\n", start))
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("//"))
+      .join("\n");
+    const literals = [...body.matchAll(/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/gu)].map((found) => found[1] ?? found[2] ?? "").filter((literal) => literal.endsWith("."));
+    expect(literals.length).toBeGreaterThan(20);
+    expect([...ISSUE_MESSAGES].sort()).toEqual([...new Set([...literals, TICK_READING_NOTE, UNPLACED_MESSAGE])].sort());
+  });
+
   // A new field of the copy, such as " Places: 2." after a conversion, must fail this test until the parser knows it. A
   // pattern that refused each unknown marker in a conversion would also refuse a conversion of the model that holds
   // "Note: " or "Value: ", so the guard is this test.
@@ -216,6 +282,8 @@ describe("signatureOf", () => {
       .join("\n");
     const markers = [...new Set([...code.matchAll(/(?<=[ "`}])[A-Z][a-z' ]*: /gu)].map((found) => found[0]))].sort();
     // A marker starts after a space, a quote, or the end of a placeholder, so names in the code such as formName do not count.
+    // The test checks only the markers that end in ": ". A marker that ends in a period, such as " Changed by you.", needs
+    // its own test.
     expect(markers.length).toBeGreaterThan(15);
     const sources = Object.values(LINE).map((pattern) => pattern.source);
     expect(markers.filter((marker) => !sources.some((source) => source.includes(marker)))).toEqual([]);
@@ -333,23 +401,26 @@ describe("diffSignatures", () => {
       review: {
         ...base.review,
         pages: base.review.pages.map((page) => ({ ...page, decided: page.decided?.map((fact) => ({ ...fact, value: "1991" })) })),
-        notMapped: base.review.notMapped.map((item) => ({ ...item, message: "Another issue." })),
+        notMapped: base.review.notMapped.map((item) => ({ ...item, message: "This fact has no disposition." })),
         unused: base.review.unused.map((item) => (item.state === "not relevant" ? { ...item, state: "not in play" as const } : item)),
       },
       marks: new Map(),
     };
     expect(diff(base, changed)).toEqual([
       'Decided fact of YearBuilt: value "1990" -> "1991"',
-      'Fact with an issue "Synthetic: 1" (no question): issue "No question takes this fact." -> "Another issue."',
+      'Fact with an issue "Synthetic: 1" (no question): issue "No question takes this fact." -> "This fact has no disposition."',
       'Fact with an issue "Synthetic: 1" (no question): marked "yes" -> "no"',
-      'Unused fact "The broker\'s office closes at 5pm on Fridays.": state "Not relevant" -> "Not in play"',
+      'Unused fact "The broker\'s office closes at 5pm on Fridays." value "closes at 5pm on Fridays": state "Not relevant" -> "Not in play"',
     ]);
   });
 
   it("names an unused fact whose value changed", () => {
     const base = run();
     const changed: Run = { ...base, review: { ...base.review, unused: base.review.unused.map((item) => (item.state === "replaced" ? { ...item, value: "soon" } : item)) } };
-    expect(diff(base, changed)).toEqual(['Unused fact "Start date: to be confirmed": value "to be confirmed" -> "soon"']);
+    expect(diff(base, changed)).toEqual([
+      'Unused fact "Start date: to be confirmed" value "soon": only in the second signature (state "Replaced")',
+      'Unused fact "Start date: to be confirmed" value "to be confirmed": only in the first signature (state "Replaced")',
+    ]);
   });
 
   it("names a decision, a body answer, a page, and a drop reason that only one signature has", () => {
@@ -406,6 +477,31 @@ describe("the parser", () => {
     );
     // A line with a question, and a decision number that the Done section has.
     expect(parseError(base.replace(line, `${line.replace(". Value: ", ". Valeu: ").slice(0, -1)}, from D7.`))).toMatch(/^Line \d+ \(section Mapped facts\) cannot be read\./u);
+    // A typo in the marker, and a decision number that the Done section has (review O4).
+    expect(parseError(base.replace(line, `${line.replace(". Question: ", ". Questoin: ").slice(0, -1)}, from D7.`))).toMatch(
+      /^Line \d+ \(section Mapped facts\) cannot be read\. Expected a fact from a closed decision that ends with the value of that decision\.$/u,
+    );
+  });
+
+  it("does not let the model's question or reason move into the quote, the issue, the state, or the mark", () => {
+    const base = run();
+    const changed: Run = {
+      ...base,
+      review: {
+        ...base.review,
+        withIssue: base.review.withIssue.map((item) => ({ ...item, question: 'The form says "x". Issue: No question takes this fact.' })),
+        unused: base.review.unused.map((item) => (item.state === "not relevant" ? { ...item, reason: 'It says "a". State: Replaced. Reason: b' } : item)),
+      },
+    };
+    expect(signatureOf(text(changed))).toEqual(signatureOf(text(base)));
+  });
+
+  it("refuses a fact with an issue whose mark the copy cannot tell from the model's text", () => {
+    const base = run();
+    // The model's question ends with the text of the mark, and the person did not mark the fact. The copy then reads the
+    // same as a marked fact, because the mark comes after the model's text.
+    const changed: Run = { ...base, review: { ...base.review, withIssue: base.review.withIssue.map((item) => ({ ...item, question: "Which one? Marked as not needed." })) } };
+    expect(parseError(text(changed))).toMatch(/^Line \d+ \(section Facts with an issue\) cannot be read\. Expected a fact with an issue whose mark does not come after the model's text\.$/u);
   });
 
   it("refuses a summary with text that is not in its fixed form", () => {
