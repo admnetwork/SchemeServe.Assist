@@ -145,7 +145,9 @@ Working rules:
 Git rules:
 
 - Use Conventional Commits. Do not use emojis. Do not add a `Co-Authored-By` trailer.
-- The local trunk is `main`. No remote exists. `/ship` runs in local-only mode: branch, then merge locally.
+- The trunk is `main`. The remote `origin` is `git@github.com-work:admnetwork/SchemeServe.Assist.git`. Keep the `github.com-work` host, so that the SSH config selects the work key.
+- `/ship` pushes the task branch and opens a pull request against `main`. Nic merges the pull request. Do not merge it.
+- After a merge, run `git pull --ff-only` in the primary checkout. Do not check out `main` in a worktree.
 
 
 ## Harness Configuration
