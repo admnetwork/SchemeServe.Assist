@@ -7,7 +7,7 @@
 // silence. The error gives the line number, the section, and the expected kind of line, never the line itself, because
 // the line can hold case data (spec decision 8).
 //
-// The copy does not yet hold four items of the spec. Task 27b adds them to the copy:
+// The copy does not yet hold four items of the spec. Task 35 adds them to the copy:
 // 1. The kind of a closed decision. The Done line has no kind (review-text.ts, doneLine).
 // 2. The full body. The signature takes the mapped facts as the body answers. The answers from defaults or the case,
 //    and the question of a decided fact, are not in the copy.

@@ -34,7 +34,7 @@ Playwright drives the real UI in Chromium against a local e2e Worker. Strict moc
 ```
 Task 26 harness, e2e Worker, first entry to the transcript snapshot
    └── Task 27 decision signature (pure, vitest)
-          └── Task 27b complete review copy
+          └── Task 35 complete review copy
           └── Task 28 recorder and the record and replay binding
                  └── Task 29 live tier on the first synthetic entry, baseline command
                         └── Task 30 replay tier: signature and stale recording
@@ -69,7 +69,7 @@ Status: done. Commits `42ebdd63` (RED), `3cde7110`, `ecf7745a`, review round `dd
 
 #### Task 27: The decision signature
 
-Status: done. Commits `511fa2c7` (RED), `5571c7a2`, review round `d6fd20ec`, `3fa85197` (RED), `4ec0bb7b`. Review: approved after three rounds. Deviations: the signature also holds the items that code or the platform writes (spec decision 9); a parse error gives the line number and the expected line kind, never the line (spec decision 8); a fact with an issue that is marked and has model text is refused, because the text copy cannot tell the mark from the model's text. Task 27b replaces the text parser with a JSON block.
+Status: done. Commits `511fa2c7` (RED), `5571c7a2`, review round `d6fd20ec`, `3fa85197` (RED), `4ec0bb7b`. Review: approved after three rounds. Deviations: the signature also holds the items that code or the platform writes (spec decision 9); a parse error gives the line number and the expected line kind, never the line (spec decision 8); a fact with an issue that is marked and has model text is refused, because the text copy cannot tell the mark from the model's text. Task 35 replaces the text parser with a JSON block.
 
 **Description:** `e2e/helpers/signature.ts` gives `signatureOf(reviewText)` and `diffSignatures(a, b)`. The signature holds the items of the spec, in a stable sort: each decision with its kind, question name, value, and value source; each body answer; the pages not read with the reason; the pages the vision model read; and the drop counts by reason. It leaves out the decision numbers, the durations, the Clef score, and free text that the model writes. Vitest tests it with text that `reviewText` builds from `src/domain/ingest/sample-review.ts` and the fixtures of `src/ui/ingest/review-text.test.ts`. The `include` list of `vitest.config.ts` already has `e2e/**/*.test.ts`, from Task 26.
 
@@ -83,7 +83,7 @@ Status: done. Commits `511fa2c7` (RED), `5571c7a2`, review round `d6fd20ec`, `3f
 **Files likely touched:** `e2e/helpers/signature.ts`, `e2e/helpers/signature.test.ts`.
 **Estimated scope:** Small.
 
-#### Task 27b: A complete review copy for the signature
+#### Task 35: A complete review copy for the signature (runs after Task 27, before Task 29)
 
 **Description:** Nic decided on 2026-12-02 to close the gaps that Task 27 found in "Copy the review as text" with a production change to `src/ui/ingest/review-text.ts`. The copy gets: the kind on each Done line; a "Body" section with every answer that goes to the quote body, with its question name or cell, its value, and its source (mapped fact, decided fact, default, or case); the file and the checked state of each page that the vision model read; and the count of dropped quotes, by reason, beside the extract counts. The copy also folds white space in each excerpt, quote, note, platform message, conversion, and model question, as the dropped-fact line does with `short()`. A quote that crosses a line break in the PDF then stays on one line of the copy (review R2 of Task 27). Nic decided on 2026-12-02 that the copy also gets a data block: after the text for people, the copy appends one JSON block with the same review data, with kinds, names, values, sources, states, the body, the pages, and the drops. Model text sits in its own JSON fields. `e2e/helpers/signature.ts` then reads the JSON block, not the text, and the text parser of Task 27 goes. This closes the parser limits that the Task 27 review left open: a label that holds `: <accepted name> = ` (O6), a marked fact with model text (O7), a model value that holds ` State: <state>. Reason: ` (O8), and a malformed mapped line that ends with the right Done value (N9). The body answers of the signature come from the body data, not from the "Mapped facts" rows. The copy keeps its rule: it holds case data, so it goes only to the clipboard on the person's click.
 
@@ -131,7 +131,7 @@ Status: done. Commits `511fa2c7` (RED), `5571c7a2`, review round `d6fd20ec`, `3f
 - [ ] `pnpm e2e` never makes a live model call.
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: the agent runs `pnpm e2e:live presentation` once, at low load, and Nic approves `e2e/corpus/presentation/baseline.json`.
-**Dependencies:** Tasks 27b and 28.
+**Dependencies:** Tasks 35 and 28.
 **Files likely touched:** `e2e/tests/ingest/live.spec.ts`, `e2e/tasks/ingest/runIngestion.ts`, `e2e/helpers/report.ts`, `e2e/scripts/baseline.mjs`, `package.json`, `e2e/playwright.config.ts`.
 **Estimated scope:** Medium.
 
