@@ -3,6 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { extractFactsFixedPart } from "../../src/worker/prompts/extract-facts";
+import { mapSubmissionFixedPart } from "../../src/worker/prompts/map-submission";
+import { readPageMessages } from "../../src/worker/prompts/read-page";
 import { replayingAi } from "../recorder/bindings";
 import { requestHash, type ModelCall } from "../recorder/key";
 import { startRecorder, type Recorder } from "../recorder/server";
@@ -77,6 +79,23 @@ describe("the recordings of the synthetic corpus", () => {
       expect(system?.content === extractFactsFixedPart(), "the system prompt of the recording differs from extractFactsFixedPart()").toBe(true);
       const transcript = readFileSync(join(corpusDir, entryId, "transcript.txt"), "utf8");
       expect(user?.content === `The submission:\n${transcript}`, "the submission of the recording differs from transcript.txt").toBe(true);
+    });
+
+    // A stale prompt of another call kind also fails pnpm test, not only pnpm e2e (review R1).
+    it(`${entryId}: each map-submission recording holds the prompt of this commit and the reviewed transcript`, () => {
+      const transcript = readFileSync(join(corpusDir, entryId, "transcript.txt"), "utf8");
+      for (const { name, file } of recordingsOf(entryId).filter(({ file }) => file.key.kind === "map-submission")) {
+        const [system, user] = messagesOf(file.request);
+        expect(system?.content === mapSubmissionFixedPart(), `the system prompt of ${name} differs from mapSubmissionFixedPart()`).toBe(true);
+        expect(String(user?.content).includes(`\n\nThe submission:\n${transcript}\n\nThe context:\n`), `the submission of ${name} differs from transcript.txt`).toBe(true);
+      }
+    });
+
+    it(`${entryId}: each read-page recording holds the system prompt of this commit`, () => {
+      const system = readPageMessages("data:image/png;base64,iVBORw0KGgo=", [])[0].content;
+      for (const { name, file } of recordingsOf(entryId).filter(({ file }) => file.key.kind === "read-page")) {
+        expect(messagesOf(file.request)[0]?.content === system, `the system prompt of ${name} differs from the read-page prompt`).toBe(true);
+      }
     });
   }
 });

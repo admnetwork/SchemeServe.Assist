@@ -479,6 +479,17 @@ describe("the recordings folder of each test in replay mode", () => {
     expect(await (await lookup(recorder, call)).json()).toEqual({ reply: REPLY });
   });
 
+  it("checks the whole reset body before it changes anything (review N1)", async () => {
+    const call = await modelCallOf(extractFactsBody());
+    const first = await recordedFolder([[call, REPLY]]);
+    const second = await recordedFolder([[call, OTHER_REPLY]]);
+    const recorder = await started({ mode: "replay", recordingsDirs: [first, second], port: 0 });
+    await post(recorder, "/reset", { recordings: first });
+    expect((await post(recorder, "/reset", { recordings: second, run: 1 })).status).toBe(404);
+    // The selection of the first folder stays.
+    expect(await (await lookup(recorder, call)).json()).toEqual({ reply: REPLY });
+  });
+
   it("counts each lookup, each served reply, and each miss, and sets the counts back at a reset", async () => {
     const call = await modelCallOf(extractFactsBody());
     const recorder = await started({ mode: "replay", recordingsDirs: [await recordedFolder([[call, REPLY]])], port: 0 });

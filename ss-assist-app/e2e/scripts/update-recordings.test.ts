@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -143,6 +143,26 @@ describe("updateRecordings", () => {
     expect(readdirSync(join(corpusDir, "presentation")).sort()).toEqual(["baseline.json", "entry.json", "recordings"]);
   });
 
+  it("keeps the old recordings when the new folder cannot take their place (review O1)", () => {
+    const corpusDir = corpus();
+    const old = join(corpusDir, "presentation", "recordings");
+    mkdirSync(old);
+    writeFileSync(join(old, "kept.json"), "{}");
+    const runsDir = folder();
+    writeRun(runsDir, 1);
+    const moves: string[] = [];
+    const fs = {
+      renameSync: (from: string, to: string) => {
+        moves.push(`${from} -> ${to}`);
+        if (to === old && moves.length === 2) throw new Error("synthetic rename failure");
+        renameSync(from, to);
+      },
+    };
+    expect(() => updateRecordings({ entryId: "presentation", corpusDir, runsDir, fs })).toThrow(/synthetic rename failure/);
+    expect(readdirSync(old)).toEqual(["kept.json"]);
+    expect(readdirSync(join(corpusDir, "presentation")).sort()).toEqual(["baseline.json", "entry.json", "recordings"]);
+  });
+
   it("changes no file when no run matches, and names the reason of each run", () => {
     const corpusDir = corpus();
     const old = join(corpusDir, "presentation", "recordings");
@@ -195,7 +215,7 @@ type Call = { command: string; args: string[]; env: Record<string, string | unde
 
 // The deps of mainLive: a primary checkout with inputs/, the corpus, and a child runner that writes the run folders of a
 // fake live launch.
-function liveDeps(args: string[], writeRuns?: (dir: string) => void): { deps: LiveDeps; calls: Call[]; errors: string[]; logs: string[]; lookups: number[]; corpusDir: string; root: string } {
+function liveDeps(args: string[], writeRuns?: (dir: string) => void, playwrightExit = 0): { deps: LiveDeps; calls: Call[]; errors: string[]; logs: string[]; lookups: number[]; corpusDir: string; root: string } {
   const root = folder();
   mkdirSync(join(root, ".git"));
   mkdirSync(join(root, "inputs"));
@@ -225,7 +245,7 @@ function liveDeps(args: string[], writeRuns?: (dir: string) => void): { deps: Li
     run: async (command, childArgs, env) => {
       calls.push({ command, args: childArgs, env });
       if (command.endsWith("playwright") && writeRuns !== undefined && env.ASSIST_E2E_LIVE_DIR !== undefined) writeRuns(env.ASSIST_E2E_LIVE_DIR);
-      return 0;
+      return command.endsWith("playwright") ? playwrightExit : 0;
     },
     log: (text) => logs.push(text),
     error: (text) => errors.push(text),
@@ -273,6 +293,21 @@ describe("mainLive with --update-recordings", () => {
     expect(live.lookups).toEqual([0]);
     expect(live.calls.map((call) => call.args[0])).toEqual(["build", "test"]);
     expect(recordingsOf(live.corpusDir).join("\n")).toContain("run 2 extract");
+  });
+
+  it("without --from-runs, copies from a matching run when another run failed, but exits with the code of the live tier and says so (review O3)", async () => {
+    const live = liveDeps(
+      ["presentation", "--update-recordings"],
+      (dir) => {
+        writeRun(dir, 1, { signature: OTHER });
+        writeRun(dir, 2);
+        writeRun(dir, 3);
+      },
+      1,
+    );
+    expect(await mainLive(live.deps)).toBe(1);
+    expect(recordingsOf(live.corpusDir).join("\n")).toContain("run 2 extract");
+    expect(live.errors.join("\n")).toMatch(/live tier exited with 1.*copied the recordings of run-2/is);
   });
 
   it("without --from-runs, copies nothing from a run of an earlier launch", async () => {
