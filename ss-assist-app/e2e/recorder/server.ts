@@ -17,7 +17,8 @@ import { STALE_PREFIX, staleReport, type RecordedCall } from "./stale";
 //   HTTP header, a token, or a cookie. A second call with the same key gets the next sequence number and its own file, so
 //   no file is overwritten. The file flag "wx" also refuses a file that exists.
 // - POST /replay (replay mode): { key, parts }. It gives { reply } with the raw reply of the next sequence number of the
-//   key, or 409 with { stale } and a stale report. It never calls a model.
+//   key, or 409 with { stale } and a stale report. It never calls a model. It looks only in the selected recordings: at
+//   the start, all folders; after a reset with { recordings }, one folder or none (slice 5 Task 30).
 // - GET /misses: { misses }, the stale reports since the start or the last reset.
 // - POST /attempt (record mode): { key }. It gives { generation }. The record binding counts each call before the real
 //   call. POST /failed (record mode): { key, generation, error? }. The binding counts each real call that failed, with a
@@ -26,11 +27,14 @@ import { STALE_PREFIX, staleReport, type RecordedCall } from "./stale";
 // - Generations (review R1 of Task 29): each reset starts a new generation. A call of an earlier generation can end
 //   after the reset of the next run. Its /record or /failed counts as a stray, gives 200 with { stray: true }, and
 //   writes no file. So it never lands in the folder of the next run, and never counts as a call of that run.
-// - GET /status: { attempts, recorded, failed, stray, failures } since the start or the last reset. failures holds the
+// - GET /status: { attempts, recorded, failed, stray, failures } since the start or the last reset. In replay mode,
+//   attempts counts the lookups, recorded the served replies, and failed the misses (slice 5 Task 30). failures holds the
 //   error text of each failed call of this generation, at most MAX_FAILURES.
 // - POST /reset: starts a new generation, and sets each sequence count, each call count, and the list of misses back to
 //   the start. In record mode a body { run: <n> } also sends the next recordings to <outDir>/run-<n>/recordings. n is a
-//   whole number from 1, so a caller cannot name another folder.
+//   whole number from 1, so a caller cannot name another folder. In replay mode a body { recordings: <folder> } selects
+//   the replies of one loaded folder, and { recordings: null } selects none. So the test of one corpus entry never gets
+//   a reply of another entry with the same key (review O3 of Task 28). A folder that the recorder did not load gets 400.
 
 export const RECORDING_VERSION = 1;
 
@@ -179,6 +183,19 @@ async function readRecordings(dirs: readonly string[]): Promise<(RecordingFile &
   return recordings;
 }
 
+// The replies of each key in the order of their sequence numbers, and the recordings for the stale report.
+type Selection = { replies: Map<string, unknown[]>; recordings: RecordedCall[] };
+
+function selectionOf(recordings: readonly (RecordingFile & { file: string })[]): Selection {
+  const replies = new Map<string, unknown[]>();
+  for (const recording of [...recordings].sort((a, b) => a.sequence - b.sequence)) {
+    const list = replies.get(recording.key.id) ?? [];
+    list.push(recording.reply);
+    replies.set(recording.key.id, list);
+  }
+  return { replies, recordings: recordings.map(({ file, key, parts }) => ({ file, key, parts })) };
+}
+
 export async function startRecorder(options: RecorderOptions): Promise<Recorder> {
   const counts = new Map<string, number>();
   const maxBodyBytes = options.maxBodyBytes ?? MAX_BODY_BYTES;
@@ -190,17 +207,17 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
   // Record mode: the folder of the next recordings. A reset with a run changes it.
   let outDir = options.mode === "record" ? options.outDir : "";
 
-  // Replay mode: the replies of each key in the order of their sequence numbers.
-  const replies = new Map<string, unknown[]>();
-  const recorded: RecordedCall[] = [];
+  // Replay mode: the recordings of each folder, and the selected replies and recordings. At the start, all folders.
+  const folders = new Map<string, Selection>();
+  let selected: Selection = selectionOf([]);
   if (options.mode === "replay") {
-    const recordings = await readRecordings(options.recordingsDirs);
-    for (const recording of [...recordings].sort((a, b) => a.sequence - b.sequence)) {
-      const list = replies.get(recording.key.id) ?? [];
-      list.push(recording.reply);
-      replies.set(recording.key.id, list);
+    const all: (RecordingFile & { file: string })[] = [];
+    for (const dir of options.recordingsDirs) {
+      const recordings = await readRecordings([dir]);
+      folders.set(dir, selectionOf(recordings));
+      all.push(...recordings);
     }
-    for (const recording of recordings) recorded.push({ file: recording.file, key: recording.key, parts: recording.parts });
+    selected = selectionOf(all);
   } else {
     mkdirSync(options.outDir, { recursive: true });
   }
@@ -261,6 +278,14 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
 
   function reset(body: unknown): void {
     const run = isObject(body) ? body.run : undefined;
+    if (isObject(body) && "recordings" in body) {
+      if (options.mode !== "replay") throw new HttpError(404, "The recorder is not in replay mode.");
+      const dir = body.recordings;
+      if (dir !== null && typeof dir !== "string") throw new HttpError(400, "recordings must name a loaded recordings folder, or be null.");
+      const folder = dir === null ? selectionOf([]) : folders.get(dir);
+      if (folder === undefined) throw new HttpError(400, "The recorder did not load that recordings folder.");
+      selected = folder;
+    }
     if (run !== undefined) {
       if (options.mode !== "record") throw new HttpError(404, "The recorder is not in record mode.");
       if (typeof run !== "number" || !Number.isSafeInteger(run) || run < 1) throw new HttpError(400, "run must be a whole number from 1.");
@@ -280,18 +305,21 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
       throw new HttpError(400, "The body must be { key, parts }.");
     }
     const miss = { key: body.key as CallKey, parts: body.parts as PartHashes };
-    const list = replies.get(miss.key.id);
+    calls = { ...calls, attempts: calls.attempts + 1 };
+    const list = selected.replies.get(miss.key.id);
     let stale: string;
     if (list === undefined) {
-      stale = staleReport(miss, recorded);
+      stale = staleReport(miss, selected.recordings);
     } else {
       const sequence = (counts.get(miss.key.id) ?? 0) + 1;
       if (sequence <= list.length) {
         counts.set(miss.key.id, sequence);
+        calls = { ...calls, recorded: calls.recorded + 1 };
         return { status: 200, reply: list[sequence - 1] };
       }
       stale = `${STALE_PREFIX}the run asked for reply ${sequence} of the key ${miss.key.id}, but the recordings hold ${list.length} replies for it.`;
     }
+    calls = { ...calls, failed: calls.failed + 1 };
     misses.push(stale);
     return { status: 409, stale };
   }
