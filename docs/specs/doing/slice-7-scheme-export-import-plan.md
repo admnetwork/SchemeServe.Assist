@@ -1056,6 +1056,8 @@ Nic approved on 2026-12-02.
 
 Nic approved on 2026-12-02.
 
+Status: done. Branch `feat/slice-7-case-documents`, merged to `main` on 2026-12-02. Commits `3cd9868d` (RED), `39137d33` (RED), `52e40df9`, then the review fixes `8ad1e300` (RED), `107979c0`, and `8165a812`. The allowlist accepts only `GET /documents/?Cases={id}&Skip={n}&Size={1..100}&SortBy=DocumentId&SortDirection=ASC`. The case-record filter is not used, so the card lists every document of the case. `Cases` filters `PolicyId`, which is the case id (`DocumentsApi/DAL/DocumentDb.cs:104-108`, `DocumentTranslationService.cs:41`). Core refuses the whole page with 403 when one document is not open to the user (`DocumentsController.cs:43-50`), and the card says so. An item of another case fails the page closed. Nic's manual check is open.
+
 **Description:** The case Context says "Documents already on the case not read. Assist cannot list them." (`src/ui/case/CaseContext.tsx:48`). That is out of date. Core lists the documents with `GET /documents?Cases=…&CaseRecords=…` and paging (`SchemeServe.DocumentsApi/Controllers/DocumentsController.cs:31-34`, `Models/DocumentsSearch.cs`). A list item has the document id, the type, the status at generation, the created and modified dates, and the template id, but no file name (`Models/DocumentListItem.cs:13-30`). Replace the line with a card "Documents on the case" that lists them on Show.
 
 **Acceptance criteria:**
