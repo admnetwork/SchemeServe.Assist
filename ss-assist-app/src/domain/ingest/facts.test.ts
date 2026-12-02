@@ -250,10 +250,12 @@ describe("quoteMatcher: a value in the middle of a wrapped label", () => {
     expect(quoteMatcher(TRANSCRIPT)(["Annual takings (coming 75,500", "year) (£):"])).toBe(true);
   });
 
-  // Task 9x accepts the whole label, then the value, as one quote (the wrapped-label fold). Pieces stay refused.
-  it("refuses the value after the last line of the label in pieces", () => {
-    expect(quoteMatcher(TRANSCRIPT)(["Annual takings (coming", "year) (£):", "75,500"])).toBe(false);
-    expect(quoteMatcher(TRANSCRIPT)(["Annual takings (coming year) (£):", "75,500"])).toBe(false);
+  // Task 9x accepts the whole label, then the value, as one quote (the wrapped-label fold). Task 9ah accepts the same
+  // fold in pieces. Other orders stay refused.
+  it("accepts the value after the last line of the label in pieces, and refuses other orders", () => {
+    expect(quoteMatcher(TRANSCRIPT)(["Annual takings (coming", "year) (£):", "75,500"])).toBe(true);
+    expect(quoteMatcher(TRANSCRIPT)(["Annual takings (coming year) (£):", "75,500"])).toBe(true);
+    expect(quoteMatcher(TRANSCRIPT)(["year) (£):", "Annual takings (coming", "75,500"])).toBe(false);
   });
 });
 
@@ -403,6 +405,90 @@ describe("quoteFinder: tick marks as the value of a wrapped label", () => {
     const text = ["The building is in an area with a   [ ]   No   [x]", "history of subsidence"].join("\n");
     expect(quoteMatcher(text)("The building is in an area with a history of subsidence [ ] No [x]")).toBe(false);
     expect(quoteMatcher(text)("The building is in an area with a history of subsidence [ ] [x]")).toBe(false);
+  });
+});
+
+// Task 9ah: a wrapped label quoted as three pieces: the start of the label A, the rest of the label B, and the value V
+// from the first line of the label. The pieces A, B, V, or A and "B V", or "A B" and V, prove the place of the fold of
+// Task 9x. Pieces before and after the place keep the rules of Tasks 9j and 9k. Synthetic text only.
+describe("quoteFinder: a wrapped label quoted in pieces", () => {
+  const PAGE = [
+    "Page 5",
+    "Trade details",
+    "      Wages (next twelve                           150,000",
+    "      months, gross) (£):",
+    "      Turnover (next twelve                        200,000",
+    "      months) (£):",
+    "Main trade: Retail",
+    "Sum insured                     75,000",
+    "(£)",
+    "Footer line",
+  ].join("\n");
+  const find = quoteFinder(PAGE);
+  const match = quoteMatcher(PAGE);
+  const A = "Turnover (next twelve";
+  const B = "months) (£):";
+  const V = "200,000";
+
+  it("accepts the start of the label, the rest of the label, and the value as three pieces", () => {
+    expect(match([A, B, V])).toBe(true);
+    expect(match(["Sum insured", "(£)", "75,000"])).toBe(true);
+    expect(match(["Sum insured", "(£):", "75,000"])).toBe(true);
+  });
+
+  it("accepts the rest of the label with the value, or the whole label then the value, as two pieces", () => {
+    expect(match([A, `${B} ${V}`])).toBe(true);
+    expect(match([`${A} ${B}`, V])).toBe(true);
+    expect(match(["Sum insured (£):", "75,000"])).toBe(true);
+  });
+
+  it("gives the first piece the span from the start of the label to the end of the value", () => {
+    const start = PAGE.indexOf(A);
+    const valueStart = PAGE.indexOf(V);
+    const end = valueStart + V.length;
+    const restStart = PAGE.indexOf(B, start);
+    const rest = { start: restStart, end: restStart + B.length, line: 6 };
+    const value = { start: valueStart, end, line: 5 };
+    expect(find([A, B, V])).toEqual([{ start, end, line: 5 }, rest, value]);
+    expect(find([`${A} ${B}`, V])).toEqual([{ start, end, line: 5 }, value]);
+    expect(find([A, `${B} ${V}`])).toEqual([{ start, end, line: 5 }, rest]);
+  });
+
+  it("refuses the pieces of a wrapped label in another order", () => {
+    expect(match([V, A, B])).toBe(false);
+    expect(match([B, A, V])).toBe(false);
+    expect(match([B, V, A])).toBe(false);
+    expect(match([V, `${A} ${B}`])).toBe(false);
+    expect(match([`${B} ${V}`, A])).toBe(false);
+  });
+
+  it("refuses pieces from two places of the fold", () => {
+    // The value of the wages line, after the label of the turnover line.
+    expect(match([A, B, "150,000"])).toBe(false);
+    expect(match([`${A} ${B}`, "150,000"])).toBe(false);
+    expect(match([A, `${B} 150,000`])).toBe(false);
+  });
+
+  it("refuses a value that is not the value of the first line of the label", () => {
+    expect(match([A, B, "180,000"])).toBe(false);
+    const twoValues = ["Turnover (next twelve     150,000     200,000", "months) (£):"].join("\n");
+    expect(quoteMatcher(twoValues)([A, B, V])).toBe(false);
+  });
+
+  it("refuses a word of the label that is left out", () => {
+    expect(match(["Turnover (next", B, V])).toBe(false);
+    expect(match([A, "(£):", V])).toBe(false);
+  });
+
+  it("keeps the order rules and the window for pieces before and after the place", () => {
+    expect(match(["Trade details", A, B, V, "Main trade: Retail"])).toBe(true);
+    expect(find(["Trade details", A, B, V, "Main trade: Retail"])?.map((span) => span.line)).toEqual([2, 5, 6, 5, 7]);
+    expect(match(["Main trade: Retail", A, B, V])).toBe(false);
+    expect(match([A, B, V, "Trade details"])).toBe(false);
+    const filler = Array.from({ length: QUOTE_WINDOW_LINES }, (_line, index) => `Filler ${index}`);
+    const far = ["Trade details", ...filler, "Turnover (next twelve      200,000", "months) (£):"].join("\n");
+    expect(quoteMatcher(far)([A, B, V])).toBe(true);
+    expect(quoteMatcher(far)(["Trade details", A, B, V])).toBe(false);
   });
 });
 
