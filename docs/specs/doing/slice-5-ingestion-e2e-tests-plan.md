@@ -135,6 +135,8 @@ Status: passed. Nic ran the skeleton and agreed with the page object layout on 2
 - [ ] `pnpm e2e` never makes a live model call.
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: the agent runs `pnpm e2e:live presentation` once, at low load, and Nic approves `e2e/corpus/presentation/baseline.json`.
+Notes from the Task 28 review: do not add `[ai]` to `e2e/wrangler.toml`, because a remote AI binding can need credentials and a network session at start and break the offline `pnpm e2e`. Give the live tier its own config, for example `e2e/wrangler.live.toml`, chosen only when `ASSIST_E2E_AI_MODE=record` (review O2). A failed real model call records nothing, so a run with a failed call must not become the recordings (review O4).
+
 **Dependencies:** Tasks 35 and 28.
 **Files likely touched:** `e2e/tests/ingest/live.spec.ts`, `e2e/tasks/ingest/runIngestion.ts`, `e2e/helpers/report.ts`, `e2e/scripts/baseline.mjs`, `package.json`, `e2e/playwright.config.ts`.
 **Estimated scope:** Medium.
@@ -150,6 +152,8 @@ Status: passed. Nic ran the skeleton and agreed with the page object layout on 2
 - [ ] `--update-recordings` with no matching run changes no file.
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic makes a small prompt change on a branch and sees the stale recording report.
+Notes from the Task 28 review: the model adapter turns each error into a fixed message, so the replay test reads the stale report from the recorder's `GET /misses`, in an `afterEach`. Call `POST /reset` in a `beforeEach`, so that 5 runs in a row, or two entries that share a key, do not get "asked for reply 2". Give the recorder one entry's recordings folder for each test, or keep the replies of each folder apart (review O3).
+
 **Dependencies:** Task 29.
 **Files likely touched:** `e2e/tests/ingest/replay.spec.ts`, `e2e/scripts/update-recordings.mjs`, `e2e/corpus/presentation/recordings/*`, `package.json`.
 **Estimated scope:** Medium.
