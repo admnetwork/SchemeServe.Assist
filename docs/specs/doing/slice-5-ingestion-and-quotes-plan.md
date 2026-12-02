@@ -287,6 +287,8 @@ Status: done. Merged to `main` in `cf3f89c` on 2026-11-27.
 
 #### Task 11: The model in the UI
 
+Status: done. Merged to `main` in `34dee460` (`feat/slice-5-model-ui`).
+
 **Description:** After the E3 checkpoint. The submission goes to `/api/act` with the curated context. The review opens only when every unit is done. A failed unit shows as not covered, and its pages show as not mapped. Clef runs for each misfit and gate, with the threshold that Nic picked. The method badge shows the model ids and the durations.
 
 **Acceptance criteria:**
@@ -324,6 +326,8 @@ Status: done. Merged to `main` in `1523119` on 2026-11-27.
 
 #### Task 13: The email warning in the Confirm box
 
+Status: done. Merged to `main` in `afd19b31` (`feat/slice-5-email-warning`).
+
 **Description:** Slice 4 Task 10 adds the email warning to `ConfirmBox` for a status change. This task reuses it for a quote. On labs and beta the warning says that the platform sends emails to the scheme's own recipients, and that they are real. It uses the full text of artboard `C05`. If the slice 4 warning names a status change in its words, this task makes the words fit a quote too, and keeps one component.
 
 **Acceptance criteria:**
@@ -336,6 +340,8 @@ Status: done. Merged to `main` in `1523119` on 2026-11-27.
 **Estimated scope:** Small.
 
 #### Task 14: The new business proposal
+
+Status: done. Merged to `main` in `aed90f82` (`feat/slice-5-new-business`).
 
 **Description:** With the check `Valid`, the proposal from artboard `S06` shows in part 3. The client row: pick a client with the slice 4 client search, or leave it empty, and the row says that the platform creates the client from the answers. With a pick, it says that the platform updates that client from the answers. The agent row: an optional picker on every scheme, from `GET /agents`. It says when the scheme sells through agents. With no pick, it says that the platform uses the person's account. Step 1 creates the quote, with the answers folded, before from the default and after from the draft. Confirm runs the step with `runSteps`, then reads the record, its answers, and its referrals. The read-back compares only the draft answers, or it labels each default that a rule writes. On dev, a default that a rule writes, such as a broker address or a policy number, comes back changed. The result shows done, held, or failed, as in artboards `S08` and `S09`. On live, no proposal shows.
 
@@ -358,6 +364,8 @@ Status: done. Merged to `main` in `1523119` on 2026-11-27.
 
 #### Task 15: Attach the submission
 
+Status: done. Merged to `main` in `b092738a` (`feat/slice-5-attach`).
+
 **Description:** Add `src/client/documents.ts`: `uploadFile`, which sends the raw file with its `file-name` header, and `attachToCaseRecord`, which sends `POST /documents` with `DocumentTemplateId` 0. A 503 retries with a fixed back-off and a limit. At the limit, the step shows "outcome unknown". Add both routes to `WRITE_ROUTES`. The proposal gains step 2, which depends on step 1 and takes the new record id. Step 2 runs when step 1 is done or held, because a held quote has a record too (Nic, 2026-11-27). The person can leave it out. "Visible to agents and clients" is ticked by default. The signed `fileUrl` in the reply is never logged, stored, or shown.
 
 **Acceptance criteria:**
@@ -374,6 +382,8 @@ Status: done. Merged to `main` in `1523119` on 2026-11-27.
 
 #### Task 16: Adjustment
 
+Status: done. Merged to `main` in `3f0101cd` (`feat/slice-5-adjustment`).
+
 **Description:** With an `On Cover` case open, the purpose "Adjustment" is offered. Assist reads the case's latest answers. The check sends `:initialise` with `quoteType=Adjustment`, the case's answers over the defaults, then the changes (spec A13). Add `adjustment-delta.ts`: the answers that change, with before from the record. Add `createAdjustment` and `POST /quote/adjustment`. The write sends `caseId`, the effective date, and only the changes. The step shows only the changed answers. A date control holds the effective date, filled from the fact when there is one. Confirm reads the new record back.
 
 **Acceptance criteria:**
@@ -387,6 +397,8 @@ Status: done. Merged to `main` in `1523119` on 2026-11-27.
 **Estimated scope:** Medium.
 
 #### Task 17: Renewal
+
+Status: done. Merged to `main` in `61861b08` (`feat/slice-5-renewal`).
 
 **Description:** With a case open on a renewable scheme, the purpose "Renewal" is offered. The check uses `quoteType=Renewal`. Add `createRenewal` and `POST /quote/renewal`, with `caseId` and the changed answers. A scheme that is not renewable shows the blocked reason from artboard `S11`, with the two conditions. The test of a blocked renewal on dev waits, as Nic decided.
 
@@ -403,6 +415,8 @@ Status: done. Merged to `main` in `1523119` on 2026-11-27.
 
 #### Task 18: PDF and DOCX
 
+Status: done. Merged to `main` in `1be76033` (`feat/slice-5-pdf-docx`).
+
 **Description:** Add `src/worker/routes/convert.ts`: `POST /api/convert` takes a PDF or a DOCX, calls `env.AI.toMarkdown()` under a fixed file name, and returns the text. It stores nothing and logs no field. It gives 415 for another type and 422 when the file cannot convert, for example a file of scanned images. The drop offers PDF and DOCX. The source row says that the file was converted. A locator names a place that the text can prove, not a page number.
 
 **Acceptance criteria:**
@@ -415,6 +429,8 @@ Status: done. Merged to `main` in `1523119` on 2026-11-27.
 **Estimated scope:** Medium.
 
 #### Task 18b: PDF text from the browser with pdf.js (done)
+
+Status: done. Merged to `main` in `dc74eaa`. Status line added on 2026-12-02 from git. The status line below it is older.
 
 Status: merged on 2026-11-27 (`dc74eaa`). The browser reads a PDF with pdf.js and writes a faithful transcript in layout mode. Each tick box shows as `[x]` or `[ ]` where it stands. Code makes no claim of a label, a pair, a header, or a table. A page is not read when code cannot place its text or its boxes. The spec section "PDF transcript" lists each reason. DOCX still goes to `env.AI.toMarkdown()`.
 
@@ -495,6 +511,8 @@ Status: done. Branch `fix/slice-5-quote-pieces`. E3 has not run with the new pro
 - N1: the note shows the label of a fact that the browser dropped only when the model gave it. A label that code gave, the value or "Fact <n>", is left out.
 
 #### Task 9k: Quote pieces on one line, and three map rules
+
+Status: done. Merged to `main` in `373455fd` (`fix/slice-5-quote-pieces-lines`). Status line added on 2026-12-02 from git. The status line below it is older.
 
 Status: built on branch `fix/slice-5-quote-pieces-lines`. It waits for Nic's merge. E3 has not run with the new prompt hash.
 
@@ -582,6 +600,8 @@ Status: not started. Found in the second review of Task 9k (2026-11-29). Do not 
 
 #### Task 9m: The findings of the Heron case 16837811
 
+Status: done. Merged to `main` in `a4556caf` (`fix/slice-5-heron-811`). Status line added on 2026-12-02 from git. The status line below it is older.
+
 Status: built on branch `fix/slice-5-heron-811`, not merged. Sub-tasks 1 to 5 are built. Three reviews, the last with no Required point. E3 run 11 with hash `7a80bec7…5748`: 330/337 destinations, 0 quotes dropped (`docs/model-results.md`). Nic checks the real PDF on labs before the merge.
 
 Nic asked for a plan that covers each finding of his labs run of a real pub presentation (Heron case 16837811, 8 pages).
@@ -636,6 +656,8 @@ Nic asked for a plan that covers each finding of his labs run of a real pub pres
 **Dependencies:** Tasks 9j, 9k, 18b. **Files:** `pdf-layout.ts`, `review.ts`, `MappingRunView.tsx`, `worker/prompts/map-submission.ts`, `worker/prompts/extract-facts.ts`, the spec section "PDF transcript". **Size:** M.
 
 #### Task 9n: Facts that a person maps at a glance
+
+Status: done. Merged to `main` in `7d544b46` (`feat/slice-5-task-9n`). Status line added on 2026-12-02 from git. The status line below it is older.
 
 Status: built on branch `feat/slice-5-task-9n`, not merged. Sub-tasks 1 to 7 are built, with Nic's decisions A to C of 2026-11-29 (see "Decisions after the first build"). Review fixes R1 to R5 and the re-review fixes are built (see "Review fixes" and "Re-review fixes"). Sub-task 6 moved from the layout to the extract-facts prompt. E3 run 12 with hash `8ada4fc8…504e`: 345/349 destinations, 0 quotes dropped, 3/3 open questions left open (`docs/model-results.md`). Merged on 2026-11-30 after three reviews; Nic checks the pub PDF on labs. Planned 2026-11-29. Nic agreed the plan on 2026-11-29 ("Yup agreed"). Found in Nic's second labs run of the Heron pub presentation (case 16837811), after Task 9m: 80 facts, 44 mapped, 32 "with an issue". A check against the published 2313 question set (labs, read with ss-query) found that 12 of the 32 have a question, and about 20 have no question in the scheme.
 
@@ -699,6 +721,8 @@ The 12 facts (from the check): client address; year business established; wall c
 
 #### Task 9o: Retry a failed unit once, and show the platform error code
 
+Status: done. Merged to `main` in `775b86e6` (`fix/slice-5-unit-retry`). Status line added on 2026-12-02 from git. The status line below it is older.
+
 Status: built on branch `fix/slice-5-unit-retry`, not merged. Planned and agreed by Nic on 2026-11-29 ("yes build it"). No prompt changed, so the E3 hash does not change.
 
 **Found in:** Nic's labs run of a submission on 2026-11-29. Units 1 to 4, the first batch, failed after 15.36 s, and unit 6 failed after 28 s. Units 5 and 7 to 10 then mapped. The kind was `failed`, so neither the UI nor the log gave the cause. The adapter mapped only 429 and 3040, 502 to 504 and time-outs, and the JSON Mode error to a kind.
@@ -761,6 +785,8 @@ Status: done. Branch `fix/slice-5-task-9p`, merged to `main` on 2026-11-30 (`fcc
 
 #### Task 9q: Values that fit no option, a second fact with the same answer, and a copy of the review
 
+Status: done. The review fixes are merged to `main` in `da6bbfdc` (`fix/slice-5-task-9q-review`). Status line added on 2026-12-02 from git. The status line below it is older.
+
 Status: merged to `main` as `bd9019e` (2026-11-30). The review fixes are built on branch `fix/slice-5-task-9q-review`, not merged. The scope changed after the first check (see "Revised scope"). New E3 hash `dea56ca4…7c54`. E3 has not run with it. Planned 2026-11-30. Nic agreed ("yes go"). Found in Nic's fourth labs run of the Heron pub presentation (case 16837811), after Task 9p, and in a review of that run that Nic pasted.
 
 1. **A mapped value that fits no option.** Today only the platform check finds it, and the decision shows "Invalid" with no help (Signs and Property in the Open got plain numbers against "£2,500"-style options; E3 run 12 had the same slip on `MP_PROPERTYTYPE`). Code does this before the check:
@@ -796,6 +822,8 @@ Status: merged to `main` as `bd9019e` (2026-11-30). The review fixes are built o
 - No prompt changed, so the E3 hash stays `dea56ca4…7c54`.
 
 #### Task 9r: "Of which" across two facts, years at a previous address, the risk type, and a sum insured with a gate
+
+Status: done. The review fixes are merged to `main` in `2353fec3` (`fix/slice-5-task-9r-review`). Status line added on 2026-12-02 from git. The status line below it is older.
 
 Status: merged to `main` as `7275a9f` (2026-11-30). The review fixes are built on branch `fix/slice-5-task-9r-review`, not merged (see "Review fixes"). New E3 hash `d8be1ca9…2a42`. E3 has not run with it. Planned 2026-11-30. Nic agreed ("go"). Found in Nic's fifth labs run of the Heron pub presentation (case 16837811), the first with "Copy the review as text" (all mapped values visible). Against the case: about 35 values agree, 4 differ.
 
@@ -877,6 +905,8 @@ Status: merged to `main` as `4b5b6b7` on 2026-11-30. Review fixes merged to `mai
 - The R2 test checks `shownBecauseOf` on the answers of `withoutMarked`. The change in `useIngest` that passes those answers has no test of its own.
 
 #### Task 9t: Years at a previous address from two equal years, and tick marks as a value
+
+Status: done. The review fixes are merged to `main` in `180c886b` (`fix/slice-5-task-9t-review`). Status line added on 2026-12-02 from git. The status line below it is older.
 
 Status: merged to `main` as `ac08085` (2026-11-30). The review fixes are built on branch `fix/slice-5-task-9t-review`, not merged. New E3 hash `ce41760e…749e`. E3 has not run with it. Planned 2026-11-30. Nic agreed ("Yes").
 
@@ -962,6 +992,8 @@ Status: done. Branch `fix/slice-5-task-9t-review`, merged to `main` on 2026-11-3
 - Nic checks a real layout in his next labs run. When a real block needs more than 18 lines with text, the reading waits for the person.
 
 #### Task 9u: Scheme conventions
+
+Status: done. Merged to `main` in `53af5b90` (`feat/slice-5-conventions`). Status line added on 2026-12-02 from git. The status line below it is older.
 
 Status: built on branch `feat/slice-5-conventions`, not merged. Planned 2026-11-30. Nic (2026-11-30): "If we can work out a pattern for Heron's approach let's keep it in decision but pre-fill it like it's a Clef store." Conventions live in a data lookup on the scheme ("we could use a lookup on the scheme easily"). Build and test against a local file first; wire the lookup to the environment last, so Nic can test on labs without uploading the lookup.
 
@@ -1433,6 +1465,8 @@ Decide first, from the labs presentation and E3: vision for not-read pages only,
 
 #### Task 18d: PDF form fields
 
+Status: done. The review fixes are merged to `main` in `f0afbc51` (`fix/slice-5-task-18d-review`). Status line added on 2026-12-02 from git. The status line below it is older.
+
 Status: merged to `main` as `7d24c9b`. Review fixes on branch `fix/slice-5-task-18d-review`, not merged. Planned 2026-11-30. Nic agreed ("yes"). Found with Heron case 16846058 (scheme 7452, architects' professional indemnity): the broker's proposal form is a fillable PDF. Its page text holds only the labels; the 97 filled answers (of 141 fields: 103 text, 37 buttons, 1 signature) are AcroForm widget values. Assist reads only the page text, so the model found no facts and the review said "The model found no facts", which is misleading. A second form of the case has 45 filled fields of 245.
 
 **Build:**
@@ -1493,6 +1527,8 @@ The real form after the second review (counts only): 2 of 5 pages read (3 and 4)
 - The width of a value is an estimate. A value with a wide font can still touch the next printed item.
 
 #### Task 18e: Page 1 of the architects form
+
+Status: done. The vision pairing is merged to `main` in `65e5285d` (`fix/slice-5-vision-pairing`). Status line added on 2026-12-02 from git. The status line below it is older.
 
 Status: merged to `main` as `02ecdfe` on 2026-11-30. The vision pairing proposal is built on `fix/slice-5-vision-pairing` and merged with it.
 
@@ -1633,6 +1669,8 @@ Status: done. Branch `feat/slice-5-propose-new-client`, merged to `main` on 2026
 - Tasks 9, 9b, 9d, 9g, 9h, 9i, and 18c are merged. Tasks 11, 13 to 17, and 19 have not started. The E3 checkpoint gates Task 11.
 - Not in a task: `feat/slice-5-route-submission`, merged in `7757beb`, sends a typed request that is not a scheme edit, such as a submission, to the drop. `fix/slice-5-resolve-rowpart`, merged in `4d9f0e3`, fixes the parts of a composite decision for Task 10.
 - Not in a task: `fix/conversation-and-context-names`, merged in `bd342fa`. The conversation has no "Proposal N is ready." line and no proposal link. History in the top bar selects a proposal. Context names each data lookup by its name, and the question set as "Question set, new business".
+
+- 2026-12-02: The status lines were behind git. Tasks 11, 13 to 18, 18b, 9k, 9m, 9n, 9o, 9q, 9r, 9t, 9u, 18d, and 18e are merged, and each now has a status line with its merge commit. Open: Task 9l (not started, Nic plans it first) and Task 19 (docs). The quote request input is Tasks 21 to 25 of [its own plan](slice-5-quote-request-input-plan.md), all merged. The e2e tests are Tasks 26 to 34 of [their plan](slice-5-ingestion-e2e-tests-plan.md).
 
 ## Open questions
 
