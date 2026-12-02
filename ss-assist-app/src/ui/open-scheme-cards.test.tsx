@@ -208,6 +208,17 @@ describe("the configuration cards of the open scheme", () => {
     expect(within(item).queryByText("Data lookup 12")).toBeNull();
   });
 
+  it("lists a lookup of a page with no page id", () => {
+    const set = setWithLookups();
+    const pages = set.questionPages.map((page, index) => (index === 0 ? { ...page, questionPageId: null } : page));
+    renderRow(noRoute, { set: { ...set, questionPages: pages } });
+    const item = card("Lookups");
+    fireEvent.click(within(item).getByRole("button", { name: "Show Lookups" }));
+    const list = within(item).getByRole("table", { name: "Lookups" });
+    expect(within(list).getByText("Data lookup 12")).toBeTruthy();
+    expect(within(list).getByText("Data lookup 13")).toBeTruthy();
+  });
+
   it("says so when the set names no lookup, and has no Show on that card", () => {
     renderRow(noRoute, { set: parsedValidSet() });
     const item = within(card("Lookups"));
