@@ -5,7 +5,7 @@ import { SignIn } from "../../components/signIn/signIn";
 import { SubjectBar } from "../../components/workspace/subjectBar";
 import { signInData } from "../../data/signIn";
 import type { CorpusEntry } from "../../helpers/corpusEntry";
-import { waitForRunEnd, type RunEnd, type WaitOptions } from "../../helpers/settle";
+import { waitForQuietCalls, waitForRunEnd, type QuietOptions, type RunEnd, type WaitOptions } from "../../helpers/settle";
 
 export const ACT_ROUTE = "/apps/assist/api/act";
 
@@ -79,6 +79,11 @@ export class Ingestion {
   // The live tier: waits for the end of the run with the review of this page and the real clock (helpers/settle.ts).
   async waitForRunEnd(options: SettleOptions): Promise<RunEnd> {
     return this.stopOnFailure(waitForRunEnd({ ...options, reviewOpen: () => this.factsReview.actions.isOpen(), now: () => Date.now(), sleep: pause }));
+  }
+
+  // The replay tier with no review to wait for: waits until each model call has ended and the counts stay the same.
+  async waitForQuietCalls(options: Omit<QuietOptions, "now" | "sleep">): Promise<{ quiet: boolean }> {
+    return waitForQuietCalls({ ...options, now: () => Date.now(), sleep: pause });
   }
 
   // The copy of the review as text, with its data block (src/ui/ingest/review-text.ts).

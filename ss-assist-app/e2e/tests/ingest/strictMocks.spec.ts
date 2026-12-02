@@ -13,7 +13,7 @@ test.beforeEach(async ({}, testInfo) => {
 });
 
 // Expectation Source: the strict mock rule of the spec. A call with no mock fails the test, at any time.
-test("When a SchemeServe call with no mock comes after the transcript capture, Then the test fails", async ({ entry, ingestion, page }) => {
+test("When a SchemeServe call with no mock comes after the transcript capture, Then the test fails", async ({ entry, ingestion, page }, testInfo) => {
   test.fail();
   if (entry === undefined) throw new Error("No corpus entry.");
   await ingestion.openDrop(entry);
@@ -29,4 +29,8 @@ test("When a SchemeServe call with no mock comes after the transcript capture, T
   }, LATE_CALL);
 
   expect(sent).toBe("aborted");
+  // The model calls of this run miss. They end before the next test selects its recordings (review N2 of Task 30).
+  if (isReplayRun(testInfo.config.metadata)) {
+    await ingestion.waitForQuietCalls({ status: () => recorderClient().status(), timeoutMs: 60_000, quietMs: 1_000, pollMs: 200 });
+  }
 });

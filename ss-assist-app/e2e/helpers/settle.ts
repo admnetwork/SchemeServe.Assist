@@ -62,3 +62,23 @@ export async function waitForRunEnd(options: WaitOptions): Promise<RunEnd> {
     calls = next;
   }
 }
+
+export type QuietOptions = Pick<WaitOptions, "status" | "now" | "sleep" | "timeoutMs"> & { quietMs: number; pollMs: number };
+
+// The wait of a replay test with no review to wait for (slice 5 Task 30, review N2), such as an entry with no recordings
+// or the strict mocks spec. It ends when each call that started has ended, and the counts did not change for quietMs.
+// So no late miss of the test reaches the next test. quiet is false when timeoutMs passed first.
+export async function waitForQuietCalls(options: QuietOptions): Promise<{ quiet: boolean; calls: CallCounts }> {
+  const { status, now, sleep, timeoutMs, quietMs, pollMs } = options;
+  const start = now();
+  let calls = await status();
+  let quietSince = start;
+  for (;;) {
+    if (allEnded(calls) && now() - quietSince >= quietMs) return { quiet: true, calls };
+    if (now() - start >= timeoutMs) return { quiet: false, calls };
+    await sleep(pollMs);
+    const next = await status();
+    if (!sameCounts(next, calls)) quietSince = now();
+    calls = next;
+  }
+}

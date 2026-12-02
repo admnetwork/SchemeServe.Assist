@@ -1,27 +1,39 @@
 import { expect, test } from "../../fixtures/corpusFixtures";
 import { isReplayRun, recorderClient } from "../../helpers/recorderClient";
+import { replayPlanOf, transcriptMessage, type ReplayPlan } from "../../helpers/replayPlan";
 import { diffSignatures, signatureOf } from "../../helpers/signature";
+import type { CorpusEntry } from "../../helpers/corpusEntry";
 import type { TestInfo } from "@playwright/test";
 
 // The replay tier (slice 5 spec "Assertions", Tasks 26 and 30). playwright.config.ts runs this spec once for each corpus
 // entry, in the project of the entry. pnpm e2e runs in replay mode when an entry has recordings/ (defaultAiEnvOf in
 // e2e/helpers/configParts.ts). The replay binding of the e2e Worker then gets each model reply from the recorder, and
 // never calls a model. For each entry the test asserts, in this order:
-// 1. the transcript of the extract-facts request equals transcript.txt;
+// 1. the transcript of the extract-facts request equals transcript.txt. A read-page call runs before it, so a stale
+//    read-page recording changes the transcript too. The message of this assertion then holds the stale reports
+//    (review R1);
 // 2. no model call missed its recording ("stale recording", read from the recorder's GET /misses, because the model
 //    adapter turns each model error into a fixed message);
 // 3. the decision signature equals baseline.json;
 // 4. every SchemeServe call matched a mock (also at the teardown of the mocks fixture).
-// An entry with no recordings is checked for its transcript and its mocks only. The test says so in an annotation. With
-// no recordings the e2e Worker refuses the extract-facts call or misses it, and the run stops there, as in Task 26.
+// replayPlanOf (e2e/helpers/replayPlan.ts) chooses what the test checks. An entry with no recordings is checked for its
+// transcript and its mocks only, and the test says why in an annotation. Its calls miss or are refused, and the run
+// stops after the extract-facts call, as in Task 26. In the default mode, an entry with a baseline and no recordings
+// fails.
 
 const recorder = recorderClient();
 
 // The replay of a run takes seconds. The limits only stop a run that hangs.
 const RUN_END = { timeoutMs: 60_000, quietMs: 1_000, pollMs: 200, noCallMs: 30_000 };
+const QUIET = { timeoutMs: 60_000, quietMs: 1_000, pollMs: 200 };
 
 function replayMode(testInfo: TestInfo): boolean {
   return isReplayRun(testInfo.config.metadata);
+}
+
+function planOf(entry: CorpusEntry, testInfo: TestInfo): ReplayPlan {
+  const aiEnv = (testInfo.config.metadata as { aiEnv?: Record<string, string> }).aiEnv ?? {};
+  return replayPlanOf({ aiEnv, env: process.env, recordings: entry.recordings, baseline: entry.baseline, entryId: entry.id });
 }
 
 // Each test starts with the replies of its own entry, from reply 1 of each key (review O3 of Task 28). An entry with no
@@ -50,18 +62,24 @@ test("When the person drops the submission of the entry, Then the model gets the
   if (entry === undefined) throw new Error("No corpus entry.");
   await ingestion.openDrop(entry);
   const run = await ingestion.dropSubmission(entry);
+  const plan = planOf(entry, testInfo);
+  // The misses so far: the read-page calls run before the extract-facts request.
+  const missesBefore = plan.check === "signature" ? await recorder.misses() : [];
 
-  expect(run.transcript).toMatchSnapshot([entry.id, "transcript.txt"]);
+  expect(run.transcript, transcriptMessage(entry.id, missesBefore)).toMatchSnapshot([entry.id, "transcript.txt"]);
 
-  if (!replayMode(testInfo) || entry.recordings === null) {
-    testInfo.annotations.push({ type: "no recordings", description: `${entry.id} has no recordings/, so the test checks the transcript and the mocks only. Run pnpm e2e:live ${entry.id} --update-recordings.` });
+  if (plan.check === "fail") throw new Error(plan.message);
+  if (plan.check === "transcript") {
+    testInfo.annotations.push({ type: "no recordings", description: plan.note });
+    // The calls of this run end before the next test selects its recordings, so no late miss reaches it (review N2).
+    if (replayMode(testInfo)) await ingestion.waitForQuietCalls({ status: () => recorder.status(), ...QUIET });
   } else {
     const end = await ingestion.waitForRunEnd({ status: () => recorder.status(), ...RUN_END });
     const misses = await recorder.misses();
     expect(misses, `stale recording: a model call of ${entry.id} has no recording. Run the live tier, then pnpm e2e:live ${entry.id} --update-recordings`).toEqual([]);
     expect({ end: end.end, reviewOpen: end.reviewOpen }, "the replayed run did not end with an open review").toEqual({ end: "ended", reviewOpen: true });
     const baseline = entry.baseline;
-    if (baseline === null) throw new Error(`${entry.id} has recordings but no baseline.json. Run pnpm e2e:baseline ${entry.id} --from <run-folder>.`);
+    if (baseline === null) throw new Error(`${entry.id} has recordings but no baseline.json.`);
     const signature = signatureOf(await ingestion.copyReview());
     expect(diffSignatures(baseline, signature), `the replayed signature of ${entry.id} differs from baseline.json`).toEqual([]);
   }
@@ -86,5 +104,6 @@ test("When the person drops the submission of the entry, Then the page runs on t
   expect(first).toBeGreaterThanOrEqual(Date.parse(entry.clock));
   expect(later - first).toBeGreaterThanOrEqual(150);
   // The replayed run ends before the next test selects its recordings, so no call of this run takes a reply of the next.
-  if (replayMode(testInfo) && entry.recordings !== null) await ingestion.waitForRunEnd({ status: () => recorder.status(), ...RUN_END });
+  if (planOf(entry, testInfo).check === "signature") await ingestion.waitForRunEnd({ status: () => recorder.status(), ...RUN_END });
+  else if (replayMode(testInfo)) await ingestion.waitForQuietCalls({ status: () => recorder.status(), ...QUIET });
 });
