@@ -9,6 +9,7 @@ import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 import { SAMPLE_SUBMISSION_NAME, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
 import type { ConventionRead } from "./convention-sources";
+import { REVIEW_DATA_MARKER, type ReviewData } from "./review-data";
 
 // Task 9u: the scheme conventions of a test. null gives no source, as a build without VITE_ASSIST_LOCAL_CONVENTIONS.
 const conventionMock = vi.hoisted(() => ({ read: null as ConventionRead | null }));
@@ -417,6 +418,29 @@ describe("the facts review: copy as text", () => {
     expect(text).toContain("D1 Misfit: PolicyholderType");
     expect(text).toContain("- Insured name:");
     expect(await proposalPanel().findByText("Copied the review as text.")).toBeTruthy();
+    for (const call of setItem.mock.calls) expect(String(call[1])).not.toContain("Larchmont");
+  });
+
+  // Task 35: the Body section and the data block of the copy list the body that the check sends. The write of a new
+  // business quote sends the same body (useIngest.ts, quote).
+  it("lists in the copy each answer of the body that the check sends, with its source", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const api = await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Copy the review as text" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const copy = (writeText.mock.calls[0] as unknown as [string])[0];
+    const at = copy.lastIndexOf(`\n\n${REVIEW_DATA_MARKER}\n`);
+    const data = JSON.parse(copy.slice(at + REVIEW_DATA_MARKER.length + 3)) as ReviewData;
+    const bodies = checkBodies(api);
+    const sent = bodies[bodies.length - 1]!.answers;
+    expect(sent.length).toBeGreaterThan(0);
+    expect(data.body?.map(({ name, value }) => ({ questionName: name, value }))).toEqual(sent);
+    expect(data.body?.find((answer) => answer.name === "Insured_Name")?.source).toBe("fact");
+    const lines = copy.slice(0, at).split("\n\nBody\n")[1]!.split("\n\n")[0]!.split("\n");
+    expect(lines).toHaveLength(sent.length);
+    sent.forEach((answer, index) => expect(lines[index]!.startsWith(`- ${answer.questionName}: ${answer.value}. Source: `)).toBe(true));
+    expect(lines).toContain("- Insured_Name: Larchmont Lettings Ltd. Source: mapped fact.");
     for (const call of setItem.mock.calls) expect(String(call[1])).not.toContain("Larchmont");
   });
 
