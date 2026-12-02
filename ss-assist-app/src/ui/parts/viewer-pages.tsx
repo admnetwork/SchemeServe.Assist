@@ -30,16 +30,19 @@ export const MAX_VIEWER_ROWS = 1000;
 // "bad-shape": SchemeServe sent JSON that does not have the shape that Assist reads, such as a set that does not parse.
 export type PageRead<T> = ApiResult<{ items: T[]; total: number }> | { ok: false; kind: "bad-id" } | { ok: false; kind: "bad-shape" };
 
-// last is the count of items of the last page read. A page shorter than VIEW_PAGE_SIZE ends the reads, even when the
-// count of Core says that more items exist: the order of the rows is not stable, so the count can be wrong for the read.
+// last is the count of items of the last page read, and size is the page size of the viewer. A page shorter than size
+// ends the reads, even when the count of Core says that more items exist: the order of the rows is not stable, so the
+// count can be wrong for the read.
 export type Pages<T> =
   | { status: "reading"; items: T[]; total: number | null }
   | { status: "failed"; items: T[]; total: number | null; text: string }
-  | { status: "read"; items: T[]; total: number; last: number };
+  | { status: "read"; items: T[]; total: number; last: number; size: number };
 
-// The pages of one open viewer. read gives the page that starts at skip. The first page reads on mount. A reply that
-// comes after the viewer closed is dropped.
-export function usePages<T>(reader: SourceReader, read: (skip: number) => Promise<PageRead<T>>) {
+// The pages of one open viewer. read gives the page that starts at skip, of pageSize items at most. isCurrent is false
+// when the load is no longer needed: after a later load, or after the viewer closed. StrictMode mounts the viewer twice,
+// so a read through the paced queue must check it, or it reads each record twice. The first page reads on mount. A reply
+// that comes after the viewer closed is dropped.
+export function usePages<T>(reader: SourceReader, read: (skip: number, isCurrent: () => boolean) => Promise<PageRead<T>>, pageSize: number = VIEW_PAGE_SIZE) {
   const [pages, setPages] = useState<Pages<T>>({ status: "reading", items: [], total: null });
   const mounted = useRef(true);
   const latest = useRef(0);
@@ -54,7 +57,7 @@ export function usePages<T>(reader: SourceReader, read: (skip: number) => Promis
     const isCurrent = () => mounted.current && request === latest.current;
     let result: PageRead<T> | { ok: false; kind: "unexpected" };
     try {
-      result = await readRef.current(items.length);
+      result = await readRef.current(items.length, isCurrent);
     } catch (error) {
       // The session ended or changed. App gives a new session a new LoopWorkspace (key identity.revision), so this
       // viewer unmounts. If it is still current, it shows the reason and does not stay on "Reading".
@@ -84,8 +87,8 @@ export function usePages<T>(reader: SourceReader, read: (skip: number) => Promis
     }
     const room = MAX_VIEWER_ROWS - items.length;
     const page = result.data.items.slice(0, Math.max(0, room));
-    setPages({ status: "read", items: [...items, ...page], total: result.data.total, last: result.data.items.length });
-  }, []);
+    setPages({ status: "read", items: [...items, ...page], total: result.data.total, last: result.data.items.length, size: pageSize });
+  }, [pageSize]);
 
   useEffect(() => {
     mounted.current = true;
@@ -121,7 +124,7 @@ export function FilterBox({ label, hint, value, onChange }: { label: string; hin
 
 // True when More can read a next page: the last page was full, the count says more, and the cap leaves room.
 function hasMore<T>(pages: Extract<Pages<T>, { status: "read" }>): boolean {
-  return pages.last >= VIEW_PAGE_SIZE && pages.items.length < pages.total && pages.items.length < MAX_VIEWER_ROWS;
+  return pages.last >= pages.size && pages.items.length < pages.total && pages.items.length < MAX_VIEWER_ROWS;
 }
 
 // The state line, the failure with Try again, and More. A noun of null shows no count, for a source that is one record.

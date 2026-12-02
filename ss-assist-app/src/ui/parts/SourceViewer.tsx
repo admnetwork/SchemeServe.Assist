@@ -171,7 +171,7 @@ function LookupRecordsViewer({ name, reader, lookups }: { reader: SourceReader; 
   const [count, setCount] = useState(VIEW_PAGE_SIZE);
   const items = lookups.slice(0, Math.min(count, MAX_VIEWER_ROWS));
   // The list is whole, so More shows while records remain under the cap. last only tells PageControls that a page was full.
-  const pages: Pages<SourceRecord> = { status: "read", items, total: lookups.length, last: VIEW_PAGE_SIZE };
+  const pages: Pages<SourceRecord> = { status: "read", items, total: lookups.length, last: VIEW_PAGE_SIZE, size: VIEW_PAGE_SIZE };
   return (
     <div className="source-viewer">
       {items.length > 0 && <LookupTable reader={reader} name={name} lookups={items} />}

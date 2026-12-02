@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useRef, useState, type ReactNode } from "react";
 import type { ApiClient, ApiResult } from "../../client/api";
 import { VIEW_PAGE_SIZE } from "../../client/data-lookups";
 import { readInsurerPage } from "../../client/insurers";
@@ -71,19 +71,21 @@ function ItemTable<T>({ name, items, columns, keyOf }: { name: string; items: re
 function ListViewer<T>({
   reader,
   read,
+  pageSize = VIEW_PAGE_SIZE,
   name,
   noun,
   columns,
   keyOf,
 }: {
   reader: SourceReader;
-  read: (skip: number) => Promise<PageRead<T>>;
+  read: (skip: number, isCurrent: () => boolean) => Promise<PageRead<T>>;
+  pageSize?: number;
   name: string;
   noun: string;
   columns: readonly Column<T>[];
   keyOf: (item: T) => number;
 }) {
-  const { pages, more, retry } = usePages(reader, read);
+  const { pages, more, retry } = usePages(reader, read, pageSize);
   return (
     <div className="source-viewer">
       {pages.items.length > 0 && <ItemTable name={name} items={pages.items} columns={columns} keyOf={keyOf} />}
@@ -124,34 +126,26 @@ export function InsurersViewer({ reader, schemeId, name }: { reader: SourceReade
   return <ListViewer reader={reader} read={read} name={name} noun="Insurers" columns={INSURER_COLUMNS} keyOf={(insurer) => insurer.insurerId} />;
 }
 
+// The page size of a viewer that reads each record by id. The paced queue reads one record a second.
+const BY_ID_PAGE_SIZE = 10;
+
 // One record that a viewer read again by id, or the reason that Assist could not read it.
 type ByIdItem<T> = { id: number; read: T } | { id: number; failed: string };
 
-// A function that is true while the viewer is mounted. Hide unmounts the viewer, so the paced queue sends nothing more
-// for it.
-function useIsMounted(): () => boolean {
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  return useCallback(() => mounted.current, []);
-}
-
 // A page of records read again by id, one GET each, through the paced queue of the session (src/client/retry.ts):
 // one GET at a time, and a wait and a retry after a 429. SchemeServe returns 429 on a burst of reads (slice 7 plan,
-// "Found in use, 2026-11-27"). A session that ended stops the page. Any other failure shows on the row of its record.
+// "Found in use, 2026-11-27"). isCurrent is the check of the load, so the queue sends nothing for a load that is no
+// longer needed. A page holds BY_ID_PAGE_SIZE records, so the first rows show after about 10 seconds. A session that
+// ended stops the page. Any other failure shows on the row of its record.
 async function readByIds<T>(
   reader: SourceReader,
-  isCurrent: () => boolean,
   records: readonly SourceRecord[],
   skip: number,
+  isCurrent: () => boolean,
   readOne: (api: ApiClient, id: number) => Promise<ApiResult<T>>,
 ): Promise<PageRead<ByIdItem<T>>> {
   const api = reader.queue.reads({ isCurrent });
-  const ids = records.slice(skip, skip + VIEW_PAGE_SIZE).map((record) => record.id);
+  const ids = records.slice(skip, skip + BY_ID_PAGE_SIZE).map((record) => record.id);
   const results: { id: number; result: ApiResult<T> }[] = [];
   for (const id of ids) {
     const result = await readOne(api, id);
@@ -176,9 +170,11 @@ const INSURER_BY_ID_COLUMNS: readonly Column<ByIdItem<Record<string, unknown>>>[
 // Each insurer that a loop read by id, such as the insurers on the scheme of the rules view. Each is read again by id
 // (GET /insurers/{id}, InsurersApi/Controllers/InsurersController.cs:61-65).
 export function InsurersByIdViewer({ reader, records, name }: { reader: SourceReader; records: readonly SourceRecord[]; name: string }) {
-  const isCurrent = useIsMounted();
-  const read = useCallback((skip: number) => readByIds(reader, isCurrent, records, skip, (api, id) => getInsurer(api, id)), [reader, isCurrent, records]);
-  return <ListViewer reader={reader} read={read} name={name} noun="Insurers" columns={INSURER_BY_ID_COLUMNS} keyOf={(item) => item.id} />;
+  const read = useCallback(
+    (skip: number, isCurrent: () => boolean) => readByIds(reader, records, skip, isCurrent, (api, id) => getInsurer(api, id)),
+    [reader, records],
+  );
+  return <ListViewer reader={reader} read={read} pageSize={BY_ID_PAGE_SIZE} name={name} noun="Insurers" columns={INSURER_BY_ID_COLUMNS} keyOf={(item) => item.id} />;
 }
 
 const NO_SUMMARY = "No summary in words.";
@@ -287,7 +283,6 @@ const TEMPLATE_BY_ID_COLUMNS: readonly Column<ByIdItem<TemplateRow>>[] = [
 // Each template that the export read by id, in debug only. Each is read again by id (GET /documenttemplates/{id},
 // DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:75-96). The viewer reads no template file.
 export function TemplatesByIdViewer({ reader, records, name }: { reader: SourceReader; records: readonly SourceRecord[]; name: string }) {
-  const isCurrent = useIsMounted();
-  const read = useCallback((skip: number) => readByIds(reader, isCurrent, records, skip, readTemplateRow), [reader, isCurrent, records]);
-  return <ListViewer reader={reader} read={read} name={name} noun="Templates" columns={TEMPLATE_BY_ID_COLUMNS} keyOf={(item) => item.id} />;
+  const read = useCallback((skip: number, isCurrent: () => boolean) => readByIds(reader, records, skip, isCurrent, readTemplateRow), [reader, records]);
+  return <ListViewer reader={reader} read={read} pageSize={BY_ID_PAGE_SIZE} name={name} noun="Templates" columns={TEMPLATE_BY_ID_COLUMNS} keyOf={(item) => item.id} />;
 }
