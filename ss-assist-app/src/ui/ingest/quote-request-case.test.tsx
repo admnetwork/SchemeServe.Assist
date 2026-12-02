@@ -456,6 +456,9 @@ describe("the review points of Task 25", () => {
     await adjustmentReady(api, caseBody({ InceptionDate: "2026-12-01", ExpiryDate: "2026-11-01" }));
     expect((confirmButton() as HTMLButtonElement).disabled).toBe(true);
     expect(issueRow(/ExpiryDate/).getByText(/2026-11-01 is on or before 2026-12-01/)).toBeTruthy();
+    // The expiry-order issue compares with the body's dates, so the proposal does not offer a change of the effective date.
+    expect(proposalPanel().getByText(/^The expiry date 2026-11-01 is on or before 2026-12-01\..*Leave out the ExpiryDate of the quote request\.$/)).toBeTruthy();
+    expect(proposalPanel().queryByText(/or change the effective date/)).toBeNull();
     fireEvent.click(issueRow(/ExpiryDate/).getByRole("button", { name: "Leave out" }));
     await waitFor(() => expect((confirmButton() as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(confirmButton()!);

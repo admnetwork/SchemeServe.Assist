@@ -150,6 +150,9 @@ export type AdjustmentQuote = {
   // The InceptionDate and the ExpiryDate of the latest record, or null. Absent when not read.
   recordInception?: string | null;
   recordExpiry?: string | null;
+  // The local today as yyyy-MM-dd, and whether the expiry-order issue of the quote request is open.
+  today?: string;
+  expiryOrderOpen?: boolean;
   inceptionQuestions: string[];
 };
 
@@ -747,12 +750,14 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         effectiveFact: adjust.purpose === "renewal" ? null : effectiveFact,
         recordInception: adjust.inceptionDate,
         recordExpiry: adjust.expiryDate ?? null,
+        today,
+        expiryOrderOpen: issuesOfRequest.some((issue) => issue.kind === "expiry-order" && !leftOut.has(issue.key)),
         inceptionQuestions,
       };
       if (adjust.purpose === "adjustment" && fromRequest.expiryDate !== undefined && !expiryLeftOut(leftOut)) input.adjustment.expiryDate = fromRequest.expiryDate;
     }
     return input;
-  }, [loaded, submission, request, cover, body, sendDraft, key, openCount, openFacts, openRequestIssues, today, leftOut]);
+  }, [loaded, submission, request, cover, body, sendDraft, key, openCount, openFacts, openRequestIssues, today, leftOut, issuesOfRequest]);
 
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {

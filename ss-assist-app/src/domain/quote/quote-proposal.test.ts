@@ -479,3 +479,40 @@ describe("backDate", () => {
     expect(backDate("", "2026-10-01T00:00:00", "2026-12-02")).toBeNull();
   });
 });
+
+// The points of the second review of Task 25.
+describe("the review points of Task 25: date compare and the expiry hint", () => {
+  const base = { caseId: 910001, caseRecordId: 920001, checkedAt: "2026-11-27T10:00:00.000Z", openDecisions: 0 };
+  const changes: AdjustmentChange[] = [{ questionName: "FlatCount", before: "12", after: "14", source: "request" }];
+
+  function clashes(after: string, effectiveDate: string): boolean {
+    const dated: AdjustmentChange[] = [{ questionName: "Start_Date", before: "2026-10-01", after, source: "request" }];
+    const issues = validateProposal(buildAdjustmentProposal({ ...base, changes: dated, effectiveDate, inceptionQuestions: ["Start_Date"] }, SESSION));
+    return issues.some((issue) => issue.id === "adjust:inception-date");
+  }
+
+  it("removes only a midnight time before the inception compare, because Core compares the full date and time", () => {
+    expect(clashes("2026-12-01T10:00:00", "2026-12-01")).toBe(true);
+    expect(clashes("2026-12-01T00:00:01", "2026-12-01")).toBe(true);
+    expect(clashes("2026-12-01T00:00:00", "2026-12-01")).toBe(false);
+    expect(clashes("2026-12-01T00:00:00.000Z", "2026-12-01")).toBe(false);
+    expect(clashes("2026-12-01", "2026-12-01")).toBe(false);
+  });
+
+  it("offers a change of the effective date only while the expiry-order issue is closed", () => {
+    const input = { ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2026-11-01" };
+    const reasonOf = (open: boolean) =>
+      validateProposal(buildAdjustmentProposal({ ...input, expiryOrderOpen: open }, SESSION)).find((issue) => issue.id === "adjust:expiry-date")?.reason ?? "";
+    expect(reasonOf(true)).toMatch(/Leave out the ExpiryDate of the quote request\.$/);
+    expect(reasonOf(true)).not.toContain("change the effective date");
+    expect(reasonOf(false)).toContain("or change the effective date");
+  });
+
+  it("compares the expiry with the local today, not the day of the check, when no effective date is set", () => {
+    const blocked = (expiryDate: string, today: string) =>
+      validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "", expiryDate, today }, SESSION)).some((issue) => issue.id === "adjust:expiry-date");
+    // checkedAt is 2026-11-27.
+    expect(blocked("2026-12-01", "2026-12-05")).toBe(true);
+    expect(blocked("2026-11-25", "2026-11-20")).toBe(false);
+  });
+});

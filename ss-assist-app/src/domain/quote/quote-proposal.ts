@@ -238,6 +238,10 @@ export type AdjustmentInput = {
   // before values.
   recordInception?: string | null;
   recordExpiry?: string | null;
+  // The local today as yyyy-MM-dd. With no effective date, the expiry check compares with it. Absent: the day of checkedAt.
+  today?: string;
+  // True while the expiry-order issue of the quote request is open.
+  expiryOrderOpen?: boolean;
   // The names of the questions of control type InceptionDate. Core refuses a request date that differs from such an
   // answer (CaseRecordCreationService.cs:512-519).
   inceptionQuestions?: readonly string[];
@@ -263,8 +267,12 @@ export const ADJUSTMENT_PROPOSAL_TEXT = {
   liveReason: "Assist does not make an adjustment on live.",
   // Quote request plan Task 25 review: Core writes the expiry with no check (CaseRecordCreationService.cs:2301-2304).
   expiryTitle: "The expiry date is not after the effective date",
-  expiryReason: (expiry: string, from: string) =>
-    `The expiry date ${expiry} is on or before ${from}. SchemeServe writes the expiry date with no check. Leave out the ExpiryDate of the quote request, or change the effective date.`,
+  // byBody is true while the expiry-order issue of the quote request is open. That issue compares with the dates of the
+  // body, so a change of the effective date does not close it, and the reason does not offer that change.
+  expiryReason: (expiry: string, from: string, byBody: boolean) =>
+    `The expiry date ${expiry} is on or before ${from}. SchemeServe writes the expiry date with no check. ${
+      byBody ? "Leave out the ExpiryDate of the quote request." : "Leave out the ExpiryDate of the quote request, or change the effective date."
+    }`,
   attachTarget: "the new case record of the adjustment",
 } as const;
 
@@ -277,8 +285,15 @@ function isRealDate(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-// The date part of a date or a date and time, such as "2026-12-01T00:00:00". Other text stays as it is.
+// A date with a midnight time, such as "2026-12-01T00:00:00", as its date part, as readCoverDate reads a cover date.
+// Any other time keeps the full text, so "2026-12-01T10:00:00" differs from "2026-12-01". Core compares the full date
+// and time (CaseRecordCreationService.cs:529-532).
 function datePart(value: string): string {
+  return /^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.\d+)?Z?$/.exec(value)?.[1] ?? value;
+}
+
+// The day of a record date, such as "2027-09-30T23:59:59", for display and for a day compare. Other text stays as it is.
+function dayOf(value: string): string {
   return /^\d{4}-\d{2}-\d{2}(T|$)/.test(value) ? value.slice(0, 10) : value;
 }
 
@@ -286,8 +301,8 @@ function datePart(value: string): string {
 // sends an expiry date.
 function recordDates(input: AdjustmentInput): { inceptionDate?: string; expiryDate?: string } {
   const dates: { inceptionDate?: string; expiryDate?: string } = {};
-  if (typeof input.recordInception === "string") dates.inceptionDate = datePart(input.recordInception);
-  if (input.expiryDate !== undefined && typeof input.recordExpiry === "string") dates.expiryDate = datePart(input.recordExpiry);
+  if (typeof input.recordInception === "string") dates.inceptionDate = dayOf(input.recordInception);
+  if (input.expiryDate !== undefined && typeof input.recordExpiry === "string") dates.expiryDate = dayOf(input.recordExpiry);
   return dates;
 }
 
@@ -296,7 +311,7 @@ function recordDates(input: AdjustmentInput): { inceptionDate?: string; expiryDa
 export type BackDate = "before-today" | "not-after-start";
 export function backDate(effective: string, recordInception: string | null, today: string): BackDate | null {
   if (effective === "") return null;
-  if (recordInception !== null && effective <= datePart(recordInception)) return "not-after-start";
+  if (recordInception !== null && effective <= dayOf(recordInception)) return "not-after-start";
   if (effective < today) return "before-today";
   return null;
 }
@@ -330,9 +345,11 @@ export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSe
     issues.push({ id: "adjust:bad-date", title: ADJUSTMENT_PROPOSAL_TEXT.badDateTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.badDateReason, blocking: true });
   }
   // With no effective date, the start of the adjustment is today or later (CaseRecordCreationService.cs:403-410).
-  const from = input.effectiveDate !== "" ? input.effectiveDate : input.checkedAt.slice(0, 10);
-  if (input.expiryDate !== undefined && datePart(input.expiryDate) <= datePart(from)) {
-    issues.push({ id: "adjust:expiry-date", title: ADJUSTMENT_PROPOSAL_TEXT.expiryTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.expiryReason(input.expiryDate, from), blocking: true });
+  // The day is the local today of the browser, as for the expiry-order issue of the quote request.
+  const from = input.effectiveDate !== "" ? input.effectiveDate : (input.today ?? input.checkedAt.slice(0, 10));
+  if (input.expiryDate !== undefined && dayOf(input.expiryDate) <= dayOf(from)) {
+    const reason = ADJUSTMENT_PROPOSAL_TEXT.expiryReason(input.expiryDate, from, input.expiryOrderOpen === true);
+    issues.push({ id: "adjust:expiry-date", title: ADJUSTMENT_PROPOSAL_TEXT.expiryTitle, reason, blocking: true });
   }
   const inception = new Set((input.inceptionQuestions ?? []).map((name) => name.toLowerCase()));
   const clash = input.changes.find(
