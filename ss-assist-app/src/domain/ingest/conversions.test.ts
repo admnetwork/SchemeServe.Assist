@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasMoneyAmount, provenSplit, splitPart, subLimitOf } from "./conversions";
+import { hasMoneyAmount, provenConversion, provenSplit, splitPart, subLimitOf } from "./conversions";
 
 // Synthetic values only. No value comes from inputs/.
 
@@ -215,5 +215,112 @@ describe("hasMoneyAmount", () => {
     for (const text of ["Activity | Disco, 1 per week", "Nearest tree | 20 metres from the building", "Storeys | 2", "Year built | 2019", "Roof | 100% pitched", "Limit | none"]) {
       expect(hasMoneyAmount(text), text).toBe(false);
     }
+  });
+});
+
+// Task 9l (Nic, 2026-12-02): the closed set of conversions that code can prove. A value that differs from its fact
+// passes only with a proof. Code gives the conversion text of the proof. Synthetic values only.
+describe("provenConversion", () => {
+  describe("number", () => {
+    it.each([
+      ["40000", "£40,000"],
+      ["40000", "GBP 40,000.00"],
+      ["40000", "40,000 GBP"],
+      ["40000", "£ 40 000"],
+      ["40000", "£40k"],
+      ["1500000", "£1.5m"],
+      ["2500.5", "$2,500.50"],
+      ["1250000", "£ 1 250 000"],
+      ["12", "Staff: 12 employees"],
+      ["1990", "Built in 1990"],
+    ])("proves %s from %s", (value, text) => {
+      expect(provenConversion("number", [text], value)).toEqual(expect.any(String));
+    });
+
+    it("names the amount as the text writes it", () => {
+      expect(provenConversion("number", ["Contents: £40,000"], "40000")).toBe("Code read the amount £40,000 as 40000.");
+    });
+
+    it("proves the value from a quote piece when the fact value does not give it", () => {
+      expect(provenConversion("number", ["forty thousand", "Contents (£)", "40,000"], "40000")).toEqual(expect.any(String));
+    });
+
+    it.each([
+      ["27000", "£40,000"],
+      ["40,000", "£40,000"],
+      ["-500", "-£500"],
+      ["500", "-£500"],
+      ["50", "50%"],
+      ["40", "£40bn"],
+      ["12", "12/05/2026"],
+      ["1", "1,5"],
+      ["", "£40,000"],
+      // Review of Task 9l: a number that is a part of a number with space groups.
+      ["250", "£ 1 250 000"],
+      ["1", "Turnover £ 1 250 000 last year"],
+      ["250", "Turnover £ 1 250 000 last year"],
+    ])("refuses %s for %s", (value, text) => {
+      expect(provenConversion("number", [text], value)).toBeNull();
+    });
+  });
+
+  it("removes one trailing % only for a percent", () => {
+    expect(provenConversion("percent", ["Rate: 15%"], "15")).toBe("Code read the amount 15% as 15.");
+    expect(provenConversion("percent", ["15 %"], "15")).toEqual(expect.any(String));
+    expect(provenConversion("number", ["Rate: 15%"], "15")).toBeNull();
+  });
+
+  describe("date", () => {
+    it.each([
+      "1/12/2026",
+      "01/12/2026",
+      "1-12-2026",
+      "1.12.2026",
+      "1 December 2026",
+      "1 Dec 2026",
+      "01 dec 2026",
+      "2026-12-01",
+      "Cover from 1/12/2026.",
+    ])("proves 2026-12-01 from %s", (text) => {
+      expect(provenConversion("date", [text], "2026-12-01")).toEqual(expect.any(String));
+    });
+
+    it("names the date as the text writes it", () => {
+      expect(provenConversion("date", ["Start: 1 Dec 2026"], "2026-12-01")).toBe("Code read the date 1 Dec 2026 as 2026-12-01.");
+    });
+
+    it.each([
+      ["2026-12-01", "1/12/26"],
+      ["2026-12-01", "December 1, 2026"],
+      ["2026-12-01", "1st December 2026"],
+      ["2026-12-01", "2026/12/01"],
+      ["2026-12-01", "1/12/2026 to 1/12/2027"],
+      ["2026-12-01", "1/12/2026 or 1/12/26"],
+      ["2026-12-02", "1/12/2026"],
+      ["2026-01-12", "1/12/2026"],
+      ["01/12/2026", "1/12/2026"],
+      ["2026-02-30", "30/2/2026"],
+    ])("refuses %s for %s", (value, text) => {
+      expect(provenConversion("date", [text], value)).toBeNull();
+    });
+  });
+
+  describe("text", () => {
+    it("proves a value that is the text after a fold of case, white space, and punctuation at each end", () => {
+      expect(provenConversion("text", ["  ACME   TRADING LTD. "], "Acme Trading Ltd")).toBe("Code folded the case, the white space, and the punctuation at each end.");
+    });
+
+    it("proves a value that is a run of whole tokens of the text", () => {
+      expect(provenConversion("text", ["Acme Trading Ltd, 1 Sample Road"], "1 Sample Road")).toBe("Code found the value as whole words of the fact.");
+    });
+
+    it.each([
+      ["Acme Holdings Ltd", "Acme Trading Ltd"],
+      ["Acme Ltd", "Acme Trading Ltd"],
+      ["Acm", "Acme Trading Ltd"],
+      ["", "Acme Trading Ltd"],
+    ])("refuses %s for %s", (value, text) => {
+      expect(provenConversion("text", [text], value)).toBeNull();
+    });
   });
 });

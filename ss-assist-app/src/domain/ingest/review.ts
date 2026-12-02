@@ -276,6 +276,8 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
       issue.kind === "gate" ||
       (issue.kind === "conflict" && issue.with !== null) ||
       (issue.kind === "sub-limit-value" && issue.ofWhich !== undefined) ||
+      // A value that code cannot prove is a decision too (Task 9l).
+      issue.kind === "unproven-conversion" ||
       (issue.kind === "many-dispositions" && issue.picks !== undefined);
     if (issue.blocking && !decided && !blockingOther.has(issue.factId)) blockingOther.set(issue.factId, issue);
     if (issue.kind === "conflict" && issue.with === null) changed.add(issue.factId);

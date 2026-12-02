@@ -5,7 +5,7 @@ import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import type { Submission } from "../../domain/ingest/submission";
 import { plainText } from "../plain-text";
 import type { DroppedFact, MappingCall } from "./mapping-run";
-import { becauseLines, DECISION_TEXT, KIND_LABEL, STATUS_TEXT, type DecisionView, type PickRow } from "./DecisionRow";
+import { becauseLines, KIND_LABEL, statusText, type DecisionView, type PickRow } from "./DecisionRow";
 
 // The facts review as plain text (Task 9q, sub-task 3, 2026-11-30), so that a person can compare a run with a case
 // offline. Code builds it from the review in memory, in the order of the review. The text holds case data, so it goes
@@ -29,6 +29,8 @@ function decisionValue(decision: Decision, view: DecisionView): string | null {
     const value = decision.closed.answers.map((answer) => (decision.closed!.answers.length > 1 ? `${answer.name} = ${answer.value}` : answer.value)).join(", ");
     return decision.closed.source === "convention" ? `${value} (convention)` : value;
   }
+  // A value with a conversion that code cannot prove is the model's value (Task 9l).
+  if (view.derived?.by === "model" && view.kind === "conversion") return `${view.derived.value} (the model's value, not proven by code)`;
   // A tick reading that code cannot prove is the model's value (Task 9v).
   if (view.derived?.by === "model") return `${view.derived.value} (the model's reading, not proven by code)`;
   if (view.derived) return `${view.derived.value} (worked out by code)`;
@@ -85,7 +87,7 @@ function decisionLines(rows: readonly { decision: Decision; view: DecisionView }
   return rows.flatMap(({ decision, view }) => {
     const name = view.text === null ? view.name : `${view.name} (${plainText(view.text)})`;
     const value = decisionValue(decision, view);
-    const status = view.status === "derived-chose" && view.derived?.by === "model" ? DECISION_TEXT.modelChose : STATUS_TEXT[view.status];
+    const status = statusText(view);
     const lines = [`D${decision.number} ${KIND_LABEL[view.kind]}: ${name}. State: ${status}${status.endsWith(".") ? "" : "."}${value === null ? "" : ` Value: ${value}.`}`];
     for (const quote of view.quotes) lines.push(`  Fact: "${quote.text}"${quote.locator === null ? "" : ` (${quote.locator})`}`);
     lines.push(...pickLines(view));

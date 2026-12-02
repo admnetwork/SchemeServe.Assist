@@ -74,14 +74,34 @@ const WORD_CHAR = /[\p{L}\p{N}]/u;
 // True when the part is in the text as whole tokens: a letter or a digit at an end of the part has no letter or digit
 // next to it in the text. So "3" is not a part of "13 & 9+".
 function hasTokens(text: string, part: string): boolean {
-  for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
+  return tokenAt(text, part, 0) !== -1;
+}
+
+// The first place of the part in the text as whole tokens, from the offset from, or -1.
+function tokenAt(text: string, part: string, from: number): number {
+  for (let at = text.indexOf(part, from); at !== -1; at = text.indexOf(part, at + 1)) {
     const before = at === 0 ? "" : text[at - 1]!;
     const after = text[at + part.length] ?? "";
     const startClear = !WORD_CHAR.test(part[0]!) || !WORD_CHAR.test(before);
     const endClear = !WORD_CHAR.test(part[part.length - 1]!) || !WORD_CHAR.test(after);
-    if (startClear && endClear) return true;
+    if (startClear && endClear) return at;
   }
-  return false;
+  return -1;
+}
+
+// True when each value is in the text as whole tokens, in the order of the list, with white space folded and case
+// ignored (review of Task 9l). The parts of a composite value keep the word order of the fact, as provenSplit does.
+export function areTokensInOrder(values: readonly string[], text: string): boolean {
+  const folded = foldWhiteSpace(text).toUpperCase();
+  let from = 0;
+  for (const value of values) {
+    const part = foldWhiteSpace(value).toUpperCase();
+    if (part === "") return false;
+    const at = tokenAt(folded, part, from);
+    if (at === -1) return false;
+    from = at + part.length;
+  }
+  return true;
 }
 
 // The part that the conversion names, with white space folded, when it is in the fact value as whole tokens, with
@@ -393,4 +413,130 @@ export function ofWhichRemainder(text: string, whole: TextSpan, part: TextSpan):
   if (currency !== "" && currency !== amount.currency) return null;
   if (share.number! <= 0 || share.number! >= amount.number) return null;
   return { whole: amount.text, part: share.text, value: String(Math.round((amount.number - share.number!) * 100) / 100) };
+}
+
+// The kinds of question whose value code can prove from the fact (Task 9l, Nic, 2026-12-02). percent is a number of a
+// Percentage question, which may also lose one trailing % (review O4).
+export type ProofKind = "number" | "percent" | "date" | "text";
+
+// A plain number: digits and an optional decimal part.
+const PLAIN_VALUE = /^\d+(?:\.\d+)?$/u;
+// An amount in a text: an optional currency, digits with thousands commas, a decimal part, and a k or m. The text right
+// around it must not make it part of a date, a time, a negative amount, another unit, or a number with space groups.
+// percent allows one % after it.
+function amountPattern(percent: boolean): RegExp {
+  const after = percent ? "(?:\\s?%)?" : "";
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}.,/:£$€-]|\\d\\s)(?:(?:GBP|USD|EUR)\\s?|[£$€]\\s?)?(\\d{1,3}(?:,\\d{3})+|\\d+)(\\.\\d+)?(?:\\s?([km]))?${after}(?![\\p{L}\\p{N}%/:]|[.,]\\d|-\\d|\\s\\d{3}(?!\\d))`,
+    "giu",
+  );
+}
+const AMOUNT_IN_TEXT = amountPattern(false);
+const PERCENT_IN_TEXT = amountPattern(true);
+// A text that is only an amount, with spaces as thousands separators, such as "£ 40 000".
+const WHOLE_AMOUNT = /^(?:(?:GBP|USD|EUR)\s?|[£$€]\s?)?(\d{1,3}(?:[ ,]\d{3})+|\d+)(\.\d+)?(?:\s?([km]))?(?:\s?(?:GBP|USD|EUR))?$/iu;
+const MULTIPLIER: Readonly<Record<string, number>> = { k: 1_000, m: 1_000_000 };
+
+// The number of an amount match, in units of one hundredth, so that a decimal compares with no rounding error.
+function hundredths(digits: string, fraction: string | undefined, unit: string | undefined): number {
+  const whole = Number(digits.replace(/[ ,]/gu, "") + (fraction ?? ""));
+  return Math.round(whole * (MULTIPLIER[unit?.toLowerCase() ?? ""] ?? 1) * 100);
+}
+
+function provenNumber(texts: readonly string[], value: string, percent: boolean): string | null {
+  if (!PLAIN_VALUE.test(value)) return null;
+  const wanted = Math.round(Number(value) * 100);
+  for (const text of texts) {
+    const folded = foldWhiteSpace(text);
+    const whole = WHOLE_AMOUNT.exec(percent ? folded.replace(/\s?%$/u, "") : folded);
+    if (whole !== null && hundredths(whole[1]!, whole[2], whole[3]) === wanted) return `Code read the amount ${folded} as ${value}.`;
+    for (const match of text.matchAll(percent ? PERCENT_IN_TEXT : AMOUNT_IN_TEXT)) {
+      if (hundredths(match[1]!, match[2], match[3]) === wanted) return `Code read the amount ${match[0]} as ${value}.`;
+    }
+  }
+  return null;
+}
+
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const MONTH_NAME = "(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)";
+// The date forms that code reads (Nic, 2026-12-02). A form with digits reads day first, as the platform and the brokers
+// are UK (derived.ts, parseDate).
+const NUMERIC_DATE = /(?<![\p{N}/.-])(\d{1,2})([/.-])(\d{1,2})\2(\d{4})(?![\p{N}/-]|\.\d)/gu;
+const ISO_IN_TEXT = /(?<![\p{N}/.-])(\d{4})-(\d{2})-(\d{2})(?![\p{N}/-]|\.\d)/gu;
+const NAMED_DATE = new RegExp(`(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+${MONTH_NAME}\\.?\\s+(\\d{4})(?![\\p{L}\\p{N}])`, "giu");
+// Any text that looks like a date. A text with more of these than dates that code reads holds a date that code cannot
+// read, such as a two-digit year, a month before the day, or a year first with slashes. Then code gives no proof.
+const DATE_LIKE = [
+  /(?<![\p{N}])\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}(?![\p{N}])/gu,
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:\\d{1,2}(?:st|nd|rd|th)?\\s+)?${MONTH_NAME}\\.?,?\\s+(?:\\d{1,2}(?:st|nd|rd|th)?,?\\s+)?\\d{2,4}(?![\\p{L}\\p{N}])`, "giu"),
+];
+
+function isoDay(year: number, month: number, day: number): string | null {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (year < 1000 || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function monthOf(name: string): number {
+  const lower = name.toLowerCase();
+  return MONTHS.findIndex((month) => month.startsWith(lower.slice(0, 3))) + 1;
+}
+
+// The one date of the text that code reads, with the text as written, or null when the text holds no such date, more
+// than one date, or a date that code cannot read.
+function oneDate(text: string): { text: string; iso: string } | null {
+  const found: { text: string; iso: string | null }[] = [];
+  for (const match of text.matchAll(NUMERIC_DATE)) found.push({ text: match[0], iso: isoDay(Number(match[4]), Number(match[3]), Number(match[1])) });
+  for (const match of text.matchAll(ISO_IN_TEXT)) found.push({ text: match[0], iso: isoDay(Number(match[1]), Number(match[2]), Number(match[3])) });
+  for (const match of text.matchAll(NAMED_DATE)) found.push({ text: match[0], iso: isoDay(Number(match[3]), monthOf(match[2]!), Number(match[1])) });
+  const like = DATE_LIKE.reduce((count, pattern) => count + [...text.matchAll(pattern)].length, 0);
+  if (found.length !== 1 || like !== 1) return null;
+  const [date] = found as [{ text: string; iso: string | null }];
+  return date.iso === null ? null : { text: date.text, iso: date.iso };
+}
+
+function provenDate(texts: readonly string[], value: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
+  if (match === null || isoDay(Number(match[1]), Number(match[2]), Number(match[3])) === null) return null;
+  for (const text of texts) {
+    const date = oneDate(text);
+    if (date !== null && date.iso === value) return `Code read the date ${foldWhiteSpace(date.text)} as ${value}.`;
+  }
+  return null;
+}
+
+// The text with white space folded, case ignored, and the punctuation at each end removed.
+function plainText(text: string): string {
+  return foldWhiteSpace(text).toUpperCase().replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "");
+}
+
+function provenText(texts: readonly string[], value: string): string | null {
+  const plain = plainText(value);
+  if (plain === "") return null;
+  if (texts.some((text) => plainText(text) === plain)) return "Code folded the case, the white space, and the punctuation at each end.";
+  if (texts.some((text) => isTokenOf(value, text))) return "Code found the value as whole words of the fact.";
+  return null;
+}
+
+// The conversion text of a value that code proves from the texts of the fact: the fact value and each quote piece
+// (Task 9l, Nic, 2026-12-02). Null when code cannot prove it. The closed set:
+// - number: the value is a plain number that equals an amount of a text, after code removes a currency sign or code,
+//   thousands separators, spaces, and a zero decimal part. A k or m after the amount multiplies it. On a Percentage
+//   question, code also removes one trailing % (review O4);
+// - date: the value is yyyy-MM-dd, and a text holds one date that code reads as the same day: d/M/yyyy, d-M-yyyy,
+//   d.M.yyyy (day first), d Month yyyy with a full or short month name, or yyyy-MM-dd. A two-digit year or another
+//   order gives no proof;
+// - text: the value is a text after a fold of case, white space, and the punctuation at each end, or the value is a
+//   run of whole tokens of a text.
+export function provenConversion(kind: ProofKind, texts: readonly string[], value: string): string | null {
+  switch (kind) {
+    case "number":
+      return provenNumber(texts, value, false);
+    case "percent":
+      return provenNumber(texts, value, true);
+    case "date":
+      return provenDate(texts, value);
+    case "text":
+      return provenText(texts, value);
+  }
 }

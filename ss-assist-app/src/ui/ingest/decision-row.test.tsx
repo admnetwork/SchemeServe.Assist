@@ -466,3 +466,89 @@ describe("DecisionRow: the answer that puts the question in play", () => {
     expect(row.queryByRole("button", { name: /Show the fact/ })).toBeNull();
   });
 });
+
+// Task 9l: a value that code cannot prove shows in the box of its own control, preselected, with its own state. It is
+// not an answer until the person accepts or changes it.
+describe("DecisionRow with a value that code cannot prove", () => {
+  function view(control: "number" | "date" | "text") {
+    const row = makeRow({ name: "Unproven", text: "A synthetic question", control: control === "text" ? { kind: "text", multiline: false } : { kind: control } });
+    return {
+      ...manualRowView(row),
+      kind: "conversion" as const,
+      status: "derived-chose" as const,
+      open: true,
+      notes: ["The model's conversion: A synthetic step."],
+      derived: { value: control === "date" ? "2026-12-01" : "27000", computed: null, note: "The model's conversion: A synthetic step.", preselected: true, by: "model" as const },
+    };
+  }
+
+  it.each(["number", "date", "text"] as const)("shows the model's value in a %s box with the state, and gives no answer", (control) => {
+    const onAnswer = vi.fn();
+    const onAcceptClef = vi.fn();
+    render(<DecisionRow number={1} view={view(control)} values={{}} onAnswer={onAnswer} onAcceptClef={onAcceptClef} />);
+    const row = within(screen.getByRole("group", { name: "D1 Unproven" }));
+    expect(row.getByText("Conversion")).toBeTruthy();
+    expect(row.getByText("Not proven by code. Not accepted yet.")).toBeTruthy();
+    expect(row.getByText("The model's conversion: A synthetic step.")).toBeTruthy();
+    const input = row.getByLabelText("A synthetic question") as HTMLInputElement;
+    expect(input.value).toBe(control === "date" ? "2026-12-01" : "27000");
+    expect(input.className).toContain("decision-row__input--clef");
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.click(row.getByRole("button", { name: `Accept the model's value, ${input.value}` }));
+    expect(onAcceptClef).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Review of Task 9l: a composite question shows the model's value of each part and one Accept. A lookup that Assist
+// cannot read shows the model's value in its text box.
+describe("DecisionRow with a value that code cannot prove: composite and lookup", () => {
+  it("shows each part dashed and one Accept for all parts", () => {
+    const parts = [
+      { name: "CN_Firstname", part: "Firstname", label: "First name", required: true, control: { kind: "text" as const, multiline: false } },
+      { name: "CN_Surname", part: "Surname", label: "Surname", required: true, control: { kind: "text" as const, multiline: false } },
+    ];
+    const row = makeRow({ name: "CN", text: "Contact name", parts });
+    const onAcceptClef = vi.fn();
+    const view = {
+      ...manualRowView(row),
+      kind: "conversion" as const,
+      status: "derived-chose" as const,
+      open: true,
+      derived: { value: "Firstname: Jane, Surname: Doe", computed: null, note: "n", preselected: true, by: "model" as const, parts: [{ name: "CN_Firstname", value: "Jane" }, { name: "CN_Surname", value: "Doe" }] },
+    };
+    render(<DecisionRow number={1} view={view} values={{}} onAnswer={vi.fn()} onAcceptClef={onAcceptClef} />);
+    expect((screen.getByLabelText("Contact name, First name") as HTMLInputElement).value).toBe("Jane");
+    expect((screen.getByLabelText("Contact name, Surname") as HTMLInputElement).value).toBe("Doe");
+    const accepts = screen.getAllByRole("button", { name: /^Accept/ });
+    expect(accepts).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Accept the model's values, Firstname: Jane, Surname: Doe" }));
+    expect(onAcceptClef).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the other parts on the Accept when a part holds the person's answer", () => {
+    const parts = [
+      { name: "CN_Firstname", part: "Firstname", label: "First name", required: true, control: { kind: "text" as const, multiline: false } },
+      { name: "CN_Surname", part: "Surname", label: "Surname", required: true, control: { kind: "text" as const, multiline: false } },
+    ];
+    const row = makeRow({ name: "CN", text: "Contact name", parts });
+    const view = {
+      ...manualRowView(row),
+      kind: "conversion" as const,
+      status: "derived-chose" as const,
+      open: true,
+      derived: { value: "Firstname: Jane, Surname: Doe", computed: null, note: "n", preselected: true, by: "model" as const, parts: [{ name: "CN_Firstname", value: "Jane" }, { name: "CN_Surname", value: "Doe" }] },
+    };
+    render(<DecisionRow number={1} view={view} values={{ CN_Firstname: "Janet" }} onAnswer={vi.fn()} onAcceptClef={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Accept the model's values for the other parts, Firstname: Jane, Surname: Doe" })).toBeTruthy();
+  });
+
+  it("shows the model's value in the text box of a lookup with no id", () => {
+    const row = makeRow({ name: "Trade", text: "Trade", control: { kind: "lookup", lookupId: null } });
+    const view = { ...manualRowView(row), kind: "conversion" as const, status: "derived-chose" as const, open: true, derived: { value: "Bakery", computed: null, note: "n", preselected: true, by: "model" as const } };
+    const onAcceptClef = vi.fn();
+    render(<DecisionRow number={1} view={view} values={{}} onAnswer={vi.fn()} onAcceptClef={onAcceptClef} />);
+    expect((screen.getByLabelText("Trade") as HTMLInputElement).value).toBe("Bakery");
+    fireEvent.click(screen.getByRole("button", { name: "Accept the model's value, Bakery" }));
+    expect(onAcceptClef).toHaveBeenCalledTimes(1);
+  });
+});
