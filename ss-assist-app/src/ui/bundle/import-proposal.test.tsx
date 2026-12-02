@@ -8,7 +8,7 @@ import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type
 import { addDoneBatch, addEntry, emptyImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
 import { validateProposal } from "../../domain/validate-proposal";
-import { ImportPanel, mappingReply, proposalReply } from "./ImportPanel";
+import { IMPORT_TEXT, ImportPanel, mappingReply, proposalReply } from "./ImportPanel";
 import { ImportProposal } from "./ImportProposal";
 import { MappingReview } from "./MappingReview";
 
@@ -442,5 +442,55 @@ describe("The read of the scheme insurers of a later batch", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read again" }));
     expect(readLater).toHaveBeenCalledTimes(2);
     expect(readLater).toHaveBeenLastCalledWith(70002);
+  });
+
+  it("offers a new import map, not Read again, when the scheme of the map is gone from the target", () => {
+    const map = addDoneBatch(
+      addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: 70002, how: "created" }),
+      { file: "rules-1.json", sha256: "0" },
+    );
+    const forget = vi.fn();
+    const byUnit = new Map(MANIFEST.units.map((unit) => [unitKeyText(unit), unit.batch]));
+    const files = new Map(MANIFEST.batches.map((batch) => [batch.file, encodeBatchFile(MANIFEST.bundleId, batch.file, RECORDS.filter(({ unit }) => byUnit.get(unitKeyText(unit)) === batch.file))]));
+    const runner = {
+      state: { status: "idle" as const },
+      map,
+      saved: true,
+      missing: [],
+      mapFile: undefined,
+      later: { status: "failed" as const, schemeId: 70002, gone: true, reason: "Assist could not read scheme 70002 on the target. SchemeServe returned status 404." },
+      show: () => {},
+      readLater: vi.fn(async () => {}),
+      start: async () => undefined,
+      recreate: async () => undefined,
+      download: () => {},
+      downloadResult: () => {},
+      forget,
+    };
+    render(
+      <ImportPanel
+        environment="dev"
+        state={{ status: "checked", files, check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-11-30T10:00:00Z" } as never}
+        onLoad={() => {}}
+        mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
+        review={reviewOf([...RESOLVING])}
+        onMap={() => {}}
+        onChoose={() => {}}
+        accountId={4471}
+        runner={runner as never}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe(IMPORT_TEXT.schemeGone(70002, "dev"));
+    const row = within(alert.parentElement as HTMLElement);
+    expect(row.queryByRole("button", { name: "Read again" })).toBeNull();
+    fireEvent.click(row.getByRole("button", { name: "Start a new import map" }));
+    expect(forget).not.toHaveBeenCalled();
+    fireEvent.click(row.getByRole("button", { name: "Confirm: forget this import map in this browser" }));
+    expect(forget).toHaveBeenCalledTimes(1);
+    // The built proposal goes, so that the person builds it again with the new import map.
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Build the proposal" })).toBeTruthy();
   });
 });

@@ -64,7 +64,7 @@ export type MapFileNote = { ok: boolean; text: string };
 export const MAP_FILE_MAX_BYTES = 5 * 1024 * 1024;
 
 // The read of the insurers of the scheme of a later batch (review R3).
-export type LaterRead = { status: "reading"; schemeId: number } | { status: "ready"; schemeId: number; insurers: number[] } | { status: "failed"; schemeId: number; reason: string };
+export type LaterRead = { status: "reading"; schemeId: number } | { status: "ready"; schemeId: number; insurers: number[] } | { status: "failed"; schemeId: number; reason: string; gone?: boolean };
 
 export const MAP_FILE_TEXT = {
   tooLarge: "This file is larger than 5 MB, so it is not an import map of Assist. Assist did not read it.",
@@ -135,7 +135,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     async (schemeId: number): Promise<void> => {
       setLater({ status: "reading", schemeId });
       const read = await readSchemeInsurers(queue.reads({ isCurrent: () => true }), schemeId);
-      setLater(read.ok ? { status: "ready", schemeId, insurers: read.ids } : { status: "failed", schemeId, reason: read.reason });
+      setLater(read.ok ? { status: "ready", schemeId, insurers: read.ids } : { status: "failed", schemeId, reason: read.reason, gone: read.gone });
     },
     [queue],
   );
