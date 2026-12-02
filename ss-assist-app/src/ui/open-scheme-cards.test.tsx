@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import rulesRaw from "../../test/fixtures/rules/scheme-rules.json?raw";
@@ -15,6 +16,7 @@ import { ContextPart } from "./ContextPart";
 import { DebugProvider } from "./debug";
 import { SchemeSourceRow } from "./parts/SchemeSourceRow";
 import { SourceReaderProvider } from "./parts/source-reader";
+import { SOURCE_VIEWER_TEXT } from "./parts/viewer-pages";
 
 // Task 20 of slice 7 (Nic, 2026-12-02): the open-scheme row has a card for the insurers, the rules, the endorsements,
 // the lookups that the set names, and the document templates. Each card reads nothing until the person presses Show,
@@ -42,7 +44,7 @@ function validSet(): Record<string, unknown> {
   return JSON.parse(validRaw) as Record<string, unknown>;
 }
 
-// The fixture set with a lookup question that names lookup 12, and a validator text that names lookup 13.
+// The fixture set with a lookup question that names lookup 12, and a cascade question that names lookup 13.
 function setWithLookups(): QuestionSet {
   const raw = validSet() as { questionPages: { questions: Record<string, unknown>[] }[] };
   const question = raw.questionPages[0]!.questions[0]!;
@@ -88,18 +90,25 @@ function noRoute(url: string): Response {
   throw new Error(`no route for ${url}`);
 }
 
-function renderRow(handler: FetchHandler, options: { debug?: boolean; set?: QuestionSet | null; onRules?: () => void } = {}) {
+type RowOptions = { debug?: boolean; set?: QuestionSet | null; onRules?: () => void; strict?: boolean; reads?: Source[] };
+
+function renderRow(handler: FetchHandler, options: RowOptions = {}) {
   const fake = fakeFetch(handler);
   const storage = { getItem: () => String(options.debug ?? false), setItem: () => {} };
-  render(
+  const set = options.set === null ? undefined : (options.set ?? setWithLookups());
+  // A marker stands in for the tree, so a test can check that the cards are below it.
+  const tree = <div data-testid="tree-marker" />;
+  const page = (
     <DebugProvider available storage={storage}>
       <SourceReaderProvider session={devSession()} fetch={fake.fetch} onSessionEnded={vi.fn()}>
         <ul>
-          <SchemeSourceRow name={SCHEME_NAME} schemeId={SCHEME_ID} set={options.set === null ? undefined : (options.set ?? setWithLookups())} reads={READS} onRules={options.onRules} />
+          <SchemeSourceRow name={SCHEME_NAME} schemeId={SCHEME_ID} set={set} tree={tree} reads={options.reads ?? READS} onRules={options.onRules} />
         </ul>
       </SourceReaderProvider>
-    </DebugProvider>,
+    </DebugProvider>
   );
+  // StrictMode mounts each component twice, as pnpm dev does (src/ui/main.tsx).
+  render(options.strict ? <StrictMode>{page}</StrictMode> : page);
   return { calls: fake.calls };
 }
 
@@ -117,14 +126,31 @@ describe("the configuration cards of the open scheme", () => {
     const list = screen.getByRole("list", { name: "Scheme configuration" });
     expect(cardList().getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual(CARDS);
     // Below the tree of the row.
-    const tree = screen.queryByRole("group", { name: "Question-set pages" });
-    if (tree) expect(tree.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const tree = screen.getByTestId("tree-marker");
+    expect(tree.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     for (const name of CARDS) {
       const item = within(card(name));
       expect(item.queryByText(/read \d\d:\d\d:\d\d/)).toBeNull();
       expect(item.queryByText(/\d/)).toBeNull();
       expect(item.getByText(/Show reads/)).toBeTruthy();
       expect(item.getByRole("button", { name: `Show ${name}` }).getAttribute("aria-expanded")).toBe("false");
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("sends no request under StrictMode, which mounts the row twice", () => {
+    const { calls } = renderRow(noRoute, { strict: true });
+    expect(cardList().getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual(CARDS);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("reads nothing for a scheme read on another environment, and says why", () => {
+    const labs = READS.map((source) => ({ ...source, environment: "labs" as const }));
+    const { calls } = renderRow(noRoute, { reads: labs });
+    for (const name of ["Insurers", "Lookups"]) {
+      const item = card(name);
+      fireEvent.click(within(item).getByRole("button", { name: `Show ${name}` }));
+      expect(within(item).getByText(SOURCE_VIEWER_TEXT.otherEnvironment("labs", "dev"))).toBeTruthy();
     }
     expect(calls).toHaveLength(0);
   });
@@ -332,6 +358,9 @@ describe("the open of a scheme with the configuration cards", () => {
   it("sends the 2 reads of the open for the Published version, and the cards add none", async () => {
     const { api, before } = await openScheme("Published");
     expect(openRequests(api, before)).toEqual([`GET /schemes/${SCHEME_ID}`, `GET /questionsets/scheme/${SCHEME_ID}/published`]);
+    // No late request follows.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(openRequests(api, before)).toHaveLength(2);
     expect(cardList().getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual(CARDS);
   });
 });
