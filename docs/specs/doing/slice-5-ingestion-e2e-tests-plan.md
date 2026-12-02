@@ -183,6 +183,7 @@ Notes from the Task 28 review: the model adapter turns each error into a fixed m
 - [ ] The live tier result of case 16837811 is recorded in `docs/model-results.md` as counts and decision kinds only, with no client data (spec success criteria 4 and 5).
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic runs the capture on both cases, then reviews both baselines.
+Note from the Task 29 review: the error text of a failed model call is cleaned of credentials, not of case data. It reaches the `expect` message, so it lands in `e2e/test-results/` and `e2e/playwright-report/`. Those folders are gitignored, but they are outside `inputs/`. Before a real entry runs, keep the error texts in `run.json` only, and print only a count in the `expect` message. Do the same for traces of a failed run.
 **Dependencies:** Task 30.
 **Files likely touched:** `e2e/scripts/capture.mjs`, `e2e/helpers/capture-filter.ts`, `e2e/helpers/corpus.ts`, `package.json`, `docs/model-results.md`.
 **Estimated scope:** Medium.
