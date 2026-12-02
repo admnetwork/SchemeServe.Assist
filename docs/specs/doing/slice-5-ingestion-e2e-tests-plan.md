@@ -1,0 +1,213 @@
+---
+cardLabel: S5
+type: Guide
+title: "Plan: Slice 5, ingestion end-to-end tests"
+description: Ordered tasks with acceptance criteria for the ingestion e2e tests. A walking skeleton that reaches the transcript snapshot first, then the decision signature, the recorder, the live tier, the replay tier, the real corpus, and the synthetic layout entries.
+tags: [plan, slice-5, ingestion, testing, playwright, e2e]
+timestamp: 2026-12-02T00:00:00Z
+---
+
+# Plan: Slice 5, ingestion end-to-end tests
+
+Status: approved by Nic, 2026-12-02.
+Spec: [Slice 5, ingestion end-to-end tests](slice-5-ingestion-e2e-tests.md), card Sch-9530. The plan of record is this file. `/build` reads it directly.
+The task numbers continue after Task 25 of the [quote request input plan](slice-5-quote-request-input-plan.md), so the card labels do not overlap.
+
+All commands run in `ss-assist-app/`. Each task ends with `pnpm test` and `pnpm build` passing. From Task 26, each task also ends with `pnpm e2e` passing.
+
+## Overview
+
+Playwright drives the real UI in Chromium against a local e2e Worker. Strict mocks answer every SchemeServe call. The e2e Worker replaces `env.AI` with a binding that records live replies or replays recorded replies. The replay tier checks the PDF transcript and the decision signature against approved snapshots. The live tier runs one entry N times against Workers AI and fails on any change in the signature.
+
+## Architecture decisions
+
+- **Replace the binding, not the adapter.** `src/worker/model.ts` and `decision.ts` call `env.AI.run`. `e2e/worker.ts` calls the real `fetch` of `src/worker/index.ts` with `env.AI` replaced. The adapter, its effort rules, and its reply checks run as in production. Production code does not change.
+- **Local `wrangler dev`, not `--remote`.** A remote Worker cannot reach the recorder on localhost. Local `wrangler dev` with the keychain token reaches Workers AI, as `pnpm dev` does (`scripts/dev-env.mjs`). The live tier reuses that token lookup. The replay tier needs no token.
+- **Local dev mode for access.** On loopback with `DEPLOYMENT_ENV` `dev`, the Worker skips the access check (`isLocalDev`, `src/worker/access.ts:33`). The tests sign in with the tool's own login. A mock answers the token request with a fake token, as `fakeAccessToken` in `test/fake-fetch.ts` builds one. No real token exists in a test.
+- **The signature comes from the copy of the review.** The test clicks "Copy the review as text" and reads the clipboard. The clipboard permission is granted, as in the Mono config. `e2e/helpers/signature.ts` parses that text (`src/ui/ingest/review-text.ts` writes it). It needs no hook in production code. A change to `review-text.ts` must keep the parser test green.
+- **Serve the built UI from the e2e Worker.** `pnpm build` writes `dist/`, and `e2e/wrangler.toml` serves it as `ASSETS`. Vite does not run in the tests.
+- **A synthetic scheme from builders.** The synthetic corpus uses question sets that `test/question-set-builder.ts` and `test/property-owners-set.ts` build, written out as mock JSON. The E3 question set is in `inputs/`, so the synthetic corpus does not use it.
+- **One recorder for record and replay.** `e2e/recorder/` is a small Node HTTP server on 127.0.0.1 that the Playwright global setup starts. In record mode it writes each call to the run folder. In replay mode it serves the entry's `recordings/`. It answers only on loopback.
+
+## Dependency graph
+
+```
+Task 26 harness, e2e Worker, first entry to the transcript snapshot
+   └── Task 27 decision signature (pure, vitest)
+          └── Task 28 recorder and the record and replay binding
+                 └── Task 29 live tier on the first synthetic entry, baseline command
+                        └── Task 30 replay tier: signature and stale recording
+                               ├── Task 31 capture, and the two real entries
+                               ├── Task 32 synthetic entries for the text layouts
+                               │      └── Task 33 synthetic entry for the vision fallback
+                               └── Task 34 docs
+```
+
+Tasks 31, 32, and 34 can run in any order after Task 30.
+
+## Task list
+
+### Phase 1: Walking skeleton
+
+#### Task 26: Harness, e2e Worker, and the first transcript snapshot
+
+**Description:** Add `e2e/playwright.config.ts` with a `setup` project and a `chromium` project, `e2e/wrangler.toml` (local only, no route, `DEPLOYMENT_ENV` `dev`, `ASSETS` from `dist/`), and `e2e/worker.ts`. In this task, the `env.AI` binding of the e2e Worker refuses each call with `no-recording`. Add the strict mock router in `e2e/helpers/mocks.ts`. It reads `mocks/*.json` in the Mono shape `{ openapi: { route, method }, data }` and aborts each SchemeServe request that matches no mock. A failed test lists the URL. Add the Mono page object layout for the sign-in panel and the drop zone (`components/`, `actions/`, `tasks/`). Add the first synthetic entry `e2e/corpus/presentation/`: the PDF from `presentationPdf()` in `test/pdf-fixture.ts`, a synthetic question set, and the mocks that the ingestion start reads. Find that list of reads from `src/client/` and the ingestion start in `src/ui/ingest/useIngest.ts`. `e2e/tests/ingest/replay.spec.ts` signs in, drops the PDF, opens the submission source, and asserts its text against `transcript.txt`. Add `pnpm e2e` and `pnpm e2e:transcript <entry-id>`. Add `e2e/` to the excludes of `scripts/copy-files.sh`. Add `e2e/test-results/` and `e2e/playwright-report/` to `.gitignore`. Install Chromium with `npx playwright install chromium`.
+
+**Acceptance criteria:**
+- [ ] `pnpm e2e` passes offline from a clean build, and the run makes no request outside loopback.
+- [ ] A change to one character of `transcript.txt` fails the test with a diff.
+- [ ] A SchemeServe request with no mock fails the test and names the URL.
+- [ ] `scripts/copy-files.test.mjs` proves that the copy leaves out `e2e/`.
+
+**Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic runs `pnpm e2e` and opens the HTML report. Spec success criterion 1 for one entry.
+**Dependencies:** None.
+**Files likely touched:** `e2e/playwright.config.ts`, `e2e/wrangler.toml`, `e2e/worker.ts`, `e2e/helpers/mocks.ts`, `e2e/components/ingest/*`, `e2e/tests/ingest/replay.spec.ts`, `e2e/corpus/presentation/*`, `package.json`, `scripts/copy-files.sh`.
+**Estimated scope:** Large. If the page objects and the mocks need more than one session, split the mock router into its own task first.
+
+#### Task 27: The decision signature
+
+**Description:** `e2e/helpers/signature.ts` gives `signatureOf(reviewText)` and `diffSignatures(a, b)`. The signature holds the items of the spec, in a stable sort: each decision with its kind, question name, value, and value source; each body answer; the pages not read with the reason; the pages the vision model read; and the drop counts by reason. It leaves out the decision numbers, the durations, the Clef score, and free text that the model writes. Vitest tests it with text that `reviewText` builds from `src/domain/ingest/sample-review.ts` and the fixtures of `src/ui/ingest/review-text.test.ts`. Add `e2e/**/*.test.ts` to the `include` list of `vitest.config.ts`.
+
+**Acceptance criteria:**
+- [ ] Two review texts that differ only in decision numbers, order, durations, Clef scores, or conversions give equal signatures.
+- [ ] A change of one decision value, one value source, or one decision kind gives a diff that names that decision by its question name.
+- [ ] The parser refuses a text that it cannot read, with the line number. It never skips a line in silence.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 26 (the `e2e/` folder and the vitest include).
+**Files likely touched:** `e2e/helpers/signature.ts`, `e2e/helpers/signature.test.ts`, `vitest.config.ts`.
+**Estimated scope:** Small.
+
+### Checkpoint: after Tasks 26 and 27
+
+- [ ] `pnpm test`, `pnpm build`, and `pnpm e2e` pass.
+- [ ] Nic runs the skeleton and agrees with the page object layout before more specs use it.
+
+### Phase 2: Record, live, and replay
+
+#### Task 28: The recorder and the record and replay binding
+
+**Description:** `e2e/recorder/` gives a loopback HTTP server with two modes. `e2e/worker.ts` gives an `env.AI` binding for each mode. Each call has a key: the call kind, the unit or the page, and a SHA-256 hash of the request (model, messages, schema, effort). The record binding calls the real `env.AI`, then posts the request, the key, and the raw reply to the recorder. The replay binding asks the recorder for the key. When no recording has the key, the reply names which part changed: the system prompt, the transcript, or the curated context. The replay binding then gives an error that the test reports as "stale recording". It never calls the real `env.AI`. Vitest tests the key, the hash, the stale-part report, and the recorder, with `FakeAi` from `test/fake-ai.ts`.
+
+**Acceptance criteria:**
+- [ ] The same request gives the same key in two runs. A change to the effort, the schema, or one character of a message changes the hash.
+- [ ] The stale-part report names the system prompt, the transcript, or the context, with tests for each.
+- [ ] The recorder refuses a request that does not come from loopback, and writes no header to disk.
+
+**Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`.
+**Dependencies:** Task 26.
+**Files likely touched:** `e2e/recorder/server.ts`, `e2e/recorder/key.ts`, `e2e/worker.ts`, `e2e/global-setup.ts`, tests.
+**Estimated scope:** Medium.
+
+#### Task 29: Live tier on the first synthetic entry
+
+**Description:** `e2e/tests/ingest/live.spec.ts` runs one entry N times in sequence, with the record binding and the keychain token from `scripts/dev-env.mjs`. Each run writes its recordings and its signature to `inputs/e2e-runs/<date>/<entry-id>/run-<n>/`. The test asserts that each signature is equal to `baseline.json`. On a failure, the report shows the diff for each failed run, and the first key whose reply differs between two runs. Add `pnpm e2e:live <entry-id>` and `pnpm e2e:baseline <entry-id> --from <run-folder>`. The `chromium` project of `pnpm e2e` leaves out `live.spec.ts`. The agent runs the first live run on `presentation` and Nic approves its baseline.
+
+**Acceptance criteria:**
+- [ ] `pnpm e2e:live presentation` completes 3 runs and writes 3 run folders.
+- [ ] With a baseline that differs in one decision, the report names that decision and the first differing model call by its key.
+- [ ] With no keychain token, `pnpm e2e:live` stops before it starts a browser and says why.
+- [ ] `pnpm e2e` never makes a live model call.
+
+**Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: the agent runs `pnpm e2e:live presentation` once, at low load, and Nic approves `e2e/corpus/presentation/baseline.json`.
+**Dependencies:** Tasks 27 and 28.
+**Files likely touched:** `e2e/tests/ingest/live.spec.ts`, `e2e/tasks/ingest/runIngestion.ts`, `e2e/helpers/report.ts`, `e2e/scripts/baseline.mjs`, `package.json`, `e2e/playwright.config.ts`.
+**Estimated scope:** Medium.
+
+#### Task 30: Replay tier: signature and stale recording
+
+**Description:** Add `pnpm e2e:live <entry-id> --update-recordings`. It copies the recordings of the first run whose signature matches the baseline into the entry's `recordings/`. It copies nothing when no run matches. `replay.spec.ts` runs each entry with the replay binding and asserts the transcript, then the signature, then that every SchemeServe call matched a mock. The `presentation` entry gets its recordings from the run that Nic approved in Task 29.
+
+**Acceptance criteria:**
+- [ ] `pnpm e2e` passes on `presentation` offline, in seconds, and gives the same result in 5 runs in a row.
+- [ ] A change to one rule of the extract-facts prompt fails the replay test with "stale recording" and names the system prompt (spec success criterion 3).
+- [ ] A change in `src/domain/ingest/pdf-layout.ts` that alters the transcript fails the transcript assertion first (spec success criterion 2).
+- [ ] `--update-recordings` with no matching run changes no file.
+
+**Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic makes a small prompt change on a branch and sees the stale recording report.
+**Dependencies:** Task 29.
+**Files likely touched:** `e2e/tests/ingest/replay.spec.ts`, `e2e/scripts/update-recordings.mjs`, `e2e/corpus/presentation/recordings/*`, `package.json`.
+**Estimated scope:** Medium.
+
+### Checkpoint: after Tasks 28 to 30
+
+- [ ] `pnpm test`, `pnpm build`, and `pnpm e2e` pass.
+- [ ] The full loop works on one entry: live run, baseline approval, recording update, replay.
+- [ ] Nic reviews before the corpus grows.
+
+### Phase 3: Corpus
+
+#### Task 31: Capture, and the two real entries
+
+**Description:** Add `pnpm e2e:capture <entry-id> --env <dev|labs|beta>`. It opens a headed browser on the UI that `pnpm dev` serves. Nic signs in and runs the ingestion. The capture saves each SchemeServe GET reply to `inputs/e2e-corpus/<entry-id>/mocks/` in the Mono shape, aborts each write request, and writes no token, no cookie, and no header. It refuses `live`. The corpus loader reads `inputs/e2e-corpus/` when `ASSIST_E2E_CORPUS` includes `real`. Nic captures case 16837811 and case 16846058. The agent then runs the live tier on each (decision 5 of the spec), and Nic approves each baseline.
+
+**Acceptance criteria:**
+- [ ] Vitest tests that the capture filter keeps GET replies only, aborts writes, and removes every header.
+- [ ] With `ASSIST_E2E_CORPUS=synthetic,real`, `pnpm e2e` runs the real entries. Without it, `pnpm e2e` does not read `inputs/`.
+- [ ] `git status` shows no file from `inputs/` after a capture and a run.
+- [ ] The live tier result of case 16837811 is recorded in `docs/model-results.md` as counts and decision kinds only, with no client data (spec success criteria 4 and 5).
+
+**Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic runs the capture on both cases, then reviews both baselines.
+**Dependencies:** Task 30.
+**Files likely touched:** `e2e/scripts/capture.mjs`, `e2e/helpers/capture-filter.ts`, `e2e/helpers/corpus.ts`, `package.json`, `docs/model-results.md`.
+**Estimated scope:** Medium.
+
+#### Task 32: Synthetic entries for the text layouts
+
+**Description:** Add one synthetic entry for each layout kind that the transcript rules of slice 5 name and that the text layer reads: a Yes and No column table of tick boxes, a wrapped label with a box at the midpoint (Task 9m), PDF form fields (Task 18d), a claims table with wrapped cells, and an "of which" sub-limit. Each PDF comes from `pdfOf` in `test/pdf-fixture.ts` with made-up values only. When a builder exists in `test/pdf-fixture.ts`, reuse it. Each entry gets a live run, a baseline that Nic approves, and its recordings.
+
+**Acceptance criteria:**
+- [ ] `pnpm e2e` passes on each new entry offline.
+- [ ] `e2e/corpus/README.md` lists each entry with its layout kind and the slice 5 task that the layout comes from.
+- [ ] No value in an entry comes from a file in `inputs/`.
+
+**Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic approves each baseline.
+**Dependencies:** Task 30.
+**Files likely touched:** `e2e/corpus/<entry-id>/*` for each entry, `e2e/corpus/README.md`, `test/pdf-fixture.ts`.
+**Estimated scope:** Medium. If the builders need more than small additions, split the entries into two tasks.
+
+#### Task 33: Synthetic entry for the vision fallback
+
+**Description:** Add one entry with a page that the text layer does not read, so the read-page call goes to the vision model. The key of a read-page call holds the page number and the hash of the page image. The signature holds "Read from an image" and the "checked" or "not checked" state of that page.
+
+**Acceptance criteria:**
+- [ ] The replay test of this entry replays the read-page call and passes offline.
+- [ ] A change to the page render that changes the image fails the test with "stale recording" and names the page.
+
+**Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic approves the baseline.
+**Dependencies:** Task 32.
+**Files likely touched:** `e2e/corpus/<entry-id>/*`, `e2e/recorder/key.ts`, `test/pdf-fixture.ts`.
+**Estimated scope:** Small.
+
+#### Task 34: Docs
+
+**Description:** Add an "End-to-end tests" section to `docs/testing-patterns.md`: the two tiers, the corpus layout, the commands, when to run the live tier, and how a baseline update works. Add the `pnpm e2e` commands to the Common Commands of `CLAUDE.md` and to `ss-assist-app/README.md`. Add the page to `docs/index.md` when the section changes its scope. Move the spec and this plan to `docs/specs/done/` when Nic accepts the slice.
+
+**Acceptance criteria:**
+- [ ] A developer can add a synthetic entry from the docs alone.
+- [ ] `/harness-audit` reports no new drift.
+
+**Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`.
+**Dependencies:** Task 30.
+**Files likely touched:** `docs/testing-patterns.md`, `CLAUDE.md`, `ss-assist-app/README.md`, `docs/index.md`.
+**Estimated scope:** Small.
+
+### Checkpoint: complete
+
+- [ ] All spec success criteria are met.
+- [ ] Nic accepts the slice in the UI and in the Playwright report.
+
+## Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| The clipboard read is not reliable in headless Chromium. | Medium | Grant `clipboard-read`, as the Mono config does. If it still fails, ask Nic for a test id on a hidden copy of the text (spec boundary: ask first). |
+| The review copy changes its wording often. | Medium | The parser fails loudly on a line that it cannot read. A change to `review-text.ts` updates the parser test in the same commit. |
+| A prompt change makes every recording stale at once. | Medium | This is the intended signal. The live tier runs only on the affected entries, at low load, one at a time. |
+| The live tier shows variance on most runs. | High | That is the measurement that the spec asks for. A later spec tests a seed or temperature 0 (decision 6). |
+| A local `wrangler dev` cannot reach the AI binding with the e2e config. | Medium | Task 26 uses replay only. Task 29 proves the live binding first. Fall back to the `pnpm dev` config with a different entry point if needed. |
+| The real corpus leaks into a commit. | High | `inputs/*` is in `.gitignore`. Task 31 checks `git status` after a capture and a run. |
+
+## Open questions
+
+None.
