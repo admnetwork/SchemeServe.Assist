@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && (test ! -d e2e || tsc --noEmit -p e2e)",
     "build:dev": "npm run build && wrangler deploy --env dev --dry-run --outdir .wrangler/ci-dev",

@@ -1,7 +1,8 @@
 {
   // The type check of the e2e tests (slice 5 Task 26). It adds the Node types, which the Playwright harness and the
-  // corpus loader need. The root tsconfig.json leaves e2e/ out, so the Node types never reach the program of src/.
-  // pnpm typecheck runs both programs.
+  // corpus loader need. The root tsconfig.json leaves e2e/ out. The Node types still reach the program of src/, because
+  // the declaration file of vite references them. So src/node-free.test.ts refuses Node in the source files of src/.
+  // pnpm typecheck and pnpm build run both programs.
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "types": ["vite/client", "node"]
