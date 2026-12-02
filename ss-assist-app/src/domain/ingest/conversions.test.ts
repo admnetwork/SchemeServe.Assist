@@ -230,6 +230,7 @@ describe("provenConversion", () => {
       ["40000", "£40k"],
       ["1500000", "£1.5m"],
       ["2500.5", "$2,500.50"],
+      ["1250000", "£ 1 250 000"],
       ["12", "Staff: 12 employees"],
       ["1990", "Built in 1990"],
     ])("proves %s from %s", (value, text) => {
@@ -254,9 +255,19 @@ describe("provenConversion", () => {
       ["12", "12/05/2026"],
       ["1", "1,5"],
       ["", "£40,000"],
+      // Review of Task 9l: a number that is a part of a number with space groups.
+      ["250", "£ 1 250 000"],
+      ["1", "Turnover £ 1 250 000 last year"],
+      ["250", "Turnover £ 1 250 000 last year"],
     ])("refuses %s for %s", (value, text) => {
       expect(provenConversion("number", [text], value)).toBeNull();
     });
+  });
+
+  it("removes one trailing % only for a percent", () => {
+    expect(provenConversion("percent", ["Rate: 15%"], "15")).toBe("Code read the amount 15% as 15.");
+    expect(provenConversion("percent", ["15 %"], "15")).toEqual(expect.any(String));
+    expect(provenConversion("number", ["Rate: 15%"], "15")).toBeNull();
   });
 
   describe("date", () => {

@@ -155,6 +155,7 @@ export const DECISION_TEXT = {
   conversionKind: "Conversion",
   unprovenChose: UNPROVEN_NOTE,
   acceptUnproven: (value: string) => `Accept the model's value, ${value}`,
+  acceptUnprovenParts: (value: string) => `Accept the model's values, ${value}`,
   conventionChose: "Convention. Not accepted yet.",
   conventionMark: "Convention",
   conventionNote: (value: string, basis: string) => `Convention: ${value}. Basis: ${basis}`,
@@ -344,6 +345,13 @@ function proposalOf(row: { kind: DecisionKind; clef: ClefView | null; derived?: 
   return null;
 }
 
+// The model's value of one part of a composite question that code cannot prove (review of Task 9l), or null.
+function partProposal(row: DecisionView, part: RowPart): Proposal | null {
+  if (row.kind !== "conversion" || row.status !== "derived-chose") return null;
+  const given = row.derived?.parts?.find((item) => item.name === part.name);
+  return given === undefined ? null : { option: given.value, preselected: true, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptUnproven };
+}
+
 // True when the control of the part shows a proposal itself: an option list, or the read options of a data lookup.
 function showsProposal(part: RowPart, lookup: LookupState | undefined): boolean {
   return part.control.kind === "options" || (part.control.kind === "lookup" && part.control.lookupId !== null && lookup?.kind === "read");
@@ -433,9 +441,8 @@ function OptionControl({ label, name, value, options, onAnswer, clef = null, lab
   );
 }
 
-// A text control. proposal is a value that code worked out for a number question (Task 9x), or the model's value that
-// code cannot prove (Task 9l): while the person has not answered, the box shows it with a dashed outline and its mark, with an Accept button. To show it is not to accept it:
-// the answer stays empty. An edit of the box is the person's own value.
+// A text control. proposal is a value that code worked out (Task 9x) or the model's value (Task 9l). While the person has
+// not answered, the box shows it dashed with its mark and Accept. The answer stays empty. An edit is the person's value.
 function TextControl({ label, name, value, kind, onAnswer, proposal = null, onAccept }: { label: string; name: string; value: string; kind: "date" | "number" | "text" | "multiline"; onAnswer: (name: string, value: string) => void; proposal?: Proposal | null; onAccept?: () => void }) {
   const dashed = proposal !== null && value === "";
   const box = dashed ? "decision-row__input decision-row__input--clef" : "decision-row__input";
@@ -501,11 +508,13 @@ function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels
     return <OptionControl label={label} name={part.name} value={value} options={control.options} onAnswer={onAnswer} clef={clef} labels={labels} onAcceptClef={onAcceptClef} />;
   }
   if (control.kind === "lookup") {
+    // The text box of a lookup that Assist cannot read shows the model's value too (Task 9l).
+    const fallback = derivedInBox && anyBox ? clef : null;
     if (control.lookupId === null) {
       return (
         <>
           <p className="decision-row__note">{DECISION_TEXT.noLookupId}</p>
-          <TextControl label={label} name={part.name} value={value} kind="text" onAnswer={onAnswer} />
+          <TextControl label={label} name={part.name} value={value} kind="text" onAnswer={onAnswer} proposal={fallback} onAccept={onAcceptClef} />
         </>
       );
     }
@@ -514,7 +523,7 @@ function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels
       return (
         <>
           <p className="decision-row__note">{lookup.text}</p>
-          <TextControl label={label} name={part.name} value={value} kind="text" onAnswer={onAnswer} />
+          <TextControl label={label} name={part.name} value={value} kind="text" onAnswer={onAnswer} proposal={fallback} onAccept={onAcceptClef} />
         </>
       );
     }
@@ -663,11 +672,11 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
                 label={part.label === null ? label : `${label}, ${part.label}`}
                 value={values[part.name] ?? ""}
                 lookup={lookup}
-                clef={onePart ? proposalOf(row) : null}
+                clef={onePart ? proposalOf(row) : partProposal(row, part)}
                 labels={row.labels}
                 choices={onePart ? row.choices : undefined}
                 onAcceptClef={onePart ? onAcceptClef : undefined}
-                derivedInBox={onePart && row.status === "derived-chose" && row.derived?.preselected === true}
+                derivedInBox={row.status === "derived-chose" && row.derived?.preselected === true && (onePart || row.derived.parts !== undefined)}
                 anyBox={row.kind === "conversion"}
                 onAnswer={(name, value) => {
                   onAnswer(name, value);
@@ -689,6 +698,14 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
               </div>
             );
           })}
+        </div>
+      )}
+      {/* The parts of a composite question share one Accept for the model's values (review of Task 9l). */}
+      {row.status === "derived-chose" && row.derived?.parts !== undefined && !onePart && onAcceptClef !== undefined && (
+        <div className="decision-row__controls">
+          <button type="button" className="small-button" aria-label={DECISION_TEXT.acceptUnprovenParts(row.derived.value)} onClick={onAcceptClef}>
+            {DECISION_TEXT.accept}
+          </button>
         </div>
       )}
       {/* A text, number, date, or tick control cannot show a convention, so the row gives its own Accept (Task 9u). */}

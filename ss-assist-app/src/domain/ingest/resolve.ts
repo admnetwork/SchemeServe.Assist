@@ -3,7 +3,7 @@ import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
 import { isNumberControl, isTickMarks, TICK_READING_NOTE, type AnswerPick, type CheckedMapping, type OfWhichBlock } from "./check-mapping";
-import { COVER_FIELD_LABELS } from "./facts";
+import { COVER_FIELD_LABELS, type CoverField } from "./facts";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
@@ -60,7 +60,8 @@ export type ClefRefusal = "not-in-list" | "placeholder" | "bad-score" | "no-opti
 // by "model": the model's value of a tick box whose column code cannot prove (Task 9v), or a value with a conversion that
 // code cannot prove (Task 9l). computed is then null. The person's accept gives the person's answer, because code proved
 // nothing.
-export type DerivedView = { value: string; computed: number | null; note: string; preselected: boolean; by?: "model" };
+// parts holds the model's value of each part of a composite question that code cannot prove (review of Task 9l).
+export type DerivedView = { value: string; computed: number | null; note: string; preselected: boolean; by?: "model"; parts?: { name: string; value: string }[] };
 
 // convention: the person accepted a scheme convention (Task 9u).
 export type ClosedBy = "clef" | "person" | "derived" | "convention";
@@ -99,7 +100,8 @@ export type DecisionDetail =
   // Each proposed answer of the fact (Task 9aa).
   | { kind: "answers"; picks: DecisionPick[] }
   // value and conversion are the model's, which code cannot prove (Task 9l).
-  | { kind: "conversion"; value: string; conversion: string };
+  // cover names the cover field of a cover date. modelParts holds each part of a composite question.
+  | { kind: "conversion"; value: string; conversion: string; cover?: CoverField; modelParts?: { name: string; value: string }[] };
 
 export type Decision = {
   // A stable id of the decision, for Clef's proposals and for the UI.
@@ -419,10 +421,20 @@ export function resolveDecisions(
       case "unproven-conversion": {
         // Task 9l: the question's own control, with the model's value preselected for the person's accept. A cover date
         // has no question, so its decision takes a date.
+        // A composite question is one decision with each part (review of Task 9l).
+        // A value that code cannot prove beside a proved answer of another fact is a conflict decision.
+        if (blocking.some((other) => other.kind === "conflict" && other.misfit === true && fold(other.name) === fold(issue.name))) break;
         if (earlierFor(issue.name, "conversion", factIds) !== undefined) break;
-        const shape = shapeOf(issue.name, behaviours, false, issue.cover === undefined ? undefined : { kind: "date" });
+        const shape = shapeOf(issue.name, behaviours, issue.parts !== undefined, issue.cover === undefined ? undefined : { kind: "date" });
         const own = issue.cover === undefined ? shape : { ...shape, text: COVER_FIELD_LABELS[issue.cover], control: { kind: "date" as const } };
-        add({ key: `conversion:${fold(issue.name)}`, name: issue.name, shape: own, factIds, detail: { kind: "conversion", value: issue.value, conversion: issue.conversion }, clefAllowed: false });
+        const detail: DecisionDetail = {
+          kind: "conversion",
+          value: issue.value,
+          conversion: issue.conversion,
+          ...(issue.cover === undefined ? {} : { cover: issue.cover }),
+          ...(issue.parts === undefined ? {} : { modelParts: issue.parts }),
+        };
+        add({ key: `conversion:${fold(issue.name)}`, name: issue.name, shape: own, factIds, detail, clefAllowed: false });
         break;
       }
       case "many-dispositions": {
@@ -470,6 +482,19 @@ export function resolveDecisions(
     const values: string[] = [];
     for (const answer of checked.answers) {
       if (fold(answer.name) === fold(item.name) && item.factIds.includes(answer.factId) && !values.includes(answer.value)) values.push(answer.value);
+    }
+    // A value that code cannot prove beside a proved answer of another fact (review of Task 9l): the values are the
+    // proved answer, which left the body, and the model's value, in fact order. The person picks. A misfit keeps the
+    // options of its question, so it gets no values here.
+    const name = fold(item.name);
+    const unproven = blocking.filter((issue) => issue.kind === "unproven-conversion" && issue.factId !== null && fold(issue.name) === name && item.factIds.includes(issue.factId));
+    if (unproven.length > 0) {
+      for (const id of item.factIds) {
+        const own = unproven.find((issue) => issue.factId === id);
+        const other = blocking.find((issue) => issue.kind === "conflict" && issue.misfit === true && issue.with === id && fold(issue.name) === name);
+        const value = own?.kind === "unproven-conversion" ? own.value : other?.kind === "conflict" ? other.withValue : undefined;
+        if (value !== undefined && !values.includes(value)) values.push(value);
+      }
     }
     item.detail.values = values;
   }
@@ -519,6 +544,8 @@ export function resolveDecisions(
     const own = derivedOf(item, facts, reference, labels);
     const clef = item.clefAllowed && own.derived === null ? checkClef(control, options.clef?.get(item.key)) : { clef: null, clefRefused: null };
     let closed = closedOf(draft, item.shape.parts);
+    // A cover date goes to the request only as yyyy-MM-dd, so any other answer keeps the decision open (review O5).
+    if (item.detail.kind === "conversion" && item.detail.cover !== undefined && closed !== null && !closed.answers.every((answer) => isCalendarIso(answer.value))) closed = null;
     const derivedStale = isStale(closed, own);
     if (derivedStale) closed = null;
     // With no accept needed, the derived value closes the decision (DERIVED_NEEDS_ACCEPT).
@@ -616,7 +643,8 @@ function derivedOf(
   }
   // Task 9l: the model's value of a conversion that code cannot prove, for the person's accept.
   if (item.detail.kind === "conversion") {
-    return { derived: { value: item.detail.value, computed: null, note: `The model's conversion: ${item.detail.conversion}`, preselected: true, by: "model" }, derivedRefused: null };
+    const { value, conversion, modelParts: parts } = item.detail;
+    return { derived: { value, computed: null, note: `The model's conversion: ${conversion}`, preselected: true, by: "model", ...(parts === undefined ? {} : { parts }) }, derivedRefused: null };
   }
   const previous = previousAddressOf(item, facts, labels);
   if (previous !== null) return previous;
@@ -744,6 +772,13 @@ export function acceptConvention(draft: QuoteDraft, decision: Decision): CloseRe
 // Accept the value that code derived. The answer goes into the draft with the source "derived". The person's answer
 // always wins, as for acceptClef.
 export function acceptDerived(draft: QuoteDraft, decision: Decision): CloseResult {
+  // The model's values of the parts of a composite question go in as the person's answers (review of Task 9l).
+  if (decision.derived?.parts !== undefined) {
+    if (decision.closed?.source === "person") return { ok: false, reason: "closed-by-person" };
+    let next = draft;
+    for (const part of decision.derived.parts) next = setAnswer(next, part.name, part.value, "person");
+    return { ok: true, draft: next };
+  }
   if (decision.derived === null || decision.parts.length !== 1) return { ok: false, reason: "no-derived" };
   if (decision.closed?.source === "person" || draftAnswer(draft, decision.parts[0].name)?.source === "person") return { ok: false, reason: "closed-by-person" };
   // A model's value of a tick box is the person's answer once the person accepts it (Task 9v).

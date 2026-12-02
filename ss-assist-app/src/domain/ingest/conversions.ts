@@ -395,16 +395,24 @@ export function ofWhichRemainder(text: string, whole: TextSpan, part: TextSpan):
   return { whole: amount.text, part: share.text, value: String(Math.round((amount.number - share.number!) * 100) / 100) };
 }
 
-// The kinds of question whose value code can prove from the fact (Task 9l, Nic, 2026-12-02).
-export type ProofKind = "number" | "date" | "text";
+// The kinds of question whose value code can prove from the fact (Task 9l, Nic, 2026-12-02). percent is a number of a
+// Percentage question, which may also lose one trailing % (review O4).
+export type ProofKind = "number" | "percent" | "date" | "text";
 
 // A plain number: digits and an optional decimal part.
 const PLAIN_VALUE = /^\d+(?:\.\d+)?$/u;
-// An amount in a text: an optional currency sign or code, digits with thousands commas, an optional decimal part, and
-// an optional k or m. A letter, a digit, a point, a comma, a slash, a colon, a currency sign, or a minus sign right
-// before it refuses it, and so do a letter, a digit, %, a slash, a colon, or a decimal part right after it. So a date, a time, a percent,
-// a negative amount, and an amount with another unit give no amount.
-const AMOUNT_IN_TEXT = /(?<![\p{L}\p{N}.,/:£$€-])(?:(?:GBP|USD|EUR)\s?|[£$€]\s?)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s?([km]))?(?![\p{L}\p{N}%/:]|[.,]\d|-\d)/giu;
+// An amount in a text: an optional currency, digits with thousands commas, a decimal part, and a k or m. The text right
+// around it must not make it part of a date, a time, a negative amount, another unit, or a number with space groups.
+// percent allows one % after it.
+function amountPattern(percent: boolean): RegExp {
+  const after = percent ? "(?:\\s?%)?" : "";
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}.,/:£$€-]|\\d\\s)(?:(?:GBP|USD|EUR)\\s?|[£$€]\\s?)?(\\d{1,3}(?:,\\d{3})+|\\d+)(\\.\\d+)?(?:\\s?([km]))?${after}(?![\\p{L}\\p{N}%/:]|[.,]\\d|-\\d|\\s\\d{3}(?!\\d))`,
+    "giu",
+  );
+}
+const AMOUNT_IN_TEXT = amountPattern(false);
+const PERCENT_IN_TEXT = amountPattern(true);
 // A text that is only an amount, with spaces as thousands separators, such as "£ 40 000".
 const WHOLE_AMOUNT = /^(?:(?:GBP|USD|EUR)\s?|[£$€]\s?)?(\d{1,3}(?:[ ,]\d{3})+|\d+)(\.\d+)?(?:\s?([km]))?(?:\s?(?:GBP|USD|EUR))?$/iu;
 const MULTIPLIER: Readonly<Record<string, number>> = { k: 1_000, m: 1_000_000 };
@@ -415,13 +423,14 @@ function hundredths(digits: string, fraction: string | undefined, unit: string |
   return Math.round(whole * (MULTIPLIER[unit?.toLowerCase() ?? ""] ?? 1) * 100);
 }
 
-function provenNumber(texts: readonly string[], value: string): string | null {
+function provenNumber(texts: readonly string[], value: string, percent: boolean): string | null {
   if (!PLAIN_VALUE.test(value)) return null;
   const wanted = Math.round(Number(value) * 100);
   for (const text of texts) {
-    const whole = WHOLE_AMOUNT.exec(foldWhiteSpace(text));
-    if (whole !== null && hundredths(whole[1]!, whole[2], whole[3]) === wanted) return `Code read the amount ${foldWhiteSpace(text)} as ${value}.`;
-    for (const match of text.matchAll(AMOUNT_IN_TEXT)) {
+    const folded = foldWhiteSpace(text);
+    const whole = WHOLE_AMOUNT.exec(percent ? folded.replace(/\s?%$/u, "") : folded);
+    if (whole !== null && hundredths(whole[1]!, whole[2], whole[3]) === wanted) return `Code read the amount ${folded} as ${value}.`;
+    for (const match of text.matchAll(percent ? PERCENT_IN_TEXT : AMOUNT_IN_TEXT)) {
       if (hundredths(match[1]!, match[2], match[3]) === wanted) return `Code read the amount ${match[0]} as ${value}.`;
     }
   }
@@ -492,7 +501,8 @@ function provenText(texts: readonly string[], value: string): string | null {
 // The conversion text of a value that code proves from the texts of the fact: the fact value and each quote piece
 // (Task 9l, Nic, 2026-12-02). Null when code cannot prove it. The closed set:
 // - number: the value is a plain number that equals an amount of a text, after code removes a currency sign or code,
-//   thousands separators, spaces, and a zero decimal part. A k or m after the amount multiplies it;
+//   thousands separators, spaces, and a zero decimal part. A k or m after the amount multiplies it. On a Percentage
+//   question, code also removes one trailing % (review O4);
 // - date: the value is yyyy-MM-dd, and a text holds one date that code reads as the same day: d/M/yyyy, d-M-yyyy,
 //   d.M.yyyy (day first), d Month yyyy with a full or short month name, or yyyy-MM-dd. A two-digit year or another
 //   order gives no proof;
@@ -501,7 +511,9 @@ function provenText(texts: readonly string[], value: string): string | null {
 export function provenConversion(kind: ProofKind, texts: readonly string[], value: string): string | null {
   switch (kind) {
     case "number":
-      return provenNumber(texts, value);
+      return provenNumber(texts, value, false);
+    case "percent":
+      return provenNumber(texts, value, true);
     case "date":
       return provenDate(texts, value);
     case "text":

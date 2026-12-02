@@ -30,7 +30,7 @@ function decisionValue(decision: Decision, view: DecisionView): string | null {
     return decision.closed.source === "convention" ? `${value} (convention)` : value;
   }
   // A value with a conversion that code cannot prove is the model's value (Task 9l).
-  if (view.derived?.by === "model" && view.kind === "conversion") return `${view.derived.value} (the model's value, not proved by code)`;
+  if (view.derived?.by === "model" && view.kind === "conversion") return `${view.derived.value} (the model's value, not proven by code)`;
   // A tick reading that code cannot prove is the model's value (Task 9v).
   if (view.derived?.by === "model") return `${view.derived.value} (the model's reading, not proven by code)`;
   if (view.derived) return `${view.derived.value} (worked out by code)`;

@@ -587,10 +587,14 @@ describe("checkMapping: conversions", () => {
     expect(result.issues).toEqual([expect.objectContaining({ kind: "missing-conversion", factId: f.id, blocking: true })]);
   });
 
-  it("passes a split that code cannot prove when the mapping gives its conversion", () => {
+  // Review of Task 9l: a split that code cannot prove passes only when each part is words of the fact. An initial is not,
+  // so the question goes to the person as a Conversion decision.
+  it("holds back a split that code cannot prove, with a part that is not words of the fact", () => {
     const f = fact("Mr Alan Example", "Proposer: Mr Alan Example");
     const result = check([f], [mapped(f, question("Client_Name"), { Title: "Mr", Firstname: "A.", Surname: "Example" }, "The first name as an initial.")], { answers: {} });
-    expect(result.issues).toEqual([]);
+    expect(kinds(result.issues)).toEqual(["unproven-conversion", "required"]);
+    expect(result.issues[0]).toMatchObject({ factId: f.id, name: "Client_Name", blocking: true });
+    expect(result.answers).toEqual([]);
   });
 
   it("blocks a single value that differs from the fact and has no conversion", () => {

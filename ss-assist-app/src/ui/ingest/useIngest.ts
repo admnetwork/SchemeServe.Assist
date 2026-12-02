@@ -5,9 +5,9 @@ import { getDataLookup } from "../../client/data-lookups";
 import { initialise, validateAll } from "../../client/quote";
 import { getQuestionSetById } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
-import { checkMapping, coverAnswerName, firstAnswers, isTickMarks } from "../../domain/ingest/check-mapping";
+import { checkMapping, firstAnswers, isTickMarks, withoutCoverAnswers } from "../../domain/ingest/check-mapping";
 import { foldedAnswers } from "../../domain/ingest/in-play";
-import { COVER_FIELDS, type CoverField, type Mapping } from "../../domain/ingest/facts";
+import type { CoverField, Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { acceptAllPicks, acceptClef, acceptConvention, acceptDerived, acceptPick, CLEF_THRESHOLD, resolveDecisions, undoPick, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
@@ -628,8 +628,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       merged = joined;
     }
     // An accepted cover date of Task 9l goes to the cover field of the request through checkMapping, never to the body.
-    const covers = new Set(COVER_FIELDS.map((field) => fold(coverAnswerName(field))));
-    merged = new Map([...merged].filter(([name]) => !covers.has(fold(name))));
+    merged = withoutCoverAnswers(merged);
     return loaded ? inPlayDraft(loaded.set, defaults, merged, quoteType) : merged;
   }, [unmarked, draft, derivedClosed, loaded, defaults, quoteType]);
   // The body of the check. For an adjustment: the defaults, then the case's answers, then the draft (spec A13).

@@ -3,7 +3,7 @@ import type { QuestionSet } from "../question-set/types";
 import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
-import { foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
+import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
 import { upper } from "./rule-match";
@@ -85,8 +85,8 @@ export type IssueDetail =
     | { kind: "missing-conversion"; name: string }
     // A value that differs from its fact, with a conversion of the model that code cannot prove (Task 9l). value and
     // conversion are the model's. resolve.ts makes a decision of it, with the value preselected for the person's accept.
-    // A cover date has the name coverAnswerName(field).
-    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; cover?: CoverField }
+    // A cover date has the name coverAnswerName(field). parts holds each part of a composite question (review of Task 9l).
+    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; cover?: CoverField; parts?: { name: string; value: string }[] }
     // The value of a part of a split is not the part that its conversion names (review of T9e).
     | { kind: "split-value"; name: string }
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
@@ -109,7 +109,8 @@ export type IssueDetail =
     | { kind: "postcode-form-unreadable"; name: string; pattern: string }
     // with is the other fact, or null for the person's answer. misfit is true when the fact has a misfit on the name and
     // the other fact a fitted answer (review R1 of Task 9q).
-    | { kind: "conflict"; name: string; with: string | null; misfit?: true }
+    // withValue is the value of the other fact that left the body beside a misfit or an unproven value (Task 9l).
+    | { kind: "conflict"; name: string; with: string | null; misfit?: true; withValue?: string }
     | { kind: "not-in-play"; name: string }
     | { kind: "in-play-unknown"; name: string }
     | { kind: "gate"; name: string; gate: string; gateValue: string }
@@ -156,6 +157,12 @@ export const UNPROVEN_NOTE = "Not proved by code. Not accepted yet.";
 // name. The answer never goes to the body: checkMapping reads it into the cover field of the request.
 export function coverAnswerName(field: CoverField): string {
   return `Cover ${field}`;
+}
+
+// The draft without the answers of cover dates of Task 9l (review O6). They go to the request field, never to the body.
+export function withoutCoverAnswers<T>(draft: ReadonlyMap<string, T>): Map<string, T> {
+  const covers = new Set(COVER_FIELDS.map((field) => fold(coverAnswerName(field))));
+  return new Map([...draft].filter(([name]) => !covers.has(fold(name))));
 }
 
 // The Yes or No types. Their value keeps its own checks, as a choice does (Task 9l).
@@ -387,13 +394,27 @@ function proofKind(target: Target): ProofKind | null {
   const type = parseControlType(target.scoped.controlType);
   if (target.part !== null || type === null) return "text";
   if (CHOICE_TYPES.includes(type) || YES_NO_TYPES.includes(type)) return null;
+  if (type === "Percentage") return "percent";
   if (NUMBER_TYPES.includes(type)) return "number";
-  return DATE_TYPES.includes(type) ? "date" : "text";
+  // The app reads Client.DOB as a date too (set-behaviour.ts, review O1).
+  return DATE_TYPES.includes(type) || type === "Client.DOB" ? "date" : "text";
 }
 
-// The texts that a proof of a conversion reads: the fact value and each quote piece.
+// The texts that a proof of a conversion reads: each quote piece, and the fact value only when a quote piece holds it.
+// The fact value is model text, so alone it proves nothing (review O2, the rule of Task 9m R5).
 function proofTexts(fact: Fact): string[] {
-  return [fact.value, ...quotePieces(fact)];
+  const pieces = [...quotePieces(fact)];
+  const value = foldWhiteSpace(fact.value).toUpperCase();
+  const held = value !== "" && pieces.some((piece) => foldWhiteSpace(piece).toUpperCase().includes(value));
+  return held ? [fact.value, ...pieces] : pieces;
+}
+
+// The conversion text of code for the parts of a composite value when code proves each part as text, or null.
+function provenParts(fact: Fact, parts: readonly [string | null, string][]): string | null {
+  const texts = proofTexts(fact);
+  const given = parts.filter(([, value]) => value.trim() !== "");
+  if (given.length === 0 || given.some(([, value]) => provenConversion("text", texts, value) === null)) return null;
+  return "Code found each part as whole words of the fact.";
 }
 
 // proved is the subtraction of an "of which" part that code proved for this disposition, or null. codeFilled is true
@@ -471,6 +492,10 @@ function checkMapped(
         const key = Object.keys(value).find((name) => fold(name) === fold(suffix));
         return key === undefined ? [] : [[suffix, value[key]]];
       });
+      // Review of Task 9l: each part needs the text proof. Else the whole question goes to the person.
+      const proof = codeFilled ? null : provenParts(fact, parts);
+      if (proof !== null) filled = { ...disposition, conversion: proof };
+      else if (!codeFilled) unproven = disposition.conversion;
     }
   }
 
@@ -489,10 +514,14 @@ function checkMapped(
     if (issue !== null) return { answers: [], disposition: filled, issue };
     answers.push({ factId: fact.id, name, value: choice.value });
   }
-  // Task 9l: a value that code cannot prove waits for the person's accept. It has one answer and passed its form check.
-  if (unproven !== null) {
-    const [only] = answers as [MappedAnswer];
-    return { answers: [], disposition: filled, issue: { kind: "unproven-conversion", factId: fact.id, blocking: true, name: only.name, value: only.value, conversion: unproven } };
+  // Task 9l: a value that code cannot prove waits for the person's accept. It passed its form check. A composite value
+  // is one decision for its question, with each part.
+  if (unproven !== null && answers.length > 0) {
+    const issue: Draft =
+      target.part === null && suffixes.length > 0
+        ? { kind: "unproven-conversion", factId: fact.id, blocking: true, name: partName(target, null), value: valueText(value), conversion: unproven, parts: answers.map(({ name, value: given }) => ({ name, value: given })) }
+        : { kind: "unproven-conversion", factId: fact.id, blocking: true, name: answers[0]!.name, value: answers[0]!.value, conversion: unproven };
+    return { answers: [], disposition: filled, issue };
   }
   // Task 9v: the value of a tick box fact that comes from a column header goes to the body only when code proves the
   // column of the marked box. Else the one answer waits for the person's accept. The proof covers the box reading, the
@@ -1119,7 +1148,7 @@ function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" 
   // A tick reading that code cannot prove is the model's value for the person's accept (Task 9v).
   if (issue.kind === "misfit" && issue.reading === true) return { pick: { ...own, answers: [{ name: issue.name, value: issue.value }], state: "offer", issue: TICK_READING_NOTE }, target };
   // A value that code cannot prove is the model's value for the person's accept (Task 9l).
-  if (issue.kind === "unproven-conversion") return { pick: { ...own, answers: [{ name: issue.name, value: issue.value }], state: "offer", issue: UNPROVEN_NOTE }, target };
+  if (issue.kind === "unproven-conversion") return { pick: { ...own, answers: issue.parts ?? [{ name: issue.name, value: issue.value }], state: "offer", issue: UNPROVEN_NOTE }, target };
   if (issue.kind === "misfit") return { pick: { ...own, name: issue.name, state: "choose", issue: messageOf(issue), options: issue.options }, target };
   return { pick: { ...own, state: "choose", issue: messageOf(issue) }, target };
 }
@@ -1408,15 +1437,16 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // A misfit fact and a fitted answer of another fact on one name conflict (review R1 of Task 9q, 2026-11-30). Before, the
   // fitted answer went to the body beside the misfit decision, and the person's pick for the misfit replaced it unseen.
   // Now the fitted answer leaves the body, and the conflict decision shows both facts and every option of the question.
+  // A value that code cannot prove does the same (review of Task 9l).
   const misfitOf = new Map<string, string>();
-  for (const issue of issues) if (issue.kind === "misfit" && issue.blocking && issue.factId !== null && !misfitOf.has(fold(issue.name))) misfitOf.set(fold(issue.name), issue.factId);
+  for (const issue of issues) if ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && issue.factId !== null && !misfitOf.has(fold(issue.name))) misfitOf.set(fold(issue.name), issue.factId);
   const misfitPairs = new Set<string>();
   answers = answers.filter((answer) => {
     const owner = misfitOf.get(fold(answer.name));
     if (owner === undefined || owner === answer.factId) return true;
     if (!misfitPairs.has(`${owner} ${answer.factId}`)) {
       misfitPairs.add(`${owner} ${answer.factId}`);
-      issues.push({ kind: "conflict", factId: owner, with: answer.factId, blocking: true, name: answer.name, misfit: true });
+      issues.push({ kind: "conflict", factId: owner, with: answer.factId, blocking: true, name: answer.name, misfit: true, withValue: answer.value });
     }
     return false;
   });

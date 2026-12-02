@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { page, q, setOf, yesNo } from "../../../test/property-owners-set";
 import type { QuoteDraft } from "../quote/quote-answers";
-import { checkMapping, coverAnswerName, type CheckOptions } from "./check-mapping";
+import { checkMapping, coverAnswerName, withoutCoverAnswers, type CheckOptions } from "./check-mapping";
 import type { Destination, Disposition, Fact } from "./facts";
 import { acceptDerived, answerDecision, resolveDecisions, wantsClef, type Decision } from "./resolve";
 
@@ -15,7 +15,12 @@ Old start date: 01/12/26
 Trading name: ACME TRADING LTD.
 Walls: brick walls
 Flat roof: none
-Staff: 12 employees`;
+Staff: 12 employees
+Contents again: £27,000 approx
+Name: John Smith
+Name again: Smith, John
+Born: 13/10/1972
+Rate: 15%`;
 
 const NOW = new Date("2026-11-27T10:00:00Z");
 
@@ -33,6 +38,9 @@ function testSet() {
       }),
       q("Flat_Roof", "YesNo", { options: yesNo() }),
       q("Employees", "Number"),
+      q("CN", "Client.ContactName"),
+      q("DOB", "Client.DOB"),
+      q("Pct", "Percentage"),
     ]),
   ]);
 }
@@ -46,7 +54,7 @@ function fact(id: string, value: string, quote: string): Fact {
   return { id, topic: "risk", label: `Fact ${id}`, value, source: "submission", quote };
 }
 
-function mapped(f: Fact, destination: Destination, value: string, conversion?: string): Disposition {
+function mapped(f: Fact, destination: Destination, value: string | Record<string, string>, conversion?: string): Disposition {
   return conversion === undefined ? { factId: f.id, state: "mapped", destination, value } : { factId: f.id, state: "mapped", destination, value, conversion };
 }
 
@@ -212,5 +220,95 @@ describe("checkMapping: an answer of an answers decision that code cannot prove"
     const picks = issue?.kind === "many-dispositions" ? issue.picks ?? [] : [];
     expect(picks.find((pick) => pick.name === "Employees")).toMatchObject({ state: "offer", answers: [{ name: "Employees", value: "14" }], issue: "Not proved by code. Not accepted yet." });
     expect(result.answers).toEqual([]);
+  });
+});
+
+// The review of Task 9l asked for these points. Synthetic data only.
+describe("checkMapping and resolveDecisions: review points of Task 9l", () => {
+  it("sends a composite value to the person when a part is not in the fact", () => {
+    const name = fact("n", "John Smith", "Name: John Smith");
+    const result = check([name], [mapped(name, question("CN"), { Title: "Dr", Firstname: "Jane", Surname: "Doe" }, "Split.")]);
+    expect(result.answers).toEqual([]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({
+        kind: "unproven-conversion",
+        name: "CN",
+        parts: [
+          { name: "CN_Title", value: "Dr" },
+          { name: "CN_Firstname", value: "Jane" },
+          { name: "CN_Surname", value: "Doe" },
+        ],
+      }),
+    ]);
+    const decision = decisionOf(resolveDecisions(result, testSet(), "FirstPremium", { draft: new Map() }), "CN");
+    expect(decision).toMatchObject({ kind: "conversion", closed: null });
+    expect(decision.parts.map((part) => part.name)).toEqual(expect.arrayContaining(["CN_Title", "CN_Firstname", "CN_Surname"]));
+    const accepted = acceptDerived(new Map(), decision);
+    expect(accepted.ok && [...accepted.draft]).toEqual([
+      ["CN_Title", { value: "Dr", source: "person" }],
+      ["CN_Firstname", { value: "Jane", source: "person" }],
+      ["CN_Surname", { value: "Doe", source: "person" }],
+    ]);
+  });
+
+  it("sends a composite value whose parts code proves as words of the fact", () => {
+    const name = fact("m", "Smith, John", "Name again: Smith, John");
+    const result = check([name], [mapped(name, question("CN"), { Firstname: "John", Surname: "Smith" }, "Reordered.")]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: "m", name: "CN_Firstname", value: "John" },
+      { factId: "m", name: "CN_Surname", value: "Smith" },
+    ]);
+    expect(result.dispositions[0]).toMatchObject({ conversion: "Code found each part as whole words of the fact." });
+  });
+
+  it("gives a proved answer and an unproven value of two facts on one question the conflict decision", () => {
+    const again = fact("b", "£27,000 approx", "Contents again: £27,000 approx");
+    const result = check([contents, again], [mapped(contents, question("Contents_SI"), "40000", "x"), mapped(again, question("Contents_SI"), "12345", "x")]);
+    expect(result.answers).toEqual([]);
+    expect(result.issues).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "conflict", factId: "b", with: "c", misfit: true })]));
+    const decisions = resolveDecisions(result, testSet(), "FirstPremium", { draft: new Map() });
+    expect(decisions).toHaveLength(1);
+    expect(decisions[0]).toMatchObject({ kind: "conflict", name: "Contents_SI", factIds: ["c", "b"], values: ["40000", "12345"] });
+  });
+
+  it("proves a date of birth as a date", () => {
+    const born = fact("d", "13/10/1972", "Born: 13/10/1972");
+    const result = check([born], [mapped(born, question("DOB"), "1972-10-13", "x")]);
+    expect(result.issues).toEqual([]);
+    expect(result.dispositions[0]).toMatchObject({ conversion: "Code read the date 13/10/1972 as 1972-10-13." });
+  });
+
+  it("does not prove a value from a fact value that no quote piece holds", () => {
+    const fake = fact("z", "27,000", "Contents sum insured: £40,000");
+    const result = check([fake], [mapped(fake, question("Contents_SI"), "27000", "x")]);
+    expect(result.answers).toEqual([]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "unproven-conversion", value: "27000" })]);
+  });
+
+  it("removes one trailing % only on a Percentage question", () => {
+    const rate = fact("p", "15%", "Rate: 15%");
+    expect(check([rate], [mapped(rate, question("Pct"), "15", "x")]).answers).toEqual([{ factId: "p", name: "Pct", value: "15" }]);
+    expect(check([rate], [mapped(rate, question("Employees"), "15", "x")]).issues).toEqual([expect.objectContaining({ kind: "unproven-conversion" })]);
+  });
+
+  it("keeps a cover date decision open when the person's answer is not yyyy-MM-dd", () => {
+    const name = coverAnswerName("inceptionDate");
+    const options = { answers: { [name]: "01/12/2026" } };
+    const result = check([oldStart], [mapped(oldStart, { kind: "cover", field: "inceptionDate" }, "2026-12-01", "A UK date.")], options, coverSet());
+    expect(result.cover).toEqual({});
+    const draft: QuoteDraft = new Map([[name, { value: "01/12/2026", source: "person" }]]);
+    expect(decisionOf(resolveDecisions(result, coverSet(), "FirstPremium", { draft }), name).closed).toBeNull();
+  });
+});
+
+describe("withoutCoverAnswers", () => {
+  it("removes the answers of the cover dates and keeps the others", () => {
+    const draft = new Map([
+      [coverAnswerName("inceptionDate"), 1],
+      ["cover EXPIRYDATE", 2],
+      ["Employees", 3],
+    ]);
+    expect([...withoutCoverAnswers(draft)]).toEqual([["Employees", 3]]);
   });
 });
