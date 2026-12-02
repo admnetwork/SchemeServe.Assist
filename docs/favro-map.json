@@ -1631,6 +1631,15 @@
   "sequentialId": 9580,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9580"
  },
+ "task:slice-5-follow-ups-plan.md#37": {
+  "cardId": "cb23cc6ea1290a56c1f5bcba",
+  "column": "Done",
+  "deps": [],
+  "hash": "ac1b50deb00e0333",
+  "path": "docs/specs/doing/slice-5-follow-ups-plan.md",
+  "sequentialId": 9581,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9581"
+ },
  "task:slice-5-follow-ups-plan.md#4": {
   "cardId": "bc046d3a86ea16284ba0dc7e",
   "column": "Done",
@@ -1910,7 +1919,7 @@
  },
  "task:slice-5-ingestion-e2e-tests-plan.md#28": {
   "cardId": "ab38b53309f8b883db73a4cc",
-  "column": null,
+  "column": "done",
   "deps": [
    "task:slice-5-ingestion-e2e-tests-plan.md#26"
   ],

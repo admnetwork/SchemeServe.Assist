@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { workerVarFlags } from "./global-setup";
 import { syntheticEntries } from "./helpers/corpus";
 import type { CorpusEntry } from "./helpers/corpusEntry";
 
@@ -11,6 +12,10 @@ import type { CorpusEntry } from "./helpers/corpusEntry";
 // The web server is the local e2e Worker (e2e/wrangler.toml) in local `wrangler dev`. It serves the built UI from
 // e2e/.dist, which `pnpm e2e` builds, and refuses each model call. It gets no Cloudflare token, and wrangler sends no
 // metrics.
+//
+// ASSIST_E2E_AI_MODE record or replay starts the recorder in the global setup (e2e/global-setup.ts), and gives the mode and
+// the recorder URL to the Worker as --var flags. With no mode, the global setup does nothing and the command has no flag,
+// so pnpm e2e does not change.
 
 const port = Number(process.env.ASSIST_E2E_PORT ?? 8791);
 const baseURL = `http://127.0.0.1:${port}`;
@@ -44,13 +49,14 @@ export default defineConfig<{ entry: CorpusEntry | undefined }>({
   forbidOnly: process.env.CI === "true",
   retries: 0,
   workers: 1,
+  globalSetup: "./global-setup.ts",
   reporter: [["html", { open: "never", outputFolder: "playwright-report" }], ["list", { printSteps: true }]],
   use: {
     baseURL,
     trace: "retain-on-failure",
   },
   webServer: {
-    command: `../node_modules/.bin/wrangler dev --config wrangler.toml --local --ip 127.0.0.1 --port ${port} --infer-origin-from-routes=false`,
+    command: `../node_modules/.bin/wrangler dev --config wrangler.toml --local --ip 127.0.0.1 --port ${port} --infer-origin-from-routes=false${workerVarFlags(process.env)}`,
     url: `${baseURL}/apps/assist/api/session`,
     reuseExistingServer: false,
     env: serverEnv,

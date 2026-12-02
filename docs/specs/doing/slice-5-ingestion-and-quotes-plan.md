@@ -1658,20 +1658,55 @@ Status: planned by Nic on 2026-12-02. Building.
 
 #### Task 9aj: A long wrapped question with its answer on the first line
 
-Status: planned by Nic on 2026-12-02. Building.
+Status: done. Commits `7b5717a1` (RED), `fa084e02`, `565b0ce3` (refactor), `152ad71a`. Review: approved. A comparison of 140,000 random quotes found every difference from the earlier code to be one of the planned changes below.
 
 **Description:** In Nic's runs of case 16837420 (4 facts) and case 16837811 (2 facts) on 2026-12-02, the quote check dropped declaration facts. Each is a long question that wraps over four or more lines, with its answer, such as "No", on the first line after a column gap. The model quoted the question text, then the answer. The wrapped-label fold of Task 9x, with the pieces of Task 9ah, covers a label whose rest B is at most two lines.
 
 **Goal:** the fold of Task 9x accepts a rest B of up to 8 lines with text, each line with one part, directly after the first line "<A> <gap> <V>". A line with a column gap, a blank line run of more than one line, or a page marker ends B. The keys, the piece forms of Task 9ah, the spans, and the order rules and window of Tasks 9j and 9k stay the same. A quote that is a prefix of the label, then V, is not accepted unless it matches a key.
 
 **Acceptance criteria:**
-- [ ] On a synthetic transcript with a question over 5 lines and "No" on line 1, the quote of the whole question then "No" matches as one quote and in the piece forms of Task 9ah.
-- [ ] A label of 9 lines, a B line with a column gap, a page marker inside B, and a V that is not on the first line are refused.
-- [ ] The timing tests of `facts.test.ts` pass at low load, and a new timing test covers many long labels.
-- [ ] The tests of Tasks 9j, 9k, 9x, and 9ah still pass.
+- [x] On a synthetic transcript with a question over 5 lines and "No" on line 1, the quote of the whole question then "No" matches as one quote and in the piece forms of Task 9ah.
+- [x] A label of 9 lines, a B line with a column gap, a page marker inside B, and a V that is not on the first line are refused.
+- [x] The timing tests of `facts.test.ts` pass at low load, and a new timing test covers many long labels.
+- [x] The tests of Tasks 9j, 9k, 9x, and 9ah still pass.
+
+**Build notes (2026-12-02):**
+- `wrappedLabels` lists each label once, by the start of A, with its V and the folded text of each rest line. It builds no key strings. A lookup tries each space of the piece as the end of A, then compares the rest line by line.
+- The rest B is 1 to 8 lines with text, each with one part. A line with a column gap, a run of more than one blank line, or a page marker ends B. The page marker also matches the header of a page that the vision model read.
+- Changed from Task 9x: a rest of 3 or more lines now matches. One blank line between A and B is still accepted, but two or more end the label, and a page marker can no longer be B. The PDF layout writes no blank lines inside a page, so this affects only a label at the foot of a page, which was never a real label.
+- In the piece forms of Task 9ah, the window of 8 lines still applies, so a rest of 8 lines matches only as one quote. In pieces, a rest of up to 7 lines matches.
+
+**Known limits:**
+- L1: B takes any following lines with one part, up to 8. So a quote can run on into a heading or the text of the next question and still pass. The value is still the answer on the first line of the question.
+- L2: a quote can stop at the end of any line of the rest and leave out the last lines of the question. A quote that stops in the middle of a line is refused.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic's next runs of the two cases drop none of these declaration facts.
 **Files likely touched:** `src/domain/ingest/facts.ts`, `src/domain/ingest/facts.test.ts`.
+**Estimated scope:** Small.
+
+#### Task 9ak: Ordinal dates, one date of several, and the forms of the name join
+
+Status: done. Commits `2feba7c1` (RED), `c12635f1`, `c7b25689`. Review: approved.
+
+**Description:** In Nic's run of case 16837309 on 2026-12-02, three correct values became Conversion decisions of Task 9l. The inception date 2026-12-07 came from "07/12/2026 to 06/12/2027", and the date proof accepts a text with exactly one date. Two claim dates came from "23rd Sep 2024" and "18th Oct 2024", and the closed set has no ordinal suffix. The join of the client name and the trading name also failed on both facts. The join proof of Task 9n accepts only the form "<A> t/as <B>".
+
+**Goal:**
+1. The date proof of Task 9l reads `d Month yyyy` with an ordinal suffix on the day (st, nd, rd, th, in any case), such as "23rd Sep 2024" and "1st December 2026".
+2. The date proof accepts a value that equals one of several dates in a proof text, when code reads each date of that text with certainty. The conversion text of code names the date it read. Known limit: the choice between the dates, such as the start or the end of a period, stays the model's, as L1 of Task 9l is for two amounts.
+3. The join proof of Task 9n accepts the markers t/a, t/as, and trading as, in any case, and sends the value with the one form "t/as". All other rules of the join stay.
+
+**Acceptance criteria:**
+- [x] Unit tests for each goal, and refusals: an ordinal with a wrong day ("32nd"), a text with two dates where one is in an order that code cannot be sure of, and a join whose names are not the two fact values.
+- [x] The tests of Tasks 9l and 9n still pass.
+
+**Build notes (2026-12-02):** `datesOf` returns every date of a proof text in text order, and nothing when a date-like piece of the text is not read or not valid, so one bad date stops the proof of the whole text. An ordinal suffix must agree with its day ("2th" gives no proof, because it can be "12th" with a lost digit). `isJoinOf` accepts the three markers between the two exact fact values. The value sent is always "<A> t/as <B>".
+
+**Known limits:**
+- L1: the choice between several dates, such as the start or the end of a period, stays the model's.
+- L2: a reference number in date form, such as "1-2-3456", reads as a date beside a real date, so it no longer blocks the proof of that date. The proven value is still a true reading of the text. A plausible year range would close this, and that is Nic's choice.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic's next run of case 16837309 shows no Conversion decision for these three dates and no join issue.
+**Files likely touched:** `src/domain/ingest/conversions.ts`, `src/domain/ingest/check-mapping.ts` (`joinsOf`), tests.
 **Estimated scope:** Small.
 
 #### Task 9g: The part marker of a split breaks the JSON reply

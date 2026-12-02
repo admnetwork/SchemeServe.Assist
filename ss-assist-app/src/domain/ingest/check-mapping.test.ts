@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { col, hide, page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
-import { checkMapping, isTickMarks, type CheckOptions, type MappingIssue } from "./check-mapping";
+import { checkMapping, isTickMarks, JOIN_CONVERSION, type CheckOptions, type MappingIssue } from "./check-mapping";
 import { subLimitOf } from "./conversions";
 import type { Destination, Disposition, Fact, Mapping } from "./facts";
 
@@ -1614,8 +1614,26 @@ describe("checkMapping: the join of the proposer name and the trading name (Task
     expect(result.issues).toEqual([]);
   });
 
-  it("refuses another separator, such as trading as or t/a", () => {
-    for (const value of ["Alan Example trading as The Sample Arms", "Alan Example t/a The Sample Arms", "Alan Example T/AS The Sample Arms"]) {
+  // Task 9ak: the join accepts t/a, t/as, and trading as, in any case, and code sends the one form t/as.
+  it("accepts the markers t/a, t/as, and trading as in any case, and sends the value with t/as", () => {
+    for (const value of ["Alan Example trading as The Sample Arms", "Alan Example t/a The Sample Arms", "Alan Example T/AS The Sample Arms", "Alan Example Trading  As The Sample Arms", "Alan Example T/a The Sample Arms"]) {
+      const [a, b] = [name(), trading()];
+      const result = joinCheck([a, b], [mapped(a, JOIN_NAME, value, "j"), mapped(b, JOIN_NAME, value, "j")]);
+      expect(result.issues, value).toEqual([]);
+      expect(result.answers.filter((answer) => answer.name === "Insured_Name").map((answer) => answer.value), value).toEqual([JOINED, JOINED]);
+      for (const disposition of result.dispositions) expect(disposition, value).toMatchObject({ value: JOINED, conversion: JOIN_CONVERSION });
+    }
+  });
+
+  it("accepts two dispositions that use different markers", () => {
+    const [a, b] = [name(), trading()];
+    const result = joinCheck([a, b], [mapped(a, JOIN_NAME, "Alan Example t/a The Sample Arms", "j"), mapped(b, JOIN_NAME, "Alan Example trading as The Sample Arms", "j")]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers.filter((answer) => answer.name === "Insured_Name").map((answer) => answer.value)).toEqual([JOINED, JOINED]);
+  });
+
+  it("refuses a join whose names are not the two fact values", () => {
+    for (const value of ["Alan Example t/a The Other Arms", "Alan Sample trading as The Sample Arms", "alan example t/as the sample arms", "Alan Example t/as t/a The Sample Arms"]) {
       const [a, b] = [name(), trading()];
       const result = joinCheck([a, b], [mapped(a, JOIN_NAME, value, "j"), mapped(b, JOIN_NAME, value, "j")]);
       expect(only(result.issues, "join-value").map((issue) => issue.factId), value).toEqual([a.id, b.id]);

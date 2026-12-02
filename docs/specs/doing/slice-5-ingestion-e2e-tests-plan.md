@@ -112,6 +112,8 @@ Status: passed. Nic ran the skeleton and agreed with the page object layout on 2
 
 #### Task 28: The recorder and the record and replay binding
 
+Status: done. Commits `1ac93b56` (RED), `7505211e` (RED), `50430eb2`, `ca216ac1`, review round `ab38458a` (RED), `31483fff`. Review: approved; a real replay through `wrangler dev` named the changed transcript in `/misses`. Deviations: the key reads the call kind from the request (schema name, Clef model, or an image part); a map unit's key holds its page ids; read-page has no unit; the recorder also refuses an Origin header and a Host other than `127.0.0.1:<port>`, and has `GET /misses` and `POST /reset`; a duplicate key gets a sequence number; at load the recorder checks only the stored hash. Notes for Tasks 29 and 30 are under those tasks.
+
 **Description:** `e2e/recorder/` gives a loopback HTTP server with two modes. `e2e/worker.ts` gives an `env.AI` binding for each mode. Each call has a key: the call kind, the unit or the page, and a SHA-256 hash of the request (model, messages, schema, effort). The record binding calls the real `env.AI`, then posts the request, the key, and the raw reply to the recorder. The replay binding asks the recorder for the key. When no recording has the key, the reply names which part changed: the system prompt, the transcript, or the curated context. The replay binding then gives an error that the test reports as "stale recording". It never calls the real `env.AI`. Vitest tests the key, the hash, the stale-part report, and the recorder, with `FakeAi` from `test/fake-ai.ts`.
 
 **Acceptance criteria:**
@@ -135,6 +137,8 @@ Status: passed. Nic ran the skeleton and agreed with the page object layout on 2
 - [ ] `pnpm e2e` never makes a live model call.
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: the agent runs `pnpm e2e:live presentation` once, at low load, and Nic approves `e2e/corpus/presentation/baseline.json`.
+Notes from the Task 28 review: do not add `[ai]` to `e2e/wrangler.toml`, because a remote AI binding can need credentials and a network session at start and break the offline `pnpm e2e`. Give the live tier its own config, for example `e2e/wrangler.live.toml`, chosen only when `ASSIST_E2E_AI_MODE=record` (review O2). A failed real model call records nothing, so a run with a failed call must not become the recordings (review O4).
+
 **Dependencies:** Tasks 35 and 28.
 **Files likely touched:** `e2e/tests/ingest/live.spec.ts`, `e2e/tasks/ingest/runIngestion.ts`, `e2e/helpers/report.ts`, `e2e/scripts/baseline.mjs`, `package.json`, `e2e/playwright.config.ts`.
 **Estimated scope:** Medium.
@@ -150,6 +154,8 @@ Status: passed. Nic ran the skeleton and agreed with the page object layout on 2
 - [ ] `--update-recordings` with no matching run changes no file.
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic makes a small prompt change on a branch and sees the stale recording report.
+Notes from the Task 28 review: the model adapter turns each error into a fixed message, so the replay test reads the stale report from the recorder's `GET /misses`, in an `afterEach`. Call `POST /reset` in a `beforeEach`, so that 5 runs in a row, or two entries that share a key, do not get "asked for reply 2". Give the recorder one entry's recordings folder for each test, or keep the replies of each folder apart (review O3).
+
 **Dependencies:** Task 29.
 **Files likely touched:** `e2e/tests/ingest/replay.spec.ts`, `e2e/scripts/update-recordings.mjs`, `e2e/corpus/presentation/recordings/*`, `package.json`.
 **Estimated scope:** Medium.

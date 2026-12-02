@@ -289,12 +289,68 @@ describe("provenConversion", () => {
       expect(provenConversion("date", ["Start: 1 Dec 2026"], "2026-12-01")).toBe("Code read the date 1 Dec 2026 as 2026-12-01.");
     });
 
+    // Task 9ak: an ordinal suffix on the day of d Month yyyy, in any case.
+    it.each([
+      ["2024-09-23", "23rd Sep 2024"],
+      ["2024-10-18", "Loss on 18th Oct 2024"],
+      ["2026-12-01", "1st December 2026"],
+      ["2026-12-02", "2ND dec 2026"],
+      ["2026-12-21", "21St Dec. 2026"],
+    ])("proves %s from the ordinal date %s", (value, text) => {
+      expect(provenConversion("date", [text], value)).toEqual(expect.any(String));
+    });
+
+    // Review point: the ordinal suffix must agree with its day. 11, 12, and 13 take th.
+    it.each([
+      ["2026-12-11", "11th Dec 2026"],
+      ["2026-12-12", "12th Dec 2026"],
+      ["2026-12-13", "13th Dec 2026"],
+      ["2026-12-21", "21st Dec 2026"],
+      ["2026-12-22", "22nd Dec 2026"],
+      ["2026-12-23", "23rd Dec 2026"],
+    ])("proves %s from %s, whose suffix agrees with its day", (value, text) => {
+      expect(provenConversion("date", [text], value)).toEqual(expect.any(String));
+    });
+
+    it.each([
+      ["2026-12-02", "2th Dec 2026"],
+      ["2026-12-01", "1nd Dec 2026"],
+      ["2026-12-11", "11st Dec 2026"],
+      ["2026-12-12", "12nd Dec 2026"],
+      ["2026-12-01", "2th Dec 2026 to 1 Dec 2026"],
+    ])("refuses %s for %s, whose suffix does not agree with its day", (value, text) => {
+      expect(provenConversion("date", [text], value)).toBeNull();
+    });
+
+    it("names an ordinal date as the text writes it", () => {
+      expect(provenConversion("date", ["Claim: 23rd Sep 2024"], "2024-09-23")).toBe("Code read the date 23rd Sep 2024 as 2024-09-23.");
+    });
+
+    // Task 9ak: a value that equals one of several dates of a text, when code reads each date of the text with certainty.
+    it.each([
+      ["2026-12-07", "07/12/2026 to 06/12/2027", "07/12/2026"],
+      ["2027-12-06", "07/12/2026 to 06/12/2027", "06/12/2027"],
+      ["2024-10-18", "Claims: 23rd Sep 2024, 18th Oct 2024", "18th Oct 2024"],
+      ["2026-12-01", "From 2026-12-01 until 1 Jan 2027", "2026-12-01"],
+    ])("proves %s as one of the dates of %s and names that date", (value, text, read) => {
+      expect(provenConversion("date", [text], value)).toBe(`Code read the date ${read} as ${value}.`);
+    });
+
+    it.each([
+      ["2026-12-01", "32nd Dec 2026"],
+      ["2027-01-01", "32nd Dec 2026 to 1st Jan 2027"],
+      ["2026-12-01", "1/12/2026 to 1/12/27"],
+      ["2026-12-01", "1/12/2026 to December 1, 2027"],
+      ["2026-12-01", "1/12/2026 to 2027/12/01"],
+      ["2026-12-03", "1/12/2026 to 2/12/2026"],
+    ])("refuses %s for the text with several dates %s", (value, text) => {
+      expect(provenConversion("date", [text], value)).toBeNull();
+    });
+
     it.each([
       ["2026-12-01", "1/12/26"],
       ["2026-12-01", "December 1, 2026"],
-      ["2026-12-01", "1st December 2026"],
       ["2026-12-01", "2026/12/01"],
-      ["2026-12-01", "1/12/2026 to 1/12/2027"],
       ["2026-12-01", "1/12/2026 or 1/12/26"],
       ["2026-12-02", "1/12/2026"],
       ["2026-01-12", "1/12/2026"],

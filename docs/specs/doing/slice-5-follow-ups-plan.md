@@ -326,3 +326,19 @@ Status: done. Commits `fa6c009f` (plan), `26ccc1e5` (RED), `4c4af850`, `336c94fc
 Slice 5 plan: section "Task 9ah: A wrapped label quoted as three pieces".
 
 **Description:** The quote check dropped a turnover fact whose label wraps, with the value on the first line, when the model quoted the label start, the label end, and the value as three pieces. Code now accepts those pieces in that order when they form one place that Task 9x proves.
+
+#### Task 37: 9ak, Ordinal dates, one date of several, and the forms of the name join
+
+Status: done. Commits `2feba7c1` (RED), `c12635f1`, `c7b25689`. Review: approved.
+
+Slice 5 plan: section "Task 9ak: Ordinal dates, one date of several, and the forms of the name join".
+
+**Description:** Correct values became Conversion decisions in case 16837309: a start date of a period, and claim dates such as "23rd Sep 2024". The name join failed on "t/a". Code now proves ordinal dates and one date of several, and accepts the three join markers.
+
+#### Task 38: 9aj, A long wrapped question with its answer on the first line
+
+Status: done. Commits `7b5717a1` (RED), `fa084e02`, `565b0ce3`, `152ad71a`. Review: approved.
+
+Slice 5 plan: section "Task 9aj: A long wrapped question with its answer on the first line".
+
+**Description:** The quote check dropped declaration facts whose question wraps over four or more lines with the answer on the first line, in cases 16837420 and 16837811. The wrapped-label fold now takes a rest of up to 8 lines.
