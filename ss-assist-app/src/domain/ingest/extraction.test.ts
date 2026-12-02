@@ -22,6 +22,7 @@ describe("parseExtraction", () => {
         { quote: "Roof: thatch", value: "thatch" },
         { quote: "Proposer: Synthetic Holdings Ltd", value: "Synthetic Holdings Ltd" },
       ],
+      repaired: 0,
     });
   });
 
@@ -184,5 +185,51 @@ describe("parseUnitReply", () => {
 
   it("reads a conversion that names its part in guillemets", () => {
     expect(parseUnitReply(cut("Part «3» of the fact, for buildings.")).ok).toBe(true);
+  });
+});
+
+// A model reply of 2026-12-02 gave each "£" as "Â£" (UTF-8 read as Latin-1). The transcript was correct, so the quote
+// check dropped each fact whose quote held "Â£". Code repairs the text of the reply before any check. All texts are
+// synthetic.
+describe("model text with broken encoding", () => {
+  const TRANSCRIPT = "Buildings sum insured: £250,000\nCafé on the high street.";
+
+  it("repairs the quote, the value, and the label of a fact, so that the fact passes the quote check", () => {
+    const read = parseExtraction({ facts: [{ quote: "Buildings sum insured: Â£250,000", value: "Â£250,000", label: "Sum insured in Â£" }] });
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(read.repaired).toBeGreaterThanOrEqual(1);
+    expect(read.repaired).toBe(3);
+    const result = factsFromExtraction(read.facts, TRANSCRIPT);
+    expect(result.dropped).toEqual([]);
+    expect(result.facts).toEqual([
+      { id: "fact-1", topic: "submission", label: "Sum insured in £", value: "£250,000", source: "submission", quote: "Buildings sum insured: £250,000" },
+    ]);
+  });
+
+  it("repairs the quote pieces of a fact", () => {
+    const read = parseExtraction({ facts: [{ quote: "Â£250,000", quoteMore: ["CafÃ©"], value: "£250,000" }] });
+    expect(read.ok).toBe(true);
+    if (read.ok) {
+      expect(read.facts[0]?.quoteMore).toEqual(["Café"]);
+      expect(read.repaired).toBe(2);
+    }
+  });
+
+  it("repairs the texts of a unit reply and counts them", () => {
+    const read = parseUnitReply({
+      dispositions: [{ factId: "fact-1", state: "mapped", destination: { kind: "question", name: "Bld_Sum" }, value: "250000", conversion: "Â£250,000 as a number." }],
+    });
+    expect(read.ok).toBe(true);
+    if (read.ok) {
+      expect(read.repaired).toBe(1);
+      const first = read.dispositions[0];
+      expect(first?.state === "mapped" ? first.conversion : null).toBe("£250,000 as a number.");
+    }
+  });
+
+  it("counts 0 for a reply with no broken encoding", () => {
+    const read = parseUnitReply({ dispositions: [{ factId: "fact-1", state: "not relevant", reason: "A greeting." }] });
+    expect(read.ok && read.repaired).toBe(0);
   });
 });
