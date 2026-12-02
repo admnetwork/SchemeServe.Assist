@@ -1,8 +1,8 @@
 import { Fragment, useCallback, useId, useRef, useState } from "react";
 import { readLookupListPage, readLookupPage, VIEW_PAGE_SIZE } from "../../client/data-lookups";
-import type { Source, SourceRecord } from "../../domain/proposal";
+import type { SourceRecord } from "../../domain/proposal";
 import { EndorsementsViewer, InsurersByIdViewer, InsurersViewer, QuestionSetViewer, RulesViewer, TemplatesByIdViewer, TemplatesViewer } from "./ConfigViewers";
-import { DEBUG_ONLY_KINDS, useSourceReader, viewerOf, type SourceReader, type SourceViewerKind } from "./source-reader";
+import { DEBUG_ONLY_KINDS, useSourceReader, viewerOf, type SourceReader, type SourceViewerKind, type ViewableSource } from "./source-reader";
 import { FilterBox, matches, MAX_VIEWER_ROWS, PageControls, SOURCE_VIEWER_TEXT, usePages, type PageRead, type Pages } from "./viewer-pages";
 
 // Task 9af (Nic, 2026-12-01): an open source card shows what Assist can read of the source. Some lookups are very
@@ -206,7 +206,7 @@ function KindViewer({ reader, kind, name }: { reader: SourceReader; kind: Source
 }
 
 // The content of an open source. A source of another environment is not read.
-export function SourceViewer({ source }: { source: Source }) {
+export function SourceViewer({ source }: { source: ViewableSource }) {
   const reader = useSourceReader();
   const kind = viewerOf(source);
   if (reader === null || kind === undefined) return <p className="source-viewer__failed">{SOURCE_VIEWER_TEXT.noReader}</p>;
@@ -217,7 +217,7 @@ export function SourceViewer({ source }: { source: Source }) {
 }
 
 // True when the card of the source can show a Show control. A kind of DEBUG_ONLY_KINDS needs Debug on.
-export function canView(source: Source, reader: SourceReader | null, debug: boolean): boolean {
+export function canView(source: ViewableSource, reader: SourceReader | null, debug: boolean): boolean {
   const kind = viewerOf(source);
   return reader !== null && kind !== undefined && (debug || !DEBUG_ONLY_KINDS.has(kind.kind));
 }

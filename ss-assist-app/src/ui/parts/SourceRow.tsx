@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import type { Source } from "../../domain/proposal";
 import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
-import { useRulesControl, useSourceReader, viewerOf } from "./source-reader";
+import { useRulesControl, useSourceReader, viewerOf, type ViewableSource } from "./source-reader";
 import { canView, SourceViewer } from "./SourceViewer";
 
 // "4 fields", "1 field". The size keys are plural nouns.
@@ -29,8 +29,9 @@ export type SourceRowProps = {
 };
 
 // The Show control of a source and its viewer, or nothing for a source with no viewer. The cards of the case use it too
-// (slice 7 Task 19). Hide unmounts the viewer, so the data that it read goes.
-export function SourceShow({ source }: { source: Source }) {
+// (slice 7 Task 19), and the configuration cards of the open scheme (Task 20). Hide unmounts the viewer, so the data that
+// it read goes.
+export function SourceShow({ source }: { source: ViewableSource }) {
   const [showing, setShowing] = useState(false);
   const viewerId = useId();
   const reader = useSourceReader();
