@@ -276,19 +276,23 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
     return { stray };
   }
 
+  // The whole body is checked before anything changes (review N1 of Task 30).
   function reset(body: unknown): void {
     const run = isObject(body) ? body.run : undefined;
+    let folder: Selection | undefined;
     if (isObject(body) && "recordings" in body) {
       if (options.mode !== "replay") throw new HttpError(404, "The recorder is not in replay mode.");
       const dir = body.recordings;
       if (dir !== null && typeof dir !== "string") throw new HttpError(400, "recordings must name a loaded recordings folder, or be null.");
-      const folder = dir === null ? selectionOf([]) : folders.get(dir);
+      folder = dir === null ? selectionOf([]) : folders.get(dir);
       if (folder === undefined) throw new HttpError(400, "The recorder did not load that recordings folder.");
-      selected = folder;
     }
     if (run !== undefined) {
       if (options.mode !== "record") throw new HttpError(404, "The recorder is not in record mode.");
       if (typeof run !== "number" || !Number.isSafeInteger(run) || run < 1) throw new HttpError(400, "run must be a whole number from 1.");
+    }
+    if (folder !== undefined) selected = folder;
+    if (typeof run === "number" && options.mode === "record") {
       outDir = join(options.outDir, `run-${run}`, "recordings");
       mkdirSync(outDir, { recursive: true });
     }
