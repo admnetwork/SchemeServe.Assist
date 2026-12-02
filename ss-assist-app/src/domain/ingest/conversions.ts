@@ -463,7 +463,8 @@ const MONTH_NAME = "(january|february|march|april|may|june|july|august|september
 // are UK (derived.ts, parseDate).
 const NUMERIC_DATE = /(?<![\p{N}/.-])(\d{1,2})([/.-])(\d{1,2})\2(\d{4})(?![\p{N}/-]|\.\d)/gu;
 const ISO_IN_TEXT = /(?<![\p{N}/.-])(\d{4})-(\d{2})-(\d{2})(?![\p{N}/-]|\.\d)/gu;
-const NAMED_DATE = new RegExp(`(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+${MONTH_NAME}\\.?\\s+(\\d{4})(?![\\p{L}\\p{N}])`, "giu");
+// The day of d Month yyyy can have an ordinal suffix, such as 23rd, in any case (Task 9ak).
+const NAMED_DATE = new RegExp(`(?<![\\p{L}\\p{N}])(\\d{1,2})(?:st|nd|rd|th)?\\s+${MONTH_NAME}\\.?\\s+(\\d{4})(?![\\p{L}\\p{N}])`, "giu");
 // Any text that looks like a date. A text with more of these than dates that code reads holds a date that code cannot
 // read, such as a two-digit year, a month before the day, or a year first with slashes. Then code gives no proof.
 const DATE_LIKE = [
@@ -482,25 +483,24 @@ function monthOf(name: string): number {
   return MONTHS.findIndex((month) => month.startsWith(lower.slice(0, 3))) + 1;
 }
 
-// The one date of the text that code reads, with the text as written, or null when the text holds no such date, more
-// than one date, or a date that code cannot read.
-function oneDate(text: string): { text: string; iso: string } | null {
-  const found: { text: string; iso: string | null }[] = [];
-  for (const match of text.matchAll(NUMERIC_DATE)) found.push({ text: match[0], iso: isoDay(Number(match[4]), Number(match[3]), Number(match[1])) });
-  for (const match of text.matchAll(ISO_IN_TEXT)) found.push({ text: match[0], iso: isoDay(Number(match[1]), Number(match[2]), Number(match[3])) });
-  for (const match of text.matchAll(NAMED_DATE)) found.push({ text: match[0], iso: isoDay(Number(match[3]), monthOf(match[2]!), Number(match[1])) });
+// The dates of the text that code reads, each with the text as written, in the order of the text. Empty when the text
+// holds no date, or when code cannot read each date of the text with certainty (Task 9ak).
+function datesOf(text: string): { text: string; iso: string; at: number }[] {
+  const found: { text: string; iso: string | null; at: number }[] = [];
+  for (const match of text.matchAll(NUMERIC_DATE)) found.push({ text: match[0], iso: isoDay(Number(match[4]), Number(match[3]), Number(match[1])), at: match.index });
+  for (const match of text.matchAll(ISO_IN_TEXT)) found.push({ text: match[0], iso: isoDay(Number(match[1]), Number(match[2]), Number(match[3])), at: match.index });
+  for (const match of text.matchAll(NAMED_DATE)) found.push({ text: match[0], iso: isoDay(Number(match[3]), monthOf(match[2]!), Number(match[1])), at: match.index });
   const like = DATE_LIKE.reduce((count, pattern) => count + [...text.matchAll(pattern)].length, 0);
-  if (found.length !== 1 || like !== 1) return null;
-  const [date] = found as [{ text: string; iso: string | null }];
-  return date.iso === null ? null : { text: date.text, iso: date.iso };
+  if (found.length !== like || found.some((date) => date.iso === null)) return [];
+  return (found as { text: string; iso: string; at: number }[]).sort((a, b) => a.at - b.at);
 }
 
 function provenDate(texts: readonly string[], value: string): string | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
   if (match === null || isoDay(Number(match[1]), Number(match[2]), Number(match[3])) === null) return null;
   for (const text of texts) {
-    const date = oneDate(text);
-    if (date !== null && date.iso === value) return `Code read the date ${foldWhiteSpace(date.text)} as ${value}.`;
+    const date = datesOf(text).find((date) => date.iso === value);
+    if (date !== undefined) return `Code read the date ${foldWhiteSpace(date.text)} as ${value}.`;
   }
   return null;
 }
@@ -523,9 +523,11 @@ function provenText(texts: readonly string[], value: string): string | null {
 // - number: the value is a plain number that equals an amount of a text, after code removes a currency sign or code,
 //   thousands separators, spaces, and a zero decimal part. A k or m after the amount multiplies it. On a Percentage
 //   question, code also removes one trailing % (review O4);
-// - date: the value is yyyy-MM-dd, and a text holds one date that code reads as the same day: d/M/yyyy, d-M-yyyy,
-//   d.M.yyyy (day first), d Month yyyy with a full or short month name, or yyyy-MM-dd. A two-digit year or another
-//   order gives no proof;
+// - date: the value is yyyy-MM-dd, and a text holds a date that code reads as the same day: d/M/yyyy, d-M-yyyy,
+//   d.M.yyyy (day first), d Month yyyy with a full or short month name and an optional ordinal suffix on the day, or
+//   yyyy-MM-dd. A text can hold several dates when code reads each of them. A two-digit year or another order in the
+//   text gives no proof. Known limit (Task 9ak): the choice between the dates, such as the start or the end of a
+//   period, stays the model's, as L1 of Task 9l is for two amounts;
 // - text: the value is a text after a fold of case, white space, and the punctuation at each end, or the value is a
 //   run of whole tokens of a text.
 export function provenConversion(kind: ProofKind, texts: readonly string[], value: string): string | null {
