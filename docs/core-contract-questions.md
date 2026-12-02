@@ -3,7 +3,7 @@ type: Reference
 title: Core Contract Questions
 description: SchemeServe API contract questions that the experiment could only probe or guess, now answerable from the SchemeServe.Core source, grouped by the slice that needs them.
 tags: [api, reference]
-timestamp: 2026-11-27T00:00:00Z
+timestamp: 2026-12-02T00:00:00Z
 ---
 
 # Core Contract Questions
@@ -30,7 +30,7 @@ Answer a question before the slice that depends on it. Write the answer under th
 Cite the file and line. Say whether the behaviour is documented, implemented, or still unknown.
 Remove nothing: an answered question stays here as the contract note.
 
-Questions 1, 3, 6, 7, 8, 9, 20, 21, and 22 have answers from 2026-11-25. Questions 2 and 33 have partial answers from 2026-11-25. Questions 45, 46, and 47 have answers from 2026-11-26. Slice 2 added the save half of questions 6 and 7, and the read half of question 6, on 2026-11-26. Slice 3 added partial answers to questions 4, 40, 41, 43, and 44 on 2026-11-26. Query D1 and the saved rules list of scheme 71616 give a partial answer to question 42. Slice 3 also added a note to question 47 in [Rule runs and panels](#rule-runs-and-panels), the case record question, not the edit lock question. It also added the saved rules lists to the result of query D2. All answers cite Core at commit `247c7db`. Slice 4 added notes to questions 10 and 21, an answer to question 16, and questions 48 to 52 on 2026-11-27. The slice 4 answers cite Core at commit `e4dafc793`. Each file that they cite is the same at `247c7db`, except `SchemeServe.RulesApi/Models/Rule.cs` (question 21). The other questions have no answer yet.
+Questions 1, 3, 6, 7, 8, 9, 20, 21, and 22 have answers from 2026-11-25. Questions 2 and 33 have partial answers from 2026-11-25. Questions 45, 46, and 47 have answers from 2026-11-26. Slice 2 added the save half of questions 6 and 7, and the read half of question 6, on 2026-11-26. Slice 3 added partial answers to questions 4, 40, 41, 43, and 44 on 2026-11-26. Query D1 and the saved rules list of scheme 71616 give a partial answer to question 42. Slice 3 also added a note to question 47 in [Rule runs and panels](#rule-runs-and-panels), the case record question, not the edit lock question. It also added the saved rules lists to the result of query D2. All answers cite Core at commit `247c7db`. Slice 4 added notes to questions 10 and 21, an answer to question 16, and questions 48 to 52 on 2026-11-27. The slice 4 answers cite Core at commit `e4dafc793`. Each file that they cite is the same at `247c7db`, except `SchemeServe.RulesApi/Models/Rule.cs` (question 21). Slice 5 added notes to questions 15, 26, and 30, and questions 53 to 58, on 2026-12-02. The other questions have no answer yet.
 
 ## Session and access
 
@@ -126,6 +126,7 @@ Needed by slices 4, 5, and 6.
 14. Where can system referral reasons be read when `referred` is true and `/referrals` is empty?
     - **Answer.** `/referrals` returns only the referrals at or below the signed-in user's `ReferralAuthLevel` (`SchemeServe.CasesApi/DAL/CaseRecordsData.cs:150`, `CaseRecordsDb.cs:510-511`). `referred` counts every referral that is not deleted, at any level (`CaseRecordsDb.cs:70`). So an empty list can mean that the user's level is too low. A dev record with `referred` true gave an empty list on 2026-11-26. With a token of a higher referral level, the same record gave one referral at level 9, created by user id 1. So rule referrals are in the same table, and the level filter hid them.
 15. Is there a readable `RenewableFromDate`?
+    - **Partial answer from slice 5: not in the source.** `RenewableFromDate`, `OkForAdjustment`, and `OkForRenewal` are in the legacy library `admSchemeServeDBLib`, which has no source in Core ([Slice 5, Facts from Core](specs/doing/slice-5-ingestion-and-quotes.md#facts-from-core), row "Not in source"). Question 54 lists when Core refuses a renewal.
 16. Which client fields does `GET /clients` search?
     - **Answer from slice 4: `FullTextSearch` and `Name`. Implemented.** With a `search` text, Core adds `C.FullTextSearch LIKE @Search OR C.Name LIKE @Search`, with `@Search` set to `%text%` (`SchemeServe.ClientsApi/DAL/ClientsDb.cs:60-64`). So `%`, `_`, and `[` in the text are `LIKE` wildcards. Assist escapes them before it sends a search.
     - With an empty or missing `search`, the controller calls `GetList`, not `Search` (`SchemeServe.ClientsApi/Controllers/ClientsController.cs:39-46`). So an empty search returns a page of every client that the user can see, not an empty list. The account filter is at `ClientsDb.cs:51-58`.
@@ -164,6 +165,61 @@ Questions 48 to 51 come from slice 4, 2026-11-27. The dev results come from Nic'
     - The On Cover guard runs before the write (`CaseRecordCreationService.cs:2473-2479`). An Administrator skips it (`:2502-2505`).
     - Assist reads the record again after every 4xx and 5xx, and judges the outcome from that read.
 
+Questions 53 to 57 come from slice 5, 2026-11-27 to 2026-12-01. They collect the Core facts of [Slice 5, Facts from Core](specs/doing/slice-5-ingestion-and-quotes.md#facts-from-core) and of the task sections of the slice 5 plans. `QA` is `SchemeServe.QuoteApi`. `CRCS` is `QA/BLL/CaseRecordCreationService.cs`.
+
+- The spec facts cite Core at commit `247c7db`. The plan tasks name no commit.
+- The `CRCS` lines of the spec and of plan Task 20 differ for the same code. For example, the spec cites `:643` and `:1121-1227` for the client create, and Task 20 cites `:652` and `:1130-1236`. Core probably changed between the two reads. Each fact keeps the citation of its source.
+- The dev results come from Nic's saved dev responses of 2026-11-27 in `inputs/`, cited by request number. This page copies no case or client value from them.
+
+53. Which routes give a dry run of a quote, and how near is it to the write?
+    - **Answer: `:initialise`, then `:validate-all`. Implemented, and seen on dev.**
+    - `GET /quote/schemes/{id}:initialise?quoteStage=&quoteType=` returns the default request with a `requestId` (`QA/Controllers/ValidationController.cs:30`). Its table and multi-page cells use `_Row0`, not `_Row#0` (`QA/BLL/ValidationService.cs:82`).
+    - A default can be a token or a placeholder, not a value. On scheme 71616, `Start_Date` is `Today`, and a dropdown cell is `- Select -`. Sent as it is, `Today` fails with "Please enter a valid date value" (dev responses of 2026-11-27, request 2).
+    - `POST /quote/{requestId}:validate-all` takes `schemeId`, `questionSetId`, and the answers. It returns `Status` Valid or Invalid, and `Questions[]` with `IsValid` and `ValidationError`. A `requestId` that does not exist gives 404. `questions` and `pages` are objects keyed by name, not lists (`ValidationController.cs:117`, `:168`, `QA/Models/Validation/QuoteRequest.cs:19-27`, `QA/Models/Validation/QuoteResponse.cs:35-37`, `ValidationService.cs:250-260`).
+    - The check writes no case record. It saves the request and the response as blobs (`ValidationService.cs:115-138`, `QA/DAL/QuoteBlobService.cs:34-58`). Question 11 has the filter by `quoteType` and `quoteStage`.
+    - The check parses a date with the invariant culture. Send `yyyy-MM-dd` (`QA/BLL/RuleEvaluationService.cs:192-196`).
+    - The check keeps the request saved at `:initialise`, with its `_Row0` cells. The answers sent add `_Row#0` cells beside them. So the reply lists each multi-page cell twice, once in each form (dev responses of 2026-11-27, requests 3 and 6). Question 12 has the effect on the required check.
+    - The check predicts the write. Request 6 and the `POST /quote/` with the same answers gave the same 19 errors, with the same names (dev responses of 2026-11-27, requests 6 and 8).
+    - The answers decide which required questions are in play. On scheme 71616, a `Start_Date` later than `2025-05-01` shows `RolloverYN`, a required Radio. Its `Yes` shows four more questions (question set of scheme 71616, question triggers of `RolloverYN`, dev response of 2026-11-27, request 6).
+    - A trigger inside a multi-page names the cell without a row, so it acts on the cells of the same row. Trigger tests seen on scheme 71616: `EQUAL`, `REGEX`, `MULTI_CONTAINS`, and `GREATER_THAN` on a date (question set of scheme 71616, question triggers of `MP`, dev responses of 2026-11-27, requests 6a and 6b).
+    - A Decimal trigger reads an answer that is not a number as 0 (`QA/BLL/RuleEvaluationService.cs:380-384`). It reads no data lookup (`IsDecimalMatch`, `:378-416`). So a Decimal `EQUAL` 0 trigger is true for a text answer. Found in slice 5 plan Task 9ab.
+    - A `FileLookup` question has no options in the question set. It names a data lookup in `fileLookup`. Assist reads the lookup to get the options (question set of scheme 71616, `MP` columns `PropertyType` and `ResidentialOccupancy`).
+54. What do the new business, adjustment, and renewal routes take and return?
+    - **Answer. Implemented, and seen on dev for new business.**
+    - New business: `POST /quote/` with `SchemeId`, `Answers`, `InceptionDate?`, `ExpiryDate?`, `ClientId?`, and `AgentId?`. It has no quote type and no insurer field (`QA/Controllers/QuoteController.cs:33-38`, `QA/Models/CaseRecordCreation/NewQuoteRequest.cs:10-20`).
+    - Adjustment: `POST /quote/adjustment` with `CaseId`, `InceptionDate?` (the effective date), `ExpiryDate?`, and the answers that change. Core refuses it when an adjustment is in progress, the case is not On Cover, the record expired, an adjustment was made today and the site forbids a second, or the client is a bad client (`QuoteController.cs:61-68`, `AdjustmentRequest.cs:14-17`, `CRCS:182-225`, `:399-413`, `:488-502`).
+    - Core reads `ExpiryDate` on an adjustment. With none, it uses the expiry of the policy (`CaseRecordCreationService.cs:422`). It sets the expiry on the new record (`:2301-2304`). Found in quote request input plan Task 25.
+    - Renewal: `POST /quote/renewal` with `CaseId` and the answers. The model has no date field. The inception is the renewal date. The scheme must be `Renewable`. Core refuses it when the record is not on cover or the renewable date is in the future (`QuoteController.cs:91-98`, `RenewalRequest.cs:13`, `CRCS:249-273`, `:421`).
+    - New business, adjustment, and renewal each save a record at Quotation (`CRCS:661`, `:712`, `:808-813`).
+    - An answer is `{questionName, value}`. Core matches the name with the question `FormName` with no regard to case. A missing answer falls back to the earlier answer, then to the default (`QA/Models/Answer.cs:15-16`, `CRCS:490`, `:498-507`, `QuoteApi/Models/Answers.cs:43-68`).
+    - A composite question takes parts named `<FormName>_<Part>`, for example `_AddressLine1`, `_TownCity`, `_Postcode`, `_Title`, `_Firstname`, `_Surname`, and `_Email` (`CRCS:539`, `:1144-1179`, `:2128`).
+    - The inception date defaults to now in GMT Standard Time. A request date that differs from an `InceptionDate` answer gives 400 (`CRCS:384`, `:517-519`).
+    - The reply is a `CaseResponse` with `CaseRecord` and `ValidationErrors`. `CaseRecord` has the ids, `RecordType`, `RecordStatus`, the dates, `TotalPremium`, `PolicyFee`, `CommissionToAgent`, `Tax`, `Currency`, and `Referred` (`QA/Models/CaseRecordCreation/CaseResponse.cs:9-37`).
+    - A 200 is not success. Validation errors return 200 with no `CaseRecord`. A referred quote shows the figures as 0. A decline shows only as `RecordStatus` `Declined` (`CRCS:602-605`, `:2432`, `:2440-2446`).
+    - Side effects: rating, the payment flow, and the rules run. Core saves the record as Draft, then Quotation. Notifications go out when the scheme sets `EmailOnCreation`, with no redirect. A rating error adds a referral and throws after the save (`CRCS:686-813`, `:792-794`, `:2156-2210`).
+    - Seen on dev, 2026-11-27: two new business quotes on scheme 71616 after two `Valid` checks. Both were created at Quotation, not referred, with figures. Core stored each answer sent with the same value, and a date as sent (dev responses of 2026-11-27, requests 8a to 11b).
+    - Core stores the question's own `FormName`, so a name can come back in another case: `PolicyholderType` sent, `PolicyHolderType` stored. Core stores a placeholder as sent, for example `- Select -` (dev responses of 2026-11-27, requests 10a and 10b).
+    - Not in the source: the date formats that the legacy `SetValue` accepts, and how `InitiateAdjustment` merges answers. `admSchemeServeDBLib` has no source in Core.
+    - A defect: the three `POST /quote/{requestId}...` create routes call `.Answers.AddRange` on a list that is never created. They probably throw (`NewQuoteRequest.cs:11`, `AdjustmentRequest.cs:10`, `RenewalRequest.cs:8`, `CRCS:78`, `:107`, `:134`). See [R13](/docs/core-issues/r13-quote-request-id-routes-null-answers.md). Assist uses the routes without `{requestId}`.
+55. Which agent and which client does a new quote use?
+    - **Answer. Implemented.**
+    - With no `AgentId`, Core uses the caller's account. A master user may name any permitted agent. Other users may name only their own account (`CRCS:143-153`, `:381`). The dev quotes of question 54 confirm the caller's account with no `AgentId`.
+    - `ViaAgent` on the scheme says that the scheme sells through agents (`SchemesApi/Models/Schemes/Scheme.cs:93`). On dev, scheme 71616 has `viaAgent` true and `renewable` true (dev response of 2026-11-27, request 1).
+    - With a `ClientId`, Core updates that client from the answers (`QA/BLL/CaseRecordCreationService.cs:636`, `:843`).
+    - With no `ClientId`, Core creates the client from the `Client.*` answers: address, business description, contact name, date of birth, email, mobile, phone, and company name (`QA/BLL/CaseRecordCreationService.cs:652`, `:1130-1236`). The email address goes to the client by a second call (`:1226-1234`).
+    - The name rule (`:1170-1222`): when the question set has a `Client.ContactName` question, the name is "Title Firstname Surname", also for a business. Core then does not use the company name. When that question has no answer, the name holds only spaces. With no contact name question, the name is the company name. With no name, it is `TEMP`.
+    - Core reads the date of birth with `DateTime.TryParse` and the culture of its server (`:1178-1184`).
+    - `POST /clients` is the `Post` of `CrudController` (`BaseApi/Controllers/CrudController.cs:150-182`). It has no validation and no duplicate check. The data layer sets only a unique client reference (`SchemeServe.ClientsApi/DAL/ClientsData.cs:38-44`, `:94-113`).
+    - A defect: `POST /clients` replaces `AgentId` with the caller's account (`ClientsApi/BLL/ClientTranslationService.cs:21`, `ClientsApi/DAL/ClientsData.cs:41`). See [R14](/docs/core-issues/r14-client-post-overwrites-agent.md). Assist does not call `POST /clients`.
+56. Does `GET /agents/{id}` tell a record that does not exist from a record that the caller may not see?
+    - **Answer: no. Implemented.** The route is the `GetSingle` of the base controller (`SchemeServe.AgentsApi/Controllers/AgentsController.cs:57`). The base gives 404 also for a record that the caller may not see (`SchemeServe.BaseApi/Controllers/CrudController.cs:54-59`). `GET /clients/{id}` uses the same base (question 16).
+    - So the note of the quote request input says that the record does not exist on the environment, "or you cannot see it".
+57. How does Assist upload a file and attach it to a case record?
+    - **Answer. Implemented, and seen on dev.**
+    - Upload: `POST /fileuploads/upload` with the raw file and a `file-name` header. It returns 202 with `correlationId` and `messageId`. It checks no extension and no size (`FileUploadsApi/Controllers/FileUploadsController.cs:41-64`, `BLL/FileUploadsService.cs:66-67`, `:198-210`).
+    - Attach: `POST /documents` with `CorrelationId`, `MessageId`, `CaseRecordId`, `DocumentTemplateId` 0, and `VisibleToAgentsAndClients`. It returns 200 with the document. It returns 503 "not yet available" while the upload is not ready (`DocumentsApi/Controllers/DocumentsController.cs:90-96`, `Models/Document.cs:30-37`, `BLL/DocumentsService.cs:65-98`, `:202-212`).
+    - Seen on dev, 2026-11-27: the upload gave 202. `POST /documents` gave 200 at once, with no 503. `fileExtension` is `txt`, with no dot. The reply holds a signed `fileUrl`. Assist never logs, stores, or shows it (dev responses of 2026-11-27, requests 12 and 13).
+
 ## Rules, endorsements, and lookups
 
 Needed by slices 3, 7, 8, and 10.
@@ -189,10 +245,18 @@ Needed by slices 3, 7, 8, and 10.
 24. Does `PUT /datalookups/{id}` take the same body as POST? How do `Date` cells and column types read back?
 25. Is a lookup that was created inline usable by `IN_LOOKUP` at quote time? Which column does index 1 read?
 26. For a lookup over 250,000 rows: are the paging arguments `Size` and `Skip`? Is `Skip` a row offset? Is `/file` CSV or zip?
+    - **Partial answer from slice 5: `Size` and `Skip` give one page. Implemented.** See question 58. Whether `Skip` counts rows, and the form of `/file`, are still unknown.
 27. Can a 408 or a 5xx follow a write that landed? Is anything unique on rules, endorsement identifiers, or lookup names?
 52. Does `GET /rules` filter by `CaseRecordStatus`? Found by slice 4, 2026-11-27.
     - **Answer: not as intended. A Core defect. Implemented.** The search declares `filterCaseRecordType` and `filterCaseRecordStatus` (`SchemeServe.RulesApi/DAL/RulesDb.cs:125-126`). The status branch assigns its clause to `filterCaseRecordType` (`RulesDb.cs:150`), not to `filterCaseRecordStatus`. So a status filter replaces the record type filter, and `filterCaseRecordStatus` stays empty (`RulesDb.cs:184-185`). A request with both filters gets the status filter only.
     - Assist does not send this query parameter. The rules view reads every rule of the scheme and filters in the browser.
+58. How do the data lookup reads page and search, and who owns a lookup? Found by slice 5 plan Tasks 9u and 9af, 2026-11-30 and 2026-12-01.
+    - **Answer. Implemented.** Paths are in `SchemeServe.DataLookupsApi`.
+    - A data lookup belongs to the account, not to a scheme (`Models/DataLookup.cs:41-42`). The list item and the lookup have `RowCount` (`Models/DataLookup.cs:57`, `:77`).
+    - `GET /datalookups/{id}?Size=&Skip=` gives one page of rows (`Controllers/DataLookupsController.cs:105-128`). With no query string, Core sends up to 100,000 rows (`Models/DataLookupPageOptions.cs:9-10`). So Assist always sends `Size` and `Skip`.
+    - The paged read has no stable row order. Core orders a page by the `OrderBy` column, or by a `ROW_NUMBER` with no defined order (`DAL/DataLookupDb.cs:143-170`). So two pages can give one row twice and miss another.
+    - `GET /datalookups/{id}/column/{column}/contains/{value}` searches one column on the server (`DataLookupsController.cs:203-240`), with `AllowPartialMatch` and `IgnoreCase` (`Models/DataLookupOptions.cs:7-10`). It matches the start of a value only: `LIKE '{value}%'` (`DAL/DataLookupDb.cs:215`). It has no paging, and gives every row that matches (`DataLookupDb.cs:243`).
+    - The search puts the text into the SQL with no parameter (`DataLookupDb.cs:215`, `:219`). The only check refuses `]` (`BLL/DataLookupService.cs:187-189`). Assist does not use this route (Nic, 2026-12-01).
 
 ## Ratings
 
@@ -201,11 +265,14 @@ Needed by slices 8, 10, and 12.
 28. What is the body of `POST /ratings/`: parsed tables inline, or under `tables`? What does `POST /ratings/convert` return on 200? Does a main rating use risk group 0?
 29. Does a rating upload refuse an unknown question name? Does `NOT_USED` rate as any?
 
+Note from slice 5, quote request input plan Task 24: a rate has the key `SchemeId` (`SchemeServe.RatesApi/Models/Rate.cs:13`). So a rate change does not publish a new question set, and "Run again" can keep the same question set.
+
 ## Templates and documents
 
 Needed by slices 10 and 13.
 
 30. After `:uploaddocument` answers 202, when are the history and the file available?
+    - **Partial answer from slice 5, for the upload and attach routes.** `POST /documents` answers 503 "not yet available" while the upload is not ready (`SchemeServe.DocumentsApi/BLL/DocumentsService.cs:202-212`). On dev, 2026-11-27, the attach gave 200 at once after the 202 of the upload, with no 503 (dev responses of 2026-11-27, requests 12 and 13). See question 57. `:uploaddocument` itself is still unknown.
 31. Does `fileExtension` include the dot? Is there a metadata PATCH?
     - **Partial answer from dev, 2026-11-27.** No dot: an uploaded `.txt` file attached with `POST /documents` gave `fileExtension` `txt`. The metadata PATCH is still unknown.
 32. What is the QSD token syntax?

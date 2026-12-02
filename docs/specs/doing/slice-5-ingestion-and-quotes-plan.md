@@ -1637,8 +1637,8 @@ Status: done. Branch `feat/slice-5-propose-new-client`, merged to `main` on 2026
 **Description:** Record what slice 5 learned. `docs/core-contract-questions.md`: any new contract fact. `docs/model-results.md`: the E3 run and the Clef threshold. `design/README.md`: any new difference from the S artboards. Move the spec and the plan to `done/` after the last checkpoint.
 
 **Acceptance criteria:**
-- [ ] Each fact cites its Core line or its saved dev response.
-- [ ] No case, client, or submission data in any doc.
+- [x] Each fact cites its Core line or its saved dev response.
+- [x] No case, client, or submission data in any doc.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** All tasks.

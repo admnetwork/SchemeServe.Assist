@@ -3,7 +3,7 @@ type: Reference
 title: Model Results
 description: The measured results of each evaluation set run, with the model, the output method, the measures, the duration, and the choice for each task. No case or client data.
 tags: [model, evaluation, glm, results]
-timestamp: 2026-11-27T00:00:00Z
+timestamp: 2026-12-02T00:00:00Z
 ---
 
 # Model Results
@@ -22,6 +22,14 @@ timestamp: 2026-11-27T00:00:00Z
 - [E3 run 1, one call for each case: 2026-11-27](#e3-run-1-one-call-for-each-case-2026-11-27)
 - [E3 run 2, small units: 2026-11-27](#e3-run-2-small-units-2026-11-27)
 - [E3 at the effort high and low: 2026-11-27](#e3-at-the-effort-high-and-low-2026-11-27)
+- [E3 runs 4 to 7, the silent drops: 2026-11-27 and 2026-11-28](#e3-runs-4-to-7-the-silent-drops-2026-11-27-and-2026-11-28)
+- [Vision read of a page not read: 2026-11-28](#vision-read-of-a-page-not-read-2026-11-28)
+- [E3 after Tasks 9j and 9k: 2026-11-29](#e3-after-tasks-9j-and-9k-2026-11-29)
+- [E3 after Task 9m: 2026-11-29](#e3-after-task-9m-2026-11-29)
+- [E3 after Task 9n: 2026-11-30](#e3-after-task-9n-2026-11-30)
+- [E3 after Task 9p: 2026-11-30](#e3-after-task-9p-2026-11-30)
+- [E3 after Tasks 9q to 9ac and 18d to 18f: 2026-11-30](#e3-after-tasks-9q-to-9ac-and-18d-to-18f-2026-11-30)
+- [Vision read of wrapped-label pages: 2026-11-29 (watch only)](#vision-read-of-wrapped-label-pages-2026-11-29-watch-only)
 - [Choices](#choices)
 
 ## How to read this page
@@ -546,6 +554,8 @@ The enum schema of Task 9h adds no clear cost. Runs 6 and 7 used the same schema
 ### Clef
 
 Clef gave 18 or 19 of 26 right in each run, with 8 of 8 gates. Clef-flash gave 16 or 17 of 26. The E3 checkpoint, at which Nic picks the Clef threshold, is still open.
+
+Note of 2026-12-02: Nic set the Clef threshold to 0.80 on 2026-11-27, from the scores of E3 run 2. See [Decision and next step](#decision-and-next-step).
 
 ## Vision read of a page not read: 2026-11-28
 
