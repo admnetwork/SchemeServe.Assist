@@ -38,6 +38,10 @@ describe("validateProposal", () => {
     expect(validateProposal(makeProposal())).toEqual([]);
   });
 
+  it("returns no issue for a source with records of ids and names (slice 7 Task 19)", () => {
+    expect(validateProposal(withSource({ records: [{ id: 12, name: "Synthetic lookup" }, { id: 13, name: "" }] }) as Proposal)).toEqual([]);
+  });
+
   it("returns no issue for a valid proposal with steps", () => {
     const p = withSteps([
       makeStep({ n: 1, operation: "create", before: null }),
@@ -173,6 +177,9 @@ describe("validateProposal", () => {
       ["a source size that is not an object", withSource({ size: 4 })],
       ["a source size count that is not a number", withSource({ size: { fields: "4" } })],
       ["a source field name that is not a string", withSource({ fields: [1] })],
+      ["source records that are not a list", withSource({ records: { id: 1, name: "L" } })],
+      ["a source record id that is not a whole number from 1", withSource({ records: [{ id: 0, name: "L" }] })],
+      ["a source record name that is not a string", withSource({ records: [{ id: 1, name: 2 }] })],
       ["an issue title that is not a string", withAction({ issues: [{ id: "i1", title: 1, reason: "r", blocking: true }] })],
       ["an issue reason that is not a string", withAction({ issues: [{ id: "i1", title: "t", reason: {}, blocking: true }] })],
       ["an issue id that is not a string", withAction({ issues: [{ id: 1, title: "t", reason: "r", blocking: true }] })],
