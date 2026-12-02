@@ -1,0 +1,241 @@
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { callKey, canonicalJson, partHashes, type CallKey, type ModelCall, type PartHashes } from "./key";
+import { STALE_PREFIX, staleReport, type RecordedCall } from "./stale";
+
+// The recorder of the e2e tests (slice 5 Task 28, plan "One recorder for record and replay"). It is a Node HTTP server
+// that listens on 127.0.0.1 only. It refuses each request whose remote address is not loopback, and each request with an
+// Origin header, so that a browser page cannot reach it. The Playwright global setup starts and stops it
+// (e2e/global-setup.ts). The e2e Worker reaches it through the bindings of e2e/recorder/bindings.ts.
+//
+// Routes:
+// - POST /record (record mode): { key, parts, request, reply }. The recorder computes the key and the parts of the request
+//   again and refuses a mismatch. It writes one file for each call. It writes only the fields of RecordingFile, never an
+//   HTTP header, a token, or a cookie. A second call with the same key gets the next sequence number and its own file, so
+//   no file is overwritten. The file flag "wx" also refuses a file that exists.
+// - POST /replay (replay mode): { key, parts }. It gives { reply } with the raw reply of the next sequence number of the
+//   key, or 409 with { stale } and a stale report. It never calls a model.
+// - GET /misses: { misses }, the stale reports since the start or the last reset.
+// - POST /reset: sets each sequence count and the list of misses back to the start.
+
+export const RECORDING_VERSION = 1;
+
+export type RecordingFile = { version: 1; key: CallKey; parts: PartHashes; sequence: number; request: ModelCall; reply: unknown };
+
+export type RecorderOptions = { mode: "record"; outDir: string; port?: number } | { mode: "replay"; recordingsDirs: readonly string[]; port?: number };
+
+export type Recorder = { url: string; port: number; misses(): string[]; stop(): Promise<void> };
+
+// The largest request body: a read-page call holds an image of up to 6 MiB as a data URI.
+const MAX_BODY_BYTES = 64 * 1024 * 1024;
+
+// True for an IPv4 address in 127.0.0.0/8, for ::1, and for an IPv4 loopback address in IPv6 form.
+export function isLoopback(address: string | undefined): boolean {
+  if (address === undefined) return false;
+  if (address === "::1") return true;
+  const ipv4 = address.startsWith("::ffff:") ? address.slice("::ffff:".length) : address;
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(ipv4);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function readBody(request: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    request.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new HttpError(413, "The body is too large."));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on("end", () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        reject(new HttpError(400, "The body must be JSON."));
+      }
+    });
+    request.on("error", reject);
+  });
+}
+
+function send(response: ServerResponse, status: number, body?: unknown): void {
+  if (body === undefined) {
+    response.writeHead(status).end();
+    return;
+  }
+  response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+}
+
+// The model call of a body, with only the fields of a ModelCall.
+function modelCallOf(value: unknown): ModelCall {
+  if (!isObject(value) || typeof value.model !== "string" || !isObject(value.inputs) || (value.options !== undefined && !isObject(value.options))) {
+    throw new HttpError(400, "request must be { model, inputs, options? }.");
+  }
+  return { model: value.model, inputs: value.inputs, ...(value.options === undefined ? {} : { options: value.options }) };
+}
+
+function same(a: unknown, b: unknown): boolean {
+  return canonicalJson(a) === canonicalJson(b);
+}
+
+// The key and the parts of a call, checked against the key and the parts that the caller gave.
+async function checkedKey(call: ModelCall, key: unknown, parts: unknown): Promise<{ key: CallKey; parts: PartHashes }> {
+  const computed = { key: await callKey(call), parts: await partHashes(call) };
+  if (!same(computed.key, key)) throw new HttpError(400, "key does not match the request.");
+  if (!same(computed.parts, parts)) throw new HttpError(400, "parts do not match the request.");
+  return computed;
+}
+
+// A file name from the kind, the unit, a short hash, and the sequence number. Each character outside [A-Za-z0-9_-]
+// becomes "_".
+export function recordingFileName(key: CallKey, sequence: number): string {
+  const safe = (text: string): string => text.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 60);
+  const unit = key.unit === undefined ? "" : `-${safe(key.unit)}`;
+  return `${safe(key.kind)}${unit}-${key.hash.slice(0, 16)}-${sequence}.json`;
+}
+
+async function readRecordings(dirs: readonly string[]): Promise<(RecordingFile & { file: string })[]> {
+  const recordings: (RecordingFile & { file: string })[] = [];
+  for (const dir of dirs) {
+    for (const name of readdirSync(dir).filter((file) => file.endsWith(".json")).sort()) {
+      const file = join(dir, name);
+      const value: unknown = JSON.parse(readFileSync(file, "utf8"));
+      if (!isObject(value) || value.version !== RECORDING_VERSION || typeof value.sequence !== "number" || !("reply" in value)) {
+        throw new Error(`The recording ${file} is not a recording of version ${RECORDING_VERSION}.`);
+      }
+      const call = modelCallOf(value.request);
+      try {
+        const checked = await checkedKey(call, value.key, value.parts);
+        recordings.push({ version: RECORDING_VERSION, ...checked, sequence: value.sequence, request: call, reply: value.reply, file: name });
+      } catch {
+        throw new Error(`The key or the parts of the recording ${file} do not match its request.`);
+      }
+    }
+  }
+  return recordings;
+}
+
+export async function startRecorder(options: RecorderOptions): Promise<Recorder> {
+  const counts = new Map<string, number>();
+  let misses: string[] = [];
+
+  // Replay mode: the replies of each key in the order of their sequence numbers.
+  const replies = new Map<string, unknown[]>();
+  const recorded: RecordedCall[] = [];
+  if (options.mode === "replay") {
+    const recordings = await readRecordings(options.recordingsDirs);
+    for (const recording of [...recordings].sort((a, b) => a.sequence - b.sequence)) {
+      const list = replies.get(recording.key.id) ?? [];
+      list.push(recording.reply);
+      replies.set(recording.key.id, list);
+    }
+    for (const recording of recordings) recorded.push({ file: recording.file, key: recording.key, parts: recording.parts });
+  } else {
+    mkdirSync(options.outDir, { recursive: true });
+  }
+
+  async function record(body: unknown): Promise<{ file: string }> {
+    if (options.mode !== "record") throw new HttpError(404, "The recorder is not in record mode.");
+    if (!isObject(body)) throw new HttpError(400, "The body must be { key, parts, request, reply }.");
+    if (!("reply" in body)) throw new HttpError(400, "reply is missing.");
+    const request = modelCallOf(body.request);
+    const { key, parts } = await checkedKey(request, body.key, body.parts);
+    const sequence = (counts.get(key.id) ?? 0) + 1;
+    counts.set(key.id, sequence);
+    const file: RecordingFile = { version: RECORDING_VERSION, key, parts, sequence, request, reply: body.reply };
+    const name = recordingFileName(key, sequence);
+    try {
+      writeFileSync(join(options.outDir, name), `${JSON.stringify(file, null, 2)}\n`, { flag: "wx" });
+    } catch {
+      throw new HttpError(409, `The recording ${name} exists or cannot be written.`);
+    }
+    return { file: name };
+  }
+
+  function replay(body: unknown): { status: 200; reply: unknown } | { status: 409; stale: string } {
+    if (options.mode !== "replay") throw new HttpError(404, "The recorder is not in replay mode.");
+    if (!isObject(body) || !isObject(body.key) || typeof body.key.id !== "string" || !isObject(body.parts)) {
+      throw new HttpError(400, "The body must be { key, parts }.");
+    }
+    const miss = { key: body.key as CallKey, parts: body.parts as PartHashes };
+    const list = replies.get(miss.key.id);
+    let stale: string;
+    if (list === undefined) {
+      stale = staleReport(miss, recorded);
+    } else {
+      const sequence = (counts.get(miss.key.id) ?? 0) + 1;
+      if (sequence <= list.length) {
+        counts.set(miss.key.id, sequence);
+        return { status: 200, reply: list[sequence - 1] };
+      }
+      stale = `${STALE_PREFIX}the run asked for reply ${sequence} of the key ${miss.key.id}, but the recordings hold ${list.length} replies for it.`;
+    }
+    misses.push(stale);
+    return { status: 409, stale };
+  }
+
+  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (!isLoopback(request.socket.remoteAddress)) throw new HttpError(403, "The recorder answers on loopback only.");
+    if (request.headers.origin !== undefined) throw new HttpError(403, "The recorder refuses a request from a browser page.");
+    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    if (request.method === "POST" && path === "/record") return send(response, 201, await record(await readBody(request)));
+    if (request.method === "POST" && path === "/replay") {
+      const result = replay(await readBody(request));
+      return result.status === 200 ? send(response, 200, { reply: result.reply }) : send(response, 409, { stale: result.stale });
+    }
+    if (request.method === "GET" && path === "/misses") return send(response, 200, { misses });
+    if (request.method === "POST" && path === "/reset") {
+      request.resume();
+      counts.clear();
+      misses = [];
+      return send(response, 204);
+    }
+    throw new HttpError(404, "Not found.");
+  }
+
+  const server: Server = createServer((request, response) => {
+    handle(request, response).catch((error: unknown) => {
+      const status = error instanceof HttpError ? error.status : 500;
+      const message = error instanceof HttpError ? error.message : "The recorder failed.";
+      if (!response.headersSent) send(response, status, { error: message });
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(options.port ?? 0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  const port = (server.address() as AddressInfo).port;
+
+  return {
+    url: `http://127.0.0.1:${port}`,
+    port,
+    misses: () => [...misses],
+    stop: () =>
+      new Promise<void>((resolve, reject) => {
+        server.closeAllConnections();
+        server.close((error) => (error === undefined ? resolve() : reject(error)));
+      }),
+  };
+}

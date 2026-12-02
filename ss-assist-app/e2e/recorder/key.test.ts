@@ -112,6 +112,6 @@ describe("partHashes", () => {
   it("changes only the transcript part for a change to the submission of a map-submission call", async () => {
     const a = await partHashes(await modelCallOf(mapSubmissionBody()));
     const b = await partHashes(await modelCallOf(mapSubmissionBody({ submission: "Another synthetic submission. Cover starts on 1 June 2026. The property is a detached house." })));
-    expect(Object.keys(a).filter((part) => a[part] !== b[part])).toEqual(["transcript"]);
+    expect((Object.keys(a) as (keyof typeof a)[]).filter((part) => a[part] !== b[part])).toEqual(["transcript"]);
   });
 });
