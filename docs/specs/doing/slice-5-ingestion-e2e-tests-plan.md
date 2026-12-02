@@ -25,7 +25,7 @@ Playwright drives the real UI in Chromium against a local e2e Worker. Strict moc
 - **Local `wrangler dev`, not `--remote`.** A remote Worker cannot reach the recorder on localhost. Local `wrangler dev` with the keychain token reaches Workers AI, as `pnpm dev` does (`scripts/dev-env.mjs`). The live tier reuses that token lookup. The replay tier needs no token.
 - **Local dev mode for access.** On loopback with `DEPLOYMENT_ENV` `dev`, the Worker skips the access check (`isLocalDev`, `src/worker/access.ts:33`). The tests sign in with the tool's own login. A mock answers the token request with a fake token, as `fakeAccessToken` in `test/fake-fetch.ts` builds one. No real token exists in a test.
 - **The signature comes from the copy of the review.** The test clicks "Copy the review as text" and reads the clipboard. The clipboard permission is granted, as in the Mono config. `e2e/helpers/signature.ts` parses that text (`src/ui/ingest/review-text.ts` writes it). It needs no hook in production code. A change to `review-text.ts` must keep the parser test green.
-- **Serve the built UI from the e2e Worker.** `pnpm build` writes `dist/`, and `e2e/wrangler.toml` serves it as `ASSETS`. Vite does not run in the tests.
+- **Serve the built UI from the e2e Worker.** `pnpm e2e` builds the UI into `e2e/.dist`, and `e2e/wrangler.toml` serves it as `ASSETS`. So `pnpm e2e` never writes `dist/`, which `pnpm dev` serves (Nic, 2026-12-02). Git ignores `e2e/.dist`. Vite does not run in the tests.
 - **A synthetic scheme from builders.** The synthetic corpus uses question sets that `test/question-set-builder.ts` and `test/property-owners-set.ts` build, written out as mock JSON. The E3 question set is in `inputs/`, so the synthetic corpus does not use it.
 - **One recorder for record and replay.** `e2e/recorder/` is a small Node HTTP server on 127.0.0.1 that the Playwright global setup starts. In record mode it writes each call to the run folder. In replay mode it serves the entry's `recordings/`. It answers only on loopback.
 
@@ -66,7 +66,7 @@ Tasks 31, 32, and 34 can run in any order after Task 30.
 
 #### Task 27: The decision signature
 
-**Description:** `e2e/helpers/signature.ts` gives `signatureOf(reviewText)` and `diffSignatures(a, b)`. The signature holds the items of the spec, in a stable sort: each decision with its kind, question name, value, and value source; each body answer; the pages not read with the reason; the pages the vision model read; and the drop counts by reason. It leaves out the decision numbers, the durations, the Clef score, and free text that the model writes. Vitest tests it with text that `reviewText` builds from `src/domain/ingest/sample-review.ts` and the fixtures of `src/ui/ingest/review-text.test.ts`. Add `e2e/**/*.test.ts` to the `include` list of `vitest.config.ts`.
+**Description:** `e2e/helpers/signature.ts` gives `signatureOf(reviewText)` and `diffSignatures(a, b)`. The signature holds the items of the spec, in a stable sort: each decision with its kind, question name, value, and value source; each body answer; the pages not read with the reason; the pages the vision model read; and the drop counts by reason. It leaves out the decision numbers, the durations, the Clef score, and free text that the model writes. Vitest tests it with text that `reviewText` builds from `src/domain/ingest/sample-review.ts` and the fixtures of `src/ui/ingest/review-text.test.ts`. The `include` list of `vitest.config.ts` already has `e2e/**/*.test.ts`, from Task 26.
 
 **Acceptance criteria:**
 - [ ] Two review texts that differ only in decision numbers, order, durations, Clef scores, or conversions give equal signatures.
@@ -75,7 +75,7 @@ Tasks 31, 32, and 34 can run in any order after Task 30.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 26 (the `e2e/` folder and the vitest include).
-**Files likely touched:** `e2e/helpers/signature.ts`, `e2e/helpers/signature.test.ts`, `vitest.config.ts`.
+**Files likely touched:** `e2e/helpers/signature.ts`, `e2e/helpers/signature.test.ts`.
 **Estimated scope:** Small.
 
 ### Checkpoint: after Tasks 26 and 27
