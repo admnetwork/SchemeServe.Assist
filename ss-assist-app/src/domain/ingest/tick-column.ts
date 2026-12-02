@@ -140,8 +140,14 @@ function repeatedPageLines(text: string): ReadonlySet<string> {
 }
 
 // The reading at one place of the quote, from the spans of its pieces in the text.
+// A span that lies inside another span of the same quote adds nothing (Task 9ah): in the forms "A B … V" and "A … B … V"
+// of a wrapped label, the span of the value V lies inside the span of the first piece, from A to V.
 function readAtPlace(text: string, spans: readonly PieceSpan[]): TickReading {
-  const withBoxes = spans.filter((span) => /\[[ xX]\]/u.test(text.slice(span.start, span.end)));
+  // A span inside another span, or the second of two equal spans, is left out.
+  const inside = (span: PieceSpan, index: number): boolean =>
+    spans.some((other, at) => at !== index && other.start <= span.start && span.end <= other.end && (other.start < span.start || span.end < other.end || at < index));
+  const outer = spans.filter((span, index) => !inside(span, index));
+  const withBoxes = outer.filter((span) => /\[[ xX]\]/u.test(text.slice(span.start, span.end)));
   if (withBoxes.length !== 1) return { ok: false, reason: "box-count" };
   const span = withBoxes[0]!;
   const lines = text.split("\n");

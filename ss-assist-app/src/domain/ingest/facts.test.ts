@@ -241,7 +241,8 @@ describe("quoteMatcher: tick marks in the middle of a wrapped label", () => {
 });
 
 // Task 9p, sub-task 2: the same layout holds any value, such as an amount, on the first line of a wrapped label. The
-// quote of extract-facts rule 11 passes. The label-then-value form is refused, as before. Synthetic text only.
+// quote of extract-facts rule 11 passes. Task 9x accepts the label-then-value form as one quote, and Task 9ah accepts it in
+// pieces. Synthetic text only.
 describe("quoteMatcher: a value in the middle of a wrapped label", () => {
   const TRANSCRIPT = ["Page 3", "Annual takings (coming       75,500", "year) (£):", "Staff on site:                3"].join("\n");
 
@@ -490,6 +491,12 @@ describe("quoteFinder: a wrapped label quoted in pieces", () => {
     expect(quoteMatcher(far)([A, B, V])).toBe(true);
     expect(quoteMatcher(far)(["Trade details", A, B, V])).toBe(false);
   });
+
+  // Review: a run that is one place of the fold comes before each piece alone, so the marks go to the proven place.
+  it("marks the place of the fold before a later place of the value alone", () => {
+    const text = ["Trade details", "Turnover (next twelve      200,000", "months) (£):", "Notes", "Prior year 200,000"].join("\n");
+    expect(quoteFinder(text)(["Trade details", A, B, V])?.map((span) => span.line)).toEqual([1, 2, 3, 2]);
+  });
 });
 
 describe("quoteMatcher: a quote in pieces", () => {
@@ -623,6 +630,18 @@ describe("quoteMatcher: a quote in pieces", () => {
     const find = quoteFinder(text);
     const started = performance.now();
     expect(find(["Label (x): 1", "ZZZ"])).toBeNull();
+    expect(performance.now() - started).toBeLessThan(300);
+  });
+
+  // Task 9ah: runs of pieces that are places of the fold add units to the search, but keep it near linear. The test
+  // above times the first need of the fold, so a first call here reads the fold before the timed call.
+  it("finds no fit in a long text with many places of the fold in pieces, in a short time", () => {
+    const text = `${"Label      1\n(x):\n".repeat(50000)}${"b\n".repeat(10)}ZZZ`;
+    const find = quoteFinder(text);
+    expect(find(["No such", "text"])).toBeNull();
+    const started = performance.now();
+    // Two runs: "Label" and "(x): 1", then "Label (x):" and "1". The last piece is outside each window.
+    expect(find(["Label", "(x): 1", "Label (x):", "1", "ZZZ"])).toBeNull();
     expect(performance.now() - started).toBeLessThan(300);
   });
 
