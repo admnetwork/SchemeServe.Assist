@@ -1,0 +1,68 @@
+import { readFileSync } from "node:fs";
+import { parse } from "smol-toml";
+import { describe, expect, it } from "vitest";
+import worker, { NO_RECORDING } from "./worker";
+
+// The local e2e Worker (slice 5 Task 26). It wraps the real Worker entry and gives it an env.AI that refuses each model
+// call. It has no route, no deploy environment, no AI binding, and no secret.
+
+const ORIGIN = "http://127.0.0.1:8791";
+
+function env() {
+  const assets = { fetch: async () => new Response("<!doctype html><title>Assist</title>", { status: 200, headers: { "Content-Type": "text/html" } }) };
+  return { ASSETS: assets, DEPLOYMENT_ENV: "dev", AI_MODEL: "@cf/zai-org/glm-5.3" };
+}
+
+function act(body: unknown): Request {
+  return new Request(`${ORIGIN}/apps/assist/api/act`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: ORIGIN },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("the e2e Worker", () => {
+  it("answers the session route in local dev mode, so the tool's own login shows", async () => {
+    const response = await worker.fetch(new Request(`${ORIGIN}/apps/assist/api/session`), env());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ mode: "local" });
+  });
+
+  it("refuses each model call, so an extract-facts request gets an error and no facts", async () => {
+    const response = await worker.fetch(act({ task: "extract-facts", submission: "Synthetic submission text." }), env());
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toHaveProperty("error");
+    expect(body).not.toHaveProperty("facts");
+  });
+
+  it("names the refusal no-recording", () => {
+    expect(NO_RECORDING).toBe("no-recording");
+  });
+});
+
+describe("e2e/wrangler.toml", () => {
+  const config = parse(readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8")) as Record<string, unknown>;
+  const main = parse(readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8")) as Record<string, unknown>;
+
+  it("is local only: no route, no deploy environment, no workers.dev URL, and no preview URL", () => {
+    expect(config.main).toBe("worker.ts");
+    expect(config).not.toHaveProperty("routes");
+    expect(config).not.toHaveProperty("env");
+    expect(config.workers_dev).toBe(false);
+    expect(config.preview_urls).toBe(false);
+  });
+
+  it("has no AI binding and no secret, so the e2e Worker never reaches Workers AI or a key", () => {
+    expect(config).not.toHaveProperty("ai");
+    expect(config).not.toHaveProperty("secrets_store_secrets");
+  });
+
+  it("uses DEPLOYMENT_ENV dev and the model of the dev environment, and serves the built UI", () => {
+    const vars = config.vars as Record<string, string>;
+    const devVars = (main.env as Record<string, { vars: Record<string, string> }>).dev.vars;
+    expect(vars.DEPLOYMENT_ENV).toBe("dev");
+    expect(vars.AI_MODEL).toBe(devVars.AI_MODEL);
+    expect(config.assets).toMatchObject({ directory: "../dist", binding: "ASSETS", run_worker_first: true });
+  });
+});
