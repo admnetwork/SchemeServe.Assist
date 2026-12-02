@@ -1,0 +1,67 @@
+Page 1
+Client Details and General Information
+Full Client Name                    Synthetic Widget Co Ltd
+                                    Unit 4 Example Park
+                                    Sample Road
+Address                             Testbury
+                                    Mockshire
+                                    ZZ1 1ZZ
+Contact Ref                         SYN-000123
+Insured Details
+Company name:                       Synthetic Widget Co Ltd
+Year business established (yyyy):   2011
+Turnover (next twelve months)
+                                    250,000
+(£):
+                                                                                                               Yes
+                                    None                                                                       [ ]
+Select any of the following that
+apply to any proposer or            Been declared bankrupt or insolvent, or been the                           [ ]
+partner:                            subject of a winding up order
+                                    Had a proposal refused or declined                                         [ ]
+
+Page 2
+                                   Had an insurance cancelled                                               [ ]
+                                   Had special terms imposed                                                [x]
+                                                                                                           Yes
+                                                           None                                             [ ]
+                                                           CCTV                                             [x]
+Risk management features                                   Fire alarm                                       [x]
+                                                           Intruder alarm                                   [ ]
+                                                           Sprinklers                                       [ ]
+Number of employees:                                       14
+Stock
+Sum insured (£)                                            40,000
+
+Page 3
+Claims History [2 Claims]
+                                                                           Claim                            Reserve        Recovery
+Date                 Cause                       Description                              Paid (£)                                         Total (£)
+                                                                           settled?                                (£)             (£)
+                                                 Burst pipe in the
+                     Escape of
+14 Mar 2022                                      cellar, stock             Yes             3,180.00                    -               -      3,180.00
+                     water
+                                                 damaged
+                                                 Break-in via rear
+02 Oct 2023          Theft                                                 No                         -     1,250.00                   -      1,250.00
+                                                 door, till taken
+Declaration
+The proposer confirms the facts above.
+
+Page 4
+(Not read. The page has no text layer.)
+
+Page 5
+(Not read. The page has a box glyph that Assist does not know: U+F071 in Wingdings-Regular.)
+
+Page 6
+Further questions
+                                                                                                            Yes       No
+Any claims in the last five years?                                                                          [ ]       [x]
+Is the building listed?                                                                                     [x]       [ ]
+Any flat roofs?                                                                                             [ ]       [x]
+
+Page 7
+Smoke alarms fitted                  [x]  Yes  [ ]  No
+Burglar alarm fitted                 [ ]  Yes  [x]  No

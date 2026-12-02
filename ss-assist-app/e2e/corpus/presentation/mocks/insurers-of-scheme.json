@@ -1,0 +1,19 @@
+{
+  "openapi": {
+    "api": "InsurersApi",
+    "method": "GET",
+    "route": "/insurers/",
+    "tag": "Insurers"
+  },
+  "query": {
+    "schemes": "910055"
+  },
+  "data": {
+    "skip": 0,
+    "size": 100,
+    "sortBy": "InsurerId",
+    "sortDirection": "ASC",
+    "totalItemCount": 0,
+    "items": []
+  }
+}

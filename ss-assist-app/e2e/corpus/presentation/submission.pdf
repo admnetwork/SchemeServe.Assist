@@ -1,0 +1,265 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [12 0 R 14 0 R 16 0 R 18 0 R 20 0 R 22 0 R 24 0 R] /Count 7 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /TrueType /BaseFont /Calibri /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /TrueType /BaseFont /Calibri-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<<  /Length 343 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Adobe-Identity-UCS def
+/CMapType 2 def
+1 begincodespacerange <00> <FF> endcodespacerange
+2 beginbfchar
+<6F> <F06F>
+<71> <F071>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+endstream
+endobj
+6 0 obj
+<< /Type /FontDescriptor /FontName /Wingdings-Regular /Flags 4 /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 >>
+endobj
+7 0 obj
+<< /Type /Font /Subtype /TrueType /BaseFont /Wingdings-Regular /FirstChar 111 /LastChar 113 /Widths [890 890 890] /FontDescriptor 6 0 R /ToUnicode 5 0 R >>
+endobj
+8 0 obj
+<<  /Length 331 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Adobe-Identity-UCS def
+/CMapType 2 def
+1 begincodespacerange <00> <FF> endcodespacerange
+1 beginbfchar
+<54> <F054>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+endstream
+endobj
+9 0 obj
+<< /Type /FontDescriptor /FontName /Wingdings2,Bold /Flags 4 /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 120 >>
+endobj
+10 0 obj
+<< /Type /Font /Subtype /TrueType /BaseFont /Wingdings2,Bold /FirstChar 84 /LastChar 84 /Widths [890] /FontDescriptor 9 0 R /ToUnicode 8 0 R >>
+endobj
+11 0 obj
+<<  /Length 1881 >>
+stream
+BT /F2 16 Tf 1 0 0 1 42.50 760.00 Tm (Client Details and General Information) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 720.00 Tm (Full Client Name) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 720.00 Tm (Synthetic Widget Co Ltd) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 690.00 Tm (Unit 4 Example Park) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 677.80 Tm (Sample Road) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 665.60 Tm (Testbury) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 653.40 Tm (Mockshire) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 641.20 Tm (ZZ1 1ZZ) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 665.60 Tm (Address) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 610.00 Tm (Contact Ref) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 610.00 Tm (SYN-000123) Tj ET
+BT /F2 14 Tf 1 0 0 1 42.50 575.00 Tm (Insured Details) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 550.00 Tm (Company name:) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 550.00 Tm (Synthetic Widget Co Ltd) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 529.00 Tm (Year business established \(yyyy\):) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 529.00 Tm (2011) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 505.00 Tm (Turnover \(next twelve months\)) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 492.80 Tm (\(\243\):) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 498.90 Tm (250,000) Tj ET
+BT /F2 10 Tf 1 0 0 1 520.40 470.00 Tm (Yes) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 452.00 Tm (None) Tj ET
+BT /F3 12 Tf 1 0 0 1 522.20 451.70 Tm <6F> Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 441.40 Tm (Select any of the following that) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 432.20 Tm (Been declared bankrupt or insolvent, or been the) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 429.20 Tm (apply to any proposer or) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 420.00 Tm (subject of a winding up order) Tj ET
+BT /F3 12 Tf 1 0 0 1 522.20 431.90 Tm <6F> Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 417.00 Tm (partner:) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 399.40 Tm (Had a proposal refused or declined) Tj ET
+BT /F3 12 Tf 1 0 0 1 522.20 399.10 Tm <6F> Tj ET
+endstream
+endobj
+12 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 7 0 R /F4 10 0 R >> >> /Contents 11 0 R >>
+endobj
+13 0 obj
+<<  /Length 1169 >>
+stream
+BT /F1 10 Tf 1 0 0 1 198.90 760.00 Tm (Had an insurance cancelled) Tj ET
+BT /F3 12 Tf 1 0 0 1 522.20 759.70 Tm <6F> Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 739.30 Tm (Had special terms imposed) Tj ET
+BT /F4 12 Tf 1 0 0 1 522.20 739.00 Tm <54> Tj ET
+BT /F2 10 Tf 1 0 0 1 520.40 660.00 Tm (Yes) Tj ET
+BT /F1 10 Tf 1 0 0 1 303.00 640.00 Tm (None) Tj ET
+BT /F3 12 Tf 1 0 0 1 522.20 639.70 Tm <6F> Tj ET
+BT /F1 10 Tf 1 0 0 1 303.00 619.30 Tm (CCTV) Tj ET
+BT /F4 12 Tf 1 0 0 1 522.20 619.00 Tm <54> Tj ET
+BT /F1 10 Tf 1 0 0 1 303.00 598.60 Tm (Fire alarm) Tj ET
+BT /F4 12 Tf 1 0 0 1 522.20 598.30 Tm <54> Tj ET
+BT /F1 10 Tf 1 0 0 1 303.00 577.90 Tm (Intruder alarm) Tj ET
+BT /F3 12 Tf 1 0 0 1 522.20 577.60 Tm <6F> Tj ET
+BT /F1 10 Tf 1 0 0 1 303.00 557.20 Tm (Sprinklers) Tj ET
+BT /F3 12 Tf 1 0 0 1 522.20 556.90 Tm <6F> Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 598.60 Tm (Risk management features) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 520.00 Tm (Number of employees:) Tj ET
+BT /F1 10 Tf 1 0 0 1 303.00 520.00 Tm (14) Tj ET
+BT /F1 12 Tf 1 0 0 1 42.50 490.00 Tm (Stock) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 465.00 Tm (Sum insured \(\243\)) Tj ET
+BT /F1 10 Tf 1 0 0 1 303.00 465.00 Tm (40,000) Tj ET
+endstream
+endobj
+14 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 7 0 R /F4 10 0 R >> >> /Contents 13 0 R >>
+endobj
+15 0 obj
+<<  /Length 1908 >>
+stream
+BT /F2 14 Tf 1 0 0 1 42.50 760.00 Tm (Claims History [2 Claims]) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 723.60 Tm (Date) Tj ET
+BT /F2 10 Tf 1 0 0 1 111.90 723.60 Tm (Cause) Tj ET
+BT /F2 10 Tf 1 0 0 1 205.20 723.60 Tm (Description) Tj ET
+BT /F2 10 Tf 1 0 0 1 292.10 729.70 Tm (Claim) Tj ET
+BT /F2 10 Tf 1 0 0 1 292.10 717.40 Tm (settled?) Tj ET
+BT /F2 10 Tf 1 0 0 1 343.60 723.60 Tm (Paid \(\243\)) Tj ET
+BT /F2 10 Tf 1 0 0 1 402.78 729.70 Tm (Reserve) Tj ET
+BT /F2 10 Tf 1 0 0 1 425.02 717.40 Tm (\(\243\)) Tj ET
+BT /F2 10 Tf 1 0 0 1 452.02 729.70 Tm (Recovery) Tj ET
+BT /F2 10 Tf 1 0 0 1 479.82 717.40 Tm (\(\243\)) Tj ET
+BT /F2 10 Tf 1 0 0 1 505.54 723.60 Tm (Total \(\243\)) Tj ET
+BT /F1 10 Tf 1 0 0 1 42.50 686.00 Tm (14 Mar 2022) Tj ET
+BT /F1 10 Tf 1 0 0 1 111.90 692.10 Tm (Escape of) Tj ET
+BT /F1 10 Tf 1 0 0 1 111.90 679.90 Tm (water) Tj ET
+BT /F1 10 Tf 1 0 0 1 205.20 698.20 Tm (Burst pipe in the) Tj ET
+BT /F1 10 Tf 1 0 0 1 205.20 686.00 Tm (cellar, stock) Tj ET
+BT /F1 10 Tf 1 0 0 1 205.20 673.80 Tm (damaged) Tj ET
+BT /F1 10 Tf 1 0 0 1 292.10 686.00 Tm (Yes) Tj ET
+BT /F1 10 Tf 1 0 0 1 346.38 686.00 Tm (3,180.00) Tj ET
+BT /F1 10 Tf 1 0 0 1 438.37 686.00 Tm (-) Tj ET
+BT /F1 10 Tf 1 0 0 1 493.17 686.00 Tm (-) Tj ET
+BT /F1 10 Tf 1 0 0 1 513.88 686.00 Tm (3,180.00) Tj ET
+BT /F1 10 Tf 1 0 0 1 42.50 648.70 Tm (02 Oct 2023) Tj ET
+BT /F1 10 Tf 1 0 0 1 111.90 648.70 Tm (Theft) Tj ET
+BT /F1 10 Tf 1 0 0 1 205.20 654.80 Tm (Break-in via rear) Tj ET
+BT /F1 10 Tf 1 0 0 1 205.20 642.60 Tm (door, till taken) Tj ET
+BT /F1 10 Tf 1 0 0 1 292.10 648.70 Tm (No) Tj ET
+BT /F1 10 Tf 1 0 0 1 381.97 648.70 Tm (-) Tj ET
+BT /F1 10 Tf 1 0 0 1 402.78 648.70 Tm (1,250.00) Tj ET
+BT /F1 10 Tf 1 0 0 1 493.17 648.70 Tm (-) Tj ET
+BT /F1 10 Tf 1 0 0 1 513.88 648.70 Tm (1,250.00) Tj ET
+BT /F2 14 Tf 1 0 0 1 42.50 500.00 Tm (Declaration) Tj ET
+BT /F1 10 Tf 1 0 0 1 42.50 480.00 Tm (The proposer confirms the facts above.) Tj ET
+endstream
+endobj
+16 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 7 0 R /F4 10 0 R >> >> /Contents 15 0 R >>
+endobj
+17 0 obj
+<<  /Length 0 >>
+stream
+
+endstream
+endobj
+18 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 7 0 R /F4 10 0 R >> >> /Contents 17 0 R >>
+endobj
+19 0 obj
+<<  /Length 230 >>
+stream
+BT /F2 14 Tf 1 0 0 1 42.50 760.00 Tm (Extra questions) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 720.00 Tm (Any other cover required?) Tj ET
+BT /F1 10 Tf 1 0 0 1 198.90 720.00 Tm (Yes) Tj ET
+BT /F3 12 Tf 1 0 0 1 522.20 719.70 Tm <71> Tj ET
+endstream
+endobj
+20 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 7 0 R /F4 10 0 R >> >> /Contents 19 0 R >>
+endobj
+21 0 obj
+<<  /Length 665 >>
+stream
+BT /F2 14 Tf 1 0 0 1 42.50 760.00 Tm (Further questions) Tj ET
+BT /F2 10 Tf 1 0 0 1 480.40 740.00 Tm (Yes) Tj ET
+BT /F2 10 Tf 1 0 0 1 523.00 740.00 Tm (No) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 720.00 Tm (Any claims in the last five years?) Tj ET
+BT /F3 12 Tf 1 0 0 1 482.20 719.70 Tm <6F> Tj ET
+BT /F4 12 Tf 1 0 0 1 522.20 719.70 Tm <54> Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 699.30 Tm (Is the building listed?) Tj ET
+BT /F4 12 Tf 1 0 0 1 482.20 699.00 Tm <54> Tj ET
+BT /F3 12 Tf 1 0 0 1 522.20 699.00 Tm <6F> Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 678.60 Tm (Any flat roofs?) Tj ET
+BT /F3 12 Tf 1 0 0 1 482.20 678.30 Tm <6F> Tj ET
+BT /F4 12 Tf 1 0 0 1 522.20 678.30 Tm <54> Tj ET
+endstream
+endobj
+22 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 7 0 R /F4 10 0 R >> >> /Contents 21 0 R >>
+endobj
+23 0 obj
+<<  /Length 524 >>
+stream
+BT /F2 10 Tf 1 0 0 1 42.50 760.00 Tm (Smoke alarms fitted) Tj ET
+BT /F4 12 Tf 1 0 0 1 198.90 759.70 Tm <54> Tj ET
+BT /F1 10 Tf 1 0 0 1 218.90 760.00 Tm (Yes) Tj ET
+BT /F3 12 Tf 1 0 0 1 240.90 759.70 Tm <6F> Tj ET
+BT /F1 10 Tf 1 0 0 1 260.90 760.00 Tm (No) Tj ET
+BT /F2 10 Tf 1 0 0 1 42.50 739.00 Tm (Burglar alarm fitted) Tj ET
+BT /F3 12 Tf 1 0 0 1 198.90 738.70 Tm <6F> Tj ET
+BT /F1 10 Tf 1 0 0 1 218.90 739.00 Tm (Yes) Tj ET
+BT /F4 12 Tf 1 0 0 1 240.90 738.70 Tm <54> Tj ET
+BT /F1 10 Tf 1 0 0 1 260.90 739.00 Tm (No) Tj ET
+endstream
+endobj
+24 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 7 0 R /F4 10 0 R >> >> /Contents 23 0 R >>
+endobj
+xref
+0 25
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000164 00000 n 
+0000000262 00000 n 
+0000000365 00000 n 
+0000000760 00000 n 
+0000000935 00000 n 
+0000001106 00000 n 
+0000001489 00000 n 
+0000001663 00000 n 
+0000001823 00000 n 
+0000003758 00000 n 
+0000003917 00000 n 
+0000005140 00000 n 
+0000005299 00000 n 
+0000007261 00000 n 
+0000007420 00000 n 
+0000007471 00000 n 
+0000007630 00000 n 
+0000007913 00000 n 
+0000008072 00000 n 
+0000008790 00000 n 
+0000008949 00000 n 
+0000009526 00000 n 
+trailer
+<< /Size 25 /Root 1 0 R >>
+startxref
+9685
+%%EOF

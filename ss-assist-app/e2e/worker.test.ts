@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { parse } from "smol-toml";
 import { describe, expect, it } from "vitest";
-import worker, { NO_RECORDING } from "./worker";
+import { NO_RECORDING } from "./refusing-ai";
+import worker from "./worker";
 
 // The local e2e Worker (slice 5 Task 26). It wraps the real Worker entry and gives it an env.AI that refuses each model
 // call. It has no route, no deploy environment, no AI binding, and no secret.

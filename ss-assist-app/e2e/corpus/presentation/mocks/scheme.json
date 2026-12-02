@@ -1,0 +1,18 @@
+{
+  "openapi": {
+    "api": "SchemesApi",
+    "method": "GET",
+    "route": "/schemes/{id}",
+    "tag": "Schemes"
+  },
+  "data": {
+    "schemeId": 910055,
+    "name": "Synthetic shop and stock",
+    "description": "Synthetic e2e scheme",
+    "lcid": 2057,
+    "currencyCode": "GBP",
+    "masterAccountId": 7,
+    "insurers": [],
+    "viaAgent": true
+  }
+}

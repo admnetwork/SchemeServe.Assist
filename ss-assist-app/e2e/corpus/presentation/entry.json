@@ -1,0 +1,19 @@
+{
+  "id": "presentation",
+  "name": "Synthetic broker presentation of a shop with stock",
+  "layouts": [
+    "labels and values",
+    "wrapped label",
+    "tick lists",
+    "claims table",
+    "page with no text",
+    "unknown box glyph",
+    "Yes and No columns",
+    "inline boxes"
+  ],
+  "schemeId": 910055,
+  "schemeName": "Synthetic shop and stock",
+  "quoteType": "FirstPremium",
+  "startMode": "model",
+  "liveRuns": 3
+}

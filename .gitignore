@@ -32,3 +32,7 @@ inputs/*
 /Commercial Combined Package.xlsx
 /Property Owners.html
 /Property Owners.xlsx
+
+# Playwright output of the e2e tests (ss-assist-app/e2e/).
+ss-assist-app/e2e/test-results/
+ss-assist-app/e2e/playwright-report/

@@ -1,0 +1,16 @@
+{
+  "openapi": {
+    "api": "DataLookupsApi",
+    "method": "GET",
+    "route": "/datalookups/",
+    "tag": "DataLookups"
+  },
+  "data": {
+    "skip": 0,
+    "size": 100,
+    "sortBy": "DataLookupId",
+    "sortDirection": "ASC",
+    "totalItemCount": 0,
+    "items": []
+  }
+}
