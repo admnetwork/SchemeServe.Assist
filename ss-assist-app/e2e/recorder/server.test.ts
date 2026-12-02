@@ -266,3 +266,61 @@ describe("the recorder checks of review round 1", () => {
     expect(recorder.misses()).toEqual([stale]);
   });
 });
+
+// The live tier (slice 5 Task 29). A failed real model call records nothing, so the recorder counts each call that the
+// record binding starts, each call that it records, and each call that failed. A run with a failed call is incomplete.
+describe("the call counts and the run folders of the live tier", () => {
+  async function count(recorder: Recorder, path: "/attempt" | "/failed", call: ModelCall): Promise<number> {
+    return (await post(recorder, path, { key: await callKey(call) })).status;
+  }
+
+  async function status(recorder: Recorder): Promise<unknown> {
+    return (await fetch(`${recorder.url}/status`)).json();
+  }
+
+  it("counts the calls that started, the calls that it recorded, and the calls that failed", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0 });
+    expect(await count(recorder, "/attempt", call)).toBe(204);
+    await post(recorder, "/record", await payload(call, REPLY));
+    expect(await count(recorder, "/attempt", call)).toBe(204);
+    expect(await count(recorder, "/failed", call)).toBe(204);
+    expect(await count(recorder, "/attempt", call)).toBe(204);
+    expect(await status(recorder)).toEqual({ attempts: 3, recorded: 1, failed: 1 });
+    expect(recorder.status()).toEqual({ attempts: 3, recorded: 1, failed: 1 });
+  });
+
+  it("refuses a count with no key, and a count in replay mode", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    expect((await post(recorder, "/attempt", {})).status).toBe(400);
+    expect((await post(recorder, "/failed", { key: "x" })).status).toBe(400);
+    const replay = await started({ mode: "replay", recordingsDirs: [folder()], port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    expect(await count(replay, "/attempt", call)).toBe(404);
+  });
+
+  it("sets the counts back to zero at a reset, and writes the next recordings to the folder of the run", async () => {
+    const out = folder();
+    const recorder = await started({ mode: "record", outDir: out, port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    await count(recorder, "/attempt", call);
+    await post(recorder, "/record", await payload(call, REPLY));
+    expect((await post(recorder, "/reset", { run: 2 })).status).toBe(204);
+    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0 });
+    await post(recorder, "/record", await payload(call, OTHER_REPLY));
+    const runFiles = files(join(out, "run-2", "recordings"));
+    expect(runFiles).toHaveLength(1);
+    expect(JSON.parse(readFileSync(join(out, "run-2", "recordings", runFiles[0]!), "utf8"))).toMatchObject({ sequence: 1, reply: OTHER_REPLY });
+    expect(files(out)).toHaveLength(1);
+  });
+
+  it("refuses a run that is not a whole number from 1, and keeps the folder", async () => {
+    const out = folder();
+    const recorder = await started({ mode: "record", outDir: out, port: 0 });
+    for (const run of [0, -1, 1.5, "2", "../x"]) expect((await post(recorder, "/reset", { run })).status).toBe(400);
+    const call = await modelCallOf(extractFactsBody());
+    await post(recorder, "/record", await payload(call, REPLY));
+    expect(files(out)).toHaveLength(1);
+  });
+});

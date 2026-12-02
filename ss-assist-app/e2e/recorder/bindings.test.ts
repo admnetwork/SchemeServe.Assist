@@ -89,3 +89,32 @@ describe("replayingAi", () => {
     await expect(replayingAi(new URL(recorder.url)).run(call.model, call.inputs)).rejects.toThrow(/^stale recording: .*the transcript/);
   });
 });
+
+// The live tier (slice 5 Task 29): the record binding counts each call before the real call, so a run can see a call
+// that failed and recorded nothing.
+describe("recordingAi and the call counts", () => {
+  it("counts a call that it recorded", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    await recordingAi(new FakeAi([{ reply: choicesReply('{"facts":[]}') }]), new URL(recorder.url)).run(call.model, call.inputs);
+    expect(recorder.status()).toEqual({ attempts: 1, recorded: 1, failed: 0 });
+  });
+
+  it("counts a failed real call as started and failed, with no recording", async () => {
+    const out = folder();
+    const recorder = await started({ mode: "record", outDir: out, port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    const failure = Object.assign(new Error("synthetic platform error"), { status: 503 });
+    await expect(recordingAi(new FakeAi([{ error: failure }]), new URL(recorder.url)).run(call.model, call.inputs)).rejects.toBe(failure);
+    expect(recorder.status()).toEqual({ attempts: 1, recorded: 0, failed: 1 });
+    expect(readdirSync(out)).toEqual([]);
+  });
+
+  it("does not call the model when the recorder refuses the count", async () => {
+    const recorder = await started({ mode: "replay", recordingsDirs: [folder()], port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    const real = new FakeAi([{ reply: choicesReply('{"facts":[]}') }]);
+    await expect(recordingAi(real, new URL(recorder.url)).run(call.model, call.inputs)).rejects.toThrow(/recorder refused/);
+    expect(real.calls).toEqual([]);
+  });
+});
