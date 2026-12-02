@@ -1120,15 +1120,21 @@ function isNumberBehaviour(question: QuestionBehaviour | undefined): boolean {
 // the decision of the whole says that code found no single question. The value is the part that code read from the
 // submission. Known limit: a part named in other words than its question, such as "EPOS" for "Electronic Equipment",
 // gets no offer.
+// Review 1 of Task 9al: a question that a disposition of another fact targets, passing or not, is no candidate (O1).
+// When the parts of two or more facts match the same question, code offers none of them, so no part is lost (R2).
 function offerParts(
   issues: Draft[],
   answers: readonly MappedAnswer[],
   seen: SetBehaviour,
   behaviour: ReadonlyMap<string, QuestionBehaviour>,
+  targetedBy: ReadonlyMap<string, ReadonlySet<string>>,
   inPlay: (name: string) => boolean,
 ): void {
   const questions = seen.pages.flatMap((page) => page.questions).filter((question) => question.parent === null && isNumberBehaviour(question));
   const taken = new Set(answers.map((answer) => fold(answer.name)));
+  // The part facts that each offered question would take.
+  const offeredTo = new Map<string, Set<string>>();
+  const offered: number[] = [];
   for (const [index, issue] of issues.entries()) {
     if (issue.kind !== "sub-limit-value" || issue.ofWhich === undefined || issue.ofWhich.remainder === null) continue;
     const { partFactId, partWords, partValue } = issue.ofWhich.remainder;
@@ -1136,11 +1142,20 @@ function offerParts(
     if (answers.some((answer) => answer.factId === partFactId && isNumberAnswer(answer))) continue;
     const matches = questions.filter((question) => {
       if (fold(question.name) === fold(issue.name) || taken.has(fold(question.name)) || !inPlay(question.name)) return false;
+      if ([...(targetedBy.get(fold(question.name)) ?? [])].some((factId) => factId !== partFactId)) return false;
       const words = new Set(wordsOf(question.text ?? ""));
       return partWords.length > 0 && partWords.every((word) => words.has(word));
     });
     const partQuestion = matches.length === 1 ? { name: matches[0]!.name, value: partValue } : null;
     issues[index] = { ...issue, ofWhich: { ...issue.ofWhich, partQuestion } };
+    if (partQuestion === null) continue;
+    offeredTo.set(fold(partQuestion.name), (offeredTo.get(fold(partQuestion.name)) ?? new Set()).add(partFactId));
+    offered.push(index);
+  }
+  for (const index of offered) {
+    const issue = issues[index]!;
+    if (issue.kind !== "sub-limit-value" || issue.ofWhich?.partQuestion == null) continue;
+    if (offeredTo.get(fold(issue.ofWhich.partQuestion.name))!.size > 1) issues[index] = { ...issue, ofWhich: { ...issue.ofWhich, partQuestion: null } };
   }
 }
 
@@ -1708,7 +1723,17 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   }
 
   answers = answers.filter((answer) => !hidden.has(answer));
-  offerParts(issues, answers, withoutNeverShown(setBehaviour(set, quoteType)).behaviour, behaviour, (name) => pass.shown.has(fold(name)) || pass.maybe.has(fold(name)));
+  // The facts whose dispositions target each question, passing or not (review 1 O1 of Task 9al).
+  const targetedBy = new Map<string, Set<string>>();
+  for (const disposition of kept) {
+    const destination = disposition.state === "mapped" || disposition.state === "needs clarification" ? disposition.destination : undefined;
+    if (destination === undefined) continue;
+    const resolved = resolver.resolve(destination);
+    if (!resolved.ok || !("target" in resolved)) continue;
+    const name = fold(resolved.target.scoped.name);
+    targetedBy.set(name, (targetedBy.get(name) ?? new Set()).add(disposition.factId));
+  }
+  offerParts(issues, answers, withoutNeverShown(setBehaviour(set, quoteType)).behaviour, behaviour, targetedBy, (name) => pass.shown.has(fold(name)) || pass.maybe.has(fold(name)));
   const all = nameMap(options.defaults, answers, options.answers);
   issues.push(...placed, ...requiredIssues(inPlay.questions, true, all, behaviour), ...requiredIssues(inPlay.unknown, "unknown", all, behaviour));
   return { facts, dispositions, answers, cover, issues: issues.map(withMessage) };
