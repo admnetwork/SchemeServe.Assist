@@ -4,7 +4,7 @@ import { NOT_READ_TEXT, type BundleFile } from "../../domain/ingest/file-bundle"
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import type { Submission } from "../../domain/ingest/submission";
 import { plainText } from "../plain-text";
-import type { DroppedFact, MappingCall } from "./mapping-run";
+import { repairedText, type DroppedFact, type MappingCall } from "./mapping-run";
 import { becauseLines, DECISION_TEXT, KIND_LABEL, STATUS_TEXT, type DecisionView, type PickRow } from "./DecisionRow";
 
 // The facts review as plain text (Task 9q, sub-task 3, 2026-11-30), so that a person can compare a run with a case
@@ -137,7 +137,8 @@ function fileLines(file: BundleFile): string[] {
   return [parts.join(" "), ...unreadLines(file.unreadPages)];
 }
 
-// The Sources section: each file with what code read, the counts of the extract call, and each unit that failed.
+// The Sources section: each file with what code read, the counts of the extract call, the count of repaired texts of
+// all model replies, and each unit that failed.
 function sourceLines({ submission, calls = [], titles }: ReviewTextSources): string[] {
   const lines: string[] = [];
   if (submission !== undefined) {
@@ -150,6 +151,8 @@ function sourceLines({ submission, calls = [], titles }: ReviewTextSources): str
     if (call.kind === "extract") {
       const given = call.facts + call.dropped + call.merged;
       lines.push(`- Extract: ${given} facts from the model. ${call.facts} kept. ${call.dropped} dropped at the quote check. ${call.merged} ${call.merged === 1 ? "copy" : "copies"} merged.`);
+      const repaired = repairedText(calls);
+      if (repaired !== null) lines.push(`- ${repaired}`);
     }
     if (call.kind === "unit" && call.failure !== null) {
       const pages = call.pageIds.map((id) => titles?.get(id) ?? id).join(", ");

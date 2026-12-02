@@ -101,6 +101,7 @@ describe("parseExtraction and factsFromExtraction: a quote in pieces", () => {
         { quote: "Synthetic Tea Room", value: "Synthetic Tea Room" },
         { quote: "Northtown", value: "Northtown" },
       ],
+      repaired: 0,
     });
   });
 

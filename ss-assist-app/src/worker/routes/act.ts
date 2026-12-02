@@ -95,8 +95,9 @@ export type CaseStatusReply = {
 // The reply of the extract-facts task. facts is null when the model reply is not one list of facts that
 // parseExtraction reads, and issues then holds one blocking issue. Each fact id is made by code. dropped names the place
 // of each fact whose quote is not in the submission, with its quote, its value, and its label, for the note of the UI
-// (Task 9j). The Worker stores none of them.
-export type ExtractFactsReply = { facts: Fact[] | null; dropped: ExtractDrop[]; model: string; durationMs: number; issues: Issue[] };
+// (Task 9j). repaired counts the texts of the model reply whose broken encoding code repaired. The Worker stores none
+// of them.
+export type ExtractFactsReply = { facts: Fact[] | null; dropped: ExtractDrop[]; repaired: number; model: string; durationMs: number; issues: Issue[] };
 
 // A disposition of the reply that names an id that code did not give: its place in the reply, from 0, and why. The
 // report holds no id and no text of the model.
@@ -105,8 +106,9 @@ export type UnitDrop = UnknownIdDrop;
 // The reply of the map-submission task. dispositions is null when the model reply is not one reply that parseUnitReply
 // reads, or when it names an id that code did not give (Task 9h). issues then holds one blocking issue, and dropped
 // lists each disposition with an unknown id. Each fact id in dispositions is an id that code gave, so the body holds
-// no id from the model. pageIds are the pages of the unit, from the request context, never from the model.
-export type MapSubmissionReply = { dispositions: Disposition[] | null; dropped: UnitDrop[]; pageIds: string[]; model: string; durationMs: number; issues: Issue[] };
+// no id from the model. pageIds are the pages of the unit, from the request context, never from the model. repaired
+// counts the texts of the model reply whose broken encoding code repaired.
+export type MapSubmissionReply = { dispositions: Disposition[] | null; dropped: UnitDrop[]; repaired: number; pageIds: string[]; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the choose-option task. option is the list's own option of Clef's choice, never Clef's text. score is
 // Clef's probability of that option. probabilities holds each option of the list, in list order.
@@ -612,8 +614,8 @@ async function extractFacts(body: Record<string, unknown>, model: Model): Promis
   if ("status" in reply) return reply;
   const parsed = parseExtraction(reply.value);
   const result: ExtractFactsReply = parsed.ok
-    ? { ...factsFromExtraction(parsed.facts, submission), model: reply.model, durationMs: reply.durationMs, issues: [] }
-    : { facts: null, dropped: [], model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_FACTS] };
+    ? { ...factsFromExtraction(parsed.facts, submission), repaired: parsed.repaired, model: reply.model, durationMs: reply.durationMs, issues: [] }
+    : { facts: null, dropped: [], repaired: 0, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_FACTS] };
   return { status: 200, body: result };
 }
 
@@ -674,7 +676,7 @@ async function mapSubmission(body: Record<string, unknown>, model: Model): Promi
   const pageIds = context.pages.map((page) => page.pageId);
   const parsed = parseUnitReply(reply.value);
   if (!parsed.ok) {
-    const result: MapSubmissionReply = { dispositions: null, dropped: [], pageIds, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_MAPPING] };
+    const result: MapSubmissionReply = { dispositions: null, dropped: [], repaired: 0, pageIds, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_MAPPING] };
     return { status: 200, body: result };
   }
   // A reply that names an id that code did not give is a failed unit (Task 9h). The body then holds no disposition, so
@@ -682,8 +684,8 @@ async function mapSubmission(body: Record<string, unknown>, model: Model): Promi
   const dropped = unknownIdDrops(parsed.dispositions, new Set(facts.map((fact) => fact.id)));
   const result: MapSubmissionReply =
     dropped.length > 0
-      ? { dispositions: null, dropped, pageIds, model: reply.model, durationMs: reply.durationMs, issues: [UNKNOWN_FACT_ID] }
-      : { dispositions: parsed.dispositions, dropped, pageIds, model: reply.model, durationMs: reply.durationMs, issues: [] };
+      ? { dispositions: null, dropped, repaired: parsed.repaired, pageIds, model: reply.model, durationMs: reply.durationMs, issues: [UNKNOWN_FACT_ID] }
+      : { dispositions: parsed.dispositions, dropped, repaired: parsed.repaired, pageIds, model: reply.model, durationMs: reply.durationMs, issues: [] };
   return { status: 200, body: result };
 }
 

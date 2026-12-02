@@ -1,4 +1,5 @@
 import { hasExactKeys, quoteMatcher, isObject, quoteOfPieces, readDisposition, readQuoteParts, type Disposition, type Fact } from "./facts";
+import { repairModelText } from "./mojibake";
 
 // Extract once (Nic, 2026-11-27, slice 5 Task 9b). The mapping of a submission has two steps:
 // 1. The extract-facts task: the model gets the submission alone, with no question set, and gives the list of facts.
@@ -13,7 +14,8 @@ import { hasExactKeys, quoteMatcher, isObject, quoteOfPieces, readDisposition, r
 // than one piece.
 export type ExtractedFact = { quote: string; quoteMore?: string[]; value: string; label?: string };
 
-export type ParseExtractionResult = { ok: true; facts: ExtractedFact[] } | { ok: false; errors: string[] };
+// repaired is the count of the texts of the reply whose broken encoding code repaired (repairModelText).
+export type ParseExtractionResult = { ok: true; facts: ExtractedFact[]; repaired: number } | { ok: false; errors: string[] };
 
 function isText(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
@@ -21,9 +23,11 @@ function isText(value: unknown): value is string {
 
 // Read the reply of the extract-facts task. It is strict: { facts: [{ quote, quoteMore?, value, label? }] } and no
 // other field. A label or a quoteMore of null is absent, because strict mode gives an optional field as null. An empty
-// quoteMore is absent too. It never throws.
-export function parseExtraction(json: unknown): ParseExtractionResult {
+// quoteMore is absent too. Code repairs the broken encoding of each text first, so the quote check gets the repaired
+// text. It never throws.
+export function parseExtraction(reply: unknown): ParseExtractionResult {
   try {
+    const { value: json, repaired } = repairModelText(reply);
     if (!isObject(json) || !hasExactKeys(json, ["facts"]) || !Array.isArray(json.facts)) return { ok: false, errors: ["The reply must have a list of facts, and no other field."] };
     const errors: string[] = [];
     const facts: ExtractedFact[] = [];
@@ -45,7 +49,7 @@ export function parseExtraction(json: unknown): ParseExtractionResult {
       }
       facts.push({ quote: item.quote, ...(quoteMore.length > 0 ? { quoteMore } : {}), value: item.value, ...(isText(label) ? { label } : {}) });
     });
-    return errors.length > 0 ? { ok: false, errors } : { ok: true, facts };
+    return errors.length > 0 ? { ok: false, errors } : { ok: true, facts, repaired };
   } catch {
     return { ok: false, errors: ["The reply could not be read."] };
   }
@@ -82,7 +86,8 @@ export function factListText(facts: readonly Pick<Fact, "id" | "label" | "value"
   return JSON.stringify(facts.map(({ id, label, value, quote }) => ({ id, label, value, quote })));
 }
 
-export type ParseUnitReplyResult = { ok: true; dispositions: Disposition[] } | { ok: false; errors: string[] };
+// repaired is the count of the texts of the reply whose broken encoding code repaired (repairModelText).
+export type ParseUnitReplyResult = { ok: true; dispositions: Disposition[]; repaired: number } | { ok: false; errors: string[] };
 
 // A conversion that is only the word "Part" (task 9g). In E3 run 4 the model wrote a raw double quote after "Part " in
 // a JSON string, and the reply stopped there. The reply was valid JSON, so each later fact of the unit got a silent
@@ -90,9 +95,11 @@ export type ParseUnitReplyResult = { ok: true; dispositions: Disposition[] } | {
 const CUT_PART_MARKER = /^\s*part\s*$/iu;
 
 // Read the reply of one unit: { dispositions } and no other field. A unit gives no fact and no "not mapped": code gives
-// "not mapped" to a fact that no unit takes. A conversion cut at the part marker refuses the reply. It never throws.
-export function parseUnitReply(json: unknown): ParseUnitReplyResult {
+// "not mapped" to a fact that no unit takes. A conversion cut at the part marker refuses the reply. Code repairs the
+// broken encoding of each text first. It never throws.
+export function parseUnitReply(reply: unknown): ParseUnitReplyResult {
   try {
+    const { value: json, repaired } = repairModelText(reply);
     if (!isObject(json) || !hasExactKeys(json, ["dispositions"]) || !Array.isArray(json.dispositions)) {
       return { ok: false, errors: ["The reply must have a list of dispositions, and no other field."] };
     }
@@ -104,7 +111,7 @@ export function parseUnitReply(json: unknown): ParseUnitReplyResult {
       if (disposition === null || disposition.state === "not mapped" || cutAtPart) errors.push(`dispositions[${index}] is not a valid disposition.`);
       else dispositions.push(disposition);
     });
-    return errors.length > 0 ? { ok: false, errors } : { ok: true, dispositions };
+    return errors.length > 0 ? { ok: false, errors } : { ok: true, dispositions, repaired };
   } catch {
     return { ok: false, errors: ["The reply could not be read."] };
   }

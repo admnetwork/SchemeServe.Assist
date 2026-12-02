@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { formatDuration, MethodBadge } from "../parts/MethodBadge";
 import { plural } from "../text";
-import { UNIT_RETRY_KINDS, type DroppedFact, type MappingCall, type MappingResult, type UnitFailure, type UnitFailureKind } from "./mapping-run";
+import { repairedText, UNIT_RETRY_KINDS, type DroppedFact, type MappingCall, type MappingResult, type UnitFailure, type UnitFailureKind } from "./mapping-run";
 
 // The model job of a review (slice 5 Task 11): the notes before the review, and the coverage and the model calls after
 // it. Every text is fixed, with names and counts only. The one exception is the list of dropped facts in the notes
@@ -81,14 +81,16 @@ function DroppedItem({ fact }: { fact: DroppedFact }) {
   );
 }
 
-// The notes that show before the review: pages not covered, and facts that code dropped, each with its quote and value.
+// The notes that show before the review: pages not covered, facts that code dropped, each with its quote and value, and
+// the count of texts of the model replies whose broken encoding code repaired.
 export function MappingRunNotes({ run }: { run: MappingResult }) {
   const notCovered = run.coverage.filter((entry) => entry.state === "not covered").length;
   const extract = run.calls.find((call) => call.kind === "extract");
   const dropped = extract?.kind === "extract" ? extract.dropped : 0;
   const droppedFacts = extract?.kind === "extract" ? extract.droppedFacts : [];
   const droppedCount = Math.max(dropped, droppedFacts.length);
-  if (notCovered === 0 && droppedCount === 0) return null;
+  const repaired = repairedText(run.calls);
+  if (notCovered === 0 && droppedCount === 0 && repaired === null) return null;
   return (
     <div className="mapping-run__notes">
       {notCovered > 0 && (
@@ -112,6 +114,7 @@ export function MappingRunNotes({ run }: { run: MappingResult }) {
           </div>
         </details>
       )}
+      {repaired !== null && <p className="proposal-part__text">{repaired}</p>}
     </div>
   );
 }
