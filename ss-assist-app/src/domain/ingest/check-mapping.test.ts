@@ -1628,7 +1628,7 @@ describe("checkMapping: the join of the proposer name and the trading name (Task
     for (const value of ["Alan Example t/a The Other Arms", "Alan Sample trading as The Sample Arms", "alan example t/as the sample arms", "Alan Example t/as t/a The Sample Arms"]) {
       const [a, b] = [name(), trading()];
       const result = joinCheck([a, b], [mapped(a, JOIN_NAME, value, "j"), mapped(b, JOIN_NAME, value, "j")]);
-      expect(result.issues.some((issue) => issue.blocking), value).toBe(true);
+      expect(only(result.issues, "join-value").map((issue) => issue.factId), value).toEqual([a.id, b.id]);
       expect(result.answers.filter((answer) => answer.name === "Insured_Name"), value).toEqual([]);
     }
   });

@@ -464,7 +464,7 @@ const MONTH_NAME = "(january|february|march|april|may|june|july|august|september
 const NUMERIC_DATE = /(?<![\p{N}/.-])(\d{1,2})([/.-])(\d{1,2})\2(\d{4})(?![\p{N}/-]|\.\d)/gu;
 const ISO_IN_TEXT = /(?<![\p{N}/.-])(\d{4})-(\d{2})-(\d{2})(?![\p{N}/-]|\.\d)/gu;
 // The day of d Month yyyy can have an ordinal suffix, such as 23rd, in any case (Task 9ak).
-const NAMED_DATE = new RegExp(`(?<![\\p{L}\\p{N}])(\\d{1,2})(?:st|nd|rd|th)?\\s+${MONTH_NAME}\\.?\\s+(\\d{4})(?![\\p{L}\\p{N}])`, "giu");
+const NAMED_DATE = new RegExp(`(?<![\\p{L}\\p{N}])(\\d{1,2})(st|nd|rd|th)?\\s+${MONTH_NAME}\\.?\\s+(\\d{4})(?![\\p{L}\\p{N}])`, "giu");
 // Any text that looks like a date. A text with more of these than dates that code reads holds a date that code cannot
 // read, such as a two-digit year, a month before the day, or a year first with slashes. Then code gives no proof.
 const DATE_LIKE = [
@@ -478,6 +478,15 @@ function isoDay(year: number, month: number, day: number): string | null {
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
+// True when the ordinal suffix agrees with its day, or when the day has no suffix. 11, 12, and 13 take th. Other days
+// that end in 1, 2, or 3 take st, nd, or rd. All other days take th.
+function suffixAgrees(day: number, suffix: string | undefined): boolean {
+  if (suffix === undefined) return true;
+  const last = day % 10;
+  const expected = day % 100 >= 11 && day % 100 <= 13 ? "th" : last === 1 ? "st" : last === 2 ? "nd" : last === 3 ? "rd" : "th";
+  return suffix.toLowerCase() === expected;
+}
+
 function monthOf(name: string): number {
   const lower = name.toLowerCase();
   return MONTHS.findIndex((month) => month.startsWith(lower.slice(0, 3))) + 1;
@@ -489,7 +498,12 @@ function datesOf(text: string): { text: string; iso: string; at: number }[] {
   const found: { text: string; iso: string | null; at: number }[] = [];
   for (const match of text.matchAll(NUMERIC_DATE)) found.push({ text: match[0], iso: isoDay(Number(match[4]), Number(match[3]), Number(match[1])), at: match.index });
   for (const match of text.matchAll(ISO_IN_TEXT)) found.push({ text: match[0], iso: isoDay(Number(match[1]), Number(match[2]), Number(match[3])), at: match.index });
-  for (const match of text.matchAll(NAMED_DATE)) found.push({ text: match[0], iso: isoDay(Number(match[3]), monthOf(match[2]!), Number(match[1])), at: match.index });
+  for (const match of text.matchAll(NAMED_DATE)) {
+    const day = Number(match[1]);
+    // A suffix that does not agree with its day makes the date one that code cannot read, so the text gives no proof.
+    const iso = suffixAgrees(day, match[2]) ? isoDay(Number(match[4]), monthOf(match[3]!), day) : null;
+    found.push({ text: match[0], iso, at: match.index });
+  }
   const like = DATE_LIKE.reduce((count, pattern) => count + [...text.matchAll(pattern)].length, 0);
   if (found.length !== like || found.some((date) => date.iso === null)) return [];
   return (found as { text: string; iso: string; at: number }[]).sort((a, b) => a.at - b.at);

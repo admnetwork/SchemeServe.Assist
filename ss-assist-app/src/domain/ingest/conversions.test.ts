@@ -300,6 +300,28 @@ describe("provenConversion", () => {
       expect(provenConversion("date", [text], value)).toEqual(expect.any(String));
     });
 
+    // Review point: the ordinal suffix must agree with its day. 11, 12, and 13 take th.
+    it.each([
+      ["2026-12-11", "11th Dec 2026"],
+      ["2026-12-12", "12th Dec 2026"],
+      ["2026-12-13", "13th Dec 2026"],
+      ["2026-12-21", "21st Dec 2026"],
+      ["2026-12-22", "22nd Dec 2026"],
+      ["2026-12-23", "23rd Dec 2026"],
+    ])("proves %s from %s, whose suffix agrees with its day", (value, text) => {
+      expect(provenConversion("date", [text], value)).toEqual(expect.any(String));
+    });
+
+    it.each([
+      ["2026-12-02", "2th Dec 2026"],
+      ["2026-12-01", "1nd Dec 2026"],
+      ["2026-12-11", "11st Dec 2026"],
+      ["2026-12-12", "12nd Dec 2026"],
+      ["2026-12-01", "2th Dec 2026 to 1 Dec 2026"],
+    ])("refuses %s for %s, whose suffix does not agree with its day", (value, text) => {
+      expect(provenConversion("date", [text], value)).toBeNull();
+    });
+
     it("names an ordinal date as the text writes it", () => {
       expect(provenConversion("date", ["Claim: 23rd Sep 2024"], "2024-09-23")).toBe("Code read the date 23rd Sep 2024 as 2024-09-23.");
     });
