@@ -751,8 +751,10 @@ describe("the facts review: the Done group", () => {
     const text = (writeText.mock.calls[0] as unknown as [string])[0];
     expect(text).toContain("Summary: 14 facts. 8 mapped. 4 need you.");
     expect(text).toMatch(/\nDecisions\nD2 Misfit: POL_Required/);
-    expect(text).toContain("\n\nDone\nD1 Policyholder type (PolicyholderType): Commercial SME customer (you).\n");
+    // Task 35: the Done line names the kind of the decision.
+    expect(text).toContain("\n\nDone\nD1 Misfit: Policyholder type (PolicyholderType): Commercial SME customer (you).\n");
     expect(text).toContain("\n- Policyholder type: Commercial SME customer, from D1.");
-    expect(text.indexOf("D1 Misfit")).toBe(-1);
+    // The open decision line of D1 is gone.
+    expect(text.indexOf("D1 Misfit: PolicyholderType")).toBe(-1);
   });
 });
