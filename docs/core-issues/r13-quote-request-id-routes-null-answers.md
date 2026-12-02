@@ -1,14 +1,14 @@
 ---
 type: Reference
 title: "R13: Quote routes with a request id fail on a null answer list"
-description: A Core request stub. POST /quote/{requestId}, /quote/{requestId}/adjustment, and /quote/{requestId}/renewal build a request whose answer list is never created, then add to it. They probably throw a NullReferenceException on every call.
+description: A Core request. At 247c7db, POST /quote/{requestId}, /quote/{requestId}/adjustment, and /quote/{requestId}/renewal built a request whose answer list was never created, then added to it. They probably threw a NullReferenceException on every call. Core master fixed it in 0a382949a on 2026-11-30.
 tags: [api, reference]
-timestamp: 2026-11-27T00:00:00Z
+timestamp: 2026-12-02T00:00:00Z
 ---
 
 # R13: Quote routes with a request id fail on a null answer list
 
-Status: stub. Nic has not raised it with the Core team yet. No call has confirmed it. The finding comes from the source only.
+Status: fixed on Core master. Core commit `0a382949a`, "[QuoteApi][SCH-9420] Fix for NullReferenceException on new requestId endpoints", 2026-11-30, creates the list in the three models (`NewQuoteRequest.cs:11`, `AdjustmentRequest.cs:10`, `RenewalRequest.cs:8` at HEAD). Which environments run the fix is unknown. No call confirmed the defect. The finding came from the source only.
 
 ## Problem
 
