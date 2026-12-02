@@ -1,10 +1,19 @@
 // The decision signature of the e2e tests (slice 5 Task 27, spec "The decision signature"). Code reads it from the copy
 // of the facts review (reviewText in src/ui/ingest/review-text.ts), so the signature follows what the person sees.
-// The signature leaves out the decision numbers, the durations, the Clef score, and the free text of the model, such as
-// a conversion, a question, a reason, or a note. Values stay. Each list has a stable sort.
-// The parser knows each kind of line of the copy. It refuses a line that it cannot read, with the line number and the
-// line. It never skips a line in silence. The error holds the line, so it can hold case data of the real corpus. Show
-// it only in a local test report.
+// The signature holds each item that code or the platform writes. It leaves out the decision numbers, the durations,
+// the Clef score, the summary counts (they repeat the items), and the free text of the model, such as a conversion, a
+// question, a reason, or the label of a fact. Values stay. Each list has a stable sort (Nic, 2026-12-02).
+// The parser knows each kind of line of the copy. It refuses a line that it cannot read. It never skips a line in
+// silence. The error gives the line number, the section, and the expected kind of line, never the line itself, because
+// the line can hold case data (spec decision 8).
+//
+// The copy does not yet hold four items of the spec. Task 27b adds them to the copy:
+// 1. The kind of a closed decision. The Done line has no kind (review-text.ts, doneLine).
+// 2. The full body. The signature takes the mapped facts as the body answers. The answers from defaults or the case,
+//    and the question of a decided fact, are not in the copy.
+// 3. The checked state and the file of each page that the vision model read. The copy gives the page numbers only.
+// 4. The counts of the dropped quotes and of the other drop reasons. The copy gives only the facts dropped at the quote
+//    check and the merged copies.
 
 // The source of the value of an open decision, as the copy marks it.
 export type ValueSource = "code" | "clef" | "convention" | "model" | "none";
@@ -14,13 +23,31 @@ export type DoneSource = "person" | "clef" | "convention" | "code";
 
 export type SignatureAnswer = { name: string; value: string; state: string };
 
-// choices is the line "Values of the facts" of a conflict, else null. facts holds the quotes of the decision.
-export type SignatureDecision = { kind: string; name: string; state: string; value: string | null; source: ValueSource; facts: string[]; choices: string | null; answers: SignatureAnswer[] };
+// The name of a decision is its question name. An "answers" decision has the label of its fact as its name, which is
+// model text, so its name is the list of the question names of its answers. choices is the line "Values of the facts" of
+// a conflict, else null. facts holds the quotes of the decision. message is the message from the platform, else null.
+// The notes of a decision are code text that repeats the kind, the value, and the state, so the signature leaves them out.
+export type SignatureDecision = { kind: string; name: string; state: string; value: string | null; source: ValueSource; facts: string[]; choices: string | null; message: string | null; answers: SignatureAnswer[] };
 
 export type SignatureDone = { name: string; value: string; source: DoneSource; answers: SignatureAnswer[] };
 
-// A mapped fact of the review: the question name, the value that goes to the question, and the quote.
+// A mapped fact of the review: the question as the copy gives it, the value that goes to the question, and the quote.
+// The question is "text (form name)", the form name, or the text only when the question has no form name. The copy
+// cannot tell the last case from the first, so the signature keeps the whole question.
 export type SignatureBodyAnswer = { question: string; value: string; quote: string };
+
+// A fact whose value came from a closed decision: the name of that decision in the Done section, and the value.
+export type SignatureDecided = { decision: string; value: string };
+
+// The section of a fact with an issue.
+export type IssueSection = "issue" | "no question" | "failed unit";
+
+// A fact with an issue: its section, its quote, the fixed issue text of check-mapping.ts, and the person's mark. The
+// model's question and reason are model text, so the signature leaves them out.
+export type SignatureIssue = { section: IssueSection; quote: string; issue: string; marked: boolean };
+
+// A fact that is not relevant, replaced, or not in play: its quote, its value, and its state. The reason is model text.
+export type SignatureUnused = { quote: string; value: string | null; state: string };
 
 // A file or a page that Assist did not read. page is null for a whole file.
 export type SignatureNotRead = { file: string; page: number | null; reason: string };
@@ -33,6 +60,9 @@ export type Signature = {
   decisions: SignatureDecision[];
   done: SignatureDone[];
   bodyAnswers: SignatureBodyAnswer[];
+  decided: SignatureDecided[];
+  issues: SignatureIssue[];
+  unused: SignatureUnused[];
   notRead: SignatureNotRead[];
   visionPages: number[];
   drops: SignatureDrop[];
@@ -76,6 +106,7 @@ const VALUE_SOURCES: readonly (readonly [RegExp, ValueSource])[] = [
   [/^(.*) \(convention\)$/su, "convention"],
 ];
 
+// The sections of the copy, in the order of reviewText.
 const SECTIONS = [
   "Sources",
   "Decisions",
@@ -90,6 +121,26 @@ const SECTIONS = [
 
 type Section = (typeof SECTIONS)[number] | "head";
 
+// The kinds of line that each section can hold, for the error of a line that the parser cannot read.
+const EXPECTED: Record<Section, string> = {
+  head: "a section title",
+  Sources: "a file, a page not read, the vision pages, the extract counts, or a failed unit",
+  Decisions: "a decision or a line of a decision",
+  Done: "a closed decision or one of its answers",
+  "Facts with an issue": "a fact with an issue",
+  "No question in this scheme takes these facts": "a fact with an issue",
+  "Facts that a failed unit may take": "a fact with an issue",
+  "Mapped facts": "a page, a mapped fact, or a fact from a closed decision",
+  "Not relevant and replaced": "a fact that is not relevant or replaced",
+  "Dropped facts": "a dropped fact",
+};
+
+const ISSUE_SECTIONS: Record<string, IssueSection> = {
+  "Facts with an issue": "issue",
+  "No question in this scheme takes these facts": "no question",
+  "Facts that a failed unit may take": "failed unit",
+};
+
 const DROP_REASONS = { quote: "quote check", merged: "copy merged" } as const;
 
 function escape(text: string): string {
@@ -100,18 +151,23 @@ const KIND_PATTERN = Object.keys(KIND_LABELS).map(escape).join("|");
 const STATE_PATTERN = STATES.map(escape).join("|");
 const DONE_PATTERN = Object.keys(DONE_SOURCES).map(escape).join("|");
 
-const LINE = {
+// The patterns of the lines of the copy. The test checks that each field marker of review-text.ts, such as "Conversion: ",
+// is in one of these patterns. A new field of the copy then fails the test until the parser knows it.
+export const LINE = {
   title: /^Assist facts review$/u,
-  summary: /^Summary: \d+ facts?\. .*$/u,
+  summary: /^Summary: \d+ facts?\. \d+ mapped\. \d+ need you\. \d+ not relevant\.(?: \d+ with an issue\.)?(?: \d+ with no question\.)?(?: \d+ that a failed unit may take\.)?$/u,
   none: /^None\.$/u,
   decision: new RegExp(`^D\\d+ (${KIND_PATTERN}): (.+?)\\. State: (${STATE_PATTERN})(?: Value: (.*)\\.)?$`, "u"),
-  done: new RegExp(`^D\\d+ (?:.*? \\(([^()\\s]+)\\)|([^\\s:()]+)): (.*) \\((${DONE_PATTERN})\\)\\.$`, "u"),
+  // The name is "text (Name)", or the name alone. A closed "answers" decision has the label of its fact, which can hold
+  // spaces.
+  done: new RegExp(`^D(\\d+) (?:.*? \\(([^()\\s]+)\\)|([^()]+?)): (.*) \\((${DONE_PATTERN})\\)\\.$`, "u"),
   fact: /^ {2}Fact: "(.*)"(?: \(.*\))?$/u,
   answer: /^ {2}Answer: (.+?)\. Value from the model: (.*?)\.(?: Conversion: .*?)? State: (Accepted\.(?: Your value: .*?\.)?|Not this\.|Not in play\.|Open\.)(?: Issue: .*)?$/u,
   choices: /^ {2}Values of the facts: (.*)$/u,
   // Lines of a decision that the signature leaves out: the reason that puts the question in play, the message of the
-  // platform, and the notes.
-  decisionNote: /^ {2}(?:(?:Also s|S)hown because .*\.|Message from the platform: .*|Note: .*)$/u,
+  // notes. The message of the platform has its own pattern.
+  decisionNote: /^ {2}(?:(?:Also s|S)hown because .*\.|Note: .*)$/u,
+  message: /^ {2}Message from the platform: (.*)$/u,
   file: /^- (?:File \d+: )?(.+?)\.(?: Attachment of file \d+\.)?(?: \d+ characters\.| Not read: (.+))$/u,
   unreadPage: /^ {2}Page (\d+) not read: (.+)$/u,
   visionPages: /^ {2}Pages read by the vision model: (\d+(?:, \d+)*)\.$/u,
@@ -119,13 +175,15 @@ const LINE = {
   unit: /^- Unit \d+ failed \((.+?)\)\. Pages: (.*)\.$/u,
   page: /^Page: .*$/u,
   mapped: /^- .*?: "(.*)"(?: \(line \d+(?: of .*?)?\))?\. Question: (.*?)\. Value: (.*?)\.(?: Conversion: .*?)?(?: Changed by you\.)?(?: Same answer from: .*?\.)?(?: Note: .*)?$/u,
-  decided: /^- .*: .*, from D\d+\.$/u,
-  issue: /^- .*?: ".*"(?: \(.*?\))?\. Issue: .*$/u,
-  unused: /^- .*?: ".*"(?: \(.*?\))?\.(?: Value: .*?\.)? State: (?:Replaced|Not relevant|Not in play)\. Reason: .*$/u,
+  // A fact whose value came from a closed decision: "- <label>: <value>, from D<n>." It never holds a question. The
+  // parser also checks that the Done section has D<n>.
+  decided: /^- (?!.*\. Question: ).+?: (.*), from D(\d+)\.$/u,
+  issue: /^- .*?: "(.*)"(?: \(.*?\))?\. Issue: (.*?)(?: The model asks: .*?)?(?: The model's reason: .*?)?( Marked as not needed\.)?$/u,
+  unused: /^- .*?: "(.*)"(?: \(.*?\))?\.(?: Value: (.*?)\.)? State: (Replaced|Not relevant|Not in play)\. Reason: .*$/u,
   dropped: /^- .*?: ".*"\. Value: .*?\. Reason: .*$/u,
 } as const;
 
-// The name in "text (Name)", else the whole text.
+// The name in "text (Name)", else the whole text. Use it only where the copy always gives the name.
 function nameOf(text: string): string {
   return /^(?:.* )?\(([^()]+)\)$/su.exec(text)?.[1] ?? text;
 }
@@ -152,39 +210,63 @@ function valueOf(value: string): { value: string; source: ValueSource } | null {
   return null;
 }
 
+// The error of a line that the parser cannot read. The message holds fixed text only: the line number, the section,
+// and the expected kind of line.
 export class SignatureParseError extends Error {
-  constructor(lineNumber: number, line: string) {
-    super(`Line ${lineNumber} cannot be read: ${line}`);
+  constructor(lineNumber: number, section: string, expected: string) {
+    super(`Line ${lineNumber} (section ${section}) cannot be read. Expected ${expected}.`);
     this.name = "SignatureParseError";
   }
+}
+
+// The name of an open decision: "Name (text)" or "Name".
+function nameOfDecision(text: string): string {
+  return /^(\S+) \(.*\)$/su.exec(text)?.[1] ?? text;
+}
+
+// The key of an "answers" decision: the question names of its answers, else its quotes. The label is model text.
+function answersName(item: { name: string; answers: SignatureAnswer[]; facts?: string[] }): string {
+  const names = [...new Set(item.answers.map((answer) => answer.name))].sort(compare);
+  if (names.length > 0) return names.join(", ");
+  if (item.facts !== undefined && item.facts.length > 0) return [...item.facts].sort(compare).join(" | ");
+  return item.name;
 }
 
 // The signature of the copy of a facts review.
 export function signatureOf(reviewText: string): Signature {
   const lines = reviewText.replace(/\r\n/gu, "\n").replace(/\n$/u, "").split("\n");
-  const signature: Signature = { decisions: [], done: [], bodyAnswers: [], notRead: [], visionPages: [], drops: [], failedUnits: [] };
+  const signature: Signature = { decisions: [], done: [], bodyAnswers: [], decided: [], issues: [], unused: [], notRead: [], visionPages: [], drops: [], failedUnits: [] };
   const drops = new Map<string, number>();
+  // The numbers of the closed decisions, and each decided fact with its line, for the check after the parse.
+  const doneNumbers = new Map<number, SignatureDone>();
+  const decided: { lineNumber: number; number: number; value: string }[] = [];
+  // The closed decisions that have answers: the Done line of an "answers" decision is followed by its answers.
+  const doneWithAnswers = new Set<SignatureDone>();
   let section: Section = "head";
+  let sectionIndex = -1;
   let decision: SignatureDecision | SignatureDone | null = null;
   let file: string | null = null;
 
   lines.forEach((line, index) => {
-    const refuse = (): never => {
-      throw new SignatureParseError(index + 1, line);
+    const refuse = (expected: string = EXPECTED[section]): never => {
+      throw new SignatureParseError(index + 1, section, expected);
     };
     const match = (pattern: RegExp): RegExpExecArray | null => pattern.exec(line);
 
-    if (index === 0) return LINE.title.test(line) ? undefined : refuse();
-    if (index === 1) return LINE.summary.test(line) ? undefined : refuse();
+    if (index === 0) return LINE.title.test(line) ? undefined : refuse("the title of the copy");
+    if (index === 1) return LINE.summary.test(line) ? undefined : refuse("the summary");
     if (line === "") {
-      // A blank line comes only before the title of a section. The error names the line that is not a known title.
+      // A blank line comes only before the title of a section, in the order of the copy.
       const next = lines[index + 1];
       if (next === undefined) return refuse();
-      if (!(SECTIONS as readonly string[]).includes(next)) throw new SignatureParseError(index + 2, next);
+      const at = (SECTIONS as readonly string[]).indexOf(next);
+      if (at < 0) throw new SignatureParseError(index + 2, section, "a section title");
+      if (at <= sectionIndex) throw new SignatureParseError(index + 2, section, "a section title in the order of the copy, each section once");
       return;
     }
     if (lines[index - 1] === "") {
       section = line as Section;
+      sectionIndex = (SECTIONS as readonly string[]).indexOf(line);
       decision = null;
       file = null;
       return;
@@ -205,7 +287,7 @@ export function signatureOf(reviewText: string): Signature {
           return;
         }
         if ((found = match(LINE.unreadPage))) {
-          if (file === null) return refuse();
+          if (file === null) return refuse("a page not read after the line of its file");
           return void signature.notRead.push({ file, page: Number(found[1]), reason: found[2] ?? "" });
         }
         if ((found = match(LINE.visionPages))) return void signature.visionPages.push(...(found[1] ?? "").split(", ").map(Number));
@@ -215,8 +297,8 @@ export function signatureOf(reviewText: string): Signature {
         if (match(LINE.none) && lines[index - 1] === "Decisions") return;
         if ((found = match(LINE.decision))) {
           let value: { value: string | null; source: ValueSource } = { value: null, source: "none" };
-          if (found[4] !== undefined) value = valueOf(found[4]) ?? refuse();
-          const open: SignatureDecision = { kind: KIND_LABELS[found[1] ?? ""] ?? refuse(), name: nameOfDecision(found[2] ?? ""), state: found[3] ?? "", ...value, facts: [], choices: null, answers: [] };
+          if (found[4] !== undefined) value = valueOf(found[4]) ?? refuse("a decision value with a known source");
+          const open: SignatureDecision = { kind: KIND_LABELS[found[1] ?? ""] ?? refuse(), name: nameOfDecision(found[2] ?? ""), state: found[3] ?? "", ...value, facts: [], choices: null, message: null, answers: [] };
           signature.decisions.push(open);
           decision = open;
           return;
@@ -225,27 +307,32 @@ export function signatureOf(reviewText: string): Signature {
 
       case "Done":
         if ((found = match(LINE.done))) {
-          const closed: SignatureDone = { name: found[1] ?? found[2] ?? "", value: found[3] ?? "", source: DONE_SOURCES[found[4] ?? ""] ?? refuse(), answers: [] };
+          const closed: SignatureDone = { name: found[2] ?? found[3] ?? "", value: found[4] ?? "", source: DONE_SOURCES[found[5] ?? ""] ?? refuse(), answers: [] };
+          doneNumbers.set(Number(found[1]), closed);
           signature.done.push(closed);
           decision = closed;
           return;
         }
-        return decision !== null && answerLine(decision, line) ? undefined : refuse();
+        if (decision === null || !answerLine(decision, line)) return refuse();
+        doneWithAnswers.add(decision as SignatureDone);
+        return;
 
       case "Mapped facts":
         if (match(LINE.page)) return;
-        if ((found = match(LINE.mapped))) return void signature.bodyAnswers.push({ question: nameOf(found[2] ?? ""), value: found[3] ?? "", quote: found[1] ?? "" });
+        if ((found = match(LINE.mapped))) return void signature.bodyAnswers.push({ question: found[2] ?? "", value: found[3] ?? "", quote: found[1] ?? "" });
         // A fact whose value came from a closed decision. The Done group holds its value.
-        if (match(LINE.decided)) return;
+        if ((found = match(LINE.decided))) return void decided.push({ lineNumber: index + 1, number: Number(found[2]), value: found[1] ?? "" });
         return refuse();
 
       case "Facts with an issue":
       case "No question in this scheme takes these facts":
       case "Facts that a failed unit may take":
-        return match(LINE.issue) ? undefined : refuse();
+        if (!(found = match(LINE.issue))) return refuse();
+        return void signature.issues.push({ section: ISSUE_SECTIONS[section], quote: found[1] ?? "", issue: found[2] ?? "", marked: found[3] !== undefined });
 
       case "Not relevant and replaced":
-        return match(LINE.unused) ? undefined : refuse();
+        if (!(found = match(LINE.unused))) return refuse();
+        return void signature.unused.push({ quote: found[1] ?? "", value: found[2] ?? null, state: found[3] ?? "" });
 
       // Each dropped fact has its line here. The Extract line of the Sources gives the count.
       case "Dropped facts":
@@ -259,17 +346,21 @@ export function signatureOf(reviewText: string): Signature {
   // reviewText always writes the Decisions section. A text without it is not a whole copy of a review.
   if (!lines.includes("Decisions")) throw new Error("The text has no Decisions section.");
   signature.drops = [...drops].map(([reason, count]) => ({ reason, count }));
+  signature.decisions = signature.decisions.map((item) => (item.kind === "answers" ? { ...item, name: answersName(item) } : item));
+  // The name of a closed decision is its key in the signature, in place of its number.
+  for (const item of signature.done) if (doneWithAnswers.has(item)) item.name = answersName(item);
+  for (const item of decided) {
+    const closed = doneNumbers.get(item.number);
+    if (closed === undefined) throw new SignatureParseError(item.lineNumber, "Mapped facts", "a fact from a closed decision that the Done section has");
+    signature.decided.push({ decision: closed.name, value: item.value });
+  }
   return sortSignature(signature);
-}
-
-// The name of an open decision: "Name (text)" or "Name".
-function nameOfDecision(text: string): string {
-  return /^(\S+) \(.*\)$/su.exec(text)?.[1] ?? text;
 }
 
 function answerLine(decision: { answers: SignatureAnswer[] }, line: string): boolean {
   const found = LINE.answer.exec(line);
   if (!found) return false;
+  // The copy gives each answer as "text (Name)" or "Name". An answer always has a name, so the name is safe to take.
   decision.answers.push({ name: nameOf(found[1] ?? ""), value: found[2] ?? "", state: found[3] ?? "" });
   return true;
 }
@@ -285,8 +376,13 @@ function decisionLine(decision: SignatureDecision | SignatureDone | null, line: 
     decision.choices = found[1] ?? "";
     return true;
   }
+  if ((found = LINE.message.exec(line))) {
+    decision.message = found[1] ?? "";
+    return true;
+  }
   return answerLine(decision, line) || LINE.decisionNote.test(line);
 }
+
 
 const byAnswer = byKeys<SignatureAnswer>((answer) => answer.name, (answer) => answer.value, (answer) => answer.state);
 
@@ -296,6 +392,9 @@ function sortSignature(signature: Signature): Signature {
     decisions: decisions.sort(byKeys((item) => item.name, (item) => item.facts.join("\n"), (item) => item.kind, (item) => item.value ?? "", (item) => item.state)),
     done: signature.done.map((item) => ({ ...item, answers: [...item.answers].sort(byAnswer) })).sort(byKeys((item) => item.name, (item) => item.value, (item) => item.source)),
     bodyAnswers: [...signature.bodyAnswers].sort(byKeys((item) => item.question, (item) => item.quote, (item) => item.value)),
+    decided: [...signature.decided].sort(byKeys((item) => item.decision, (item) => item.value)),
+    issues: [...signature.issues].sort(byKeys((item) => item.section, (item) => item.quote, (item) => item.issue)),
+    unused: [...signature.unused].sort(byKeys((item) => item.quote, (item) => item.value ?? "", (item) => item.state)),
     notRead: [...signature.notRead].sort(byKeys((item) => item.file, (item) => String(item.page ?? -1).padStart(6, "0"), (item) => item.reason)),
     visionPages: [...signature.visionPages].sort((a, b) => a - b),
     drops: [...signature.drops].sort(byKeys((item) => item.reason)),
@@ -336,15 +435,19 @@ function entriesOf(signature: Signature): Map<string, Entry> {
         source: item.source,
         ...optional("facts", item.facts.join(" | ")),
         ...optional("choices", item.choices),
+        ...optional("message", item.message),
         ...optional("answers", answersText(item.answers)),
       },
     })),
     ...signature.done.map((item) => ({ label: `Done ${item.name}`, rank: 1, fields: { value: item.value, source: item.source, ...optional("answers", answersText(item.answers)) } })),
-    ...signature.bodyAnswers.map((item) => ({ label: `Body answer ${item.question}`, rank: 2, fields: { value: item.value, quote: item.quote } })),
-    ...signature.notRead.map((item) => ({ label: item.page === null ? `File not read ${item.file}` : `Page not read ${item.file} page ${item.page}`, rank: 3, fields: { reason: item.reason } })),
-    ...signature.visionPages.map((page) => ({ label: `Vision page ${page}`, rank: 4, fields: {} })),
-    ...signature.drops.map((item) => ({ label: `Drops ${item.reason}`, rank: 5, fields: { count: String(item.count) } })),
-    ...signature.failedUnits.map((item) => ({ label: `Failed unit, pages ${item.pages}`, rank: 6, fields: { kind: item.kind } })),
+    ...signature.decided.map((item) => ({ label: `Decided fact of ${item.decision}`, rank: 2, fields: { value: item.value } })),
+    ...signature.bodyAnswers.map((item) => ({ label: `Body answer ${item.question}`, rank: 3, fields: { value: item.value, quote: item.quote } })),
+    ...signature.issues.map((item) => ({ label: `Fact with an issue ${JSON.stringify(item.quote)} (${item.section})`, rank: 4, fields: { issue: item.issue, marked: item.marked ? "yes" : "no" } })),
+    ...signature.unused.map((item) => ({ label: `Unused fact ${JSON.stringify(item.quote)}`, rank: 5, fields: { value: item.value, state: item.state } })),
+    ...signature.notRead.map((item) => ({ label: item.page === null ? `File not read ${item.file}` : `Page not read ${item.file} page ${item.page}`, rank: 6, fields: { reason: item.reason } })),
+    ...signature.visionPages.map((page) => ({ label: `Vision page ${page}`, rank: 7, fields: {} })),
+    ...signature.drops.map((item) => ({ label: `Drops ${item.reason}`, rank: 8, fields: { count: String(item.count) } })),
+    ...signature.failedUnits.map((item) => ({ label: `Failed unit, pages ${item.pages}`, rank: 9, fields: { kind: item.kind } })),
   ]);
 }
 
