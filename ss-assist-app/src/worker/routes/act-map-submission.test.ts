@@ -369,6 +369,20 @@ describe("act privacy, task map-submission", () => {
     for (const id of [...ids, "client-9999", "71616", "913377", "5501", "9999"]) expect(text).not.toContain(id);
   });
 
+  // 2026-12-02: the route repairs model text with broken encoding. Review N1: a unit that code does not use counts no
+  // repaired text.
+  it("repairs the text of a reply that code uses and counts it, and counts 0 for a unit that fails for an unknown id", async () => {
+    const repairable = { factId: "fact-1", state: "not relevant", reason: "A fee of Â£5." };
+    const used = makeEnv([mappingReply({ dispositions: [repairable] })]);
+    const usedReply = (await (await worker.fetch(post(DEV, mapBody()), used.env)).json()) as MapSubmissionReply;
+    expect(usedReply.dispositions).toEqual([{ ...repairable, reason: "A fee of £5." }]);
+    expect(usedReply.repaired).toBe(1);
+    const failed = makeEnv([mappingReply({ dispositions: [repairable, { factId: "fact-9", state: "not relevant", reason: "Â£5" }] })]);
+    const failedReply = (await (await worker.fetch(post(DEV, mapBody()), failed.env)).json()) as MapSubmissionReply;
+    expect(failedReply.dispositions).toBeNull();
+    expect(failedReply.repaired).toBe(0);
+  });
+
   it.each([
     ["a fact id as a bare number", { dispositions: [{ factId: "1", state: "not relevant", reason: "r" }, { factId: "fact-2", state: "not relevant", reason: "r" }] }],
     ["a replacement as a bare number", { dispositions: [{ factId: "fact-1", state: "replaced", reason: "r", replacedBy: "2" }] }],

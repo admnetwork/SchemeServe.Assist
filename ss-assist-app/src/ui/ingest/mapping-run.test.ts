@@ -114,6 +114,24 @@ describe("readExtract", () => {
   });
 });
 
+// 2026-12-02: the route repairs model text with broken encoding and counts the repaired texts. The browser keeps the
+// count for the review.
+describe("readExtract with repaired texts", () => {
+  const SUBMISSION = "Buildings sum insured: £250,000\n";
+  const fact = { id: "fact-1", label: "Sum insured", value: "£250,000", quote: "Buildings sum insured: £250,000" };
+
+  it("reads the repaired facts, and leaves out an item that is not a repair", () => {
+    const repaired = [{ index: 0, before: "Buildings sum insured: Â£250,000", after: "Buildings sum insured: £250,000", label: "Sum insured" }, { index: 1 }];
+    expect(readExtract({ facts: [fact], dropped: [], repaired, model: "@cf/zai-org/glm-5.3", durationMs: 1000 }, SUBMISSION)?.repairedFacts).toEqual([
+      { before: "Buildings sum insured: Â£250,000", after: "Buildings sum insured: £250,000", label: "Sum insured" },
+    ]);
+  });
+
+  it("reads no repaired facts as an empty list", () => {
+    expect(readExtract({ facts: [fact], dropped: [], model: "@cf/zai-org/glm-5.3", durationMs: 1000 }, SUBMISSION)?.repairedFacts).toEqual([]);
+  });
+});
+
 // Task 9ad: the model gave one fact twice in one extract reply. The browser keeps one copy before the units map the facts.
 describe("readExtract with a fact given twice", () => {
   const SUBMISSION = "Disclosure\nhad an insurance cancelled        [ ]   [x]\nhad special terms imposed         [ ]   [x]\n";

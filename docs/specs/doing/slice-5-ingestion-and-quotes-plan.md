@@ -1598,6 +1598,16 @@ All 5 pages read, and the source row counts 97 values, against 51 before. On pag
 - Invisible text on no visible text stays in the transcript, as before. It can hold text that the page does not show. Nic decides whether to leave out all invisible text. A scan with a text layer would then go to the vision model.
 - The vision check still reads the option words from all items, the invisible ones too.
 
+#### Task 9ag: Repair broken encoding in the model's text
+
+Status: done. Commits `fa14ffb4` (RED), `8a58a598`, `bae4cb0f`. Review: approved after one Required round.
+
+**Description:** On 2026-12-02 one real mapping run gave model replies where each `£` came back as `Â£`, the UTF-8 bytes read as Latin-1. The transcript was correct. The quote check dropped 21 facts, and the review showed more open decisions with no sign of the cause. Three later calls on the same input, and the next real run, were clean. So the cause was a one-off in the model output or the platform, and code cannot prevent it.
+
+**The fix:** `repairMojibake` in `src/domain/ingest/mojibake.ts` repairs only `Â` or `Ã` with one continuation character, and `â` with two, when the bytes are valid UTF-8. It refuses a repair that gives a control character or still holds the pattern, so text broken twice stays as it is. A fact keeps the model's own quote when that quote passes the quote check. Code uses the repaired quote, value, and label only when the original quote fails and the repaired quote passes. A unit reply is repaired before its checks. The notes of the mapping run and "Copy the review as text" list each repaired fact with its quote before and after, and the count.
+
+**Known limits:** a unit reply has no transcript check, so a lone `Ã‚`, or uppercase text such as `SÃ` followed by a no-break space, changes there. When a fact's quote passes, a broken value or label of that fact stays as the model gave it, and the form check of its question then shows it.
+
 #### Task 9g: The part marker of a split breaks the JSON reply
 
 Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. E3 run 5 confirmed it.

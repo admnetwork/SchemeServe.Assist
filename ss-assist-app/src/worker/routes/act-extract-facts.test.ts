@@ -81,6 +81,18 @@ describe("POST /apps/assist/api/act, task extract-facts", () => {
     expect(ai.calls).toHaveLength(1);
   });
 
+  // 2026-12-02: a reply gave each "£" as "Â£" (UTF-8 read as Latin-1). Code repairs the reply before the quote check,
+  // and the body counts the repaired texts.
+  it("repairs model text with broken encoding before the quote check, and counts the repaired texts", async () => {
+    const submission = "Synthetic broker submission.\nBuildings sum insured: £250,000.";
+    const { env } = makeEnv([reply({ facts: [{ quote: "Buildings sum insured: Â£250,000", value: "Â£250,000", label: null }] })]);
+    const response = await worker.fetch(post(DEV, body({ submission })), env);
+    const result = (await response.json()) as ExtractFactsReply;
+    expect(result.facts).toEqual([{ id: "fact-1", topic: "submission", label: "£250,000", value: "£250,000", source: "submission", quote: "Buildings sum insured: £250,000" }]);
+    expect(result.dropped).toEqual([]);
+    expect(result.repaired).toEqual([{ index: 0, before: "Buildings sum insured: Â£250,000", after: "Buildings sum insured: £250,000" }]);
+  });
+
   it("sends the submission alone, with response_format, strict on, the extraction schema, effort high, and no token cap", async () => {
     const { env, ai } = makeEnv([reply(EXTRACTION)]);
     await worker.fetch(post(DEV, body()), env);

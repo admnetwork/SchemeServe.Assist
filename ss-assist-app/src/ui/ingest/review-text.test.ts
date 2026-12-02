@@ -147,6 +147,35 @@ describe("reviewText", () => {
     expect(text.endsWith('Dropped facts\n- Roof: "Roof: slate". Value: slate. Reason: The quote is not in the submission.')).toBe(true);
   });
 
+  // 2026-12-02: code repaired model text with broken encoding. The copy says so beside the extract counts, and lists
+  // each repaired fact with its quote before and after (review O1).
+  it("copies the count of the texts that Assist repaired in the model replies, and each repaired fact", () => {
+    const { review, rows } = sample();
+    const repairedFacts = [
+      { before: "Sum insured: Â£250,000", after: "Sum insured: £250,000", label: "Sum insured" },
+      { before: "CafÃ© on the corner", after: "Café on the corner" },
+    ];
+    const calls: MappingCall[] = [
+      { kind: "extract", model: "m", task: "extract-facts", durationMs: 1, facts: 3, dropped: 0, merged: 0, droppedFacts: [], repairedFacts },
+      { kind: "unit", unitId: "u1", number: 1, pageIds: ["P1"], model: "m", task: "map-submission", durationMs: 1, failure: null, repaired: 1 },
+    ];
+    const text = reviewText(review, rows, new Map(), { calls });
+    expect(text).toContain(
+      ["- Extract: 3 facts from the model. 3 kept. 0 dropped at the quote check. 0 copies merged.", "- Assist repaired the encoding of 3 texts in the model replies."].join("\n"),
+    );
+    expect(
+      text.endsWith(
+        ["Repaired facts", '- Sum insured: "Sum insured: Â£250,000" repaired to "Sum insured: £250,000".', '- Fact: "CafÃ© on the corner" repaired to "Café on the corner".'].join("\n"),
+      ),
+    ).toBe(true);
+  });
+
+  it("copies no repair line when Assist repaired no text", () => {
+    const { review, rows } = sample();
+    const calls: MappingCall[] = [{ kind: "extract", model: "m", task: "extract-facts", durationMs: 1, facts: 3, dropped: 0, merged: 0, droppedFacts: [] }];
+    expect(reviewText(review, rows, new Map(), { calls })).not.toContain("repaired the encoding");
+  });
+
   it("copies the pages not read of one file", () => {
     const { review, rows } = sample();
     const submission: Submission = { name: "form.pdf", kind: "pdf", text: "Synthetic", characters: 9, unreadPages: [{ page: 2, reason: "no-text", detail: "The page has no text layer." }] };

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { callsSummary, MappingRunDetails, totalTime } from "./MappingRunView";
+import { callsSummary, MappingRunDetails, MappingRunNotes, totalTime } from "./MappingRunView";
 import type { MappingCall, MappingResult } from "./mapping-run";
 
 // Task 9ae (Nic, 2026-11-30): the model calls fold to one summary line. The section starts open only when a unit call
@@ -64,5 +64,21 @@ describe("the Model calls section", () => {
     render(<MappingRunDetails run={runOf([EXTRACT, unit(1, { failed: true, durationMs: null })])} />);
     const details = screen.getByText(/^2 calls, 0 retried, 1 failed/).closest("details")!;
     expect(details.open).toBe(true);
+  });
+});
+
+// 2026-12-02: code repaired model text with broken encoding. The notes before the review say so.
+describe("the note of repaired texts", () => {
+  it("shows the count of the texts that Assist repaired in the model replies, and each repaired fact", () => {
+    const repairedFacts = [{ before: "Sum insured: Â£250,000", after: "Sum insured: £250,000", label: "Sum insured" }];
+    render(<MappingRunNotes run={runOf([{ ...EXTRACT, repairedFacts }, unit(1)])} />);
+    expect(screen.getByText("Assist repaired the encoding of 1 text in the model replies.")).toBeTruthy();
+    const item = within(screen.getByRole("list", { name: "Repaired facts" })).getByRole("listitem");
+    expect(item.textContent).toBe("Sum insured Quote from the model: Sum insured: Â£250,000. Repaired quote: Sum insured: £250,000");
+  });
+
+  it("shows no note when Assist repaired no text", () => {
+    const { container } = render(<MappingRunNotes run={runOf([EXTRACT, unit(1)])} />);
+    expect(container.textContent).toBe("");
   });
 });

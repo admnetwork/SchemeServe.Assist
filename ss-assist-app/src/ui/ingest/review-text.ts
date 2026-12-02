@@ -4,7 +4,7 @@ import { NOT_READ_TEXT, type BundleFile } from "../../domain/ingest/file-bundle"
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import type { Submission } from "../../domain/ingest/submission";
 import { plainText } from "../plain-text";
-import type { DroppedFact, MappingCall } from "./mapping-run";
+import { repairedFacts, repairedText, type DroppedFact, type MappingCall, type RepairedFact } from "./mapping-run";
 import { becauseLines, KIND_LABEL, statusText, type DecisionView, type PickRow } from "./DecisionRow";
 
 // The facts review as plain text (Task 9q, sub-task 3, 2026-11-30), so that a person can compare a run with a case
@@ -139,7 +139,8 @@ function fileLines(file: BundleFile): string[] {
   return [parts.join(" "), ...unreadLines(file.unreadPages)];
 }
 
-// The Sources section: each file with what code read, the counts of the extract call, and each unit that failed.
+// The Sources section: each file with what code read, the counts of the extract call, the count of repaired texts of
+// all model replies, and each unit that failed.
 function sourceLines({ submission, calls = [], titles }: ReviewTextSources): string[] {
   const lines: string[] = [];
   if (submission !== undefined) {
@@ -152,6 +153,8 @@ function sourceLines({ submission, calls = [], titles }: ReviewTextSources): str
     if (call.kind === "extract") {
       const given = call.facts + call.dropped + call.merged;
       lines.push(`- Extract: ${given} facts from the model. ${call.facts} kept. ${call.dropped} dropped at the quote check. ${call.merged} ${call.merged === 1 ? "copy" : "copies"} merged.`);
+      const repaired = repairedText(calls);
+      if (repaired !== null) lines.push(`- ${repaired}`);
     }
     if (call.kind === "unit" && call.failure !== null) {
       const pages = call.pageIds.map((id) => titles?.get(id) ?? id).join(", ");
@@ -168,6 +171,10 @@ function short(text: string): string {
 
 function droppedLine(fact: DroppedFact): string {
   return `- ${fact.label ?? "Fact"}: "${short(fact.quote)}". Value: ${fact.value}. Reason: The quote is not in the submission.`;
+}
+
+function repairedLine(fact: RepairedFact): string {
+  return `- ${fact.label ?? "Fact"}: "${short(fact.before)}" repaired to "${short(fact.after)}".`;
 }
 
 // The review as text. rows are the decisions as the review shows them. marks holds the issue key of each mark of the
@@ -204,5 +211,6 @@ export function reviewText(
     ...section("Mapped facts", mapped),
     ...section("Not relevant and replaced", unused),
     ...section("Dropped facts", (sources.calls ?? []).flatMap((call) => (call.kind === "extract" ? call.droppedFacts.map(droppedLine) : []))),
+    ...section("Repaired facts", repairedFacts(sources.calls ?? []).map(repairedLine)),
   ].join("\n");
 }

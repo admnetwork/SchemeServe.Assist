@@ -310,3 +310,11 @@ Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. 
 Slice 5 plan: section "Task 9g: The part marker of a split breaks the JSON reply".
 
 **Description:** Found on 2026-11-27 in E3 run 4 (`inputs/eval-runs/2026-11-27-e3-dev-high-v4`). Rule 17 of the map-submission prompt (`src/worker/prompts/map-submission.ts:54`) asks for each conversion to start with `Part "<the part>" of the fact`. In a strict JSON reply, a raw `"` ends the string. Two unit replies (s1 and s3, Page6) stopped at a conversion that read only `Part `. Each later fact of the unit then got a silent "not mapped": 12 facts in s1 and 21 in s3. In s2 and s4, 15 conversions lost the named part, so their split check could not pass.
+
+#### Task 35: 9ag, Repair broken encoding in the model's text
+
+Status: done. Commits `fa14ffb4` (RED), `8a58a598`, `bae4cb0f`. Review: approved after one Required round.
+
+Slice 5 plan: section "Task 9ag: Repair broken encoding in the model's text".
+
+**Description:** One real mapping run on 2026-12-02 gave model replies where each `£` came back as `Â£`, so the quote check dropped 21 facts. Code now repairs such text in the model's facts and unit replies only where the repair proves right, and lists each repaired fact.
