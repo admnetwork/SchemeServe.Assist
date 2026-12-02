@@ -8,7 +8,7 @@ timestamp: 2026-12-02T00:00:00Z
 
 # Slice 5, Follow Ups
 
-Status: all 34 tasks are done.
+Status: all 39 tasks are done.
 Source: Nic's request of 2026-12-02. Each follow-up task gets a Favro card under this card. This card is a sibling of [Spec: Slice 5, ingestion and quotes](slice-5-ingestion-and-quotes.md) under the slice 5 card.
 
 ## What this is
