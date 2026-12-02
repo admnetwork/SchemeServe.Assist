@@ -97,7 +97,7 @@ describe("recordingAi and the call counts", () => {
     const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
     const call = await modelCallOf(extractFactsBody());
     await recordingAi(new FakeAi([{ reply: choicesReply('{"facts":[]}') }]), new URL(recorder.url)).run(call.model, call.inputs);
-    expect(recorder.status()).toEqual({ attempts: 1, recorded: 1, failed: 0, stray: 0 });
+    expect(recorder.status()).toEqual({ attempts: 1, recorded: 1, failed: 0, stray: 0, failures: [] });
   });
 
   it("counts a failed real call as started and failed, with no recording", async () => {
@@ -106,7 +106,7 @@ describe("recordingAi and the call counts", () => {
     const call = await modelCallOf(extractFactsBody());
     const failure = Object.assign(new Error("synthetic platform error"), { status: 503 });
     await expect(recordingAi(new FakeAi([{ error: failure }]), new URL(recorder.url)).run(call.model, call.inputs)).rejects.toBe(failure);
-    expect(recorder.status()).toEqual({ attempts: 1, recorded: 0, failed: 1, stray: 0 });
+    expect(recorder.status()).toEqual({ attempts: 1, recorded: 0, failed: 1, stray: 0, failures: ["Error (status 503): synthetic platform error"] });
     expect(readdirSync(out)).toEqual([]);
   });
 
@@ -153,7 +153,7 @@ describe("recordingAi and a call that ends after the next reset", () => {
     await reset(recorder, 2);
     slow.settle({ reply: choicesReply('{"facts":[]}') });
     await pending;
-    expect(recorder.status()).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 1 });
+    expect(recorder.status()).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 1, failures: [] });
     expect(readdirSync(join(out, "run-2", "recordings"))).toEqual([]);
     expect(readdirSync(join(out, "run-1", "recordings"))).toEqual([]);
   });
@@ -169,6 +169,20 @@ describe("recordingAi and a call that ends after the next reset", () => {
     await reset(recorder, 2);
     slow.settle({ error: failure });
     await expect(pending).rejects.toBe(failure);
-    expect(recorder.status()).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 1 });
+    expect(recorder.status()).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 1, failures: [] });
+  });
+});
+
+// The first live run (2026-12-02): the binding sends a short error text with /failed, and removes anything that looks
+// like a credential first.
+describe("recordingAi and the error text of a failed call", () => {
+  it("sends the name, the status, and the message, with no bearer token", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    const failure = Object.assign(new Error("AiError: 3046: Request timeout. Authorization: Bearer synthetic-secret-value"), { status: 408 });
+    await expect(recordingAi(new FakeAi([{ error: failure }]), new URL(recorder.url)).run(call.model, call.inputs)).rejects.toBe(failure);
+    const [text] = recorder.status().failures;
+    expect(text).toMatch(/^Error \(status 408\): AiError: 3046: Request timeout\./);
+    expect(text).not.toContain("synthetic-secret-value");
   });
 });

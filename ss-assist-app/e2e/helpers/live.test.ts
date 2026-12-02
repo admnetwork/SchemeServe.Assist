@@ -50,6 +50,13 @@ describe("runVerdict", () => {
     expect(runVerdict({ calls: { attempts: 4, recorded: 3, failed: 1, stray: 0 }, reviewOpen: true, signature: SIGNATURE })).toEqual({ complete: false, reason: "1 model call failed and recorded nothing" });
   });
 
+  it("names the first error text when a model call failed (first live run)", () => {
+    expect(runVerdict({ calls: { attempts: 3, recorded: 2, failed: 1, stray: 0 }, failures: ["Error (status 408): AiError: 3046: Request timeout"], reviewOpen: false, signature: null })).toEqual({
+      complete: false,
+      reason: "1 model call failed and recorded nothing. First error: Error (status 408): AiError: 3046: Request timeout",
+    });
+  });
+
   it("is incomplete when a call started and was neither recorded nor failed", () => {
     expect(runVerdict({ calls: { attempts: 4, recorded: 3, failed: 0, stray: 0 }, reviewOpen: true, signature: SIGNATURE }).complete).toBe(false);
   });

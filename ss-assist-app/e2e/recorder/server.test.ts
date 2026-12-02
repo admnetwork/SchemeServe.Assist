@@ -282,14 +282,14 @@ describe("the call counts and the run folders of the live tier", () => {
   it("counts the calls that started, the calls that it recorded, and the calls that failed", async () => {
     const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
     const call = await modelCallOf(extractFactsBody());
-    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 0 });
+    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 0, failures: [] });
     expect(await count(recorder, "/attempt", call)).toBe(200);
     await post(recorder, "/record", await payload(call, REPLY));
     expect(await count(recorder, "/attempt", call)).toBe(200);
     expect(await count(recorder, "/failed", call)).toBe(200);
     expect(await count(recorder, "/attempt", call)).toBe(200);
-    expect(await status(recorder)).toEqual({ attempts: 3, recorded: 1, failed: 1, stray: 0 });
-    expect(recorder.status()).toEqual({ attempts: 3, recorded: 1, failed: 1, stray: 0 });
+    expect(await status(recorder)).toEqual({ attempts: 3, recorded: 1, failed: 1, stray: 0, failures: ["no error text"] });
+    expect(recorder.status()).toEqual({ attempts: 3, recorded: 1, failed: 1, stray: 0, failures: ["no error text"] });
   });
 
   it("refuses a count with no key, and a count in replay mode", async () => {
@@ -308,7 +308,7 @@ describe("the call counts and the run folders of the live tier", () => {
     await count(recorder, "/attempt", call);
     await post(recorder, "/record", await payload(call, REPLY));
     expect((await post(recorder, "/reset", { run: 2 })).status).toBe(204);
-    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 0 });
+    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 0, failures: [] });
     await post(recorder, "/record", await payload(call, OTHER_REPLY, 2));
     const runFiles = files(join(out, "run-2", "recordings"));
     expect(runFiles).toHaveLength(1);
@@ -356,7 +356,7 @@ describe("the generations of the live tier", () => {
     expect(await late.json()).toEqual({ stray: true });
     expect(files(join(out, "run-2", "recordings"))).toEqual([]);
     expect(files(join(out, "run-1", "recordings"))).toEqual([]);
-    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 1 });
+    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 1, failures: [] });
   });
 
   it("counts a failure of an earlier generation as a stray, not as a failure of the new run", async () => {
@@ -364,7 +364,7 @@ describe("the generations of the live tier", () => {
     const call = await modelCallOf(extractFactsBody());
     await post(recorder, "/reset", { run: 2 });
     expect((await post(recorder, "/failed", { key: await callKey(call), generation: 1 })).status).toBe(200);
-    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 1 });
+    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 1, failures: [] });
   });
 
   it("refuses a recording or a failure with no generation", async () => {
@@ -382,6 +382,37 @@ describe("the generations of the live tier", () => {
     const call = await modelCallOf(extractFactsBody());
     expect((await post(recorder, "/attempt", { key: await callKey(call) }, { origin: "http://127.0.0.1:8791" })).status).toBe(403);
     expect((await fetch(`${recorder.url}/status`, { headers: { origin: "http://127.0.0.1:8791" } })).status).toBe(403);
-    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 0 });
+    expect(await status(recorder)).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 0, failures: [] });
+  });
+});
+
+// The first live run (2026-12-02): a failed extract-facts call left no reason. /failed now carries a short error text.
+// The recorder cleans it again (errorText.ts), keeps it in the status, and drops it at a reset.
+describe("the error text of a failed call", () => {
+  async function status(recorder: Recorder): Promise<Record<string, unknown>> {
+    return (await (await fetch(`${recorder.url}/status`)).json()) as Record<string, unknown>;
+  }
+
+  it("keeps the cleaned error text of each failed call of the run", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    const error = `Error (status 504): upstream timeout. Authorization: Bearer abc.DEF-123_xyz ${"x".repeat(400)}`;
+    expect((await post(recorder, "/failed", { key: await callKey(call), generation: 1, error })).status).toBe(200);
+    const failures = (await status(recorder)).failures as string[];
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/^Error \(status 504\): upstream timeout\./);
+    expect(failures[0]).not.toContain("abc.DEF-123_xyz");
+    expect(failures[0]!.length).toBeLessThanOrEqual(300);
+  });
+
+  it("keeps no text of a stray failure, drops the texts at a reset, and refuses an error that is not text", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    await post(recorder, "/failed", { key: await callKey(call), generation: 1, error: "Error: one" });
+    await post(recorder, "/reset", { run: 2 });
+    expect((await status(recorder)).failures).toEqual([]);
+    await post(recorder, "/failed", { key: await callKey(call), generation: 1, error: "Error: late" });
+    expect((await status(recorder)).failures).toEqual([]);
+    expect((await post(recorder, "/failed", { key: await callKey(call), generation: 2, error: { stack: "x" } })).status).toBe(400);
   });
 });
