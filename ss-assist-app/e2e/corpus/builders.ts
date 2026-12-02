@@ -140,6 +140,13 @@ export function presentationEntry(): EntryFiles {
       query: { quoteStage: "Quote", quoteType: "FirstPremium" },
       data: presentationInitialise(),
     }),
+    // The check by itself runs once the review is ready (src/ui/ingest/useIngest.ts), so the live tier needs it (slice 5
+    // Task 29). The reply is a QuoteResponse (QA/Models/Validation/QuoteResponse.cs:20-38) with no question and no page
+    // invalid: a fixed Valid, so the check adds no message, and a run depends on the model only.
+    "mocks/quote-validate-all.json": mockFile({
+      openapi: { api: "QuoteApi", method: "POST", route: "/quote/{requestId}:validate-all", tag: "Validation" },
+      data: { status: "Valid", questions: {}, pages: {} },
+    }),
   };
 }
 
