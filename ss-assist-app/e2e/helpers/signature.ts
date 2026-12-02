@@ -135,6 +135,47 @@ const EXPECTED: Record<Section, string> = {
   "Dropped facts": "a dropped fact",
 };
 
+// The issue messages that the copy can show: each message of messageOf in src/domain/ingest/check-mapping.ts,
+// TICK_READING_NOTE of the same file, and UNPLACED_MESSAGE of src/domain/ingest/review.ts. The test keeps the list equal
+// to the source. The parser matches the issue of a line against this list, so that the model's text after the issue
+// cannot move into it.
+export const ISSUE_MESSAGES: readonly string[] = [
+  "The quote of this fact is not in the submission, so code dropped the fact.",
+  "A disposition names a fact that does not exist, so code dropped it.",
+  "This fact has no disposition.",
+  "This fact has more than one disposition. It must have one, or each must take a part of the fact that its conversion names.",
+  "No question takes this fact.",
+  "The model asked a question about this fact.",
+  "Only a later fact that a question takes can replace this fact.",
+  "The published set has no such question or part.",
+  "Core's check does not ask this question for this quote type.",
+  "The value does not have the shape that the question takes.",
+  "The value differs from the fact, and no conversion says why.",
+  "The value differs from the part of the fact that its conversion names.",
+  "The value joins two names with t/a or trading as. Code cannot prove the join from the facts.",
+  'The value is the whole amount, but the submission states an "of which" part of it right after. Take the part out, or answer the question yourself.',
+  'The value is not an amount of the fact. Code cannot prove it as an amount less its "of which" part.',
+  "Code cannot prove which column the marked box stands for.",
+  "The value fits no option of the question.",
+  "The question takes a number that code works out from the value.",
+  "The options of the question come from a data lookup that was not read.",
+  "The question needs a date as yyyy-MM-dd.",
+  "The question needs a plain number.",
+  "The question needs a valid postcode.",
+  "Code cannot read the scheme's postcode form, so it cannot check the postcode.",
+  "The fact differs from the person's answer. The person's answer wins.",
+  "Two facts give the question different values.",
+  "The question is not in play for these answers, so Core's check does not ask it.",
+  "Code cannot tell whether the question is in play. Code treats it as in play.",
+  "The question is in play only after an answer that the submission does not give.",
+  "The question is required, is in play, and has no answer.",
+  "The question is required, may be in play, and has no answer.",
+  "No question took this fact, but a unit failed. A question of its pages may take it.",
+];
+
+// The mark of the person after the issue of a fact (openLine in review-text.ts).
+const MARKED = " Marked as not needed.";
+
 const ISSUE_SECTIONS: Record<string, IssueSection> = {
   "Facts with an issue": "issue",
   "No question in this scheme takes these facts": "no question",
@@ -150,6 +191,11 @@ function escape(text: string): string {
 const KIND_PATTERN = Object.keys(KIND_LABELS).map(escape).join("|");
 const STATE_PATTERN = STATES.map(escape).join("|");
 const DONE_PATTERN = Object.keys(DONE_SOURCES).map(escape).join("|");
+// The longest message first, so that a message that starts another message cannot take its place.
+const ISSUE_PATTERN = [...ISSUE_MESSAGES]
+  .sort((a, b) => b.length - a.length)
+  .map(escape)
+  .join("|");
 
 // The patterns of the lines of the copy. The test checks that each field marker of review-text.ts, such as "Conversion: ",
 // is in one of these patterns. A new field of the copy then fails the test until the parser knows it.
@@ -158,9 +204,9 @@ export const LINE = {
   summary: /^Summary: \d+ facts?\. \d+ mapped\. \d+ need you\. \d+ not relevant\.(?: \d+ with an issue\.)?(?: \d+ with no question\.)?(?: \d+ that a failed unit may take\.)?$/u,
   none: /^None\.$/u,
   decision: new RegExp(`^D\\d+ (${KIND_PATTERN}): (.+?)\\. State: (${STATE_PATTERN})(?: Value: (.*)\\.)?$`, "u"),
-  // The name is "text (Name)", or the name alone. A closed "answers" decision has the label of its fact, which can hold
-  // spaces.
-  done: new RegExp(`^D(\\d+) (?:.*? \\(([^()\\s]+)\\)|([^()]+?)): (.*) \\((${DONE_PATTERN})\\)\\.$`, "u"),
+  // The name is "text (Name)", or the name alone. A closed "answers" decision has the label of its fact, which is model
+  // text and can hold any character. The parser then takes the name and the value from the answer lines.
+  done: new RegExp(`^D(\\d+) (?:.*? \\(([^()\\s]+)\\)|(.+?)): (.*) \\((${DONE_PATTERN})\\)\\.$`, "u"),
   fact: /^ {2}Fact: "(.*)"(?: \(.*\))?$/u,
   answer: /^ {2}Answer: (.+?)\. Value from the model: (.*?)\.(?: Conversion: .*?)? State: (Accepted\.(?: Your value: .*?\.)?|Not this\.|Not in play\.|Open\.)(?: Issue: .*)?$/u,
   choices: /^ {2}Values of the facts: (.*)$/u,
@@ -175,11 +221,17 @@ export const LINE = {
   unit: /^- Unit \d+ failed \((.+?)\)\. Pages: (.*)\.$/u,
   page: /^Page: .*$/u,
   mapped: /^- .*?: "(.*)"(?: \(line \d+(?: of .*?)?\))?\. Question: (.*?)\. Value: (.*?)\.(?: Conversion: .*?)?(?: Changed by you\.)?(?: Same answer from: .*?\.)?(?: Note: .*)?$/u,
-  // A fact whose value came from a closed decision: "- <label>: <value>, from D<n>." It never holds a question. The
-  // parser also checks that the Done section has D<n>.
-  decided: /^- (?!.*\. Question: ).+?: (.*), from D(\d+)\.$/u,
-  issue: /^- .*?: "(.*)"(?: \(.*?\))?\. Issue: (.*?)(?: The model asks: .*?)?(?: The model's reason: .*?)?( Marked as not needed\.)?$/u,
-  unused: /^- .*?: "(.*)"(?: \(.*?\))?\.(?: Value: (.*?)\.)? State: (Replaced|Not relevant|Not in play)\. Reason: .*$/u,
+  // A fact whose value came from a closed decision: "- <label>: <value>, from D<n>." It never holds a question. The label
+  // is model text and can hold ": ", so the parser splits the label from the value after the parse, with the value of
+  // D<n> in the Done section.
+  decided: /^- (?!.*\. Question: )(.+), from D(\d+)\.$/u,
+  // The quote is lazy and the issue is from the closed list, so that the model's text after the issue cannot move into
+  // the quote or the issue. The parser reads the rest of the line after the parse of the line.
+  issue: new RegExp(`^- .*?: "(.*?)"(?: \\(line .*?\\))?\\. Issue: (${ISSUE_PATTERN})(.*)$`, "u"),
+  // The start of the model's text after the issue of a fact (openLine in review-text.ts).
+  modelTail: /^ (?:The model asks: |The model's reason: )/u,
+  // The quote and the value are lazy, so the first state marker after them is the state. The reason is model text.
+  unused: /^- .*?: "(.*?)"(?: \(line .*?\))?\.(?: Value: (.*?)\.)? State: (Replaced|Not relevant|Not in play)\. Reason: .*$/u,
   dropped: /^- .*?: ".*"\. Value: .*?\. Reason: .*$/u,
 } as const;
 
@@ -239,7 +291,7 @@ export function signatureOf(reviewText: string): Signature {
   const drops = new Map<string, number>();
   // The numbers of the closed decisions, and each decided fact with its line, for the check after the parse.
   const doneNumbers = new Map<number, SignatureDone>();
-  const decided: { lineNumber: number; number: number; value: string }[] = [];
+  const decided: { lineNumber: number; number: number; body: string }[] = [];
   // The closed decisions that have answers: the Done line of an "answers" decision is followed by its answers.
   const doneWithAnswers = new Set<SignatureDone>();
   let section: Section = "head";
@@ -321,14 +373,19 @@ export function signatureOf(reviewText: string): Signature {
         if (match(LINE.page)) return;
         if ((found = match(LINE.mapped))) return void signature.bodyAnswers.push({ question: found[2] ?? "", value: found[3] ?? "", quote: found[1] ?? "" });
         // A fact whose value came from a closed decision. The Done group holds its value.
-        if ((found = match(LINE.decided))) return void decided.push({ lineNumber: index + 1, number: Number(found[2]), value: found[1] ?? "" });
+        if ((found = match(LINE.decided))) return void decided.push({ lineNumber: index + 1, number: Number(found[2]), body: found[1] ?? "" });
         return refuse();
 
       case "Facts with an issue":
       case "No question in this scheme takes these facts":
       case "Facts that a failed unit may take":
+      {
         if (!(found = match(LINE.issue))) return refuse();
-        return void signature.issues.push({ section: ISSUE_SECTIONS[section], quote: found[1] ?? "", issue: found[2] ?? "", marked: found[3] !== undefined });
+        const mark = markOf(found[3] ?? "");
+        if (mark === "unclear") return refuse("a fact with an issue whose mark does not come after the model's text");
+        if (mark === null) return refuse();
+        return void signature.issues.push({ section: ISSUE_SECTIONS[section] ?? refuse(), quote: found[1] ?? "", issue: found[2] ?? "", marked: mark });
+      }
 
       case "Not relevant and replaced":
         if (!(found = match(LINE.unused))) return refuse();
@@ -343,18 +400,61 @@ export function signatureOf(reviewText: string): Signature {
     }
   });
 
+
   // reviewText always writes the Decisions section. A text without it is not a whole copy of a review.
   if (!lines.includes("Decisions")) throw new Error("The text has no Decisions section.");
   signature.drops = [...drops].map(([reason, count]) => ({ reason, count }));
   signature.decisions = signature.decisions.map((item) => (item.kind === "answers" ? { ...item, name: answersName(item) } : item));
-  // The name of a closed decision is its key in the signature, in place of its number.
-  for (const item of signature.done) if (doneWithAnswers.has(item)) item.name = answersName(item);
+  // The name of a closed decision is its key in the signature, in place of its number. A closed "answers" decision takes
+  // its name and its value from its answer lines only, because its Done line starts with the label of its fact.
+  for (const item of signature.done) {
+    if (!doneWithAnswers.has(item)) continue;
+    item.name = answersName(item);
+    item.value = acceptedValue(item.answers);
+  }
   for (const item of decided) {
     const closed = doneNumbers.get(item.number);
     if (closed === undefined) throw new SignatureParseError(item.lineNumber, "Mapped facts", "a fact from a closed decision that the Done section has");
-    signature.decided.push({ decision: closed.name, value: item.value });
+    const value = decidedValue(item.body, closed, doneWithAnswers.has(closed));
+    if (value === null) throw new SignatureParseError(item.lineNumber, "Mapped facts", "a fact from a closed decision that ends with the value of that decision");
+    signature.decided.push({ decision: closed.name, value });
   }
   return sortSignature(signature);
+}
+
+// The mark of a fact with an issue, from the rest of its line after the issue: nothing, the mark, or the model's text.
+// Null for other text. The copy writes the mark after the model's text. When the model's text ends with the text of the
+// mark, the copy cannot tell a marked fact from a fact that is not marked, so the mark is "unclear".
+function markOf(rest: string): boolean | "unclear" | null {
+  if (rest === "") return false;
+  if (rest === MARKED) return true;
+  if (!LINE.modelTail.test(rest)) return null;
+  return rest.endsWith(MARKED) ? "unclear" : false;
+}
+
+const ACCEPTED = /^Accepted\.(?: Your value: (.*)\.)?$/su;
+
+// The value of a closed "answers" decision, as doneLine writes it: each accepted answer with its name, in the order of
+// the answer lines.
+function acceptedValue(answers: readonly SignatureAnswer[]): string {
+  const accepted = answers.flatMap((answer) => {
+    const found = ACCEPTED.exec(answer.state);
+    return found ? [`${answer.name} = ${found[1] ?? answer.value}`] : [];
+  });
+  return accepted.length === 0 ? "no answer accepted" : accepted.join(", ");
+}
+
+// The value of a decided fact from "<label>: <value>", or null. The value of a decision is the value of its Done line. A
+// decided fact of an "answers" decision shows the label of each option, which the Done line does not show. So its value
+// starts at the first ": <name> = " of an accepted answer.
+function decidedValue(body: string, closed: SignatureDone, answers: boolean): string | null {
+  if (!answers) return body.length > closed.value.length + 2 && body.endsWith(`: ${closed.value}`) ? closed.value : null;
+  const starts = closed.answers
+    .filter((answer) => ACCEPTED.test(answer.state))
+    .map((answer) => body.indexOf(`: ${answer.name} = `))
+    .filter((at) => at > 0);
+  if (starts.length === 0) return null;
+  return body.slice(Math.min(...starts) + 2);
 }
 
 function answerLine(decision: { answers: SignatureAnswer[] }, line: string): boolean {
@@ -443,7 +543,8 @@ function entriesOf(signature: Signature): Map<string, Entry> {
     ...signature.decided.map((item) => ({ label: `Decided fact of ${item.decision}`, rank: 2, fields: { value: item.value } })),
     ...signature.bodyAnswers.map((item) => ({ label: `Body answer ${item.question}`, rank: 3, fields: { value: item.value, quote: item.quote } })),
     ...signature.issues.map((item) => ({ label: `Fact with an issue ${JSON.stringify(item.quote)} (${item.section})`, rank: 4, fields: { issue: item.issue, marked: item.marked ? "yes" : "no" } })),
-    ...signature.unused.map((item) => ({ label: `Unused fact ${JSON.stringify(item.quote)}`, rank: 5, fields: { value: item.value, state: item.state } })),
+    // The value is in the label, so that two facts of one quote keep their labels when a value changes.
+    ...signature.unused.map((item) => ({ label: `Unused fact ${JSON.stringify(item.quote)} value ${shown(item.value)}`, rank: 5, fields: { state: item.state } })),
     ...signature.notRead.map((item) => ({ label: item.page === null ? `File not read ${item.file}` : `Page not read ${item.file} page ${item.page}`, rank: 6, fields: { reason: item.reason } })),
     ...signature.visionPages.map((page) => ({ label: `Vision page ${page}`, rank: 7, fields: {} })),
     ...signature.drops.map((item) => ({ label: `Drops ${item.reason}`, rank: 8, fields: { count: String(item.count) } })),

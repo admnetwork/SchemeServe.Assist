@@ -400,14 +400,14 @@ describe("diffSignatures", () => {
       ...base,
       review: {
         ...base.review,
-        pages: base.review.pages.map((page) => ({ ...page, decided: page.decided?.map((fact) => ({ ...fact, value: "1991" })) })),
+        pages: base.review.pages.map((page) => ({ ...page, decided: page.decided?.map((fact) => (fact.decision === 8 ? { ...fact, value: "Losses_Row2 = Seventy five" } : fact)) })),
         notMapped: base.review.notMapped.map((item) => ({ ...item, message: "This fact has no disposition." })),
         unused: base.review.unused.map((item) => (item.state === "not relevant" ? { ...item, state: "not in play" as const } : item)),
       },
       marks: new Map(),
     };
     expect(diff(base, changed)).toEqual([
-      'Decided fact of YearBuilt: value "1990" -> "1991"',
+      'Decided fact of Losses_Row2: value "Losses_Row2 = 75" -> "Losses_Row2 = Seventy five"',
       'Fact with an issue "Synthetic: 1" (no question): issue "No question takes this fact." -> "This fact has no disposition."',
       'Fact with an issue "Synthetic: 1" (no question): marked "yes" -> "no"',
       'Unused fact "The broker\'s office closes at 5pm on Fridays." value "closes at 5pm on Fridays": state "Not relevant" -> "Not in play"',
@@ -418,8 +418,8 @@ describe("diffSignatures", () => {
     const base = run();
     const changed: Run = { ...base, review: { ...base.review, unused: base.review.unused.map((item) => (item.state === "replaced" ? { ...item, value: "soon" } : item)) } };
     expect(diff(base, changed)).toEqual([
-      'Unused fact "Start date: to be confirmed" value "soon": only in the second signature (state "Replaced")',
       'Unused fact "Start date: to be confirmed" value "to be confirmed": only in the first signature (state "Replaced")',
+      'Unused fact "Start date: to be confirmed" value "soon": only in the second signature (state "Replaced")',
     ]);
   });
 
