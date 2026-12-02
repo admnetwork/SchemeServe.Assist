@@ -524,13 +524,14 @@ function checkMapped(
       else return none({ kind: "split-value", factId: fact.id, blocking: true, name: label });
     } else {
       const differs = foldWhiteSpace(value) !== foldWhiteSpace(fact.value);
-      if (differs && disposition.conversion === undefined) {
-        return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
-      }
       // Task 9l: a value that differs passes only when code proves its conversion. Code then gives the conversion text.
       const kind = differs && !codeFilled ? proofKind(target) : null;
-      if (kind !== null && disposition.conversion !== undefined) {
-        const proof = provenConversion(kind, proofTexts(fact), value);
+      const proof = kind === null ? null : provenConversion(kind, proofTexts(fact), value);
+      if (differs && disposition.conversion === undefined) {
+        // Task 9al: code runs the proof before it asks for the model's conversion. A proved value needs none.
+        if (proof === null) return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
+        filled = { ...disposition, conversion: proof };
+      } else if (kind !== null && disposition.conversion !== undefined) {
         if (proof === null) unproven = disposition.conversion;
         else filled = { ...disposition, conversion: proof };
       }
@@ -546,8 +547,6 @@ function checkMapped(
       return none({ kind: "split-value", factId: fact.id, blocking: true, name: label });
     } else if (typeof value === "string" || Object.keys(value).some((key) => !suffixes.some((suffix) => fold(suffix) === fold(key)))) {
       return none({ kind: "bad-value", factId: fact.id, blocking: true, name: label });
-    } else if (disposition.conversion === undefined) {
-      return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
     } else {
       parts = suffixes.flatMap((suffix): [string, string][] => {
         const key = Object.keys(value).find((name) => fold(name) === fold(suffix));
@@ -555,8 +554,10 @@ function checkMapped(
       });
       // Review of Task 9l: each part needs the text proof. Else the whole question goes to the person.
       const proof = codeFilled ? null : provenParts(fact, parts);
+      // Task 9al: code runs the proof before it asks for the model's conversion. Proved parts need none.
+      if (disposition.conversion === undefined && proof === null) return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
       if (proof !== null) filled = { ...disposition, conversion: proof };
-      else if (!codeFilled) unproven = disposition.conversion;
+      else if (!codeFilled) unproven = disposition.conversion ?? null;
     }
   }
 
@@ -629,6 +630,9 @@ function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "ma
   if (typeof value !== "string") return { answers: [], disposition, issue: { kind: "bad-value", factId: fact.id, blocking: true, name: field } };
   const differs = foldWhiteSpace(value) !== foldWhiteSpace(fact.value);
   if (differs && disposition.conversion === undefined) {
+    // Task 9al: code runs the proof before it asks for the model's conversion. A proved date needs none.
+    const proof = isIsoDate(value) ? provenConversion("date", proofTexts(fact), value) : null;
+    if (proof !== null) return { answers: [], disposition: { ...disposition, conversion: proof }, issue: null, sent: value };
     return { answers: [], disposition, issue: { kind: "missing-conversion", factId: fact.id, blocking: true, name: field } };
   }
   if (!isIsoDate(value)) return { answers: [], disposition, issue: { kind: "bad-form", form: "date", factId: fact.id, blocking: true, name: field, value } };
