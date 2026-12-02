@@ -36,7 +36,7 @@ function source(id: string, name: string, path: string, extra: Partial<Source> =
   return { id, name, environment: "dev", path, readAt: "2026-12-02T10:00:00Z", size: {}, ...extra };
 }
 
-function setup(children: ReactNode, handler: FetchHandler, options: { debug?: boolean; rules?: { schemeId: number; open: () => void } } = {}) {
+function setup(children: ReactNode, handler: FetchHandler, options: { debug?: boolean; rules?: { schemeId: number; open: () => void; disabled?: boolean } } = {}) {
   const fake = fakeFetch(handler);
   const onSessionEnded = vi.fn();
   const storage = { getItem: () => String(options.debug ?? false), setItem: () => {} };
@@ -301,6 +301,15 @@ describe("the rules viewer", () => {
     fireEvent.click(within(card("Rules")).getByRole("button", { name: "Rules" }));
     expect(open).toHaveBeenCalledTimes(1);
     expect(calls).toHaveLength(0);
+  });
+
+  it("shows the Rules control off while a loop or a Confirm runs", () => {
+    const open = vi.fn();
+    setup(<SourceRow source={source("export-rules", "Rules", rulesPath(12))} />, noRoute, { rules: { schemeId: 12, open, disabled: true } });
+    const button = within(card("Rules")).getByRole("button", { name: "Rules" });
+    expect(button).toHaveProperty("disabled", true);
+    fireEvent.click(button);
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("has no Rules control when no scheme is open, or another scheme is open", () => {
