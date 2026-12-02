@@ -218,7 +218,7 @@ describe("checkMapping: an answer of an answers decision that code cannot prove"
     const issue = result.issues.find((item) => item.kind === "many-dispositions");
     expect(issue).toBeDefined();
     const picks = issue?.kind === "many-dispositions" ? issue.picks ?? [] : [];
-    expect(picks.find((pick) => pick.name === "Employees")).toMatchObject({ state: "offer", answers: [{ name: "Employees", value: "14" }], issue: "Not proved by code. Not accepted yet." });
+    expect(picks.find((pick) => pick.name === "Employees")).toMatchObject({ state: "offer", answers: [{ name: "Employees", value: "14" }], issue: "Not proven by code. Not accepted yet." });
     expect(result.answers).toEqual([]);
   });
 });

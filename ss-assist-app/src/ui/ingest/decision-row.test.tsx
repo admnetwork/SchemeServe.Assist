@@ -488,7 +488,7 @@ describe("DecisionRow with a value that code cannot prove", () => {
     render(<DecisionRow number={1} view={view(control)} values={{}} onAnswer={onAnswer} onAcceptClef={onAcceptClef} />);
     const row = within(screen.getByRole("group", { name: "D1 Unproven" }));
     expect(row.getByText("Conversion")).toBeTruthy();
-    expect(row.getByText("Not proved by code. Not accepted yet.")).toBeTruthy();
+    expect(row.getByText("Not proven by code. Not accepted yet.")).toBeTruthy();
     expect(row.getByText("The model's conversion: A synthetic step.")).toBeTruthy();
     const input = row.getByLabelText("A synthetic question") as HTMLInputElement;
     expect(input.value).toBe(control === "date" ? "2026-12-01" : "27000");

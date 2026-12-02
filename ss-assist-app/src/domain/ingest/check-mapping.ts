@@ -151,7 +151,7 @@ export function isNumberControl(controlType: string | null): boolean {
 export const TICK_READING_NOTE = "Code cannot prove which column the marked box stands for.";
 
 // The state of a value that code cannot prove (Task 9l). The decision row and an answer of an "answers" decision show it.
-export const UNPROVEN_NOTE = "Not proved by code. Not accepted yet.";
+export const UNPROVEN_NOTE = "Not proven by code. Not accepted yet.";
 
 // The draft name of a cover date that waits for the person's accept (Task 9l). The space keeps it apart from any form
 // name. The answer never goes to the body: checkMapping reads it into the cover field of the request.

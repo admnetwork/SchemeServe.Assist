@@ -171,7 +171,7 @@ describe("reviewText", () => {
     const lines = reviewText(review, rows, new Map()).split("\n");
     const line = lines.find((item) => /^D\d+ /.test(item))!;
     expect(line).toContain("D1 Conversion: Contents_SI (Contents sum insured).");
-    expect(line).toContain("State: Not proved by code. Not accepted yet.");
+    expect(line).toContain("State: Not proven by code. Not accepted yet.");
     expect(line).toContain("Value: 27000 (the model's value, not proven by code).");
     expect(lines).toContain("  Note: The model's conversion: Less the part of 13,000.");
     expect(review.withIssue).toEqual([]);
