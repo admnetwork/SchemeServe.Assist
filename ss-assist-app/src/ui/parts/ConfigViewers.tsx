@@ -1,0 +1,270 @@
+import { memo, useCallback, useRef, useState, type ReactNode } from "react";
+import type { ApiClient, ApiResult } from "../../client/api";
+import { VIEW_PAGE_SIZE } from "../../client/data-lookups";
+import { readInsurerPage } from "../../client/insurers";
+import { getTemplateRecord, readEndorsementPage, readTemplatePage, type EndorsementListItem } from "../../client/library";
+import { getInsurer, getRules, insurerName } from "../../client/rules";
+import { getQuestionSet, getQuestionSetById } from "../../client/schemes";
+import type { SourceRecord } from "../../domain/proposal";
+import { parseQuestionSet } from "../../domain/question-set/parse";
+import type { QuestionSet } from "../../domain/question-set/types";
+import { parseRules } from "../../domain/rules/parse";
+import { searchQuery } from "../../domain/rules/search";
+import type { Rule } from "../../domain/rules/types";
+import { ruleSummary, wordsText, type QuestionTexts } from "../../domain/rules/words";
+import { QuestionSetTree } from "../QuestionSetTree";
+import { insurerLabel, type InsurerNames } from "../rules/insurer-label";
+import { RuleSearchInput } from "../rules/RulesToolbar";
+import { ruleMatchesSearch } from "../rules/RulesView";
+import { failureReason } from "../text";
+import type { SourceReader, SourceViewerKind } from "./source-reader";
+import { MAX_VIEWER_ROWS, PageControls, usePages, type PageRead } from "./viewer-pages";
+
+// Slice 7 Task 19 (Nic, 2026-12-02): a viewer for each source of scheme configuration. Each one follows the rules of
+// Task 9af of slice 5: Show reads the source again with the session of the page, a long list reads one page at a time
+// with More and keeps at most 1,000 rows, and Hide unmounts the viewer, so the data goes. Nothing goes to browser
+// storage. The question set and the rules use the searches of the scheme edit and the rules view. No viewer adds a
+// search of its own.
+
+// The viewers read no question text and no insurer name for the rules, so a rule shows form names and insurer ids.
+const NO_TEXTS: QuestionTexts = new Map();
+const NO_NAMES: InsurerNames = new Map();
+
+type Column<T> = { header: string; cell: (item: T) => ReactNode };
+
+// One row of a table. More adds rows, so the rows already shown do not render again.
+const ItemRow = memo(function ItemRow({ item, columns }: { item: unknown; columns: readonly Column<unknown>[] }) {
+  return (
+    <tr>
+      {columns.map((column) => (
+        <td key={column.header}>{column.cell(item)}</td>
+      ))}
+    </tr>
+  );
+});
+
+// A table of the items read so far, with the source name as its name.
+function ItemTable<T>({ name, items, columns, keyOf }: { name: string; items: readonly T[]; columns: readonly Column<T>[]; keyOf: (item: T) => number }) {
+  return (
+    <div className="source-viewer__scroll">
+      <table className="source-viewer__table" aria-label={name}>
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th key={column.header} scope="col">
+                {column.header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <ItemRow key={keyOf(item)} item={item} columns={columns as readonly Column<unknown>[]} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// A list viewer: read gives one page. noun names the items in the count line, such as "Insurers".
+function ListViewer<T>({
+  reader,
+  read,
+  name,
+  noun,
+  columns,
+  keyOf,
+}: {
+  reader: SourceReader;
+  read: (skip: number) => Promise<PageRead<T>>;
+  name: string;
+  noun: string;
+  columns: readonly Column<T>[];
+  keyOf: (item: T) => number;
+}) {
+  const { pages, more, retry } = usePages(reader, read);
+  return (
+    <div className="source-viewer">
+      {pages.items.length > 0 && <ItemTable name={name} items={pages.items} columns={columns} keyOf={keyOf} />}
+      <PageControls pages={pages} noun={noun} onMore={more} onRetry={retry} />
+    </div>
+  );
+}
+
+// The question set: one read, parsed in the browser, shown as the question-set tree of the scheme row with its search.
+export function QuestionSetViewer({ reader, kind }: { reader: SourceReader; kind: Extract<SourceViewerKind, { kind: "question-set" }> }) {
+  const read = useCallback(async (): Promise<PageRead<QuestionSet>> => {
+    const result = "questionSetId" in kind ? await getQuestionSetById(reader.api, kind.questionSetId) : await getQuestionSet(reader.api, kind.schemeId, kind.version);
+    if (!result.ok) return result;
+    const parsed = parseQuestionSet(result.data);
+    if (!parsed.ok) return { ok: false, kind: "bad-shape" };
+    return { ok: true, status: result.status, data: { items: [parsed.set], total: 1 } };
+  }, [reader, kind]);
+  const { pages, more, retry } = usePages(reader, read);
+  const set = pages.items[0];
+  return (
+    <div className="source-viewer">
+      {set && <QuestionSetTree set={set} />}
+      <PageControls pages={pages} noun={null} onMore={more} onRetry={retry} />
+    </div>
+  );
+}
+
+type Insurer = { insurerId: number; name: string };
+
+const INSURER_COLUMNS: readonly Column<Insurer>[] = [
+  { header: "Id", cell: (insurer) => insurer.insurerId },
+  { header: "Name", cell: (insurer) => insurer.name },
+];
+
+// The insurers of a scheme, or of the account when schemeId is null: the id and the name of each, 50 a page.
+export function InsurersViewer({ reader, schemeId, name }: { reader: SourceReader; schemeId: number | null; name: string }) {
+  const read = useCallback((skip: number) => readInsurerPage(reader.api, schemeId, skip, VIEW_PAGE_SIZE), [reader, schemeId]);
+  return <ListViewer reader={reader} read={read} name={name} noun="Insurers" columns={INSURER_COLUMNS} keyOf={(insurer) => insurer.insurerId} />;
+}
+
+// One record that a viewer read again by id, or the reason that Assist could not read it.
+type ByIdItem<T> = { id: number; read: T } | { id: number; failed: string };
+
+// A page of records read again by id, one GET each. A session that ended stops the page. Any other failure shows on the
+// row of its record.
+async function readByIds<T>(
+  api: ApiClient,
+  records: readonly SourceRecord[],
+  skip: number,
+  readOne: (api: ApiClient, id: number) => Promise<ApiResult<T>>,
+): Promise<PageRead<ByIdItem<T>>> {
+  const ids = records.slice(skip, skip + VIEW_PAGE_SIZE).map((record) => record.id);
+  const results = await Promise.all(ids.map(async (id) => ({ id, result: await readOne(api, id) })));
+  const ended = results.find(({ result }) => !result.ok && (result.kind === "session-ended" || result.kind === "signed-out"));
+  if (ended && !ended.result.ok) return ended.result;
+  const items = results.map(({ id, result }): ByIdItem<T> => (result.ok ? { id, read: result.data } : { id, failed: failureReason("Not read.", result.kind, result.status) }));
+  return { ok: true, status: 200, data: { items, total: records.length } };
+}
+
+function byIdCell<T>(item: ByIdItem<T>, cell: (read: T) => ReactNode): ReactNode {
+  return "read" in item ? cell(item.read) : item.failed;
+}
+
+const INSURER_BY_ID_COLUMNS: readonly Column<ByIdItem<Record<string, unknown>>>[] = [
+  { header: "Id", cell: (item) => item.id },
+  { header: "Name", cell: (item) => byIdCell(item, (record) => insurerName(record) ?? "") },
+];
+
+// Each insurer that a loop read by id, such as the insurers on the scheme of the rules view. Each is read again by id
+// (GET /insurers/{id}, InsurersApi/Controllers/InsurersController.cs:61-65).
+export function InsurersByIdViewer({ reader, records, name }: { reader: SourceReader; records: readonly SourceRecord[]; name: string }) {
+  const read = useCallback((skip: number) => readByIds(reader.api, records, skip, (api, id) => getInsurer(api, id)), [reader, records]);
+  return <ListViewer reader={reader} read={read} name={name} noun="Insurers" columns={INSURER_BY_ID_COLUMNS} keyOf={(item) => item.id} />;
+}
+
+const NO_SUMMARY = "No summary in words.";
+
+const RULE_COLUMNS: readonly Column<Rule>[] = [
+  { header: "Id", cell: (rule) => rule.ruleId },
+  // Core gives a rule no name (RulesApi/Models/Rule.cs:21-42, :66-76), so the card shows its summary in words.
+  {
+    header: "Summary",
+    cell: (rule) => {
+      const words = ruleSummary(rule, NO_TEXTS);
+      return words === null ? NO_SUMMARY : wordsText(words) || NO_SUMMARY;
+    },
+  },
+  { header: "Insurer", cell: (rule) => insurerLabel(rule.insurerId, NO_NAMES) },
+  { header: "On or off", cell: (rule) => (rule.enabled ? "On" : "Off") },
+];
+
+type KeptRules = { rules: Rule[]; total: number; problems: number };
+
+// The rules of a scheme. Core gives every rule in one list, with no paging (RulesApi/Controllers/RulesController.cs:28-44,
+// RulesApi/DAL/RulesData.cs:84-92). So the viewer reads the list once, keeps at most 1,000 rules, and shows 50 a page
+// with More. The rule search of the rules view searches the rules that the viewer keeps.
+export function RulesViewer({ reader, schemeId, name }: { reader: SourceReader; schemeId: number; name: string }) {
+  const kept = useRef<KeptRules | null>(null);
+  const read = useCallback(
+    async (skip: number): Promise<PageRead<Rule>> => {
+      if (kept.current === null) {
+        const result = await getRules(reader.api, schemeId);
+        if (!result.ok) return result;
+        if (!Array.isArray(result.data)) return { ok: false, kind: "bad-shape" };
+        const parsed = parseRules(result.data);
+        kept.current = { rules: parsed.rules.slice(0, MAX_VIEWER_ROWS), total: parsed.rules.length, problems: parsed.problems.length };
+      }
+      const { rules, total } = kept.current;
+      return { ok: true, status: 200, data: { items: rules.slice(skip, skip + VIEW_PAGE_SIZE), total } };
+    },
+    [reader, schemeId],
+  );
+  const { pages, more, retry } = usePages(reader, read);
+  const [text, setText] = useState("");
+  const searching = searchQuery(text) !== null;
+  const all = kept.current?.rules ?? [];
+  const shown = searching ? all.filter((rule) => ruleMatchesSearch(rule, text, { insurerNames: NO_NAMES, questionTexts: NO_TEXTS })) : pages.items;
+  const problems = kept.current?.problems ?? 0;
+  return (
+    <div className="source-viewer">
+      {pages.items.length > 0 && <RuleSearchInput value={text} onChange={setText} />}
+      {shown.length > 0 && <ItemTable name={name} items={shown} columns={RULE_COLUMNS} keyOf={(rule) => rule.ruleId} />}
+      {searching ? (
+        <p role="status" className="source-viewer__count">
+          {`${shown.length} of the ${all.length} rules that Assist keeps match.`}
+        </p>
+      ) : (
+        <PageControls pages={pages} noun="Rules" onMore={more} onRetry={retry} />
+      )}
+      {problems > 0 && <p className="source-viewer__hint">{`${problems} ${problems === 1 ? "rule does" : "rules do"} not have a shape that Assist reads.`}</p>}
+    </div>
+  );
+}
+
+const ENDORSEMENT_COLUMNS: readonly Column<EndorsementListItem>[] = [
+  { header: "Id", cell: (item) => item.endorsementLibId },
+  { header: "Code", cell: (item) => item.identifier ?? "" },
+  { header: "Title", cell: (item) => item.title ?? "" },
+  { header: "Insurer", cell: (item) => insurerLabel(item.insurerId, NO_NAMES) },
+];
+
+// The endorsement library of a scheme: the id, the code, the title, and the insurer of each endorsement, 50 a page.
+export function EndorsementsViewer({ reader, schemeId, name }: { reader: SourceReader; schemeId: number; name: string }) {
+  const read = useCallback((skip: number) => readEndorsementPage(reader.api, schemeId, skip, VIEW_PAGE_SIZE), [reader, schemeId]);
+  return <ListViewer reader={reader} read={read} name={name} noun="Endorsements" columns={ENDORSEMENT_COLUMNS} keyOf={(item) => item.endorsementLibId} />;
+}
+
+type TemplateRow = { documentTemplateId: number; name: string | null; insurerId: number };
+
+const TEMPLATE_COLUMNS: readonly Column<TemplateRow>[] = [
+  { header: "Id", cell: (item) => item.documentTemplateId },
+  { header: "Name", cell: (item) => item.name ?? "" },
+  { header: "Insurer", cell: (item) => insurerLabel(item.insurerId, NO_NAMES) },
+];
+
+// The document templates of a scheme, in debug only: the id, the name, and the insurer of each, 50 a page. The list
+// route gives no file link, and the viewer reads no file.
+export function TemplatesViewer({ reader, schemeId, name }: { reader: SourceReader; schemeId: number; name: string }) {
+  const read = useCallback((skip: number) => readTemplatePage(reader.api, schemeId, skip, VIEW_PAGE_SIZE), [reader, schemeId]);
+  return <ListViewer reader={reader} read={read} name={name} noun="Templates" columns={TEMPLATE_COLUMNS} keyOf={(item) => item.documentTemplateId} />;
+}
+
+// The record of one template, without its file link. getTemplateRecord drops the link and never follows it.
+async function readTemplateRow(api: ApiClient, id: number): Promise<ApiResult<TemplateRow>> {
+  const result = await getTemplateRecord(api, id);
+  if (!result.ok) return result;
+  const { record } = result.data;
+  const name = typeof record.name === "string" ? record.name : null;
+  const insurerId = typeof record.insurerId === "number" ? record.insurerId : 0;
+  return { ok: true, status: result.status, data: { documentTemplateId: id, name, insurerId } };
+}
+
+const TEMPLATE_BY_ID_COLUMNS: readonly Column<ByIdItem<TemplateRow>>[] = [
+  { header: "Id", cell: (item) => item.id },
+  { header: "Name", cell: (item) => byIdCell(item, (row) => row.name ?? "") },
+  { header: "Insurer", cell: (item) => byIdCell(item, (row) => insurerLabel(row.insurerId, NO_NAMES)) },
+];
+
+// Each template that the export read by id, in debug only. Each is read again by id (GET /documenttemplates/{id},
+// DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:75-96). The viewer reads no template file.
+export function TemplatesByIdViewer({ reader, records, name }: { reader: SourceReader; records: readonly SourceRecord[]; name: string }) {
+  const read = useCallback((skip: number) => readByIds(reader.api, records, skip, readTemplateRow), [reader, records]);
+  return <ListViewer reader={reader} read={read} name={name} noun="Templates" columns={TEMPLATE_BY_ID_COLUMNS} keyOf={(item) => item.id} />;
+}

@@ -16,7 +16,13 @@ export type Source = {
   fields?: string[];
   // A fixed note for the source row, such as "Converted from PDF". Never data from the source.
   note?: string;
+  // The records that a source of many reads by id holds, such as each lookup that an export read. Each has its id and
+  // its name, or "" when it has no name. Ids and names of scheme configuration only, never row values or case data.
+  // The card of the source lists them (slice 7 Task 19).
+  records?: SourceRecord[];
 };
+
+export type SourceRecord = { id: number; name: string };
 
 // The coverage of one unit of a sliced job.
 export type Coverage = {

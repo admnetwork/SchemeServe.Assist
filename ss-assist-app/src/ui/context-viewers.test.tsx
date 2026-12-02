@@ -249,11 +249,14 @@ describe("the rules viewer", () => {
     fireEvent.click(within(row).getByRole("button", { name: "More" }));
     await within(row).findByText("Rules 1 to 100 of 1030.");
     expect(within(row).getByRole("table", { name: "Rules" }).querySelectorAll("tbody tr")).toHaveLength(100);
-    for (let page = 3; page <= 20; page += 1) fireEvent.click(within(row).getByRole("button", { name: "More" }));
-    await within(row).findByText("Rules 1 to 1000 of 1030.");
+    for (let page = 3; page <= 20; page += 1) {
+      fireEvent.click(within(row).getByRole("button", { name: "More" }));
+      await within(row).findByText(`Rules 1 to ${page * 50} of 1030.`);
+    }
     expect(within(row).queryByRole("button", { name: "More" })).toBeNull();
     expect(within(row).getByText("Assist keeps at most 1,000 rows. Hide and show again to start over.")).toBeTruthy();
-  });
+    // 20 pages of rows in jsdom take some seconds under load.
+  }, 20_000);
 
   it("has the Rules control that opens the rules view, when the scheme of the rules is open", () => {
     const open = vi.fn();

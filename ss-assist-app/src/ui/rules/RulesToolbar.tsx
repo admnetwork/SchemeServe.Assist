@@ -92,6 +92,26 @@ function Filter({
   );
 }
 
+// The search box of the rules. The rules view and the rules card of Context use it (slice 7 Task 19).
+export function RuleSearchInput({ value, onChange }: { value: string; onChange: (text: string) => void }) {
+  return (
+    <label className="rules-search">
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <circle cx="11" cy="11" r="6" />
+        <path d="M20 20l-4.5-4.5" />
+      </svg>
+      <span className="visually-hidden">Search the rules</span>
+      <input
+        type="search"
+        className="rules-search__input"
+        value={value}
+        placeholder="Search ids, conditions, actions, questions, endorsements, documents"
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
 export function RulesToolbar({
   state,
   onStateChange,
@@ -110,20 +130,7 @@ export function RulesToolbar({
   const insurerCount = choices.insurers.length;
   return (
     <div role="search" aria-label="Rule controls" className="rules-controls">
-      <label className="rules-search">
-        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-          <circle cx="11" cy="11" r="6" />
-          <path d="M20 20l-4.5-4.5" />
-        </svg>
-        <span className="visually-hidden">Search the rules</span>
-        <input
-          type="search"
-          className="rules-search__input"
-          value={state.text}
-          placeholder="Search ids, conditions, actions, questions, endorsements, documents"
-          onChange={(event) => set({ text: event.target.value })}
-        />
-      </label>
+      <RuleSearchInput value={state.text} onChange={(text) => set({ text })} />
       <div className="rules-toolbar">
         <Choice label="Group by" options={GROUP_BY} value={state.groupBy} onChoose={(groupBy) => set({ groupBy })} />
         <Choice label="Show" options={SHOW} value={state.show} onChoose={(show) => set({ show })} />

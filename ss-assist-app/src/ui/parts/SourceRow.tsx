@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import type { Source } from "../../domain/proposal";
 import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
-import { useSourceReader } from "./source-reader";
+import { useRulesControl, useSourceReader, viewerOf } from "./source-reader";
 import { canView, SourceViewer } from "./SourceViewer";
 
 // "4 fields", "1 field". The size keys are plural nouns.
@@ -32,15 +32,21 @@ export type SourceRowProps = {
 // Debug adds the API path and the Field names control (Nic, decision D4 of 2026-11-26). Open, the control shows the
 // field names.
 // Task 9af: a source of a kind with a viewer has a Show control. Open, the card reads the source again, one page at a
-// time. Hide unmounts the viewer, so the data that it read goes.
+// time. Hide unmounts the viewer, so the data that it read goes. Slice 7 Task 19: document templates have Show in debug
+// only.
 export function SourceRow({ source }: SourceRowProps) {
   const [open, setOpen] = useState(false);
   const [showing, setShowing] = useState(false);
   const bodyId = useId();
   const viewerId = useId();
   const reader = useSourceReader();
-  const viewable = canView(source, reader);
   const { debug } = useDebug();
+  const viewable = canView(source, reader, debug);
+  // Slice 7 Task 19: a rules card of the open scheme, in the session's environment, also opens the rules view.
+  const rulesControl = useRulesControl();
+  const kind = viewerOf(source);
+  const opensRules =
+    rulesControl !== undefined && kind?.kind === "rules" && kind.schemeId === rulesControl.schemeId && reader !== null && source.environment === reader.environment;
   const readOnly = source.environment === "live";
   const fields = source.fields ?? [];
 
@@ -57,6 +63,11 @@ export function SourceRow({ source }: SourceRowProps) {
         <span>{formatSize(source.size)}</span>
         {source.note && <span className="source-row__note">{source.note}</span>}
       </div>
+      {opensRules && (
+        <button type="button" className="small-button source-row__toggle" onClick={() => rulesControl?.open()}>
+          Rules
+        </button>
+      )}
       {viewable && (
         <>
           <button

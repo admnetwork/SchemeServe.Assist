@@ -97,3 +97,16 @@ export async function readAllPages<T>(api: ApiClient, options: PagedListOptions<
   }
   return { ok: true, status: again.status, data: all };
 }
+
+// One page of a Core list route, for a source viewer of the Context panel (slice 5 Task 9af, slice 7 Task 19). The
+// viewer reads one page on open and the next page on More, and keeps the pages only while it is open. total is the
+// totalItemCount of the page. A page with one item that does not have the item shape gives "bad-json".
+export type ListPage<T> = { items: T[]; total: number };
+
+export async function readListPage<T>(api: ApiClient, path: string, toItem: (value: unknown) => T | undefined): Promise<ApiResult<ListPage<T>>> {
+  const result = await api.get(path, { collection: true });
+  if (!result.ok) return result;
+  const page = toPage(result.data, toItem);
+  if (!page) return { ok: false, kind: "bad-json", status: result.status };
+  return { ok: true, status: result.status, data: { items: page.items, total: page.totalItemCount } };
+}

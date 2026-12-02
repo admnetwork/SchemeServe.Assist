@@ -3,7 +3,7 @@ import { createApiClient, type ApiClient } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import type { EnvironmentName } from "../../domain/environments";
-import type { Source } from "../../domain/proposal";
+import type { Source, SourceRecord } from "../../domain/proposal";
 
 // Task 9af: the reader of the source viewers. The page gives its session, so each read goes to the API base of that
 // session with the token of that session. A source of another environment is not read.
@@ -36,13 +36,72 @@ export function useSourceReader(): SourceReader | null {
   return useContext(SourceReaderContext);
 }
 
-// The viewer of a source, from its path. One lookup read by its id, or the lookup list of the account. Any other path,
-// such as "/datalookups/{id}", which sums up many reads, has no viewer.
-export type SourceViewerKind = { kind: "lookup"; id: number } | { kind: "lookup-list" };
+// Slice 7 Task 19: with a scheme open, a rules card has the Rules control that opens the rules view of that scheme.
+// The page gives the scheme id of the open scheme and the open function. Undefined when no scheme is open.
+export type RulesControl = { schemeId: number; open: () => void };
+
+const RulesControlContext = createContext<RulesControl | undefined>(undefined);
+
+export function RulesControlProvider({ value, children }: { value: RulesControl | undefined; children: ReactNode }) {
+  return <RulesControlContext.Provider value={value}>{children}</RulesControlContext.Provider>;
+}
+
+export function useRulesControl(): RulesControl | undefined {
+  return useContext(RulesControlContext);
+}
+
+// The viewer of a source, from its path. Task 9af of slice 5 gave one lookup read by its id and the lookup list of the
+// account. Task 19 of slice 7 adds each source of scheme configuration in every loop:
+// - a question set of a scheme ("saved" or "published") or by its id;
+// - the insurers of a scheme, of the account, or each insurer that a loop read by id;
+// - the rules, the endorsement library, and the document templates of a scheme;
+// - the lookups or the templates that a job read by id, from the records of the source.
+// A path such as "/datalookups/{id}" sums up many reads. With no records, it has no viewer.
+export type SourceViewerKind =
+  | { kind: "lookup"; id: number }
+  | { kind: "lookup-list" }
+  | { kind: "lookups"; lookups: SourceRecord[] }
+  | { kind: "question-set"; schemeId: number; version: "saved" | "published" }
+  | { kind: "question-set"; questionSetId: number }
+  | { kind: "insurers"; schemeId: number | null }
+  | { kind: "insurers-by-id"; insurers: SourceRecord[] }
+  | { kind: "rules"; schemeId: number }
+  | { kind: "endorsements"; schemeId: number }
+  | { kind: "templates"; schemeId: number }
+  | { kind: "templates-by-id"; templates: SourceRecord[] };
+
+// The kinds whose card has Show only in debug (Nic, 2026-12-02).
+export const DEBUG_ONLY_KINDS: ReadonlySet<SourceViewerKind["kind"]> = new Set(["templates", "templates-by-id"]);
+
+// Each pattern takes a whole path. A scheme filter is one id only.
+const PATHS: readonly [RegExp, (match: RegExpExecArray) => SourceViewerKind][] = [
+  [/^\/datalookups\/(\d+)$/, (match) => ({ kind: "lookup", id: Number(match[1]) })],
+  [/^\/datalookups\/?$/, () => ({ kind: "lookup-list" })],
+  // The allowlist refuses a GET of any other version under questionsets/scheme/ (src/client/allowlist.ts).
+  [/^\/questionsets\/scheme\/(\d+)\/(saved|published)$/, (match) => ({ kind: "question-set", schemeId: Number(match[1]), version: match[2] as "saved" | "published" })],
+  [/^\/questionsets\/(\d+)$/, (match) => ({ kind: "question-set", questionSetId: Number(match[1]) })],
+  [/^\/insurers\/?\?schemes=(\d+)$/i, (match) => ({ kind: "insurers", schemeId: Number(match[1]) })],
+  [/^\/insurers\/?$/, () => ({ kind: "insurers", schemeId: null })],
+  [/^\/rules\/?\?schemes=(\d+)$/i, (match) => ({ kind: "rules", schemeId: Number(match[1]) })],
+  [/^\/endorsements\/?\?schemes=(\d+)$/i, (match) => ({ kind: "endorsements", schemeId: Number(match[1]) })],
+  [/^\/documenttemplates\/?\?schemes=(\d+)$/i, (match) => ({ kind: "templates", schemeId: Number(match[1]) })],
+];
+
+// The paths of many reads by id. The records of the source name each read.
+const RECORD_PATHS: readonly [RegExp, (records: SourceRecord[]) => SourceViewerKind][] = [
+  [/^\/datalookups\/\{id\}(\?Size=1)?$/, (records) => ({ kind: "lookups", lookups: records })],
+  [/^\/insurers\/\{id\}$/, (records) => ({ kind: "insurers-by-id", insurers: records })],
+  [/^\/documenttemplates\/\{id\}$/, (records) => ({ kind: "templates-by-id", templates: records })],
+];
 
 export function viewerOf(source: Source): SourceViewerKind | undefined {
-  const lookup = /^\/datalookups\/(\d+)$/.exec(source.path);
-  if (lookup) return { kind: "lookup", id: Number(lookup[1]) };
-  if (source.path === "/datalookups" || source.path === "/datalookups/") return { kind: "lookup-list" };
+  for (const [pattern, kind] of PATHS) {
+    const match = pattern.exec(source.path);
+    if (match) return kind(match);
+  }
+  if (source.records === undefined) return undefined;
+  for (const [pattern, kind] of RECORD_PATHS) {
+    if (pattern.test(source.path)) return kind(source.records);
+  }
   return undefined;
 }

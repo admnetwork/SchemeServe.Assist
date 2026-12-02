@@ -441,7 +441,10 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
           else return { kind: "failed", reason: failureReason(`${EXPORT_TEXT.lookupUnreadable} ${lookupIdText(lookupId)}`, result.kind, result.status) };
         }
         const rows = [...lookups.values()].reduce((sum, read) => sum + (typeof read === "object" && read !== null ? read.rows.length : 0), 0);
-        sources.push({ id: "export-lookups", name: "Lookups that the set and the rules name", environment, path: "/datalookups/{id}", readAt, size: { lookups: ids.length, rows } });
+        // Each lookup by id and name, so that the card lists them and opens the rows of each (slice 7 Task 19).
+        const names = new Map(lookupList.data.map(({ dataLookupId, displayName }) => [dataLookupId, displayName]));
+        const records = ids.map((lookupId) => ({ id: lookupId, name: names.get(lookupId) ?? "" }));
+        sources.push({ id: "export-lookups", name: "Lookups that the set and the rules name", environment, path: "/datalookups/{id}", readAt, size: { lookups: ids.length, rows }, records });
       }
       if (!isCurrent()) return { kind: "dropped" };
 
@@ -460,7 +463,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
           else return { kind: "failed", reason: failureReason(`${EXPORT_TEXT.templateUnreadable} ${templateIdText(documentTemplateId)}`, result.kind, result.status) };
         }
         const bytes = [...templateReads.values()].reduce((sum, read) => sum + (typeof read === "object" ? read.file.bytes.byteLength : 0), 0);
-        sources.push({ id: "export-template-files", name: "Document templates and their files", environment, path: "/documenttemplates/{id}", readAt, size: { templates: templates.length, bytes } });
+        const records = templates.map(({ documentTemplateId, name }) => ({ id: documentTemplateId, name: name ?? "" }));
+        sources.push({ id: "export-template-files", name: "Document templates and their files", environment, path: "/documenttemplates/{id}", readAt, size: { templates: templates.length, bytes }, records });
       }
       if (!isCurrent()) return { kind: "dropped" };
 
