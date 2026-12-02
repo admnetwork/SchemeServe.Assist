@@ -525,6 +525,23 @@ describe("DecisionRow with a value that code cannot prove: composite and lookup"
     expect(onAcceptClef).toHaveBeenCalledTimes(1);
   });
 
+  it("names the other parts on the Accept when a part holds the person's answer", () => {
+    const parts = [
+      { name: "CN_Firstname", part: "Firstname", label: "First name", required: true, control: { kind: "text" as const, multiline: false } },
+      { name: "CN_Surname", part: "Surname", label: "Surname", required: true, control: { kind: "text" as const, multiline: false } },
+    ];
+    const row = makeRow({ name: "CN", text: "Contact name", parts });
+    const view = {
+      ...manualRowView(row),
+      kind: "conversion" as const,
+      status: "derived-chose" as const,
+      open: true,
+      derived: { value: "Firstname: Jane, Surname: Doe", computed: null, note: "n", preselected: true, by: "model" as const, parts: [{ name: "CN_Firstname", value: "Jane" }, { name: "CN_Surname", value: "Doe" }] },
+    };
+    render(<DecisionRow number={1} view={view} values={{ CN_Firstname: "Janet" }} onAnswer={vi.fn()} onAcceptClef={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Accept the model's values for the other parts, Firstname: Jane, Surname: Doe" })).toBeTruthy();
+  });
+
   it("shows the model's value in the text box of a lookup with no id", () => {
     const row = makeRow({ name: "Trade", text: "Trade", control: { kind: "lookup", lookupId: null } });
     const view = { ...manualRowView(row), kind: "conversion" as const, status: "derived-chose" as const, open: true, derived: { value: "Bakery", computed: null, note: "n", preselected: true, by: "model" as const } };

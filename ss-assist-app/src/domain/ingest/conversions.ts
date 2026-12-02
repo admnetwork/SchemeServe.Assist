@@ -74,14 +74,34 @@ const WORD_CHAR = /[\p{L}\p{N}]/u;
 // True when the part is in the text as whole tokens: a letter or a digit at an end of the part has no letter or digit
 // next to it in the text. So "3" is not a part of "13 & 9+".
 function hasTokens(text: string, part: string): boolean {
-  for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
+  return tokenAt(text, part, 0) !== -1;
+}
+
+// The first place of the part in the text as whole tokens, from the offset from, or -1.
+function tokenAt(text: string, part: string, from: number): number {
+  for (let at = text.indexOf(part, from); at !== -1; at = text.indexOf(part, at + 1)) {
     const before = at === 0 ? "" : text[at - 1]!;
     const after = text[at + part.length] ?? "";
     const startClear = !WORD_CHAR.test(part[0]!) || !WORD_CHAR.test(before);
     const endClear = !WORD_CHAR.test(part[part.length - 1]!) || !WORD_CHAR.test(after);
-    if (startClear && endClear) return true;
+    if (startClear && endClear) return at;
   }
-  return false;
+  return -1;
+}
+
+// True when each value is in the text as whole tokens, in the order of the list, with white space folded and case
+// ignored (review of Task 9l). The parts of a composite value keep the word order of the fact, as provenSplit does.
+export function areTokensInOrder(values: readonly string[], text: string): boolean {
+  const folded = foldWhiteSpace(text).toUpperCase();
+  let from = 0;
+  for (const value of values) {
+    const part = foldWhiteSpace(value).toUpperCase();
+    if (part === "") return false;
+    const at = tokenAt(folded, part, from);
+    if (at === -1) return false;
+    from = at + part.length;
+  }
+  return true;
 }
 
 // The part that the conversion names, with white space folded, when it is in the fact value as whole tokens, with

@@ -1,6 +1,6 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
+import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
@@ -404,17 +404,17 @@ function proofKind(target: Target): ProofKind | null {
 // The fact value is model text, so alone it proves nothing (review O2, the rule of Task 9m R5).
 function proofTexts(fact: Fact): string[] {
   const pieces = [...quotePieces(fact)];
-  const value = foldWhiteSpace(fact.value).toUpperCase();
-  const held = value !== "" && pieces.some((piece) => foldWhiteSpace(piece).toUpperCase().includes(value));
+  // The fact value counts only as whole tokens of a piece, so "7,000" is not held by "£27,000" (re-review of Task 9l).
+  const held = pieces.some((piece) => isTokenOf(fact.value, piece));
   return held ? [fact.value, ...pieces] : pieces;
 }
 
-// The conversion text of code for the parts of a composite value when code proves each part as text, or null.
+// The conversion text of code for the parts of a composite value, or null. Each part is whole words of one text of the
+// fact, and the parts, in the suffix order of the type, keep the word order of that text (re-review of Task 9l).
 function provenParts(fact: Fact, parts: readonly [string | null, string][]): string | null {
-  const texts = proofTexts(fact);
-  const given = parts.filter(([, value]) => value.trim() !== "");
-  if (given.length === 0 || given.some(([, value]) => provenConversion("text", texts, value) === null)) return null;
-  return "Code found each part as whole words of the fact.";
+  const given = parts.map(([, value]) => value).filter((value) => value.trim() !== "");
+  if (given.length === 0 || !proofTexts(fact).some((text) => areTokensInOrder(given, text))) return null;
+  return "Code found each part as whole words of the fact, in the order of the fact.";
 }
 
 // proved is the subtraction of an "of which" part that code proved for this disposition, or null. codeFilled is true

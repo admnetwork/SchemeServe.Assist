@@ -772,11 +772,16 @@ export function acceptConvention(draft: QuoteDraft, decision: Decision): CloseRe
 // Accept the value that code derived. The answer goes into the draft with the source "derived". The person's answer
 // always wins, as for acceptClef.
 export function acceptDerived(draft: QuoteDraft, decision: Decision): CloseResult {
-  // The model's values of the parts of a composite question go in as the person's answers (review of Task 9l).
+  // The model's values of the parts of a composite question go in as the person's answers (review of Task 9l). A part
+  // that already holds an answer of the person keeps it (re-review).
   if (decision.derived?.parts !== undefined) {
     if (decision.closed?.source === "person") return { ok: false, reason: "closed-by-person" };
     let next = draft;
-    for (const part of decision.derived.parts) next = setAnswer(next, part.name, part.value, "person");
+    for (const part of decision.derived.parts) {
+      const own = draftAnswer(draft, part.name);
+      if (own?.source === "person" && own.value.trim() !== "") continue;
+      next = setAnswer(next, part.name, part.value, "person");
+    }
     return { ok: true, draft: next };
   }
   if (decision.derived === null || decision.parts.length !== 1) return { ok: false, reason: "no-derived" };

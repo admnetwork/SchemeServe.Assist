@@ -156,6 +156,8 @@ export const DECISION_TEXT = {
   unprovenChose: UNPROVEN_NOTE,
   acceptUnproven: (value: string) => `Accept the model's value, ${value}`,
   acceptUnprovenParts: (value: string) => `Accept the model's values, ${value}`,
+  // Re-review of Task 9l: the Accept keeps a part that holds the person's answer.
+  acceptUnprovenOtherParts: (value: string) => `Accept the model's values for the other parts, ${value}`,
   conventionChose: "Convention. Not accepted yet.",
   conventionMark: "Convention",
   conventionNote: (value: string, basis: string) => `Convention: ${value}. Basis: ${basis}`,
@@ -703,7 +705,12 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
       {/* The parts of a composite question share one Accept for the model's values (review of Task 9l). */}
       {row.status === "derived-chose" && row.derived?.parts !== undefined && !onePart && onAcceptClef !== undefined && (
         <div className="decision-row__controls">
-          <button type="button" className="small-button" aria-label={DECISION_TEXT.acceptUnprovenParts(row.derived.value)} onClick={onAcceptClef}>
+          <button
+            type="button"
+            className="small-button"
+            aria-label={(row.derived.parts.some((part) => (values[part.name] ?? "").trim() !== "") ? DECISION_TEXT.acceptUnprovenOtherParts : DECISION_TEXT.acceptUnprovenParts)(row.derived.value)}
+            onClick={onAcceptClef}
+          >
             {DECISION_TEXT.accept}
           </button>
         </div>

@@ -251,15 +251,45 @@ describe("checkMapping and resolveDecisions: review points of Task 9l", () => {
     ]);
   });
 
-  it("sends a composite value whose parts code proves as words of the fact", () => {
-    const name = fact("m", "Smith, John", "Name again: Smith, John");
-    const result = check([name], [mapped(name, question("CN"), { Firstname: "John", Surname: "Smith" }, "Reordered.")]);
+  it("sends a composite value whose parts code proves as words of the fact, in the order of the fact", () => {
+    const name = fact("m", "John Smith", "Name: John Smith");
+    const result = check([name], [mapped(name, question("CN"), { Firstname: "John" }, "The first name only.")]);
     expect(result.issues).toEqual([]);
-    expect(result.answers).toEqual([
-      { factId: "m", name: "CN_Firstname", value: "John" },
-      { factId: "m", name: "CN_Surname", value: "Smith" },
-    ]);
-    expect(result.dispositions[0]).toMatchObject({ conversion: "Code found each part as whole words of the fact." });
+    expect(result.answers).toEqual([{ factId: "m", name: "CN_Firstname", value: "John" }]);
+    expect(result.dispositions[0]).toMatchObject({ conversion: "Code found each part as whole words of the fact, in the order of the fact." });
+  });
+
+  // Re-review of Task 9l: the parts keep the word order of the fact, as provenSplit does.
+  it.each([
+    ["John Smith", "Name: John Smith", { Firstname: "Smith", Surname: "John" }],
+    ["Smith, John", "Name again: Smith, John", { Firstname: "John", Surname: "Smith" }],
+  ])("sends a composite value whose parts change the word order of %s to the person", (value, quote, parts) => {
+    const name = fact("m", value, quote);
+    const result = check([name], [mapped(name, question("CN"), parts, "Reordered.")]);
+    expect(result.answers).toEqual([]);
+    expect(result.issues[0]).toMatchObject({ kind: "unproven-conversion", name: "CN" });
+  });
+
+  // Re-review of Task 9l: the fact value counts only as whole tokens of a quote piece.
+  it("does not prove a value from a fact value that is only inside a number of the quote", () => {
+    const inside = fact("i", "7,000", "Contents again: £27,000 approx");
+    const result = check([inside], [mapped(inside, question("Contents_SI"), "7000", "x")]);
+    expect(result.answers).toEqual([]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "unproven-conversion", value: "7000" })]);
+  });
+
+  // Re-review of Task 9l: the one Accept of a composite decision keeps a part that holds the person's answer.
+  it("keeps the person's answer to a part when the person accepts the model's values", () => {
+    const name = fact("n", "John Smith", "Name: John Smith");
+    // A required name stays open until each required part has an answer.
+    const required = setOf([page("Page1", [q("CN", "Client.ContactName", { required: true })])]);
+    const result = check([name], [mapped(name, question("CN"), { Title: "Dr", Firstname: "Jane", Surname: "Doe" }, "Split.")], {}, required);
+    const draft: QuoteDraft = new Map([["CN_Firstname", { value: "Janet", source: "person" }]]);
+    const decision = decisionOf(resolveDecisions(result, required, "FirstPremium", { draft }), "CN");
+    expect(decision.closed).toBeNull();
+    const accepted = acceptDerived(draft, decision);
+    expect(accepted.ok && accepted.draft.get("CN_Firstname")).toEqual({ value: "Janet", source: "person" });
+    expect(accepted.ok && accepted.draft.get("CN_Surname")).toEqual({ value: "Doe", source: "person" });
   });
 
   it("gives a proved answer and an unproven value of two facts on one question the conflict decision", () => {
