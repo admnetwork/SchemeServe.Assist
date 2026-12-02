@@ -383,8 +383,8 @@ function wrappedLabels(text: string, lineStarts: readonly number[]): WrappedFold
       if (labels !== undefined) yield { labels, from: at + 1 };
     }
   };
-  // Put places from more than one list of labels in the order of the text.
-  const ordered = <T extends { place: WrappedPlace }>(found: T[], lists: number): T[] => (lists > 1 ? found.sort((left, right) => left.place.start - right.place.start) : found);
+  // Put the places in the order of the text. Each list of labels is in that order already.
+  const ordered = <T extends { place: WrappedPlace }>(found: T[]): T[] => found.sort((left, right) => left.place.start - right.place.start);
   const whole = new Map<string, WrappedPlace[]>();
   const pieces = new Map<string, WrappedPieces[]>();
   return {
@@ -392,15 +392,13 @@ function wrappedLabels(text: string, lineStarts: readonly number[]): WrappedFold
       const known = whole.get(folded);
       if (known !== undefined) return known;
       const found: { place: WrappedPlace }[] = [];
-      let lists = 0;
       for (const { labels, from } of startsOf(folded)) {
-        lists += 1;
         for (const label of labels) {
           const lines = restLines(label, folded, from, label.v);
           if (lines > 0) found.push({ place: placeOf(label, lines) });
         }
       }
-      const places = ordered(found, lists).map((hit) => hit.place);
+      const places = ordered(found).map((hit) => hit.place);
       whole.set(folded, places);
       return places;
     },
@@ -409,7 +407,6 @@ function wrappedLabels(text: string, lineStarts: readonly number[]): WrappedFold
       const known = pieces.get(key);
       if (known !== undefined) return known;
       const found: WrappedPieces[] = [];
-      let lists = 0;
       if (run.length === 3) {
         // "A", "B", "V".
         for (const label of byStart.get(run[0]!) ?? []) {
@@ -419,15 +416,12 @@ function wrappedLabels(text: string, lineStarts: readonly number[]): WrappedFold
         }
       } else if (run.length === 2) {
         // "A" and "B V".
-        const labels = byStart.get(run[0]!) ?? [];
-        if (labels.length > 0) lists += 1;
-        for (const label of labels) {
+        for (const label of byStart.get(run[0]!) ?? []) {
           const lines = restLines(label, run[1]!, 0, label.v);
           if (lines > 0) found.push({ place: placeOf(label, lines), form: "rest" });
         }
         // "A B" and "V".
         for (const { labels: starts, from } of startsOf(run[0]!)) {
-          lists += 1;
           for (const label of starts) {
             if (label.v !== run[1]) continue;
             const lines = restLines(label, run[0]!, from, null);
@@ -435,7 +429,7 @@ function wrappedLabels(text: string, lineStarts: readonly number[]): WrappedFold
           }
         }
       }
-      const places = ordered(found, lists);
+      const places = ordered(found);
       pieces.set(key, places);
       return places;
     },
@@ -606,7 +600,7 @@ function bodyLocator(text: string, count: boolean): (quote: string | readonly st
       // The units of the search that start at each piece (Task 9ah): each run of 3 or 2 pieces that is one place of the
       // fold in pieces, then the piece alone. A run is a place that code proved, so the search tries a run before the
       // piece alone, and the longer run first (review). The places of a run are in the order of the text, because
-      // wrappedLabels lists the first lines in order.
+      // wrappedLabels gives them in that order.
       const units: Unit[][] = wanted.map(() => []);
       for (let from = 0; from < wanted.length; from += 1) {
         for (let size = Math.min(3, wanted.length - from); size >= 2; size -= 1) {
