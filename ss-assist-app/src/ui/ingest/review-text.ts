@@ -4,7 +4,7 @@ import { NOT_READ_TEXT, type BundleFile } from "../../domain/ingest/file-bundle"
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import type { Submission } from "../../domain/ingest/submission";
 import { plainText } from "../plain-text";
-import { repairedText, type DroppedFact, type MappingCall } from "./mapping-run";
+import { repairedFacts, repairedText, type DroppedFact, type MappingCall, type RepairedFact } from "./mapping-run";
 import { becauseLines, DECISION_TEXT, KIND_LABEL, STATUS_TEXT, type DecisionView, type PickRow } from "./DecisionRow";
 
 // The facts review as plain text (Task 9q, sub-task 3, 2026-11-30), so that a person can compare a run with a case
@@ -171,6 +171,10 @@ function droppedLine(fact: DroppedFact): string {
   return `- ${fact.label ?? "Fact"}: "${short(fact.quote)}". Value: ${fact.value}. Reason: The quote is not in the submission.`;
 }
 
+function repairedLine(fact: RepairedFact): string {
+  return `- ${fact.label ?? "Fact"}: "${short(fact.before)}" repaired to "${short(fact.after)}".`;
+}
+
 // The review as text. rows are the decisions as the review shows them. marks holds the issue key of each mark of the
 // person, by fact id (useIngest, notNeeded). sources adds the Sources and the Dropped facts sections (Task 9ad).
 export function reviewText(
@@ -205,5 +209,6 @@ export function reviewText(
     ...section("Mapped facts", mapped),
     ...section("Not relevant and replaced", unused),
     ...section("Dropped facts", (sources.calls ?? []).flatMap((call) => (call.kind === "extract" ? call.droppedFacts.map(droppedLine) : []))),
+    ...section("Repaired facts", repairedFacts(sources.calls ?? []).map(repairedLine)),
   ].join("\n");
 }

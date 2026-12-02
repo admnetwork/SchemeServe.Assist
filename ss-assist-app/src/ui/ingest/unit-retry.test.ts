@@ -293,3 +293,25 @@ describe("the text of a unit that failed or waits for a retry", () => {
     expect(retryingText([1, 2, 4])).toBe("Units 1, 2, and 4 failed. Assist tries them once more.");
   });
 });
+
+// 2026-12-02: the route repairs model text with broken encoding and counts the repaired texts. Review N1: only a unit
+// that code uses counts them. Review N2: the browser reads the body again with no second repair.
+describe("the repaired texts of a unit", () => {
+  const body = (dispositions: unknown[], repaired: number, dropped: unknown[] = []) => () =>
+    json(200, { dispositions, dropped, repaired, pageIds: [], model: GLM, durationMs: 4000, issues: [] });
+
+  it("keeps the count of a unit that code uses, and repairs no text a second time", async () => {
+    // The text after the route repair holds "Â£" again only in this synthetic body, to show that the browser keeps it.
+    const disposition = { factId: "fact-1", state: "not relevant", reason: "A fee of Â£5." };
+    const { api } = route({ "unit-1": [body([disposition], 1)] });
+    const { results, calls } = await run(api.fetch, units(1));
+    expect(results[0]).toEqual({ unitId: "unit-1", outcome: "done", dispositions: [disposition] });
+    expect(unitCall(calls[0]).repaired).toBe(1);
+  });
+
+  it("counts nothing for a unit that fails for an unknown id", async () => {
+    const { api } = route({ "unit-1": [body([{ factId: "fact-9", state: "not relevant", reason: "r" }], 2)] });
+    const { calls } = await run(api.fetch, units(1), { retryWaits: { firstDelayMs: 0, stepMs: 0 } });
+    expect(unitCall(calls[0]).repaired).toBeUndefined();
+  });
+});

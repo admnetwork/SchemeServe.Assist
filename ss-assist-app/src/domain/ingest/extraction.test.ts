@@ -22,7 +22,6 @@ describe("parseExtraction", () => {
         { quote: "Roof: thatch", value: "thatch" },
         { quote: "Proposer: Synthetic Holdings Ltd", value: "Synthetic Holdings Ltd" },
       ],
-      repaired: 0,
     });
   });
 
@@ -101,7 +100,6 @@ describe("parseExtraction and factsFromExtraction: a quote in pieces", () => {
         { quote: "Synthetic Tea Room", value: "Synthetic Tea Room" },
         { quote: "Northtown", value: "Northtown" },
       ],
-      repaired: 0,
     });
   });
 
@@ -190,31 +188,51 @@ describe("parseUnitReply", () => {
 });
 
 // A model reply of 2026-12-02 gave each "£" as "Â£" (UTF-8 read as Latin-1). The transcript was correct, so the quote
-// check dropped each fact whose quote held "Â£". Code repairs the text of the reply before any check. All texts are
-// synthetic.
+// check dropped each fact whose quote held "Â£". Code repairs a fact only when its quote fails and the repaired quote
+// passes (review R2). All texts are synthetic.
 describe("model text with broken encoding", () => {
   const TRANSCRIPT = "Buildings sum insured: £250,000\nCafé on the high street.";
 
-  it("repairs the quote, the value, and the label of a fact, so that the fact passes the quote check", () => {
-    const read = parseExtraction({ facts: [{ quote: "Buildings sum insured: Â£250,000", value: "Â£250,000", label: "Sum insured in Â£" }] });
+  it("repairs the quote, the value, and the label of a fact, so that the fact passes the quote check, and lists it", () => {
+    const read = parseExtraction({ facts: [{ quote: "Buildings sum insured: Â£250,000", value: "Â£250,000", label: "Sum insured in Â£" }, { quote: "Café on the high street", value: "Café" }] });
     expect(read.ok).toBe(true);
     if (!read.ok) return;
-    expect(read.repaired).toBeGreaterThanOrEqual(1);
-    expect(read.repaired).toBe(3);
     const result = factsFromExtraction(read.facts, TRANSCRIPT);
     expect(result.dropped).toEqual([]);
     expect(result.facts).toEqual([
       { id: "fact-1", topic: "submission", label: "Sum insured in £", value: "£250,000", source: "submission", quote: "Buildings sum insured: £250,000" },
+      { id: "fact-2", topic: "submission", label: "Café", value: "Café", source: "submission", quote: "Café on the high street" },
     ]);
+    expect(result.repaired.length).toBeGreaterThanOrEqual(1);
+    expect(result.repaired).toEqual([{ index: 0, before: "Buildings sum insured: Â£250,000", after: "Buildings sum insured: £250,000", label: "Sum insured in £" }]);
   });
 
   it("repairs the quote pieces of a fact", () => {
-    const read = parseExtraction({ facts: [{ quote: "Â£250,000", quoteMore: ["CafÃ©"], value: "£250,000" }] });
-    expect(read.ok).toBe(true);
-    if (read.ok) {
-      expect(read.facts[0]?.quoteMore).toEqual(["Café"]);
-      expect(read.repaired).toBe(2);
-    }
+    const result = factsFromExtraction([{ quote: "Â£250,000", quoteMore: ["CafÃ©"], value: "£250,000" }], TRANSCRIPT);
+    expect(result.facts[0]?.quoteParts).toEqual(["£250,000", "Café"]);
+    expect(result.repaired).toEqual([{ index: 0, before: "Â£250,000 … CafÃ©", after: "£250,000 … Café" }]);
+  });
+
+  // Review R2: a transcript that itself holds "Â£", quoted exactly, keeps the quote of the model.
+  it("keeps a quote that is in the transcript as it is, and lists no repair", () => {
+    const result = factsFromExtraction([{ quote: "Sum insured Â£250,000", value: "Â£250,000" }], "Sum insured Â£250,000 as typed.");
+    expect(result.facts).toEqual([{ id: "fact-1", topic: "submission", label: "Â£250,000", value: "Â£250,000", source: "submission", quote: "Sum insured Â£250,000" }]);
+    expect(result.repaired).toEqual([]);
+  });
+
+  // Review R1: real text in a quote stays as it is.
+  it("keeps a fact with real accents and symbols as it is", () => {
+    const text = "CAFÉ\u2019S BAR. 3×£500.";
+    const result = factsFromExtraction([{ quote: text, value: "CAFÉ\u2019S BAR" }], text);
+    expect(result.facts[0]?.quote).toBe(text);
+    expect(result.repaired).toEqual([]);
+  });
+
+  it("drops a fact whose repaired quote also fails, with the quote of the model", () => {
+    const result = factsFromExtraction([{ quote: "Contents Â£9,999", value: "Â£9,999" }], TRANSCRIPT);
+    expect(result.facts).toEqual([]);
+    expect(result.dropped).toEqual([{ index: 0, reason: "quote-not-found", quote: "Contents Â£9,999", value: "Â£9,999" }]);
+    expect(result.repaired).toEqual([]);
   });
 
   it("repairs the texts of a unit reply and counts them", () => {
@@ -227,6 +245,21 @@ describe("model text with broken encoding", () => {
       const first = read.dispositions[0];
       expect(first?.state === "mapped" ? first.conversion : null).toBe("£250,000 as a number.");
     }
+  });
+
+  // Review R1: the narrow rule keeps real text of a unit reply as it is.
+  it("keeps real accents and symbols in a unit reply", () => {
+    const reason = "CAFÉ\u2019S BAR, CAFÉ\u00A0LTD, 3×£500, Café\u00A0£3.50.";
+    const read = parseUnitReply({ dispositions: [{ factId: "fact-1", state: "not relevant", reason }] });
+    expect(read.ok && read.repaired).toBe(0);
+    if (read.ok) expect(read.dispositions[0]).toEqual({ factId: "fact-1", state: "not relevant", reason });
+  });
+
+  // Review N2: the browser reads the body of the route again with no repair.
+  it("repairs nothing when repair is false", () => {
+    const read = parseUnitReply({ dispositions: [{ factId: "fact-1", state: "not relevant", reason: "Â£5" }] }, { repair: false });
+    expect(read.ok && read.repaired).toBe(0);
+    if (read.ok) expect(read.dispositions[0]).toEqual({ factId: "fact-1", state: "not relevant", reason: "Â£5" });
   });
 
   it("counts 0 for a reply with no broken encoding", () => {

@@ -90,7 +90,7 @@ describe("POST /apps/assist/api/act, task extract-facts", () => {
     const result = (await response.json()) as ExtractFactsReply;
     expect(result.facts).toEqual([{ id: "fact-1", topic: "submission", label: "£250,000", value: "£250,000", source: "submission", quote: "Buildings sum insured: £250,000" }]);
     expect(result.dropped).toEqual([]);
-    expect(result.repaired).toBe(2);
+    expect(result.repaired).toEqual([{ index: 0, before: "Buildings sum insured: Â£250,000", after: "Buildings sum insured: £250,000" }]);
   });
 
   it("sends the submission alone, with response_format, strict on, the extraction schema, effort high, and no token cap", async () => {

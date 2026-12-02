@@ -1,5 +1,5 @@
 import { hasExactKeys, quoteMatcher, isObject, quoteOfPieces, readDisposition, readQuoteParts, type Disposition, type Fact } from "./facts";
-import { repairModelText } from "./mojibake";
+import { repairMojibake, repairModelText } from "./mojibake";
 
 // Extract once (Nic, 2026-11-27, slice 5 Task 9b). The mapping of a submission has two steps:
 // 1. The extract-facts task: the model gets the submission alone, with no question set, and gives the list of facts.
@@ -14,8 +14,7 @@ import { repairModelText } from "./mojibake";
 // than one piece.
 export type ExtractedFact = { quote: string; quoteMore?: string[]; value: string; label?: string };
 
-// repaired is the count of the texts of the reply whose broken encoding code repaired (repairModelText).
-export type ParseExtractionResult = { ok: true; facts: ExtractedFact[]; repaired: number } | { ok: false; errors: string[] };
+export type ParseExtractionResult = { ok: true; facts: ExtractedFact[] } | { ok: false; errors: string[] };
 
 function isText(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
@@ -23,11 +22,10 @@ function isText(value: unknown): value is string {
 
 // Read the reply of the extract-facts task. It is strict: { facts: [{ quote, quoteMore?, value, label? }] } and no
 // other field. A label or a quoteMore of null is absent, because strict mode gives an optional field as null. An empty
-// quoteMore is absent too. Code repairs the broken encoding of each text first, so the quote check gets the repaired
-// text. It never throws.
-export function parseExtraction(reply: unknown): ParseExtractionResult {
+// quoteMore is absent too. It gives the text of the model as it is: factsFromExtraction repairs a fact only where the
+// repair proves right. It never throws.
+export function parseExtraction(json: unknown): ParseExtractionResult {
   try {
-    const { value: json, repaired } = repairModelText(reply);
     if (!isObject(json) || !hasExactKeys(json, ["facts"]) || !Array.isArray(json.facts)) return { ok: false, errors: ["The reply must have a list of facts, and no other field."] };
     const errors: string[] = [];
     const facts: ExtractedFact[] = [];
@@ -49,7 +47,7 @@ export function parseExtraction(reply: unknown): ParseExtractionResult {
       }
       facts.push({ quote: item.quote, ...(quoteMore.length > 0 ? { quoteMore } : {}), value: item.value, ...(isText(label) ? { label } : {}) });
     });
-    return errors.length > 0 ? { ok: false, errors } : { ok: true, facts, repaired };
+    return errors.length > 0 ? { ok: false, errors } : { ok: true, facts };
   } catch {
     return { ok: false, errors: ["The reply could not be read."] };
   }
@@ -59,25 +57,55 @@ export function parseExtraction(reply: unknown): ParseExtractionResult {
 // label let the person see what code dropped (Task 9j, Nic, 2026-11-28). The UI shows them as information only.
 export type ExtractDrop = { index: number; reason: "quote-not-found"; quote: string; quoteParts?: string[]; value: string; label?: string };
 
+// A fact whose broken encoding code repaired (2026-12-02). index is its place in the reply, from 0. before is the quote
+// of the model and after is the repaired quote, each with its pieces joined. label is the repaired label of the model.
+// The UI shows them as information only.
+export type ExtractRepair = { index: number; before: string; after: string; label?: string };
+
+// The fact with each text repaired by repairMojibake. Null when no piece of the quote changed.
+function repairedFact(item: ExtractedFact): ExtractedFact | null {
+  const pieces = [item.quote, ...(item.quoteMore ?? [])].map(repairMojibake);
+  if (!pieces.some((piece) => piece.repaired)) return null;
+  const [quote, ...quoteMore] = pieces.map((piece) => piece.text);
+  if (quote === undefined) return null;
+  const label = item.label === undefined ? {} : { label: repairMojibake(item.label).text };
+  return { quote, ...(quoteMore.length > 0 ? { quoteMore } : {}), value: repairMojibake(item.value).text, ...label };
+}
+
+function piecesOf(item: ExtractedFact): string[] {
+  return [item.quote, ...(item.quoteMore ?? [])];
+}
+
 // The facts of the extraction with the ids that code gives: "fact-<n>" in reply order, from 1, after the drops. Code
 // keeps a fact only when quoteMatcher finds its quote, or each of its pieces, in the submission (the evidence
 // contract). With no label, the label is the value, or "Fact <n>" for an empty value.
-export function factsFromExtraction(extracted: readonly ExtractedFact[], submission: string): { facts: Fact[]; dropped: ExtractDrop[] } {
+// Review R2 (2026-12-02): code checks the quote of the model first. Only when it fails and the repaired quote passes
+// does code use the repaired quote, value, and label, and list the fact in repaired. A submission that itself holds
+// "Â£" thus keeps a quote of "Â£".
+export function factsFromExtraction(
+  extracted: readonly ExtractedFact[],
+  submission: string,
+): { facts: Fact[]; dropped: ExtractDrop[]; repaired: ExtractRepair[] } {
   const found = quoteMatcher(submission);
   const facts: Fact[] = [];
   const dropped: ExtractDrop[] = [];
-  extracted.forEach((item, index) => {
-    const pieces = [item.quote, ...(item.quoteMore ?? [])];
-    const quote = quoteOfPieces(pieces);
-    if (!found(pieces)) {
-      dropped.push({ index, reason: "quote-not-found", ...quote, value: item.value, ...(item.label === undefined ? {} : { label: item.label }) });
-      return;
+  const repaired: ExtractRepair[] = [];
+  extracted.forEach((given, index) => {
+    let item = given;
+    if (!found(piecesOf(given))) {
+      const repair = repairedFact(given);
+      if (repair === null || !found(piecesOf(repair))) {
+        dropped.push({ index, reason: "quote-not-found", ...quoteOfPieces(piecesOf(given)), value: given.value, ...(given.label === undefined ? {} : { label: given.label }) });
+        return;
+      }
+      item = repair;
+      repaired.push({ index, before: quoteOfPieces(piecesOf(given)).quote, after: quoteOfPieces(piecesOf(repair)).quote, ...(repair.label === undefined ? {} : { label: repair.label }) });
     }
     const id = `fact-${facts.length + 1}`;
     const label = item.label ?? (item.value.trim() !== "" ? item.value : `Fact ${facts.length + 1}`);
-    facts.push({ id, topic: "submission", label, value: item.value, source: "submission", ...quote });
+    facts.push({ id, topic: "submission", label, value: item.value, source: "submission", ...quoteOfPieces(piecesOf(item)) });
   });
-  return { facts, dropped };
+  return { facts, dropped, repaired };
 }
 
 // The fact list of a unit prompt: the id that code gave, the label, the value, and the quote of each fact, as JSON. The
@@ -96,10 +124,11 @@ const CUT_PART_MARKER = /^\s*part\s*$/iu;
 
 // Read the reply of one unit: { dispositions } and no other field. A unit gives no fact and no "not mapped": code gives
 // "not mapped" to a fact that no unit takes. A conversion cut at the part marker refuses the reply. Code repairs the
-// broken encoding of each text first. It never throws.
-export function parseUnitReply(reply: unknown): ParseUnitReplyResult {
+// broken encoding of each text first (repairModelText), unless repair is false. The browser reads the body of the route
+// again with repair false, so it repairs nothing a second time. It never throws.
+export function parseUnitReply(reply: unknown, options: { repair: boolean } = { repair: true }): ParseUnitReplyResult {
   try {
-    const { value: json, repaired } = repairModelText(reply);
+    const { value: json, repaired } = options.repair ? repairModelText(reply) : { value: reply, repaired: 0 };
     if (!isObject(json) || !hasExactKeys(json, ["dispositions"]) || !Array.isArray(json.dispositions)) {
       return { ok: false, errors: ["The reply must have a list of dispositions, and no other field."] };
     }

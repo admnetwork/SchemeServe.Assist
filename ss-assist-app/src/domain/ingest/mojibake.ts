@@ -1,7 +1,8 @@
 // Repair of model text with broken encoding (2026-12-02). One mapping run got replies where each "£" was "Â£": the
 // UTF-8 bytes C2 A3 read as Latin-1. The transcript was correct, so the quote check dropped each fact whose quote held
-// "Â£". Code cannot prevent it, so it repairs the text of the model's reply before any check, and counts the repairs.
-// Apply it only to text from the model, never to the transcript.
+// "Â£". Code cannot prevent it, so it repairs the text of the model replies and counts the repairs. A fact uses the
+// repair only when its quote fails and the repaired quote passes (factsFromExtraction). A unit reply has no transcript
+// check, so it uses the narrow rule alone. Apply it only to text from the model, never to the transcript.
 
 // The byte of each windows-1252 character in the range 80 to 9F. A code point from 80 to FF is its own byte (Latin-1).
 const WINDOWS_1252: ReadonlyMap<string, number> = new Map([
@@ -11,10 +12,16 @@ const WINDOWS_1252: ReadonlyMap<string, number> = new Map([
   ["™", 0x99], ["š", 0x9a], ["›", 0x9b], ["œ", 0x9c], ["ž", 0x9e], ["Ÿ", 0x9f],
 ]);
 
-const CONTINUATION = `\\u0080-\\u00BF${[...WINDOWS_1252.keys()].join("")}`;
+const CONTINUATION = `[\\u0080-\\u00BF${[...WINDOWS_1252.keys()].join("")}]`;
 
-// A lead character (C2 to F4 as Latin-1) and the 1 to 3 continuation characters after it.
-const SEQUENCE = new RegExp(`[\\u00C2-\\u00F4][${CONTINUATION}]{1,3}`, "gu");
+// The narrow rule (review R1, 2026-12-02): "Â" or "Ã" (C2, C3) with one continuation character, or "â" (E2) with two.
+// These leads give "£", "é", "’", "…", and the like. A wider set of leads also matched real text, such as "É’" in
+// "CAFÉ’S" or "×£" in "3×£500".
+const SEQUENCE = new RegExp(`[\\u00C2\\u00C3]${CONTINUATION}|\\u00E2${CONTINUATION}{2}`, "u");
+const SEQUENCES = new RegExp(SEQUENCE.source, "gu");
+
+// A C1 control character. A repair that gives one had text that was broken twice, such as "Ã‚" in "Ã‚Â£".
+const C1_CONTROL = /[\u0080-\u009F]/u;
 
 const DECODER = new TextDecoder("utf-8", { fatal: true });
 
@@ -22,32 +29,27 @@ function byteOf(character: string): number {
   return WINDOWS_1252.get(character) ?? character.charCodeAt(0);
 }
 
-// The count of bytes of the UTF-8 sequence that starts with this lead byte.
-function sequenceLength(lead: number): number {
-  if (lead <= 0xdf) return 2;
-  if (lead <= 0xef) return 3;
-  return 4;
-}
-
-// One run of SEQUENCE as UTF-8, with the continuation characters after the sequence as they are. The run stays as it
-// is when it holds too few continuation characters, or when its bytes are not valid UTF-8.
-function decodeRun(run: string): string {
-  const characters = [...run];
-  const length = sequenceLength(byteOf(characters[0] ?? ""));
-  if (characters.length < length) return run;
+// One sequence as UTF-8. Null when its bytes are not valid UTF-8.
+function decodeSequence(sequence: string): string | null {
   try {
-    const decoded = DECODER.decode(new Uint8Array(characters.slice(0, length).map(byteOf)));
-    return decoded + characters.slice(length).join("");
+    return DECODER.decode(new Uint8Array([...sequence].map(byteOf)));
   } catch {
-    return run;
+    return null;
   }
 }
 
 // The text with each UTF-8 sequence that was read as Latin-1 or windows-1252 decoded again, such as "Â£" to "£" and
-// "â€¦" to "…". repaired is true when the text changed. Any other text stays as it is.
+// "â€¦" to "…". repaired is true when the text changed. The text stays as it is when a sequence is not valid UTF-8,
+// when a repair gives a control character, or when the result still holds a sequence (text that was broken twice).
 export function repairMojibake(text: string): { text: string; repaired: boolean } {
-  const repairedText = text.replace(SEQUENCE, decodeRun);
-  return { text: repairedText, repaired: repairedText !== text };
+  let refused = false;
+  const repairedText = text.replace(SEQUENCES, (sequence) => {
+    const decoded = decodeSequence(sequence);
+    if (decoded === null || C1_CONTROL.test(decoded)) refused = true;
+    return decoded ?? sequence;
+  });
+  if (refused || repairedText === text || SEQUENCE.test(repairedText)) return { text, repaired: false };
+  return { text: repairedText, repaired: true };
 }
 
 // The reply with each string value repaired by repairMojibake, and the count of the strings that changed. Keys stay as

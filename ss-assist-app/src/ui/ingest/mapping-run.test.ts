@@ -120,12 +120,15 @@ describe("readExtract with repaired texts", () => {
   const SUBMISSION = "Buildings sum insured: £250,000\n";
   const fact = { id: "fact-1", label: "Sum insured", value: "£250,000", quote: "Buildings sum insured: £250,000" };
 
-  it("reads the count of repaired texts", () => {
-    expect(readExtract({ facts: [fact], dropped: [], repaired: 2, model: "@cf/zai-org/glm-5.3", durationMs: 1000 }, SUBMISSION)?.repaired).toBe(2);
+  it("reads the repaired facts, and leaves out an item that is not a repair", () => {
+    const repaired = [{ index: 0, before: "Buildings sum insured: Â£250,000", after: "Buildings sum insured: £250,000", label: "Sum insured" }, { index: 1 }];
+    expect(readExtract({ facts: [fact], dropped: [], repaired, model: "@cf/zai-org/glm-5.3", durationMs: 1000 }, SUBMISSION)?.repairedFacts).toEqual([
+      { before: "Buildings sum insured: Â£250,000", after: "Buildings sum insured: £250,000", label: "Sum insured" },
+    ]);
   });
 
-  it("reads no count as 0", () => {
-    expect(readExtract({ facts: [fact], dropped: [], model: "@cf/zai-org/glm-5.3", durationMs: 1000 }, SUBMISSION)?.repaired).toBe(0);
+  it("reads no repaired facts as an empty list", () => {
+    expect(readExtract({ facts: [fact], dropped: [], model: "@cf/zai-org/glm-5.3", durationMs: 1000 }, SUBMISSION)?.repairedFacts).toEqual([]);
   });
 });
 

@@ -69,9 +69,12 @@ describe("the Model calls section", () => {
 
 // 2026-12-02: code repaired model text with broken encoding. The notes before the review say so.
 describe("the note of repaired texts", () => {
-  it("shows the count of the texts that Assist repaired in the model's reply", () => {
-    render(<MappingRunNotes run={runOf([{ ...EXTRACT, repaired: 1 }, unit(1)])} />);
-    expect(screen.getByText("Assist repaired the encoding of 1 text in the model's reply.")).toBeTruthy();
+  it("shows the count of the texts that Assist repaired in the model replies, and each repaired fact", () => {
+    const repairedFacts = [{ before: "Sum insured: Â£250,000", after: "Sum insured: £250,000", label: "Sum insured" }];
+    render(<MappingRunNotes run={runOf([{ ...EXTRACT, repairedFacts }, unit(1)])} />);
+    expect(screen.getByText("Assist repaired the encoding of 1 text in the model replies.")).toBeTruthy();
+    const item = within(screen.getByRole("list", { name: "Repaired facts" })).getByRole("listitem");
+    expect(item.textContent).toBe("Sum insured Quote from the model: Sum insured: Â£250,000. Repaired quote: Sum insured: £250,000");
   });
 
   it("shows no note when Assist repaired no text", () => {

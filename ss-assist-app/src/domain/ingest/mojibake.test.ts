@@ -35,6 +35,27 @@ describe("repairMojibake", () => {
     expect(repairMojibake("à\u0080\u0080")).toEqual({ text: "à\u0080\u0080", repaired: false });
   });
 
+  // Review R1 (2026-12-02): a wider set of leads changed real text. A lead from C4 to DF, such as "É" or "×", with
+  // one continuation character is valid UTF-8 too, so the rule takes only "Â", "Ã", and "â" as leads.
+  it.each([
+    ["CAFÉ\u2019S BAR"],
+    ["\u201CCAFÉ\u201D"],
+    ["CAFÉ\u00A0LTD"],
+    ["3×£500"],
+    ["Café\u00A0£3.50"],
+    ["Société\u00A0€"],
+    ["MÜLLER\u2019S"],
+    ["Zoë, São Paulo, naïve"],
+    ["«É»"],
+  ])("keeps real text %j as it is", (text) => {
+    expect(repairMojibake(text)).toEqual({ text, repaired: false });
+  });
+
+  // Review O2: text that was broken twice is not repaired, and not counted.
+  it.each([["Ã\u201AÂ£500"], ["ÂÂ£"]])("refuses to repair text that was broken twice, %j", (text) => {
+    expect(repairMojibake(text)).toEqual({ text, repaired: false });
+  });
+
   it("changes nothing in an empty text", () => {
     expect(repairMojibake("")).toEqual({ text: "", repaired: false });
   });

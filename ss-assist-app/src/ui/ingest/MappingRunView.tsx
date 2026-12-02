@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { formatDuration, MethodBadge } from "../parts/MethodBadge";
 import { plural } from "../text";
-import { repairedText, UNIT_RETRY_KINDS, type DroppedFact, type MappingCall, type MappingResult, type UnitFailure, type UnitFailureKind } from "./mapping-run";
+import { repairedFacts, repairedText, UNIT_RETRY_KINDS, type DroppedFact, type RepairedFact, type MappingCall, type MappingResult, type UnitFailure, type UnitFailureKind } from "./mapping-run";
 
 // The model job of a review (slice 5 Task 11): the notes before the review, and the coverage and the model calls after
 // it. Every text is fixed, with names and counts only. The one exception is the list of dropped facts in the notes
@@ -18,6 +18,9 @@ export const RUN_TEXT = {
   droppedCount: (count: number) => `${plural(count, "fact", "facts")} dropped`,
   droppedValue: "Value",
   droppedQuote: "Quote",
+  repairedList: "Repaired facts",
+  repairedBefore: "Quote from the model",
+  repairedAfter: "Repaired quote",
 } as const;
 
 // The fixed reason of each failure kind. "failed" has no reason beyond the failure.
@@ -81,6 +84,20 @@ function DroppedItem({ fact }: { fact: DroppedFact }) {
   );
 }
 
+// One repaired fact: its label when the model gave one, the quote of the model, and the repaired quote. It has no
+// control.
+function RepairedItem({ fact }: { fact: RepairedFact }) {
+  return (
+    <li className="mapping-run__dropped">
+      {fact.label !== undefined && fact.label.trim() !== "" && <span className="decision-row__locator">{fact.label}</span>}{" "}
+      {`${RUN_TEXT.repairedBefore}: `}
+      <q>{fact.before}</q>
+      {`. ${RUN_TEXT.repairedAfter}: `}
+      <q>{fact.after}</q>
+    </li>
+  );
+}
+
 // The notes that show before the review: pages not covered, facts that code dropped, each with its quote and value, and
 // the count of texts of the model replies whose broken encoding code repaired.
 export function MappingRunNotes({ run }: { run: MappingResult }) {
@@ -90,6 +107,7 @@ export function MappingRunNotes({ run }: { run: MappingResult }) {
   const droppedFacts = extract?.kind === "extract" ? extract.droppedFacts : [];
   const droppedCount = Math.max(dropped, droppedFacts.length);
   const repaired = repairedText(run.calls);
+  const repairedList = repairedFacts(run.calls);
   if (notCovered === 0 && droppedCount === 0 && repaired === null) return null;
   return (
     <div className="mapping-run__notes">
@@ -115,6 +133,13 @@ export function MappingRunNotes({ run }: { run: MappingResult }) {
         </details>
       )}
       {repaired !== null && <p className="proposal-part__text">{repaired}</p>}
+      {repairedList.length > 0 && (
+        <ul className="mapping-run__dropped-list" aria-label={RUN_TEXT.repairedList}>
+          {repairedList.map((fact, index) => (
+            <RepairedItem key={index} fact={fact} />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

@@ -80,12 +80,16 @@ export function retryWait(waits: RetryWaits, retries: number): number {
 // memory only.
 export type DroppedFact = { quote: string; value: string; label?: string };
 
+// A fact whose broken encoding code repaired (2026-12-02): the quote of the model, the repaired quote, and the repaired
+// label when the model gave one. The review shows it as information only. It stays in memory only.
+export type RepairedFact = { before: string; after: string; label?: string };
+
 // One model call of the job, for the method badges. label is fixed text with names of the set only. dropped is the
 // count of dropped facts. droppedFacts lists each dropped fact that has a quote and a value. merged is the count of the
-// copies of a fact that code removed (Task 9ad). repaired is the count of the texts of the model reply whose broken
-// encoding code repaired. It is absent for 0.
+// copies of a fact that code removed (Task 9ad). repairedFacts lists each fact whose broken encoding code repaired, and
+// repaired is the count of the texts of a unit reply that code repaired. Each is absent when code repaired nothing.
 export type MappingCall =
-  | { kind: "extract"; model: string; task: "extract-facts"; durationMs: number; facts: number; dropped: number; merged: number; droppedFacts: DroppedFact[]; repaired?: number }
+  | { kind: "extract"; model: string; task: "extract-facts"; durationMs: number; facts: number; dropped: number; merged: number; droppedFacts: DroppedFact[]; repairedFacts?: RepairedFact[] }
   | {
       kind: "unit";
       unitId: string;
@@ -242,26 +246,41 @@ function repairedOf(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : 0;
 }
 
-// The sum of the texts of the model replies whose broken encoding code repaired (2026-12-02), for the review.
+// The repaired facts of the route. An item that is not a repair with text before and after is left out.
+function repairedFactsOf(value: unknown): RepairedFact[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item: unknown) => {
+    if (!isObject(item) || typeof item.before !== "string" || typeof item.after !== "string") return [];
+    return [typeof item.label === "string" ? { before: item.before, after: item.after, label: item.label } : { before: item.before, after: item.after }];
+  });
+}
+
+// The repaired facts of the extract call. Empty when code repaired none.
+export function repairedFacts(calls: readonly MappingCall[]): RepairedFact[] {
+  return calls.flatMap((call) => (call.kind === "extract" ? (call.repairedFacts ?? []) : []));
+}
+
+// The count of the texts of the model replies whose broken encoding code repaired (2026-12-02): each repaired fact, and
+// each repaired text of a unit reply that code used.
 export function repairedTexts(calls: readonly MappingCall[]): number {
-  return calls.reduce((sum, call) => sum + (call.kind === "clef" ? 0 : (call.repaired ?? 0)), 0);
+  return repairedFacts(calls).length + calls.reduce((sum, call) => sum + (call.kind === "unit" ? (call.repaired ?? 0) : 0), 0);
 }
 
 // The line of the review for repaired texts. Null when code repaired no text.
 export function repairedText(calls: readonly MappingCall[]): string | null {
   const count = repairedTexts(calls);
   if (count === 0) return null;
-  return `Assist repaired the encoding of ${count} ${count === 1 ? "text" : "texts"} in the model's reply.`;
+  return `Assist repaired the encoding of ${count} ${count === 1 ? "text" : "texts"} in the model replies.`;
 }
 
 // The reply of extract-facts, read strictly. Code checks each quote again, also each quote piece, and drops a fact whose
 // quote is not in the submission. dropped counts each drop of the route and of the browser. droppedFacts lists each one
 // with a quote and a value. Code keeps one fact of each set of copies (mergeSameFacts). Null when the reply is not one
-// list of facts. repaired is the count of repaired texts that the route gave.
+// list of facts. repairedFacts lists each fact whose encoding the route repaired.
 export function readExtract(
   body: unknown,
   submission: string,
-): { facts: Fact[]; dropped: number; merged: number; droppedFacts: DroppedFact[]; repaired: number; model: string; durationMs: number } | null {
+): { facts: Fact[]; dropped: number; merged: number; droppedFacts: DroppedFact[]; repairedFacts: RepairedFact[]; model: string; durationMs: number } | null {
   if (!isObject(body) || !Array.isArray(body.facts) || !Array.isArray(body.dropped) || !isModel(body.model) || !isDuration(body.durationMs)) return null;
   const found = quoteMatcher(submission);
   const ids = new Set<string>();
@@ -293,7 +312,7 @@ export function readExtract(
   }
   // Task 9ad: a copy of a fact goes before the units map the facts, so no disposition names it. A copy is no drop.
   const kept = mergeSameFacts(facts, submission);
-  return { facts: kept, dropped, merged: facts.length - kept.length, droppedFacts, repaired: repairedOf(body.repaired), model: body.model, durationMs: body.durationMs };
+  return { facts: kept, dropped, merged: facts.length - kept.length, droppedFacts, repairedFacts: repairedFactsOf(body.repaired), model: body.model, durationMs: body.durationMs };
 }
 
 // The reply of map-submission. dispositions is null when the route says that the model reply did not parse, when the
@@ -302,12 +321,13 @@ export function readExtract(
 // not covered, and no fact of the unit gets a silent "not mapped".
 function readUnit(body: unknown, factIds: ReadonlySet<string>): { dispositions: Disposition[] | null; repaired: number; model: string; durationMs: number } | null {
   if (!isObject(body) || !isModel(body.model) || !isDuration(body.durationMs)) return null;
-  const repaired = repairedOf(body.repaired);
-  if (body.dispositions === null) return { dispositions: null, repaired, model: body.model, durationMs: body.durationMs };
-  const parsed = parseUnitReply({ dispositions: body.dispositions });
+  if (body.dispositions === null) return { dispositions: null, repaired: 0, model: body.model, durationMs: body.durationMs };
+  // Review N2: the route repaired the text already, so this read repairs nothing.
+  const parsed = parseUnitReply({ dispositions: body.dispositions }, { repair: false });
   const dropped = Array.isArray(body.dropped) && body.dropped.length > 0;
-  if (!parsed.ok || dropped || unknownIdDrops(parsed.dispositions, factIds).length > 0) return { dispositions: null, repaired, model: body.model, durationMs: body.durationMs };
-  return { dispositions: parsed.dispositions, repaired, model: body.model, durationMs: body.durationMs };
+  if (!parsed.ok || dropped || unknownIdDrops(parsed.dispositions, factIds).length > 0) return { dispositions: null, repaired: 0, model: body.model, durationMs: body.durationMs };
+  // Review N1: only a reply that code uses counts its repaired texts.
+  return { dispositions: parsed.dispositions, repaired: repairedOf(body.repaired), model: body.model, durationMs: body.durationMs };
 }
 
 // The reply of choose-option. resolveDecisions checks that the option is in the list.
@@ -332,7 +352,7 @@ export async function mapUnit(send: FetchLike, signal: AbortSignal, job: UnitJob
   const { dispositions, model, durationMs } = read;
   const repaired = read.repaired > 0 ? { repaired: read.repaired } : {};
   if (dispositions === null) {
-    return { result: { unitId: unit.id, outcome: "failed" }, call: { ...base, model, durationMs, failure: { kind: "bad-reply", durationMs }, ...repaired } };
+    return { result: { unitId: unit.id, outcome: "failed" }, call: { ...base, model, durationMs, failure: { kind: "bad-reply", durationMs } } };
   }
   return { result: { unitId: unit.id, outcome: "done", dispositions }, call: { ...base, model, durationMs, failure: null, ...repaired } };
 }
@@ -510,7 +530,7 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
     const fields = input.formFieldValues ?? 0;
     return { ok: false, text: fields > 0 ? MAPPING_TEXT.noFactsFromFields(fields) : MAPPING_TEXT.noFacts };
   }
-  calls.push({ kind: "extract", model: extract.model, task: "extract-facts", durationMs: extract.durationMs, facts: facts.length, dropped: extract.dropped, merged: extract.merged, droppedFacts: extract.droppedFacts, ...(extract.repaired > 0 ? { repaired: extract.repaired } : {}) });
+  calls.push({ kind: "extract", model: extract.model, task: "extract-facts", durationMs: extract.durationMs, facts: facts.length, dropped: extract.dropped, merged: extract.merged, droppedFacts: extract.droppedFacts, ...(extract.repairedFacts.length > 0 ? { repairedFacts: extract.repairedFacts } : {}) });
 
   const behaviour = setBehaviour(set, quoteType);
   const titles = new Map(behaviour.pages.map((page) => [page.pageId, page.title?.trim() || page.pageId]));
