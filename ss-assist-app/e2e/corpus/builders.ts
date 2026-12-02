@@ -19,7 +19,14 @@ export type Entry = {
   quoteType: "FirstPremium";
   startMode: "model";
   liveRuns: number;
+  // The fixed time of the browser in each test of the entry, as an ISO time in UTC. See SYNTHETIC_CLOCK.
+  clock: string;
 };
+
+// The browser time of the synthetic entries. A date default, such as Start_Date "Today", becomes the date of the run, so
+// with the real date each baseline fails the next day (second live run, 2026-12-02). 09:00 UTC keeps the local date the
+// same in each time zone from UTC-9 to UTC+14. The date is made up.
+export const SYNTHETIC_CLOCK = "2026-01-15T09:00:00Z";
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
@@ -105,6 +112,7 @@ export function presentationEntry(): EntryFiles {
     quoteType: "FirstPremium",
     startMode: "model",
     liveRuns: 3,
+    clock: SYNTHETIC_CLOCK,
   };
   return {
     "entry.json": json(entry),

@@ -16,7 +16,7 @@ const ACCOUNT = "synthetic-account";
 const XDG = "/pkg/.wrangler/xdg";
 
 function entry(id: string): CorpusEntry {
-  return { id, dir: `/corpus/${id}`, name: id, schemeId: 1, schemeName: "Synthetic", submissionPath: `/corpus/${id}/submission.pdf`, mocks: [] };
+  return { id, dir: `/corpus/${id}`, name: id, schemeId: 1, schemeName: "Synthetic", submissionPath: `/corpus/${id}/submission.pdf`, mocks: [], clock: "2026-01-15T09:00:00Z" };
 }
 
 const ENTRIES = [entry("alpha"), entry("presentation")];

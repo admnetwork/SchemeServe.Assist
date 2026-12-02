@@ -15,5 +15,6 @@
   "schemeName": "Synthetic shop and stock",
   "quoteType": "FirstPremium",
   "startMode": "model",
-  "liveRuns": 3
+  "liveRuns": 3,
+  "clock": "2026-01-15T09:00:00Z"
 }
