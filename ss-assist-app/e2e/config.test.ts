@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "smol-toml";
 import { describe, expect, it } from "vitest";
 import config from "./playwright.config";
-import { HARNESS_SPECS, LIVE_SPEC, projectsOf, takeLiveToken, webServerOf } from "./helpers/configParts";
+import { defaultAiEnvOf, HARNESS_SPECS, LIVE_SPEC, projectsOf, takeLiveToken, webServerOf } from "./helpers/configParts";
 import { recorderUrlOf } from "./global-setup";
 import type { CorpusEntry } from "./helpers/corpusEntry";
 
@@ -15,8 +16,8 @@ const TOKEN = "fake-token-for-test-only";
 const ACCOUNT = "synthetic-account";
 const XDG = "/pkg/.wrangler/xdg";
 
-function entry(id: string): CorpusEntry {
-  return { id, dir: `/corpus/${id}`, name: id, schemeId: 1, schemeName: "Synthetic", submissionPath: `/corpus/${id}/submission.pdf`, mocks: [], clock: "2026-01-15T09:00:00Z" };
+function entry(id: string, recordings: string | null = null): CorpusEntry {
+  return { id, dir: `/corpus/${id}`, name: id, schemeId: 1, schemeName: "Synthetic", submissionPath: `/corpus/${id}/submission.pdf`, mocks: [], clock: "2026-01-15T09:00:00Z", recordings, baseline: null };
 }
 
 const ENTRIES = [entry("alpha"), entry("presentation")];
@@ -148,12 +149,37 @@ describe("the browser of the corpus projects", () => {
   });
 });
 
+// The mode of pnpm e2e (slice 5 Task 30). With no ASSIST_E2E_AI_MODE, the config chooses replay mode when an entry has
+// recordings, with the recordings folder of each such entry. It never chooses record mode. A mode in the env wins.
+describe("defaultAiEnvOf", () => {
+  it("chooses replay mode with the recordings folder of each entry that has one", () => {
+    const entries = [entry("alpha"), entry("beta", "/corpus/beta/recordings"), entry("presentation", "/corpus/presentation/recordings")];
+    expect(defaultAiEnvOf({}, entries)).toEqual({ ASSIST_E2E_AI_MODE: "replay", ASSIST_E2E_RECORDINGS_DIR: ["/corpus/beta/recordings", "/corpus/presentation/recordings"].join(delimiter) });
+    expect(defaultAiEnvOf({ ASSIST_E2E_AI_MODE: "" }, entries)).toMatchObject({ ASSIST_E2E_AI_MODE: "replay" });
+  });
+
+  it("keeps refuse mode when no entry has recordings", () => {
+    expect(defaultAiEnvOf({}, ENTRIES)).toEqual({});
+  });
+
+  it("leaves a mode of the env as it is", () => {
+    const entries = [entry("presentation", "/corpus/presentation/recordings")];
+    expect(defaultAiEnvOf({ ASSIST_E2E_AI_MODE: "refuse" }, entries)).toEqual({});
+    expect(defaultAiEnvOf({ ASSIST_E2E_AI_MODE: "record" }, entries)).toEqual({});
+    expect(defaultAiEnvOf({ ASSIST_E2E_AI_MODE: "replay", ASSIST_E2E_RECORDINGS_DIR: "/other" }, entries)).toEqual({});
+  });
+});
+
 describe("the config of pnpm e2e", () => {
-  // The config as Playwright loads it. The vitest run sets no ASSIST_E2E_AI_MODE.
-  it("leaves live.spec.ts out and runs wrangler.toml with --local", () => {
+  // The config as Playwright loads it. The vitest run sets no ASSIST_E2E_AI_MODE. The presentation entry has recordings,
+  // so the config chooses replay mode, gives it to the global setup in the metadata, and leaves process.env as it is.
+  it("leaves live.spec.ts out and runs wrangler.toml with --local, in replay mode with the recordings of presentation", () => {
     expect(process.env.ASSIST_E2E_AI_MODE ?? "").toBe("");
     const server = Array.isArray(config.webServer) ? config.webServer[0] : config.webServer;
     expect(server?.command).toContain("--config wrangler.toml --local ");
+    expect(server?.command).toContain(" --var E2E_AI_MODE:replay --var E2E_RECORDER_URL:http://127.0.0.1:8792");
+    const recordings = join(fileURLToPath(new URL("./corpus/presentation", import.meta.url)), "recordings");
+    expect(config.metadata).toEqual({ aiEnv: { ASSIST_E2E_AI_MODE: "replay", ASSIST_E2E_RECORDINGS_DIR: recordings } });
     const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
     expect(Object.values(cloudflareValues(childEnv(inherited, { env: server?.env ?? {} }))).every((value) => value === "")).toBe(true);
     for (const project of config.projects ?? []) {
