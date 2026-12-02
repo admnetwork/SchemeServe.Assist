@@ -4,7 +4,8 @@
 //   before the build and before a browser. Else build the UI and run live.spec.ts of the entry in record mode.
 // - pnpm e2e:live <entry-id> --update-recordings [--runs <n>]: the live tier as above, then copy the recordings of the
 //   first run of this launch whose signature matches the baseline into recordings/ of the entry (update-recordings.mjs,
-//   slice 5 Task 30). The copy runs also when the live tier failed, because one matching run is enough.
+//   slice 5 Task 30). The copy runs also when the live tier failed, because one matching run is enough. The exit code
+//   is then still the code of the live tier, so that the drift of the other runs is not lost (review O3).
 // - pnpm e2e:live <entry-id> --update-recordings --from-runs <folder>: no token, no build, no browser, and no model call.
 //   Copy the recordings of the first matching run of the run folders in <folder>, such as
 //   inputs/e2e-runs/<date>/<entry-id>. So a run that Nic already approved can give the recordings with no new live run.
@@ -14,7 +15,7 @@
 // env and gives it to the wrangler child only. No function here prints, logs, or writes the token.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { SANDPIT_ACCOUNT_ID } from "../../scripts/dev-env.mjs";
 import { updateRecordings } from "./update-recordings.mjs";
 
@@ -63,16 +64,17 @@ export function parseLiveArgs(args) {
   return { entryId, runs, ...(updateRecordings ? { update: { fromRuns } } : {}) };
 }
 
-// Copies the recordings of the first matching run, and gives the exit code. runs limits the search to those runs.
+// Copies the recordings of the first matching run, and gives the run folder, or null when no run matched. runs limits
+// the search to those runs.
 function copyRecordings({ entryId, corpusDir, runsDir, runs, log, error }) {
   try {
     const result = updateRecordings({ entryId, corpusDir, runsDir, runs });
     const skipped = result.rejected.map((item) => `\n- ${item.name}: ${item.reason}`).join("");
     log(`Copied ${result.files.length} recordings of ${result.from} to ${join(corpusDir, entryId, "recordings")}.${skipped === "" ? "" : ` Runs before it that did not match:${skipped}`}\nRun pnpm e2e, and review the diff before you commit it.`);
-    return 0;
+    return result.from;
   } catch (failure) {
     error(failure instanceof Error ? failure.message : String(failure));
-    return 1;
+    return null;
   }
 }
 
@@ -149,7 +151,7 @@ export async function mainLive(deps) {
   }
   if (parsed.update?.fromRuns !== undefined) {
     const runsDir = resolve(cwd ?? process.cwd(), parsed.update.fromRuns);
-    return copyRecordings({ entryId: parsed.entryId, corpusDir, runsDir, log, error });
+    return copyRecordings({ entryId: parsed.entryId, corpusDir, runsDir, log, error }) === null ? 1 : 0;
   }
   // The token first: with no token, nothing else happens.
   const token = lookup();
@@ -196,9 +198,12 @@ export async function mainLive(deps) {
     ASSIST_E2E_LIVE_XDG: xdg,
   });
   if (parsed.update === undefined) return tested;
-  if (tested !== 0) log(`The live tier exited with ${tested}. The report names each run that differs. The recordings come from a matching run only.`);
   const launched = Array.from({ length: plan.count }, (_, index) => plan.first + index);
-  return copyRecordings({ entryId: plan.entryId, corpusDir, runsDir: plan.dir, runs: launched, log, error });
+  const copied = copyRecordings({ entryId: plan.entryId, corpusDir, runsDir: plan.dir, runs: launched, log, error });
+  if (tested === 0) return copied === null ? 1 : 0;
+  const what = copied === null ? "It copied no recording" : `It copied the recordings of ${basename(copied)}`;
+  error(`The live tier exited with ${tested}: at least one run failed or differs from the baseline. The report names each one. ${what}, but the exit code stays ${tested}.`);
+  return tested;
 }
 
 function readJsonFile(path, what) {

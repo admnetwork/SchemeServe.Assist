@@ -13,7 +13,7 @@
 //   an earlier run, or a missing file, refuses the run.
 // The replay recorder checks at its start that each request still gives its stored hash.
 
-import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, renameSync as fsRenameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const RECORDINGS = "recordings";
@@ -102,8 +102,10 @@ export function matchingRun({ entryId, runsDir, baseline, runs }) {
 }
 
 // Copies the recordings of the first matching run into <corpusDir>/<entryId>/recordings/, in place of the old ones. It
-// gives the run folder and the names of the copied files. With no matching run it throws, and changes no file.
-export function updateRecordings({ entryId, corpusDir, runsDir, runs }) {
+// gives the run folder and the names of the copied files. With no matching run it throws, and changes no file. fs can
+// give another renameSync, so that a test can make a rename fail.
+export function updateRecordings({ entryId, corpusDir, runsDir, runs, fs = {} }) {
+  const renameSync = fs.renameSync ?? fsRenameSync;
   const entryDir = join(corpusDir, entryId);
   if (!existsSync(join(entryDir, "entry.json"))) throw new Error(`No corpus entry ${entryId} in ${corpusDir}.`);
   const baseline = readJson(join(entryDir, "baseline.json"));
@@ -114,13 +116,24 @@ export function updateRecordings({ entryId, corpusDir, runsDir, runs }) {
     const reasons = rejected.map((item) => `- ${item.name}: ${item.reason}`).join("\n");
     throw new Error(`No run matches the baseline of ${entryId}, so no recording changed.\n${reasons}`);
   }
-  // Copy to a new folder first, then swap it in, so that a failed copy leaves the old recordings.
+  // Copy to a new folder first. Then move the old folder aside, move the new one in, and only then delete the old one. A
+  // failed copy or a failed move leaves the old recordings in place (review O1).
   const target = join(entryDir, RECORDINGS);
   const next = join(entryDir, `.${RECORDINGS}-next`);
+  const previous = join(entryDir, `.${RECORDINGS}-previous`);
   rmSync(next, { recursive: true, force: true });
+  rmSync(previous, { recursive: true, force: true });
   const names = recordingNames(run);
   cpSync(join(run, RECORDINGS), next, { recursive: true, filter: (source) => source === join(run, RECORDINGS) || names.some((name) => source === join(run, RECORDINGS, name)) });
-  rmSync(target, { recursive: true, force: true });
-  renameSync(next, target);
+  const hadOld = existsSync(target);
+  try {
+    if (hadOld) renameSync(target, previous);
+    renameSync(next, target);
+  } catch (failure) {
+    if (hadOld && !existsSync(target) && existsSync(previous)) fsRenameSync(previous, target);
+    rmSync(next, { recursive: true, force: true });
+    throw failure;
+  }
+  rmSync(previous, { recursive: true, force: true });
   return { from: run, files: names, rejected };
 }
