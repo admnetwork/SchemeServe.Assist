@@ -392,6 +392,19 @@ describe("Export rules, endorsements, and lookups", () => {
     expect(summary).toContain("SchemeServe gives no marker for a deleted parameter");
   });
 
+  // Slice 7 Task 19: with a scheme open, the rules card of the export opens the rules view. While the rules view shows,
+  // no card has a Rules control.
+  it("opens the rules view from the Rules control of the rules card, and shows no Rules control in the rules view", async () => {
+    await readRules();
+    const context = within(screen.getByRole("region", { name: "Context" }));
+    const card = context.getByText("Rules, each read by id", { selector: ".source-row__name" }).closest("li")!;
+    fireEvent.click(within(card).getByRole("button", { name: "Rules" }));
+    await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
+    const cards = within(screen.getByRole("list", { name: "Sources" }));
+    expect(cards.getByText("Rules", { selector: ".source-row__name" })).toBeTruthy();
+    expect(cards.queryByRole("button", { name: "Rules" })).toBeNull();
+  });
+
   it("lists an excluded lookup as not held, and leaves it out of the files", async () => {
     await readRules();
     await proposalPanel().findByText("The cut holds 10 units in 4 batches.");
