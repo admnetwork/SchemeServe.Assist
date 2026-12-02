@@ -50,12 +50,27 @@ describe("projectsOf", () => {
   });
 });
 
+// The env that the wrangler child gets. Playwright 1.64.1 starts the web server with
+// { ...DEFAULT_ENVIRONMENT_VARIABLES, ...process.env, ...webServer.env } (review O1 of Task 29), so a name that the
+// web server env leaves out still comes from process.env. Only a name set to "" in webServer.env is blank.
+function childEnv(inherited: Record<string, string>, server: { env: Record<string, string> }): Record<string, string> {
+  return { ...inherited, ...server.env };
+}
+
+function cloudflareValues(env: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => name.startsWith("CLOUDFLARE_")));
+}
+
 describe("webServerOf", () => {
-  it("runs wrangler.toml with --local and no Cloudflare value or token for pnpm e2e", () => {
-    const server = webServerOf({ PATH: "/usr/bin", CLOUDFLARE_API_TOKEN: "inherited", CLOUDFLARE_ACCOUNT_ID: "x", ASSIST_E2E_LIVE_TOKEN: TOKEN }, { port: 8791, token: undefined, worker: false });
+  it("runs wrangler.toml with --local and blanks each inherited Cloudflare value and the token for pnpm e2e", () => {
+    const inherited = { PATH: "/usr/bin", CLOUDFLARE_API_TOKEN: "inherited", CLOUDFLARE_ACCOUNT_ID: "x", ASSIST_E2E_LIVE_TOKEN: TOKEN };
+    const server = webServerOf(inherited, { port: 8791, token: undefined, worker: false });
     expect(server.command).toBe("../node_modules/.bin/wrangler dev --config wrangler.toml --local --ip 127.0.0.1 --port 8791 --infer-origin-from-routes=false");
-    expect(Object.keys(server.env).filter((name) => name.startsWith("CLOUDFLARE_"))).toEqual([]);
-    expect(JSON.stringify(server)).not.toContain(TOKEN);
+    const child = childEnv(inherited, server);
+    expect(cloudflareValues(child)).toEqual({ CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "" });
+    expect(child.ASSIST_E2E_LIVE_TOKEN).toBe("");
+    expect(JSON.stringify(child)).not.toContain(TOKEN);
+    expect(JSON.stringify(child)).not.toContain("inherited");
     expect(server.env).toMatchObject({ PATH: "/usr/bin", WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true" });
   });
 
@@ -67,13 +82,18 @@ describe("webServerOf", () => {
   });
 
   it("runs wrangler.live.toml with remote bindings in record mode, and gives the token in the env only", () => {
-    const server = webServerOf(LIVE_ENV, { port: 8791, token: TOKEN, worker: false });
+    const server = webServerOf({ ...LIVE_ENV, CLOUDFLARE_API_BASE_URL: "https://example.invalid" }, { port: 8791, token: TOKEN, worker: false });
+    expect(cloudflareValues(childEnv({ ...LIVE_ENV, CLOUDFLARE_API_BASE_URL: "https://example.invalid" }, server))).toEqual({
+      CLOUDFLARE_API_TOKEN: TOKEN,
+      CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+      CLOUDFLARE_API_BASE_URL: "",
+    });
     expect(server.command).toBe(
       "../node_modules/.bin/wrangler dev --config wrangler.live.toml --ip 127.0.0.1 --port 8791 --infer-origin-from-routes=false --var E2E_AI_MODE:record --var E2E_RECORDER_URL:http://127.0.0.1:8792",
     );
     expect(server.command).not.toContain(TOKEN);
     expect(server.env).toMatchObject({ CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: ACCOUNT, XDG_CONFIG_HOME: XDG });
-    expect(server.env).not.toHaveProperty("ASSIST_E2E_LIVE_TOKEN");
+    expect(server.env.ASSIST_E2E_LIVE_TOKEN).toBe("");
   });
 
   it("stops record mode with no token in the main process, before a browser starts", () => {
@@ -126,7 +146,8 @@ describe("the config of pnpm e2e", () => {
     expect(process.env.ASSIST_E2E_AI_MODE ?? "").toBe("");
     const server = Array.isArray(config.webServer) ? config.webServer[0] : config.webServer;
     expect(server?.command).toContain("--config wrangler.toml --local ");
-    expect(Object.keys(server?.env ?? {}).filter((name) => name.startsWith("CLOUDFLARE_"))).toEqual([]);
+    const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+    expect(Object.values(cloudflareValues(childEnv(inherited, { env: server?.env ?? {} }))).every((value) => value === "")).toBe(true);
     for (const project of config.projects ?? []) {
       expect(matches(project.testMatch, "/e2e/tests/ingest/live.spec.ts") && !matches(project.testIgnore, "/e2e/tests/ingest/live.spec.ts"), project.name).toBe(false);
     }

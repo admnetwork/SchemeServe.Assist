@@ -39,7 +39,7 @@ function layout(): { packageDir: string; corpusDir: string; gitCommonDir: string
 type Call = { command: string; args: string[]; env: Record<string, string | undefined> };
 
 function deps(overrides: Partial<LiveDeps> & { token?: string | null } = {}): { deps: LiveDeps; calls: Call[]; errors: string[]; logs: string[]; lookups: number[] } {
-  const { packageDir, corpusDir, gitCommonDir } = layout();
+  const { packageDir, corpusDir, gitCommonDir, root } = layout();
   const calls: Call[] = [];
   const errors: string[] = [];
   const logs: string[] = [];
@@ -54,6 +54,9 @@ function deps(overrides: Partial<LiveDeps> & { token?: string | null } = {}): { 
       return token;
     },
     gitCommonDir: () => gitCommonDir,
+    // The fake checkout ignores inputs/ only, as the .gitignore of the repo does.
+    workTreeRoots: () => [root],
+    isIgnored: (workTree, path) => path.startsWith(join(workTree, "inputs") + "/"),
     now: () => new Date(2026, 11, 2, 9, 30),
     packageDir,
     corpusDir,
@@ -160,6 +163,50 @@ describe("mainLive", () => {
     expect(await mainLive(noInputs.deps)).toBe(1);
     expect(noInputs.errors.join("\n")).toMatch(/inputs/);
     expect(noInputs.calls).toEqual([]);
+  });
+
+  it("leaves the reporter and the test settings of the parent env out of the env of Playwright (review O2)", async () => {
+    const { deps: live, calls } = deps({ env: { PATH: "/usr/bin", PW_TEST_REPORTER: "blob", PWTEST_BLOB_DO_NOT_REMOVE: "1", PLAYWRIGHT_HTML_OPEN: "never" } });
+    expect(await mainLive(live)).toBe(0);
+    const env = calls[1]?.env ?? {};
+    expect(Object.keys(env).filter((name) => name === "PW_TEST_REPORTER" || name.startsWith("PWTEST_"))).toEqual([]);
+    expect(env.PLAYWRIGHT_HTML_OPEN).toBe("never");
+    expect(calls[1]?.args.some((arg) => arg.startsWith("--reporter") || arg === "--ui")).toBe(false);
+  });
+
+  it("refuses ASSIST_E2E_RUNS_DIR inside a work tree unless git ignores it (review O9)", async () => {
+    const inside = deps();
+    const root = join(inside.deps.gitCommonDir(), "..");
+    const tracked = { ...inside.deps, env: { ...inside.deps.env, ASSIST_E2E_RUNS_DIR: join(root, "docs", "runs") } };
+    expect(await mainLive(tracked)).toBe(1);
+    expect(inside.errors.join("\n")).toMatch(/ASSIST_E2E_RUNS_DIR.*git does not ignore/);
+    expect(inside.calls).toEqual([]);
+    expect(existsSync(join(root, "docs"))).toBe(false);
+
+    const ignored = deps();
+    const ignoredRoot = join(ignored.deps.gitCommonDir(), "..");
+    expect(await mainLive({ ...ignored.deps, env: { ...ignored.deps.env, ASSIST_E2E_RUNS_DIR: join(ignoredRoot, "inputs", "other-runs") } })).toBe(0);
+
+    const outside = deps();
+    expect(await mainLive({ ...outside.deps, env: { ...outside.deps.env, ASSIST_E2E_RUNS_DIR: join(folder(), "runs") } })).toBe(0);
+  });
+
+  it("checks a path with the work tree that holds it most closely, such as a worktree inside the primary checkout", async () => {
+    const nested = deps();
+    const root = join(nested.deps.gitCommonDir(), "..");
+    const worktree = join(root, ".claude", "worktrees", "w1");
+    const asked: string[] = [];
+    const live: LiveDeps = {
+      ...nested.deps,
+      env: { ...nested.deps.env, ASSIST_E2E_RUNS_DIR: join(worktree, "inputs", "runs") },
+      workTreeRoots: () => [root, worktree],
+      isIgnored: (workTree, path) => {
+        asked.push(workTree);
+        return path.startsWith(join(workTree, "inputs") + "/");
+      },
+    };
+    expect(await mainLive(live)).toBe(0);
+    expect(asked).toEqual([worktree]);
   });
 
   it("does not run Playwright when the build fails, and gives its exit code", async () => {

@@ -40,22 +40,35 @@ describe("livePlanOf", () => {
 });
 
 describe("runVerdict", () => {
-  const all = { attempts: 4, recorded: 4, failed: 0 };
+  const all = { attempts: 4, recorded: 4, failed: 0, stray: 0 };
 
   it("is complete when the review opened, the signature was read, and each call that started was recorded", () => {
     expect(runVerdict({ calls: all, reviewOpen: true, signature: SIGNATURE })).toEqual({ complete: true, reason: null });
   });
 
   it("is incomplete when a model call failed, and names the count", () => {
-    expect(runVerdict({ calls: { attempts: 4, recorded: 3, failed: 1 }, reviewOpen: true, signature: SIGNATURE })).toEqual({ complete: false, reason: "1 model call failed and recorded nothing" });
+    expect(runVerdict({ calls: { attempts: 4, recorded: 3, failed: 1, stray: 0 }, reviewOpen: true, signature: SIGNATURE })).toEqual({ complete: false, reason: "1 model call failed and recorded nothing" });
   });
 
   it("is incomplete when a call started and was neither recorded nor failed", () => {
-    expect(runVerdict({ calls: { attempts: 4, recorded: 3, failed: 0 }, reviewOpen: true, signature: SIGNATURE }).complete).toBe(false);
+    expect(runVerdict({ calls: { attempts: 4, recorded: 3, failed: 0, stray: 0 }, reviewOpen: true, signature: SIGNATURE }).complete).toBe(false);
+  });
+
+  it("is incomplete when a call of an earlier run ended in this run (review R1)", () => {
+    expect(runVerdict({ calls: { ...all, stray: 1 }, reviewOpen: true, signature: SIGNATURE })).toEqual({ complete: false, reason: "1 model call of an earlier run ended during this run" });
+  });
+
+  it("is incomplete when the counts changed while the review was copied (review O6)", () => {
+    expect(runVerdict({ calls: all, callsAfterCopy: all, reviewOpen: true, signature: SIGNATURE })).toEqual({ complete: true, reason: null });
+    expect(runVerdict({ calls: all, callsAfterCopy: { ...all, attempts: 5 }, reviewOpen: true, signature: SIGNATURE })).toEqual({
+      complete: false,
+      reason: "a model call started or ended while the review was copied",
+    });
+    expect(runVerdict({ calls: all, callsAfterCopy: null, reviewOpen: true, signature: SIGNATURE }).complete).toBe(false);
   });
 
   it("is incomplete with no model call, no review, no signature, or no counts", () => {
-    expect(runVerdict({ calls: { attempts: 0, recorded: 0, failed: 0 }, reviewOpen: true, signature: SIGNATURE }).complete).toBe(false);
+    expect(runVerdict({ calls: { attempts: 0, recorded: 0, failed: 0, stray: 0 }, reviewOpen: true, signature: SIGNATURE }).complete).toBe(false);
     expect(runVerdict({ calls: all, reviewOpen: false, signature: null }).reason).toBe("the review did not open");
     expect(runVerdict({ calls: all, reviewOpen: true, signature: null }).reason).toBe("the signature could not be read");
     expect(runVerdict({ calls: null, reviewOpen: true, signature: SIGNATURE }).complete).toBe(false);
@@ -65,7 +78,7 @@ describe("runVerdict", () => {
 describe("the run folder", () => {
   it("gives back run.json, signature.json, and the recordings of a run", () => {
     const dir = join(folder(), "run-2");
-    const file: RunFile = { version: 1, entry: "presentation", run: 2, complete: true, reason: null, calls: { attempts: 1, recorded: 1, failed: 0 } };
+    const file: RunFile = { version: 1, entry: "presentation", run: 2, complete: true, reason: null, calls: { attempts: 1, recorded: 1, failed: 0, stray: 0 } };
     writeRunFile(dir, file, SIGNATURE);
     mkdirSync(join(dir, "recordings"));
     writeFileSync(join(dir, "recordings", "extract-facts-1111-1.json"), JSON.stringify({ version: 1, key: { id: "extract-facts||1111", kind: "extract-facts", hash: "1111" }, sequence: 1, reply: "r" }));

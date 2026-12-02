@@ -67,6 +67,20 @@ describe("liveReport", () => {
     expect(firstDifferingCall(a, b)).toEqual({ id: EXTRACT, sequence: 1, how: "reply" });
   });
 
+  it("puts the page reads first, because the vision pass runs before the extract call (review O3)", () => {
+    const READ = "read-page||5555";
+    const a = recordings({ ...SAME, [READ]: "page" });
+    const b = recordings({ ...SAME, [READ]: "other page", [EXTRACT]: "other" });
+    expect(firstDifferingCall(a, b)).toEqual({ id: READ, sequence: 1, how: "reply" });
+  });
+
+  it("shows no repaired-text count for a signature with no info", () => {
+    const { info: _info, ...withoutInfo } = BASE;
+    const report = liveReport({ entryId: "presentation", baseline: BASE, runs: [run("run-1", BASE), run("run-2", withoutInfo as Signature)] });
+    expect(report.text).toContain("Repaired texts (information only): run-1 0.");
+    expect(report.text).not.toContain("undefined");
+  });
+
   it("gives a call that only one run made when no shared call differs", () => {
     const a = recordings(SAME);
     const b = recordings({ [EXTRACT]: "facts", [MAP_A]: "map a", [MAP_B]: "map b", "choose-option||5555": "clef" });

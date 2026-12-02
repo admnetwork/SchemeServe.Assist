@@ -97,7 +97,7 @@ describe("recordingAi and the call counts", () => {
     const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
     const call = await modelCallOf(extractFactsBody());
     await recordingAi(new FakeAi([{ reply: choicesReply('{"facts":[]}') }]), new URL(recorder.url)).run(call.model, call.inputs);
-    expect(recorder.status()).toEqual({ attempts: 1, recorded: 1, failed: 0 });
+    expect(recorder.status()).toEqual({ attempts: 1, recorded: 1, failed: 0, stray: 0 });
   });
 
   it("counts a failed real call as started and failed, with no recording", async () => {
@@ -106,7 +106,7 @@ describe("recordingAi and the call counts", () => {
     const call = await modelCallOf(extractFactsBody());
     const failure = Object.assign(new Error("synthetic platform error"), { status: 503 });
     await expect(recordingAi(new FakeAi([{ error: failure }]), new URL(recorder.url)).run(call.model, call.inputs)).rejects.toBe(failure);
-    expect(recorder.status()).toEqual({ attempts: 1, recorded: 0, failed: 1 });
+    expect(recorder.status()).toEqual({ attempts: 1, recorded: 0, failed: 1, stray: 0 });
     expect(readdirSync(out)).toEqual([]);
   });
 
@@ -116,5 +116,59 @@ describe("recordingAi and the call counts", () => {
     const real = new FakeAi([{ reply: choicesReply('{"facts":[]}') }]);
     await expect(recordingAi(real, new URL(recorder.url)).run(call.model, call.inputs)).rejects.toThrow(/recorder refused/);
     expect(real.calls).toEqual([]);
+  });
+});
+
+// Review R1 of Task 29: a call of run n that ends after the reset of run n+1 is a stray. Its recording does not go into
+// the folder of run n+1, and it does not count as a recorded call of run n+1.
+describe("recordingAi and a call that ends after the next reset", () => {
+  function deferred(): { ai: { run: (model: string, inputs: Record<string, unknown>) => Promise<unknown> }; started: Promise<void>; settle: (outcome: { reply: unknown } | { error: unknown }) => void } {
+    let settle: (outcome: { reply: unknown } | { error: unknown }) => void = () => {};
+    let begin: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    const ai = {
+      run: () =>
+        new Promise<unknown>((resolve, reject) => {
+          settle = (outcome) => ("reply" in outcome ? resolve(outcome.reply) : reject(outcome.error));
+          begin();
+        }),
+    };
+    return { ai, started, settle: (outcome) => settle(outcome) };
+  }
+
+  async function reset(recorder: Recorder, run: number): Promise<void> {
+    await fetch(`${recorder.url}/reset`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ run }) });
+  }
+
+  it("counts a late reply as a stray, and writes no file into the folder of the next run", async () => {
+    const out = folder();
+    const recorder = await started({ mode: "record", outDir: out, port: 0 });
+    await reset(recorder, 1);
+    const call = await modelCallOf(extractFactsBody());
+    const slow = deferred();
+    const pending = recordingAi(slow.ai, new URL(recorder.url)).run(call.model, call.inputs);
+    await slow.started;
+    await reset(recorder, 2);
+    slow.settle({ reply: choicesReply('{"facts":[]}') });
+    await pending;
+    expect(recorder.status()).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 1 });
+    expect(readdirSync(join(out, "run-2", "recordings"))).toEqual([]);
+    expect(readdirSync(join(out, "run-1", "recordings"))).toEqual([]);
+  });
+
+  it("counts a late failure as a stray, not as a failure of the next run", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0 });
+    await reset(recorder, 1);
+    const call = await modelCallOf(extractFactsBody());
+    const slow = deferred();
+    const failure = new Error("synthetic platform error");
+    const pending = recordingAi(slow.ai, new URL(recorder.url)).run(call.model, call.inputs);
+    await slow.started;
+    await reset(recorder, 2);
+    slow.settle({ error: failure });
+    await expect(pending).rejects.toBe(failure);
+    expect(recorder.status()).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 1 });
   });
 });
