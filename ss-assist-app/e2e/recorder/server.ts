@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { callKey, canonicalJson, partHashes, type CallKey, type ModelCall, type PartHashes } from "./key";
+import { callKey, canonicalJson, partHashes, requestHash, type CallKey, type ModelCall, type PartHashes } from "./key";
 import { STALE_PREFIX, staleReport, type RecordedCall } from "./stale";
 
 // The recorder of the e2e tests (slice 5 Task 28, plan "One recorder for record and replay"). It is a Node HTTP server
@@ -24,7 +24,8 @@ export const RECORDING_VERSION = 1;
 
 export type RecordingFile = { version: 1; key: CallKey; parts: PartHashes; sequence: number; request: ModelCall; reply: unknown };
 
-export type RecorderOptions = { mode: "record"; outDir: string; port?: number } | { mode: "replay"; recordingsDirs: readonly string[]; port?: number };
+// maxBodyBytes is the largest request body. The default is MAX_BODY_BYTES. A test sets a small value.
+export type RecorderOptions = ({ mode: "record"; outDir: string } | { mode: "replay"; recordingsDirs: readonly string[] }) & { port?: number; maxBodyBytes?: number };
 
 export type Recorder = { url: string; port: number; misses(): string[]; stop(): Promise<void> };
 
@@ -52,20 +53,21 @@ class HttpError extends Error {
   }
 }
 
-function readBody(request: IncomingMessage): Promise<unknown> {
+// A body larger than maxBytes gets 413. The recorder reads the rest of the body and drops it, so that the client gets the
+// answer and not a reset connection.
+function readBody(request: IncomingMessage, maxBytes: number): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     request.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(new HttpError(413, "The body is too large."));
-        request.destroy();
-        return;
-      }
-      chunks.push(chunk);
+      if (size <= maxBytes) chunks.push(chunk);
     });
     request.on("end", () => {
+      if (size > maxBytes) {
+        reject(new HttpError(413, "The body is too large."));
+        return;
+      }
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
       } catch {
@@ -112,22 +114,37 @@ export function recordingFileName(key: CallKey, sequence: number): string {
   return `${safe(key.kind)}${unit}-${key.hash.slice(0, 16)}-${sequence}.json`;
 }
 
+function isCallKey(value: unknown): value is CallKey {
+  return (
+    isObject(value) &&
+    typeof value.kind === "string" &&
+    typeof value.hash === "string" &&
+    typeof value.id === "string" &&
+    (value.unit === undefined || typeof value.unit === "string")
+  );
+}
+
+function isPartHashes(value: unknown): value is PartHashes {
+  return isObject(value) && Object.values(value).every((hash) => typeof hash === "string");
+}
+
+// The recordings of each folder. At load the recorder checks only that the request still gives the stored hash. It keeps
+// the stored kind, unit, and parts for the stale report, so a change to key.ts or to a schema name does not stop the
+// start. file names the recording by its path in its folder, and the folder.
 async function readRecordings(dirs: readonly string[]): Promise<(RecordingFile & { file: string })[]> {
   const recordings: (RecordingFile & { file: string })[] = [];
   for (const dir of dirs) {
     for (const name of readdirSync(dir).filter((file) => file.endsWith(".json")).sort()) {
-      const file = join(dir, name);
-      const value: unknown = JSON.parse(readFileSync(file, "utf8"));
-      if (!isObject(value) || value.version !== RECORDING_VERSION || typeof value.sequence !== "number" || !("reply" in value)) {
-        throw new Error(`The recording ${file} is not a recording of version ${RECORDING_VERSION}.`);
+      const path = join(dir, name);
+      const value: unknown = JSON.parse(readFileSync(path, "utf8"));
+      if (!isObject(value) || value.version !== RECORDING_VERSION || typeof value.sequence !== "number" || !("reply" in value) || !isCallKey(value.key) || !isPartHashes(value.parts)) {
+        throw new Error(`The recording ${path} is not a recording of version ${RECORDING_VERSION}.`);
       }
       const call = modelCallOf(value.request);
-      try {
-        const checked = await checkedKey(call, value.key, value.parts);
-        recordings.push({ version: RECORDING_VERSION, ...checked, sequence: value.sequence, request: call, reply: value.reply, file: name });
-      } catch {
-        throw new Error(`The key or the parts of the recording ${file} do not match its request.`);
+      if ((await requestHash(call)) !== value.key.hash) {
+        throw new Error(`The recording ${path} is stale or edited: its request does not give its stored hash. Record it again.`);
       }
+      recordings.push({ version: RECORDING_VERSION, key: value.key, parts: value.parts, sequence: value.sequence, request: call, reply: value.reply, file: `${name} in ${dir}` });
     }
   }
   return recordings;
@@ -135,6 +152,7 @@ async function readRecordings(dirs: readonly string[]): Promise<(RecordingFile &
 
 export async function startRecorder(options: RecorderOptions): Promise<Recorder> {
   const counts = new Map<string, number>();
+  const maxBodyBytes = options.maxBodyBytes ?? MAX_BODY_BYTES;
   let misses: string[] = [];
 
   // Replay mode: the replies of each key in the order of their sequence numbers.
@@ -195,10 +213,12 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     if (!isLoopback(request.socket.remoteAddress)) throw new HttpError(403, "The recorder answers on loopback only.");
     if (request.headers.origin !== undefined) throw new HttpError(403, "The recorder refuses a request from a browser page.");
+    // A DNS rebinding page sends its own host name. The recorder answers only to its own address.
+    if (request.headers.host !== `127.0.0.1:${port}`) throw new HttpError(403, "The recorder answers only to the host 127.0.0.1 and its port.");
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-    if (request.method === "POST" && path === "/record") return send(response, 201, await record(await readBody(request)));
+    if (request.method === "POST" && path === "/record") return send(response, 201, await record(await readBody(request, maxBodyBytes)));
     if (request.method === "POST" && path === "/replay") {
-      const result = replay(await readBody(request));
+      const result = replay(await readBody(request, maxBodyBytes));
       return result.status === 200 ? send(response, 200, { reply: result.reply }) : send(response, 409, { stale: result.stale });
     }
     if (request.method === "GET" && path === "/misses") return send(response, 200, { misses });
@@ -211,6 +231,8 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
     throw new HttpError(404, "Not found.");
   }
 
+  // The port that the server listens on. It is set after listen, before the first request.
+  let port = 0;
   const server: Server = createServer((request, response) => {
     handle(request, response).catch((error: unknown) => {
       const status = error instanceof HttpError ? error.status : 500;
@@ -226,7 +248,7 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
       resolve();
     });
   });
-  const port = (server.address() as AddressInfo).port;
+  port = (server.address() as AddressInfo).port;
 
   return {
     url: `http://127.0.0.1:${port}`,

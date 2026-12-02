@@ -91,9 +91,11 @@ function withoutKey(record: Record<string, unknown>, key: string): Record<string
   return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
 }
 
-// The settings of a chat call: the model, each input except the messages, and the options.
+// The settings of a chat call: the model, each input except the messages, the options, and each field of a message
+// other than role and content. So a change to such a field, such as a name, changes a part too.
 function chatSettings(call: ModelCall): unknown {
-  return { model: call.model, inputs: withoutKey(call.inputs, "messages"), options: call.options };
+  const messageFields = messagesOf(call)?.map((message) => withoutKey(withoutKey(message as Record<string, unknown>, "role"), "content"));
+  return { model: call.model, inputs: withoutKey(call.inputs, "messages"), options: call.options, messageFields };
 }
 
 function systemAndUser(messages: Message[]): { system: string; user: unknown } | undefined {
@@ -198,10 +200,15 @@ export async function partHashes(call: ModelCall): Promise<PartHashes> {
   return hashes;
 }
 
+// The hash of the whole call: the model, the inputs, and the options.
+export function requestHash(call: ModelCall): Promise<string> {
+  return sha256Hex(canonicalJson({ model: call.model, inputs: call.inputs, options: call.options }));
+}
+
 export async function callKey(call: ModelCall): Promise<CallKey> {
   const kind = callKind(call);
   const unit = kind === "map-submission" ? mapSubmissionUnit(call) : undefined;
-  const hash = await sha256Hex(canonicalJson({ model: call.model, inputs: call.inputs, options: call.options }));
+  const hash = await requestHash(call);
   return { kind, ...(unit === undefined ? {} : { unit }), hash, id: `${kind}|${unit ?? ""}|${hash}` };
 }
 
