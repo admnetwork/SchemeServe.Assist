@@ -18,22 +18,29 @@ export const SCHEME_CARD_TEXT = {
   showReads: "Show reads it from SchemeServe.",
   lookups: "Show lists the lookups that the question set names, with no read. Then Show reads the rows of one lookup.",
   noLookup: "The question set names no lookup.",
-  setUnread: "Assist cannot list the lookups, because it cannot read the question set.",
+  setUnread: "Assist cannot list the lookups, because the question set does not parse.",
 } as const;
 
 type Card = { source: ViewableSource; note: string; show: boolean };
+
+// The line of the Lookups card. With no parsed set, Assist cannot list the lookups.
+function lookupNote(set: QuestionSet | undefined, count: number): string {
+  if (set === undefined) return SCHEME_CARD_TEXT.setUnread;
+  return count === 0 ? SCHEME_CARD_TEXT.noLookup : SCHEME_CARD_TEXT.lookups;
+}
 
 // The cards of one open scheme, in order. The lookups come from the parsed set, with no request. The set holds no
 // lookup names, so each lookup has the name "" and its row shows the id.
 function cardsOf(schemeId: number, environment: EnvironmentName, set: QuestionSet | undefined): Card[] {
   const card = (name: string, path: string): Card => ({ source: { name, environment, path }, note: SCHEME_CARD_TEXT.showReads, show: true });
   const lookups = set === undefined ? [] : lookupIdsOfSet(set).map((id) => ({ id, name: "" }));
-  const lookupNote = set === undefined ? SCHEME_CARD_TEXT.setUnread : lookups.length === 0 ? SCHEME_CARD_TEXT.noLookup : SCHEME_CARD_TEXT.lookups;
   return [
     card("Insurers", `/insurers?schemes=${schemeId}`),
     card("Rules", rulesPath(schemeId)),
     card("Endorsements", endorsementLibraryPath(schemeId)),
-    { source: { name: "Lookups", environment, path: "/datalookups/{id}", records: lookups }, note: lookupNote, show: lookups.length > 0 },
+    // "/datalookups/{id}" is the path of many lookup reads by id, as export gives it. With its records, viewerOf gives
+    // the "lookups" viewer, which lists the records with no request and opens the row viewer of each lookup.
+    { source: { name: "Lookups", environment, path: "/datalookups/{id}", records: lookups }, note: lookupNote(set, lookups.length), show: lookups.length > 0 },
     card("Document templates", documentTemplatesPath(schemeId)),
   ];
 }
@@ -47,7 +54,7 @@ export function SchemeConfigCards({ schemeId, environment, set }: { schemeId: nu
     return kind !== undefined && (debug || !DEBUG_ONLY_KINDS.has(kind.kind));
   });
   return (
-    <ul className="source-list scheme-source__cards" aria-label="Scheme configuration">
+    <ul className="source-list" aria-label="Scheme configuration">
       {shown.map(({ source, note, show }) => (
         <li key={source.name} className="source-row" aria-label={source.name}>
           <div className="source-row__head">
