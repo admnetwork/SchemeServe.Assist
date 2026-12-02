@@ -25,12 +25,15 @@ import { withoutAnsweredSince, withoutLeftPlay, type DryRun, type InvalidQuestio
 import {
   choiceOptionsOf,
   localDate,
+  plainAnswers,
   quoteAnswers,
   ratingFigureNames,
+  sourcedAnswers,
   type DraftAnswer,
   type Initialise,
   type QuoteAnswer,
   type QuoteDraft,
+  type SourcedAnswer,
 } from "../../domain/quote/quote-answers";
 import { inPlayDraft } from "../../domain/quote/quote-proposal";
 import { expiryLeftOut, leftOutNames, requestCover, requestFitsStart, requestIssues, type RequestIssue } from "../../domain/quote/quote-request";
@@ -163,6 +166,8 @@ export type QuoteInput = {
   schemeId: number;
   initialise: readonly QuoteAnswer[];
   body: readonly QuoteAnswer[];
+  // The answers of body with their sources (Task 35). The copy of the review lists them. body is plainAnswers of them.
+  sourcedBody: readonly SourcedAnswer[];
   draft: QuoteDraft;
   cover: Partial<Record<CoverField, string>>;
   key: string;
@@ -632,10 +637,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     return loaded ? inPlayDraft(loaded.set, defaults, merged, quoteType) : merged;
   }, [unmarked, draft, derivedClosed, loaded, defaults, quoteType]);
   // The body of the check. For an adjustment: the defaults, then the case's answers, then the draft (spec A13).
-  const body = useMemo(
-    () => (loaded ? quoteAnswers(loaded.initialise.answers, overCase(base, sendDraft), { today, ratingFigures: loaded.ratingFigures, choiceOptions }) : []),
+  // sourcedBody gives each answer with its source, for the copy of the review (Task 35). body is the same answers
+  // without the sources, so the copy and the request cannot differ.
+  const sourcedBody = useMemo(
+    () => (loaded ? sourcedAnswers(loaded.initialise.answers, overCase(base, sendDraft), { today, ratingFigures: loaded.ratingFigures, choiceOptions }) : []),
     [loaded, base, sendDraft, today, choiceOptions],
   );
+  const body = useMemo(() => plainAnswers(sourcedBody), [sourcedBody]);
   // The answers as one text, to tell whether a result is for the current answers. It stays in memory only.
   const key = useMemo(() => JSON.stringify(body), [body]);
   const invalid = useMemo(
@@ -725,6 +733,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       schemeId: loaded.initialise.schemeId,
       initialise: loaded.initialise.answers,
       body,
+      sourcedBody,
       draft: sendDraft,
       cover: dates,
       key,
@@ -763,7 +772,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       if (adjust.purpose === "adjustment" && fromRequest.expiryDate !== undefined && !expiryLeftOut(leftOut)) input.adjustment.expiryDate = fromRequest.expiryDate;
     }
     return input;
-  }, [loaded, submission, request, cover, body, sendDraft, key, openCount, openFacts, openRequestIssues, today, leftOut, issuesOfRequest]);
+  }, [loaded, submission, request, cover, body, sourcedBody, sendDraft, key, openCount, openFacts, openRequestIssues, today, leftOut, issuesOfRequest]);
 
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {

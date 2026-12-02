@@ -84,12 +84,17 @@ export type DroppedFact = { quote: string; value: string; label?: string };
 // label when the model gave one. The review shows it as information only. It stays in memory only.
 export type RepairedFact = { before: string; after: string; label?: string };
 
+// The reason that code dropped a quote of the model (Task 35): the quote check of the Worker, or the quote check of the
+// browser. Both drop a fact whose quote is not in the submission.
+export type DropReason = "worker-check" | "browser-check";
+export type DropCount = { reason: DropReason; count: number };
+
 // One model call of the job, for the method badges. label is fixed text with names of the set only. dropped is the
 // count of dropped facts. droppedFacts lists each dropped fact that has a quote and a value. merged is the count of the
-// copies of a fact that code removed (Task 9ad). repairedFacts lists each fact whose broken encoding code repaired, and
+// copies of a fact that code removed (Task 9ad). drops gives the count of dropped facts by reason (Task 35). repairedFacts lists each fact whose broken encoding code repaired, and
 // repaired is the count of the texts of a unit reply that code repaired. Each is absent when code repaired nothing.
 export type MappingCall =
-  | { kind: "extract"; model: string; task: "extract-facts"; durationMs: number; facts: number; dropped: number; merged: number; droppedFacts: DroppedFact[]; repairedFacts?: RepairedFact[] }
+  | { kind: "extract"; model: string; task: "extract-facts"; durationMs: number; facts: number; dropped: number; merged: number; drops: DropCount[]; droppedFacts: DroppedFact[]; repairedFacts?: RepairedFact[] }
   | {
       kind: "unit";
       unitId: string;
@@ -274,18 +279,20 @@ export function repairedText(calls: readonly MappingCall[]): string | null {
 }
 
 // The reply of extract-facts, read strictly. Code checks each quote again, also each quote piece, and drops a fact whose
-// quote is not in the submission. dropped counts each drop of the route and of the browser. droppedFacts lists each one
-// with a quote and a value. Code keeps one fact of each set of copies (mergeSameFacts). Null when the reply is not one
-// list of facts. repairedFacts lists each fact whose encoding the route repaired.
+// quote is not in the submission. dropped counts each drop of the route and of the browser, and drops counts them by
+// reason. droppedFacts lists each one with a quote and a value. Code keeps one fact of each set of copies
+// (mergeSameFacts). Null when the reply is not one list of facts. repairedFacts lists each fact whose encoding the route
+// repaired.
 export function readExtract(
   body: unknown,
   submission: string,
-): { facts: Fact[]; dropped: number; merged: number; droppedFacts: DroppedFact[]; repairedFacts: RepairedFact[]; model: string; durationMs: number } | null {
+): { facts: Fact[]; dropped: number; merged: number; drops: DropCount[]; droppedFacts: DroppedFact[]; repairedFacts: RepairedFact[]; model: string; durationMs: number } | null {
   if (!isObject(body) || !Array.isArray(body.facts) || !Array.isArray(body.dropped) || !isModel(body.model) || !isDuration(body.durationMs)) return null;
   const found = quoteMatcher(submission);
   const ids = new Set<string>();
   const facts: Fact[] = [];
-  let dropped = body.dropped.length;
+  const workerDrops = body.dropped.length;
+  let browserDrops = 0;
   const droppedFacts = body.dropped.flatMap((item: unknown) => {
     const fact = droppedFactOf(item);
     return fact === null ? [] : [fact];
@@ -301,7 +308,7 @@ export function readExtract(
     ids.add(id);
     const fact: Fact = { id, topic: "submission", label, value, source: "submission", ...read };
     if (!found(quotePieces(fact))) {
-      dropped += 1;
+      browserDrops += 1;
       // Review N1: with no label from the model, code gave the value or "Fact <n>" as the label (factsFromExtraction).
       // The note shows only a label of the model, so the value does not show twice.
       const codeLabel = label === value || /^Fact [1-9]\d*$/u.test(label);
@@ -312,7 +319,11 @@ export function readExtract(
   }
   // Task 9ad: a copy of a fact goes before the units map the facts, so no disposition names it. A copy is no drop.
   const kept = mergeSameFacts(facts, submission);
-  return { facts: kept, dropped, merged: facts.length - kept.length, droppedFacts, repairedFacts: repairedFactsOf(body.repaired), model: body.model, durationMs: body.durationMs };
+  const drops: DropCount[] = [
+    { reason: "worker-check", count: workerDrops },
+    { reason: "browser-check", count: browserDrops },
+  ];
+  return { facts: kept, dropped: workerDrops + browserDrops, merged: facts.length - kept.length, drops, droppedFacts, repairedFacts: repairedFactsOf(body.repaired), model: body.model, durationMs: body.durationMs };
 }
 
 // The reply of map-submission. dispositions is null when the route says that the model reply did not parse, when the
@@ -530,7 +541,7 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
     const fields = input.formFieldValues ?? 0;
     return { ok: false, text: fields > 0 ? MAPPING_TEXT.noFactsFromFields(fields) : MAPPING_TEXT.noFacts };
   }
-  calls.push({ kind: "extract", model: extract.model, task: "extract-facts", durationMs: extract.durationMs, facts: facts.length, dropped: extract.dropped, merged: extract.merged, droppedFacts: extract.droppedFacts, ...(extract.repairedFacts.length > 0 ? { repairedFacts: extract.repairedFacts } : {}) });
+  calls.push({ kind: "extract", model: extract.model, task: "extract-facts", durationMs: extract.durationMs, facts: facts.length, dropped: extract.dropped, merged: extract.merged, drops: extract.drops, droppedFacts: extract.droppedFacts, ...(extract.repairedFacts.length > 0 ? { repairedFacts: extract.repairedFacts } : {}) });
 
   const behaviour = setBehaviour(set, quoteType);
   const titles = new Map(behaviour.pages.map((page) => [page.pageId, page.title?.trim() || page.pageId]));
