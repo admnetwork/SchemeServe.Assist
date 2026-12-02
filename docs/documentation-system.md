@@ -52,7 +52,7 @@ timestamp: <ISO 8601> # date of last meaningful change
 
 Starter list — extend it as this project's docs grow, keeping tags consistent rather than inventing a near-duplicate:
 
-`architecture`, `api`, `adr`, `auth`, `cli`, `guide`, `patterns`, `permissions`, `reference`, `stack`, `standards`, `state`, `validation`
+`architecture`, `api`, `adr`, `auth`, `cli`, `guide`, `patterns`, `permissions`, `reference`, `stack`, `standards`, `state`, `testing`, `validation`
 
 ## Querying the docs
 
