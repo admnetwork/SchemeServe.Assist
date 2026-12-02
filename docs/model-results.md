@@ -29,6 +29,7 @@ timestamp: 2026-12-02T00:00:00Z
 - [E3 after Task 9n: 2026-11-30](#e3-after-task-9n-2026-11-30)
 - [E3 after Task 9p: 2026-11-30](#e3-after-task-9p-2026-11-30)
 - [E3 after Tasks 9q to 9ac and 18d to 18f: 2026-11-30](#e3-after-tasks-9q-to-9ac-and-18d-to-18f-2026-11-30)
+- [E3 repeat on main: 2026-12-02](#e3-repeat-on-main-2026-12-02)
 - [Vision read of wrapped-label pages: 2026-11-29 (watch only)](#vision-read-of-wrapped-label-pages-2026-11-29-watch-only)
 - [Choices](#choices)
 
@@ -648,6 +649,19 @@ One run at the effort high on `main` after the merge of Task 9ac (`11a69d62`, pr
 - The earlier runs on branches gave: 9t (`afa86cc3…`) 358 / 365 with 0 drops, and `main` at `02ecdfe` (same prompt as run 14) 356 / 365 with 2 drops. The run on 9r did not complete.
 - All 9 dropped quotes are rows of a claims table. In s2 the model wrote a column header and a cell as one quote ("Paid (£) | 3,465.00"), which is not in the text. In s6 the model quoted one table row twice in one quote, for 6 facts. Rule 10 (a label and a short value as one quote on one line) is the probable cause: in a table the label is the column header, on another line. Watch item: if it repeats, add to rule 10 that a table cell is quoted with its row, not with its column header.
 - Clef on the 23 items: 15 / 23 at the default effort, 13 / 23 with the flash model, about the same as before.
+
+## E3 repeat on main: 2026-12-02
+
+One run at the effort high on `main` at `988833cb`, with the same prompt hash as run 14 (`f28c0e4c…6be0`). No prompt changed after run 14. Task 9al (PR #2, not merged at the time of the run) changes the code check only, not the prompts. Raw results: `inputs/eval-runs/2026-12-02-e3-dev-high/`.
+
+| Run | Destinations | Values | Misfits clarified | Gates | Open left open | Quotes dropped |
+|---|---|---|---|---|---|---|
+| Run 14 (all) | 357 / 365 | 356 | 16 / 18 | 4 / 5 | 3 / 3 | 9 |
+| Run 15 (repeat) | 359 / 365 | 358 | 16 / 18 | 4 / 5 | 3 / 3 | 1 |
+
+- All 36 units completed on the first pass. No unit failed, and no resume was necessary.
+- 510 of 511 quotes are in the submission. The 9 claims-table drops of run 14 did not occur again. The watch item on rule 10 stays open, because the same prompt gave 9 drops in run 14 and 1 drop here.
+- Clef on the 23 items: 15 / 23 at the default effort (5 / 5 gates), and 12 / 23 with the flash model. At the threshold 0.80, Clef preselects 9 items and 8 are correct, the same as run 14.
 
 ## Vision read of wrapped-label pages: 2026-11-29 (watch only)
 
