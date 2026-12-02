@@ -590,6 +590,29 @@ A comparison with the final answers of the underwriter on the same real submissi
 
 Status: not started. Found in the second review of Task 9k (2026-11-29). Do not build it before Nic plans it.
 
+**Plan (Nic, 2026-12-02):** Nic chose the scope and the result of an unproven value.
+
+- **Scope.** The proof applies to a mapped value on a number, date, or text question, and on a cover date, when the value differs from the fact after the white-space fold. A choice or a Yes or No question keeps the option fit, the misfit, and Clef, because its value must be one of the options. The paths where code fills the value and the conversion keep their own checks: the "of which" remainder (Task 9k), the gate Yes (Task 9m), the name join (Task 9n), a condition answer (Task 9n), a split and a composite split (T9e), and a derived value (Task 9p).
+- **The closed set.** A value passes when code proves one of these against the fact value or one of its quote pieces:
+  1. Number: the value is a plain number (digits, an optional decimal part) that equals an amount of the text after code removes a currency sign or code, thousands separators, spaces, and a zero decimal part. A `k` or `m` after the amount multiplies it by 1,000 or 1,000,000. `isAmountOf` and `numberOf` in `conversions.ts` are the start.
+  2. Date: the value is `yyyy-MM-dd`, and the text holds one date that code reads as the same day: `d/M/yyyy` (UK order), `d-M-yyyy`, `d.M.yyyy`, `d Month yyyy` with a full or short month name, or `yyyy-MM-dd`. A two-digit year or an order that code cannot be sure of gives no proof.
+  3. Text: the value equals the text after a fold of case, white space, and punctuation at each end, or the value is a run of whole tokens of the text (`isTokenOf`).
+- **No proof.** The value does not go to the body. The fact gets a decision for the person, as a convention or a derived value does now: the row shows the fact, its quote, the model's value preselected, and the model's conversion text with the state "Not proved by code. Not accepted yet." The person accepts the value, or changes it. Until then the question has no answer, and the proposal blocks Confirm through the open decision. The old `missing-conversion` issue stays for a value that differs and has no conversion text.
+- **Code fills the conversion text of a proved value**, such as "Currency sign and thousands separators removed", so the review shows the proof of code, not the model's words.
+- **E3.** The agent runs E3 once after the merge, when no other test run is active, and records in `docs/model-results.md` how many decisions this adds and whether any proved value was wrong.
+
+**Acceptance criteria:**
+- [ ] Unit tests for each member of the closed set, and for values that it must refuse: "27000" for "£40,000", a date in an order that code cannot be sure of, a text value with a word that is not in the fact.
+- [ ] A computed number with any conversion text gives the decision, not an answer. Accept sends the value. A change sends the new value.
+- [ ] A proved value goes to the body with the conversion text of code.
+- [ ] A cover date that code cannot prove gives the decision and is not sent until accepted.
+- [ ] The choice and Yes or No paths and the code-filled paths are unchanged. Their tests still pass.
+
+**Verification:** `pnpm test`, `pnpm build`, then E3 as above. Manual: Nic maps one synthetic submission and checks the decision rows.
+**Dependencies:** none open.
+**Files likely touched:** `src/domain/ingest/conversions.ts`, `src/domain/ingest/check-mapping.ts`, the decision code in `src/domain/ingest/` and `src/ui/ingest/DecisionRow.tsx`, `src/ui/ingest/review-text.ts`, tests.
+**Estimated scope:** Medium to large. If it grows past 6 files, split the decision row into its own task.
+
 **Description:** A single mapped disposition whose value differs from its fact passes `checkMapping` when it has any conversion text (`checkMapped`). Only a value that differs and has no conversion gets `missing-conversion`. So a model can write a computed number, such as "27000" for a fact of "£40,000", with any text as the conversion, and the value passes. This path was on main before Task 9k.
 
 **Goal:** a closed set of conversions that code can prove, such as a currency sign and thousands commas removed, a date in another form, or a name in its parts. A value that differs from its fact passes only when code proves one conversion of the set. Any other value blocks, or goes to the person.

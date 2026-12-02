@@ -71,7 +71,7 @@ Slice 5 plan: section "Task 9k: Quote pieces on one line, and three map rules".
 
 #### Task 8: 9l, A closed set of conversions that code can prove
 
-Status: not started. Found in the second review of Task 9k (2026-11-29). Do not build it before Nic plans it.
+Status: planned by Nic on 2026-12-02. Building. Found in the second review of Task 9k (2026-11-29).
 
 Slice 5 plan: section "Task 9l: A closed set of conversions that code can prove".
 
