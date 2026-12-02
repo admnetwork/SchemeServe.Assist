@@ -427,6 +427,9 @@ describe("the manual form", () => {
     await (await checkStatus()).findByText("Invalid: 3 questions");
     expect(await contextPanel().findByText("Synthetic property types")).toBeTruthy();
     expect(contextPanel().getByText("Question set, new business")).toBeTruthy();
+    // Slice 7 Task 19: the cards of the set and of the lookup that the ingestion read have Show.
+    expect(contextPanel().getByRole("button", { name: "Show Question set, new business" })).toBeTruthy();
+    expect(contextPanel().getByRole("button", { name: "Show Synthetic property types" })).toBeTruthy();
     expect(contextPanel().queryByText(`Data lookup ${LOOKUP_ID}`)).toBeNull();
     expect(contextPanel().queryByText(`Question set ${QUESTION_SET_ID}`)).toBeNull();
   });

@@ -286,6 +286,9 @@ describe("Compare versions", () => {
     await compare();
     expect(reads(api, "/questionsets/305")).toHaveLength(1);
     expect(proposalPanel().getByText(`Changes from ${OLDER} to Published.`)).toBeTruthy();
+    // Slice 7 Task 19: each card of a set that the compare read has Show, also the set read by its id.
+    const sources = within(screen.getByRole("list", { name: "Sources" }));
+    expect(sources.getAllByRole("button", { name: /^Show Question set, / })).toHaveLength(2);
     expect(proposalPanel().getByRole("listitem", { name: "Change page: Shop details" })).toBeTruthy();
   });
 

@@ -766,6 +766,8 @@ describe("answers with question text", () => {
     const api = await openWithAnswers();
     expect(callsTo(api, PUBLISHED_PATH)).toHaveLength(1);
     expect(within(contextPanel().getByRole("list", { name: "Sources" })).getByText("Question set, published")).toBeTruthy();
+    // Slice 7 Task 19: the card of the set that the case read has Show.
+    expect(within(contextPanel().getByRole("list", { name: "Sources" })).getByRole("button", { name: "Show Question set, published" })).toBeTruthy();
   });
 
   it("uses the Published question set of the open scheme, and does not read it again", async () => {
