@@ -142,6 +142,7 @@ Known limits from the Task 29 review:
 - The baseline holds the signature only, not recordings. When all runs agree with each other but differ from the baseline, the report names the decision, but it cannot name a model call. It names the first differing call only between two runs (review O4).
 - The `presentation` entry mocks `POST /quote/{requestId}:validate-all` with a fixed `Valid` reply. So the live tier does not cover an `Invalid` reply, which can add decisions and late choose-option calls (review O8). An entry that needs that path gets its own mock.
 - A model call of an earlier run that reaches the recorder only after the next run's reset counts in the next run. The window is a few milliseconds, the counts stay balanced, and the signature does not change. At most one extra recording file lands in the next run folder (re-review nit 1).
+Result of the first live runs on `presentation` (2026-12-02): runs 4 to 6 were complete and gave 3 different signatures. Run 6 changed the Turnover decision from a conversion to a required answer. All 3 runs differed in the issues, the unused facts, and the worker-check drop count (2, 0, 4). The body and the mapped answers were equal. Nic kept the exact match of decision 4: the live tier measures drift and shows the diff of each run, and the replay tier is the stable gate.
 
 **Dependencies:** Tasks 35 and 28.
 **Files likely touched:** `e2e/tests/ingest/live.spec.ts`, `e2e/tasks/ingest/runIngestion.ts`, `e2e/helpers/report.ts`, `e2e/scripts/baseline.mjs`, `package.json`, `e2e/playwright.config.ts`.
