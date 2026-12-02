@@ -643,6 +643,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         quote={quoteWrite}
         adjustment={adjustmentOffer(cases.openCase, scheme.subject.schemeId)}
         renewal={renewalOffer(cases.openCase, scheme.subject.schemeId, renewable)}
+        caseId={cases.openCase?.caseId}
       />
     );
   } else if (view.kind === "export" && scheme.subject) {

@@ -82,10 +82,20 @@ export function quoteRequestRefusalText(refusal: QuoteRequestRefusal): string {
       return "The quote request must be one JSON object.";
     case "too-long":
       return `The quote request has more than ${LIMIT} characters.`;
-    case "case-later":
-      return "The body has a CaseId. Assist does not read adjustment and renewal bodies yet. Use a new business body with a SchemeId.";
-    case "no-scheme":
+    case "both-ids":
+      return "The body has a SchemeId and a CaseId. A new business body has a SchemeId only. An adjustment or a renewal body has a CaseId only.";
+    case "no-ids":
       return "The body has no SchemeId and no CaseId.";
+    case "pick-new-business":
+      return "The body has a SchemeId, so it is new business. Pick New business, then drop the body again.";
+    case "other-case":
+      return refusal.open === undefined
+        ? `The body is for case ${refusal.given}, and no case is open. Open case ${refusal.given}, then pick Adjustment or Renewal.`
+        : `The body is for case ${refusal.given}, but the open case is ${refusal.open}. Open case ${refusal.given}, then pick Adjustment or Renewal.`;
+    case "not-case-id":
+      return "The CaseId of the body is not a case id. Use a whole number.";
+    case "pick-case-purpose":
+      return `The body is for case ${refusal.caseId}, so it is an adjustment or a renewal. Pick Adjustment or Renewal, then drop the body again.`;
     case "other-scheme":
       return `The body is for scheme ${refusal.given}, but the open scheme is ${refusal.open}.`;
     case "not-scheme-id":
@@ -101,6 +111,13 @@ export function quoteRequestRefusalText(refusal: QuoteRequestRefusal): string {
     case "with-other-files":
       return "Drop a quote request on its own, with no other file.";
   }
+}
+
+// The refusal of a body for the open case when the drop offers no adjustment and no renewal. reason is the reason of
+// the off offer, or null when the drop has none.
+export function quoteRequestCaseOffText(caseId: number, reason: string | null): string {
+  const lead = `The body is for case ${caseId}, so it is an adjustment or a renewal. Assist offers no adjustment and no renewal of this case.`;
+  return reason === null ? lead : `${lead} ${reason}`;
 }
 
 const NO_SCHEME_OPEN = "Open a scheme before you drop a quote request.";
@@ -144,6 +161,8 @@ export type SubmissionDropProps = {
   onSubmission: (submission: Submission, mode: DropMode, purpose: Purpose) => void;
   // The open scheme. A quote request for another scheme is refused.
   schemeId?: number;
+  // The open case. An adjustment or a renewal body for another case is refused (quote request plan Task 25).
+  caseId?: number;
   // The adjustment purpose. Without it, the adjustment is off with no reason.
   adjustment?: AdjustmentOfferView;
   // The renewal purpose. Without it, the renewal is off with no reason.
@@ -155,7 +174,7 @@ export type SubmissionDropProps = {
   convert?: (file: File, kind: ConvertKind) => Promise<ConvertResult>;
 };
 
-export function SubmissionDrop({ schemeName, schemeId, onSubmission, onSample, convert, adjustment, renewal }: SubmissionDropProps) {
+export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onSample, convert, adjustment, renewal }: SubmissionDropProps) {
   const [converting, setConverting] = useState(false);
   const [over, setOver] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -210,21 +229,30 @@ export function SubmissionDrop({ schemeName, schemeId, onSubmission, onSample, c
     onSubmission(result.submission, mode, purpose);
   }
 
-  // A quote request: code reads the body against the open scheme. A refusal starts nothing. A body with a SchemeId is
-  // new business.
+  // A quote request: code reads the body against the open scheme, the open case, and the purpose. A refusal starts
+  // nothing. A body with a SchemeId is new business. A body with a CaseId is an adjustment or a renewal of the open case
+  // (Task 25), and starts with the purpose that the person picked.
   function takeRequest(submission: Submission): boolean {
     if (schemeId === undefined) {
       setRefusal(NO_SCHEME_OPEN);
       return false;
     }
-    const read = parseQuoteRequest(submission.text, { schemeId });
+    const read = parseQuoteRequest(submission.text, { schemeId, caseId, purpose });
     if (!read.ok) {
-      setRefusal(quoteRequestRefusalText(read.refusal));
+      setRefusal(caseOffRefusal(read.refusal) ?? quoteRequestRefusalText(read.refusal));
       return false;
     }
     setRefusal(null);
-    onSubmission({ ...submission, request: read.request }, "request", "new-business");
+    onSubmission({ ...submission, request: read.request }, "request", read.request.kind);
     return true;
+  }
+
+  // A body for the open case with Adjustment and Renewal both off (Task 25 review): the reason of the off offer, not
+  // "Pick Adjustment or Renewal". Null for another refusal, or when an offer is on.
+  function caseOffRefusal(refusal: QuoteRequestRefusal): string | null {
+    if (refusal.kind !== "pick-case-purpose" || adjustOffered || renewOffered) return null;
+    const reason = adjustment?.offered === false ? adjustment.reason : renewal?.offered === false ? renewal.reason : null;
+    return quoteRequestCaseOffText(refusal.caseId, reason);
   }
 
   // A bundle of files (Task 18f): each file is read, and the bundle becomes one submission.

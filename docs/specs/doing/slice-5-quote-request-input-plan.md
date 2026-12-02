@@ -123,6 +123,8 @@ Status: done. Commits `b2eb87a4` (RED), `3e2f97e7`, `dfb68cbf`. Run again stays 
 
 #### Task 25: Adjustment and renewal bodies
 
+Status: done. Commits `60aa4ca7` (RED), `20bf53c1`, `b28640d5`, `a15c830e`. Core reads `ExpiryDate` on an adjustment (`CaseRecordCreationService.cs:422`, `:2301-2304`), so Assist sends it, with the record's expiry as the before value and an issue when it is on or before the effective date. The readable `InceptionDate` of an adjustment body is the effective date as sent, with a non-blocking note when it is before today or before the start of the latest record. `ClientId` and `AgentId` on a case body give an issue with Leave out. A CaseId body with Adjustment and Renewal both off shows the reason of the off offer.
+
 **Description:** `parseQuoteRequest` accepts a body with `CaseId` and no `SchemeId`. The drop refuses it unless the purpose is Adjustment or Renewal and `CaseId` is the open case. The refusal says which case to open, or which purpose to pick. A body with both keys, or with neither, is refused. `start` runs with the `AdjustTarget` of the drop, so the before values come from the case. `requestIssues` adds the issue "Date on a renewal" for a renewal body with `InceptionDate` or `ExpiryDate`. An adjustment body's readable `InceptionDate` is the effective date.
 
 **Acceptance criteria:**

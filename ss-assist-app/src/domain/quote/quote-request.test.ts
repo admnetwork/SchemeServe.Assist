@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { SUBMISSION_MAX_CHARACTERS } from "../ingest/submission";
-import { leftOutNames, parseQuoteRequest, readCoverDate, requestCover, requestIssues, requestNote, type QuoteRequest } from "./quote-request";
+import { expiryLeftOut, leftOutNames, parseQuoteRequest, requestFitsStart, readCoverDate, requestCover, requestIssues, requestNote, type QuoteRequest } from "./quote-request";
 
 // Slice 5 Task 21: code reads the JSON body of a POST /quote/ call. Synthetic bodies only.
 
 const OPEN = { schemeId: 55 };
+const CASE_ID = 910001;
+// The open scheme, the open case, and the purpose that the person picked.
+const CASE_OPEN = (purpose: "new-business" | "adjustment" | "renewal") => ({ schemeId: 55, caseId: CASE_ID, purpose });
 
 function body(value: unknown): string {
   return JSON.stringify(value);
@@ -134,19 +137,90 @@ describe("parseQuoteRequest", () => {
       }
     });
 
-    it("when the body has a CaseId, because adjustment and renewal bodies come in a later task", () => {
-      expect(parseQuoteRequest(body({ CaseId: 910001, Answers: [] }), OPEN)).toEqual({ ok: false, refusal: { kind: "case-later" } });
-      expect(parseQuoteRequest(body({ caseid: 910001, SchemeId: 55, Answers: [] }), OPEN)).toEqual({ ok: false, refusal: { kind: "case-later" } });
+    it("when the body has both a SchemeId and a CaseId", () => {
+      expect(parseQuoteRequest(body({ caseid: 910001, SchemeId: 55, Answers: [] }), OPEN)).toEqual({ ok: false, refusal: { kind: "both-ids" } });
+      expect(parseQuoteRequest(body({ CaseId: 910001, SchemeId: 55, Answers: [] }), CASE_OPEN("adjustment"))).toEqual({ ok: false, refusal: { kind: "both-ids" } });
     });
 
     it("when the body has no SchemeId and no CaseId", () => {
-      expect(parseQuoteRequest(body({ Answers: [] }), OPEN)).toEqual({ ok: false, refusal: { kind: "no-scheme" } });
+      expect(parseQuoteRequest(body({ Answers: [] }), OPEN)).toEqual({ ok: false, refusal: { kind: "no-ids" } });
+      expect(parseQuoteRequest(body({ SchemeId: null, CaseId: null, Answers: [] }), CASE_OPEN("renewal"))).toEqual({ ok: false, refusal: { kind: "no-ids" } });
     });
 
     it("when the text is longer than the submission limit", () => {
       const padding = " ".repeat(SUBMISSION_MAX_CHARACTERS);
       expect(parseQuoteRequest(`${body(newBusiness())}${padding}`, OPEN)).toEqual({ ok: false, refusal: { kind: "too-long" } });
     });
+  });
+});
+
+// Slice 5 Task 25: the kind of the body and the purpose that the person picked.
+describe("the kind and the purpose", () => {
+  function caseBody(overrides: Record<string, unknown> = {}) {
+    return { CaseId: CASE_ID, Answers: [{ questionName: "RolloverYN", value: "Yes" }], ...overrides };
+  }
+
+  it("reads a body with CaseId and no SchemeId as an adjustment when the person picked Adjustment for the open case", () => {
+    const result = parseQuoteRequest(body(caseBody({ InceptionDate: "2026-12-01", ExpiryDate: "2027-09-30" })), CASE_OPEN("adjustment"));
+    expect(result).toEqual({
+      ok: true,
+      request: {
+        kind: "adjustment",
+        schemeId: 55,
+        caseId: CASE_ID,
+        answers: [{ questionName: "RolloverYN", value: "Yes" }],
+        nullNames: [],
+        cover: { inceptionDate: "2026-12-01", expiryDate: "2027-09-30" },
+      },
+    });
+  });
+
+  it("reads a body with CaseId and no SchemeId as a renewal when the person picked Renewal for the open case", () => {
+    const result = parseQuoteRequest(body(caseBody({ caseid: String(CASE_ID), CaseId: undefined })), CASE_OPEN("renewal"));
+    expect(result.ok && result.request).toMatchObject({ kind: "renewal", caseId: CASE_ID, answers: [{ questionName: "RolloverYN", value: "Yes" }] });
+  });
+
+  it("refuses a CaseId that is not the open case, and names both cases", () => {
+    expect(parseQuoteRequest(body(caseBody({ CaseId: 910099 })), CASE_OPEN("adjustment"))).toEqual({
+      ok: false,
+      refusal: { kind: "other-case", given: 910099, open: CASE_ID },
+    });
+  });
+
+  it("refuses a CaseId with no open case, and names the case to open", () => {
+    expect(parseQuoteRequest(body(caseBody()), { schemeId: 55, purpose: "adjustment" })).toEqual({ ok: false, refusal: { kind: "other-case", given: CASE_ID } });
+    expect(parseQuoteRequest(body(caseBody()), OPEN)).toEqual({ ok: false, refusal: { kind: "other-case", given: CASE_ID } });
+  });
+
+  it("refuses a body for the open case when the person picked New business, and says to pick Adjustment or Renewal", () => {
+    expect(parseQuoteRequest(body(caseBody()), CASE_OPEN("new-business"))).toEqual({ ok: false, refusal: { kind: "pick-case-purpose", caseId: CASE_ID } });
+  });
+
+  it("refuses a CaseId that is not a case id, and holds no value of the body", () => {
+    for (const value of ["case 1", "1.5", -4, 1.5, true, {}, ["910001"]]) {
+      expect(parseQuoteRequest(body(caseBody({ CaseId: value })), CASE_OPEN("adjustment"))).toEqual({ ok: false, refusal: { kind: "not-case-id" } });
+    }
+  });
+
+  it("refuses a body with a SchemeId when the person picked Adjustment or Renewal, and says to pick New business", () => {
+    expect(parseQuoteRequest(body(newBusiness()), CASE_OPEN("adjustment"))).toEqual({ ok: false, refusal: { kind: "pick-new-business" } });
+    expect(parseQuoteRequest(body(newBusiness()), CASE_OPEN("renewal"))).toEqual({ ok: false, refusal: { kind: "pick-new-business" } });
+  });
+
+  it("reads a new business body with a case open when the person picked New business", () => {
+    const result = parseQuoteRequest(body(newBusiness()), CASE_OPEN("new-business"));
+    expect(result.ok && result.request.kind).toBe("new-business");
+  });
+
+  it("keeps ClientId and AgentId of an adjustment or a renewal body as ids that Core does not use, and reads no id", () => {
+    for (const purpose of ["adjustment", "renewal"] as const) {
+      const result = parseQuoteRequest(body(caseBody({ ClientId: 700001, agentid: "x" })), CASE_OPEN(purpose));
+      expect(result.ok).toBe(true);
+      if (!result.ok) continue;
+      expect(result.request.unusedIds).toEqual(["clientId", "agentId"]);
+      expect(result.request).not.toHaveProperty("clientId");
+      expect(result.request).not.toHaveProperty("agentId");
+    }
   });
 });
 
@@ -247,6 +321,55 @@ describe("requestIssues", () => {
   });
 });
 
+// Slice 5 Task 25: a cover date on a renewal body, and ids that an adjustment or a renewal does not use.
+describe("the issues of an adjustment or a renewal body", () => {
+  function caseRequest(kind: "adjustment" | "renewal", extra: Partial<QuoteRequest> = {}): QuoteRequest {
+    return { kind, schemeId: 55, caseId: CASE_ID, answers: [answer("RolloverYN")], nullNames: [], cover: {}, ...extra };
+  }
+
+  it("gives a date-on-renewal issue for each cover date of a renewal body, readable or not, and no cover-date issue", () => {
+    const request = caseRequest("renewal", { cover: { inceptionDate: "2027-10-01", expiryDate: "soon" } });
+    expect(requestIssues(request, issueSet(), "renewal")).toEqual([
+      { key: "renewal-date:inceptionDate", kind: "renewal-date", field: "inceptionDate" },
+      { key: "renewal-date:expiryDate", kind: "renewal-date", field: "expiryDate" },
+    ]);
+  });
+
+  it("gives a date-on-renewal issue for a cover date of a renewal body that is not text", () => {
+    const result = parseQuoteRequest(body({ CaseId: CASE_ID, Answers: [], ExpiryDate: 20271001 }), CASE_OPEN("renewal"));
+    expect(result.ok && requestIssues(result.request, issueSet(), "renewal")).toEqual([{ key: "renewal-date:expiryDate", kind: "renewal-date", field: "expiryDate" }]);
+  });
+
+  it("gives no date-on-renewal issue for a renewal body with no cover date, or with a null one", () => {
+    expect(requestIssues(caseRequest("renewal"), issueSet(), "renewal")).toEqual([]);
+    const result = parseQuoteRequest(body({ CaseId: CASE_ID, Answers: [], InceptionDate: null }), CASE_OPEN("renewal"));
+    expect(result.ok && requestIssues(result.request, issueSet(), "renewal")).toEqual([]);
+  });
+
+  it("reads the cover dates of an adjustment body as for new business", () => {
+    const request = caseRequest("adjustment", { cover: { inceptionDate: "2026-12-01T00:00:00", expiryDate: "30/09/2027" } });
+    expect(requestIssues(request, issueSet(), "adjustment")).toEqual([{ key: "date:expiryDate", kind: "cover-date", field: "expiryDate" }]);
+    expect(requestCover(request)).toEqual({ inceptionDate: "2026-12-01" });
+  });
+
+  it("gives an issue for each id that Core's model for an adjustment or a renewal does not have", () => {
+    for (const purpose of ["adjustment", "renewal"] as const) {
+      const request = caseRequest(purpose, { unusedIds: ["clientId", "agentId"] });
+      expect(requestIssues(request, issueSet(), purpose)).toEqual([
+        { key: "unused:clientId", kind: "unused-id", field: "clientId", purpose },
+        { key: "unused:agentId", kind: "unused-id", field: "agentId", purpose },
+      ]);
+      // Leave out on such an issue leaves out no answer.
+      expect(leftOutNames(requestIssues(request, issueSet(), purpose), new Set(["unused:clientId", "unused:agentId"]))).toEqual([]);
+    }
+  });
+
+  it("leaves out no answer for a left-out date-on-renewal issue", () => {
+    const request = caseRequest("renewal", { cover: { inceptionDate: "2027-10-01" } });
+    expect(leftOutNames(requestIssues(request, issueSet(), "renewal"), new Set(["renewal-date:inceptionDate"]))).toEqual([]);
+  });
+});
+
 describe("a cover date that is not text", () => {
   it("gives a cover-date issue, and the date is not sent", () => {
     for (const value of [20261208, true, {}, ["2026-12-08"]]) {
@@ -283,5 +406,50 @@ describe("readCoverDate", () => {
 
   it("reads no date that the calendar does not have", () => {
     for (const value of ["2026-02-30", "2026-13-01", "2026-00-10", "2026-12-32T00:00:00"]) expect(readCoverDate(value)).toBeNull();
+  });
+});
+
+// The points of the review of Task 25.
+describe("the expiry order of an adjustment body", () => {
+  function adjustmentOf(cover: QuoteRequest["cover"]): QuoteRequest {
+    return { kind: "adjustment", schemeId: 55, caseId: CASE_ID, answers: [], nullNames: [], cover };
+  }
+
+  it("gives an issue for an ExpiryDate on or before the InceptionDate", () => {
+    const issues = requestIssues(adjustmentOf({ inceptionDate: "2026-12-01", expiryDate: "2026-11-01" }), issueSet(), "adjustment", "2026-11-15");
+    expect(issues).toEqual([{ key: "expiry-order:expiryDate", kind: "expiry-order", expiry: "2026-11-01", from: "2026-12-01" }]);
+    expect(requestIssues(adjustmentOf({ inceptionDate: "2026-12-01", expiryDate: "2026-12-01" }), issueSet(), "adjustment", "2026-11-15")).toHaveLength(1);
+    expect(leftOutNames(issues, new Set(["expiry-order:expiryDate"]))).toEqual([]);
+    expect(expiryLeftOut(new Set(["expiry-order:expiryDate"]))).toBe(true);
+    expect(expiryLeftOut(new Set())).toBe(false);
+  });
+
+  it("compares with today when the body has no InceptionDate", () => {
+    expect(requestIssues(adjustmentOf({ expiryDate: "2026-12-02" }), issueSet(), "adjustment", "2026-12-02")).toEqual([
+      { key: "expiry-order:expiryDate", kind: "expiry-order", expiry: "2026-12-02", from: "2026-12-02" },
+    ]);
+    expect(requestIssues(adjustmentOf({ expiryDate: "2027-09-30" }), issueSet(), "adjustment", "2026-12-02")).toEqual([]);
+  });
+
+  it("gives no issue for an ExpiryDate after the InceptionDate, or on a new business body", () => {
+    expect(requestIssues(adjustmentOf({ inceptionDate: "2026-12-01", expiryDate: "2027-09-30" }), issueSet(), "adjustment", "2026-12-02")).toEqual([]);
+    expect(requestIssues(requestOf([], { inceptionDate: "2026-12-01", expiryDate: "2026-11-01" }), issueSet(), "new-business", "2026-11-15")).toEqual([]);
+  });
+});
+
+describe("requestFitsStart", () => {
+  const adjustment: QuoteRequest = { kind: "adjustment", schemeId: 55, caseId: CASE_ID, answers: [], nullNames: [], cover: {} };
+  const newBusinessRequest: QuoteRequest = { kind: "new-business", schemeId: 55, answers: [], nullNames: [], cover: {} };
+
+  it("fits a body of the same kind and case", () => {
+    expect(requestFitsStart(adjustment, { purpose: "adjustment", caseId: CASE_ID })).toBe(true);
+    expect(requestFitsStart(newBusinessRequest, { purpose: "new-business" })).toBe(true);
+  });
+
+  it("does not fit another kind or another case, so the start stops", () => {
+    expect(requestFitsStart(adjustment, { purpose: "renewal", caseId: CASE_ID })).toBe(false);
+    expect(requestFitsStart(adjustment, { purpose: "adjustment", caseId: 910099 })).toBe(false);
+    expect(requestFitsStart(adjustment, { purpose: "new-business" })).toBe(false);
+    expect(requestFitsStart(newBusinessRequest, { purpose: "adjustment", caseId: CASE_ID })).toBe(false);
   });
 });

@@ -369,13 +369,37 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     const attach = file === null ? undefined : { fileName: file.name, bytes: file.content.size, visibleToAgentsAndClients: visible };
     if (quote.adjustment?.purpose === "renewal") {
       const { caseId, caseRecordId, changes, inceptionQuestions } = quote.adjustment;
-      const value: RenewalInput = { caseId, caseRecordId, changes, inceptionQuestions, checkedAt: check.at, openDecisions: quote.openDecisions, openFacts: quote.openFacts };
+      const value: RenewalInput = {
+        caseId,
+        caseRecordId,
+        changes,
+        inceptionQuestions,
+        checkedAt: check.at,
+        openDecisions: quote.openDecisions,
+        openFacts: quote.openFacts,
+        openRequestIssues: quote.openRequestIssues,
+      };
       if (attach !== undefined) value.attach = attach;
       return { kind: "renewal", input: value };
     }
     if (quote.adjustment !== undefined) {
-      const { caseId, caseRecordId, changes, inceptionQuestions } = quote.adjustment;
-      const value: AdjustmentInput = { caseId, caseRecordId, changes, effectiveDate, inceptionQuestions, checkedAt: check.at, openDecisions: quote.openDecisions, openFacts: quote.openFacts };
+      const { caseId, caseRecordId, changes, inceptionQuestions, expiryDate, recordInception, recordExpiry, today, expiryOrderOpen } = quote.adjustment;
+      const value: AdjustmentInput = {
+        caseId,
+        caseRecordId,
+        changes,
+        effectiveDate,
+        inceptionQuestions,
+        checkedAt: check.at,
+        openDecisions: quote.openDecisions,
+        openFacts: quote.openFacts,
+        openRequestIssues: quote.openRequestIssues,
+        recordInception,
+        recordExpiry,
+        today,
+        expiryOrderOpen,
+      };
+      if (expiryDate !== undefined) value.expiryDate = expiryDate;
       if (attach !== undefined) value.attach = attach;
       return { kind: "adjustment", input: value };
     }

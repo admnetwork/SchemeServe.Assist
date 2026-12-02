@@ -418,6 +418,15 @@ describe("createAdjustment", () => {
     expect(body).toEqual({ caseId: 910001, answers, inceptionDate: "2026-12-01" });
   });
 
+  // Quote request plan Task 25: Core sets the ExpiryDate of an adjustment on the new record (CRCS:422, :2301-2304).
+  it("adds expiryDate only when it is given, and refuses one that is not a real date", async () => {
+    const { api, fake } = client(() => json(200, adjustmentReply()));
+    await createAdjustment(api, { ...adjustment, expiryDate: "2027-09-30" });
+    expect(JSON.parse(String(fake.calls[0]!.init.body))).toEqual({ caseId: 910001, answers, expiryDate: "2027-09-30" });
+    expect(await createAdjustment(api, { ...adjustment, expiryDate: "2027-02-30" })).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(1);
+  });
+
   it("refuses an effective date that is not a real yyyy-MM-dd date and sends nothing", async () => {
     const { api, fake } = client(() => json(200, adjustmentReply()));
     expect(await createAdjustment(api, { ...adjustment, inceptionDate: "1 Dec 2026" })).toEqual({ ok: false, kind: "bad-path" });
