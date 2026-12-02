@@ -140,6 +140,14 @@ describe("the e2e Worker configs", () => {
   });
 });
 
+describe("the browser of the corpus projects", () => {
+  it("runs in UTC, so the local date follows from the clock of the entry on each machine", () => {
+    const projects = (config.projects ?? []).filter((project) => project.name?.startsWith("chromium-"));
+    expect(projects.length).toBeGreaterThan(0);
+    for (const project of projects) expect(project.use?.timezoneId, project.name).toBe("UTC");
+  });
+});
+
 describe("the config of pnpm e2e", () => {
   // The config as Playwright loads it. The vitest run sets no ASSIST_E2E_AI_MODE.
   it("leaves live.spec.ts out and runs wrangler.toml with --local", () => {

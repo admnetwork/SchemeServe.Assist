@@ -24,8 +24,11 @@ test("When the person drops the submission of the entry, Then the page runs on t
   await ingestion.openDrop(entry);
   await ingestion.dropSubmission(entry);
 
+  const local = await page.evaluate(() => ({ zone: Intl.DateTimeFormat().resolvedOptions().timeZone, date: new Date().toLocaleDateString("en-CA") }));
   const first = await page.evaluate(() => Date.now());
   const later = await page.evaluate(() => new Promise<number>((resolve) => setTimeout(() => resolve(Date.now()), 200)));
+  // The project runs the browser in UTC, so the local date that the UI reads is the date of the clock on each machine.
+  expect(local).toEqual({ zone: "UTC", date: entry.clock.slice(0, 10) });
   expect(new Date(first).toISOString().slice(0, 10)).toBe(entry.clock.slice(0, 10));
   expect(first).toBeGreaterThanOrEqual(Date.parse(entry.clock));
   expect(later - first).toBeGreaterThanOrEqual(150);

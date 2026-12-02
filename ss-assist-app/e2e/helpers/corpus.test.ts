@@ -33,4 +33,9 @@ describe("the clock of a corpus entry", () => {
     expect(() => readEntry(copyOfPresentation((entry) => delete entry.clock))).toThrow(/clock/);
     expect(() => readEntry(copyOfPresentation((entry) => (entry.clock = "15 January 2026")))).toThrow(/clock/);
   });
+
+  it("refuses a clock that is not a real time, such as 30 February or 24:00", () => {
+    expect(() => readEntry(copyOfPresentation((entry) => (entry.clock = "2026-02-30T09:00:00Z")))).toThrow(/clock/);
+    expect(() => readEntry(copyOfPresentation((entry) => (entry.clock = "2026-01-15T24:00:00Z")))).toThrow(/clock/);
+  });
 });
