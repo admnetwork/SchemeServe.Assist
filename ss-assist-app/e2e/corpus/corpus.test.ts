@@ -6,14 +6,16 @@ import { CORPUS_BUILDERS } from "./builders";
 
 // The synthetic corpus of the e2e tests is generated from builders in code (slice 5 Task 26). This test checks that each
 // committed file is equal to the output of its builder, and that an entry has no generated file that its builder does
-// not give. transcript.txt is not generated here: the browser gives it (pnpm e2e:transcript).
+// not give. transcript.txt is not generated here: the browser gives it (pnpm e2e:transcript). baseline.json comes from a
+// live run that Nic approves (pnpm e2e:baseline), and recordings/ from that run (Task 30).
 // `pnpm e2e:corpus` sets ASSIST_E2E_WRITE_CORPUS=1. Then this test writes the files and checks nothing.
 
 const corpusDir = dirname(fileURLToPath(import.meta.url));
 const write = process.env.ASSIST_E2E_WRITE_CORPUS === "1";
 
 // Files of an entry that no builder gives.
-const NOT_GENERATED = new Set(["transcript.txt"]);
+const NOT_GENERATED = new Set(["transcript.txt", "baseline.json"]);
+const NOT_GENERATED_DIRS = ["recordings"];
 
 function listFiles(dir: string, prefix = ""): string[] {
   return readdirSync(join(dir, prefix), { withFileTypes: true }).flatMap((item) =>
@@ -39,7 +41,7 @@ describe("the synthetic corpus", () => {
         expect(readFileSync(file).equals(expected), `${entryId}/${path} differs from its builder. Run pnpm e2e:corpus.`).toBe(true);
       }
       if (write) return;
-      const extra = listFiles(entryDir).filter((path) => !(path in files) && !NOT_GENERATED.has(path));
+      const extra = listFiles(entryDir).filter((path) => !(path in files) && !NOT_GENERATED.has(path) && !NOT_GENERATED_DIRS.some((dir) => path.startsWith(`${dir}/`)));
       expect(extra, `${entryId} has files that no builder gives`).toEqual([]);
     });
   }
