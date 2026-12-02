@@ -1016,6 +1016,11 @@ The viewers use the rules of Task 9af of slice 5. Show reads the source again wi
 
 **Estimated scope:** Medium. If a list route does not give the fields above, the task records the fact from Core with file and line, and shows the fields that the route gives.
 
+**Facts from Core (2026-12-02):**
+- A rule has no name (`SchemeServe.RulesApi/Models/Rule.cs:21-42`). The rules card shows the summary of each rule in words.
+- The rules list has no paging. The query has no Skip or Size (`RulesController.cs:28-44`, `RulesSearch.cs:5-13`). The rules card reads the list once and keeps at most 1,000 rules. It shows 50 rules a page from memory.
+- The rules, endorsements, and templates cards show the insurer as its id, such as "Insurer 41", or "Any insurer" for 0. The cards do not read the insurer names.
+
 ### Checkpoint: Complete
 - [ ] Every success criterion of the spec is met.
 - [ ] Tests pass offline. No test calls SchemeServe.
