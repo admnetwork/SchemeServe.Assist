@@ -67,6 +67,9 @@ export type Signature = {
   visionPages: number[];
   drops: SignatureDrop[];
   failedUnits: SignatureFailedUnit[];
+  // The count of the texts of the model replies whose broken encoding code repaired (Task 9ag). 0 when the copy has no
+  // such line.
+  repairedTexts: number;
 };
 
 // The kind of each label of the copy (KIND_LABEL in src/ui/ingest/DecisionRow.tsx). The test keeps the two equal.
@@ -79,6 +82,7 @@ export const KIND_LABELS: Readonly<Record<string, string>> = {
   Derived: "derive",
   "Of which": "of-which",
   Answers: "answers",
+  Conversion: "conversion",
 };
 
 // The states of an open decision, with the period of the copy (STATUS_TEXT and DECISION_TEXT.modelChose).
@@ -91,6 +95,7 @@ export const STATES: readonly string[] = [
   "Accepted.",
   "Changed by you.",
   "The model read the tick box. Code cannot prove it. Not accepted yet.",
+  "Not proven by code. Not accepted yet.",
 ];
 
 // The source of each mark of the Done group (DONE_SOURCE in src/ui/ingest/review-text.ts).
@@ -102,6 +107,8 @@ const VALUE_SOURCES: readonly (readonly [RegExp, ValueSource])[] = [
   [/^(.*) \(Clef, \d+%\)$/su, "clef"],
   [/^(.*) \(worked out by code\)$/su, "code"],
   [/^(.*) \(the model's reading, not proven by code\)$/su, "model"],
+  // The model's value of a Conversion decision (Task 9l). The kind tells it from a tick reading.
+  [/^(.*) \(the model's value, not proven by code\)$/su, "model"],
   [/^(.*) \(convention, not accepted\)$/su, "convention"],
   [/^(.*) \(convention\)$/su, "convention"],
 ];
@@ -117,6 +124,7 @@ const SECTIONS = [
   "Mapped facts",
   "Not relevant and replaced",
   "Dropped facts",
+  "Repaired facts",
 ] as const;
 
 type Section = (typeof SECTIONS)[number] | "head";
@@ -124,7 +132,7 @@ type Section = (typeof SECTIONS)[number] | "head";
 // The kinds of line that each section can hold, for the error of a line that the parser cannot read.
 const EXPECTED: Record<Section, string> = {
   head: "a section title",
-  Sources: "a file, a page not read, the vision pages, the extract counts, or a failed unit",
+  Sources: "a file, a page not read, the vision pages, the extract counts, the count of repaired texts, or a failed unit",
   Decisions: "a decision or a line of a decision",
   Done: "a closed decision or one of its answers",
   "Facts with an issue": "a fact with an issue",
@@ -133,6 +141,7 @@ const EXPECTED: Record<Section, string> = {
   "Mapped facts": "a page, a mapped fact, or a fact from a closed decision",
   "Not relevant and replaced": "a fact that is not relevant or replaced",
   "Dropped facts": "a dropped fact",
+  "Repaired facts": "a repaired fact",
 };
 
 // The issue messages that the copy can show: each message of messageOf in src/domain/ingest/check-mapping.ts,
@@ -151,6 +160,7 @@ export const ISSUE_MESSAGES: readonly string[] = [
   "Core's check does not ask this question for this quote type.",
   "The value does not have the shape that the question takes.",
   "The value differs from the fact, and no conversion says why.",
+  "Code cannot prove the conversion of the model. Accept the value, or enter another.",
   "The value differs from the part of the fact that its conversion names.",
   "The value joins two names with t/a or trading as. Code cannot prove the join from the facts.",
   'The value is the whole amount, but the submission states an "of which" part of it right after. Take the part out, or answer the question yourself.',
@@ -233,6 +243,11 @@ export const LINE = {
   // The quote and the value are lazy, so the first state marker after them is the state. The reason is model text.
   unused: /^- .*?: "(.*?)"(?: \(line .*?\))?\.(?: Value: (.*?)\.)? State: (Replaced|Not relevant|Not in play)\. Reason: .*$/u,
   dropped: /^- .*?: ".*"\. Value: .*?\. Reason: .*$/u,
+  // The count of the repaired texts of the model replies (repairedText in src/ui/ingest/mapping-run.ts).
+  repairedCount: /^- Assist repaired the encoding of (\d+) texts? in the model replies\.$/u,
+  // A repaired fact: the label, and the quote before and after the repair. All three are model text, and the count line
+  // of the Sources gives the count, so the signature leaves the line out.
+  repaired: /^- .*?: ".*" repaired to ".*"\.$/u,
 } as const;
 
 // The name in "text (Name)", else the whole text. Use it only where the copy always gives the name.
@@ -287,7 +302,7 @@ function answersName(item: { name: string; answers: SignatureAnswer[]; facts?: s
 // The signature of the copy of a facts review.
 export function signatureOf(reviewText: string): Signature {
   const lines = reviewText.replace(/\r\n/gu, "\n").replace(/\n$/u, "").split("\n");
-  const signature: Signature = { decisions: [], done: [], bodyAnswers: [], decided: [], issues: [], unused: [], notRead: [], visionPages: [], drops: [], failedUnits: [] };
+  const signature: Signature = { decisions: [], done: [], bodyAnswers: [], decided: [], issues: [], unused: [], notRead: [], visionPages: [], drops: [], failedUnits: [], repairedTexts: 0 };
   const drops = new Map<string, number>();
   // The numbers of the closed decisions, and each decided fact with its line, for the check after the parse.
   const doneNumbers = new Map<number, SignatureDone>();
@@ -332,6 +347,7 @@ export function signatureOf(reviewText: string): Signature {
           drops.set(DROP_REASONS.merged, (drops.get(DROP_REASONS.merged) ?? 0) + Number(found[2]));
           return;
         }
+        if ((found = match(LINE.repairedCount))) return void (signature.repairedTexts += Number(found[1]));
         if ((found = match(LINE.unit))) return void signature.failedUnits.push({ kind: found[1] ?? "", pages: found[2] ?? "" });
         if ((found = match(LINE.file))) {
           file = found[1] ?? "";
@@ -394,6 +410,9 @@ export function signatureOf(reviewText: string): Signature {
       // Each dropped fact has its line here. The Extract line of the Sources gives the count.
       case "Dropped facts":
         return match(LINE.dropped) ? undefined : refuse();
+
+      case "Repaired facts":
+        return match(LINE.repaired) ? undefined : refuse();
 
       default:
         return refuse();
@@ -499,6 +518,7 @@ function sortSignature(signature: Signature): Signature {
     visionPages: [...signature.visionPages].sort((a, b) => a - b),
     drops: [...signature.drops].sort(byKeys((item) => item.reason)),
     failedUnits: [...signature.failedUnits].sort(byKeys((item) => item.pages, (item) => item.kind)),
+    repairedTexts: signature.repairedTexts,
   };
 }
 
@@ -549,6 +569,7 @@ function entriesOf(signature: Signature): Map<string, Entry> {
     ...signature.visionPages.map((page) => ({ label: `Vision page ${page}`, rank: 7, fields: {} })),
     ...signature.drops.map((item) => ({ label: `Drops ${item.reason}`, rank: 8, fields: { count: String(item.count) } })),
     ...signature.failedUnits.map((item) => ({ label: `Failed unit, pages ${item.pages}`, rank: 9, fields: { kind: item.kind } })),
+    { label: "Repaired texts", rank: 10, fields: { count: String(signature.repairedTexts) } },
   ]);
 }
 

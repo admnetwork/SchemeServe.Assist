@@ -235,6 +235,55 @@ describe("signatureOf", () => {
     ]);
   });
 
+  // Task 9l: a value with a conversion that code cannot prove is a Conversion decision with the model's value.
+  it("holds a Conversion decision with the model's value, and names it in a diff", () => {
+    const base = run();
+    const conversion = (value: string): Run =>
+      withRow(base, "PolicyholderType", (row) => ({
+        ...row,
+        view: { ...row.view, kind: "conversion", status: "derived-chose", clef: null, derived: { value, computed: null, note: "Synthetic.", preselected: true, by: "model" } },
+      }));
+    const copy = text(conversion("Small business"));
+    expect(copy).toContain("Conversion: PolicyholderType (Policyholder type). State: Not proven by code. Not accepted yet. Value: Small business (the model's value, not proven by code).");
+    expect(signatureOf(copy).decisions).toContainEqual({
+      kind: "conversion",
+      name: "PolicyholderType",
+      state: "Not proven by code. Not accepted yet.",
+      value: "Small business",
+      source: "model",
+      facts: ["Policyholder type: Small business"],
+      choices: null,
+      message: null,
+      answers: [],
+    });
+    expect(diff(conversion("Small business"), conversion("Charity"))).toEqual(['Decision PolicyholderType: value "Small business" -> "Charity"']);
+    expect(diff(base, conversion("Micro Enterprise customer"))).toEqual([
+      'Decision PolicyholderType: kind "misfit" -> "conversion"',
+      'Decision PolicyholderType: state "Clef chose. Not accepted yet." -> "Not proven by code. Not accepted yet."',
+      'Decision PolicyholderType: source "clef" -> "model"',
+    ]);
+  });
+
+  // Task 9ag: the count of the repaired texts of the model replies is in the signature. The label and the quotes of a
+  // repaired fact are model text.
+  it("holds the count of repaired texts, and leaves out the label and the quotes of each repaired fact", () => {
+    const base = run();
+    const repaired = (before: string, unitTexts: number): Run => ({
+      ...base,
+      calls: base.calls.map((call) => {
+        if (call.kind === "extract") return { ...call, repairedFacts: [{ before, after: "Roof: café", label: "Roof" }] };
+        return call.kind === "unit" && call.unitId === "u1" ? { ...call, repaired: unitTexts } : call;
+      }),
+    });
+    const copy = text(repaired("Roof: cafÃ©", 2));
+    expect(copy).toContain("- Assist repaired the encoding of 3 texts in the model replies.");
+    expect(copy).toContain("Repaired facts\n- Roof:");
+    expect(signatureOf(copy).repairedTexts).toBe(3);
+    expect(signatureOf(text(base)).repairedTexts).toBe(0);
+    expect(signatureOf(text(repaired("Roof: cafÃƒÂ©", 2)))).toEqual(signatureOf(copy));
+    expect(diff(repaired("Roof: cafÃ©", 2), repaired("Roof: cafÃ©", 1))).toEqual(['Repaired texts: count "3" -> "2"']);
+  });
+
   it("holds the files and pages not read, the vision pages, the drop counts, and the failed units", () => {
     const signature = signatureOf(text(run()));
     expect(signature.notRead).toEqual([
@@ -252,7 +301,7 @@ describe("signatureOf", () => {
   it("follows the labels of the review", () => {
     expect(Object.keys(KIND_LABELS).sort()).toEqual(Object.values(KIND_LABEL).sort());
     expect(Object.values(KIND_LABELS).sort()).toEqual(Object.keys(KIND_LABEL).sort());
-    const shown = [...Object.values(STATUS_TEXT), DECISION_TEXT.modelChose].map((status) => (status.endsWith(".") ? status : `${status}.`));
+    const shown = [...Object.values(STATUS_TEXT), DECISION_TEXT.modelChose, DECISION_TEXT.unprovenChose].map((status) => (status.endsWith(".") ? status : `${status}.`));
     expect([...STATES].sort()).toEqual(shown.sort());
     expect(Object.keys(DONE_SOURCES).sort()).toEqual(Object.values(DONE_SOURCE).sort());
   });
