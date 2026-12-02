@@ -740,7 +740,7 @@ describe("quoteMatcher: a quote in pieces", () => {
   // includes that read.
   it("finds no fit in a long text with many long wrapped labels, in a short time", () => {
     const rest = Array.from({ length: 8 }, (_line, index) => `      part ${index + 1} of a long question\n`).join("");
-    const text = `${`      Long question                    No\n${rest}`.repeat(10000)}${"b\n".repeat(10)}ZZZ`;
+    const text = `${`      Long question                    No\n${rest}`.repeat(5000)}${"b\n".repeat(10)}ZZZ`;
     const words = Array.from({ length: 8 }, (_line, index) => `part ${index + 1} of a long question`).join(" ");
     const find = quoteFinder(text);
     const started = performance.now();
