@@ -1,0 +1,16 @@
+{
+  "openapi": {
+    "api": "ClientsApi",
+    "method": "GET",
+    "route": "/clients/",
+    "tag": "Clients"
+  },
+  "data": {
+    "skip": 0,
+    "size": 100,
+    "sortBy": null,
+    "sortDirection": "ASC",
+    "totalItemCount": 0,
+    "items": []
+  }
+}
