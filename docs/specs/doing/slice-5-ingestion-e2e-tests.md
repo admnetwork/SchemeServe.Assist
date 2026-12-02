@@ -212,6 +212,7 @@ Nic, 2026-12-02:
 5. Case 16837811 and case 16846058 are approved for agent use. An agent may run the replay tier and the live tier on both entries, and read their run folders. The data stays in `inputs/`. Each other real entry needs Nic's approval first.
 6. This spec only measures consistency. If the live tier shows real variance, a later spec tests a fixed seed or temperature 0 on GLM 5.3, with E3 and the live tier as evidence.
 7. The replay tier stops at the facts review. A later spec adds scripted choices for each decision, Confirm against a mock, and a check of the quote request body, after the baselines are stable.
+8. Nic, 2026-12-02 (Task 27): the review copy gets the items that the signature needs and that it lacked: the kind on each Done line, a "Body" section with every body answer, the file and checked state of each vision page, and the dropped quote counts (Task 27b). A parse error of the signature gives the line number and the expected line kind, never the line, because the line can hold case data.
 
 ## Open Questions
 
