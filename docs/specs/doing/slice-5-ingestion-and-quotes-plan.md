@@ -1721,7 +1721,7 @@ Status: done. Commits `2feba7c1` (RED), `c12635f1`, `c7b25689`. Review: approved
 
 #### Task 9al: Prove a value before code asks for a conversion, and offer an "of which" part to its question
 
-Status: done. Commits `8f59fbe1` (RED), `1bbf2e88`, `163a887e`. Review 1: fixed, re-review pending.
+Status: done. Commits `8f59fbe1` (RED), `1bbf2e88`, `163a887e`. Review 1: fixed. Re-review: fixed (R1 two-piece case, `5fcf81a6`).
 
 **Description:** In a run of a public house submission (a Heron case) on 2026-12-02, the line "Sum insured (£) 27,132" was followed by "Of which electronic equipment (£) 2,000". The model mapped the total to the trade contents question, and the "of which" logic of Tasks 9r and 9w made the decision 25132. The model mapped the part as "2000" with no conversion text. `checkMapped` raised `missing-conversion` before the proof of Task 9l ran, so 2000 never reached the electronic equipment question. The same cause blocked 9 other comma amounts in the run, such as "200,000" as "200000". When the model gave a conversion text, code proved the same kind of value. In other runs the model does not map the part to a number question at all, and the person must find the question and type the part.
 

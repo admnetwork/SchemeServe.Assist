@@ -353,7 +353,7 @@ Slice 5 plan: section "Task 9ai: Show the value that failed a form check, and th
 
 #### Task 40: 9al, Prove a value before code asks for a conversion, and offer an "of which" part to its question
 
-Status: done. Commits `8f59fbe1` (RED), `1bbf2e88`, `163a887e`. Review 1: fixed, re-review pending.
+Status: done. Commits `8f59fbe1` (RED), `1bbf2e88`, `163a887e`. Review 1: fixed. Re-review: fixed (R1 two-piece case, `5fcf81a6`).
 
 Slice 5 plan: section "Task 9al: Prove a value before code asks for a conversion, and offer an "of which" part to its question".
 
