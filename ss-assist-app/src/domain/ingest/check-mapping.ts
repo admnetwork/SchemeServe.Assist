@@ -1030,11 +1030,20 @@ function isJoinLike(fact: Fact, value: MappedValue): boolean {
   return typeof value === "string" && JOIN_MARKER.test(foldWhiteSpace(value)) && foldWhiteSpace(value) !== foldWhiteSpace(fact.value);
 }
 
+// True when the value is "<value of fact A> <marker> <value of fact B>" with white space folded. The marker is t/a,
+// t/as, or trading as, in any case. The names must be exactly the fact values (Task 9ak).
+function isJoinOf(value: string, a: Fact, b: Fact): boolean {
+  const [text, first, second] = [foldWhiteSpace(value), foldWhiteSpace(a.value), foldWhiteSpace(b.value)];
+  if (first === "" || second === "" || !text.startsWith(`${first} `) || !text.endsWith(` ${second}`)) return false;
+  return /^(?:t\/as?|trading as)$/iu.test(text.slice(first.length + 1, text.length - second.length - 1));
+}
+
 // The proven joins of the proposer name and the trading name (Task 9n, sub-task 3, Nic, 2026-11-29), with the value
 // that code gives each. Code accepts a join only when all of these are true:
 // - exactly two mapped dispositions, of two facts, give a join-like value to one destination;
 // - the destination is a whole Client.CompanyName question;
-// - each value is exactly "<value of fact A> t/as <value of fact B>", with white space folded and t/as in lower case;
+// - each value is exactly "<value of fact A> <marker> <value of fact B>", with white space folded, where the marker
+//   is t/a, t/as, or trading as, in any case (Task 9ak). Code sends the value with the one form t/as;
 // - fact A comes before fact B in the list of facts. Code cannot tell the two roles apart by their text, so the order
 //   of the submission decides, and a reversed order is refused;
 // - each fact value is in a quote piece of its own fact;
@@ -1069,8 +1078,8 @@ function joinsOf(
     if (x.factId === y.factId || perFact.get(x.factId) !== 1 || perFact.get(y.factId) !== 1) continue;
     if (!isCompanyName(x.destination) || !isCompanyName(y.destination)) continue;
     const [a, b] = [byId.get(x.factId)!.fact, byId.get(y.factId)!.fact];
+    if (!isJoinOf(x.value as string, a, b) || !isJoinOf(y.value as string, a, b)) continue;
     const joined = `${foldWhiteSpace(a.value)} t/as ${foldWhiteSpace(b.value)}`;
-    if (foldWhiteSpace(x.value as string) !== joined || foldWhiteSpace(y.value as string) !== joined) continue;
     if (!inOwnQuote(a) || !inOwnQuote(b)) continue;
     joins.set(x, joined);
     joins.set(y, joined);
