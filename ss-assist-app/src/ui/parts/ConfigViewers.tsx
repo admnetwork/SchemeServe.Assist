@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ApiClient, ApiResult } from "../../client/api";
 import { VIEW_PAGE_SIZE } from "../../client/data-lookups";
 import { readInsurerPage } from "../../client/insurers";
@@ -127,16 +127,37 @@ export function InsurersViewer({ reader, schemeId, name }: { reader: SourceReade
 // One record that a viewer read again by id, or the reason that Assist could not read it.
 type ByIdItem<T> = { id: number; read: T } | { id: number; failed: string };
 
-// A page of records read again by id, one GET each. A session that ended stops the page. Any other failure shows on the
-// row of its record.
+// A function that is true while the viewer is mounted. Hide unmounts the viewer, so the paced queue sends nothing more
+// for it.
+function useIsMounted(): () => boolean {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return useCallback(() => mounted.current, []);
+}
+
+// A page of records read again by id, one GET each, through the paced queue of the session (src/client/retry.ts):
+// one GET at a time, and a wait and a retry after a 429. SchemeServe returns 429 on a burst of reads (slice 7 plan,
+// "Found in use, 2026-11-27"). A session that ended stops the page. Any other failure shows on the row of its record.
 async function readByIds<T>(
-  api: ApiClient,
+  reader: SourceReader,
+  isCurrent: () => boolean,
   records: readonly SourceRecord[],
   skip: number,
   readOne: (api: ApiClient, id: number) => Promise<ApiResult<T>>,
 ): Promise<PageRead<ByIdItem<T>>> {
+  const api = reader.queue.reads({ isCurrent });
   const ids = records.slice(skip, skip + VIEW_PAGE_SIZE).map((record) => record.id);
-  const results = await Promise.all(ids.map(async (id) => ({ id, result: await readOne(api, id) })));
+  const results: { id: number; result: ApiResult<T> }[] = [];
+  for (const id of ids) {
+    const result = await readOne(api, id);
+    results.push({ id, result });
+    if (!result.ok && (result.kind === "session-ended" || result.kind === "signed-out")) break;
+  }
   const ended = results.find(({ result }) => !result.ok && (result.kind === "session-ended" || result.kind === "signed-out"));
   if (ended && !ended.result.ok) return ended.result;
   const items = results.map(({ id, result }): ByIdItem<T> => (result.ok ? { id, read: result.data } : { id, failed: failureReason("Not read.", result.kind, result.status) }));
@@ -155,7 +176,8 @@ const INSURER_BY_ID_COLUMNS: readonly Column<ByIdItem<Record<string, unknown>>>[
 // Each insurer that a loop read by id, such as the insurers on the scheme of the rules view. Each is read again by id
 // (GET /insurers/{id}, InsurersApi/Controllers/InsurersController.cs:61-65).
 export function InsurersByIdViewer({ reader, records, name }: { reader: SourceReader; records: readonly SourceRecord[]; name: string }) {
-  const read = useCallback((skip: number) => readByIds(reader.api, records, skip, (api, id) => getInsurer(api, id)), [reader, records]);
+  const isCurrent = useIsMounted();
+  const read = useCallback((skip: number) => readByIds(reader, isCurrent, records, skip, (api, id) => getInsurer(api, id)), [reader, isCurrent, records]);
   return <ListViewer reader={reader} read={read} name={name} noun="Insurers" columns={INSURER_BY_ID_COLUMNS} keyOf={(item) => item.id} />;
 }
 
@@ -265,6 +287,7 @@ const TEMPLATE_BY_ID_COLUMNS: readonly Column<ByIdItem<TemplateRow>>[] = [
 // Each template that the export read by id, in debug only. Each is read again by id (GET /documenttemplates/{id},
 // DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:75-96). The viewer reads no template file.
 export function TemplatesByIdViewer({ reader, records, name }: { reader: SourceReader; records: readonly SourceRecord[]; name: string }) {
-  const read = useCallback((skip: number) => readByIds(reader.api, records, skip, readTemplateRow), [reader, records]);
+  const isCurrent = useIsMounted();
+  const read = useCallback((skip: number) => readByIds(reader, isCurrent, records, skip, readTemplateRow), [reader, isCurrent, records]);
   return <ListViewer reader={reader} read={read} name={name} noun="Templates" columns={TEMPLATE_BY_ID_COLUMNS} keyOf={(item) => item.id} />;
 }

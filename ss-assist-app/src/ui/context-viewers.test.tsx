@@ -203,7 +203,8 @@ describe("the insurers viewer", () => {
       return noRoute(url);
     });
     const row = show("Insurers on the scheme");
-    const table = await within(row).findByRole("table", { name: "Insurers on the scheme" });
+    // The paced queue waits 1 second between two reads.
+    const table = await within(row).findByRole("table", { name: "Insurers on the scheme" }, { timeout: 4000 });
     await within(table).findByText("Synthetic Mutual");
     expect(within(table).getByText("Not read. SchemeServe returned status 404.")).toBeTruthy();
     expect(calls.map((call) => pathOf(call.url)).sort()).toEqual(["/insurers/41", "/insurers/42"]);
