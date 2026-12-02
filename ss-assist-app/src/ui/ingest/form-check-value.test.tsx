@@ -89,3 +89,14 @@ describe("Task 9ai: the copy of the review", () => {
     expect(data.decisions.find((decision) => decision.kind === "required")?.issueFacts).toEqual(["Year property built 1600"]);
   });
 });
+
+describe("Task 9ai review O3: the row shows one of the two lines", () => {
+  it("says 'No fact in the submission' when the view cannot show the fact with an issue", () => {
+    const { rows } = run();
+    const required = rows.find((row) => row.view.kind === "required")!;
+    const set = testSet();
+    const view = decisionView(required.decision, { text: SUBMISSION, facts: new Map(), labels: optionLabels(set), invalid: new Map(), clefFailed: new Set() });
+    expect(view.issueFacts).toBeUndefined();
+    expect(view.notes).toContain(DECISION_TEXT.noFact);
+  });
+});

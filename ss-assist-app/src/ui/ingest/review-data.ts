@@ -15,7 +15,8 @@ import type { DropReason, UnitFailureKind } from "./mapping-run";
 // The line before the block. A reader takes the block after the last line that is equal to it.
 export const REVIEW_DATA_MARKER = "----- Assist review data (JSON) -----";
 
-// The version of the block. A change of the shape gives a new version.
+// The version of the block. A change of the shape gives a new version. A new optional field keeps the version, because a
+// reader of the earlier shape still reads the block (Task 9ai).
 export const REVIEW_DATA_VERSION = 1;
 
 // The source of the value of an open decision: code worked it out, Clef chose it, a convention gives it, or it is the
@@ -59,7 +60,7 @@ export type ReviewDataDecision = {
   answers: ReviewDataPick[];
   because: string[];
   // The quotes of the facts with an issue on the question of a Required or Invalid decision (Task 9ai).
-  issueFacts: string[];
+  issueFacts?: string[];
   model: { label: string | null; notes: string[] };
 };
 
@@ -98,7 +99,7 @@ export type ReviewDataIssue = {
   marked: boolean;
   value: string;
   // The model's value that failed a form check or the join check, else null (Task 9ai).
-  failedValue: string | null;
+  failedValue?: string | null;
   model: { label: string; question: string | null; reason: string | null };
 };
 

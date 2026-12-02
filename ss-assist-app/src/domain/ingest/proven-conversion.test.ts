@@ -125,7 +125,7 @@ describe("checkMapping: a conversion that code proves", () => {
     expect(result.issues).toEqual([expect.objectContaining({ kind: "unproven-conversion", name: "Trading_Name", value: "Acme Holdings Ltd" })]);
   });
 
-  it("keeps the form check before the proof", () => {
+  it("offers the fact value when the model's value fails the form check", () => {
     // Task 9ai: a value that fails the form check gets the value of the fact that code proves, for the person's accept.
     const result = check([contents], [mapped(contents, question("Contents_SI"), "27,000", "Less the part.")]);
     expect(result.answers).toEqual([]);

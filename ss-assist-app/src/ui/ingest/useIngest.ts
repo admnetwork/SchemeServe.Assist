@@ -301,6 +301,13 @@ export function decisionView(
       },
     ];
   });
+  // Task 9ai: the facts with an issue on the question, each with its label and the line of its quote.
+  const issueFacts: IssueFactRef[] = (decision.issueFacts ?? []).flatMap((factId) => {
+    const fact = context.facts.get(factId);
+    if (fact === undefined) return [];
+    const { quote: span, excerpt } = factLocation(context.text, fact, context.visionPages);
+    return [{ factId, label: fact.label ?? factId, line: span === null ? null : span.line, ...(span?.file === undefined ? {} : { file: span.file }), quote: excerpt }];
+  });
   const notes: string[] = [];
   let message: string | null = context.invalid.get(fold(decision.name)) ?? null;
   const { derived } = decision;
@@ -321,8 +328,8 @@ export function decisionView(
       notes.push(decision.message);
       break;
     case "required":
-      // Task 9ai: a question with a fact that has an issue names the fact in its own line, not "No fact".
-      if (decision.issueFacts === undefined) notes.push(DECISION_TEXT.noFact);
+      // Task 9ai: a question with a fact that the row can show names the fact in its own line, not "No fact" (review O3).
+      if (issueFacts.length === 0) notes.push(DECISION_TEXT.noFact);
       if (decision.inPlay === "unknown") notes.push(DECISION_TEXT.possibly);
       break;
     case "invalid":
@@ -370,13 +377,6 @@ export function decisionView(
   if (closed === null) status = derived !== null ? "derived-chose" : clef?.preselected ? "clef-chose" : convention !== null ? "convention-chose" : "needs-you";
   else if (closed.source === "clef" || closed.source === "derived" || closed.source === "convention") status = "accepted";
   else status = proposed !== null && closed.answers.some((answer) => fold(answer.value) !== fold(proposed)) ? "changed" : "answered";
-  // Task 9ai: the facts with an issue on the question, each with its label and the line of its quote.
-  const issueFacts: IssueFactRef[] = (decision.issueFacts ?? []).flatMap((factId) => {
-    const fact = context.facts.get(factId);
-    if (fact === undefined) return [];
-    const { quote: span, excerpt } = factLocation(context.text, fact, context.visionPages);
-    return [{ factId, label: fact.label ?? factId, line: span === null ? null : span.line, ...(span?.file === undefined ? {} : { file: span.file }), quote: excerpt }];
-  });
   // A placeholder, such as "-select-", is never offered as an option.
   const parts: RowPart[] = decision.parts.map((part) =>
     part.control.kind === "options" ? { ...part, control: { kind: "options", options: part.control.options.filter((option) => !isPlaceholder(option)) } } : part,

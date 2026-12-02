@@ -207,7 +207,7 @@ function signatureOfData(data: ReviewData): Signature {
         choices: decision.choices === null ? null : decision.choices.join(", "),
         message: decision.message,
         answers: answersOf(decision.answers),
-        ...((decision.issueFacts ?? []).length === 0 ? {} : { issueFacts: [...decision.issueFacts].sort(compare) }),
+        ...((decision.issueFacts ?? []).length === 0 ? {} : { issueFacts: [...(decision.issueFacts ?? [])].sort(compare) }),
       }))
       .sort(byKeys((item) => item.name, (item) => item.facts.join("\n"), (item) => item.kind, (item) => item.value ?? "", (item) => item.state)),
     done: closed

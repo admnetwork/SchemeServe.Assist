@@ -126,7 +126,7 @@ export type IssueDetail =
 export type FormFailed = { value: string; form: "number" | "date"; proof: string | null };
 
 // The message of a value of the fact that code offers in place of a model's value that failed a form check (Task 9ai).
-export const FORM_OFFER_MESSAGE = "The value of the model does not have the form that the question needs. Accept the value of the fact, or enter another.";
+export const FORM_OFFER_MESSAGE = "The model's value does not have the form that the question needs. Accept the value of the fact, or enter another.";
 
 export type CheckedMapping = {
   // The facts whose quote is in the submission.
@@ -457,6 +457,8 @@ function formCandidate(kind: ProofKind, text: string): string | null {
 function formOffer(fact: Fact, target: Target, form: "number" | "date"): { value: string; proof: string | null } | null {
   const kind = proofKind(target);
   if (kind === null || kind === "text") return null;
+  // A fact with "of which" keeps its issue: the fact value can be the whole, which the checks of Task 9k block.
+  if (quotePieces(fact).some((piece) => /of\s+which/iu.test(piece))) return null;
   const passes = (value: string) => (form === "date" ? isIsoDate(value) : PLAIN_NUMBER.test(value));
   const own = foldWhiteSpace(fact.value);
   const candidates = [own, formCandidate(kind, own)];
@@ -1382,6 +1384,9 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   let answers: MappedAnswer[] = [];
   const cover: CheckedMapping["cover"] = {};
   const targets: { factId: string; target: Target; answers: MappedAnswer[] }[] = [];
+  // The values of the fact that code offers for a model's value that failed a form check, with the in-play entry of
+  // each (Task 9ai).
+  const offers: { issue: Draft; entry: (typeof targets)[number] }[] = [];
   // The cover dates that go in the request fields. Each name is a CoverField.
   const covers: MappedAnswer[] = [];
   // The answers of an "answers" decision, each with its target for the in-play check (Task 9aa).
@@ -1470,7 +1475,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           issues.push(outcome.issue);
           // A misfit, or a value that code cannot prove (Task 9l), gets the in-play check of a clarification with the
           // same destination. It gives no answer.
-          if ((outcome.issue.kind === "misfit" || outcome.issue.kind === "unproven-conversion") && "target" in resolved) targets.push({ factId: fact.id, target: resolved.target, answers: [] });
+          if ((outcome.issue.kind === "misfit" || outcome.issue.kind === "unproven-conversion") && "target" in resolved) {
+            const entry = { factId: fact.id, target: resolved.target, answers: [] as MappedAnswer[] };
+            targets.push(entry);
+            if (outcome.issue.kind === "unproven-conversion" && outcome.issue.formFailed !== undefined) offers.push({ issue: outcome.issue, entry });
+          }
           break;
         }
         if ("target" in resolved) targets.push({ factId: fact.id, target: resolved.target, answers: outcome.answers });
@@ -1478,6 +1487,33 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
         break;
       }
     }
+  }
+
+  // Review R2 of Task 9ai: an offer whose value another fact already gives to the same name is the same answer. The
+  // offer then gives that answer too, so no false conflict shows. The body does not change, because it already holds
+  // the value. A different value keeps the conflict of Task 9l.
+  // Review R1 of Task 9ai: an offer on a table cell whose row has no other answer keeps the blocking bad-form issue.
+  // With no answer, the row is not in play, so the offer would become a "not in play" issue that does not block. Code
+  // does not let the offered value put the row in play, because a value that the person did not accept must not drive
+  // a trigger.
+  for (const { issue, entry } of offers) {
+    if (issue.kind !== "unproven-conversion" || issue.formFailed === undefined) continue;
+    const at = issues.indexOf(issue);
+    const same = answers.some((answer) => answer.factId !== issue.factId && fold(answer.name) === fold(issue.name) && answer.value === issue.value);
+    if (same && issue.factId !== null) {
+      issues.splice(at, 1);
+      const answer: MappedAnswer = { factId: issue.factId, name: issue.name, value: issue.value };
+      entry.answers.push(answer);
+      answers.push(answer);
+      continue;
+    }
+    const { row, scoped } = entry.target;
+    if (row === null || scoped.parent === null) continue;
+    const prefix = fold(`${scoped.parent}_`);
+    const inRow = (name: string) => fold(name).startsWith(prefix) && rowOf(fold(name)) === row;
+    if (answers.some((answer) => inRow(answer.name)) || Object.keys(options.answers ?? {}).some(inRow)) continue;
+    issues.splice(at, 1, { kind: "bad-form", form: issue.formFailed.form, factId: issue.factId, blocking: true, name: issue.name, value: issue.formFailed.value });
+    targets.splice(targets.indexOf(entry), 1);
   }
 
   // The person's answer wins (plan Task 6). A mapped answer that differs from it is a conflict that does not block,

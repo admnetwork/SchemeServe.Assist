@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { page, q, setOf } from "../../../test/property-owners-set";
+import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { checkMapping, type CheckOptions } from "./check-mapping";
 import type { Destination, Disposition, Fact } from "./facts";
 import { acceptDerived, resolveDecisions } from "./resolve";
@@ -15,7 +15,11 @@ Start date: 01/02/2027
 Contents: £40,000
 Address: 1 Sample Road, AB1 2CD
 Floors: about four
-Proposer: Acme Ltd`;
+Proposer: Acme Ltd
+Built in 1600
+Built in 1650
+Built 1600s, 2 floors
+Contents £40,000 of which electronic £12,000`;
 
 const NOW = new Date("2026-11-27T10:00:00Z");
 
@@ -28,6 +32,7 @@ function testSet() {
       q("Client_Address", "Client.Address"),
       q("Floors", "Number"),
       q("Company", "Client.CompanyName"),
+      q("MP", "MultiPage", { columns: [col("Year", "Number"), col("Kind", "Text")] }),
     ]),
   ]);
 }
@@ -134,8 +139,8 @@ describe("Task 9ai, goal 3: code offers the value of the fact", () => {
       expect(decisions.map((decision) => decision.kind)).toEqual(["conversion"]);
       const [decision] = decisions as [(typeof decisions)[number]];
       expect(decision.closed).toBeNull();
-      expect(decision.message).toBe("The value of the model does not have the form that the question needs. Accept the value of the fact, or enter another.");
-      expect(decision.derived).toEqual({ value: "1600", computed: null, note: "The model's value 1600s is not a plain number. Code offers the value of the fact.", preselected: true });
+      expect(decision.message).toBe("The model's value does not have the form that the question needs. Accept the value of the fact, or enter another.");
+      expect(decision.derived).toEqual({ value: "1600", computed: null, note: "The model's value 1600s is not a plain number. Code offers the value of the fact. The model's conversion: The century.", preselected: true });
     }
     const decision = resolveDecisions(checked, testSet(), "FirstPremium")[0]!;
     const accepted = acceptDerived(new Map(), decision);
@@ -151,7 +156,7 @@ describe("Task 9ai, goal 3: code offers the value of the fact", () => {
     expect(decision.derived).toEqual({
       value: "2027-02-01",
       computed: null,
-      note: "The model's value 1 Feb 2027 is not a date as yyyy-MM-dd. Code offers the value of the fact. Code read the date 01/02/2027 as 2027-02-01.",
+      note: "The model's value 1 Feb 2027 is not a date as yyyy-MM-dd. Code offers the value of the fact. Code read the date 01/02/2027 as 2027-02-01. The model's conversion: Day first.",
       preselected: true,
     });
   });
@@ -161,7 +166,7 @@ describe("Task 9ai, goal 3: code offers the value of the fact", () => {
     const checked = check([contents], [mapped(contents, question("Contents_SI"), "40,000", "Sign removed.")], { answers: { YearBuilt: "1600" } });
     const decision = resolveDecisions(checked, testSet(), "FirstPremium")[0]!;
     expect(decision.derived?.value).toBe("40000");
-    expect(decision.derived?.note).toBe("The model's value 40,000 is not a plain number. Code offers the value of the fact. Code read the amount £40,000 as 40000.");
+    expect(decision.derived?.note).toBe("The model's value 40,000 is not a plain number. Code offers the value of the fact. Code read the amount £40,000 as 40000. The model's conversion: Sign removed.");
   });
 
   it("keeps the issue when the fact value is not in the quote", () => {
@@ -175,5 +180,81 @@ describe("Task 9ai, goal 3: code offers the value of the fact", () => {
     const floors = fact("f5", "about four", "Floors: about four");
     const checked = check([floors], [mapped(floors, question("Floors"), "four", "Words.")]);
     expect(checked.issues.filter((issue) => issue.factId === "f5").map((issue) => issue.kind)).toEqual(["bad-form"]);
+  });
+});
+
+describe("Task 9ai review points", () => {
+  const cell = (f: Fact, column: string, value: string, conversion?: string) => mapped(f, { kind: "cell", table: "MP", column, row: 0 }, value, conversion);
+
+  it("R1: keeps the blocking bad-form issue on a table cell whose row has no other answer", () => {
+    const checked = check([year], [cell(year, "Year", "1600s", "The century.")], { answers: { YearBuilt: "1600" } });
+    expect(checked.issues).toEqual([expect.objectContaining({ kind: "bad-form", form: "number", name: "MP_Year_Row#0", value: "1600s", blocking: true })]);
+    expect(checked.answers).toEqual([]);
+  });
+
+  it("R1: offers the fact value on a table cell whose row has another answer", () => {
+    const kind = fact("k", "Acme Ltd", "Proposer: Acme Ltd");
+    const checked = check([year, kind], [cell(year, "Year", "1600s", "The century."), cell(kind, "Kind", "Acme Ltd")], { answers: { YearBuilt: "1600" } });
+    expect(checked.answers).toEqual([{ factId: "k", name: "MP_Kind_Row#0", value: "Acme Ltd" }]);
+    const decisions = resolveDecisions(checked, testSet(), "FirstPremium");
+    expect(decisions.map((decision) => [decision.kind, decision.name])).toEqual([["conversion", "MP_Year_Row#0"]]);
+    expect(decisions[0]!.derived?.value).toBe("1600");
+  });
+
+  it("R2: an offer with the value that another fact gives is the same answer, not a conflict", () => {
+    const other = fact("b", "1600", "Built in 1600");
+    const checked = check([year, other], [mapped(year, question("YearBuilt"), "1600s", "The century."), mapped(other, question("YearBuilt"), "1600")]);
+    expect(checked.issues.filter((issue) => issue.factId !== null)).toEqual([]);
+    expect(checked.answers).toEqual([
+      { factId: "b", name: "YearBuilt", value: "1600" },
+      { factId: "f1", name: "YearBuilt", value: "1600" },
+    ]);
+    expect(resolveDecisions(checked, testSet(), "FirstPremium")).toEqual([]);
+  });
+
+  it("R2: an offer with another value keeps the conflict", () => {
+    const other = fact("b", "1650", "Built in 1650");
+    const checked = check([year, other], [mapped(year, question("YearBuilt"), "1600s", "The century."), mapped(other, question("YearBuilt"), "1650")]);
+    const decisions = resolveDecisions(checked, testSet(), "FirstPremium");
+    expect(decisions.map((decision) => decision.kind)).toEqual(["conflict"]);
+    expect(checked.answers).toEqual([]);
+  });
+
+  it("O1: leaves the model's conversion out of the note when the model gave none", () => {
+    const contents = fact("f3", "£40,000", "Contents: £40,000");
+    const checked = check([contents], [mapped(contents, question("Contents_SI"), "£40,000")], { answers: { YearBuilt: "1600" } });
+    const decision = resolveDecisions(checked, testSet(), "FirstPremium")[0]!;
+    expect(decision.derived?.note).toBe("The model's value £40,000 is not a plain number. Code offers the value of the fact. Code read the amount £40,000 as 40000.");
+  });
+
+  it("O2: a part of a split keeps bad-form", () => {
+    const split = fact("p", "1600s, 2 floors", "Built 1600s, 2 floors");
+    const checked = check(
+      [split],
+      [mapped(split, question("YearBuilt"), "1600s", "Part «1600s» of the fact."), mapped(split, question("Floors"), "2", "Part «2 floors» of the fact.")],
+    );
+    expect(checked.issues).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "bad-form", factId: "p", name: "YearBuilt", value: "1600s" })]));
+    expect(checked.issues.some((issue) => issue.kind === "unproven-conversion")).toBe(false);
+  });
+
+  it("O2: an amount of an \"of which\" fact keeps bad-form, so code never offers the whole", () => {
+    const whole = fact("w", "£40,000", "Contents £40,000 of which electronic £12,000");
+    const checked = check([whole], [mapped(whole, question("Contents_SI"), "40,000", "The whole.")], { answers: { YearBuilt: "1600" } });
+    expect(checked.issues).toEqual([expect.objectContaining({ kind: "bad-form", factId: "w", value: "40,000" })]);
+  });
+
+  it("O2: a join value on a number question gets the join issue with its value, and no offer", () => {
+    const checked = check([year], [mapped(year, question("YearBuilt"), "1600 t/as 1650", "Joined.")]);
+    expect(checked.issues).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "join-value", factId: "f1", value: "1600 t/as 1650" })]));
+    expect(checked.issues.some((issue) => issue.kind === "unproven-conversion")).toBe(false);
+  });
+
+  it("O2: names the fact with an issue on a part of a composite Required question", () => {
+    const set = setOf([page("Page1", [q("Client_Address", "Client.Address", { required: true })])]);
+    const road = fact("f4", "Sample Road", "1 Sample Road, AB1 2CD");
+    const checked = checkMapping({ facts: [road], dispositions: [mapped(road, { kind: "part", name: "Client_Address", part: "Postcode" }, "Sample Road")] }, SUBMISSION, set, "FirstPremium", { now: NOW });
+    const decisions = resolveDecisions(checked, set, "FirstPremium");
+    expect(decisions.map((decision) => decision.kind)).toEqual(["required"]);
+    expect(decisions[0]!.issueFacts).toEqual(["f4"]);
   });
 });

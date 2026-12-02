@@ -664,8 +664,8 @@ function derivedOf(
   // Task 9l: the model's value of a conversion that code cannot prove, for the person's accept.
   // Task 9ai: a value of the fact that code offers, because the model's value failed the form check.
   if (item.detail.kind === "conversion" && item.detail.formFailed !== undefined) {
-    const { value, formFailed } = item.detail;
-    return { derived: { value, computed: null, note: formOfferNote(formFailed), preselected: true }, derivedRefused: null };
+    const { value, formFailed, conversion } = item.detail;
+    return { derived: { value, computed: null, note: formOfferNote(formFailed, conversion), preselected: true }, derivedRefused: null };
   }
   if (item.detail.kind === "conversion") {
     const { value, conversion, modelParts: parts } = item.detail;
@@ -689,10 +689,12 @@ function derivedOf(
   return { derived: { value: result.value, computed: result.computed, note: result.note, preselected: true }, derivedRefused: null };
 }
 
-// The note of a value of the fact that code offers for a model's value that failed a form check (Task 9ai).
-function formOfferNote({ value, form, proof }: FormFailed): string {
+// The note of a value of the fact that code offers for a model's value that failed a form check (Task 9ai). The
+// model's conversion, when it gave one, shows what the model meant (review O1).
+function formOfferNote({ value, form, proof }: FormFailed, conversion: string): string {
   const need = form === "number" ? "a plain number" : "a date as yyyy-MM-dd";
-  return `The model's value ${value} is not ${need}. Code offers the value of the fact.${proof === null ? "" : ` ${proof}`}`;
+  const model = conversion.trim() === "" ? "" : ` The model's conversion: ${conversion}`;
+  return `The model's value ${value} is not ${need}. Code offers the value of the fact.${proof === null ? "" : ` ${proof}`}${model}`;
 }
 
 // The whole less the "of which" part that code offers on a blocked answer (Task 9w). The value is preselected, and goes
