@@ -293,15 +293,33 @@ export function TemplatesByIdViewer({ reader, records, name }: { reader: SourceR
 // made the document, such as an upload.
 const CASE_DOCUMENT_COLUMNS: readonly Column<CaseDocument>[] = [
   { header: "Id", cell: (item) => item.documentId },
-  { header: "Type", cell: (item) => item.type ?? "" },
-  { header: "Status at generation", cell: (item) => item.generatedAtStatus ?? "" },
+  { header: "Type", cell: (item) => item.type ?? NOT_KNOWN },
+  { header: "Status at generation", cell: (item) => item.generatedAtStatus ?? NOT_KNOWN },
   { header: "Created", cell: (item) => findDateText(item.createdDate) },
   { header: "Template", cell: (item) => (item.documentTemplateId === null ? "" : item.documentTemplateId === 0 ? "None" : item.documentTemplateId) },
 ];
 
+// The text for a missing type or status, the same as findDateText gives for a missing date.
+const NOT_KNOWN = "not known";
+
+// Core refuses the whole page with 403 when the user may not open one document on it
+// (DocumentsApi/Controllers/DocumentsController.cs:43-50).
+export const CASE_DOCUMENTS_REFUSED = "SchemeServe refused the list. One or more documents on this case are not open to this user.";
+
 // The documents on a case, 50 a page with More. The viewer reads the list only, never a document by id or a file. The
 // rows stay in React state of the open viewer only, and Hide drops them. Nothing goes to browser storage.
 export function CaseDocumentsViewer({ reader, caseId, name }: { reader: SourceReader; caseId: number; name: string }) {
-  const read = useCallback((skip: number) => readCaseDocumentPage(reader.api, caseId, skip, VIEW_PAGE_SIZE), [reader, caseId]);
+  // A page with an item that Assist cannot read, such as an item of another case, gives bad-json from the client. The
+  // viewer keeps none of that page and shows the shape text.
+  const read = useCallback(
+    async (skip: number): Promise<PageRead<CaseDocument>> => {
+      const result = await readCaseDocumentPage(reader.api, caseId, skip, VIEW_PAGE_SIZE);
+      if (result.ok) return result;
+      if (result.kind === "http" && result.status === 403) return { ok: false, kind: "refused", text: CASE_DOCUMENTS_REFUSED };
+      if (result.kind === "bad-json") return { ok: false, kind: "bad-shape" };
+      return result;
+    },
+    [reader, caseId],
+  );
   return <ListViewer reader={reader} read={read} name={name} noun="Documents" columns={CASE_DOCUMENT_COLUMNS} keyOf={(item) => item.documentId} />;
 }

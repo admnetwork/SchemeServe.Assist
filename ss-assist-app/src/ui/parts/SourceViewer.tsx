@@ -1,8 +1,16 @@
 import { Fragment, useCallback, useId, useRef, useState } from "react";
 import { readLookupListPage, readLookupPage, VIEW_PAGE_SIZE } from "../../client/data-lookups";
 import type { Source, SourceRecord } from "../../domain/proposal";
-import { EndorsementsViewer, InsurersByIdViewer, InsurersViewer, QuestionSetViewer, RulesViewer, TemplatesByIdViewer, TemplatesViewer } from "./ConfigViewers";
-import { CaseDocumentsViewer } from "./ConfigViewers";
+import {
+  CaseDocumentsViewer,
+  EndorsementsViewer,
+  InsurersByIdViewer,
+  InsurersViewer,
+  QuestionSetViewer,
+  RulesViewer,
+  TemplatesByIdViewer,
+  TemplatesViewer,
+} from "./ConfigViewers";
 import { DEBUG_ONLY_KINDS, useSourceReader, viewerOf, type SourceReader, type SourceViewerKind } from "./source-reader";
 import { FilterBox, matches, MAX_VIEWER_ROWS, PageControls, SOURCE_VIEWER_TEXT, usePages, type PageRead, type Pages } from "./viewer-pages";
 

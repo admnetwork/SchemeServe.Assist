@@ -1282,7 +1282,7 @@ describe("the documents on the case", () => {
 
   it("says that SchemeServe sent a shape that Assist does not read, for an item of another case", async () => {
     const other = (url: string) => {
-      const reply = documentList(2)(url) as Response;
+      const reply = documentList(2)(url, {}) as Response;
       return reply.json().then((body: { items: Record<string, unknown>[] }) => {
         body.items[1] = { ...body.items[1], caseId: CASE_ID + 1 };
         return json(200, body);

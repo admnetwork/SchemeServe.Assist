@@ -28,7 +28,12 @@ export const SOURCE_VIEWER_TEXT = {
 export const MAX_VIEWER_ROWS = 1000;
 
 // "bad-shape": SchemeServe sent JSON that does not have the shape that Assist reads, such as a set that does not parse.
-export type PageRead<T> = ApiResult<{ items: T[]; total: number }> | { ok: false; kind: "bad-id" } | { ok: false; kind: "bad-shape" };
+// "refused": a viewer gives its own text for a failure, such as a 403 on a whole page (slice 7 Task 21).
+export type PageRead<T> =
+  | ApiResult<{ items: T[]; total: number }>
+  | { ok: false; kind: "bad-id" }
+  | { ok: false; kind: "bad-shape" }
+  | { ok: false; kind: "refused"; text: string };
 
 // last is the count of items of the last page read, and size is the page size of the viewer. A page shorter than size
 // ends the reads, even when the count of Core says that more items exist: the order of the rows is not stable, so the
@@ -81,7 +86,9 @@ export function usePages<T>(reader: SourceReader, read: (skip: number, isCurrent
             ? SOURCE_VIEWER_TEXT.failed
             : result.kind === "bad-shape"
               ? SOURCE_VIEWER_TEXT.shape
-              : failureReason(SOURCE_VIEWER_TEXT.failed, result.kind, result.status);
+              : result.kind === "refused"
+                ? result.text
+                : failureReason(SOURCE_VIEWER_TEXT.failed, result.kind, result.status);
       setPages({ status: "failed", items, total, text });
       return;
     }
