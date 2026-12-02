@@ -5,7 +5,7 @@ import { diffSignatures, type Signature } from "./signature";
 // - For each run, it says whether the signature matches the baseline. A run that differs gets the lines of
 //   diffSignatures, which name each item by its question name, page, or drop reason.
 // - An incomplete run fails, and the report says that it cannot be a baseline.
-// - For each run, it names the first model call whose reply differs from the reply of the first run, or from the
+// - For each run, it names the first model call, in the order of the steps, whose reply differs from the reply of the first run, or from the
 //   recordings of the entry when the entry has them. The key names the call: "<kind>|<unit>|<request hash>".
 // - The count of the repaired texts shows as information only. It never fails a run (spec decision 11).
 // The report holds the diff lines of the signature, which hold values of the submission. For a real entry, the report
@@ -28,8 +28,9 @@ export type LiveReport = { passed: boolean; failedRuns: string[]; text: string }
 
 export type DifferingCall = { id: string; sequence: number; how: "reply" | "only-first" | "only-second" };
 
-// The order of the steps of an ingestion: the extract call first, then the page reads, the map units, and Clef.
-const KIND_ORDER = ["extract-facts", "read-page", "map-submission", "choose-option", "other"];
+// The order of the steps of an ingestion: the page reads of the vision pass first (src/ui/ingest/page-vision-run.ts),
+// then the extract call, the map units, and Clef.
+const KIND_ORDER = ["read-page", "extract-facts", "map-submission", "choose-option", "other"];
 
 function rank(kind: string): number {
   const index = KIND_ORDER.indexOf(kind);
@@ -111,7 +112,11 @@ export function liveReport(input: LiveReportInput): LiveReport {
       lines.push(`${run.name}: differs from the baseline:`, ...diff.map((line) => `  - ${line}`));
     }
   }
-  const repaired = runs.filter((run) => run.signature !== null).map((run) => `${run.name} ${run.signature?.info.repairedTexts}`);
+  // A signature with no info shows no count.
+  const repaired = runs.flatMap((run) => {
+    const count = run.signature?.info?.repairedTexts;
+    return typeof count === "number" ? [`${run.name} ${count}`] : [];
+  });
   if (repaired.length > 0) lines.push(`Repaired texts (information only): ${repaired.join(", ")}.`);
 
   // The model calls: each run against the recordings of the entry, else each later run against the first run.

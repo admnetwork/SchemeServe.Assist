@@ -5,7 +5,7 @@ import { SignIn } from "../../components/signIn/signIn";
 import { SubjectBar } from "../../components/workspace/subjectBar";
 import { signInData } from "../../data/signIn";
 import type { CorpusEntry } from "../../helpers/corpusEntry";
-import type { CallCounts } from "../../recorder/server";
+import { waitForRunEnd, type RunEnd, type WaitOptions } from "../../helpers/settle";
 
 export const ACT_ROUTE = "/apps/assist/api/act";
 
@@ -13,25 +13,8 @@ export const ACT_ROUTE = "/apps/assist/api/act";
 // (Nic, 2026-12-02). The UI shows the submission only after the review opens.
 export type IngestionRun = { transcript: string };
 
-// What the wait for the review gives in the live tier: whether the review opened, and the last call counts of the
-// recorder. The run stops at the first failed model call, because the run is then incomplete.
-export type SettledRun = { reviewOpen: boolean; calls: CallCounts };
-
-// The wait of the live tier. quietMs: the time with no change of the counts after the review opened, so that the Clef calls
-// that start after the review opens have started. pollMs: the time between two reads of the counts.
-export type SettleOptions = { status: () => Promise<CallCounts>; timeoutMs: number; quietMs?: number; pollMs?: number };
-
-const QUIET_MS = 5_000;
-const POLL_MS = 1_000;
-
-function sameCounts(a: CallCounts, b: CallCounts): boolean {
-  return a.attempts === b.attempts && a.recorded === b.recorded && a.failed === b.failed;
-}
-
-// Each call that started has ended: it was recorded, or it failed.
-function ended(calls: CallCounts): boolean {
-  return calls.attempts === calls.recorded + calls.failed;
-}
+// The options of the wait of the live tier, without the review and the clock, which the task gives (helpers/settle.ts).
+export type SettleOptions = Omit<WaitOptions, "reviewOpen" | "now" | "sleep">;
 
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -93,33 +76,9 @@ export class Ingestion {
     );
   }
 
-  // The live tier: waits until the review is open and each model call has ended, with no new call for quietMs. It
-  // stops early when a model call failed, and at timeoutMs. It never fails on its own: the spec judges the result.
-  async waitForSettledReview(options: SettleOptions): Promise<SettledRun> {
-    const quietMs = options.quietMs ?? QUIET_MS;
-    const pollMs = options.pollMs ?? POLL_MS;
-    return this.stopOnFailure(
-      (async () => {
-        const deadline = Date.now() + options.timeoutMs;
-        let calls = await options.status();
-        let quietSince = Date.now();
-        let reviewOpen = false;
-        for (;;) {
-          const open = await this.factsReview.actions.isOpen();
-          // The quiet time starts again when the review opens.
-          if (open && !reviewOpen) quietSince = Date.now();
-          reviewOpen = open;
-          if (ended(calls) && calls.failed > 0) break;
-          if (reviewOpen && ended(calls) && Date.now() - quietSince >= quietMs) break;
-          if (Date.now() >= deadline) break;
-          await pause(pollMs);
-          const next = await options.status();
-          if (!sameCounts(next, calls)) quietSince = Date.now();
-          calls = next;
-        }
-        return { reviewOpen, calls };
-      })(),
-    );
+  // The live tier: waits for the end of the run with the review of this page and the real clock (helpers/settle.ts).
+  async waitForRunEnd(options: SettleOptions): Promise<RunEnd> {
+    return this.stopOnFailure(waitForRunEnd({ ...options, reviewOpen: () => this.factsReview.actions.isOpen(), now: () => Date.now(), sleep: pause }));
   }
 
   // The copy of the review as text, with its data block (src/ui/ingest/review-text.ts).

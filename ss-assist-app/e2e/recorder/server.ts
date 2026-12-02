@@ -11,20 +11,23 @@ import { STALE_PREFIX, staleReport, type RecordedCall } from "./stale";
 // (e2e/global-setup.ts). The e2e Worker reaches it through the bindings of e2e/recorder/bindings.ts.
 //
 // Routes:
-// - POST /record (record mode): { key, parts, request, reply }. The recorder computes the key and the parts of the request
+// - POST /record (record mode): { key, parts, request, reply, generation }. The recorder computes the key and the parts of the request
 //   again and refuses a mismatch. It writes one file for each call. It writes only the fields of RecordingFile, never an
 //   HTTP header, a token, or a cookie. A second call with the same key gets the next sequence number and its own file, so
 //   no file is overwritten. The file flag "wx" also refuses a file that exists.
 // - POST /replay (replay mode): { key, parts }. It gives { reply } with the raw reply of the next sequence number of the
 //   key, or 409 with { stale } and a stale report. It never calls a model.
 // - GET /misses: { misses }, the stale reports since the start or the last reset.
-// - POST /attempt and POST /failed (record mode): { key }. The record binding counts each call before the real call,
-//   and each real call that failed. A failed real call records nothing, so the live tier compares the counts to find a
-//   run with a failed call (slice 5 Task 29).
-// - GET /status: { attempts, recorded, failed } since the start or the last reset.
-// - POST /reset: sets each sequence count, each call count, and the list of misses back to the start. In record mode a
-//   body { run: <n> } also sends the next recordings to <outDir>/run-<n>/recordings. n is a whole number from 1, so a
-//   caller cannot name another folder.
+// - POST /attempt (record mode): { key }. It gives { generation }. The record binding counts each call before the real
+//   call. POST /failed (record mode): { key, generation }. The binding counts each real call that failed. A failed real
+//   call records nothing, so the live tier compares the counts to find a run with a failed call (slice 5 Task 29).
+// - Generations (review R1 of Task 29): each reset starts a new generation. A call of an earlier generation can end
+//   after the reset of the next run. Its /record or /failed counts as a stray, gives 200 with { stray: true }, and
+//   writes no file. So it never lands in the folder of the next run, and never counts as a call of that run.
+// - GET /status: { attempts, recorded, failed, stray } since the start or the last reset.
+// - POST /reset: starts a new generation, and sets each sequence count, each call count, and the list of misses back to
+//   the start. In record mode a body { run: <n> } also sends the next recordings to <outDir>/run-<n>/recordings. n is a
+//   whole number from 1, so a caller cannot name another folder.
 
 export const RECORDING_VERSION = 1;
 
@@ -33,7 +36,10 @@ export type RecordingFile = { version: 1; key: CallKey; parts: PartHashes; seque
 // maxBodyBytes is the largest request body. The default is MAX_BODY_BYTES. A test sets a small value.
 export type RecorderOptions = ({ mode: "record"; outDir: string } | { mode: "replay"; recordingsDirs: readonly string[] }) & { port?: number; maxBodyBytes?: number };
 
-export type CallCounts = { attempts: number; recorded: number; failed: number };
+// stray: the recordings and failures of calls that started before the last reset (review R1 of Task 29).
+export type CallCounts = { attempts: number; recorded: number; failed: number; stray: number };
+
+const NO_CALLS: CallCounts = { attempts: 0, recorded: 0, failed: 0, stray: 0 };
 
 export type Recorder = { url: string; port: number; misses(): string[]; status(): CallCounts; stop(): Promise<void> };
 
@@ -168,7 +174,8 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
   const counts = new Map<string, number>();
   const maxBodyBytes = options.maxBodyBytes ?? MAX_BODY_BYTES;
   let misses: string[] = [];
-  let calls: CallCounts = { attempts: 0, recorded: 0, failed: 0 };
+  let calls: CallCounts = { ...NO_CALLS };
+  let generation = 1;
   // Record mode: the folder of the next recordings. A reset with a run changes it.
   let outDir = options.mode === "record" ? options.outDir : "";
 
@@ -187,12 +194,24 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
     mkdirSync(options.outDir, { recursive: true });
   }
 
-  async function record(body: unknown): Promise<{ file: string }> {
+  // The generation of a body, which must be a whole number from 1.
+  function generationOf(body: Record<string, unknown>): number {
+    const value = body.generation;
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) throw new HttpError(400, "generation must be a whole number from 1.");
+    return value;
+  }
+
+  async function record(body: unknown): Promise<{ status: 201; file: string } | { status: 200; stray: true }> {
     if (options.mode !== "record") throw new HttpError(404, "The recorder is not in record mode.");
-    if (!isObject(body)) throw new HttpError(400, "The body must be { key, parts, request, reply }.");
+    if (!isObject(body)) throw new HttpError(400, "The body must be { key, parts, request, reply, generation }.");
     if (!("reply" in body)) throw new HttpError(400, "reply is missing.");
+    const from = generationOf(body);
     const request = modelCallOf(body.request);
     const { key, parts } = await checkedKey(request, body.key, body.parts);
+    if (from !== generation) {
+      calls = { ...calls, stray: calls.stray + 1 };
+      return { status: 200, stray: true };
+    }
     const sequence = (counts.get(key.id) ?? 0) + 1;
     counts.set(key.id, sequence);
     const file: RecordingFile = { version: RECORDING_VERSION, key, parts, sequence, request, reply: body.reply };
@@ -203,14 +222,27 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
       throw new HttpError(409, `The recording ${name} exists or cannot be written.`);
     }
     calls = { ...calls, recorded: calls.recorded + 1 };
-    return { file: name };
+    return { status: 201, file: name };
   }
 
-  // A count of the record binding. The key only shows that the body is a call. The count holds no request data.
-  function count(body: unknown, field: "attempts" | "failed"): void {
+  // The counts of the record binding. The key only shows that the body is a call. A count holds no request data.
+  function keyed(body: unknown): Record<string, unknown> {
     if (options.mode !== "record") throw new HttpError(404, "The recorder is not in record mode.");
-    if (!isObject(body) || !isObject(body.key) || typeof body.key.id !== "string") throw new HttpError(400, "The body must be { key }.");
-    calls = { ...calls, [field]: calls[field] + 1 };
+    if (!isObject(body) || !isObject(body.key) || typeof body.key.id !== "string") throw new HttpError(400, "The body must hold { key }.");
+    return body;
+  }
+
+  function attempt(body: unknown): { generation: number } {
+    keyed(body);
+    calls = { ...calls, attempts: calls.attempts + 1 };
+    return { generation };
+  }
+
+  function failed(body: unknown): { stray: boolean } {
+    const from = generationOf(keyed(body));
+    const stray = from !== generation;
+    calls = stray ? { ...calls, stray: calls.stray + 1 } : { ...calls, failed: calls.failed + 1 };
+    return { stray };
   }
 
   function reset(body: unknown): void {
@@ -223,7 +255,8 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
     }
     counts.clear();
     misses = [];
-    calls = { attempts: 0, recorded: 0, failed: 0 };
+    calls = { ...NO_CALLS };
+    generation += 1;
   }
 
   function replay(body: unknown): { status: 200; reply: unknown } | { status: 409; stale: string } {
@@ -254,17 +287,18 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
     // A DNS rebinding page sends its own host name. The recorder answers only to its own address.
     if (request.headers.host !== `127.0.0.1:${port}`) throw new HttpError(403, "The recorder answers only to the host 127.0.0.1 and its port.");
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-    if (request.method === "POST" && path === "/record") return send(response, 201, await record(await readBody(request, maxBodyBytes)));
+    if (request.method === "POST" && path === "/record") {
+      const result = await record(await readBody(request, maxBodyBytes));
+      return result.status === 201 ? send(response, 201, { file: result.file }) : send(response, 200, { stray: true });
+    }
     if (request.method === "POST" && path === "/replay") {
       const result = replay(await readBody(request, maxBodyBytes));
       return result.status === 200 ? send(response, 200, { reply: result.reply }) : send(response, 409, { stale: result.stale });
     }
     if (request.method === "GET" && path === "/misses") return send(response, 200, { misses });
     if (request.method === "GET" && path === "/status") return send(response, 200, calls);
-    if (request.method === "POST" && (path === "/attempt" || path === "/failed")) {
-      count(await readBody(request, maxBodyBytes), path === "/attempt" ? "attempts" : "failed");
-      return send(response, 204);
-    }
+    if (request.method === "POST" && path === "/attempt") return send(response, 200, attempt(await readBody(request, maxBodyBytes)));
+    if (request.method === "POST" && path === "/failed") return send(response, 200, failed(await readBody(request, maxBodyBytes)));
     if (request.method === "POST" && path === "/reset") {
       reset(await readBody(request, maxBodyBytes, true));
       return send(response, 204);

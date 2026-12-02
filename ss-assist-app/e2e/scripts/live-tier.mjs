@@ -8,7 +8,7 @@
 // env and gives it to the wrangler child only. No function here prints, logs, or writes the token.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { SANDPIT_ACCOUNT_ID } from "../../scripts/dev-env.mjs";
 
 const LIVE_USAGE = "Usage: pnpm e2e:live <entry-id> [--runs <n>]";
@@ -76,14 +76,33 @@ function readEntry(corpusDir, entryId) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
-function withoutCloudflare(env) {
-  return Object.fromEntries(Object.entries(env).filter(([name, value]) => value !== undefined && !name.startsWith("CLOUDFLARE_") && name !== "ASSIST_E2E_LIVE_TOKEN"));
+// The env of a child: no Cloudflare value and no token of the live tier. Also no reporter and no test setting of
+// Playwright from the parent env, such as PW_TEST_REPORTER=blob: a blob report or UI mode can write webServer.env, and
+// so the token, to a file (review O2 of Task 29). The reporters of the config apply.
+function childEnv(env) {
+  const dropped = (name) => name.startsWith("CLOUDFLARE_") || name === "ASSIST_E2E_LIVE_TOKEN" || name === "PW_TEST_REPORTER" || name.startsWith("PWTEST_");
+  return Object.fromEntries(Object.entries(env).filter(([name, value]) => value !== undefined && !dropped(name)));
 }
 
-// deps: { args, env, lookup, gitCommonDir, now, packageDir, corpusDir, run, log, error }. run(command, args, env) runs
+function inside(root, path) {
+  const rel = relative(root, path);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+// A runs folder inside a work tree must be one that git ignores, so that no run folder can be committed (review O9 of
+// Task 29). The work tree that holds the path most closely checks it: a worktree can sit inside the primary checkout.
+export function checkRunsDir({ dir, workTreeRoots, isIgnored }) {
+  const holders = workTreeRoots.filter((root) => inside(root, dir)).sort((a, b) => b.length - a.length);
+  if (holders.length === 0) return;
+  if (!isIgnored(holders[0], dir)) throw new Error(`ASSIST_E2E_RUNS_DIR or the default runs folder ${dir} is inside the work tree ${holders[0]}, and git does not ignore it. Choose an ignored folder, such as inputs/.`);
+}
+
+// deps: { args, env, lookup, gitCommonDir, workTreeRoots, isIgnored, now, packageDir, corpusDir, run, log, error }.
+// workTreeRoots() gives the roots of the work trees that can hold the runs folder. isIgnored(root, path) asks git of
+// that work tree whether it ignores path. run(command, args, env) runs
 // a child to its end and gives its exit code. The result is the exit code of the launcher.
 export async function mainLive(deps) {
-  const { args, env, lookup, gitCommonDir, now, packageDir, corpusDir, run, log, error } = deps;
+  const { args, env, lookup, gitCommonDir, workTreeRoots, isIgnored, now, packageDir, corpusDir, run, log, error } = deps;
   // The token first: with no token, nothing else happens.
   const token = lookup();
   if (!token) {
@@ -96,6 +115,7 @@ export async function mainLive(deps) {
     const entry = readEntry(corpusDir, entryId);
     const count = runs ?? wholeNumber(String(entry.liveRuns)) ?? DEFAULT_RUNS;
     const root = runsRootOf({ env, gitCommonDir: gitCommonDir() });
+    checkRunsDir({ dir: root, workTreeRoots: workTreeRoots(), isIgnored });
     if (env.ASSIST_E2E_RUNS_DIR === undefined || env.ASSIST_E2E_RUNS_DIR === "") {
       const inputs = dirname(root);
       if (!existsSync(inputs)) throw new Error(`The primary checkout has no ${inputs}. Create it, or set ASSIST_E2E_RUNS_DIR.`);
@@ -109,7 +129,7 @@ export async function mainLive(deps) {
     return 1;
   }
   const bin = (name) => join(packageDir, "node_modules", ".bin", name);
-  const plain = withoutCloudflare(env);
+  const plain = childEnv(env);
   const runs = plan.count === 1 ? "1 run" : `${plan.count} runs`;
   log(`Live tier on ${plan.entryId}: ${runs}, one at a time, from run-${plan.first} in ${plan.dir}.`);
   const built = await run(bin("vite"), ["build", "--outDir", "e2e/.dist", "--emptyOutDir"], plain);

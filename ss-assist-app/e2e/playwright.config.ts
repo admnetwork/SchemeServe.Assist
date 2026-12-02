@@ -25,8 +25,9 @@ import type { CorpusEntry } from "./helpers/corpusEntry";
 const port = Number(process.env.ASSIST_E2E_PORT ?? 8791);
 const baseURL = `http://127.0.0.1:${port}`;
 
-// The web server: no Cloudflare credentials, no metrics, and no version check, except the token of the live tier. A test
-// worker loads this config again, with no token. It starts no web server.
+// The web server: no Cloudflare credentials, no metrics, and no version check, except the token of the live tier. Each
+// inherited Cloudflare value is set to "", because Playwright merges process.env into the web server env. A test worker
+// loads this config again, with no token. It starts no web server.
 const webServer = webServerOf(process.env, { port, token: liveTokenOfProcess(), worker: process.env.TEST_WORKER_INDEX !== undefined });
 
 const entries = syntheticEntries();
@@ -48,6 +49,8 @@ export default defineConfig<{ entry: CorpusEntry | undefined }>({
   retries: 0,
   workers: 1,
   globalSetup: "./global-setup.ts",
+  // The live tier keeps these reporters: its launcher drops PW_TEST_REPORTER and PWTEST_* from the env and passes no
+  // --reporter, so no blob report can hold the web server env with the token (review O2 of Task 29).
   reporter: [["html", { open: "never", outputFolder: "playwright-report" }], ["list", { printSteps: true }]],
   use: {
     baseURL,

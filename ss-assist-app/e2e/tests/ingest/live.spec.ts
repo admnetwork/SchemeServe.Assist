@@ -36,27 +36,30 @@ for (const n of plan.runs) {
     await recorder.reset(n);
 
     let calls: CallCounts | null = null;
+    let callsAfterCopy: CallCounts | null | undefined;
     let reviewOpen = false;
     let signature: Signature | null = null;
     try {
       await ingestion.openDrop(entry);
       await ingestion.dropSubmission(entry);
-      const settled = await ingestion.waitForSettledReview({ status: () => recorder.status(), timeoutMs: SETTLE_TIMEOUT_MS });
-      ({ calls, reviewOpen } = settled);
-      if (reviewOpen && calls.failed === 0 && calls.attempts === calls.recorded) {
+      const end = await ingestion.waitForRunEnd({ status: () => recorder.status(), timeoutMs: SETTLE_TIMEOUT_MS });
+      ({ calls, reviewOpen } = end);
+      if (end.end === "ended") {
         try {
           signature = signatureOf(await ingestion.copyReview());
         } catch (error) {
           // The message of a SignatureReadError is fixed text. runVerdict names the fault.
           if (!(error instanceof SignatureReadError)) throw error;
         }
+        // A call that started or ended during the copy makes the copy uncertain (review O6).
+        callsAfterCopy = await recorder.status().catch(() => null);
       }
     } catch (error) {
       writeRunFile(dir, file(false, "the run stopped with an error. See the Playwright report", calls));
       throw error;
     }
 
-    let verdict = runVerdict({ calls, reviewOpen, signature });
+    let verdict = runVerdict({ calls, callsAfterCopy, reviewOpen, signature });
     if (mockSession.unmocked.length > 0 || mockSession.outside.length > 0) verdict = { complete: false, reason: "a request had no mock or left loopback" };
     writeRunFile(dir, file(verdict.complete, verdict.reason, calls), signature ?? undefined);
 

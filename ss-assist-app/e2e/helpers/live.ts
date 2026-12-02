@@ -9,9 +9,10 @@ import type { Signature } from "./signature";
 // - run.json: the entry, the run number, whether the run is complete, the reason when it is not, and the call counts.
 // - signature.json: the signature of the review, only when the run read it.
 // - recordings/: one file for each model call, written by the recorder.
-// A run is complete only when the review opened, the signature was read, and the recorder recorded each model call that
-// started. A failed real call records nothing, so a run with one is incomplete. Only a complete run can be a baseline
-// source (e2e/scripts/live-tier.mjs, writeBaseline).
+// A run is complete only when the review opened, the signature was read, the recorder recorded each model call that
+// started, no call of an earlier run ended during the run, and the counts did not change during the copy. A failed real
+// call records nothing, so a run with one is incomplete. Only a complete run can be a baseline source
+// (e2e/scripts/live-tier.mjs, writeBaseline).
 
 type ProcessEnv = Record<string, string | undefined>;
 
@@ -43,14 +44,24 @@ export function livePlanOf(env: ProcessEnv): LivePlan {
   return { dir, runs: Array.from({ length: count }, (_, index) => first + index) };
 }
 
-export function runVerdict(input: { calls: CallCounts | null; reviewOpen: boolean; signature: Signature | null }): { complete: boolean; reason: string | null } {
-  const { calls, reviewOpen, signature } = input;
+export function sameCounts(a: CallCounts, b: CallCounts): boolean {
+  return a.attempts === b.attempts && a.recorded === b.recorded && a.failed === b.failed && a.stray === b.stray;
+}
+
+// callsAfterCopy: the counts after the copy of the review. undefined when the run did not read them. They must equal
+// calls, else a model call started or ended while the review was copied (review O6 of Task 29).
+export function runVerdict(input: { calls: CallCounts | null; callsAfterCopy?: CallCounts | null; reviewOpen: boolean; signature: Signature | null }): { complete: boolean; reason: string | null } {
+  const { calls, callsAfterCopy, reviewOpen, signature } = input;
   if (calls === null) return { complete: false, reason: "the recorder gave no call counts" };
+  if (calls.stray > 0) return { complete: false, reason: `${calls.stray} model ${calls.stray === 1 ? "call" : "calls"} of an earlier run ended during this run` };
   if (calls.failed > 0) return { complete: false, reason: `${calls.failed} model ${calls.failed === 1 ? "call" : "calls"} failed and recorded nothing` };
   if (calls.attempts === 0) return { complete: false, reason: "the run made no model call" };
   if (calls.recorded !== calls.attempts) return { complete: false, reason: `${calls.attempts - calls.recorded} of ${calls.attempts} model calls did not end` };
   if (!reviewOpen) return { complete: false, reason: "the review did not open" };
   if (signature === null) return { complete: false, reason: "the signature could not be read" };
+  if (callsAfterCopy !== undefined && (callsAfterCopy === null || !sameCounts(callsAfterCopy, calls))) {
+    return { complete: false, reason: "a model call started or ended while the review was copied" };
+  }
   return { complete: true, reason: null };
 }
 

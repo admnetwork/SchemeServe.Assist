@@ -64,11 +64,18 @@ export function liveTokenOfProcess(): string | undefined {
 // worker is true in a Playwright test worker. A worker loads the config with no token and starts no web server.
 export type WebServerOptions = { port: number; token: string | undefined; worker: boolean };
 
+// Playwright 1.64.1 starts the web server with { ...DEFAULT_ENVIRONMENT_VARIABLES, ...process.env, ...webServer.env }
+// (playwright/lib/runner/index.js, WebServerPlugin). So a name that webServer.env leaves out still comes from
+// process.env. To keep an inherited Cloudflare value or the token of the live tier from wrangler, webServer.env sets the
+// name to "" (review O1 of Task 29). Record mode then sets the token and the account.
 export function webServerOf(env: ProcessEnv, options: WebServerOptions): { command: string; env: Record<string, string> } {
-  // No Cloudflare value and no token of the live tier, unless record mode sets them below.
+  const blanked = (name: string): boolean => name.startsWith("CLOUDFLARE_") || name === "ASSIST_E2E_LIVE_TOKEN";
   const serverEnv: Record<string, string> = Object.fromEntries(
-    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && !entry[0].startsWith("CLOUDFLARE_") && entry[0] !== "ASSIST_E2E_LIVE_TOKEN"),
+    Object.entries(env)
+      .filter((entry): entry is [string, string] => entry[1] !== undefined)
+      .map(([name, value]) => [name, blanked(name) ? "" : value]),
   );
+  serverEnv.ASSIST_E2E_LIVE_TOKEN = "";
   serverEnv.WRANGLER_SEND_METRICS = "false";
   // The banner of wrangler runs an npm version check. Hide it, so wrangler sends no request off the machine.
   serverEnv.WRANGLER_HIDE_BANNER = "true";

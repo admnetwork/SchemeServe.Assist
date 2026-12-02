@@ -8,6 +8,8 @@ export type LiveDeps = {
   env: ProcessEnv;
   lookup: () => string | null;
   gitCommonDir: () => string;
+  workTreeRoots: () => string[];
+  isIgnored: (workTree: string, path: string) => boolean;
   now: () => Date;
   packageDir: string;
   corpusDir: string;
@@ -26,3 +28,4 @@ export function nextRunNumber(names: string[]): number;
 export function mainLive(deps: LiveDeps): Promise<number>;
 export function writeBaseline(input: { entryId: string; from: string; corpusDir: string }): string;
 export function mainBaseline(deps: BaselineDeps): number;
+export function checkRunsDir(input: { dir: string; workTreeRoots: string[]; isIgnored: (workTree: string, path: string) => boolean }): void;
