@@ -26,7 +26,7 @@ function unit(number: number, options: { durationMs?: number | null; failed?: bo
   };
 }
 
-const EXTRACT: MappingCall = { kind: "extract", model: GLM, task: "extract-facts", durationMs: 60_000, facts: 20, dropped: 0, merged: 0, droppedFacts: [] };
+const EXTRACT: MappingCall = { kind: "extract", model: GLM, task: "extract-facts", durationMs: 60_000, facts: 20, dropped: 0, merged: 0, drops: [], droppedFacts: [] };
 const CLEF: MappingCall = { kind: "clef", key: "d1", name: "Trade", model: "@cf/clef", task: "choose-option", durationMs: 500 };
 
 function runOf(calls: MappingCall[]): MappingResult {

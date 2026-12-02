@@ -215,6 +215,7 @@ Nic, 2026-12-02:
 8. Nic, 2026-12-02 (Task 27): the review copy gets the items that the signature needs and that it lacked: the kind on each Done line, a "Body" section with every body answer, the file and checked state of each vision page, and the dropped quote counts (Task 35). A parse error of the signature gives the line number and the expected line kind, never the line, because the line can hold case data.
 9. Nic, 2026-12-02 (Task 27 review): the signature also holds what code or the platform writes: the facts with an issue, the unused facts with their state and value, the platform's messages, and the value of each fact that a decision closed. The Summary counts stay out, because they repeat these items. Only free text that the model writes stays out.
 10. Nic, 2026-12-02 (Task 27): the copy of the review appends a JSON block with the same review data, and the signature reads that block, not the text (Task 35). The text parser could not always tell model text from code text.
+11. Nic, 2026-12-02 (review O9 of Task 27): the count of texts whose encoding code repaired stays out of the equality check. The live report shows it as information. "The same answer" means the same decisions, body, and the other signature items.
 
 ## Open Questions
 

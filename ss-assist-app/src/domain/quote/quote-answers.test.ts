@@ -7,7 +7,9 @@ import {
   decodeEntities,
   localDate,
   parseInitialise,
+  plainAnswers,
   quoteAnswers,
+  sourcedAnswers,
   ratingFigureNames,
   type DraftAnswer,
   type QuoteAnswer,
@@ -296,5 +298,45 @@ describe("decodeEntities", () => {
 
   it("keeps a code point that is out of range", () => {
     expect(decodeEntities("&#99999999;")).toBe("&#99999999;");
+  });
+});
+
+// Task 35: the copy of the review lists each answer of the body with its source. One function builds both, so the
+// list and the body that the quote request sends cannot differ.
+describe("sourcedAnswers", () => {
+  const defaults = [
+    { questionName: "BrokerName", value: "Synthetic Broker" },
+    { questionName: "StartDate", value: "Today" },
+    { questionName: "Claims_Row1", value: "0" },
+    { questionName: "PolicyholderType", value: "- Select -" },
+  ];
+  const draft = new Map<string, DraftAnswer>([
+    ["Claims_Row#1", { value: "1200", source: "case" }],
+    ["Insured_Name", { value: "Synthetic Holdings Ltd", source: "fact" }],
+    ["YearBuilt", { value: "1990", source: "person" }],
+  ]);
+  const options = { today: "2026-11-27" };
+
+  it("gives each answer of the body with its source: a default, or the source of the draft answer", () => {
+    expect(sourcedAnswers(defaults, draft, options)).toEqual([
+      { questionName: "BrokerName", value: "Synthetic Broker", source: "default" },
+      { questionName: "StartDate", value: "2026-11-27", source: "default" },
+      { questionName: "Claims_Row#1", value: "1200", source: "case" },
+      { questionName: "Insured_Name", value: "Synthetic Holdings Ltd", source: "fact" },
+      { questionName: "YearBuilt", value: "1990", source: "person" },
+    ]);
+  });
+
+  it("gives the body of quoteAnswers without the sources", () => {
+    const expected = [
+      { questionName: "BrokerName", value: "Synthetic Broker" },
+      { questionName: "StartDate", value: "2026-11-27" },
+      { questionName: "Claims_Row#1", value: "1200" },
+      { questionName: "Insured_Name", value: "Synthetic Holdings Ltd" },
+      { questionName: "YearBuilt", value: "1990" },
+    ];
+    expect(quoteAnswers(defaults, draft, options)).toEqual(expected);
+    expect(plainAnswers(sourcedAnswers(defaults, draft, options))).toEqual(expected);
+    expect(Object.keys(plainAnswers(sourcedAnswers(defaults, draft, options))[0]!)).toEqual(["questionName", "value"]);
   });
 });

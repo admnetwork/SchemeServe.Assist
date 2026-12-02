@@ -31,6 +31,7 @@ const QUOTE: QuoteInput = {
   schemeId: 55,
   initialise: [{ questionName: "PolicyholderType", value: "- Select -" }],
   body: [{ questionName: "PolicyholderType", value: "Company" }],
+  sourcedBody: [{ questionName: "PolicyholderType", value: "Company", source: "person" }],
   draft: new Map<string, DraftAnswer>([["PolicyholderType", { value: "Company", source: "person" }]]),
   cover: {},
   key: "k1",

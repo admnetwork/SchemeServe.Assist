@@ -192,9 +192,10 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
       const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
       if (clipboard === undefined) return failed();
       // Task 9ad: the copy also names the sources, the extract counts, the failed units, and the dropped facts.
-      const { state } = ingest;
+      // Task 35: and each answer of the body that the quote request sends, with its source.
+      const { state, quote } = ingest;
       const run = state.kind === "ready" ? state.review?.run : undefined;
-      const sources = state.kind === "ready" ? { submission: state.submission, calls: run?.calls, titles: run?.titles } : {};
+      const sources = state.kind === "ready" ? { submission: state.submission, calls: run?.calls, titles: run?.titles, body: quote?.sourcedBody, changesOnly: quote?.adjustment !== undefined } : {};
       clipboard.writeText(reviewText(review, reviewRows, ingest.notNeeded, sources)).then(done, failed);
     } catch {
       failed();

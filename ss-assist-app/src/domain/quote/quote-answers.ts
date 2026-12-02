@@ -204,26 +204,40 @@ function defaultValue(name: string, value: string, options: QuoteAnswersOptions)
   return fittedDefault(name, value, options.choiceOptions);
 }
 
-// The body answers: the defaults first, with each _Row<n> name renamed to _Row#<n>, each rating figure removed,
-// each date token turned into today, each placeholder left out, and each choice default with an HTML entity sent as
-// the option that it stands for. Then the draft goes over them.
+// One answer of the body with its source: "default" for a default of :initialise, else the source of the draft answer
+// (Task 35). The copy of the review lists it. The request never holds the source (plainAnswers).
+export type SourcedAnswer = QuoteAnswer & { source: AnswerSource };
+
+// The body answers with their sources: the defaults first, with each _Row<n> name renamed to _Row#<n>, each rating
+// figure removed, each date token turned into today, each placeholder left out, and each choice default with an HTML
+// entity sent as the option that it stands for. Then the draft goes over them.
 // No _Row<n> name goes out, and each name goes out once. A draft name keeps its own spelling.
-export function quoteAnswers(defaults: readonly QuoteAnswer[], draft: QuoteDraft, options: QuoteAnswersOptions): QuoteAnswer[] {
+export function sourcedAnswers(defaults: readonly QuoteAnswer[], draft: QuoteDraft, options: QuoteAnswersOptions): SourcedAnswer[] {
   if (!ISO_DATE.test(options.today)) throw new Error("today must be a yyyy-MM-dd date.");
-  const byName = new Map<string, QuoteAnswer>();
+  const byName = new Map<string, SourcedAnswer>();
   for (const answer of defaults) {
     const name = rowName(answer.questionName);
     if (isRatingFigure(name, options.ratingFigures)) continue;
     const value = defaultValue(name, answer.value, options);
     if (value === null) continue;
-    byName.set(name.toLowerCase(), { questionName: name, value });
+    byName.set(name.toLowerCase(), { questionName: name, value, source: "default" });
   }
   for (const [questionName, answer] of draft) {
     const name = rowName(questionName);
     byName.delete(name.toLowerCase());
-    byName.set(name.toLowerCase(), { questionName: name, value: answer.value });
+    byName.set(name.toLowerCase(), { questionName: name, value: answer.value, source: answer.source });
   }
   return [...byName.values()];
+}
+
+// The answers as the request sends them: the name and the value only.
+export function plainAnswers(answers: readonly SourcedAnswer[]): QuoteAnswer[] {
+  return answers.map(({ questionName, value }) => ({ questionName, value }));
+}
+
+// The body answers of sourcedAnswers, without their sources.
+export function quoteAnswers(defaults: readonly QuoteAnswer[], draft: QuoteDraft, options: QuoteAnswersOptions): QuoteAnswer[] {
+  return plainAnswers(sourcedAnswers(defaults, draft, options));
 }
 
 // The rating figure types. TableLoad and TableDiscount are not here: Core keeps a TableLoad default in :initialise

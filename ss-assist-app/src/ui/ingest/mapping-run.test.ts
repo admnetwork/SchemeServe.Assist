@@ -92,6 +92,11 @@ describe("readExtract", () => {
       { quote: "Trade: tea room", value: "tea room", label: "Trade" },
       { quote: "Northtown … 12 Mill Lane", value: "Northtown", label: "Premises address" },
     ]);
+    // Task 35: the count of dropped quotes by reason. The route found two quotes not in the submission, the browser one.
+    expect(read?.drops).toEqual([
+      { reason: "worker-check", count: 2 },
+      { reason: "browser-check", count: 1 },
+    ]);
   });
 
   it("refuses quote pieces that are not a list of text", () => {
