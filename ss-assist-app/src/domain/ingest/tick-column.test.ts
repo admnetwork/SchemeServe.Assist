@@ -33,6 +33,17 @@ describe("needsTickProof", () => {
 });
 
 describe("proveTickReading", () => {
+  // Task 9ah review: in the forms "A B … V" and "A … B … V" of a wrapped label, the span of V lies inside the span of
+  // the first piece. The reading is the same as for the one-piece form and the form "A … B V".
+  it("reads a wrapped label with its boxes on the first line, in each form of pieces", () => {
+    const text = ["Page 1", "Declarations                           Yes No", "Have you had any losses in the        [ ] [x]", "last 5 years?"].join("\n");
+    const label = "Have you had any losses in the";
+    expect(proveTickReading(text, fact("No", `${label} last 5 years? [ ] [x]`))).toEqual({ ok: true, word: "No" });
+    expect(proveTickReading(text, fact("No", [label, "last 5 years? [ ] [x]"]))).toEqual({ ok: true, word: "No" });
+    expect(proveTickReading(text, fact("No", [label, "last 5 years?", "[ ] [x]"]))).toEqual({ ok: true, word: "No" });
+    expect(proveTickReading(text, fact("No", [`${label} last 5 years?`, "[ ] [x]"]))).toEqual({ ok: true, word: "No" });
+  });
+
   it("reads the header word above the marked box", () => {
     expect(proveTickReading(PUB, fact("No", "Listed building                               [ ]       [x]"))).toEqual({ ok: true, word: "No" });
     expect(proveTickReading(PUB, fact("Yes", "Any flat roof of felt on timber [x] [ ]"))).toEqual({ ok: true, word: "Yes" });

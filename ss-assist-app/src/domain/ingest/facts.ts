@@ -180,6 +180,8 @@ export type PieceSpan = { start: number; end: number; line: number; file?: strin
 // A quote or a piece that is not in the text can still match by the wrapped-label fold (Task 9x, wrappedLabels): a value
 // on the first line of a label that wraps, quoted after the whole label. Its span is from the start of the label to the
 // end of the value. A next piece starts after the rest of the label.
+// Consecutive pieces can also be one place of the wrapped-label fold: "A" and "B V" (Task 9ac), "A B" and "V", or "A",
+// "B", and "V" (Task 9ah). Code proves the place as for one piece. Pieces before and after the place keep the rules above.
 export function quoteFinder(text: string): (quote: string | readonly string[]) => PieceSpan[] | null {
   const locate = quoteLocator(text, false);
   return (quote) => locate(quote)?.spans ?? null;
@@ -209,13 +211,29 @@ function wholeToken(folded: string, at: number, length: number): boolean {
 
 // A place of the wrapped-label fold (Task 9x): the start of the first line of the label, the end of the value, the end
 // of the rest of the label, and the lines of the first line and of the last line of the rest.
-// restStart is the start of the rest of the label, for the span of the second piece of the form "A … B V" (Task 9ac).
-type WrappedPlace = { start: number; valueEnd: number; restStart: number; restEnd: number; line: number; restLine: number };
+// restStart is the start of the rest of the label, and valueStart is the start of the value, for the spans of the
+// later pieces of a fold in pieces (Tasks 9ac and 9ah).
+type WrappedPlace = { start: number; valueStart: number; valueEnd: number; restStart: number; restEnd: number; line: number; restLine: number };
 
-// The places of the wrapped-label fold (Task 9x), by their folded text, and the places of the form in two pieces
-// "A … B V" (Task 9ac), by the folded text of both pieces with PAIR_KEY between them.
-type WrappedFold = { whole: Map<string, WrappedPlace[]>; pairs: Map<string, WrappedPlace[]> };
-const PAIR_KEY = "\n";
+// What the pieces after the first piece of a fold in pieces hold: the rest of the label ("A … B V", Task 9ac), the
+// value ("A B … V", Task 9ah), or the rest of the label and the value as two pieces ("A … B … V", Task 9ah).
+type PieceForm = "rest" | "value" | "rest, value";
+
+// A place of the wrapped-label fold in pieces, with the form of its pieces.
+type WrappedPieces = { place: WrappedPlace; form: PieceForm };
+
+// The places of the wrapped-label fold (Task 9x), by their folded text, and the places of the fold in pieces (Tasks
+// 9ac and 9ah), by the folded text of the pieces with PIECE_KEY between them.
+type WrappedFold = { whole: Map<string, WrappedPlace[]>; pieces: Map<string, WrappedPieces[]> };
+const PIECE_KEY = "\n";
+
+// A unit of the search of a quote in pieces: one piece, or a run of 2 or 3 consecutive pieces that is one place of the
+// wrapped-label fold in pieces (Tasks 9ac and 9ah). Each list holds one item for each place, in the order of the text.
+// - end is where the next piece can start after: for a place of the fold, the end of the rest of the label.
+// - spanEnd is the end of the span of the first piece: for a place of the fold, the end of the value. Without spanEnd,
+//   the span ends at end.
+// - run is the place of the fold and the form of its pieces, for a run. size is the count of pieces of the unit.
+type Unit = { size: number; start: number[]; end: number[]; spanEnd?: number[]; startLine: number[]; endLine: number[]; whole: boolean[]; run?: WrappedPieces[] };
 
 // A part of a line that holds only tick marks, each mark separated by a single space, such as "[ ]" or "[ ] [x]" (Task
 // 9ac). The marks are those of isTickMarks in tick-column.ts.
@@ -274,11 +292,11 @@ function partText(text: string, part: { start: number; end: number }): string {
 // - the quote, or one quote piece, is exactly "A B V" after the white-space fold, or "A B: V" when B does not end with
 //   a colon. No word of either line is left out or moved, and nothing else is in the piece.
 // The key of each place is its folded text. The span of the place is from the start of A to the end of V.
-// The same proof holds for a quote of exactly two pieces "A" and "B V" (or "B: V"), the form "A … B V" (Task 9ac). The
-// first piece then spans A to V, and the second piece spans B.
+// The same proof holds for consecutive pieces of a quote: "A" and "B V" (Task 9ac), "A B" and "V", or "A", "B", and
+// "V" (Task 9ah). B can take the added colon in each form. The first piece then spans A to V. A later piece spans B or V.
 function wrappedLabels(text: string, lineStarts: readonly number[]): WrappedFold {
   const found = new Map<string, WrappedPlace[]>();
-  const pairs = new Map<string, WrappedPlace[]>();
+  const pieces = new Map<string, WrappedPieces[]>();
   const lineEnd = (index: number): number => (index + 1 < lineStarts.length ? lineStarts[index + 1]! - 1 : text.length);
   // The next line with text after the line of the index, with its parts, or null.
   const nextText = (index: number): { index: number; parts: { start: number; end: number }[] } | null => {
@@ -288,7 +306,7 @@ function wrappedLabels(text: string, lineStarts: readonly number[]): WrappedFold
     }
     return null;
   };
-  const add = (map: Map<string, WrappedPlace[]>, key: string, place: WrappedPlace) => {
+  const add = <T>(map: Map<string, T[]>, key: string, place: T) => {
     const list = map.get(key);
     if (list === undefined) map.set(key, [place]);
     else list.push(place);
@@ -318,6 +336,7 @@ function wrappedLabels(text: string, lineStarts: readonly number[]): WrappedFold
     if (first === null || first.parts.length !== 1) continue;
     const a = partText(text, label);
     const v = values.map((part) => partText(text, part)).join(" ");
+    const valueStart = values[0]!.start;
     const valueEnd = values[values.length - 1]!.end;
     const restStart = first.parts[0]!.start;
     const rests: { b: string; end: number; line: number }[] = [{ b: partText(text, first.parts[0]!), end: first.parts[0]!.end, line: first.index + 1 }];
@@ -326,17 +345,17 @@ function wrappedLabels(text: string, lineStarts: readonly number[]): WrappedFold
       rests.push({ b: `${rests[0]!.b} ${partText(text, second.parts[0]!)}`, end: second.parts[0]!.end, line: second.index + 1 });
     }
     for (const rest of rests) {
-      const place: WrappedPlace = { start: label.start, valueEnd, restStart, restEnd: rest.end, line: index + 1, restLine: rest.line };
+      const place: WrappedPlace = { start: label.start, valueStart, valueEnd, restStart, restEnd: rest.end, line: index + 1, restLine: rest.line };
       // Each part has no white space at either end and no run of white space, so this text is already folded.
-      add(found, `${a} ${rest.b} ${v}`, place);
-      add(pairs, `${a}${PAIR_KEY}${rest.b} ${v}`, place);
-      if (!rest.b.endsWith(":")) {
-        add(found, `${a} ${rest.b}: ${v}`, place);
-        add(pairs, `${a}${PAIR_KEY}${rest.b}: ${v}`, place);
+      for (const b of rest.b.endsWith(":") ? [rest.b] : [rest.b, `${rest.b}:`]) {
+        add(found, `${a} ${b} ${v}`, place);
+        add(pieces, `${a}${PIECE_KEY}${b} ${v}`, { place, form: "rest" });
+        add(pieces, `${a} ${b}${PIECE_KEY}${v}`, { place, form: "value" });
+        add(pieces, `${a}${PIECE_KEY}${b}${PIECE_KEY}${v}`, { place, form: "rest, value" });
       }
     }
   }
-  return { whole: found, pairs };
+  return { whole: found, pieces };
 }
 
 // count is false on the paths that decide which quotes pass (quoteFinder, quoteMatcher). They then skip the whole-token
@@ -408,16 +427,16 @@ function bodyLocator(text: string, count: boolean): (quote: string | readonly st
     wrapped ??= wrappedLabels(text, lineStarts);
     return wrapped.whole.get(folded) ?? [];
   };
-  // The places of the form "A … B V": a quote of exactly two pieces (Task 9ac).
-  const pairOf = (first: string, second: string): readonly WrappedPlace[] => {
-    if (first.includes(PAIR_KEY) || second.includes(PAIR_KEY)) return [];
+  // The places of the fold in pieces, for consecutive pieces of a quote (Tasks 9ac and 9ah).
+  const piecesOf = (run: readonly string[]): readonly WrappedPieces[] => {
+    if (run.some((piece) => piece.includes(PIECE_KEY))) return [];
     wrapped ??= wrappedLabels(text, lineStarts);
-    return wrapped.pairs.get(`${first}${PAIR_KEY}${second}`) ?? [];
+    return wrapped.pieces.get(run.join(PIECE_KEY)) ?? [];
   };
   return (quote) => {
     const pieces = typeof quote === "string" ? [quote] : quote;
     if (pieces.length === 0 || pieces.some((piece) => foldWhiteSpace(piece) === "")) return null;
-    folds: for (const { fold, folded, offsets } of folds) {
+    for (const { fold, folded, offsets } of folds) {
       const wanted = pieces.map((piece) => foldQuote(piece, fold));
       if (wanted.length === 1) {
         const length = wanted[0]!.length;
@@ -443,28 +462,9 @@ function bodyLocator(text: string, count: boolean): (quote: string | readonly st
         const start = offsets[at]!;
         return { spans: [{ start, end: offsets[at + length - 1]! + 1, line: lineOf(start) }], places };
       }
-      // Task 9ac: the form "A … B V" of the wrapped-label fold. Only a quote of exactly two pieces takes it.
-      if (wanted.length === 2) {
-        const hits = pairOf(wanted[0]!, wanted[1]!);
-        if (hits.length > 0) {
-          const hit = hits[0]!;
-          return {
-            spans: [
-              { start: hit.start, end: hit.valueEnd, line: hit.line },
-              { start: hit.restStart, end: hit.restEnd, line: lineOf(hit.restStart) },
-            ],
-            places: count ? hits.length : 1,
-          };
-        }
-      }
-      // Each place of each piece, in the order of the text, with its offsets and lines in the text.
-      // end is where the next piece can start after: for a place of the wrapped-label fold, the end of the rest of the
-      // label. spanEnd is the end of the span that the place gives: for the fold, the end of the value. A piece with no
-      // place of the fold has no spanEnd list: its spans end at end.
-      type Places = { start: number[]; end: number[]; spanEnd?: number[]; startLine: number[]; endLine: number[]; whole: boolean[] };
-      const places: Places[] = [];
-      for (const piece of wanted) {
-        let place: Places = { start: [], end: [], startLine: [], endLine: [], whole: [] };
+      // The places of one piece alone. A piece can also match by the wrapped-label fold (Task 9x).
+      const piecePlaces = (piece: string): Unit | null => {
+        let place: Unit = { size: 1, start: [], end: [], startLine: [], endLine: [], whole: [] };
         for (let at = folded.indexOf(piece); at !== -1; at = folded.indexOf(piece, at + 1)) {
           const start = offsets[at]!;
           const end = offsets[at + piece.length - 1]! + 1;
@@ -482,7 +482,7 @@ function bodyLocator(text: string, count: boolean): (quote: string | readonly st
           const all = direct.start.map((start, at) => ({ start, end: direct.end[at]!, spanEnd: direct.end[at]!, startLine: direct.startLine[at]!, endLine: direct.endLine[at]!, whole: direct.whole[at] ?? false }));
           for (const hit of hits) all.push({ start: hit.start, end: hit.restEnd, spanEnd: hit.valueEnd, startLine: hit.line, endLine: hit.restLine, whole: true });
           if (direct.start.length > 0) all.sort((left, right) => left.start - right.start);
-          place = { start: [], end: [], spanEnd: [], startLine: [], endLine: [], whole: [] };
+          place = { size: 1, start: [], end: [], spanEnd: [], startLine: [], endLine: [], whole: [] };
           for (const item of all) {
             place.start.push(item.start);
             place.end.push(item.end);
@@ -492,98 +492,163 @@ function bodyLocator(text: string, count: boolean): (quote: string | readonly st
             if (count) place.whole.push(item.whole);
           }
         }
-        if (place.start.length === 0) continue folds;
-        places.push(place);
+        return place.start.length === 0 ? null : place;
+      };
+      // The units of the search that start at each piece (Task 9ah): each run of 3 or 2 pieces that is one place of the
+      // fold in pieces, then the piece alone. A run is a place that code proved, so the search tries a run before the
+      // piece alone, and the longer run first (review). The places of a run are in the order of the text, because
+      // wrappedLabels lists the first lines in order.
+      const units: Unit[][] = wanted.map(() => []);
+      for (let from = 0; from < wanted.length; from += 1) {
+        for (let size = Math.min(3, wanted.length - from); size >= 2; size -= 1) {
+          const hits = piecesOf(wanted.slice(from, from + size));
+          if (hits.length === 0) continue;
+          units[from]!.push({
+            size,
+            start: hits.map((hit) => hit.place.start),
+            end: hits.map((hit) => hit.place.restEnd),
+            spanEnd: hits.map((hit) => hit.place.valueEnd),
+            startLine: hits.map((hit) => hit.place.line),
+            endLine: hits.map((hit) => hit.place.restLine),
+            whole: hits.map(() => true),
+            run: [...hits],
+          });
+        }
+        const alone = piecePlaces(wanted[from]!);
+        if (alone !== null) units[from]!.push(alone);
       }
-      // The search is complete and near linear (review O2). From the last piece back to the first, reach gives for each
-      // place of a piece the smallest line where the last piece can end, over all fits from that place on, or Infinity
-      // when no fit is possible. A place of the first piece fits when its reach is in its window.
-      const reach: number[][] = places.map(() => []);
-      const last = places.length - 1;
-      reach[last] = [...places[last]!.endLine];
-      for (let index = last - 1; index >= 0; index -= 1) {
-        const place = places[index]!;
-        const next = places[index + 1]!;
-        const nextReach = reach[index + 1]!;
-        const count = next.start.length;
-        // The smallest reach of the places of the next piece from each place to the end.
-        const fromHere: number[] = new Array<number>(count + 1).fill(Infinity);
-        for (let at = count - 1; at >= 0; at -= 1) fromHere[at] = Math.min(nextReach[at]!, fromHere[at + 1]!);
-        // The smallest reach of the places after a column gap from each place to the end of its line.
-        const gapOnLine: number[] = new Array<number>(count).fill(Infinity);
-        for (let at = count - 1; at >= 0; at -= 1) {
-          const own = gapBefore(next.start[at]!) ? nextReach[at]! : Infinity;
-          const later = at + 1 < count && next.startLine[at + 1] === next.startLine[at] ? gapOnLine[at + 1]! : Infinity;
-          gapOnLine[at] = Math.min(own, later);
-        }
-        reach[index] = place.end.map((end, at) => {
-          const line = place.endLine[at]!;
-          // A place on a later line.
-          let best = line < lineStarts.length ? fromHere[firstAtOrAfter(next.start, lineStarts[line]!)]! : Infinity;
-          // The place after only white space on the same line.
-          const after = nextOnLine(end);
-          if (after !== -1) {
-            const found = firstAtOrAfter(next.start, after);
-            if (next.start[found] === after) best = Math.min(best, nextReach[found]!);
-          }
-          // A place after a column gap on the same line.
-          if (gapAt(end)) {
-            const found = firstAtOrAfter(next.start, end);
-            if (found < count && next.startLine[found] === line) best = Math.min(best, gapOnLine[found]!);
-          }
-          return best;
-        });
+      const fit = unitFit(units);
+      if (fit === null) continue;
+      const spans: PieceSpan[] = [];
+      for (const { unit, at } of fit.path) {
+        spans.push({ start: unit.start[at]!, end: (unit.spanEnd ?? unit.end)[at]!, line: unit.startLine[at]! });
+        const hit = unit.run?.[at];
+        if (hit === undefined) continue;
+        const rest: PieceSpan = { start: hit.place.restStart, end: hit.place.restEnd, line: lineOf(hit.place.restStart) };
+        const value: PieceSpan = { start: hit.place.valueStart, end: hit.place.valueEnd, line: hit.place.line };
+        if (hit.form === "rest") spans.push(rest);
+        else if (hit.form === "value") spans.push(value);
+        else spans.push(rest, value);
       }
-      // The first place of the first piece that fits. Each next piece then takes its first place that still fits the
-      // window: the place after white space, then a place after a column gap, then a place on a later line.
-      const first = places[0]!;
-      const fitsWindow = (at: number): boolean => reach[0]![at]! <= first.startLine[at]! + QUOTE_WINDOW_LINES - 1;
-      const chosen = first.start.findIndex((_start, at) => fitsWindow(at));
-      if (chosen === -1) continue;
-      // The count of places: 1 when a piece occurs as a whole token at one place at most, else each place of the first
-      // piece that fits and is a whole token (review O2).
-      const placeCount = !count || places.some((place) => place.whole.filter(Boolean).length <= 1)
-        ? 1
-        : first.start.filter((_start, at) => fitsWindow(at) && first.whole[at]!).length;
-      const lastLine = first.startLine[chosen]! + QUOTE_WINDOW_LINES - 1;
-      const spans: PieceSpan[] = [{ start: first.start[chosen]!, end: (first.spanEnd ?? first.end)[chosen]!, line: first.startLine[chosen]! }];
-      let previous = chosen;
-      for (let index = 1; index < places.length; index += 1) {
-        const before = places[index - 1]!;
-        const place = places[index]!;
-        const fits = (at: number): boolean => reach[index]![at]! <= lastLine;
-        const end = before.end[previous]!;
-        const line = before.endLine[previous]!;
-        let pick = -1;
-        const after = nextOnLine(end);
-        if (after !== -1) {
-          const found = firstAtOrAfter(place.start, after);
-          if (place.start[found] === after && fits(found)) pick = found;
-        }
-        if (pick === -1 && gapAt(end)) {
-          for (let at = firstAtOrAfter(place.start, end); at < place.start.length && place.startLine[at] === line; at += 1) {
-            if (gapBefore(place.start[at]!) && fits(at)) {
-              pick = at;
-              break;
-            }
-          }
-        }
-        if (pick === -1) {
-          for (let at = firstAtOrAfter(place.start, line < lineStarts.length ? lineStarts[line]! : text.length + 1); at < place.start.length; at += 1) {
-            if (fits(at)) {
-              pick = at;
-              break;
-            }
-          }
-        }
-        // The reach of the place before proves that a fit exists, so pick is never -1 here.
-        spans.push({ start: place.start[pick]!, end: (place.spanEnd ?? place.end)[pick]!, line: place.startLine[pick]! });
-        previous = pick;
-      }
-      return { spans, places: placeCount };
+      return { spans, places: fit.places };
     }
     return null;
   };
+  // The fit of a quote in pieces: the units on the path of the fit, with the place that each unit takes, and the count of
+  // places. units holds the units that start at each piece, in the order to try. Null when no path fits.
+  // The search is complete and near linear (review O2). From the last piece back to the first, reach gives for each
+  // place of a unit the smallest line where the last piece can end, over all fits from that place on, or Infinity when
+  // no fit is possible. The next unit of a place is any unit that starts at the piece after the unit (Task 9ah). A place
+  // of a first unit fits when its reach is in its window.
+  function unitFit(units: readonly (readonly Unit[])[]): { path: { unit: Unit; at: number }[]; places: number } | null {
+    const total = units.length;
+    const reach = new Map<Unit, number[]>();
+    for (let index = total - 1; index >= 0; index -= 1) {
+      for (const unit of units[index]!) {
+        const after = index + unit.size;
+        if (after === total) {
+          reach.set(unit, [...unit.endLine]);
+          continue;
+        }
+        const best: number[] = new Array<number>(unit.start.length).fill(Infinity);
+        for (const next of units[after]!) {
+          const nextReach = reach.get(next)!;
+          const count = next.start.length;
+          // The smallest reach of the places of the next unit from each place to the end.
+          const fromHere: number[] = new Array<number>(count + 1).fill(Infinity);
+          for (let at = count - 1; at >= 0; at -= 1) fromHere[at] = Math.min(nextReach[at]!, fromHere[at + 1]!);
+          // The smallest reach of the places after a column gap from each place to the end of its line.
+          const gapOnLine: number[] = new Array<number>(count).fill(Infinity);
+          for (let at = count - 1; at >= 0; at -= 1) {
+            const own = gapBefore(next.start[at]!) ? nextReach[at]! : Infinity;
+            const later = at + 1 < count && next.startLine[at + 1] === next.startLine[at] ? gapOnLine[at + 1]! : Infinity;
+            gapOnLine[at] = Math.min(own, later);
+          }
+          for (let at = 0; at < unit.end.length; at += 1) {
+            const end = unit.end[at]!;
+            const line = unit.endLine[at]!;
+            // A place on a later line.
+            let value = line < lineStarts.length ? fromHere[firstAtOrAfter(next.start, lineStarts[line]!)]! : Infinity;
+            // The place after only white space on the same line.
+            const after = nextOnLine(end);
+            if (after !== -1) {
+              const found = firstAtOrAfter(next.start, after);
+              if (next.start[found] === after) value = Math.min(value, nextReach[found]!);
+            }
+            // A place after a column gap on the same line.
+            if (gapAt(end)) {
+              const found = firstAtOrAfter(next.start, end);
+              if (found < count && next.startLine[found] === line) value = Math.min(value, gapOnLine[found]!);
+            }
+            if (value < best[at]!) best[at] = value;
+          }
+        }
+        reach.set(unit, best);
+      }
+    }
+    // The first place of a first unit that fits, in the order of the units. Each next unit then takes, in the order of
+    // the units, its first place that still fits the window: the place after white space, then a place after a column
+    // gap, then a place on a later line.
+    let first: Unit | null = null;
+    let chosen = -1;
+    const fitsWindow = (unit: Unit, at: number): boolean => reach.get(unit)![at]! <= unit.startLine[at]! + QUOTE_WINDOW_LINES - 1;
+    for (const unit of units[0] ?? []) {
+      chosen = unit.start.findIndex((_start, at) => fitsWindow(unit, at));
+      if (chosen !== -1) {
+        first = unit;
+        break;
+      }
+    }
+    if (first === null) return null;
+    const lastLine = first.startLine[chosen]! + QUOTE_WINDOW_LINES - 1;
+    const path = [{ unit: first, at: chosen }];
+    for (let index = first.size; index < total; ) {
+      const before = path[path.length - 1]!;
+      const end = before.unit.end[before.at]!;
+      const line = before.unit.endLine[before.at]!;
+      let pick: { unit: Unit; at: number } | null = null;
+      for (const place of units[index]!) {
+        const placeReach = reach.get(place)!;
+        const fits = (at: number): boolean => placeReach[at]! <= lastLine;
+        let at = -1;
+        const after = nextOnLine(end);
+        if (after !== -1) {
+          const found = firstAtOrAfter(place.start, after);
+          if (place.start[found] === after && fits(found)) at = found;
+        }
+        if (at === -1 && gapAt(end)) {
+          for (let next = firstAtOrAfter(place.start, end); next < place.start.length && place.startLine[next] === line; next += 1) {
+            if (gapBefore(place.start[next]!) && fits(next)) {
+              at = next;
+              break;
+            }
+          }
+        }
+        if (at === -1) {
+          for (let next = firstAtOrAfter(place.start, line < lineStarts.length ? lineStarts[line]! : text.length + 1); next < place.start.length; next += 1) {
+            if (fits(next)) {
+              at = next;
+              break;
+            }
+          }
+        }
+        if (at !== -1) {
+          pick = { unit: place, at };
+          break;
+        }
+      }
+      // The reach of the place before proves that a fit exists, so pick is never null here.
+      path.push(pick!);
+      index += pick!.unit.size;
+    }
+    // The count of places: 1 when a unit of the path occurs as a whole token at one place at most, else each place of the
+    // first unit that fits and is a whole token (review O2).
+    const firstUnit = first;
+    const placeCount = !count || path.some(({ unit }) => unit.whole.filter(Boolean).length <= 1)
+      ? 1
+      : firstUnit.start.filter((_start, at) => fitsWindow(firstUnit, at) && firstUnit.whole[at]!).length;
+    return { path, places: placeCount };
+  }
 }
 
 // The finder of the last submission text, for the review and the marks (review O3). Each call with the same text gives
