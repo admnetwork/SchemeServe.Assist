@@ -471,11 +471,13 @@ function formOffer(fact: Fact, target: Target, form: "number" | "date"): { value
   return null;
 }
 
-// True when a proof text of the fact holds "of which" and is not an "of which" part line (review 1 R1 of Task 9al). Such a
-// fact needs the checks of Task 9k, so a value with no conversion text keeps missing-conversion. An "of which" part line
-// holds only the part, so its one amount can pass.
+// True when a proof text of the fact holds "of which", and the fact holds more than one "of which" part line (review 1 R1
+// and re-review of Task 9al). Such a fact needs the checks of Task 9k, so a value with no conversion text keeps
+// missing-conversion. A fact whose every quote piece is an "of which" part line holds only the part, so its one amount
+// can pass. The fact value is a proof text only as a token of a piece, so the pieces decide.
 function holdsOfWhich(fact: Fact): boolean {
-  return proofTexts(fact).some((text) => /of\s+which/iu.test(text) && !isOfWhichPart(text));
+  if (!proofTexts(fact).some((text) => /of\s+which/iu.test(text))) return false;
+  return !quotePieces(fact).every(isOfWhichPart);
 }
 
 // The conversion text of code for the parts of a composite value, or null. Each part is whole words of one text of the
