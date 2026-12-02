@@ -96,7 +96,9 @@ export type DecisionDetail =
   | { kind: "invalid"; coreMessage: string }
   // value is the model's value. whole is the amount in the submission, or null. remainder is the whole less the part
   // that code offers, from the amounts of the submission (Task 9w).
-  | { kind: "of-which"; value: string; whole: string | null; remainder: OfWhichBlock["remainder"] }
+  // partQuestion is the question that code offers the part to, or null when code found no single question (Task 9al).
+  // partOffer is true on the decision of that question. value is then the part that code read from the submission.
+  | { kind: "of-which"; value: string; whole: string | null; remainder: OfWhichBlock["remainder"]; partQuestion?: OfWhichBlock["partQuestion"]; partOffer?: true }
   // Each proposed answer of the fact (Task 9aa).
   | { kind: "answers"; picks: DecisionPick[] }
   // value and conversion are the model's, which code cannot prove (Task 9l).
@@ -201,6 +203,7 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
     case "invalid":
       return "Core's check says that the answer to this question is not valid.";
     case "of-which":
+      if (detail.partOffer === true) return OF_WHICH_PART_MESSAGE;
       return 'The submission states an "of which" part right after this amount, and code could not prove the value of the question. Accept a value or enter one.';
     case "answers":
       return ANSWERS_MESSAGE;
@@ -209,6 +212,9 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
       return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
   }
 }
+
+// The message of the decision that offers an "of which" part to its question (Task 9al).
+export const OF_WHICH_PART_MESSAGE = 'The submission states this amount as an "of which" part of another amount. Code found this question by the words of the part. Accept the value or enter one.';
 
 // The message of an "answers" decision (Task 9aa).
 export const ANSWERS_MESSAGE = "This fact gives more than one answer, and code cannot prove them together. Accept or decline each answer.";
@@ -412,14 +418,28 @@ export function resolveDecisions(
         break;
       case "sub-limit-value": {
         // Only a block of the "of which" check of two facts is a decision (Task 9w). Any other stays a fact with an issue.
-        if (issue.ofWhich === undefined || earlierFor(issue.name, "of-which", factIds) !== undefined) break;
-        const { value, whole, remainder } = issue.ofWhich;
+        if (issue.ofWhich === undefined) break;
+        const { value, whole, remainder, partQuestion } = issue.ofWhich;
+        if (earlierFor(issue.name, "of-which", factIds) === undefined) {
+          add({
+            key: `of-which:${fold(issue.name)}`,
+            name: issue.name,
+            shape: shapeOf(issue.name, behaviours, false),
+            factIds,
+            detail: { kind: "of-which", value, whole, remainder, ...(partQuestion === undefined ? {} : { partQuestion }) },
+            clefAllowed: false,
+          });
+        }
+        // Task 9al: the part goes to its question only after the person accepts it, in a decision of its own. The person
+        // decides the whole and the part apart, so an answer to one never fills the other.
+        if (partQuestion === undefined || partQuestion === null || remainder === null) break;
+        if (earlierFor(partQuestion.name, "of-which", [remainder.partFactId]) !== undefined) break;
         add({
-          key: `of-which:${fold(issue.name)}`,
-          name: issue.name,
-          shape: shapeOf(issue.name, behaviours, false),
-          factIds,
-          detail: { kind: "of-which", value, whole, remainder },
+          key: `of-which-part:${fold(partQuestion.name)}`,
+          name: partQuestion.name,
+          shape: shapeOf(partQuestion.name, behaviours, false),
+          factIds: [remainder.partFactId],
+          detail: { kind: "of-which", value: partQuestion.value, whole, remainder, partOffer: true },
           clefAllowed: false,
         });
         break;
@@ -703,6 +723,11 @@ function ofWhichOf(detail: Extract<DecisionDetail, { kind: "of-which" }>, facts:
   const { remainder } = detail;
   const fact = remainder === null ? undefined : facts.get(remainder.partFactId);
   if (remainder === null || fact === undefined || parts !== 1) return { derived: null, derivedRefused: null };
+  // Task 9al: the part that code read from the submission, offered to the question that code found by its words.
+  if (detail.partOffer === true) {
+    const note = `The "of which" part ${remainder.part} (${fact.label}, line ${remainder.line}) of the amount ${remainder.whole}. Code read the part from the submission.`;
+    return { derived: { value: detail.value, computed: Number(detail.value), note, preselected: true }, derivedRefused: null };
+  }
   const shown = remainder.whole.includes(",") ? grouped(remainder.value) : remainder.value;
   const proof = remainder.proven ? "Code proved the layout from the submission, so accept it or enter another value." : "Code could not prove the layout, so accept it or enter another value.";
   const note = `${remainder.whole} less the "of which" part ${remainder.part} (${fact.label}, line ${remainder.line}) = ${shown}. ${proof}`;

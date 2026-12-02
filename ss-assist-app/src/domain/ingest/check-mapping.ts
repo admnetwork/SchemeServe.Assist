@@ -1,13 +1,14 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
+import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, wordsOf, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
 import { upper } from "./rule-match";
-import { quoteScope, setBehaviour, type QuestionBehaviour, type QuoteType, type ScopedQuestion } from "./set-behaviour";
+import { withoutNeverShown } from "./never-show";
+import { quoteScope, setBehaviour, type QuestionBehaviour, type QuoteType, type ScopedQuestion, type SetBehaviour } from "./set-behaviour";
 
 // The checks of the evidence contract. Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "The evidence
 // contract". Each issue names its fact id, or null for an issue of the set, and says whether it blocks Confirm.
@@ -921,10 +922,15 @@ function subLimitParts(
 // read one amount there. remainder is the whole less the part of the next fact, from the amounts of the submission,
 // or null. Code offers it only for the one number answer of the fact. proven is true when subLimitAcross proved the
 // layout. line is the line of the quote of the part, from 1.
+// partValue is the part in plain digits, and partWords are the words of the part label, from the submission (Task 9al).
+// partQuestion is the number question that code offers the part to, when the part fact gives no passing answer to a
+// number question (Task 9al). null says that code found no single question for the part. It is absent when the part
+// fact gives such an answer, or when code offers no remainder.
 export type OfWhichBlock = {
   value: string;
   whole: string | null;
-  remainder: { value: string; whole: string; part: string; partFactId: string; line: number; proven: boolean } | null;
+  remainder: { value: string; whole: string; part: string; partValue: string; partWords: string[]; partFactId: string; line: number; proven: boolean } | null;
+  partQuestion?: { name: string; value: string } | null;
 };
 
 // The "of which" parts in a second fact (Task 9r, sub-task 1, Nic, 2026-11-30). Fact A gives the whole, and fact B,
@@ -1091,6 +1097,44 @@ function subLimitsAcross(
     }
   }
   return { remainders, blocked, offers };
+}
+
+// True when the question is a whole number question.
+function isNumberBehaviour(question: QuestionBehaviour | undefined): boolean {
+  const type = parseControlType(question?.controlType ?? null);
+  return question !== undefined && type !== null && NUMBER_TYPES.includes(type);
+}
+
+// The part question of each "of which" decision with a remainder (Task 9al, Nic, 2026-12-02). When the part fact gives no
+// answer to a number question that passes the checks, code offers the part to one question, for the person's accept:
+// the whole number questions of the context that the mapper sees, in play or possibly in play, with no answer of
+// another fact, and not the question of the whole. The question text must hold every word of the part label as a whole
+// word, with case folded. Code offers the part only when exactly one question matches. Else partQuestion is null, and
+// the decision of the whole says that code found no single question. The value is the part that code read from the
+// submission. Known limit: a part named in other words than its question, such as "EPOS" for "Electronic Equipment",
+// gets no offer.
+function offerParts(
+  issues: Draft[],
+  answers: readonly MappedAnswer[],
+  seen: SetBehaviour,
+  behaviour: ReadonlyMap<string, QuestionBehaviour>,
+  inPlay: (name: string) => boolean,
+): void {
+  const questions = seen.pages.flatMap((page) => page.questions).filter((question) => question.parent === null && isNumberBehaviour(question));
+  const taken = new Set(answers.map((answer) => fold(answer.name)));
+  for (const [index, issue] of issues.entries()) {
+    if (issue.kind !== "sub-limit-value" || issue.ofWhich === undefined || issue.ofWhich.remainder === null) continue;
+    const { partFactId, partWords, partValue } = issue.ofWhich.remainder;
+    const isNumberAnswer = (answer: MappedAnswer) => isNumberBehaviour(behaviour.get(fold(answer.name)) ?? behaviour.get(withoutRow(answer.name)));
+    if (answers.some((answer) => answer.factId === partFactId && isNumberAnswer(answer))) continue;
+    const matches = questions.filter((question) => {
+      if (fold(question.name) === fold(issue.name) || taken.has(fold(question.name)) || !inPlay(question.name)) return false;
+      const words = new Set(wordsOf(question.text ?? ""));
+      return partWords.length > 0 && partWords.every((word) => words.has(word));
+    });
+    const partQuestion = matches.length === 1 ? { name: matches[0]!.name, value: partValue } : null;
+    issues[index] = { ...issue, ofWhich: { ...issue.ofWhich, partQuestion } };
+  }
 }
 
 // The conversion of a join of the proposer name and the trading name (Task 9n, sub-task 3, Nic, 2026-11-29). Code fills
@@ -1657,6 +1701,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   }
 
   answers = answers.filter((answer) => !hidden.has(answer));
+  offerParts(issues, answers, withoutNeverShown(setBehaviour(set, quoteType)).behaviour, behaviour, (name) => pass.shown.has(fold(name)) || pass.maybe.has(fold(name)));
   const all = nameMap(options.defaults, answers, options.answers);
   issues.push(...placed, ...requiredIssues(inPlay.questions, true, all, behaviour), ...requiredIssues(inPlay.unknown, "unknown", all, behaviour));
   return { facts, dispositions, answers, cover, issues: issues.map(withMessage) };

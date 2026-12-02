@@ -338,7 +338,10 @@ export function decisionView(
     // Task 9w: the reason, the amount in the submission, and the model's value. The calculation is the derived note.
     case "of-which":
       notes.push(decision.message);
+      // Task 9al: the offer of a part shows the part and its line in the derived note.
+      if (decision.partOffer === true) break;
       notes.push(`${decision.whole === null ? "" : `Amount in the submission: ${decision.whole}. `}Value from the model: ${decision.value}.`);
+      if (decision.partQuestion === null) notes.push(DECISION_TEXT.noPartQuestion);
       if (derived === null) notes.push(DECISION_TEXT.noOfWhichPart);
       break;
     // Task 9aa: each answer of the fact is a row of its own.

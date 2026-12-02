@@ -149,6 +149,7 @@ export const DECISION_TEXT = {
   // Task 9w: a number answer that the "of which" check blocked.
   ofWhich: "Of which",
   noOfWhichPart: 'Code found no "of which" part to take out. Enter the value.',
+  noPartQuestion: 'Code found no single question for the "of which" part. Enter the part in its question.',
   derivedChose: "Worked out by code. Not accepted yet.",
   derivedMark: "Derived",
   derivedHad: (value: string) => `Code had worked out ${value}.`,

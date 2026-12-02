@@ -3,6 +3,7 @@ import { page, q, setOf } from "../../../test/property-owners-set";
 import { checkMapping } from "../../domain/ingest/check-mapping";
 import type { Disposition, Fact } from "../../domain/ingest/facts";
 import { acceptDerived, answerDecision, resolveDecisions, type Decision } from "../../domain/ingest/resolve";
+import { buildReview } from "../../domain/ingest/review";
 import { optionLabels } from "../../domain/ingest/set-behaviour";
 import type { QuoteDraft } from "../../domain/quote/quote-answers";
 import { decisionView } from "./useIngest";
@@ -97,6 +98,14 @@ describe("Task 9al, part 2: code offers the part to its question", () => {
     // The whole keeps its own decision.
     expect(named(result.decisions, "Trade_SI")?.derived?.value).toBe("25132");
     expect(result.decisions.filter((item) => item.kind === "of-which")).toHaveLength(2);
+  });
+
+  it("shows the part fact in its decision, not under the facts that are not mapped", () => {
+    const result = run([to(whole, "Trade_SI", "27132", "Removed the comma."), notMapped]);
+    const review = buildReview({ checked: result.checked, set: set(), quoteType: "FirstPremium", submission: LAYOUT, decisions: result.decisions });
+    expect(review.notMapped).toEqual([]);
+    expect(review.withIssue).toEqual([]);
+    expect(review.counts.needYou).toBe(2);
   });
 
   it("offers the part when the model mapped it to a question that is not a number question", () => {

@@ -401,7 +401,9 @@ export function wholeAmountAt(text: string, whole: TextSpan): { text: string; nu
 // - the piece of the part starts with "of which" and holds exactly one number, an amount;
 // - the part has the currency of the whole, or no currency;
 // - the part is more than 0 and less than the whole.
-export function ofWhichRemainder(text: string, whole: TextSpan, part: TextSpan): { whole: string; part: string; value: string } | null {
+// partValue is the part in plain digits. partWords are the words of the part label (Task 9al): the words between "of
+// which" and the amount, with a currency label in brackets and the punctuation removed, in lower case.
+export function ofWhichRemainder(text: string, whole: TextSpan, part: TextSpan): { whole: string; part: string; value: string; partValue: string; partWords: string[] } | null {
   const amount = wholeAmountAt(text, whole);
   if (amount === null || part.start < whole.end) return null;
   const partText = text.slice(part.start, part.end);
@@ -412,7 +414,15 @@ export function ofWhichRemainder(text: string, whole: TextSpan, part: TextSpan):
   const currency = share.currency || bracketCurrency(partText.slice(0, share.currencyStart));
   if (currency !== "" && currency !== amount.currency) return null;
   if (share.number! <= 0 || share.number! >= amount.number) return null;
-  return { whole: amount.text, part: share.text, value: String(Math.round((amount.number - share.number!) * 100) / 100) };
+  const marker = /^\s*of\s+which\b/iu.exec(partText)!;
+  const label = partText.slice(marker[0].length, share.currencyStart).replace(/\(\s*(?:[£$€]|GBP|USD|EUR)\s*\)/giu, " ");
+  const partWords = wordsOf(label);
+  return { whole: amount.text, part: share.text, value: String(Math.round((amount.number - share.number!) * 100) / 100), partValue: String(share.number), partWords };
+}
+
+// The words of a text in lower case: each run of letters and digits (Task 9al).
+export function wordsOf(text: string): string[] {
+  return (text.match(/[\p{L}\p{N}]+/gu) ?? []).map((word) => word.toLowerCase());
 }
 
 // The kinds of question whose value code can prove from the fact (Task 9l, Nic, 2026-12-02). percent is a number of a
