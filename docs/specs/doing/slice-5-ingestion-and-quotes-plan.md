@@ -1637,6 +1637,43 @@ Status: done. Commits `fa6c009f` (plan), `26ccc1e5` (RED), `4c4af850`, `336c94fc
 **Files likely touched:** `src/domain/ingest/facts.ts`, `src/domain/ingest/facts.test.ts`.
 **Estimated scope:** Small.
 
+#### Task 9ai: Show the value that failed a form check, and the fact behind a Required decision
+
+Status: planned by Nic on 2026-12-02. Building.
+
+**Description:** In Nic's run of case 16837420 on 2026-12-02, the fact "Year property built 1600" got the issue "The question needs a plain number" on `3829PropertyAge`. The fact value is a plain number, so the model's mapped value was something else, but the review does not show it. The Required decision of the same question then said "No fact in the submission for this question", which is false.
+
+**Goal:**
+1. A fact with a `bad-form` issue (number, date, or postcode) shows the model's value that failed, in its row and in "Copy the review as text", for example "Value from the model: 1600s. The question needs a plain number."
+2. A Required or Invalid decision whose question has a fact with an issue does not say "No fact in the submission for this question". It says "A fact for this question has an issue: <label> (line <n>)", with a link to the fact row, as the "Shown because" lines link facts.
+3. When the model's value fails the number or date form check of a whole question, and the fact value itself, or a value that code proves from the quote pieces by the closed set of Task 9l, passes that check, the question gets a Conversion decision of Task 9l with that value preselected and the note that the model's value failed the form check. Nothing goes to the body until the person accepts or changes it. Otherwise the issue stays as today.
+
+**Acceptance criteria:**
+- [ ] Tests for each of the three goals, on synthetic facts.
+- [ ] The `bad-form` path of a postcode and of a composite part is unchanged apart from showing the value.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic's next run of case 16837420 shows the year built as a decision or a mapped value, never with "No fact".
+**Files likely touched:** `src/domain/ingest/check-mapping.ts`, `src/domain/ingest/resolve.ts`, `src/ui/ingest/FactRow.tsx`, `src/ui/ingest/DecisionRow.tsx`, `src/ui/ingest/review-text.ts`, tests.
+**Estimated scope:** Medium.
+
+#### Task 9aj: A long wrapped question with its answer on the first line
+
+Status: planned by Nic on 2026-12-02. Building.
+
+**Description:** In Nic's runs of case 16837420 (4 facts) and case 16837811 (2 facts) on 2026-12-02, the quote check dropped declaration facts. Each is a long question that wraps over four or more lines, with its answer, such as "No", on the first line after a column gap. The model quoted the question text, then the answer. The wrapped-label fold of Task 9x, with the pieces of Task 9ah, covers a label whose rest B is at most two lines.
+
+**Goal:** the fold of Task 9x accepts a rest B of up to 8 lines with text, each line with one part, directly after the first line "<A> <gap> <V>". A line with a column gap, a blank line run of more than one line, or a page marker ends B. The keys, the piece forms of Task 9ah, the spans, and the order rules and window of Tasks 9j and 9k stay the same. A quote that is a prefix of the label, then V, is not accepted unless it matches a key.
+
+**Acceptance criteria:**
+- [ ] On a synthetic transcript with a question over 5 lines and "No" on line 1, the quote of the whole question then "No" matches as one quote and in the piece forms of Task 9ah.
+- [ ] A label of 9 lines, a B line with a column gap, a page marker inside B, and a V that is not on the first line are refused.
+- [ ] The timing tests of `facts.test.ts` pass at low load, and a new timing test covers many long labels.
+- [ ] The tests of Tasks 9j, 9k, 9x, and 9ah still pass.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic's next runs of the two cases drop none of these declaration facts.
+**Files likely touched:** `src/domain/ingest/facts.ts`, `src/domain/ingest/facts.test.ts`.
+**Estimated scope:** Small.
+
 #### Task 9g: The part marker of a split breaks the JSON reply
 
 Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. E3 run 5 confirmed it.
