@@ -287,8 +287,8 @@ describe("quoteFinder: the wrapped-label fold", () => {
 
   it("accepts the rest of the label over two lines", () => {
     expect(match("All staff (inc. casual, trainees, apprentices) paid below the tax threshold: No")).toBe(true);
-    // Known limit: the rest can also be one line, so a third line of the label can be left out. The value still
-    // stands on the first line of the label.
+    // Known limit: the rest can stop at any of its lines, so the last lines of a label can be left out, up to 7 of 8
+    // lines (Task 9aj). The value still stands on the first line of the label.
     expect(match("All staff (inc. casual, trainees, apprentices) paid: No")).toBe(true);
   });
 
@@ -357,7 +357,7 @@ describe("quoteFinder: the wrapped-label fold", () => {
     expect(quoteMatcher(long)("All staff (inc. casual, trainees) paid: No")).toBe(true);
   });
 
-  it("skips blank lines between the first line and the rest of the label", () => {
+  it("skips one blank line between the first line and the rest of the label", () => {
     const text = ["Year business established       2019", "   ", "(yyyy):"].join("\n");
     expect(quoteMatcher(text)("Year business established (yyyy): 2019")).toBe(true);
   });
@@ -417,6 +417,9 @@ describe("quoteFinder: a long wrapped question", () => {
     expect(quoteMatcher(text)(`Long question ${words.slice(0, 8).join(" ")} No`)).toBe(true);
     expect(quoteMatcher(text)(`Long question ${words.join(" ")} No`)).toBe(false);
     expect(quoteMatcher(text)(["Long question", words.join(" "), "No"])).toBe(false);
+    // In pieces, the window of QUOTE_WINDOW_LINES still holds: a rest of 7 lines fits, a rest of 8 lines does not.
+    expect(quoteMatcher(text)(["Long question", words.slice(0, 7).join(" "), "No"])).toBe(true);
+    expect(quoteMatcher(text)(["Long question", words.slice(0, 8).join(" "), "No"])).toBe(false);
   });
 
   it("refuses a rest of the label with a line that has a column gap", () => {
@@ -431,6 +434,11 @@ describe("quoteFinder: a long wrapped question", () => {
     expect(quoteMatcher(marked)(`${A} whose property is to be insured or any other person Page 4 normally residing at the insured address ever had a claim declined? ${V}`)).toBe(false);
     const direct = [LINES[0], LINES[1], "Page 4", LINES[2], LINES[3], LINES[4]].join("\n");
     expect(quoteMatcher(direct)(`${QUESTION} ${V}`)).toBe(false);
+    // The header of a page that the vision model read (page-vision.ts, visionHeader) is a page marker too.
+    const header = "Page 4 (read by the vision model from an image of the page)";
+    const vision = [LINES[0], LINES[1], LINES[2], "", header, LINES[3], LINES[4]].join("\n");
+    expect(quoteMatcher(vision)(`${QUESTION} ${V}`)).toBe(false);
+    expect(quoteMatcher(vision)(`${A} whose property is to be insured or any other person ${header} normally residing at the insured address ever had a claim declined? ${V}`)).toBe(false);
   });
 
   it("refuses a rest of the label after a run of more than one blank line", () => {

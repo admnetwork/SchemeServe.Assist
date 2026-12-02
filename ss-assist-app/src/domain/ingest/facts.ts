@@ -241,8 +241,9 @@ type WrappedLabel = {
 // The most lines with text in the rest of a wrapped label (Task 9aj, Nic, 2026-12-02).
 const WRAPPED_REST_LINES = 8;
 
-// A page marker line of the layout transcript (pdf-layout.ts). It ends the rest of a wrapped label.
-const PAGE_MARKER = /^Page \d+$/u;
+// A page marker line: "Page N" of the layout transcript (pdf-layout.ts), or "Page N (read by the vision model ..." of a
+// page that the vision model read (page-vision.ts, visionHeader). It ends the rest of a wrapped label.
+const PAGE_MARKER = /^Page \d+(?:$| \()/u;
 
 // A unit of the search of a quote in pieces: one piece, or a run of 2 or 3 consecutive pieces that is one place of the
 // wrapped-label fold in pieces (Tasks 9ac and 9ah). Each list holds one item for each place, in the order of the text.
