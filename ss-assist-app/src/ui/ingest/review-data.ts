@@ -58,6 +58,8 @@ export type ReviewDataDecision = {
   message: string | null;
   answers: ReviewDataPick[];
   because: string[];
+  // The quotes of the facts with an issue on the question of a Required or Invalid decision (Task 9ai).
+  issueFacts: string[];
   model: { label: string | null; notes: string[] };
 };
 
@@ -95,6 +97,8 @@ export type ReviewDataIssue = {
   issueKey: string;
   marked: boolean;
   value: string;
+  // The model's value that failed a form check or the join check, else null (Task 9ai).
+  failedValue: string | null;
   model: { label: string; question: string | null; reason: string | null };
 };
 

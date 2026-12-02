@@ -14,7 +14,8 @@ const SUBMISSION = `Year property built 1600
 Start date: 01/02/2027
 Contents: £40,000
 Address: 1 Sample Road, AB1 2CD
-Floors: about four`;
+Floors: about four
+Proposer: Acme Ltd`;
 
 const NOW = new Date("2026-11-27T10:00:00Z");
 
@@ -26,6 +27,7 @@ function testSet() {
       q("Contents_SI", "Money"),
       q("Client_Address", "Client.Address"),
       q("Floors", "Number"),
+      q("Company", "Client.CompanyName"),
     ]),
   ]);
 }
@@ -69,6 +71,14 @@ describe("Task 9ai, goal 1: the value that failed a form check", () => {
     const review = buildReview({ checked, set: testSet(), quoteType: "FirstPremium", submission: SUBMISSION, decisions: resolveDecisions(checked, testSet(), "FirstPremium") });
     expect(review.withIssue).toEqual([expect.objectContaining({ id: "f5", failedValue: "four", message: "The question needs a plain number." })]);
     expect(issueText(review.withIssue[0]!)).toBe("Value from the model: four. The question needs a plain number.");
+  });
+
+  it("shows the model's value of a join that code cannot prove", () => {
+    const proposer = fact("f7", "Acme Ltd", "Proposer: Acme Ltd");
+    const checked = check([proposer], [mapped(proposer, question("Company"), "Acme Ltd t/as Acme Shop", "Joined.")], { answers: { YearBuilt: "1600" } });
+    expect(checked.issues).toEqual([expect.objectContaining({ kind: "join-value", factId: "f7", value: "Acme Ltd t/as Acme Shop" })]);
+    const review = buildReview({ checked, set: testSet(), quoteType: "FirstPremium", submission: SUBMISSION, decisions: [] });
+    expect(issueText(review.withIssue[0]!)).toBe("Value from the model: Acme Ltd t/as Acme Shop. The value joins two names with t/a or trading as. Code cannot prove the join from the facts.");
   });
 
   it("shows only the issue text for an issue with no failed value", () => {

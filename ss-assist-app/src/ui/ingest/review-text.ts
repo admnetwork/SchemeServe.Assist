@@ -1,5 +1,5 @@
 import type { ClosedBy, Decision } from "../../domain/ingest/resolve";
-import { closedValue, lineText, NO_AMOUNT_NOTE, type DecidedFact, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
+import { closedValue, issueText, lineText, NO_AMOUNT_NOTE, type DecidedFact, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
 import { NOT_READ_TEXT, type BundleFile } from "../../domain/ingest/file-bundle";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import type { VisionPage } from "../../domain/ingest/page-vision";
@@ -7,7 +7,7 @@ import type { Submission } from "../../domain/ingest/submission";
 import type { AnswerSource, SourcedAnswer } from "../../domain/quote/quote-answers";
 import { plainText } from "../plain-text";
 import { repairedFacts, repairedText, repairedTexts, type DropCount, type DropReason, type DroppedFact, type MappingCall, type RepairedFact } from "./mapping-run";
-import { becauseLines, KIND_LABEL, statusText, type DecisionView, type PickRow } from "./DecisionRow";
+import { becauseLines, issueFactLines, KIND_LABEL, statusText, type DecisionView, type PickRow } from "./DecisionRow";
 import {
   REVIEW_DATA_MARKER,
   REVIEW_DATA_VERSION,
@@ -146,6 +146,7 @@ function decisionLines(rows: readonly { decision: Decision; view: DecisionView }
     lines.push(...pickLines(view));
     if (view.choices !== undefined && view.choices.length > 0) lines.push(`  Values of the facts: ${view.choices.map(fold).join(", ")}`);
     for (const line of becauseLines(view.because ?? [])) lines.push(`  ${fold(line)}`);
+    for (const line of issueFactLines(view.issueFacts ?? [])) lines.push(`  ${fold(line)}`);
     if (view.message !== null) lines.push(`  Message from the platform: ${fold(view.message)}`);
     for (const note of view.notes) lines.push(`  Note: ${fold(note)}`);
     return lines;
@@ -162,7 +163,7 @@ function factLine(fact: FactView): string {
 }
 
 function openLine(item: IssueFact, marks: ReadonlyMap<string, string>): string {
-  let line = `- ${fold(item.label)}: ${where(item.excerpt, item.quote)}. Issue: ${item.message}`;
+  let line = `- ${fold(item.label)}: ${where(item.excerpt, item.quote)}. Issue: ${fold(issueText(item))}`;
   if (item.question !== undefined) line += ` The model asks: ${fold(item.question)}`;
   if (item.reason !== undefined) line += ` The model's reason: ${fold(item.reason)}`;
   if (marks.get(item.id) === item.issueKey) line += " Marked as not needed.";
@@ -303,6 +304,7 @@ function decisionData({ decision, view }: { decision: Decision; view: DecisionVi
       model: { conversion: pick.conversion },
     })),
     because: becauseLines(view.because ?? []),
+    issueFacts: (view.issueFacts ?? []).map((fact) => fact.quote),
     model: { label: answers ? view.name : null, notes: [...view.notes] },
   };
 }
@@ -316,6 +318,7 @@ function issueData(section: ReviewDataIssueSection, marks: ReadonlyMap<string, s
     issueKey: item.issueKey,
     marked: marks.get(item.id) === item.issueKey,
     value: item.value,
+    failedValue: item.failedValue ?? null,
     model: { label: item.label, question: item.question ?? null, reason: item.reason ?? null },
   });
 }

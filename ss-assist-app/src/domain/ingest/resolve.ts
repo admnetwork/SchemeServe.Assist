@@ -2,7 +2,7 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
-import { isNumberControl, isTickMarks, TICK_READING_NOTE, type AnswerPick, type CheckedMapping, type OfWhichBlock } from "./check-mapping";
+import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, TICK_READING_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, type OfWhichBlock } from "./check-mapping";
 import { COVER_FIELD_LABELS, type CoverField } from "./facts";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
@@ -101,7 +101,9 @@ export type DecisionDetail =
   | { kind: "answers"; picks: DecisionPick[] }
   // value and conversion are the model's, which code cannot prove (Task 9l).
   // cover names the cover field of a cover date. modelParts holds each part of a composite question.
-  | { kind: "conversion"; value: string; conversion: string; cover?: CoverField; modelParts?: { name: string; value: string }[] };
+  // formFailed is present when value is a value of the fact that code offers, because the model's value failed the form
+  // check of the question (Task 9ai).
+  | { kind: "conversion"; value: string; conversion: string; cover?: CoverField; modelParts?: { name: string; value: string }[]; formFailed?: FormFailed };
 
 export type Decision = {
   // A stable id of the decision, for Clef's proposals and for the UI.
@@ -136,6 +138,9 @@ export type Decision = {
   // Which answers put the question of a required or an invalid decision in play (Task 9s). Present only when code is
   // certain. withShownBecause (shown-because.ts) sets it from the current answers.
   shownBecause?: ShownBecause;
+  // The facts with a blocking issue on the question of a required or an invalid decision, in issue order (Task 9ai).
+  // Present only when the question has such a fact.
+  issueFacts?: string[];
 } & DecisionDetail;
 
 export type ResolveOptions = {
@@ -200,6 +205,7 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
     case "answers":
       return ANSWERS_MESSAGE;
     case "conversion":
+      if (detail.formFailed !== undefined) return FORM_OFFER_MESSAGE;
       return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
   }
 }
@@ -433,6 +439,7 @@ export function resolveDecisions(
           conversion: issue.conversion,
           ...(issue.cover === undefined ? {} : { cover: issue.cover }),
           ...(issue.parts === undefined ? {} : { modelParts: issue.parts }),
+          ...(issue.formFailed === undefined ? {} : { formFailed: issue.formFailed }),
         };
         add({ key: `conversion:${fold(issue.name)}`, name: issue.name, shape: own, factIds, detail, clefAllowed: false });
         break;
@@ -513,6 +520,16 @@ export function resolveDecisions(
     }
   }
 
+  // The facts with a blocking issue on the name or a part of a decision (Task 9ai).
+  const issueFactsOf = (item: Pending): string[] => {
+    const names = new Set([fold(item.name), ...item.shape.parts.map((part) => fold(part.name))]);
+    const ids: string[] = [];
+    for (const issue of blocking) {
+      if (issue.factId === null || !("name" in issue) || !names.has(fold(issue.name)) || ids.includes(issue.factId)) continue;
+      ids.push(issue.factId);
+    }
+    return ids;
+  };
   const draft = options.draft ?? new Map();
   const needsAccept = options.derivedNeedsAccept ?? DERIVED_NEEDS_ACCEPT;
   const reference = referenceDate(checked, draft, behaviours, options.today ?? todayIso());
@@ -549,7 +566,8 @@ export function resolveDecisions(
     const derivedStale = isStale(closed, own);
     if (derivedStale) closed = null;
     // With no accept needed, the derived value closes the decision (DERIVED_NEEDS_ACCEPT).
-    if (closed === null && own.derived !== null && own.derived.by !== "model" && !needsAccept && item.shape.parts.length === 1) {
+    // A value of the fact that code offers for a model's value that failed a form check always waits (Task 9ai).
+    if (closed === null && own.derived !== null && own.derived.by !== "model" && item.detail.kind !== "conversion" && !needsAccept && item.shape.parts.length === 1) {
       closed = { source: "derived", answers: [{ name: item.shape.parts[0]!.name, value: own.derived.value }] };
     }
     const convention = conventionFor(
@@ -557,6 +575,7 @@ export function resolveDecisions(
       { derived: own.derived, clef: clef.clef },
       { conventions: options.conventions, answers: checked.answers, defaults: options.defaults, draft },
     );
+    const issueFacts = item.detail.kind === "required" || item.detail.kind === "invalid" ? issueFactsOf(item) : [];
     return {
       key: item.key,
       number: index + 1,
@@ -564,6 +583,7 @@ export function resolveDecisions(
       ...item.shape,
       control,
       factIds: item.factIds,
+      ...(issueFacts.length === 0 ? {} : { issueFacts }),
       ...clef,
       ...own,
       derivedStale,
@@ -642,6 +662,11 @@ function derivedOf(
     return { derived: { value: item.detail.value, computed: null, note: TICK_READING_NOTE, preselected: true, by: "model" }, derivedRefused: null };
   }
   // Task 9l: the model's value of a conversion that code cannot prove, for the person's accept.
+  // Task 9ai: a value of the fact that code offers, because the model's value failed the form check.
+  if (item.detail.kind === "conversion" && item.detail.formFailed !== undefined) {
+    const { value, formFailed } = item.detail;
+    return { derived: { value, computed: null, note: formOfferNote(formFailed), preselected: true }, derivedRefused: null };
+  }
   if (item.detail.kind === "conversion") {
     const { value, conversion, modelParts: parts } = item.detail;
     return { derived: { value, computed: null, note: `The model's conversion: ${conversion}`, preselected: true, by: "model", ...(parts === undefined ? {} : { parts }) }, derivedRefused: null };
@@ -662,6 +687,12 @@ function derivedOf(
   const result = derive({ derivation: detail.derivation, value: detail.value, quote: fact.quote, reference, options, yearQuestion: isYearQuestion(item.shape.text), previousAddress: isPreviousAddressQuestion(item.shape.text) });
   if (!result.ok) return { derived: null, derivedRefused: result.reason };
   return { derived: { value: result.value, computed: result.computed, note: result.note, preselected: true }, derivedRefused: null };
+}
+
+// The note of a value of the fact that code offers for a model's value that failed a form check (Task 9ai).
+function formOfferNote({ value, form, proof }: FormFailed): string {
+  const need = form === "number" ? "a plain number" : "a date as yyyy-MM-dd";
+  return `The model's value ${value} is not ${need}. Code offers the value of the fact.${proof === null ? "" : ` ${proof}`}`;
 }
 
 // The whole less the "of which" part that code offers on a blocked answer (Task 9w). The value is preselected, and goes

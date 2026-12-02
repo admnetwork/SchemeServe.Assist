@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { DecisionKind } from "../../domain/ingest/resolve";
-import { lineText, type IssueFact } from "../../domain/ingest/review";
+import { issueText, lineText, type IssueFact } from "../../domain/ingest/review";
 import { plural } from "../text";
 import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
@@ -542,7 +542,7 @@ function OpenFactRow({ item, ingest, actions, note }: { item: IssueFact; ingest:
         <QuotePlaces places={item.places} />
         <VisionMarks mark={item.vision} />
       </p>
-      <p className="decision-row__note">{item.message}</p>
+      <p className="decision-row__note">{issueText(item)}</p>
       {item.question !== undefined && (
         <p className="decision-row__note">
           {REVIEW_TEXT.modelQuestion} <q>{item.question}</q>

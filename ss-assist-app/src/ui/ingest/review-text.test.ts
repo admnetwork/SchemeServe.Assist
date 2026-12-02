@@ -362,8 +362,8 @@ describe("reviewText", () => {
     expect(data.unused).toHaveLength(sectionOf(text, "Not relevant and replaced").length);
     expect(data.body).toHaveLength(sectionOf(text, "Body of the check").length);
     expect(data.issues).toEqual([
-      { section: "issue", quote: "Synthetic: 2", line: null, file: null, issue: "The model asked a question about this fact.", issueKey: "k2", marked: false, value: "1", model: { label: "Other fact", question: "Which one?", reason: "A reason." } },
-      { section: "no question", quote: "Synthetic: 1", line: null, file: null, issue: "No question takes this fact.", issueKey: "unresolved:not mapped:", marked: true, value: "1", model: { label: "Synthetic fact", question: null, reason: null } },
+      { section: "issue", quote: "Synthetic: 2", line: null, file: null, issue: "The model asked a question about this fact.", issueKey: "k2", marked: false, value: "1", failedValue: null, model: { label: "Other fact", question: "Which one?", reason: "A reason." } },
+      { section: "no question", quote: "Synthetic: 1", line: null, file: null, issue: "No question takes this fact.", issueKey: "unresolved:not mapped:", marked: true, value: "1", failedValue: null, model: { label: "Synthetic fact", question: null, reason: null } },
     ]);
     const clef = data.decisions.find((decision) => decision.name === "PolicyholderType")!;
     expect(clef).toMatchObject({ kind: "misfit", open: true, state: "clef-chose", value: { value: "Micro Enterprise customer", source: "clef" }, facts: ["Policyholder type: Small business"] });
