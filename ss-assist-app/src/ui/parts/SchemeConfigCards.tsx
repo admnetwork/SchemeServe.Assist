@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { documentTemplatesPath, endorsementLibraryPath } from "../../client/library";
 import { rulesPath } from "../../client/rules";
-import { lookupIdsToRead } from "../../domain/bundle/scheme";
+import { lookupIdsOfSet } from "../../domain/bundle/scheme";
 import type { EnvironmentName } from "../../domain/environments";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { useDebug } from "../debug";
@@ -27,7 +27,7 @@ type Card = { source: ViewableSource; note: string; show: boolean };
 // lookup names, so each lookup has the name "" and its row shows the id.
 function cardsOf(schemeId: number, environment: EnvironmentName, set: QuestionSet | undefined): Card[] {
   const card = (name: string, path: string): Card => ({ source: { name, environment, path }, note: SCHEME_CARD_TEXT.showReads, show: true });
-  const lookups = set === undefined ? [] : lookupIdsToRead(set, []).map((id) => ({ id, name: "" }));
+  const lookups = set === undefined ? [] : lookupIdsOfSet(set).map((id) => ({ id, name: "" }));
   const lookupNote = set === undefined ? SCHEME_CARD_TEXT.setUnread : lookups.length === 0 ? SCHEME_CARD_TEXT.noLookup : SCHEME_CARD_TEXT.lookups;
   return [
     card("Insurers", `/insurers?schemes=${schemeId}`),

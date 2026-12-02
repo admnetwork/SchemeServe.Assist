@@ -247,6 +247,21 @@ export function questionSetRecords(set: Json, riskGroupIds: ReadonlySet<SourceId
   return { records, unmoved };
 }
 
+// The id slots of a whole set: the settings and every page, also a page with no page id or with the id of an earlier
+// page. The walk is the walk of questionSetRecords, so the two give the same slots for a page that both hold. Slice 7
+// Task 20: the Lookups card of the open scheme lists the lookups of every page, not only of the pages that export names.
+export function questionSetSlots(set: Json, riskGroupIds: ReadonlySet<SourceId> = riskGroupIdsOf(set)): SourceIdSlot[] {
+  const schemeId = isPositiveInteger(set.schemeId) ? set.schemeId : 0;
+  const settings: Json = {};
+  for (const [field, value] of Object.entries(set)) if (field !== "questionPages") settings[field] = value;
+  const slots = [...recordOf({ kind: "question-set", sourceId: schemeId }, settings, "set", riskGroupIds).sourceIds];
+  const pages = Array.isArray(set.questionPages) ? set.questionPages : [];
+  pages.forEach((page, index) => {
+    if (isObject(page)) slots.push(...recordOf({ kind: "page", sourceId: index }, page, "other", riskGroupIds).sourceIds);
+  });
+  return slots;
+}
+
 // The kinds of id that import maps on the target as a reference.
 const REFERENCE_OF: Partial<Record<IdKind, ReferenceKind>> = {
   insurer: "insurer",
