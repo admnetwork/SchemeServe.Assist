@@ -1027,6 +1027,8 @@ The viewers use the rules of Task 9af of slice 5. Show reads the source again wi
 
 Nic approved on 2026-12-02.
 
+Status: done. Branch `feat/slice-7-scheme-cards`, merged to `main` on 2026-12-02. Commits `ae56d631` (RED), `1c9ad5b5`, then the review fixes `f30f57f4` (RED), `ffe27021`, `61f1823b` (RED), `f05be72e`, and `0606ff6d`. The Lookups card uses `lookupIdsOfSet`, which walks the set settings and every page, whatever the page id, so a page with no page id or a repeated one does not hide its lookups. The set holds no lookup names, so each lookup shows as "Data lookup <id>" until its row viewer reads it. Nic's manual check is open.
+
 **Description:** The open-scheme row (`src/ui/parts/SchemeSourceRow.tsx`) shows only the question-set tree and the Rules control. The open of a scheme reads only the scheme and its question set (`src/ui/useOpenScheme.ts`). Add cards for the insurers, the rules, the endorsements, the lookups that the set names, and the document templates, with the viewers of Task 19. Each card reads nothing until the person presses Show. So the open of a scheme still sends 2 reads.
 
 **Acceptance criteria:**

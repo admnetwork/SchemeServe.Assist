@@ -5,6 +5,7 @@ import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
 import { Chevron, SchemeIcon } from "../icons";
 import { setCounts } from "../question-counts";
+import { SchemeConfigCards } from "./SchemeConfigCards";
 import { formatTime, SourceRow } from "./SourceRow";
 
 export type SchemeSource = {
@@ -28,6 +29,7 @@ type SchemeSourceRowProps = SchemeSource & {
 // The open scheme as one source row, as design A02 shows it. It starts open in place.
 // The head shows the name, the environment, the id, the time read, and the counts.
 // Debug adds each read with its API path, its read time, and its field names.
+// Slice 7 Task 20: below the tree, a card for each kind of scheme configuration. Each card reads nothing before Show.
 export function SchemeSourceRow({ name, schemeId, set, tree, reads, onRules, notes = [] }: SchemeSourceRowProps) {
   const [open, setOpen] = useState(true);
   const bodyId = useId();
@@ -73,6 +75,7 @@ export function SchemeSourceRow({ name, schemeId, set, tree, reads, onRules, not
       )}
       <div id={bodyId} className="scheme-source__body" hidden={!open}>
         {tree}
+        {last && <SchemeConfigCards schemeId={schemeId} environment={last.environment} set={set} />}
         {debug && (
           <ul className="source-list scheme-source__reads" aria-label="Reads">
             {reads.map((source) => (

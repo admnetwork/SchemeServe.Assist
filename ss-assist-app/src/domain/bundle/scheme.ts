@@ -6,7 +6,7 @@ import { cutQuestionSet } from "./cut";
 import { HISTORIC_TEXT, historicLeftOut, ruleSignal, type HistoricCut, type HistoricItem } from "./historic";
 import { endorsementRecord, lookupRecord, type LookupRead } from "./library";
 import { buildManifest, type BuildManifestResult } from "./manifest";
-import { questionSetRecords, questionSetReferences, riskGroupIdsOf, UNMOVED_TEXT } from "./question-set";
+import { questionSetRecords, questionSetReferences, questionSetSlots, riskGroupIdsOf, UNMOVED_TEXT } from "./question-set";
 import { documentNames, endorsementIdentifiers, ruleRecord } from "./rules";
 import { isUnreadTemplate, TEMPLATE_UNMOVED_TEXT, templateRecord, UNREAD_TEMPLATE_TEXT, type TemplateRead, type UnreadTemplate } from "./templates";
 import {
@@ -23,6 +23,7 @@ import {
   type ReasonCode,
   type ReferenceKind,
   type SourceId,
+  type SourceIdSlot,
   type Unmoved,
 } from "./types";
 
@@ -257,13 +258,16 @@ function riskGroupNames(set: unknown): Map<SourceId, string> {
   return names;
 }
 
+// Each lookup id that the slots name, once each, in order.
+function lookupIdsOfSlots(slots: readonly SourceIdSlot[]): SourceId[] {
+  const ids = new Map<string, SourceId>();
+  for (const slot of slots) if (slot.idKind === "lookup" && !ids.has(idKey("lookup", slot.sourceId))) ids.set(idKey("lookup", slot.sourceId), slot.sourceId);
+  return [...ids.values()];
+}
+
 // Each lookup id that the records name, once each, in order.
 function lookupIdsOf(records: readonly BundleRecord[]): SourceId[] {
-  const ids = new Map<string, SourceId>();
-  for (const { sourceIds } of records) {
-    for (const slot of sourceIds) if (slot.idKind === "lookup" && !ids.has(idKey("lookup", slot.sourceId))) ids.set(idKey("lookup", slot.sourceId), slot.sourceId);
-  }
-  return [...ids.values()];
+  return lookupIdsOfSlots(records.flatMap(({ sourceIds }) => sourceIds));
 }
 
 // Each lookup that the whole set or a live part of a rule names, once each, in order. The export reads these. With no
@@ -276,6 +280,12 @@ export function lookupIdsToRead(set: unknown, rules: readonly RuleRead[]): numbe
     if (built?.ok) records.push(built.record);
   }
   return lookupIdsOf(records).filter(isPositiveInteger);
+}
+
+// Each lookup that the whole set names, once each, in order: the settings and every page, also a page that export
+// cannot name. Slice 7 Task 20: the Lookups card of the open scheme lists them. A value that is not a set gives none.
+export function lookupIdsOfSet(set: unknown): number[] {
+  return isObject(set) ? lookupIdsOfSlots(questionSetSlots(set)).filter(isPositiveInteger) : [];
 }
 
 type LibraryItem = { id: number; insurerId: number; identifier: string | null; raw: unknown };

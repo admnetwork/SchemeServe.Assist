@@ -8,6 +8,7 @@ import { bundleSummary } from "./summary";
 import {
   buildSchemeBundle,
   ENDORSEMENTS_BATCH,
+  lookupIdsOfSet,
   lookupIdsToRead,
   LOOKUP_UNMOVED_TEXT,
   type UnreadLookup,
@@ -618,6 +619,42 @@ describe("buildSchemeBundle and historic items", () => {
 describe("lookupIdsToRead", () => {
   it("gives each lookup that the whole set or a live part of a rule names, once each, in order", () => {
     expect(lookupIdsToRead(rawSet(), rules())).toEqual([3301, 3302]);
+  });
+});
+
+// Slice 7 Task 20: the Lookups card of the open scheme lists each lookup that the set names, also on a page that the
+// export cannot name.
+describe("lookupIdsOfSet", () => {
+  function pages(set: Json): Json[] {
+    return set.questionPages as Json[];
+  }
+
+  it("gives each lookup that the set names, once each, in order, as lookupIdsToRead does with no rules", () => {
+    const set = rawSet();
+    expect(lookupIdsOfSet(set)).toEqual([3301]);
+    expect(lookupIdsOfSet(set)).toEqual(lookupIdsToRead(set, []));
+  });
+
+  it("also gives the lookups of a page with no page id, an empty page id, or the page id of an earlier page", () => {
+    const set = rawSet();
+    const first = pages(set)[0]!;
+    first.questionPageId = null;
+    const empty = structuredClone(first);
+    empty.questionPageId = "";
+    ((empty.questions as Json[])[0]!).fileLookup = "3302";
+    const repeated = structuredClone(first);
+    repeated.questionPageId = "SyntheticPage";
+    ((repeated.questions as Json[])[0]!).fileLookup = "3303";
+    const again = structuredClone(repeated);
+    ((again.questions as Json[])[0]!).fileLookup = "DATALOOKUP_ID_3304";
+    ((again.questions as Json[])[0]!).helpText = "See DATALOOKUP_ID_3304.";
+    set.questionPages = [first, empty, repeated, again];
+    expect(lookupIdsOfSet(set)).toEqual([3301, 3302, 3303, 3304]);
+  });
+
+  it("gives no lookup for a value that is not a set", () => {
+    expect(lookupIdsOfSet(undefined)).toEqual([]);
+    expect(lookupIdsOfSet([])).toEqual([]);
   });
 });
 

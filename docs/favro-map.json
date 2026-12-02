@@ -2174,11 +2174,11 @@
  },
  "task:slice-7-scheme-export-import-plan.md#20": {
   "cardId": "aeaae652d0756cddaaac79ab",
-  "column": "doing",
+  "column": "done",
   "deps": [
    "task:slice-7-scheme-export-import-plan.md#19"
   ],
-  "hash": "be5e3f832335fbe5",
+  "hash": "563dff98a7308aa0",
   "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
   "sequentialId": 9578,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9578"

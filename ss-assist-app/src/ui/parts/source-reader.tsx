@@ -101,7 +101,11 @@ const RECORD_PATHS: readonly [RegExp, (records: SourceRecord[]) => SourceViewerK
   [/^\/documenttemplates\/\{id\}$/, (records) => ({ kind: "templates-by-id", templates: records })],
 ];
 
-export function viewerOf(source: Source): SourceViewerKind | undefined {
+// The fields of a source that a viewer needs. A Source satisfies it. Slice 7 Task 20: a card of the open scheme that the
+// Load stage did not read gives only these fields, so it has no read time and no size.
+export type ViewableSource = Pick<Source, "name" | "environment" | "path" | "records">;
+
+export function viewerOf(source: ViewableSource): SourceViewerKind | undefined {
   for (const [pattern, kind] of PATHS) {
     const match = pattern.exec(source.path);
     if (match) return kind(match);
