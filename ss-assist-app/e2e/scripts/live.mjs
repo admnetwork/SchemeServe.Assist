@@ -1,5 +1,6 @@
-// pnpm e2e:live <entry-id> [--runs <n>]: the live tier on one corpus entry (slice 5 Task 29). See live-tier.mjs.
-// It runs the real model N times, one run at a time. Run it at low load, after other test runs stop.
+// pnpm e2e:live <entry-id> [--runs <n>] [--update-recordings [--from-runs <folder>]]: the live tier on one corpus entry
+// (slice 5 Tasks 29 and 30). See live-tier.mjs. It runs the real model N times, one run at a time. Run it at low load,
+// after other test runs stop. With --from-runs it makes no model call and only copies recordings.
 import { spawn, spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +49,8 @@ process.exitCode = await mainLive({
   now: () => new Date(),
   packageDir,
   corpusDir: fileURLToPath(new URL("../corpus", import.meta.url)),
+  // pnpm runs the script in the package folder, and gives the folder of the shell as INIT_CWD.
+  cwd: process.env.INIT_CWD || process.cwd(),
   run,
   log: (text) => console.log(text),
   error: (text) => console.error(text),

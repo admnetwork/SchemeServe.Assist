@@ -2,6 +2,12 @@
 // e2e/scripts/live-tier.test.ts can run them with no keychain and no child process.
 // - pnpm e2e:live <entry-id> [--runs <n>] (e2e/scripts/live.mjs): look up the keychain token first. With no token, stop
 //   before the build and before a browser. Else build the UI and run live.spec.ts of the entry in record mode.
+// - pnpm e2e:live <entry-id> --update-recordings [--runs <n>]: the live tier as above, then copy the recordings of the
+//   first run of this launch whose signature matches the baseline into recordings/ of the entry (update-recordings.mjs,
+//   slice 5 Task 30). The copy runs also when the live tier failed, because one matching run is enough.
+// - pnpm e2e:live <entry-id> --update-recordings --from-runs <folder>: no token, no build, no browser, and no model call.
+//   Copy the recordings of the first matching run of the run folders in <folder>, such as
+//   inputs/e2e-runs/<date>/<entry-id>. So a run that Nic already approved can give the recordings with no new live run.
 // - pnpm e2e:baseline <entry-id> --from <run-folder> (e2e/scripts/baseline.mjs): write baseline.json of the entry from
 //   the signature of a complete run. Nic approves each baseline. Nothing else writes it.
 // The token goes to Playwright in its env only, as ASSIST_E2E_LIVE_TOKEN. e2e/helpers/configParts.ts takes it out of the
@@ -10,8 +16,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { SANDPIT_ACCOUNT_ID } from "../../scripts/dev-env.mjs";
+import { updateRecordings } from "./update-recordings.mjs";
 
-const LIVE_USAGE = "Usage: pnpm e2e:live <entry-id> [--runs <n>]";
+const LIVE_USAGE = "Usage: pnpm e2e:live <entry-id> [--runs <n>] [--update-recordings [--from-runs <folder>]]";
 const BASELINE_USAGE = "Usage: pnpm e2e:baseline <entry-id> --from <run-folder>";
 const ENTRY_ID = /^[a-z0-9][a-z0-9-]*$/;
 const DEFAULT_RUNS = 3;
@@ -27,17 +34,46 @@ function wholeNumber(text) {
   return typeof text === "string" && /^\d+$/.test(text) && Number(text) >= 1 ? Number(text) : undefined;
 }
 
+// update is set only with --update-recordings. Its fromRuns is the folder of --from-runs, or undefined.
 export function parseLiveArgs(args) {
   const [entryId, ...rest] = args;
   if (entryId === undefined || !ENTRY_ID.test(entryId)) throw usage(LIVE_USAGE, "Give the id of a corpus entry.");
   let runs;
+  let updateRecordings = false;
+  let fromRuns;
   for (let index = 0; index < rest.length; index += 1) {
-    if (rest[index] !== "--runs") throw usage(LIVE_USAGE, `Unknown argument ${JSON.stringify(rest[index])}.`);
+    const flag = rest[index];
+    if (flag === "--update-recordings") {
+      updateRecordings = true;
+      continue;
+    }
+    if (flag === "--from-runs") {
+      fromRuns = rest[index + 1];
+      if (fromRuns === undefined || fromRuns === "" || fromRuns.startsWith("--")) throw usage(LIVE_USAGE, "--from-runs needs a folder.");
+      index += 1;
+      continue;
+    }
+    if (flag !== "--runs") throw usage(LIVE_USAGE, `Unknown argument ${JSON.stringify(flag)}.`);
     runs = wholeNumber(rest[index + 1]);
     if (runs === undefined) throw usage(LIVE_USAGE, "--runs needs a whole number from 1.");
     index += 1;
   }
-  return { entryId, runs };
+  if (fromRuns !== undefined && !updateRecordings) throw usage(LIVE_USAGE, "--from-runs needs --update-recordings.");
+  if (fromRuns !== undefined && runs !== undefined) throw usage(LIVE_USAGE, "--from-runs starts no live run, so it takes no --runs.");
+  return { entryId, runs, ...(updateRecordings ? { update: { fromRuns } } : {}) };
+}
+
+// Copies the recordings of the first matching run, and gives the exit code. runs limits the search to those runs.
+function copyRecordings({ entryId, corpusDir, runsDir, runs, log, error }) {
+  try {
+    const result = updateRecordings({ entryId, corpusDir, runsDir, runs });
+    const skipped = result.rejected.map((item) => `\n- ${item.name}: ${item.reason}`).join("");
+    log(`Copied ${result.files.length} recordings of ${result.from} to ${join(corpusDir, entryId, "recordings")}.${skipped === "" ? "" : ` Runs before it that did not match:${skipped}`}\nRun pnpm e2e, and review the diff before you commit it.`);
+    return 0;
+  } catch (failure) {
+    error(failure instanceof Error ? failure.message : String(failure));
+    return 1;
+  }
 }
 
 export function parseBaselineArgs(args) {
@@ -102,7 +138,19 @@ export function checkRunsDir({ dir, workTreeRoots, isIgnored }) {
 // that work tree whether it ignores path. run(command, args, env) runs
 // a child to its end and gives its exit code. The result is the exit code of the launcher.
 export async function mainLive(deps) {
-  const { args, env, lookup, gitCommonDir, workTreeRoots, isIgnored, now, packageDir, corpusDir, run, log, error } = deps;
+  const { args, env, lookup, gitCommonDir, workTreeRoots, isIgnored, now, packageDir, corpusDir, cwd, run, log, error } = deps;
+  // --update-recordings --from-runs makes no live run, so it needs no token.
+  let parsed;
+  try {
+    parsed = parseLiveArgs(args);
+  } catch (failure) {
+    error(failure instanceof Error ? failure.message : String(failure));
+    return 1;
+  }
+  if (parsed.update?.fromRuns !== undefined) {
+    const runsDir = resolve(cwd ?? process.cwd(), parsed.update.fromRuns);
+    return copyRecordings({ entryId: parsed.entryId, corpusDir, runsDir, log, error });
+  }
   // The token first: with no token, nothing else happens.
   const token = lookup();
   if (!token) {
@@ -111,7 +159,7 @@ export async function mainLive(deps) {
   }
   let plan;
   try {
-    const { entryId, runs } = parseLiveArgs(args);
+    const { entryId, runs } = parsed;
     const entry = readEntry(corpusDir, entryId);
     const count = runs ?? wholeNumber(String(entry.liveRuns)) ?? DEFAULT_RUNS;
     const root = runsRootOf({ env, gitCommonDir: gitCommonDir() });
@@ -136,7 +184,7 @@ export async function mainLive(deps) {
   if (built !== 0) return built;
   const xdg = join(packageDir, ".wrangler", "xdg");
   mkdirSync(xdg, { recursive: true });
-  return run(bin("playwright"), ["test", "-c", "e2e", "live.spec", "--project", `chromium-${plan.entryId}`], {
+  const tested = await run(bin("playwright"), ["test", "-c", "e2e", "live.spec", "--project", `chromium-${plan.entryId}`], {
     ...plain,
     ASSIST_E2E_AI_MODE: "record",
     ASSIST_E2E_RECORD_DIR: plan.dir,
@@ -147,6 +195,10 @@ export async function mainLive(deps) {
     ASSIST_E2E_LIVE_ACCOUNT: SANDPIT_ACCOUNT_ID,
     ASSIST_E2E_LIVE_XDG: xdg,
   });
+  if (parsed.update === undefined) return tested;
+  if (tested !== 0) log(`The live tier exited with ${tested}. The report names each run that differs. The recordings come from a matching run only.`);
+  const launched = Array.from({ length: plan.count }, (_, index) => plan.first + index);
+  return copyRecordings({ entryId: plan.entryId, corpusDir, runsDir: plan.dir, runs: launched, log, error });
 }
 
 function readJsonFile(path, what) {
