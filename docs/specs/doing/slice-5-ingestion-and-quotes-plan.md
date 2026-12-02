@@ -1676,7 +1676,7 @@ Status: planned by Nic on 2026-12-02. Building.
 
 #### Task 9ak: Ordinal dates, one date of several, and the forms of the name join
 
-Status: planned by Nic on 2026-12-02. Building.
+Status: done. Commits `2feba7c1` (RED), `c12635f1`, `c7b25689`. Review: approved.
 
 **Description:** In Nic's run of case 16837309 on 2026-12-02, three correct values became Conversion decisions of Task 9l. The inception date 2026-12-07 came from "07/12/2026 to 06/12/2027", and the date proof accepts a text with exactly one date. Two claim dates came from "23rd Sep 2024" and "18th Oct 2024", and the closed set has no ordinal suffix. The join of the client name and the trading name also failed on both facts. The join proof of Task 9n accepts only the form "<A> t/as <B>".
 
@@ -1686,8 +1686,14 @@ Status: planned by Nic on 2026-12-02. Building.
 3. The join proof of Task 9n accepts the markers t/a, t/as, and trading as, in any case, and sends the value with the one form "t/as". All other rules of the join stay.
 
 **Acceptance criteria:**
-- [ ] Unit tests for each goal, and refusals: an ordinal with a wrong day ("32nd"), a text with two dates where one is in an order that code cannot be sure of, and a join whose names are not the two fact values.
-- [ ] The tests of Tasks 9l and 9n still pass.
+- [x] Unit tests for each goal, and refusals: an ordinal with a wrong day ("32nd"), a text with two dates where one is in an order that code cannot be sure of, and a join whose names are not the two fact values.
+- [x] The tests of Tasks 9l and 9n still pass.
+
+**Build notes (2026-12-02):** `datesOf` returns every date of a proof text in text order, and nothing when a date-like piece of the text is not read or not valid, so one bad date stops the proof of the whole text. An ordinal suffix must agree with its day ("2th" gives no proof, because it can be "12th" with a lost digit). `isJoinOf` accepts the three markers between the two exact fact values. The value sent is always "<A> t/as <B>".
+
+**Known limits:**
+- L1: the choice between several dates, such as the start or the end of a period, stays the model's.
+- L2: a reference number in date form, such as "1-2-3456", reads as a date beside a real date, so it no longer blocks the proof of that date. The proven value is still a true reading of the text. A plausible year range would close this, and that is Nic's choice.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic's next run of case 16837309 shows no Conversion decision for these three dates and no join issue.
 **Files likely touched:** `src/domain/ingest/conversions.ts`, `src/domain/ingest/check-mapping.ts` (`joinsOf`), tests.
