@@ -318,3 +318,11 @@ Status: done. Commits `fa14ffb4` (RED), `8a58a598`, `bae4cb0f`. Review: approved
 Slice 5 plan: section "Task 9ag: Repair broken encoding in the model's text".
 
 **Description:** One real mapping run on 2026-12-02 gave model replies where each `£` came back as `Â£`, so the quote check dropped 21 facts. Code now repairs such text in the model's facts and unit replies only where the repair proves right, and lists each repaired fact.
+
+#### Task 36: 9ah, A wrapped label quoted as three pieces
+
+Status: done. Commits `fa6c009f` (plan), `26ccc1e5` (RED), `4c4af850`, `336c94fc`. Review: approved twice.
+
+Slice 5 plan: section "Task 9ah: A wrapped label quoted as three pieces".
+
+**Description:** The quote check dropped a turnover fact whose label wraps, with the value on the first line, when the model quoted the label start, the label end, and the value as three pieces. Code now accepts those pieces in that order when they form one place that Task 9x proves.

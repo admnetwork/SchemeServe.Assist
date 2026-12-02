@@ -1610,17 +1610,27 @@ Status: done. Commits `fa14ffb4` (RED), `8a58a598`, `bae4cb0f`. Review: approved
 
 #### Task 9ah: A wrapped label quoted as three pieces
 
-Status: planned by Nic on 2026-12-02. Building.
+Status: done. Commits `fa6c009f` (plan), `26ccc1e5` (RED), `4c4af850`, `336c94fc`. Review: approved twice, the second time after the search was rewritten.
 
 **Description:** In Nic's run of case 16837811 on 2026-12-02, the quote check dropped the turnover fact. The transcript has a label that wraps, with the value on its first line: "Turnover (next twelve   200,000", then "months) (£):" on the next line. The model quoted it in three pieces: the label start, the label end, and the value. Task 9x accepts this layout only as one quote, or one quote piece, of the form "<A> <B> <V>". As three pieces A, B, V, the order check of Task 9j refuses it, because V comes before B in the text. Turnover is a required rated question, so the decision stayed open and the premium needed the person.
 
 **Goal:** in a quote in pieces, code accepts consecutive pieces that are A, B, and V of one place of the wrapped-label fold of Task 9x (`wrappedLabels` in `facts.ts`), in that order, as that place. The same holds for the pieces A and "B V", and "A B" and V. Code proves the place as 9x does. No other reorder is accepted.
 
 **Acceptance criteria:**
-- [ ] On a synthetic transcript with a wrapped label and its value on line 1, the quote pieces A, B, V match, and so do A plus "B V" and "A B" plus V. The fact keeps its span from A to V.
-- [ ] Pieces of a wrapped label in another order (V, A, B or B, A, V), pieces from two different places, and pieces A, B with a V that is not the value of that first line are refused.
-- [ ] Pieces before and after the place keep the order rules and the window of Tasks 9j and 9k.
-- [ ] The tests of Tasks 9j, 9k, and 9x still pass.
+- [x] On a synthetic transcript with a wrapped label and its value on line 1, the quote pieces A, B, V match, and so do A plus "B V" and "A B" plus V. The fact keeps its span from A to V.
+- [x] Pieces of a wrapped label in another order (V, A, B or B, A, V), pieces from two different places, and pieces A, B with a V that is not the value of that first line are refused.
+- [x] Pieces before and after the place keep the order rules and the window of Tasks 9j and 9k.
+- [x] The tests of Tasks 9j, 9k, and 9x still pass.
+
+**Build notes (2026-12-02):**
+- `wrappedLabels` gives a key for each form in pieces: A with "B V", "A B" with V, and A, B, V, also with a colon added to B. A run of 2 or 3 consecutive pieces that equals a key is one unit of the search. It starts at A, and the next piece starts after the end of B.
+- One search replaces the list of choices. At each piece it tries the 3-piece run, then the 2-piece run, then the piece alone. So the marks go to the proven place. A random test of 20,000 synthetic quotes found no change in accept or refuse against the first build. Quotes with no run give the same spans as before.
+- The tick proof (`readAtPlace` in `tick-column.ts`) leaves out a span that lies inside another span of the same quote, so a tick fact in the new forms reads as in the one-piece form.
+- The 9p test of item 2 changed from refuse to accept for "A B" with V and A, B, V, because Nic approved this task. The order B, A, V is still refused.
+
+**Known limits:**
+- L1: pieces from two different places pass when they are in text order, by the rules of Task 9j, for example the label of one place and the value of the next. This was true before 9ah.
+- L2: a quote with a piece that is not in the text costs about twice what it cost before on a very long text (374 ms against 180 ms on 50,000 lines), because the search builds the units of every piece first.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic's next run of case 16837811 keeps the turnover fact.
 **Dependencies:** none open.
