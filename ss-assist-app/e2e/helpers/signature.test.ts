@@ -40,7 +40,8 @@ function run(): Run {
   }));
   const base = rows[2]!;
   const answers: Row = {
-    decision: { ...base.decision, key: "answers:CLAIMS", number: 6, kind: "answers", closed: null },
+    // reviewText reads the kind of the view. The decision keeps the kind of its base row.
+    decision: { ...base.decision, key: "answers:CLAIMS", number: 6, closed: null },
     view: {
       ...base.view,
       name: "Claims",
@@ -246,7 +247,9 @@ describe("the parser", () => {
     expect(() => signatureOf(base.replace("Sources\n", "Sources\n  Page 9 not read: Synthetic.\n"))).toThrow(/^Line \d+ cannot be read:   Page 9 not read/);
   });
 
-  it("refuses a text with no title", () => {
+  it("refuses a text with no title or no Decisions section", () => {
     expect(() => signatureOf("Synthetic")).toThrow("Line 1 cannot be read: Synthetic");
+    const head = text(run()).split("\n").slice(0, 2).join("\n");
+    expect(() => signatureOf(head)).toThrow("The text has no Decisions section.");
   });
 });
