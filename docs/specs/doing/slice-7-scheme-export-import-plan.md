@@ -1023,6 +1023,63 @@ The viewers use the rules of Task 9af of slice 5. Show reads the source again wi
 - The rules list has no paging. The query has no Skip or Size (`RulesController.cs:28-44`, `RulesSearch.cs:5-13`). The rules card reads the list once and keeps at most 1,000 rules. It shows 50 rules a page from memory.
 - The rules, endorsements, and templates cards show the insurer as its id, such as "Insurer 41", or "Any insurer" for 0. The cards do not read the insurer names.
 
+#### Task 20: Configuration cards on the open scheme
+
+Nic approved on 2026-12-02.
+
+**Description:** The open-scheme row (`src/ui/parts/SchemeSourceRow.tsx`) shows only the question-set tree and the Rules control. The open of a scheme reads only the scheme and its question set (`src/ui/useOpenScheme.ts`). Add cards for the insurers, the rules, the endorsements, the lookups that the set names, and the document templates, with the viewers of Task 19. Each card reads nothing until the person presses Show. So the open of a scheme still sends 2 reads.
+
+**Acceptance criteria:**
+- [ ] The open-scheme row shows the cards Insurers, Rules, Endorsements, Lookups, and Document templates, below the tree.
+- [ ] A card shows no read time and no count before Show. It says that Show reads it.
+- [ ] Show uses the viewer of Task 19 for the kind. Hide drops the data.
+- [ ] The Lookups card lists the lookups that the set names, from the parsed set, with no request. Each one opens the row viewer.
+- [ ] The Document templates card shows only in debug.
+- [ ] The open of a scheme sends the same requests as before. A test checks the list of requests.
+- [ ] The cards show in each loop that shows the open-scheme row.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic opens scheme 2313 on labs and opens each card.
+
+**Dependencies:** Task 19
+
+**Files likely touched:**
+- `src/ui/parts/SchemeSourceRow.tsx`
+- `src/ui/parts/ConfigViewers.tsx`
+- `src/ui/parts/source-reader.tsx`
+
+**Estimated scope:** Medium
+
+#### Task 21: Documents on the case
+
+Nic approved on 2026-12-02.
+
+**Description:** The case Context says "Documents already on the case not read. Assist cannot list them." (`src/ui/case/CaseContext.tsx:48`). That is out of date. Core lists the documents with `GET /documents?Cases=…&CaseRecords=…` and paging (`SchemeServe.DocumentsApi/Controllers/DocumentsController.cs:31-34`, `Models/DocumentsSearch.cs`). A list item has the document id, the type, the status at generation, the created and modified dates, and the template id, but no file name (`Models/DocumentListItem.cs:13-30`). Replace the line with a card "Documents on the case" that lists them on Show.
+
+**Acceptance criteria:**
+- [ ] The allowlist accepts the GET of the document list with the case and case-record filters and paging only. It refuses any other document GET, such as `/documents/{id}/file`.
+- [ ] The case Context has a card "Documents on the case". It reads nothing until Show.
+- [ ] Show lists each document of the open case: id, type, status at generation, created date, and template id, 50 a page with More.
+- [ ] No file is read. No document data goes to browser storage.
+- [ ] The "Not read" list keeps the notes and diary line and drops the documents line.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic opens a case with documents on labs and lists them.
+
+**Dependencies:** Task 19
+
+**Files likely touched:**
+- `src/client/allowlist.ts`
+- `src/client/documents.ts`
+- `src/ui/case/CaseContext.tsx`
+- `src/ui/parts/ConfigViewers.tsx`
+
+**Estimated scope:** Medium
+
 ### Checkpoint: Complete
 - [ ] Every success criterion of the spec is met.
 - [ ] Tests pass offline. No test calls SchemeServe.
