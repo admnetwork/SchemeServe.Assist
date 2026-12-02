@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { page, q, setOf } from "../../../test/property-owners-set";
+import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { checkMapping } from "../../domain/ingest/check-mapping";
 import type { Disposition, Fact } from "../../domain/ingest/facts";
 import { acceptDerived, answerDecision, resolveDecisions, type Decision } from "../../domain/ingest/resolve";
@@ -15,7 +15,9 @@ import { decisionView } from "./useIngest";
 
 const NOW = new Date("2026-11-27T10:00:00Z");
 
-const set = (extra: ReturnType<typeof q>[] = [], without: string | null = null) =>
+type Trigger = ReturnType<typeof show>;
+
+const set = (extra: ReturnType<typeof q>[] = [], without: string | null = null, triggers: Trigger[] = []) =>
   setOf([
     page(
       "Page1",
@@ -26,6 +28,7 @@ const set = (extra: ReturnType<typeof q>[] = [], without: string | null = null) 
         q("Notes", "Text", { text: "Notes" }),
         ...extra,
       ].filter((question) => question.formName !== without),
+      triggers,
     ),
   ]);
 
@@ -48,10 +51,20 @@ function to(f: Fact, name: string, value: string, conversion?: string): Disposit
 
 const notMapped: Disposition = { factId: "fb", state: "not mapped", reason: "No question fits." };
 
-function run(dispositions: Disposition[], options: { answers?: Record<string, string>; draft?: QuoteDraft; extra?: ReturnType<typeof q>[]; without?: string } = {}) {
-  const facts = [whole, part];
-  const own = set(options.extra, options.without ?? null);
-  const checked = checkMapping({ facts, dispositions }, LAYOUT, own, "FirstPremium", { now: NOW, answers: options.answers ?? {} });
+type RunOptions = {
+  answers?: Record<string, string>;
+  draft?: QuoteDraft;
+  extra?: ReturnType<typeof q>[];
+  without?: string;
+  text?: string;
+  facts?: Fact[];
+  triggers?: Trigger[];
+};
+
+function run(dispositions: Disposition[], options: RunOptions = {}) {
+  const facts = options.facts ?? [whole, part];
+  const own = set(options.extra, options.without ?? null, options.triggers);
+  const checked = checkMapping({ facts, dispositions }, options.text ?? LAYOUT, own, "FirstPremium", { now: NOW, answers: options.answers ?? {} });
   const decisions = resolveDecisions(checked, own, "FirstPremium", { draft: options.draft ?? new Map(), today: "2026-11-27" });
   return { checked, decisions };
 }
@@ -160,5 +173,95 @@ describe("Task 9al, part 2: code offers the part to its question", () => {
     expect(result.decisions.filter((item) => item.kind === "of-which").map((item) => item.name)).toEqual(["Trade_SI"]);
     const view = viewOf(result, named(result.decisions, "Trade_SI")!, extra);
     expect(view.notes).toContain('Code found no single question for the "of which" part. Enter the part in its question.');
+  });
+});
+
+// Review 1 of Task 9al. Synthetic amounts and labels only.
+describe("Task 9al, review 1", () => {
+  const offers = (decisions: Decision[]) => decisions.filter((item) => item.kind === "of-which" && item.partOffer === true).map((item) => item.name);
+  const mappedRows = (result: ReturnType<typeof run>, id: string, text = LAYOUT) =>
+    buildReview({ checked: result.checked, set: set(), quoteType: "FirstPremium", submission: text, decisions: result.decisions })
+      .pages.flatMap((group) => group.facts)
+      .filter((row) => row.id === id)
+      .map((row) => row.formName);
+
+  // C1: an answer that goes to the body always shows in the review.
+  it("keeps the mapped row of a part fact whose answer to a text question passes, beside the offer", () => {
+    const dispositions = [to(whole, "Trade_SI", "27132", "Removed the comma."), to(part, "Notes", "2,000")];
+    const result = run(dispositions);
+    expect(result.checked.answers).toContainEqual({ factId: "fb", name: "Notes", value: "2,000" });
+    expect(offers(result.decisions)).toEqual(["Elec_SI"]);
+    expect(mappedRows(result, "fb")).toEqual(["Notes"]);
+    const accepted = acceptDerived(new Map(), named(result.decisions, "Elec_SI")!);
+    if (!accepted.ok) throw new Error("no accept");
+    const after = run(dispositions, { draft: accepted.draft, answers: { Elec_SI: "2000" } });
+    expect(named(after.decisions, "Elec_SI")?.closed).not.toBeNull();
+    expect(mappedRows(after, "fb")).toEqual(["Notes"]);
+  });
+
+  // R2: two pairs whose parts match one question give no offer, so no part is lost.
+  it("offers no part when two pairs have parts that match the same question", () => {
+    const text = `Synthetic proposal
+Unspecified Contents
+Sum insured (£)          27,132
+Of which electronic equipment (£)        2,000
+Cellar Contents
+Sum insured (£)          9,400
+Of which electronic equipment (£)        1,200
+End of schedule
+`;
+    const cellar: Fact = { id: "fc", topic: "risk", label: "Cellar contents", value: "9,400", source: "submission", quote: "Sum insured (£) 9,400" };
+    const cellarPart: Fact = { id: "fd", topic: "risk", label: "Cellar electronic equipment", value: "1,200", source: "submission", quote: "Of which electronic equipment (£) 1,200" };
+    const extra = [q("Cellar_SI", "Money", { text: "Cellar contents" })];
+    const result = run(
+      [to(whole, "Trade_SI", "27132", "Removed the comma."), notMapped, to(cellar, "Cellar_SI", "9400", "Removed the comma."), { factId: "fd", state: "not mapped", reason: "No question fits." }],
+      { text, facts: [whole, part, cellar, cellarPart], extra },
+    );
+    expect(offers(result.decisions)).toEqual([]);
+    expect(named(result.decisions, "Trade_SI")?.partQuestion).toBeNull();
+    expect(named(result.decisions, "Cellar_SI")?.partQuestion).toBeNull();
+  });
+
+  const tills: Fact = { id: "fe", topic: "risk", label: "Tills", value: "1,500", source: "submission", quote: "Tills (£) 1,500" };
+  const withTills = LAYOUT.replace("Synthetic proposal\n", "Synthetic proposal\nTills (£)                1,500\n");
+
+  it("offers no part to a question that another fact already answers", () => {
+    const result = run([to(whole, "Trade_SI", "27132", "Removed the comma."), notMapped, to(tills, "Elec_SI", "1500")], { text: withTills, facts: [whole, part, tills] });
+    expect(result.checked.answers).toContainEqual({ factId: "fe", name: "Elec_SI", value: "1500" });
+    expect(offers(result.decisions)).toEqual([]);
+  });
+
+  // O1: a disposition of another fact on the question stops the offer, also when its value does not pass.
+  it("offers no part to a question that a disposition of another fact targets with an unproven value", () => {
+    const result = run([to(whole, "Trade_SI", "27132", "Removed the comma."), notMapped, to(tills, "Elec_SI", "1600", "A guess.")], { text: withTills, facts: [whole, part, tills] });
+    expect(offers(result.decisions)).toEqual([]);
+    expect(named(result.decisions, "Elec_SI")?.kind).toBe("conversion");
+  });
+
+  it("offers no part to the question of the whole", () => {
+    const result = run([to(whole, "Elec_SI", "27132", "Removed the comma."), notMapped]);
+    expect(named(result.decisions, "Elec_SI")?.partOffer).toBeUndefined();
+    expect(offers(result.decisions)).toEqual([]);
+  });
+
+  it("offers no part to a question that is not in play", () => {
+    const extra = [q("Elec_YN", "Radio", { text: "Any equipment?", options: yesNo() })];
+    const triggers = [show("Elec_SI", rule("Elec_YN", "EQUAL", "String", "Yes"))];
+    const result = run([to(whole, "Trade_SI", "27132", "Removed the comma."), notMapped], { extra, triggers, answers: { Elec_YN: "No" } });
+    expect(offers(result.decisions)).toEqual([]);
+    expect(named(result.decisions, "Trade_SI")?.partQuestion).toBeNull();
+  });
+
+  it("gives one decision when the part maps to the right question with a value that fails", () => {
+    const result = run([to(whole, "Trade_SI", "27132", "Removed the comma."), to(part, "Elec_SI", "2500", "A guess.")]);
+    expect(result.decisions.filter((item) => item.name === "Elec_SI")).toHaveLength(1);
+  });
+
+  it("offers no part for a part line with no label words", () => {
+    const text = LAYOUT.replace("Of which electronic equipment (£)", "Of which (£)");
+    const bare: Fact = { ...part, quote: "Of which (£) 2,000" };
+    const result = run([to(whole, "Trade_SI", "27132", "Removed the comma."), notMapped], { text, facts: [whole, bare] });
+    expect(offers(result.decisions)).toEqual([]);
+    expect(named(result.decisions, "Trade_SI")?.partQuestion).toBeNull();
   });
 });

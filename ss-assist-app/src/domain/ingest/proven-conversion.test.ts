@@ -20,7 +20,8 @@ Contents again: £27,000 approx
 Name: John Smith
 Name again: Smith, John
 Born: 13/10/1972
-Rate: 15%`;
+Rate: 15%
+Mixed contents: £40,000 of which stock £12,000`;
 
 const NOW = new Date("2026-11-27T10:00:00Z");
 
@@ -110,6 +111,15 @@ describe("checkMapping: a conversion that code proves", () => {
   it("keeps missing-conversion for a value that differs, that code cannot prove, and has no conversion text", () => {
     const result = check([contents], [mapped(contents, question("Contents_SI"), "41000")]);
     expect(result.issues).toEqual([expect.objectContaining({ kind: "missing-conversion", factId: "c", blocking: true })]);
+    expect(result.answers).toEqual([]);
+  });
+
+  // Review 1 of Task 9al (R1): a fact with "of which" in its proof text needs the checks of Task 9k, so a value with no
+  // conversion text stays blocked.
+  it.each(["40000", "12000"])("keeps missing-conversion for %s from a fact with \"of which\" and no conversion text", (value) => {
+    const mixed = fact("x", "£40,000 of which stock £12,000", "Mixed contents: £40,000 of which stock £12,000");
+    const result = check([mixed], [mapped(mixed, question("Contents_SI"), value)]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "missing-conversion", factId: "x", blocking: true })]);
     expect(result.answers).toEqual([]);
   });
 
