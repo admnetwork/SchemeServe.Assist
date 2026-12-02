@@ -588,6 +588,8 @@ A comparison with the final answers of the underwriter on the same real submissi
 
 #### Task 9l: A closed set of conversions that code can prove
 
+Status: done. Commits `6ca67053` (RED), `70f8ce17`, `6709e032`, `114866b0`, `aa5e21b1`. Review: approved after three Required rounds. E3 runs after the merge.
+
 Status: not started. Found in the second review of Task 9k (2026-11-29). Do not build it before Nic plans it.
 
 **Plan (Nic, 2026-12-02):** Nic chose the scope and the result of an unproven value.
