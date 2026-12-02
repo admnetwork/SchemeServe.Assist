@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parse } from "smol-toml";
 import { describe, expect, it } from "vitest";
+import { FakeAi, choicesReply } from "../test/fake-ai";
 import type { Env } from "../src/worker/index";
 import { NO_RECORDING } from "./refusing-ai";
 import worker from "./worker";
@@ -51,6 +52,19 @@ describe("the e2e Worker", () => {
     const body = (await response.json()) as Record<string, unknown>;
     expect(body).toHaveProperty("error");
     expect(body).not.toHaveProperty("facts");
+  });
+
+  it("refuses each model call for an unknown mode or a recorder URL that is not loopback, and never calls env.AI", async () => {
+    for (const vars of [
+      { E2E_AI_MODE: "live", E2E_RECORDER_URL: "http://127.0.0.1:8792" },
+      { E2E_AI_MODE: "replay", E2E_RECORDER_URL: "http://10.0.0.5:8792" },
+      { E2E_AI_MODE: "record", E2E_RECORDER_URL: "http://example.com:8792" },
+    ]) {
+      const ai = new FakeAi([{ reply: choicesReply('{"facts":[]}') }]);
+      const response = await worker.fetch(act({ task: "extract-facts", submission: "Synthetic submission text." }), { ...env(), AI: ai, ...vars });
+      expect(response.status).toBeGreaterThanOrEqual(500);
+      expect(ai.calls).toEqual([]);
+    }
   });
 
   it("names the refusal no-recording", () => {
