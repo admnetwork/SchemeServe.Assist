@@ -88,14 +88,14 @@ function noRoute(url: string): Response {
   throw new Error(`no route for ${url}`);
 }
 
-function renderRow(handler: FetchHandler, options: { debug?: boolean; set?: QuestionSet; onRules?: () => void } = {}) {
+function renderRow(handler: FetchHandler, options: { debug?: boolean; set?: QuestionSet | null; onRules?: () => void } = {}) {
   const fake = fakeFetch(handler);
   const storage = { getItem: () => String(options.debug ?? false), setItem: () => {} };
   render(
     <DebugProvider available storage={storage}>
       <SourceReaderProvider session={devSession()} fetch={fake.fetch} onSessionEnded={vi.fn()}>
         <ul>
-          <SchemeSourceRow name={SCHEME_NAME} schemeId={SCHEME_ID} set={options.set ?? setWithLookups()} reads={READS} onRules={options.onRules} />
+          <SchemeSourceRow name={SCHEME_NAME} schemeId={SCHEME_ID} set={options.set === null ? undefined : (options.set ?? setWithLookups())} reads={READS} onRules={options.onRules} />
         </ul>
       </SourceReaderProvider>
     </DebugProvider>,
@@ -224,6 +224,14 @@ describe("the configuration cards of the open scheme", () => {
     const item = within(card("Lookups"));
     expect(item.getByText("The question set names no lookup.")).toBeTruthy();
     expect(item.queryByRole("button", { name: "Show Lookups" })).toBeNull();
+  });
+
+  it("says that the set does not parse when the row has no set, and has no Show on the Lookups card", () => {
+    const { calls } = renderRow(noRoute, { set: null });
+    const item = within(card("Lookups"));
+    expect(item.getByText("Assist cannot list the lookups, because the question set does not parse.")).toBeTruthy();
+    expect(item.queryByRole("button", { name: "Show Lookups" })).toBeNull();
+    expect(calls).toHaveLength(0);
   });
 
   it("shows in each loop that shows the open-scheme row, through ContextPart", () => {
