@@ -250,7 +250,7 @@ describe("reviewText", () => {
     const body = sourcedAnswers(sampleReviewDefaults(), draft, { today: "2026-11-27" });
     const request = quoteRequestOf({ schemeId: 71616, initialise: sampleReviewDefaults(), body: plainAnswers(body), draft, cover: {}, checkedAt: "2026-11-27T10:00:00Z", openDecisions: 0, openFacts: 0, openRequestIssues: 0 });
     const { text, data } = split(reviewText(review, rows, new Map(), { body }));
-    const lines = sectionOf(text, "Body");
+    const lines = sectionOf(text, "Body of the check");
     expect(lines).toContain("- Insured_Name: Larchmont Lettings Ltd. Source: mapped fact.");
     expect(lines).toContain("- YearBuilt: 1990. Source: decided fact.");
     expect(lines).toContain("- Claims_Row#1: 1200. Source: case.");
@@ -264,7 +264,7 @@ describe("reviewText", () => {
   it("has no Body section and no body data when the copy has no body", () => {
     const { review, rows } = sample();
     const { text, data } = split(reviewText(review, rows, new Map()));
-    expect(text.split("\n")).not.toContain("Body");
+    expect(text.split("\n")).not.toContain("Body of the check");
     expect(data.body).toBeNull();
   });
 
@@ -308,8 +308,9 @@ describe("reviewText", () => {
     expect(data.sources.drops).toEqual([
       { reason: "worker-check", count: 1 },
       { reason: "browser-check", count: 2 },
-      { reason: "copy-merged", count: 2 },
     ]);
+    // A merged copy is no drop (mapping-run.ts). The block gives its count in extract only.
+    expect(data.sources.extract?.merged).toBe(2);
   });
 
   // Task 35, review R2 of Task 27: a quote across a line break of the PDF stays on one line of the copy. So does each
@@ -335,8 +336,10 @@ describe("reviewText", () => {
     expect(lines).toContain("  Note: A note on two lines.");
     expect(lines).toContain('- Roof: "Roof: slate". Issue: The model asked a question about this fact. The model asks: Which roof? The model\'s reason: Two roofs.');
     expect(lines).toContain('- Office: "Office closes at 5pm". Value: closes at 5pm. State: Not relevant. Reason: Not a question.');
-    // The data block keeps the text as code read it.
+    // The data block keeps the text as code read it. A note can quote the model, so it is model text (review O1).
     expect(data.mapped[0]!.quote).toBe("Insured:\n  Larchmont\tLettings Ltd");
+    expect(data.decisions[0]!.model.notes).toEqual(["A note\non two lines."]);
+    expect(data.decisions[0]).not.toHaveProperty("notes");
   });
 
   // Task 35: the data block holds the same items as the text. Model text sits in its own fields.
@@ -357,7 +360,7 @@ describe("reviewText", () => {
     expect(data.mapped).toHaveLength(mappedLines.length);
     expect(data.mapped.map((fact) => fact.value)).toEqual(review.pages.flatMap((page) => page.facts.map((fact) => fact.value)));
     expect(data.unused).toHaveLength(sectionOf(text, "Not relevant and replaced").length);
-    expect(data.body).toHaveLength(sectionOf(text, "Body").length);
+    expect(data.body).toHaveLength(sectionOf(text, "Body of the check").length);
     expect(data.issues).toEqual([
       { section: "issue", quote: "Synthetic: 2", line: null, file: null, issue: "The model asked a question about this fact.", issueKey: "k2", marked: false, value: "1", model: { label: "Other fact", question: "Which one?", reason: "A reason." } },
       { section: "no question", quote: "Synthetic: 1", line: null, file: null, issue: "No question takes this fact.", issueKey: "unresolved:not mapped:", marked: true, value: "1", model: { label: "Synthetic fact", question: null, reason: null } },
@@ -369,5 +372,31 @@ describe("reviewText", () => {
     expect(insured).toMatchObject({ quote: "Insured: Larchmont Lettings Ltd", value: "Larchmont Lettings Ltd", model: { label: "Insured name" } });
     const office = data.unused.find((fact) => fact.state === "not relevant")!;
     expect(office.model.reason).toBe(review.unused.find((fact) => fact.state === "not relevant")!.reason);
+  });
+
+  // Review O4 of Task 35: for an adjustment or a renewal, the write sends only the changes, not the body of the check.
+  it("says under the body of the check that the write sends only the changes of an adjustment", () => {
+    const { review, rows } = sample();
+    const body = sourcedAnswers(sampleReviewDefaults(), new Map(), { today: "2026-11-27" });
+    const { text } = split(reviewText(review, rows, new Map(), { body, changesOnly: true }));
+    expect(sectionOf(text, "Body of the check")[0]).toBe("The write sends only the changes.");
+    expect(sectionOf(text, "Body of the check")).toHaveLength(body.length + 1);
+    const plain = split(reviewText(review, rows, new Map(), { body })).text;
+    expect(plain).not.toContain("The write sends only the changes.");
+  });
+
+  // Review O2 of Task 35: the head line of a decision folds its name and its question text, so model text with a line
+  // break or with the marker line cannot add a line to the copy.
+  it("folds the name and the question text of a decision onto its head line", () => {
+    const { review, rows } = sample();
+    const row = rows[0]!;
+    const label = `Claim\n${REVIEW_DATA_MARKER}\namount`;
+    const view = { ...row.view, kind: "answers" as const, name: label, text: "Claim\ntext" };
+    const copy = reviewText(review, [{ decision: { ...row.decision, closed: null }, view }], new Map());
+    expect(copy.split("\n").filter((line) => line === REVIEW_DATA_MARKER)).toHaveLength(1);
+    const { text, data } = split(copy);
+    const heads = sectionOf(text, "Decisions").filter((line) => /^D\d+ /u.test(line));
+    expect(heads).toEqual([`D${row.decision.number} Answers: Claim ${REVIEW_DATA_MARKER} amount (Claim text). State: ${heads[0]!.split(". State: ")[1]}`]);
+    expect(data.decisions[0]!.model.label).toBe(label);
   });
 });

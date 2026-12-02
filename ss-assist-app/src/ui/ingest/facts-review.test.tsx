@@ -437,7 +437,7 @@ describe("the facts review: copy as text", () => {
     expect(sent.length).toBeGreaterThan(0);
     expect(data.body?.map(({ name, value }) => ({ questionName: name, value }))).toEqual(sent);
     expect(data.body?.find((answer) => answer.name === "Insured_Name")?.source).toBe("fact");
-    const lines = copy.slice(0, at).split("\n\nBody\n")[1]!.split("\n\n")[0]!.split("\n");
+    const lines = copy.slice(0, at).split("\n\nBody of the check\n")[1]!.split("\n\n")[0]!.split("\n");
     expect(lines).toHaveLength(sent.length);
     sent.forEach((answer, index) => expect(lines[index]!.startsWith(`- ${answer.questionName}: ${answer.value}. Source: `)).toBe(true));
     expect(lines).toContain("- Insured_Name: Larchmont Lettings Ltd. Source: mapped fact.");

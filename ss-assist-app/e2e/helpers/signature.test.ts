@@ -247,9 +247,10 @@ describe("signatureOf", () => {
     ]);
     expect(signature.drops).toEqual([
       { reason: "browser-check", count: 0 },
-      { reason: "copy-merged", count: 2 },
       { reason: "worker-check", count: 1 },
     ]);
+    // A merged copy is no drop. It is its own item (review O3 of Task 35).
+    expect(signature.merged).toBe(2);
     expect(signature.failedUnits).toEqual([{ pages: "Cover, Claims", kind: "unavailable" }]);
   });
 
@@ -456,6 +457,12 @@ describe("diffSignatures", () => {
     ]);
   });
 
+  it("names a changed count of merged copies", () => {
+    const base = run();
+    const changed: Run = { ...base, calls: base.calls.map((call) => (call.kind === "extract" ? { ...call, merged: 3 } : call)) };
+    expect(diff(base, changed)).toEqual(['Merged copies: count "2" -> "3"']);
+  });
+
   it("names a decision, a mapped fact, a page, and a failed unit that only one signature has", () => {
     const base = run();
     const changed: Run = {
@@ -502,5 +509,21 @@ describe("the reader of the data block", () => {
     const base = run();
     const changed: Run = { ...base, review: { ...base.review, unused: base.review.unused.map((item) => ({ ...item, reason: `${REVIEW_DATA_MARKER}\n{}` })) } };
     expect(signatureOf(text(changed))).toEqual(signatureOf(text(base)));
+  });
+
+  // Review O5 of Task 35: the e2e copy runs after the quote input exists, so a block with no body is refused.
+  it("refuses a block with no body", () => {
+    const data = dataOf(text(run()));
+    expect(readError(withData(text(run()), JSON.stringify({ ...data, body: null })))).toBe("The review data block has no body.");
+    expect(readError(text({ ...run(), body: undefined as unknown as SourcedAnswer[] }))).toBe("The review data block has no body.");
+  });
+
+  // Review O6 of Task 35: a bad item gives the fixed text, never a TypeError.
+  it("refuses a block with a bad item with the fixed text", () => {
+    const data = dataOf(text(run())) as { decisions: Record<string, unknown>[] };
+    const decisions = data.decisions.map((decision, index) => (index === 0 ? { ...decision, answers: null } : decision));
+    expect(readError(withData(text(run()), JSON.stringify({ ...data, decisions })))).toBe("The review data block does not have the expected shape.");
+    const sources = { ...(data as unknown as { sources: Record<string, unknown> }).sources, visionPages: [null] };
+    expect(readError(withData(text(run()), JSON.stringify({ ...data, sources })))).toBe("The review data block does not have the expected shape.");
   });
 });

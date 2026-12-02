@@ -328,7 +328,15 @@ describe("sourcedAnswers", () => {
   });
 
   it("gives the body of quoteAnswers without the sources", () => {
-    expect(plainAnswers(sourcedAnswers(defaults, draft, options))).toEqual(quoteAnswers(defaults, draft, options));
+    const expected = [
+      { questionName: "BrokerName", value: "Synthetic Broker" },
+      { questionName: "StartDate", value: "2026-11-27" },
+      { questionName: "Claims_Row#1", value: "1200" },
+      { questionName: "Insured_Name", value: "Synthetic Holdings Ltd" },
+      { questionName: "YearBuilt", value: "1990" },
+    ];
+    expect(quoteAnswers(defaults, draft, options)).toEqual(expected);
+    expect(plainAnswers(sourcedAnswers(defaults, draft, options))).toEqual(expected);
     expect(Object.keys(plainAnswers(sourcedAnswers(defaults, draft, options))[0]!)).toEqual(["questionName", "value"]);
   });
 });
