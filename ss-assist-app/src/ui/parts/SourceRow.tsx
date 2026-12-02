@@ -28,6 +28,33 @@ export type SourceRowProps = {
   source: Source;
 };
 
+// The Show control of a source and its viewer, or nothing for a source with no viewer. The cards of the case use it too
+// (slice 7 Task 19). Hide unmounts the viewer, so the data that it read goes.
+export function SourceShow({ source }: { source: Source }) {
+  const [showing, setShowing] = useState(false);
+  const viewerId = useId();
+  const reader = useSourceReader();
+  const { debug } = useDebug();
+  if (!canView(source, reader, debug)) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="small-button source-row__toggle"
+        aria-expanded={showing}
+        aria-controls={viewerId}
+        aria-label={`${showing ? "Hide" : "Show"} ${source.name}`}
+        onClick={() => setShowing((value) => !value)}
+      >
+        {showing ? "Hide" : "Show"}
+      </button>
+      <div id={viewerId} className="source-row__body">
+        {showing && <SourceViewer source={source} />}
+      </div>
+    </>
+  );
+}
+
 // One source that the Load stage read, in every loop. It shows the name, the environment, the time read, and the size.
 // Debug adds the API path and the Field names control (Nic, decision D4 of 2026-11-26). Open, the control shows the
 // field names.
@@ -36,12 +63,9 @@ export type SourceRowProps = {
 // only.
 export function SourceRow({ source }: SourceRowProps) {
   const [open, setOpen] = useState(false);
-  const [showing, setShowing] = useState(false);
   const bodyId = useId();
-  const viewerId = useId();
   const reader = useSourceReader();
   const { debug } = useDebug();
-  const viewable = canView(source, reader, debug);
   // Slice 7 Task 19: a rules card of the open scheme, in the session's environment, also opens the rules view.
   const rulesControl = useRulesControl();
   const kind = viewerOf(source);
@@ -68,23 +92,7 @@ export function SourceRow({ source }: SourceRowProps) {
           Rules
         </button>
       )}
-      {viewable && (
-        <>
-          <button
-            type="button"
-            className="small-button source-row__toggle"
-            aria-expanded={showing}
-            aria-controls={viewerId}
-            aria-label={`${showing ? "Hide" : "Show"} ${source.name}`}
-            onClick={() => setShowing((value) => !value)}
-          >
-            {showing ? "Hide" : "Show"}
-          </button>
-          <div id={viewerId} className="source-row__body">
-            {showing && <SourceViewer source={source} />}
-          </div>
-        </>
-      )}
+      <SourceShow source={source} />
       {debug && (
         <>
           <button
