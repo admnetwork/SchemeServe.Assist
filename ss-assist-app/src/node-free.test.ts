@@ -24,6 +24,17 @@ describe("Node checker", () => {
     "const mode = process.env.MODE;",
     'const mode = process["env"];',
     "const mode = globalThis.process;",
+    "const mode = process?.env.MODE;",
+    "const { env } = process;",
+    'const node = typeof process !== "undefined";',
+    'const p = globalThis["process"];',
+    'const u = "https://example.invalid"; const g = process.env.X;',
+    'const fs = require("fs");',
+    'import fs = require("fs");',
+    'const b = Buffer.from("x");',
+    "const here = __dirname;",
+    "const file = __filename;",
+    "const g = global;",
   ])("finds Node in %s", (source) => {
     expect(nodeViolations("./a.ts", source).length).toBeGreaterThan(0);
   });
@@ -37,6 +48,12 @@ describe("Node checker", () => {
     "/* process.env is not read here. */",
     "const processed = items.length;",
     "const text = describeProcess(step);",
+    'const text = "process.env and require(\"fs\") in a string";',
+    "// require(\"fs\") and Buffer.from in a comment",
+    "const value = obj.process;",
+    "const record = { process: 1, global: 2, Buffer: 3 };",
+    "type Step = { process: string };",
+    'const name = record["process"];',
   ])("accepts %s", (source) => {
     expect(nodeViolations("./a.ts", source)).toEqual([]);
   });
