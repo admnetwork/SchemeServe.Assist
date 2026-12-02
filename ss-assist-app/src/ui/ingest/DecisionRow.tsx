@@ -2,6 +2,7 @@ import { useId, type KeyboardEvent } from "react";
 import type { ManualRow, RowPart } from "../../domain/ingest/manual-rows";
 import type { ConventionView } from "../../domain/ingest/conventions";
 import type { ClefView, DecisionKind, DerivedView } from "../../domain/ingest/resolve";
+import { UNPROVEN_NOTE } from "../../domain/ingest/check-mapping";
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
 import type { VisionMark } from "../../domain/ingest/page-vision";
@@ -150,6 +151,10 @@ export const DECISION_TEXT = {
   modelChose: "The model read the tick box. Code cannot prove it. Not accepted yet.",
   modelMark: "Model",
   acceptModel: (value: string) => `Accept the model's reading, ${value}`,
+  // Task 9l: a value with a conversion that code cannot prove.
+  conversionKind: "Conversion",
+  unprovenChose: UNPROVEN_NOTE,
+  acceptUnproven: (value: string) => `Accept the model's value, ${value}`,
   conventionChose: "Convention. Not accepted yet.",
   conventionMark: "Convention",
   conventionNote: (value: string, basis: string) => `Convention: ${value}. Basis: ${basis}`,
@@ -278,6 +283,7 @@ export const KIND_LABEL: Record<DecisionKind, string> = {
   derive: DECISION_TEXT.derive,
   "of-which": DECISION_TEXT.ofWhich,
   answers: DECISION_TEXT.answers,
+  conversion: DECISION_TEXT.conversionKind,
 };
 
 export const STATUS_TEXT: Record<DecisionStatus, string> = {
@@ -289,6 +295,12 @@ export const STATUS_TEXT: Record<DecisionStatus, string> = {
   accepted: DECISION_TEXT.accepted,
   changed: DECISION_TEXT.changed,
 };
+
+// The status text of a row. The model's value that code cannot prove has its own text (Task 9v, Task 9l).
+export function statusText(row: Pick<DecisionView, "status" | "kind" | "derived">): string {
+  if (row.status !== "derived-chose" || row.derived?.by !== "model") return STATUS_TEXT[row.status];
+  return row.kind === "conversion" ? DECISION_TEXT.unprovenChose : DECISION_TEXT.modelChose;
+}
 
 // The view of a manual row.
 export function manualRowView(row: ManualRow): DecisionView {
@@ -322,7 +334,8 @@ export function clefMark(score: number): string {
 // and accept is the accessible name of its Accept button.
 type Proposal = { option: string; preselected: boolean; mark: string; accept: (shown: string) => string };
 
-function proposalOf(row: { clef: ClefView | null; derived?: DerivedView | null; convention?: ConventionView | null }): Proposal | null {
+function proposalOf(row: { kind: DecisionKind; clef: ClefView | null; derived?: DerivedView | null; convention?: ConventionView | null }): Proposal | null {
+  if (row.derived?.by === "model" && row.kind === "conversion") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptUnproven };
   if (row.derived?.by === "model") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptModel };
   if (row.derived) return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.derivedMark, accept: DECISION_TEXT.acceptDerived };
   if (row.clef !== null) return { option: row.clef.option, preselected: row.clef.preselected, mark: clefMark(row.clef.score), accept: DECISION_TEXT.acceptClef };
@@ -420,17 +433,17 @@ function OptionControl({ label, name, value, options, onAnswer, clef = null, lab
   );
 }
 
-// A text control. proposal is a value that code worked out for a number question (Task 9x): while the person has not
-// answered, the box shows it with a dashed outline and its mark, with an Accept button. To show it is not to accept it:
+// A text control. proposal is a value that code worked out for a number question (Task 9x), or the model's value that
+// code cannot prove (Task 9l): while the person has not answered, the box shows it with a dashed outline and its mark, with an Accept button. To show it is not to accept it:
 // the answer stays empty. An edit of the box is the person's own value.
 function TextControl({ label, name, value, kind, onAnswer, proposal = null, onAccept }: { label: string; name: string; value: string; kind: "date" | "number" | "text" | "multiline"; onAnswer: (name: string, value: string) => void; proposal?: Proposal | null; onAccept?: () => void }) {
-  if (kind === "multiline") {
-    return <textarea className="decision-row__input" aria-label={label} rows={3} value={value} onChange={(event) => onAnswer(name, event.target.value)} />;
-  }
   const dashed = proposal !== null && value === "";
-  const input = (
+  const box = dashed ? "decision-row__input decision-row__input--clef" : "decision-row__input";
+  const input = kind === "multiline" ? (
+    <textarea className={box} aria-label={label} rows={3} value={dashed ? proposal.option : value} onChange={(event) => onAnswer(name, event.target.value)} />
+  ) : (
     <input
-      className={dashed ? "decision-row__input decision-row__input--clef" : "decision-row__input"}
+      className={box}
       aria-label={label}
       type={kind === "date" ? "date" : "text"}
       inputMode={kind === "number" ? "decimal" : undefined}
@@ -476,9 +489,11 @@ type PartProps = {
   onAcceptClef?: () => void;
   // True when the row waits for the accept of a value that code worked out, which shows in a number box (Task 9x).
   derivedInBox?: boolean;
+  // True when the value in the box is the model's value that code cannot prove (Task 9l). It shows in a box of any kind.
+  anyBox?: boolean;
 };
 
-function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false }: PartProps) {
+function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false }: PartProps) {
   const { control } = part;
   if (choices !== undefined) return <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />;
   if (control.kind === "tick") return <TickControl label={label} name={part.name} value={value} onAnswer={onAnswer} />;
@@ -509,7 +524,8 @@ function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels
   }
   const kind = control.kind === "text" ? (control.multiline ? "multiline" : "text") : control.kind;
   // Only a worked-out value on a number question shows in the box (Task 9x). Clef and a convention keep their own path.
-  const proposal = kind === "number" && derivedInBox ? clef : null;
+  // The model's value that code cannot prove shows in a box of any kind (Task 9l).
+  const proposal = derivedInBox && (kind === "number" || anyBox) ? clef : null;
   return <TextControl label={label} name={part.name} value={value} kind={kind} onAnswer={onAnswer} proposal={proposal} onAccept={onAcceptClef} />;
 }
 
@@ -613,7 +629,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
         </span>
         {row.formName !== null && <code className="mono decision-row__form-name">{row.formName}</code>}
         {row.rowNumber !== null && <span className="decision-row__row">row {row.rowNumber}</span>}
-        <span className={open ? "decision-row__status" : "decision-row__status decision-row__status--done"}>{row.status === "derived-chose" && row.derived?.by === "model" ? DECISION_TEXT.modelChose : STATUS_TEXT[row.status]}</span>
+        <span className={open ? "decision-row__status" : "decision-row__status decision-row__status--done"}>{statusText(row)}</span>
       </div>
       {row.quotes.map((quote) => (
         <p key={quote.factId} className="decision-row__quote">
@@ -652,6 +668,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
                 choices={onePart ? row.choices : undefined}
                 onAcceptClef={onePart ? onAcceptClef : undefined}
                 derivedInBox={onePart && row.status === "derived-chose" && row.derived?.preselected === true}
+                anyBox={row.kind === "conversion"}
                 onAnswer={(name, value) => {
                   onAnswer(name, value);
                   for (const copy of part.copies ?? []) onAnswer(copy, value);

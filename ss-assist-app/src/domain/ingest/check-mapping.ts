@@ -1,6 +1,6 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenSplit, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type SubLimit } from "./conversions";
+import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
@@ -83,6 +83,10 @@ export type IssueDetail =
     | { kind: "not-for-quote-type"; name: string }
     | { kind: "bad-value"; name: string }
     | { kind: "missing-conversion"; name: string }
+    // A value that differs from its fact, with a conversion of the model that code cannot prove (Task 9l). value and
+    // conversion are the model's. resolve.ts makes a decision of it, with the value preselected for the person's accept.
+    // A cover date has the name coverAnswerName(field).
+    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; cover?: CoverField }
     // The value of a part of a split is not the part that its conversion names (review of T9e).
     | { kind: "split-value"; name: string }
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
@@ -144,6 +148,18 @@ export function isNumberControl(controlType: string | null): boolean {
 
 // The note of a tick reading that code cannot prove (Task 9v).
 export const TICK_READING_NOTE = "Code cannot prove which column the marked box stands for.";
+
+// The state of a value that code cannot prove (Task 9l). The decision row and an answer of an "answers" decision show it.
+export const UNPROVEN_NOTE = "Not proved by code. Not accepted yet.";
+
+// The draft name of a cover date that waits for the person's accept (Task 9l). The space keeps it apart from any form
+// name. The answer never goes to the body: checkMapping reads it into the cover field of the request.
+export function coverAnswerName(field: CoverField): string {
+  return `Cover ${field}`;
+}
+
+// The Yes or No types. Their value keeps its own checks, as a choice does (Task 9l).
+const YES_NO_TYPES: readonly ControlType[] = ["YesNo", "YesNoDropDown", "CheckBox"];
 
 // isTickMarks lives in tick-column.ts with the proof of the column of a tick box (Task 9v).
 export { isTickMarks };
@@ -364,8 +380,33 @@ function withoutPercent(value: string): string {
   return foldOption(value).replace(/\s*%$/u, "");
 }
 
-// proved is the subtraction of an "of which" part that code proved for this disposition, or null.
-function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, target: Target, context: Context, split: string | null, proved: SubLimit | null = null): Outcome {
+// The proof that a value of the target needs when it differs from its fact (Task 9l): a whole number question takes a
+// number, a whole date question takes a date, and any other question or part takes a text. A whole choice or Yes or No
+// question needs none, because its value must fit an option.
+function proofKind(target: Target): ProofKind | null {
+  const type = parseControlType(target.scoped.controlType);
+  if (target.part !== null || type === null) return "text";
+  if (CHOICE_TYPES.includes(type) || YES_NO_TYPES.includes(type)) return null;
+  if (NUMBER_TYPES.includes(type)) return "number";
+  return DATE_TYPES.includes(type) ? "date" : "text";
+}
+
+// The texts that a proof of a conversion reads: the fact value and each quote piece.
+function proofTexts(fact: Fact): string[] {
+  return [fact.value, ...quotePieces(fact)];
+}
+
+// proved is the subtraction of an "of which" part that code proved for this disposition, or null. codeFilled is true
+// when code gave the value and the conversion, as for a proven join. Then the value needs no proof of Task 9l.
+function checkMapped(
+  fact: Fact,
+  disposition: Extract<Disposition, { state: "mapped" }>,
+  target: Target,
+  context: Context,
+  split: string | null,
+  proved: SubLimit | null = null,
+  codeFilled = false,
+): Outcome {
   const none = (issue: Draft): Outcome => ({ answers: [], disposition, issue });
   const { label } = target;
   const value: MappedValue = disposition.value;
@@ -373,6 +414,8 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
   let parts: [string | null, string][];
   const remainder = proved;
   let filled = disposition;
+  // The model's conversion of a value that code cannot prove (Task 9l), or null.
+  let unproven: string | null = null;
   const numberType = parseControlType(target.scoped.controlType);
   if (remainder === null && typeof value === "string" && target.part === null && numberType !== null && NUMBER_TYPES.includes(numberType)) {
     // A number of a fact with "of which" that is no amount of the fact must be an amount less its part. subLimitParts
@@ -398,8 +441,16 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
       else if (choice) parts = [[target.part, split]];
       else return none({ kind: "split-value", factId: fact.id, blocking: true, name: label });
     } else {
-      if (foldWhiteSpace(value) !== foldWhiteSpace(fact.value) && disposition.conversion === undefined) {
+      const differs = foldWhiteSpace(value) !== foldWhiteSpace(fact.value);
+      if (differs && disposition.conversion === undefined) {
         return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
+      }
+      // Task 9l: a value that differs passes only when code proves its conversion. Code then gives the conversion text.
+      const kind = differs && !codeFilled ? proofKind(target) : null;
+      if (kind !== null && disposition.conversion !== undefined) {
+        const proof = provenConversion(kind, proofTexts(fact), value);
+        if (proof === null) unproven = disposition.conversion;
+        else filled = { ...disposition, conversion: proof };
       }
       parts = [[target.part, value]];
     }
@@ -438,6 +489,11 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
     if (issue !== null) return { answers: [], disposition: filled, issue };
     answers.push({ factId: fact.id, name, value: choice.value });
   }
+  // Task 9l: a value that code cannot prove waits for the person's accept. It has one answer and passed its form check.
+  if (unproven !== null) {
+    const [only] = answers as [MappedAnswer];
+    return { answers: [], disposition: filled, issue: { kind: "unproven-conversion", factId: fact.id, blocking: true, name: only.name, value: only.value, conversion: unproven } };
+  }
   // Task 9v: the value of a tick box fact that comes from a column header goes to the body only when code proves the
   // column of the marked box. Else the one answer waits for the person's accept. The proof covers the box reading, the
   // fact value. A conversion of the fact, such as a condition answer, keeps its own checks.
@@ -467,14 +523,24 @@ function clarifyIssue(fact: Fact, target: Target | CoverField, context: Context,
   return choice.issue.kind === "misfit" && derivation !== undefined ? { ...choice.issue, derivation } : choice.issue;
 }
 
-function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, field: CoverField): Outcome {
+// sent is the cover date that goes to the request field: the proved value, or the person's answer to the decision of a
+// value that code cannot prove (Task 9l). It is absent when no date goes.
+function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, field: CoverField, options: CheckOptions): Outcome & { sent?: string } {
   const value = disposition.value;
   if (typeof value !== "string") return { answers: [], disposition, issue: { kind: "bad-value", factId: fact.id, blocking: true, name: field } };
-  if (foldWhiteSpace(value) !== foldWhiteSpace(fact.value) && disposition.conversion === undefined) {
+  const differs = foldWhiteSpace(value) !== foldWhiteSpace(fact.value);
+  if (differs && disposition.conversion === undefined) {
     return { answers: [], disposition, issue: { kind: "missing-conversion", factId: fact.id, blocking: true, name: field } };
   }
   if (!isIsoDate(value)) return { answers: [], disposition, issue: { kind: "bad-form", form: "date", factId: fact.id, blocking: true, name: field } };
-  return { answers: [], disposition, issue: null };
+  if (!differs || disposition.conversion === undefined) return { answers: [], disposition, issue: null, sent: value };
+  const proof = provenConversion("date", proofTexts(fact), value);
+  if (proof !== null) return { answers: [], disposition: { ...disposition, conversion: proof }, issue: null, sent: value };
+  // The person's answer to the decision, when it is a date that the request can take.
+  const name = coverAnswerName(field);
+  const given = Object.entries(options.answers ?? {}).find(([key]) => fold(key) === fold(name))?.[1];
+  const issue: Draft = { kind: "unproven-conversion", factId: fact.id, blocking: true, name, value, conversion: disposition.conversion, cover: field };
+  return given !== undefined && isIsoDate(given) ? { answers: [], disposition, issue, sent: given } : { answers: [], disposition, issue };
 }
 
 function hasAnswer(names: ReadonlyMap<string, string>, name: string): boolean {
@@ -596,6 +662,8 @@ function messageOf(issue: Draft): string {
       return "The value does not have the shape that the question takes.";
     case "missing-conversion":
       return "The value differs from the fact, and no conversion says why.";
+    case "unproven-conversion":
+      return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
     case "split-value":
       return "The value differs from the part of the fact that its conversion names.";
     case "join-value":
@@ -1050,6 +1118,8 @@ function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" 
   if (issue === null) return { pick: { ...own, answers: answers.map(({ name, value }) => ({ name, value })), state: "offer", issue: null }, target };
   // A tick reading that code cannot prove is the model's value for the person's accept (Task 9v).
   if (issue.kind === "misfit" && issue.reading === true) return { pick: { ...own, answers: [{ name: issue.name, value: issue.value }], state: "offer", issue: TICK_READING_NOTE }, target };
+  // A value that code cannot prove is the model's value for the person's accept (Task 9l).
+  if (issue.kind === "unproven-conversion") return { pick: { ...own, answers: [{ name: issue.name, value: issue.value }], state: "offer", issue: UNPROVEN_NOTE }, target };
   if (issue.kind === "misfit") return { pick: { ...own, name: issue.name, state: "choose", issue: messageOf(issue), options: issue.options }, target };
   return { pick: { ...own, state: "choose", issue: messageOf(issue) }, target };
 }
@@ -1287,15 +1357,20 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
         }
         // A proven join takes the value and the conversion of code.
         const checked = joined === undefined ? disposition : { ...disposition, value: joined, conversion: JOIN_CONVERSION };
-        const outcome = "cover" in resolved ? coverOutcome(fact, checked, resolved.cover) : checkMapped(fact, checked, resolved.target, context, parts.get(disposition) ?? null, remainders.get(disposition) ?? null);
+        const outcome: Outcome & { sent?: string } =
+          "cover" in resolved
+            ? coverOutcome(fact, checked, resolved.cover, options)
+            : checkMapped(fact, checked, resolved.target, context, parts.get(disposition) ?? null, remainders.get(disposition) ?? null, joined !== undefined);
         dispositions.push(outcome.disposition);
+        // A cover date goes to the request field: a proved date, or the person's answer to its decision (Task 9l).
+        if ("cover" in resolved && outcome.sent !== undefined) covers.push({ factId: fact.id, name: resolved.cover, value: outcome.sent });
         if (outcome.issue !== null) {
           issues.push(outcome.issue);
-          // A misfit gets the in-play check of a clarification with the same destination. It gives no answer.
-          if (outcome.issue.kind === "misfit" && "target" in resolved) targets.push({ factId: fact.id, target: resolved.target, answers: [] });
+          // A misfit, or a value that code cannot prove (Task 9l), gets the in-play check of a clarification with the
+          // same destination. It gives no answer.
+          if ((outcome.issue.kind === "misfit" || outcome.issue.kind === "unproven-conversion") && "target" in resolved) targets.push({ factId: fact.id, target: resolved.target, answers: [] });
           break;
         }
-        if ("cover" in resolved && typeof disposition.value === "string") covers.push({ factId: fact.id, name: resolved.cover, value: disposition.value });
         if ("target" in resolved) targets.push({ factId: fact.id, target: resolved.target, answers: outcome.answers });
         answers.push(...outcome.answers);
         break;
@@ -1408,8 +1483,10 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       // 2026-11-27). With a gate, both issues stay, so that the gate decision comes first.
       // A split fact can have a misfit on each of its questions, so the name finds the misfit of this target.
       const name = fold(partName(target, target.part));
-      // A derive issue waits for its question in the same way (T9f).
-      const misfit = issues.findIndex((issue) => (issue.kind === "misfit" || issue.kind === "derive") && issue.factId === factId && fold(issue.name) === name);
+      // A derive issue waits for its question in the same way (T9f), and so does a value that code cannot prove (Task 9l).
+      const misfit = issues.findIndex(
+        (issue) => (issue.kind === "misfit" || issue.kind === "derive" || issue.kind === "unproven-conversion") && issue.factId === factId && fold(issue.name) === name,
+      );
       if (misfit >= 0) {
         issues.splice(misfit, 1);
         // The conflict of the misfit with a fitted answer waits in the same way (review R1 of Task 9q).

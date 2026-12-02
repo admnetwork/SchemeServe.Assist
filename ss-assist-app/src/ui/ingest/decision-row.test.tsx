@@ -471,7 +471,7 @@ describe("DecisionRow: the answer that puts the question in play", () => {
 // not an answer until the person accepts or changes it.
 describe("DecisionRow with a value that code cannot prove", () => {
   function view(control: "number" | "date" | "text") {
-    const row = makeRow({ name: "Unproven", text: "A synthetic question", control: { kind: control } });
+    const row = makeRow({ name: "Unproven", text: "A synthetic question", control: control === "text" ? { kind: "text", multiline: false } : { kind: control } });
     return {
       ...manualRowView(row),
       kind: "conversion" as const,

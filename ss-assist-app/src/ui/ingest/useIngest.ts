@@ -5,9 +5,9 @@ import { getDataLookup } from "../../client/data-lookups";
 import { initialise, validateAll } from "../../client/quote";
 import { getQuestionSetById } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
-import { checkMapping, firstAnswers, isTickMarks } from "../../domain/ingest/check-mapping";
+import { checkMapping, coverAnswerName, firstAnswers, isTickMarks } from "../../domain/ingest/check-mapping";
 import { foldedAnswers } from "../../domain/ingest/in-play";
-import type { CoverField, Mapping } from "../../domain/ingest/facts";
+import { COVER_FIELDS, type CoverField, type Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { acceptAllPicks, acceptClef, acceptConvention, acceptDerived, acceptPick, CLEF_THRESHOLD, resolveDecisions, undoPick, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
@@ -332,6 +332,10 @@ export function decisionView(
     case "answers":
       notes.push(decision.message);
       break;
+    // Task 9l: the reason. The model's conversion is the derived note.
+    case "conversion":
+      notes.push(decision.message);
+      break;
   }
   // An accepted derived value that code now works out to another value opens again (review of T9f). The draft keeps
   // the accepted value until the person decides. The note shows the label of an option, as the row does.
@@ -623,6 +627,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       }
       merged = joined;
     }
+    // An accepted cover date of Task 9l goes to the cover field of the request through checkMapping, never to the body.
+    const covers = new Set(COVER_FIELDS.map((field) => fold(coverAnswerName(field))));
+    merged = new Map([...merged].filter(([name]) => !covers.has(fold(name))));
     return loaded ? inPlayDraft(loaded.set, defaults, merged, quoteType) : merged;
   }, [unmarked, draft, derivedClosed, loaded, defaults, quoteType]);
   // The body of the check. For an adjustment: the defaults, then the case's answers, then the draft (spec A13).

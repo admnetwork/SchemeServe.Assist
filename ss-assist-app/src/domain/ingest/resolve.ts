@@ -3,6 +3,7 @@ import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
 import { isNumberControl, isTickMarks, TICK_READING_NOTE, type AnswerPick, type CheckedMapping, type OfWhichBlock } from "./check-mapping";
+import { COVER_FIELD_LABELS } from "./facts";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
@@ -36,7 +37,8 @@ export const DERIVED_NEEDS_ACCEPT = true;
 // derive: a number question that takes a value only after a calculation from a date or a year (T9f).
 // of-which: a number answer that the "of which" check of two facts blocked (Task 9w).
 // answers: the answers of a fact with more than one disposition that code cannot prove (Task 9aa).
-export type DecisionKind = "misfit" | "gate" | "conflict" | "required" | "invalid" | "derive" | "of-which" | "answers";
+// conversion: a value with a conversion of the model that code cannot prove (Task 9l).
+export type DecisionKind = "misfit" | "gate" | "conflict" | "required" | "invalid" | "derive" | "of-which" | "answers" | "conversion";
 
 // The control of a decision is the control of a manual row, so both use one model. "no-options" is a DropDown or a
 // Radio with no options: no value can fit it, so the decision offers no list.
@@ -55,8 +57,9 @@ export type ClefRefusal = "not-in-list" | "placeholder" | "bad-score" | "no-opti
 // The value that code derived (derived.ts). value is the option value, or the number for a number question. computed
 // is the age, the years, or the year. note is the calculation as the review shows it. preselected is always true,
 // because code proved the value from the quote.
-// by "model": the model's value of a tick box whose column code cannot prove (Task 9v). computed is then null. The
-// person's accept gives the person's answer, because code proved nothing.
+// by "model": the model's value of a tick box whose column code cannot prove (Task 9v), or a value with a conversion that
+// code cannot prove (Task 9l). computed is then null. The person's accept gives the person's answer, because code proved
+// nothing.
 export type DerivedView = { value: string; computed: number | null; note: string; preselected: boolean; by?: "model" };
 
 // convention: the person accepted a scheme convention (Task 9u).
@@ -94,7 +97,9 @@ export type DecisionDetail =
   // that code offers, from the amounts of the submission (Task 9w).
   | { kind: "of-which"; value: string; whole: string | null; remainder: OfWhichBlock["remainder"] }
   // Each proposed answer of the fact (Task 9aa).
-  | { kind: "answers"; picks: DecisionPick[] };
+  | { kind: "answers"; picks: DecisionPick[] }
+  // value and conversion are the model's, which code cannot prove (Task 9l).
+  | { kind: "conversion"; value: string; conversion: string };
 
 export type Decision = {
   // A stable id of the decision, for Clef's proposals and for the UI.
@@ -192,6 +197,8 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
       return 'The submission states an "of which" part right after this amount, and code could not prove the value of the question. Accept a value or enter one.';
     case "answers":
       return ANSWERS_MESSAGE;
+    case "conversion":
+      return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
   }
 }
 
@@ -409,6 +416,15 @@ export function resolveDecisions(
         });
         break;
       }
+      case "unproven-conversion": {
+        // Task 9l: the question's own control, with the model's value preselected for the person's accept. A cover date
+        // has no question, so its decision takes a date.
+        if (earlierFor(issue.name, "conversion", factIds) !== undefined) break;
+        const shape = shapeOf(issue.name, behaviours, false, issue.cover === undefined ? undefined : { kind: "date" });
+        const own = issue.cover === undefined ? shape : { ...shape, text: COVER_FIELD_LABELS[issue.cover], control: { kind: "date" as const } };
+        add({ key: `conversion:${fold(issue.name)}`, name: issue.name, shape: own, factIds, detail: { kind: "conversion", value: issue.value, conversion: issue.conversion }, clefAllowed: false });
+        break;
+      }
       case "many-dispositions": {
         // Task 9aa: one decision for the fact. It fills no name of its own, so it is not in named.
         if (issue.picks === undefined || issue.factId === null) break;
@@ -597,6 +613,10 @@ function derivedOf(
   // Task 9v: the model's value of a tick reading that code cannot prove, for the person's accept.
   if (item.detail.kind === "misfit" && item.detail.reading === true) {
     return { derived: { value: item.detail.value, computed: null, note: TICK_READING_NOTE, preselected: true, by: "model" }, derivedRefused: null };
+  }
+  // Task 9l: the model's value of a conversion that code cannot prove, for the person's accept.
+  if (item.detail.kind === "conversion") {
+    return { derived: { value: item.detail.value, computed: null, note: `The model's conversion: ${item.detail.conversion}`, preselected: true, by: "model" }, derivedRefused: null };
   }
   const previous = previousAddressOf(item, facts, labels);
   if (previous !== null) return previous;
