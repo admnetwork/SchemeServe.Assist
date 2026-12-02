@@ -42,7 +42,10 @@
   flex: none;
 }
 
+/* Each scroll box is positioned, so that it holds its absolute descendants, such as a .visually-hidden label.
+   Without it, such a label at the end of a long panel makes the page taller than the window, and the page scrolls. */
 .panel--proposal {
+  position: relative;
   flex: 1;
   min-width: 0;
   overflow-y: auto;
@@ -71,6 +74,7 @@
 }
 
 .panel__body {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -232,6 +236,7 @@
 }
 
 .dock__messages {
+  position: relative;
   min-height: 0;
   overflow-y: auto;
 }
