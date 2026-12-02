@@ -4,6 +4,8 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.{ts,tsx}", "eval/**/*.test.ts", "e2e/**/*.test.ts", "scripts/**/*.test.mjs"],
     environment: "node",
+    // pdf.js does not load the native canvas package in a test. See the file for the reason.
+    setupFiles: ["test/no-native-canvas.ts"],
     // Vitest gives an empty string for a CSS file, also with ?raw, unless it processes the file.
     // QuestionSetTree.test.tsx reads parts.css as text to check the shrink order of a tree line.
     // narrow-row.test.tsx reads rules.css as text to check the wrap of a rule row at the narrow width.
