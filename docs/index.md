@@ -13,6 +13,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [Core Contract Questions](core-contract-questions.md) - SchemeServe API contract questions that the experiment could only probe or guess, now answerable from the SchemeServe.Core source, grouped by the slice that needs them.
 * [Design Handoffs](../design/README.md) - Outside `docs/`. The Claude Design briefs and handoffs, the list of artboards, the frame and its components, and each place where the build differs from the artboards.
 * [Question Set Editor Review](question-set-editor-review.md) - A read-only review of the Mono question set editor, with a borrow, adapt, or leave-out recommendation for each feature, and the full contract of its main risk group insurer edit in Mono and Core.
+* [Deferred checks](deferred-checks.md) - The manual checks that Nic chose not to do yet, mostly unhappy paths. Each one names its slice, its task, and what it would prove. A deferred check does not block its slice.
 
 ## Specs and plans
 

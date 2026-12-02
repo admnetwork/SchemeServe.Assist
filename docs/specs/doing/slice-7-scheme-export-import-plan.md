@@ -17,7 +17,7 @@ All commands run in `ss-assist-app/`. Each task ends with `pnpm test` and `pnpm 
 
 ## Overview
 
-Slice 7 builds in five phases:
+Slice 7 builds in five phases. Phases 6 and 7 came later, from Nic's use of the build:
 
 1. **Export of a question set.** The bundle format and a whole or risk-group export of the question set, in all three shapes. It only reads, so Nic can use it on live first.
 2. **Export of rules, endorsements, and lookups, with batches.** The reference walk, the insurer filter, and the batch split. Nic exports the largest real scheme, and the measure sets the limits.
@@ -266,7 +266,7 @@ Status: done. Branch `feat/slice-7-cut-and-shapes` at `a951625`, merged to `main
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic exports one risk group in each shape on labs.
+- Deferred (Nic, 2026-12-02): Manual check: Nic exports one risk group in each shape on labs. See [Deferred checks](../../deferred-checks.md).
 
 **Dependencies:** Task 2
 
@@ -280,7 +280,8 @@ Status: done. Branch `feat/slice-7-cut-and-shapes` at `a951625`, merged to `main
 
 ### Checkpoint 1: Question-set export
 - [ ] Tests pass and the build is clean.
-- [ ] Nic exports a whole set and a risk-group cut on labs in each shape.
+- [x] Nic exports a whole set on labs. Done with scheme 2313 on 2026-11-29.
+- Deferred (Nic, 2026-12-02): Nic exports a risk-group cut on labs in each shape. See [Deferred checks](../../deferred-checks.md).
 
 ### Phase 2: Export of rules, endorsements, and lookups, with batches
 
@@ -299,7 +300,7 @@ Status: done. Branch `feat/slice-7-rules-export` at `621ab50`, merged to `main` 
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic exports the rules of one insurer on labs and reads the summary.
+- Deferred (Nic, 2026-12-02): Manual check: Nic exports the rules of one insurer on labs and reads the summary. See [Deferred checks](../../deferred-checks.md).
 
 **Dependencies:** Task 3
 
@@ -363,7 +364,7 @@ Status: done. Branch `feat/slice-7-historic`, merged to `main` on 2026-11-28. Ni
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic exports scheme 15272 on labs. The plan shows about 873 historic rules, and the bundle holds about 686 rules.
+- [x] Manual check: Nic exports scheme 15272 on labs. The plan shows about 873 historic rules, and the bundle holds about 686 rules. Done with scheme 2313 instead, accepted on 2026-11-29.
 
 **Dependencies:** Task 5
 
@@ -389,7 +390,7 @@ Status: done. Branch `feat/slice-7-reference-lookups`, merged to `main` on 2026-
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic exports scheme 15272 with the six largest lookups as references only. The bundle is under 30 MB.
+- [x] Manual check: Nic exports scheme 15272 with the six largest lookups as references only. The bundle is under 30 MB. Done with scheme 2313 instead (21.8 MB), accepted on 2026-11-29.
 
 **Dependencies:** Task 5
 
@@ -414,7 +415,7 @@ Status: done. Branch `feat/slice-7-export-panel`, merged to `main` on 2026-11-28
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic exports scheme 15272 on labs and compares the panel with E03 and E04.
+- [x] Manual check: Nic exports scheme 15272 on labs and compares the panel with E03 and E04. Done with scheme 2313 instead, accepted on 2026-11-29.
 
 **Dependencies:** Tasks 5a and 5b
 
@@ -517,7 +518,7 @@ Fixes after the review of 2026-11-30:
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic edits the proposal on dev and sees Confirm blocked, then ready.
+- Deferred (Nic, 2026-12-02): Manual check: Nic edits the proposal on dev and sees Confirm blocked, then ready. See [Deferred checks](../../deferred-checks.md).
 
 **Dependencies:** Task 7
 
@@ -613,7 +614,7 @@ Notes for Nic (no code change):
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic imports a cut with endorsements on dev and reads the result.
+- [x] Manual check: Nic imports a cut with endorsements on dev and reads the result. Done on 2026-12-01 with the full import of labs scheme 2313.
 
 **Dependencies:** Task 8, Task 9
 
@@ -660,7 +661,7 @@ Nic's answers of 2026-11-30: import sends `isSharedScheme` as false and the sche
 **Verification:**
 - [x] Tests pass: `pnpm test` (the timing test of `facts.test.ts` fails under load and passes alone)
 - [x] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic imports a scheme on dev and compares its settings with the source.
+- [x] Manual check: Nic imports a scheme on dev and compares its settings with the source. Done on 2026-12-01 with the full import of labs scheme 2313.
 
 **Dependencies:** Task 10. Before Task 11.
 
@@ -729,7 +730,7 @@ Fixes after the re-review of 2026-11-30:
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic imports a whole scheme on dev and opens it in the rules view.
+- [x] Manual check: Nic imports a whole scheme on dev and opens it in the rules view. Done on 2026-12-01 with the full import of labs scheme 2313.
 
 **Dependencies:** Task 14 (Nic, 2026-11-30: templates before the question set and the rules)
 
@@ -772,7 +773,7 @@ Decisions made while building:
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic imports two batches on dev in two sessions.
+- Deferred (Nic, 2026-12-02): Manual check: Nic imports two batches on dev in two sessions. See [Deferred checks](../../deferred-checks.md).
 
 **Dependencies:** Task 11
 
@@ -785,8 +786,9 @@ Decisions made while building:
 
 ### Checkpoint 4: Import write
 - [ ] Tests pass and the build is clean.
-- [ ] Nic imports a whole scheme, and a large scheme in batches, on dev. The read-back matches.
-- [ ] Review with Nic before templates.
+- [x] Nic imports a whole scheme on dev. The read-back matches. Done on 2026-12-01 with the full import of labs scheme 2313.
+- Deferred (Nic, 2026-12-02): Nic imports a large scheme in batches on dev. See [Deferred checks](../../deferred-checks.md).
+- [x] Review with Nic before templates. Not needed: Nic put the templates (Task 14) before Task 11 on 2026-11-30.
 
 ### Phase 5: Templates, then the docs
 
@@ -865,7 +867,7 @@ Fixes after the review of 2026-11-30:
 **Verification:**
 - [x] Tests pass: `pnpm test` (the timing test of `facts.test.ts` fails under load and passes alone)
 - [x] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic imports a scheme with templates on dev and opens a template.
+- [x] Manual check: Nic imports a scheme with templates on dev and opens a template. Done on 2026-12-01 with the full import of labs scheme 2313.
 
 **Dependencies:** Task 10, Task 13 (Nic, 2026-11-30). Task 11 maps the template ids that this task creates.
 
@@ -943,7 +945,7 @@ Status: done. Branch `feat/slice-7-lookup-create-text`, merged to `main` on 2026
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic maps the labs bundle of scheme 8258 and switches a lookup between the empty create and the full create.
+- Deferred (Nic, 2026-12-02): Manual check: Nic maps the labs bundle of scheme 8258 and switches a lookup between the empty create and the full create. See [Deferred checks](../../deferred-checks.md).
 
 **Dependencies:** None
 
@@ -955,6 +957,8 @@ Status: done. Branch `feat/slice-7-lookup-create-text`, merged to `main` on 2026
 
 #### Task 18: Lookups created in the master account of the user
 
+Status: archived (Nic, 2026-12-02). Nic does not think that the lookup account caused the problem of the 8258 import. No work was done. The text below stays as the record.
+
 **Description:** Core gives a new lookup the master account of the signed-in user (`SchemeServe.DataLookupsApi/DAL/DataLookupData.cs:51`). The lookup list gives only the lookups of that account (`DataLookupData.cs:103`, `DataLookupDb.cs:94`). After the import of scheme 8258, Nic did not find the new lookups. First, find in Core which account a new scheme gets, and whether a scheme can use a lookup of another master account. Record the answer with file and line. If the scheme and its lookups can be in different accounts, the proposal must show the account of the writes and block a mismatch before Confirm.
 
 **Acceptance criteria:**
@@ -965,7 +969,7 @@ Status: done. Branch `feat/slice-7-lookup-create-text`, merged to `main` on 2026
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic imports a bundle with lookups on labs and finds the lookups in the account that the proposal names.
+- Archived with the task: Manual check: Nic imports a bundle with lookups on labs and finds the lookups in the account that the proposal names.
 
 **Dependencies:** None. Needs Nic's answer: which user ran the import, and from which account he looked for the lookups.
 
@@ -975,6 +979,40 @@ Status: done. Branch `feat/slice-7-lookup-create-text`, merged to `main` on 2026
 - `src/ui/bundle/MappingReview.tsx`
 
 **Estimated scope:** Medium
+
+### Phase 7: The context viewers
+
+Nic asked on 2026-12-02. Not approved yet.
+
+#### Task 19: A Show control for each source of scheme configuration
+
+**Description:** In the export context, only the lookup cards have a Show control. `viewerOf` (`src/ui/parts/source-reader.tsx:43`) gives a viewer only for a `/datalookups` path. The scheme row of the edit loop shows the question-set tree, but the export, the mapping review, and the rules loop show plain cards. Nic expects one behaviour: each card of a question set, insurers, rules, endorsements, or document templates has Show, in every loop. Document templates show Show in debug only, for now.
+
+The viewers use the rules of Task 9af of slice 5. Show reads the source again with the session of the person. Hide unmounts the viewer, and the data goes. A source of another environment is not read. Nothing goes to browser storage.
+
+**Acceptance criteria:**
+- [ ] A question-set card shows the question-set tree, the same component as the scheme row.
+- [ ] An insurers card lists the id and the name of each insurer.
+- [ ] A rules card lists each rule with its id, name, insurer, and on or off. With a scheme open, it also has the Rules control that opens the rules view.
+- [ ] An endorsements card lists the id, the code or name, and the insurer of each endorsement.
+- [ ] A document-templates card has Show only in debug. Open, it lists the id, the name, and the insurer of each template. It reads no template file.
+- [ ] `viewerOf` finds each kind from the path of the source. A test covers the path of each loop that reads the kind: export, the mapping review, the rules loop, the scheme edit, the compare, the case, and the ingestion.
+- [ ] A long list reads one page at a time with More, and keeps at most 1,000 rows, as the lookup viewer does.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic reads scheme 2313 for export on labs and opens each card.
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `src/ui/parts/source-reader.tsx`
+- `src/ui/parts/SourceViewer.tsx`
+- `src/ui/parts/SourceRow.tsx`
+- `src/ui/QuestionSetTree.tsx`
+
+**Estimated scope:** Medium. If a list route does not give the fields above, the task records the fact from Core with file and line, and shows the fields that the route gives.
 
 ### Checkpoint: Complete
 - [ ] Every success criterion of the spec is met.
