@@ -124,6 +124,15 @@ describe("staleReport", () => {
     });
   });
 
+  it("names the settings for a change to a message field other than role and content", async () => {
+    const call = await modelCallOf(extractFactsBody());
+    const other = structuredClone(call);
+    (other.inputs.messages as Record<string, unknown>[])[1]!.name = "synthetic-name";
+    const report = await reportFor(other, [call]);
+    expect(report).toContain("the settings");
+    expect(report).not.toContain("no part that the key splits");
+  });
+
   it("says so when no recording has the same call kind", async () => {
     const report = await reportFor(await modelCallOf(readPageBody()), [await modelCallOf(extractFactsBody())]);
     expect(report).toMatch(/^stale recording: /);

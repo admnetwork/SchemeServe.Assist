@@ -1,8 +1,10 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { callKey, partHashes, type ModelCall } from "./key";
+import { STALE_PREFIX } from "./stale";
 import { isLoopback, startRecorder, type Recorder } from "./server";
 import { extractFactsBody, mapSubmissionBody, modelCallOf } from "./sample-requests";
 
@@ -177,5 +179,90 @@ describe("the recorder in replay mode", () => {
     const call = await modelCallOf(extractFactsBody());
     const recorder = await started({ mode: "replay", recordingsDirs: [await recordedFolder([[call, REPLY]])], port: 0 });
     expect((await post(recorder, "/record", await payload(call, REPLY))).status).toBe(404);
+  });
+});
+
+// A POST with a Host header of the caller's choice. fetch does not let a caller set Host.
+function postWithHost(recorder: Recorder, path: string, host: string, body: unknown): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest({ host: "127.0.0.1", port: recorder.port, path, method: "POST", headers: { host, "content-type": "application/json" } }, (response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+    });
+    request.on("error", reject);
+    request.end(JSON.stringify(body));
+  });
+}
+
+describe("the recorder checks of review round 1", () => {
+  async function recordedFolder(calls: [ModelCall, unknown][]): Promise<string> {
+    const out = folder();
+    const recorder = await startRecorder({ mode: "record", outDir: out, port: 0 });
+    for (const [call, reply] of calls) await post(recorder, "/record", await payload(call, reply));
+    await recorder.stop();
+    return out;
+  }
+
+  function rewrite(dir: string, edit: (file: Record<string, unknown>) => void): void {
+    const name = files(dir)[0]!;
+    const file = JSON.parse(readFileSync(join(dir, name), "utf8")) as Record<string, unknown>;
+    edit(file);
+    writeFileSync(join(dir, name), JSON.stringify(file));
+  }
+
+  it("starts with a recording whose stored kind and parts differ from what key.ts computes now, and serves it by its stored key", async () => {
+    const call = await modelCallOf(extractFactsBody());
+    const dir = await recordedFolder([[call, REPLY]]);
+    rewrite(dir, (file) => {
+      (file.parts as Record<string, string>).system = "0".repeat(64);
+      const key = file.key as { kind: string; id: string; hash: string };
+      key.kind = "other";
+      key.id = `other||${key.hash}`;
+    });
+    const recorder = await started({ mode: "replay", recordingsDirs: [dir], port: 0 });
+    const key = await callKey(call);
+    const response = await post(recorder, "/replay", { key: { ...key, kind: "other", id: `other||${key.hash}` }, parts: await partHashes(call) });
+    expect(response.status).toBe(200);
+  });
+
+  it("refuses to start with a recording whose request no longer gives its stored hash, and says that it is stale or edited", async () => {
+    const call = await modelCallOf(extractFactsBody());
+    const dir = await recordedFolder([[call, REPLY]]);
+    rewrite(dir, (file) => {
+      ((file.request as { inputs: { messages: { content: string }[] } }).inputs.messages[1]!).content = "The submission:\nAn edited synthetic text.";
+    });
+    await expect(startRecorder({ mode: "replay", recordingsDirs: [dir], port: 0 })).rejects.toThrow(/stale or edited.*record it again/i);
+  });
+
+  it("refuses a request whose Host header is not 127.0.0.1 and the port of the recorder", async () => {
+    const out = folder();
+    const recorder = await started({ mode: "record", outDir: out, port: 0 });
+    const body = await payload(await modelCallOf(extractFactsBody()), REPLY);
+    expect(await postWithHost(recorder, "/record", `rebound.example:${recorder.port}`, body)).toBe(403);
+    expect(await postWithHost(recorder, "/record", "127.0.0.1:1", body)).toBe(403);
+    expect(await postWithHost(recorder, "/record", `localhost:${recorder.port}`, body)).toBe(403);
+    expect(files(out)).toEqual([]);
+    expect(await postWithHost(recorder, "/record", `127.0.0.1:${recorder.port}`, body)).toBe(201);
+  });
+
+  it("answers 413 to a body that is too large, and the client gets the answer", async () => {
+    const recorder = await started({ mode: "record", outDir: folder(), port: 0, maxBodyBytes: 1000 });
+    const response = await fetch(`${recorder.url}/record`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "x".repeat(200_000) }) });
+    expect(response.status).toBe(413);
+  });
+
+  it("names the nearest recording by its file and its recordings folder", async () => {
+    const first = await recordedFolder([[await modelCallOf(extractFactsBody("A far synthetic submission.")), REPLY]]);
+    const call = await modelCallOf(extractFactsBody());
+    const second = await recordedFolder([[call, REPLY]]);
+    const recorder = await started({ mode: "replay", recordingsDirs: [first, second], port: 0 });
+    const miss = structuredClone(call);
+    miss.inputs.reasoning_effort = "max";
+    const response = await post(recorder, "/replay", { key: await callKey(miss), parts: await partHashes(miss) });
+    const { stale } = (await response.json()) as { stale: string };
+    expect(stale.startsWith(STALE_PREFIX)).toBe(true);
+    expect(stale).toContain(`${files(second)[0]} in ${second}`);
+    expect(stale).not.toContain(first);
+    expect(recorder.misses()).toEqual([stale]);
   });
 });
