@@ -138,6 +138,10 @@ Status: done. Commits `1ac93b56` (RED), `7505211e` (RED), `50430eb2`, `ca216ac1`
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: the agent runs `pnpm e2e:live presentation` once, at low load, and Nic approves `e2e/corpus/presentation/baseline.json`.
 Notes from the Task 28 review: do not add `[ai]` to `e2e/wrangler.toml`, because a remote AI binding can need credentials and a network session at start and break the offline `pnpm e2e`. Give the live tier its own config, for example `e2e/wrangler.live.toml`, chosen only when `ASSIST_E2E_AI_MODE=record` (review O2). A failed real model call records nothing, so a run with a failed call must not become the recordings (review O4).
+Known limits from the Task 29 review:
+- The baseline holds the signature only, not recordings. When all runs agree with each other but differ from the baseline, the report names the decision, but it cannot name a model call. It names the first differing call only between two runs (review O4).
+- The `presentation` entry mocks `POST /quote/{requestId}:validate-all` with a fixed `Valid` reply. So the live tier does not cover an `Invalid` reply, which can add decisions and late choose-option calls (review O8). An entry that needs that path gets its own mock.
+- A model call of an earlier run that reaches the recorder only after the next run's reset counts in the next run. The window is a few milliseconds, the counts stay balanced, and the signature does not change. At most one extra recording file lands in the next run folder (re-review nit 1).
 
 **Dependencies:** Tasks 35 and 28.
 **Files likely touched:** `e2e/tests/ingest/live.spec.ts`, `e2e/tasks/ingest/runIngestion.ts`, `e2e/helpers/report.ts`, `e2e/scripts/baseline.mjs`, `package.json`, `e2e/playwright.config.ts`.
@@ -206,6 +210,7 @@ Notes from the Task 28 review: the model adapter turns each error into a fixed m
 - [ ] A change to the page render that changes the image fails the test with "stale recording" and names the page.
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic approves the baseline.
+Note from the Task 29 review: a read-page reply that arrives after the vision time limit is recorded, but the UI leaves that page not read. Replay gives the reply at once, so replay differs from the live run. Before this task, decide if the run verdict counts a late page or a failed unit as incomplete (review O7).
 **Dependencies:** Task 32.
 **Files likely touched:** `e2e/corpus/<entry-id>/*`, `e2e/recorder/key.ts`, `test/pdf-fixture.ts`.
 **Estimated scope:** Small.
