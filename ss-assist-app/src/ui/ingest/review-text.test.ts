@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { page, q, setOf } from "../../../test/property-owners-set";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
 import { checkMapping } from "../../domain/ingest/check-mapping";
 import { resolveDecisions } from "../../domain/ingest/resolve";
@@ -7,6 +8,7 @@ import { SAMPLE_CLEF, SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "../../domai
 import { optionLabels } from "../../domain/ingest/set-behaviour";
 import { quoteAnswers } from "../../domain/quote/quote-answers";
 import type { Submission } from "../../domain/ingest/submission";
+import type { Disposition, Fact } from "../../domain/ingest/facts";
 import type { MappingCall } from "./mapping-run";
 import { reviewText } from "./review-text";
 import { decisionView } from "./useIngest";
@@ -152,5 +154,26 @@ describe("reviewText", () => {
     expect(text).toContain("Sources\n- form.pdf. 9 characters.\n  Page 2 not read: The page has no text layer.\n");
     expect(text).not.toContain("Dropped facts");
   });
-});
 
+  // Task 9l: a value that code cannot prove is the model's value, with the model's conversion text and its own state.
+  it("copies a value that code cannot prove with its state and the model's conversion", () => {
+    const text = "Contents sum insured: £40,000";
+    const set = setOf([page("Page1", [q("Contents_SI", "Money", { text: "Contents sum insured" })])]);
+    const contents: Fact = { id: "c", topic: "risk", label: "Contents", value: "£40,000", source: "submission", quote: text };
+    const disposition: Disposition = { factId: "c", state: "mapped", destination: { kind: "question", name: "Contents_SI" }, value: "27000", conversion: "Less the part of 13,000." };
+    const checked = checkMapping({ facts: [contents], dispositions: [disposition] }, text, set, "FirstPremium", { now: NOW });
+    const decisions = resolveDecisions(checked, set, "FirstPremium", { draft: new Map() });
+    const review = buildReview({ checked, set, quoteType: "FirstPremium", submission: text, decisions });
+    const rows = decisions.map((decision) => ({
+      decision,
+      view: decisionView(decision, { text, facts: new Map([[contents.id, contents]]), labels: optionLabels(set), invalid: new Map(), clefFailed: new Set() }),
+    }));
+    const lines = reviewText(review, rows, new Map()).split("\n");
+    const line = lines.find((item) => /^D\d+ /.test(item))!;
+    expect(line).toContain("D1 Conversion: Contents_SI (Contents sum insured).");
+    expect(line).toContain("State: Not proved by code. Not accepted yet.");
+    expect(line).toContain("Value: 27000 (the model's value, not proved by code).");
+    expect(lines).toContain("  Note: The model's conversion: Less the part of 13,000.");
+    expect(review.withIssue).toEqual([]);
+  });
+});

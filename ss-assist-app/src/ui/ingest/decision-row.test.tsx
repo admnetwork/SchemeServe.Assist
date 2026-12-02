@@ -466,3 +466,35 @@ describe("DecisionRow: the answer that puts the question in play", () => {
     expect(row.queryByRole("button", { name: /Show the fact/ })).toBeNull();
   });
 });
+
+// Task 9l: a value that code cannot prove shows in the box of its own control, preselected, with its own state. It is
+// not an answer until the person accepts or changes it.
+describe("DecisionRow with a value that code cannot prove", () => {
+  function view(control: "number" | "date" | "text") {
+    const row = makeRow({ name: "Unproven", text: "A synthetic question", control: { kind: control } });
+    return {
+      ...manualRowView(row),
+      kind: "conversion" as const,
+      status: "derived-chose" as const,
+      open: true,
+      notes: ["The model's conversion: A synthetic step."],
+      derived: { value: control === "date" ? "2026-12-01" : "27000", computed: null, note: "The model's conversion: A synthetic step.", preselected: true, by: "model" as const },
+    };
+  }
+
+  it.each(["number", "date", "text"] as const)("shows the model's value in a %s box with the state, and gives no answer", (control) => {
+    const onAnswer = vi.fn();
+    const onAcceptClef = vi.fn();
+    render(<DecisionRow number={1} view={view(control)} values={{}} onAnswer={onAnswer} onAcceptClef={onAcceptClef} />);
+    const row = within(screen.getByRole("group", { name: "D1 Unproven" }));
+    expect(row.getByText("Conversion")).toBeTruthy();
+    expect(row.getByText("Not proved by code. Not accepted yet.")).toBeTruthy();
+    expect(row.getByText("The model's conversion: A synthetic step.")).toBeTruthy();
+    const input = row.getByLabelText("A synthetic question") as HTMLInputElement;
+    expect(input.value).toBe(control === "date" ? "2026-12-01" : "27000");
+    expect(input.className).toContain("decision-row__input--clef");
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.click(row.getByRole("button", { name: `Accept the model's value, ${input.value}` }));
+    expect(onAcceptClef).toHaveBeenCalledTimes(1);
+  });
+});
