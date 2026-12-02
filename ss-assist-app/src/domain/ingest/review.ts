@@ -253,12 +253,16 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
 
   // A closed gate decision does not hold its facts (Task 9y). Its answer goes to the gate question, not to the questions
   // of its facts, so each fact then shows as the check places it: mapped, not in play, or with an issue.
-  const inDecision = new Set(decisions.flatMap((decision) => (decision.kind === "gate" && decision.closed !== null ? [] : decision.factIds)));
+  // Review 1 C1 of Task 9al: the offer of an "of which" part ties to its fact for display only. A fact with an answer in the
+  // body keeps its mapped rows, so no answer goes out unseen.
+  const withAnswer = new Set(checked.answers.map((answer) => answer.factId));
+  const holds = (decision: Decision, id: string) => !(decision.kind === "of-which" && decision.partOffer === true && withAnswer.has(id));
+  const inDecision = new Set(decisions.flatMap((decision) => (decision.kind === "gate" && decision.closed !== null ? [] : decision.factIds.filter((id) => holds(decision, id)))));
   // Task 9z: the closed decision that gives the value of each fact. A gate gives no value to its facts, so it is not one.
   const closedBy = new Map<string, Decision>();
   for (const decision of decisions) {
     if (decision.closed === null || decision.kind === "gate") continue;
-    for (const id of decision.factIds) if (!closedBy.has(id)) closedBy.set(id, decision);
+    for (const id of decision.factIds) if (!closedBy.has(id) && holds(decision, id)) closedBy.set(id, decision);
   }
   // The question of each "of which" decision with its facts (Task 9w). A part of a split fact on such a question shows
   // no mapped row, because its value does not go to the body.

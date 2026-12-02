@@ -20,7 +20,10 @@ Contents again: £27,000 approx
 Name: John Smith
 Name again: Smith, John
 Born: 13/10/1972
-Rate: 15%`;
+Rate: 15%
+Mixed contents: £40,000 of which stock £12,000
+Sum insured (£) 27,132
+Of which electronic equipment (£) 2,000`;
 
 const NOW = new Date("2026-11-27T10:00:00Z");
 
@@ -99,10 +102,43 @@ describe("checkMapping: a conversion that code proves", () => {
     expect(result.dispositions[0]).toMatchObject({ conversion: "Code folded the case, the white space, and the punctuation at each end." });
   });
 
-  it("keeps missing-conversion for a value that differs and has no conversion text", () => {
+  // Task 9al: code runs the proof before it asks for a conversion text. A value that code proves needs none.
+  it("sends a proved number that has no conversion text, with the conversion text of code", () => {
     const result = check([contents], [mapped(contents, question("Contents_SI"), "40000")]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([{ factId: "c", name: "Contents_SI", value: "40000" }]);
+    expect(result.dispositions[0]).toMatchObject({ conversion: "Code read the amount £40,000 as 40000." });
+  });
+
+  it("keeps missing-conversion for a value that differs, that code cannot prove, and has no conversion text", () => {
+    const result = check([contents], [mapped(contents, question("Contents_SI"), "41000")]);
     expect(result.issues).toEqual([expect.objectContaining({ kind: "missing-conversion", factId: "c", blocking: true })]);
     expect(result.answers).toEqual([]);
+  });
+
+  // Review 1 of Task 9al (R1): a fact with "of which" in its proof text needs the checks of Task 9k, so a value with no
+  // conversion text stays blocked.
+  it.each(["40000", "12000"])("keeps missing-conversion for %s from a fact with \"of which\" and no conversion text", (value) => {
+    const mixed = fact("x", "£40,000 of which stock £12,000", "Mixed contents: £40,000 of which stock £12,000");
+    const result = check([mixed], [mapped(mixed, question("Contents_SI"), value)]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "missing-conversion", factId: "x", blocking: true })]);
+    expect(result.answers).toEqual([]);
+  });
+
+  // Re-review of Task 9al (R1): a fact of two pieces, the whole and the part line, holds more than the part.
+  it.each(["27132", "2000"])("keeps missing-conversion for %s from a fact of a whole piece and an \"of which\" part piece", (value) => {
+    const pieces = ["Sum insured (£) 27,132", "Of which electronic equipment (£) 2,000"];
+    const two: Fact = { ...fact("w", "27,132", pieces.join(" ... ")), quoteParts: pieces };
+    const result = check([two], [mapped(two, question("Contents_SI"), value)]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "missing-conversion", factId: "w", blocking: true })]);
+    expect(result.answers).toEqual([]);
+  });
+
+  it("sends a proved date that has no conversion text, with the conversion text of code", () => {
+    const result = check([start], [mapped(start, question("Start_Date"), "2026-12-01")]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([{ factId: "s", name: "Start_Date", value: "2026-12-01" }]);
+    expect(result.dispositions[0]).toMatchObject({ conversion: "Code read the date 1 Dec 2026 as 2026-12-01." });
   });
 
   it("holds back a computed number with any conversion text", () => {
@@ -193,6 +229,20 @@ describe("checkMapping and resolveDecisions: a cover date", () => {
     expect(result.dispositions[0]).toMatchObject({ conversion: "Code read the date 1 Dec 2026 as 2026-12-01." });
   });
 
+  // Task 9al: a proved cover date needs no conversion text of the model.
+  it("sends a proved cover date that has no conversion text", () => {
+    const result = check([start], [mapped(start, { kind: "cover", field: "inceptionDate" }, "2026-12-01")], {}, coverSet());
+    expect(result.cover).toEqual({ inceptionDate: { factId: "s", value: "2026-12-01" } });
+    expect(result.issues.filter((issue) => issue.factId === "s")).toEqual([]);
+    expect(result.dispositions[0]).toMatchObject({ conversion: "Code read the date 1 Dec 2026 as 2026-12-01." });
+  });
+
+  it("keeps missing-conversion for a cover date with no conversion text that code cannot prove", () => {
+    const result = check([oldStart], [mapped(oldStart, { kind: "cover", field: "inceptionDate" }, "2026-12-01")], {}, coverSet());
+    expect(result.cover).toEqual({});
+    expect(result.issues.filter((issue) => issue.factId === "o")).toEqual([expect.objectContaining({ kind: "missing-conversion", blocking: true })]);
+  });
+
   it("holds back a cover date that code cannot prove until the person accepts it", () => {
     const result = cover(oldStart, "2026-12-01", "A UK date.");
     expect(result.cover).toEqual({});
@@ -251,6 +301,22 @@ describe("checkMapping and resolveDecisions: review points of Task 9l", () => {
       ["CN_Firstname", { value: "Jane", source: "person" }],
       ["CN_Surname", { value: "Doe", source: "person" }],
     ]);
+  });
+
+  // Task 9al: the proof of the parts runs before code asks for a conversion text.
+  it("sends a composite value with no conversion text whose parts code proves as words of the fact", () => {
+    const name = fact("m", "John Smith", "Name: John Smith");
+    const result = check([name], [mapped(name, question("CN"), { Firstname: "John" })]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([{ factId: "m", name: "CN_Firstname", value: "John" }]);
+    expect(result.dispositions[0]).toMatchObject({ conversion: "Code found each part as whole words of the fact, in the order of the fact." });
+  });
+
+  it("keeps missing-conversion for a composite value with no conversion text whose parts code cannot prove", () => {
+    const name = fact("m", "John Smith", "Name: John Smith");
+    const result = check([name], [mapped(name, question("CN"), { Firstname: "Jonathan" })]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "missing-conversion", factId: "m", blocking: true })]);
+    expect(result.answers).toEqual([]);
   });
 
   it("sends a composite value whose parts code proves as words of the fact, in the order of the fact", () => {

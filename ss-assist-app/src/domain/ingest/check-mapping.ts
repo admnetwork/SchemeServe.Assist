@@ -1,13 +1,14 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
+import { hasAmount, hasMoneyAmount, isAmountOf, isOfWhichPart, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, wordsOf, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
 import { upper } from "./rule-match";
-import { quoteScope, setBehaviour, type QuestionBehaviour, type QuoteType, type ScopedQuestion } from "./set-behaviour";
+import { withoutNeverShown } from "./never-show";
+import { quoteScope, setBehaviour, type QuestionBehaviour, type QuoteType, type ScopedQuestion, type SetBehaviour } from "./set-behaviour";
 
 // The checks of the evidence contract. Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "The evidence
 // contract". Each issue names its fact id, or null for an issue of the set, and says whether it blocks Confirm.
@@ -470,6 +471,15 @@ function formOffer(fact: Fact, target: Target, form: "number" | "date"): { value
   return null;
 }
 
+// True when a proof text of the fact holds "of which", and the fact holds more than one "of which" part line (review 1 R1
+// and re-review of Task 9al). Such a fact needs the checks of Task 9k, so a value with no conversion text keeps
+// missing-conversion. A fact whose every quote piece is an "of which" part line holds only the part, so its one amount
+// can pass. The fact value is a proof text only as a token of a piece, so the pieces decide.
+function holdsOfWhich(fact: Fact): boolean {
+  if (!proofTexts(fact).some((text) => /of\s+which/iu.test(text))) return false;
+  return !quotePieces(fact).every(isOfWhichPart);
+}
+
 // The conversion text of code for the parts of a composite value, or null. Each part is whole words of one text of the
 // fact, and the parts, in the suffix order of the type, keep the word order of that text (re-review of Task 9l).
 function provenParts(fact: Fact, parts: readonly [string | null, string][]): string | null {
@@ -524,13 +534,14 @@ function checkMapped(
       else return none({ kind: "split-value", factId: fact.id, blocking: true, name: label });
     } else {
       const differs = foldWhiteSpace(value) !== foldWhiteSpace(fact.value);
-      if (differs && disposition.conversion === undefined) {
-        return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
-      }
       // Task 9l: a value that differs passes only when code proves its conversion. Code then gives the conversion text.
       const kind = differs && !codeFilled ? proofKind(target) : null;
-      if (kind !== null && disposition.conversion !== undefined) {
-        const proof = provenConversion(kind, proofTexts(fact), value);
+      const proof = kind === null ? null : provenConversion(kind, proofTexts(fact), value);
+      if (differs && disposition.conversion === undefined) {
+        // Task 9al: code runs the proof before it asks for the model's conversion. A proved value needs none.
+        if (proof === null || holdsOfWhich(fact)) return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
+        filled = { ...disposition, conversion: proof };
+      } else if (kind !== null && disposition.conversion !== undefined) {
         if (proof === null) unproven = disposition.conversion;
         else filled = { ...disposition, conversion: proof };
       }
@@ -546,8 +557,6 @@ function checkMapped(
       return none({ kind: "split-value", factId: fact.id, blocking: true, name: label });
     } else if (typeof value === "string" || Object.keys(value).some((key) => !suffixes.some((suffix) => fold(suffix) === fold(key)))) {
       return none({ kind: "bad-value", factId: fact.id, blocking: true, name: label });
-    } else if (disposition.conversion === undefined) {
-      return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
     } else {
       parts = suffixes.flatMap((suffix): [string, string][] => {
         const key = Object.keys(value).find((name) => fold(name) === fold(suffix));
@@ -555,8 +564,10 @@ function checkMapped(
       });
       // Review of Task 9l: each part needs the text proof. Else the whole question goes to the person.
       const proof = codeFilled ? null : provenParts(fact, parts);
+      // Task 9al: code runs the proof before it asks for the model's conversion. Proved parts need none.
+      if (disposition.conversion === undefined && (proof === null || holdsOfWhich(fact))) return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
       if (proof !== null) filled = { ...disposition, conversion: proof };
-      else if (!codeFilled) unproven = disposition.conversion;
+      else if (!codeFilled) unproven = disposition.conversion ?? null;
     }
   }
 
@@ -629,6 +640,9 @@ function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "ma
   if (typeof value !== "string") return { answers: [], disposition, issue: { kind: "bad-value", factId: fact.id, blocking: true, name: field } };
   const differs = foldWhiteSpace(value) !== foldWhiteSpace(fact.value);
   if (differs && disposition.conversion === undefined) {
+    // Task 9al: code runs the proof before it asks for the model's conversion. A proved date needs none.
+    const proof = isIsoDate(value) && !holdsOfWhich(fact) ? provenConversion("date", proofTexts(fact), value) : null;
+    if (proof !== null) return { answers: [], disposition: { ...disposition, conversion: proof }, issue: null, sent: value };
     return { answers: [], disposition, issue: { kind: "missing-conversion", factId: fact.id, blocking: true, name: field } };
   }
   if (!isIsoDate(value)) return { answers: [], disposition, issue: { kind: "bad-form", form: "date", factId: fact.id, blocking: true, name: field, value } };
@@ -917,10 +931,15 @@ function subLimitParts(
 // read one amount there. remainder is the whole less the part of the next fact, from the amounts of the submission,
 // or null. Code offers it only for the one number answer of the fact. proven is true when subLimitAcross proved the
 // layout. line is the line of the quote of the part, from 1.
+// partValue is the part in plain digits, and partWords are the words of the part label, from the submission (Task 9al).
+// partQuestion is the number question that code offers the part to, when the part fact gives no passing answer to a
+// number question (Task 9al). null says that code found no single question for the part. It is absent when the part
+// fact gives such an answer, or when code offers no remainder.
 export type OfWhichBlock = {
   value: string;
   whole: string | null;
-  remainder: { value: string; whole: string; part: string; partFactId: string; line: number; proven: boolean } | null;
+  remainder: { value: string; whole: string; part: string; partValue: string; partWords: string[]; partFactId: string; line: number; proven: boolean } | null;
+  partQuestion?: { name: string; value: string } | null;
 };
 
 // The "of which" parts in a second fact (Task 9r, sub-task 1, Nic, 2026-11-30). Fact A gives the whole, and fact B,
@@ -1087,6 +1106,59 @@ function subLimitsAcross(
     }
   }
   return { remainders, blocked, offers };
+}
+
+// True when the question is a whole number question.
+function isNumberBehaviour(question: QuestionBehaviour | undefined): boolean {
+  const type = parseControlType(question?.controlType ?? null);
+  return question !== undefined && type !== null && NUMBER_TYPES.includes(type);
+}
+
+// The part question of each "of which" decision with a remainder (Task 9al, Nic, 2026-12-02). When the part fact gives no
+// answer to a number question that passes the checks, code offers the part to one question, for the person's accept:
+// the whole number questions of the context that the mapper sees, in play or possibly in play, with no answer of
+// another fact, and not the question of the whole. The question text must hold every word of the part label as a whole
+// word, with case folded. Code offers the part only when exactly one question matches. Else partQuestion is null, and
+// the decision of the whole says that code found no single question. The value is the part that code read from the
+// submission. Known limit: a part named in other words than its question, such as "EPOS" for "Electronic Equipment",
+// gets no offer.
+// Review 1 of Task 9al: a question that a disposition of another fact targets, passing or not, is no candidate (O1).
+// When the parts of two or more facts match the same question, code offers none of them, so no part is lost (R2).
+function offerParts(
+  issues: Draft[],
+  answers: readonly MappedAnswer[],
+  seen: SetBehaviour,
+  behaviour: ReadonlyMap<string, QuestionBehaviour>,
+  targetedBy: ReadonlyMap<string, ReadonlySet<string>>,
+  inPlay: (name: string) => boolean,
+): void {
+  const questions = seen.pages.flatMap((page) => page.questions).filter((question) => question.parent === null && isNumberBehaviour(question));
+  const taken = new Set(answers.map((answer) => fold(answer.name)));
+  // The part facts that each offered question would take.
+  const offeredTo = new Map<string, Set<string>>();
+  const offered: number[] = [];
+  for (const [index, issue] of issues.entries()) {
+    if (issue.kind !== "sub-limit-value" || issue.ofWhich === undefined || issue.ofWhich.remainder === null) continue;
+    const { partFactId, partWords, partValue } = issue.ofWhich.remainder;
+    const isNumberAnswer = (answer: MappedAnswer) => isNumberBehaviour(behaviour.get(fold(answer.name)) ?? behaviour.get(withoutRow(answer.name)));
+    if (answers.some((answer) => answer.factId === partFactId && isNumberAnswer(answer))) continue;
+    const matches = questions.filter((question) => {
+      if (fold(question.name) === fold(issue.name) || taken.has(fold(question.name)) || !inPlay(question.name)) return false;
+      if ([...(targetedBy.get(fold(question.name)) ?? [])].some((factId) => factId !== partFactId)) return false;
+      const words = new Set(wordsOf(question.text ?? ""));
+      return partWords.length > 0 && partWords.every((word) => words.has(word));
+    });
+    const partQuestion = matches.length === 1 ? { name: matches[0]!.name, value: partValue } : null;
+    issues[index] = { ...issue, ofWhich: { ...issue.ofWhich, partQuestion } };
+    if (partQuestion === null) continue;
+    offeredTo.set(fold(partQuestion.name), (offeredTo.get(fold(partQuestion.name)) ?? new Set()).add(partFactId));
+    offered.push(index);
+  }
+  for (const index of offered) {
+    const issue = issues[index]!;
+    if (issue.kind !== "sub-limit-value" || issue.ofWhich?.partQuestion == null) continue;
+    if (offeredTo.get(fold(issue.ofWhich.partQuestion.name))!.size > 1) issues[index] = { ...issue, ofWhich: { ...issue.ofWhich, partQuestion: null } };
+  }
 }
 
 // The conversion of a join of the proposer name and the trading name (Task 9n, sub-task 3, Nic, 2026-11-29). Code fills
@@ -1653,6 +1725,17 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   }
 
   answers = answers.filter((answer) => !hidden.has(answer));
+  // The facts whose dispositions target each question, passing or not (review 1 O1 of Task 9al).
+  const targetedBy = new Map<string, Set<string>>();
+  for (const disposition of kept) {
+    const destination = disposition.state === "mapped" || disposition.state === "needs clarification" ? disposition.destination : undefined;
+    if (destination === undefined) continue;
+    const resolved = resolver.resolve(destination);
+    if (!resolved.ok || !("target" in resolved)) continue;
+    const name = fold(resolved.target.scoped.name);
+    targetedBy.set(name, (targetedBy.get(name) ?? new Set()).add(disposition.factId));
+  }
+  offerParts(issues, answers, withoutNeverShown(setBehaviour(set, quoteType)).behaviour, behaviour, targetedBy, (name) => pass.shown.has(fold(name)) || pass.maybe.has(fold(name)));
   const all = nameMap(options.defaults, answers, options.answers);
   issues.push(...placed, ...requiredIssues(inPlay.questions, true, all, behaviour), ...requiredIssues(inPlay.unknown, "unknown", all, behaviour));
   return { facts, dispositions, answers, cover, issues: issues.map(withMessage) };

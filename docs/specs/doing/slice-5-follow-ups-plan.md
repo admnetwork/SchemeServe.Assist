@@ -350,3 +350,11 @@ Status: done. Commits `6f97b32f` (RED), `fa4a5d72`, `66228399`. Review: approved
 Slice 5 plan: section "Task 9ai: Show the value that failed a form check, and the fact behind a Required decision".
 
 **Description:** In case 16837420 the year built failed the number check with no sign of the model's value, and its Required decision said "No fact". The review now shows the failed value, names the fact behind a Required decision, and offers the fact value when it passes the check.
+
+#### Task 40: 9al, Prove a value before code asks for a conversion, and offer an "of which" part to its question
+
+Status: done. Commits `8f59fbe1` (RED), `1bbf2e88`, `163a887e`. Review 1: fixed. Re-review: fixed (R1 two-piece case, `5fcf81a6`).
+
+Slice 5 plan: section "Task 9al: Prove a value before code asks for a conversion, and offer an "of which" part to its question".
+
+**Description:** In a public house submission, the "of which" part "2,000" given as "2000" with no conversion text was blocked before the proof of Task 9l ran, and 9 other comma amounts too. Code now proves such a value first. When the model does not map the part to a number question, code offers the part to the one question whose text holds the words of the part.
