@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
@@ -21,6 +21,7 @@ import { SourceRow } from "./parts/SourceRow";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const DEV = "https://api.dev.schemeserve.com";
@@ -206,6 +207,41 @@ describe("the insurers viewer", () => {
     await within(table).findByText("Synthetic Mutual");
     expect(within(table).getByText("Not read. SchemeServe returned status 404.")).toBeTruthy();
     expect(calls.map((call) => pathOf(call.url)).sort()).toEqual(["/insurers/41", "/insurers/42"]);
+  });
+});
+
+describe("the reads by id go through the paced queue", () => {
+  it("reads one record at a time, waits after a 429, and reads the record again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const records = [
+      { id: 41, name: "Synthetic Mutual" },
+      { id: 42, name: "Synthetic Re" },
+    ];
+    let open = 0;
+    let most = 0;
+    let refused = false;
+    const { calls } = setup(<SourceRow source={source("insurers", "Insurers on the scheme", "/insurers/{id}", { records })} />, async (url) => {
+      open += 1;
+      most = Math.max(most, open);
+      await Promise.resolve();
+      open -= 1;
+      if (pathOf(url) === "/insurers/41") return json(200, { insurerId: 41, name: "Synthetic Mutual" });
+      if (pathOf(url) === "/insurers/42" && !refused) {
+        refused = true;
+        return json(429, {});
+      }
+      if (pathOf(url) === "/insurers/42") return json(200, { insurerId: 42, name: "Synthetic Re" });
+      return noRoute(url);
+    });
+    const row = show("Insurers on the scheme");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    const table = await within(row).findByRole("table", { name: "Insurers on the scheme" });
+    expect(within(table).getByText("Synthetic Re")).toBeTruthy();
+    expect(within(table).queryByText(/Not read/)).toBeNull();
+    expect(calls.map((call) => pathOf(call.url))).toEqual(["/insurers/41", "/insurers/42", "/insurers/42"]);
+    expect(most).toBe(1);
   });
 });
 
