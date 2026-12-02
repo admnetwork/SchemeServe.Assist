@@ -414,13 +414,15 @@ describe("open a case by its case id", () => {
     expect(two.getByText("3")).toBeTruthy();
   });
 
-  it("lists the documents and the notes of the case as not read, as C03", async () => {
+  // Slice 7 Task 21: the documents have a card of their own, so the not-read box keeps the notes line only.
+  it("lists the notes of the case as not read, and no longer the documents", async () => {
     await start();
     await openScheme();
     openCase(String(CASE_ID));
     await caseOpen();
-    expect(contextPanel().getByText("Documents already on the case not read. Assist cannot list them.")).toBeTruthy();
     expect(contextPanel().getByText("Notes and diary entries on the case not read.")).toBeTruthy();
+    expect(contextPanel().queryByText(/Documents already on the case/)).toBeNull();
+    expect(contextPanel().queryByText(/Assist cannot list them/)).toBeNull();
   });
 
   it("says that the reasons are above the referral authority level when a referred record gives no live referral", async () => {
@@ -1160,5 +1162,161 @@ describe("Start with an open case", () => {
     expect(screen.getByRole("button", { name: "Import a bundle" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "History, 1 proposal" })).toBeTruthy();
     expect(api.calls).toHaveLength(callsBefore);
+  });
+});
+
+// Slice 7 Task 21: the card "Documents on the case". It reads nothing until Show. Show lists the documents of the case,
+// 50 a page with More, from GET /documents/?Cases={id} (DocumentsApi/Controllers/DocumentsController.cs:31-34). A list
+// item has no file name and no file link (DocumentsApi/Models/DocumentListItem.cs:13-30). Synthetic values only.
+describe("the documents on the case", () => {
+  const DOCUMENTS = "Documents on the case";
+  const DOCUMENT_TYPE = "Synthetic schedule";
+
+  function documentItem(documentId: number, fields: Record<string, unknown> = {}) {
+    return {
+      documentId,
+      caseId: CASE_ID,
+      caseRecordId: RECORD_ID,
+      schemeId: SCHEME_ID,
+      claimId: 0,
+      type: DOCUMENT_TYPE,
+      generatedAtStatus: "Quotation",
+      createdDate: "2026-11-30T10:15:00",
+      modifiedLastDate: "2026-11-30T10:15:00",
+      documentTemplateId: 31,
+      accountId: 7,
+      masterAccountId: 7,
+      clientId: CLIENT_ID,
+      visibleToSubAccount: false,
+      ...fields,
+    };
+  }
+
+  // The list of the case, with total documents. The first document is an upload, with template id 0.
+  function documentList(total: number): FetchHandler {
+    return (url) => {
+      const query = new URL(url).searchParams;
+      const skip = Number(query.get("Skip"));
+      const size = Number(query.get("Size"));
+      const items = Array.from({ length: Math.max(0, Math.min(size, total - skip)) }, (_value, index) => {
+        const id = 830001 + skip + index;
+        return id === 830001 ? documentItem(id, { documentTemplateId: 0, generatedAtStatus: "On Cover" }) : documentItem(id);
+      });
+      return json(200, { skip, size, sortBy: "DocumentId", sortDirection: "ASC", totalItemCount: total, items });
+    };
+  }
+
+  function documentCalls(api: ReturnType<typeof routes>, base = DEV) {
+    return api.calls.filter((call) => call.url.startsWith(base) && new URL(call.url).pathname.toLowerCase().startsWith("/documents"));
+  }
+
+  function documentsCard() {
+    return within(within(contextPanel().getByRole("list", { name: "Sources" })).getByRole("listitem", { name: DOCUMENTS }));
+  }
+
+  it("shows the card with no read time and no count, says that Show reads it, and reads nothing", async () => {
+    const api = await start(routes({ [`${DEV}/documents/`]: documentList(3) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const card = documentsCard();
+    expect(card.getByText(DOCUMENTS)).toBeTruthy();
+    expect(card.getByText("Show reads the list of the documents.")).toBeTruthy();
+    expect(card.queryByText(/^read \d\d:\d\d:\d\d$/)).toBeNull();
+    expect(card.getByRole("button", { name: `Show ${DOCUMENTS}` })).toBeTruthy();
+    expect(documentCalls(api)).toHaveLength(0);
+    // The card is not a source that the open read.
+    expect(within(proposalPanel().getByRole("list", { name: "The loop" })).getByText("6 sources read")).toBeTruthy();
+  });
+
+  it("lists the id, the type, the status at generation, the created date, and the template id, 50 a page with More", async () => {
+    const api = await start(routes({ [`${DEV}/documents/`]: documentList(60) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    fireEvent.click(documentsCard().getByRole("button", { name: `Show ${DOCUMENTS}` }));
+    const table = within(await documentsCard().findByRole("table", { name: DOCUMENTS }));
+    expect(table.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Id", "Type", "Status at generation", "Created", "Template"]);
+    const rows = table.getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(50);
+    expect(within(rows[0]!).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["830001", DOCUMENT_TYPE, "On Cover", "30/11/2026", "None"]);
+    expect(within(rows[1]!).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["830002", DOCUMENT_TYPE, "Quotation", "30/11/2026", "31"]);
+    expect(documentsCard().getByText("Documents 1 to 50 of 60.")).toBeTruthy();
+    expect(documentCalls(api).map((call) => call.url)).toEqual([`${DEV}/documents/?Cases=${CASE_ID}&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC`]);
+    fireEvent.click(documentsCard().getByRole("button", { name: "More" }));
+    expect(await documentsCard().findByText("Documents 1 to 60 of 60.")).toBeTruthy();
+    expect(documentCalls(api).map((call) => new URL(call.url).searchParams.get("Skip"))).toEqual(["0", "50"]);
+    expect(documentsCard().queryByRole("button", { name: "More" })).toBeNull();
+    // Hide unmounts the viewer, so the rows go.
+    fireEvent.click(documentsCard().getByRole("button", { name: `Hide ${DOCUMENTS}` }));
+    expect(documentsCard().queryByRole("table", { name: DOCUMENTS })).toBeNull();
+  });
+
+  it("reads no file and no single document, and keeps nothing in browser storage", async () => {
+    const api = await start(routes({ [`${DEV}/documents/`]: documentList(3) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    fireEvent.click(documentsCard().getByRole("button", { name: `Show ${DOCUMENTS}` }));
+    await documentsCard().findByText("Documents 1 to 3 of 3.");
+    const calls = documentCalls(api);
+    expect(calls).toHaveLength(1);
+    expect(calls.every((call) => call.init.method === "GET" && new URL(call.url).pathname === "/documents/")).toBe(true);
+    for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
+    const stored = storedValues().join("\n");
+    for (const value of [DOCUMENT_TYPE, "830001", "830002"]) expect(stored).not.toContain(value);
+  });
+
+  // Core refuses the whole page when the user may not open one document (DocumentsController.cs:43-50).
+  it("says that SchemeServe refused the list on a 403", async () => {
+    await start(routes({ [`${DEV}/documents/`]: () => json(403, {}) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    fireEvent.click(documentsCard().getByRole("button", { name: `Show ${DOCUMENTS}` }));
+    expect(
+      await documentsCard().findByText("SchemeServe refused the list. One or more documents on this case are not open to this user.", { exact: false }),
+    ).toBeTruthy();
+    expect(documentsCard().queryByText(/status 403/)).toBeNull();
+  });
+
+  it("says that SchemeServe sent a shape that Assist does not read, for an item of another case", async () => {
+    const other = (url: string) => {
+      const reply = documentList(2)(url, {}) as Response;
+      return reply.json().then((body: { items: Record<string, unknown>[] }) => {
+        body.items[1] = { ...body.items[1], caseId: CASE_ID + 1 };
+        return json(200, body);
+      });
+    };
+    await start(routes({ [`${DEV}/documents/`]: other as FetchHandler }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    fireEvent.click(documentsCard().getByRole("button", { name: `Show ${DOCUMENTS}` }));
+    expect(await documentsCard().findByText("Assist could not read this source. SchemeServe sent a shape that Assist does not read.", { exact: false })).toBeTruthy();
+    expect(documentsCard().queryByRole("table", { name: DOCUMENTS })).toBeNull();
+  });
+
+  it("shows not known for a missing type and a missing status, as for the created date", async () => {
+    const empty: FetchHandler = () =>
+      json(200, { skip: 0, size: 50, sortBy: "DocumentId", sortDirection: "ASC", totalItemCount: 1, items: [documentItem(830009, { type: null, generatedAtStatus: null, createdDate: null })] });
+    await start(routes({ [`${DEV}/documents/`]: empty }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    fireEvent.click(documentsCard().getByRole("button", { name: `Show ${DOCUMENTS}` }));
+    const table = within(await documentsCard().findByRole("table", { name: DOCUMENTS }));
+    const row = table.getAllByRole("row")[1]!;
+    expect(within(row).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["830009", "not known", "not known", "not known", "31"]);
+  });
+
+  it("lists the documents on live, because the list is a GET", async () => {
+    const api = await start(routes({ [`${LIVE}/documents/`]: documentList(2) }, LIVE, "live"), "acme.schemeserve.com");
+    openCase(String(CASE_ID));
+    await caseOpen();
+    expect(documentsCard().getByText("Read only")).toBeTruthy();
+    fireEvent.click(documentsCard().getByRole("button", { name: `Show ${DOCUMENTS}` }));
+    expect(await documentsCard().findByText("Documents 1 to 2 of 2.")).toBeTruthy();
+    expect(documentCalls(api, LIVE).map((call) => call.url)).toEqual([`${LIVE}/documents/?Cases=${CASE_ID}&Skip=0&Size=50&SortBy=DocumentId&SortDirection=ASC`]);
   });
 });

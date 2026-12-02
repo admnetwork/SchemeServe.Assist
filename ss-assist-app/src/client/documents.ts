@@ -1,6 +1,7 @@
 import { REQUEST_ID } from "../domain/quote/quote-answers";
 import { RawFile, type ApiClient, type ApiResult } from "./api";
 import { coreMessage } from "./core-message";
+import { MAX_PAGE_SIZE, readListPage, type ListPage } from "./paged-list";
 import type { RefusedWithMessage } from "./quote";
 import { isId } from "./schemes";
 
@@ -141,4 +142,56 @@ export async function attachToCaseRecord(api: ApiClient, input: AttachInput, opt
     if (send >= tries) return { ok: false, kind: "not-ready", tries: send };
     await wait(waitMs);
   }
+}
+
+// Slice 7 Task 21: the documents on a case, for the card "Documents on the case". GET /documents/?Cases={id} with paging
+// (DocumentsApi/Controllers/DocumentsController.cs:31-34, search fields in DocumentsApi/Models/DocumentsSearch.cs:18-22).
+// Core filters Cases on the case id (DocumentsApi/DAL/DocumentDb.cs:104-108) and sends a PagedList with totalItemCount
+// (Core.Data/DataStructures/PagedList.cs:15-20). The sort by DocumentId, ascending, keeps the pages in a fixed order.
+// A list item has no file name and no file link (DocumentsApi/Models/DocumentListItem.cs:13-30). Assist keeps only the
+// fields that the card shows. It reads no document by id and no file. allowlist.ts refuses every other GET under
+// /documents.
+
+// The fields of a list item that the card shows. A null field was missing or did not have the expected type.
+// documentTemplateId 0 means that no template made the document, such as an upload.
+export type CaseDocument = {
+  documentId: number;
+  type: string | null;
+  generatedAtStatus: string | null;
+  createdDate: string | null;
+  documentTemplateId: number | null;
+};
+
+// The path that the card gives its source. viewerOf finds the viewer from it.
+export function caseDocumentsPath(caseId: number): string {
+  return `/documents/?Cases=${caseId}`;
+}
+
+function textOf(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+// An item with no id, or an item of another case, gives undefined, so the page is bad-json.
+function caseDocumentOf(caseId: number): (value: unknown) => CaseDocument | undefined {
+  return (value) => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+    const record = value as Record<string, unknown>;
+    if (!isId(record.documentId) || record.caseId !== caseId) return undefined;
+    const template = record.documentTemplateId;
+    return {
+      documentId: record.documentId,
+      type: textOf(record.type),
+      generatedAtStatus: textOf(record.generatedAtStatus),
+      createdDate: textOf(record.createdDate),
+      documentTemplateId: typeof template === "number" && Number.isInteger(template) && template >= 0 ? template : null,
+    };
+  };
+}
+
+// One page of the documents on a case: size items at most, from skip. Size is 1 to 100 (PageOptions.cs:25, :37).
+export function readCaseDocumentPage(api: ApiClient, caseId: number, skip: number, size: number): Promise<ApiResult<ListPage<CaseDocument>>> {
+  if (!isId(caseId) || !Number.isInteger(skip) || skip < 0 || !Number.isInteger(size) || size < 1 || size > MAX_PAGE_SIZE) {
+    return Promise.resolve({ ok: false, kind: "bad-path" });
+  }
+  return readListPage(api, `/documents?Cases=${caseId}&Skip=${skip}&Size=${size}&SortBy=DocumentId&SortDirection=ASC`, caseDocumentOf(caseId));
 }

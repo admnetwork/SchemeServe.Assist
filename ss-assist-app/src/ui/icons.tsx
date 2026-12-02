@@ -121,6 +121,8 @@ const CASE_SOURCE_PATHS = {
   answers: "M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2zM3 10h18M9 5v14",
   set: "M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1",
   referrals: "M12 4l9 16H3zM12 10v4.5M12 17.5v.1",
+  // Slice 7 Task 21: the documents on the case, two pages.
+  documents: "M9 3h7l4 4v11H9zM16 3v4h4M5 7v14h11",
 } as const;
 
 export type CaseSourceIconName = keyof typeof CASE_SOURCE_PATHS;

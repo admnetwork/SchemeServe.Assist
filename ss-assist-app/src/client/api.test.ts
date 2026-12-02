@@ -139,6 +139,17 @@ describe("createApiClient", () => {
     expect(fake.calls).toHaveLength(0);
   });
 
+  // Slice 7 Task 21: canSend matches the path as text, so a document file must not reach it in another spelling.
+  it.each(["//documents/1/file", "/x/../documents/1/file", "/%64ocuments/1/file", "/documents/1/%66ile"])(
+    "refuses GET %j to a document file in another spelling and sends nothing",
+    async (path) => {
+      const fake = fakeFetch(() => json(200, {}));
+      const api = createApiClient(handSession(), { fetch: fake.fetch });
+      expect(await api.get(path)).toEqual({ ok: false, kind: "bad-path" });
+      expect(fake.calls).toHaveLength(0);
+    },
+  );
+
   it.each(["/auth/token", "/auth/refresh", "/auth/login", "/AUTH/token", "/Auth/x", "/auth", "/auth?x=1"])(
     "refuses the auth route %s and sends nothing",
     async (path) => {
