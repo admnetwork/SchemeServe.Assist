@@ -1,6 +1,6 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, wordsOf, type ProofKind, type SubLimit } from "./conversions";
+import { hasAmount, hasMoneyAmount, isAmountOf, isOfWhichPart, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, wordsOf, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
@@ -471,6 +471,13 @@ function formOffer(fact: Fact, target: Target, form: "number" | "date"): { value
   return null;
 }
 
+// True when a proof text of the fact holds "of which" and is not an "of which" part line (review 1 R1 of Task 9al). Such a
+// fact needs the checks of Task 9k, so a value with no conversion text keeps missing-conversion. An "of which" part line
+// holds only the part, so its one amount can pass.
+function holdsOfWhich(fact: Fact): boolean {
+  return proofTexts(fact).some((text) => /of\s+which/iu.test(text) && !isOfWhichPart(text));
+}
+
 // The conversion text of code for the parts of a composite value, or null. Each part is whole words of one text of the
 // fact, and the parts, in the suffix order of the type, keep the word order of that text (re-review of Task 9l).
 function provenParts(fact: Fact, parts: readonly [string | null, string][]): string | null {
@@ -530,7 +537,7 @@ function checkMapped(
       const proof = kind === null ? null : provenConversion(kind, proofTexts(fact), value);
       if (differs && disposition.conversion === undefined) {
         // Task 9al: code runs the proof before it asks for the model's conversion. A proved value needs none.
-        if (proof === null) return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
+        if (proof === null || holdsOfWhich(fact)) return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
         filled = { ...disposition, conversion: proof };
       } else if (kind !== null && disposition.conversion !== undefined) {
         if (proof === null) unproven = disposition.conversion;
@@ -556,7 +563,7 @@ function checkMapped(
       // Review of Task 9l: each part needs the text proof. Else the whole question goes to the person.
       const proof = codeFilled ? null : provenParts(fact, parts);
       // Task 9al: code runs the proof before it asks for the model's conversion. Proved parts need none.
-      if (disposition.conversion === undefined && proof === null) return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
+      if (disposition.conversion === undefined && (proof === null || holdsOfWhich(fact))) return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
       if (proof !== null) filled = { ...disposition, conversion: proof };
       else if (!codeFilled) unproven = disposition.conversion ?? null;
     }
@@ -632,7 +639,7 @@ function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "ma
   const differs = foldWhiteSpace(value) !== foldWhiteSpace(fact.value);
   if (differs && disposition.conversion === undefined) {
     // Task 9al: code runs the proof before it asks for the model's conversion. A proved date needs none.
-    const proof = isIsoDate(value) ? provenConversion("date", proofTexts(fact), value) : null;
+    const proof = isIsoDate(value) && !holdsOfWhich(fact) ? provenConversion("date", proofTexts(fact), value) : null;
     if (proof !== null) return { answers: [], disposition: { ...disposition, conversion: proof }, issue: null, sent: value };
     return { answers: [], disposition, issue: { kind: "missing-conversion", factId: fact.id, blocking: true, name: field } };
   }

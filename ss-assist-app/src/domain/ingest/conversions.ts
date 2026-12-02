@@ -420,6 +420,12 @@ export function ofWhichRemainder(text: string, whole: TextSpan, part: TextSpan):
   return { whole: amount.text, part: share.text, value: String(Math.round((amount.number - share.number!) * 100) / 100), partValue: String(share.number), partWords };
 }
 
+// True when the text is an "of which" part line: it starts with "of which" and holds exactly one number (review 1 R1 of
+// Task 9al).
+export function isOfWhichPart(text: string): boolean {
+  return /^\s*of\s+which\b/iu.test(text) && [...text.matchAll(OF_WHICH)].length === 1 && tokensOf(text).length === 1;
+}
+
 // The words of a text in lower case: each run of letters and digits (Task 9al).
 export function wordsOf(text: string): string[] {
   return (text.match(/[\p{L}\p{N}]+/gu) ?? []).map((word) => word.toLowerCase());
