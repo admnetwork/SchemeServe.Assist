@@ -125,6 +125,12 @@
   "sequentialId": 9409,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe/fbe63216c6211c36c3aba52f?card=Sch-9409"
  },
+ "core:R20": {
+  "cardId": "09e2a13b4fc680d5e06e289f",
+  "parent": "core-group:QuoteApi",
+  "sequentialId": 9599,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9599"
+ },
  "core:R3": {
   "cardId": "719bc342aec1fdec0f582aea",
   "parent": "core-group:RulesApi",

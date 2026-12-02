@@ -1,9 +1,9 @@
 ---
 type: Reference
 title: Core Requests
-description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R19, with a link to the detail of each.
+description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R20, with a link to the detail of each.
 tags: [api, reference]
-timestamp: 2026-12-01T00:00:00Z
+timestamp: 2026-12-02T00:00:00Z
 ---
 
 # Core Requests
@@ -34,3 +34,4 @@ Give the next request the next free number.
 | R17 | The data lookup `contains` routes pass the route value as a SQL parameter. Security. | [R17](/docs/core-issues/r17-data-lookup-contains-sql-text.md) | Stub. Not raised yet. Nic raises it. Assist does not call the routes. |
 | R18 | `POST /sites/defaultsetting` passes the `Key` as a SQL parameter. Security, admin-only route. | [R18](/docs/core-issues/r18-default-setting-key-sql-text.md) | Stub. Not raised yet. Low priority. |
 | R19 | A paged search on any part of a value in a data lookup, and a fixed row order for the paged read. | [R19](/docs/core-issues/r19-data-lookup-paged-search.md) | Stub. Not raised yet. Nic raises it after R17. Assist filters only the rows it has read (Task 9af). |
+| R20 | QuoteApi calls DataLookups for a lookup rule with the token of the pod's first caller, not the current caller. Security, live. | [R20](/docs/core-issues/r20-quote-lookup-rule-wrong-identity.md) | Stub. Not raised yet. Nic raises it. |
