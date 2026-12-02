@@ -82,6 +82,8 @@ export const INGEST_TEXT = {
   readOnly: "This session is read only.",
   unexpected: "Assist stopped because of an unexpected error.",
   noPageRead: "The vision model read no page of the PDF, so the submission has no text to map. Paste the text, or answer the required questions by hand.",
+  // A quote request whose kind or CaseId is not the purpose or the case of the start (quote request plan Task 25).
+  requestOtherCase: "The quote request is not for the open case and the purpose that you picked. Remove it and drop it again.",
 } as const;
 
 // The files of a bundle with the count of characters of each, for the note that the bundle is too large for the model.
@@ -125,14 +127,18 @@ export type ReviewSource = {
 };
 
 // What the adjustment proposal needs (slice 5 Task 16). changes are the answers that differ from the latest record.
-// effectiveFact is the effective date that a fact gives, as yyyy-MM-dd, or null. For a renewal (purpose "renewal") it is
+// effectiveFact is the effective date that a fact gives, as yyyy-MM-dd, or null. For a quote request it is the readable
+// InceptionDate of the body (quote request plan Task 25). For a renewal (purpose "renewal") it is
 // always null: Core starts the renewal on the renewal date of the case (QA/BLL/CaseRecordCreationService.cs:421).
+// expiryDate is the readable ExpiryDate of an adjustment quote request. Core sets it on the new record
+// (CaseRecordCreationService.cs:422, :2301-2304).
 export type AdjustmentQuote = {
   purpose: CasePurpose;
   caseId: number;
   caseRecordId: number;
   changes: AdjustmentChange[];
   effectiveFact: string | null;
+  expiryDate?: string;
   inceptionQuestions: string[];
 };
 
@@ -690,7 +696,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const quote: QuoteInput | null = useMemo(() => {
     if (!loaded || submission === null) return null;
     // A quote request gives its readable cover dates from the body. A date that Assist cannot read is never sent.
-    const dates: QuoteInput["cover"] = request ? requestCover(request) : {};
+    const fromRequest: QuoteInput["cover"] = request ? requestCover(request) : {};
+    const dates: QuoteInput["cover"] = { ...fromRequest };
     if (cover?.inceptionDate !== undefined) dates.inceptionDate = cover.inceptionDate.value;
     if (cover?.expiryDate !== undefined) dates.expiryDate = cover.expiryDate.value;
     const input: QuoteInput = {
@@ -719,14 +726,17 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       for (const [name, item] of sendDraft) {
         if (item.source === "fact" && names.has(name.toLowerCase())) candidates.push({ value: item.value, inDelta: changed.has(name.toLowerCase()) });
       }
+      // The readable InceptionDate of an adjustment quote request is the effective date, as Postman would send it.
+      const effectiveFact = fromRequest.inceptionDate ?? effectiveDateFact(candidates, adjust.inceptionDate);
       input.adjustment = {
         purpose: adjust.purpose,
         caseId: adjust.caseId,
         caseRecordId: adjust.caseRecordId,
         changes,
-        effectiveFact: adjust.purpose === "renewal" ? null : effectiveDateFact(candidates, adjust.inceptionDate),
+        effectiveFact: adjust.purpose === "renewal" ? null : effectiveFact,
         inceptionQuestions,
       };
+      if (adjust.purpose === "adjustment" && fromRequest.expiryDate !== undefined) input.adjustment.expiryDate = fromRequest.expiryDate;
     }
     return input;
   }, [loaded, submission, request, cover, body, sendDraft, key, openCount, openFacts, openRequestIssues, today]);
@@ -928,6 +938,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         setNotRead([text]);
       };
       try {
+        // A quote request starts only for its own kind and case. The drop checks this. Assist never switches the case.
+        const request = submission.request;
+        if (request !== undefined && (request.kind !== (adjust?.purpose ?? "new-business") || request.caseId !== adjust?.caseId)) {
+          return fail(INGEST_TEXT.requestOtherCase);
+        }
         const quoteType: QuoteType = adjust === null ? "FirstPremium" : adjust.purpose === "renewal" ? "Renewal" : "Adjustment";
         const purpose = adjust === null ? "new business" : adjust.purpose;
         const defaults = await initialise(api, schemeId, quoteType);

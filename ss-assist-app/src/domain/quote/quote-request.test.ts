@@ -8,7 +8,7 @@ import { leftOutNames, parseQuoteRequest, readCoverDate, requestCover, requestIs
 const OPEN = { schemeId: 55 };
 const CASE_ID = 910001;
 // The open scheme, the open case, and the purpose that the person picked.
-const CASE_OPEN = (purpose: "new-business" | "adjustment" | "renewal", caseId: number | undefined = CASE_ID) => ({ schemeId: 55, caseId, purpose });
+const CASE_OPEN = (purpose: "new-business" | "adjustment" | "renewal") => ({ schemeId: 55, caseId: CASE_ID, purpose });
 
 function body(value: unknown): string {
   return JSON.stringify(value);
@@ -188,7 +188,7 @@ describe("the kind and the purpose", () => {
   });
 
   it("refuses a CaseId with no open case, and names the case to open", () => {
-    expect(parseQuoteRequest(body(caseBody()), CASE_OPEN("new-business", undefined))).toEqual({ ok: false, refusal: { kind: "other-case", given: CASE_ID } });
+    expect(parseQuoteRequest(body(caseBody()), { schemeId: 55, purpose: "adjustment" })).toEqual({ ok: false, refusal: { kind: "other-case", given: CASE_ID } });
     expect(parseQuoteRequest(body(caseBody()), OPEN)).toEqual({ ok: false, refusal: { kind: "other-case", given: CASE_ID } });
   });
 

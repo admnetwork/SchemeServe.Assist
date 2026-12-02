@@ -74,6 +74,8 @@ export const ADJUSTMENT_VIEW_TEXT = {
   fromFact: "From the submission.",
   setByYou: "Set by you.",
   noDate: "No date in the submission. With no date, the platform uses today once the cover has started, or else the start of the cover.",
+  // Quote request plan Task 25: the ExpiryDate of an adjustment body.
+  expiry: (date: string) => `Expiry date ${date}, from the quote request. The platform sets it on the new record.`,
   answersTable: "Answers that change",
   before: "Before, from the case",
   noAnswer: "No answer on the case",
@@ -251,6 +253,7 @@ function CaseStepRow({ step, state, write }: { step: Step; state: StateLabel; wr
           </label>{" "}
           <input id={dateId} type="date" value={write.effectiveDate} disabled={write.confirmed} onChange={(event) => write.setEffectiveDate(event.target.value)} />
           <p className="proposal-part__text">{note}</p>
+          {typeof step.after?.expiryDate === "string" && <p className="proposal-part__text">{ADJUSTMENT_VIEW_TEXT.expiry(step.after.expiryDate)}</p>}
         </div>
       )}
       {names.length > 0 && (
@@ -446,14 +449,18 @@ export const POSTMAN_NOTE_TEXT = {
     "Assist sends _Row#<n> names only. Core drops _Row<n> cells on the write.",
     "Assist leaves out an answer whose question is out of play. Postman sends it.",
   ],
+  // An adjustment or a renewal body (quote request plan Task 25). The first line replaces the first line above.
+  caseFirst:
+    "Assist sends only the answers that differ from the latest record of the case. Postman sends every answer of the body. SchemeServe takes each answer that is not sent from the latest record, so the result is expected to be the same.",
 } as const;
 
-function PostmanNote() {
+function PostmanNote({ forCase }: { forCase: boolean }) {
+  const lines = forCase ? [POSTMAN_NOTE_TEXT.caseFirst, ...POSTMAN_NOTE_TEXT.lines.slice(1)] : POSTMAN_NOTE_TEXT.lines;
   return (
     <div role="note" aria-label={POSTMAN_NOTE_TEXT.label}>
       <p className="proposal-part__text">{`${POSTMAN_NOTE_TEXT.label}:`}</p>
       <ul className="quote-step__counts">
-        {POSTMAN_NOTE_TEXT.lines.map((line) => (
+        {lines.map((line) => (
           <li key={line}>{line}</li>
         ))}
       </ul>
@@ -507,7 +514,7 @@ export function QuoteChange({ write, postmanNote = false }: { write: QuoteWrite;
               ))}
             </ul>
           )}
-          {postmanNote && <PostmanNote />}
+          {postmanNote && <PostmanNote forCase={write.purpose !== "new-business"} />}
           <ol className="step-list" aria-label="Changes">
             {step.operation === "quote.adjust" || step.operation === "quote.renew" ? (
               <CaseStepRow step={step} state={stateOf(results.find((result) => result.n === step.n), true)} write={write} />

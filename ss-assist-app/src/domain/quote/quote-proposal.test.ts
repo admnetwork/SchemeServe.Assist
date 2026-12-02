@@ -356,6 +356,28 @@ describe("buildRenewalProposal: open facts (Task 9n)", () => {
   });
 });
 
+// Quote request plan Task 25: an open issue of a quote request blocks Confirm on an adjustment and on a renewal.
+describe("the issues of a quote request on an adjustment or a renewal", () => {
+  const base = { caseId: 910001, caseRecordId: 920001, checkedAt: "2026-11-27T10:00:00.000Z", openDecisions: 0 };
+  const changes: AdjustmentChange[] = [{ questionName: "FlatCount", before: "12", after: "14", source: "request" }];
+
+  it("blocks Confirm while an issue is open", () => {
+    const adjust = validateProposal(buildAdjustmentProposal({ ...base, changes, effectiveDate: "", openRequestIssues: 1 }, SESSION));
+    expect(adjust.find((issue) => issue.id === "quote:request-issues")).toMatchObject({ blocking: true });
+    const renew = validateProposal(buildRenewalProposal({ ...base, changes, openRequestIssues: 2 }, SESSION));
+    expect(renew.find((issue) => issue.id === "quote:request-issues")).toMatchObject({ blocking: true });
+    expect(validateProposal(buildRenewalProposal({ ...base, changes, openRequestIssues: 0 }, SESSION))).toEqual([]);
+  });
+
+  it("sends the expiry date of an adjustment request and shows it in after", () => {
+    const input = { ...base, changes, effectiveDate: "2026-12-01", expiryDate: "2027-09-30" };
+    expect(adjustmentRequestOf(input)).toEqual({ caseId: 910001, answers: [{ questionName: "FlatCount", value: "14" }], inceptionDate: "2026-12-01", expiryDate: "2027-09-30" });
+    const [step] = buildAdjustmentProposal(input, SESSION).change.steps;
+    expect(step!.after).toMatchObject({ inceptionDate: "2026-12-01", expiryDate: "2027-09-30" });
+    expect(buildAdjustmentProposal(input, SESSION).id).not.toBe(buildAdjustmentProposal({ ...input, expiryDate: undefined }, SESSION).id);
+  });
+});
+
 describe("adjustmentRequestOf", () => {
   it("holds the case id and the changes, and the effective date only when given", () => {
     const changes: AdjustmentChange[] = [{ questionName: "FlatCount", before: "12", after: "14", source: "fact" }];

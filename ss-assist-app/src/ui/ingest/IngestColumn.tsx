@@ -16,7 +16,7 @@ import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
 import type { QuoteWrite } from "./useQuoteWrite";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
 import { offerView, type AdjustmentOffer } from "./adjustment-offer";
-import { COVER_KEYS, requestNote, type RequestIssue } from "../../domain/quote/quote-request";
+import { COVER_KEYS, ID_KEYS, requestNote, type RequestIssue } from "../../domain/quote/quote-request";
 
 // The proposal column of a submission, artboard S01 before the drop. After it: the progress of the model job, then the
 // facts review (slice 5 Tasks 10 and 11), or the manual form (Tasks 3 and 4). With the check Valid, part 3 shows the new
@@ -62,18 +62,24 @@ export const REQUEST_ISSUE_TEXT = {
   unknownName: (name: string) => `${name}: the published question set has no question or column of this name. Leave out removes the answer from the body.`,
   coverDate: (key: string) => `${key}: Assist cannot read this date. Use yyyy-MM-dd, or yyyy-MM-ddT00:00:00. Leave out sends no ${key}.`,
   sameCell: (plain: string, hash: string) => `${plain} and ${hash} are the same cell. Leave out sends ${hash} only.`,
+  // Quote request plan Task 25.
+  renewalDate: (key: string) => `${key}: a renewal has no date. SchemeServe starts the renewal on the renewal date of the case. Leave out sends no ${key}.`,
+  unusedId: (key: string, purpose: string) => `${key}: not used for ${purpose}. The case keeps its own. Leave out sends no ${key}.`,
 } as const;
 
 // The name of an issue, for its row label and its left-out line.
 function issueName(issue: RequestIssue): string {
   if (issue.kind === "unknown-name") return issue.name;
-  if (issue.kind === "cover-date") return COVER_KEYS[issue.field];
+  if (issue.kind === "cover-date" || issue.kind === "renewal-date") return COVER_KEYS[issue.field];
+  if (issue.kind === "unused-id") return ID_KEYS[issue.field];
   return `${issue.names[0]} and ${issue.names[1]}`;
 }
 
 function issueText(issue: RequestIssue): string {
   if (issue.kind === "unknown-name") return REQUEST_ISSUE_TEXT.unknownName(issue.name);
   if (issue.kind === "cover-date") return REQUEST_ISSUE_TEXT.coverDate(COVER_KEYS[issue.field]);
+  if (issue.kind === "renewal-date") return REQUEST_ISSUE_TEXT.renewalDate(COVER_KEYS[issue.field]);
+  if (issue.kind === "unused-id") return REQUEST_ISSUE_TEXT.unusedId(ID_KEYS[issue.field], issue.purpose === "renewal" ? "a renewal" : "an adjustment");
   return REQUEST_ISSUE_TEXT.sameCell(issue.names[0], issue.names[1]);
 }
 
@@ -263,6 +269,8 @@ export type IngestColumnProps = {
   adjustment?: AdjustmentOffer;
   // The renewal purpose of the drop (slice 5 Task 17). Without it, the renewal is off.
   renewal?: AdjustmentOffer;
+  // The open case. A quote request body with another CaseId is refused (quote request plan Task 25).
+  caseId?: number;
 };
 
 // The case of the purpose: the target of an offered adjustment or renewal, or null for new business.
@@ -281,7 +289,7 @@ function applyStatus(live: boolean, quote: QuoteWrite | undefined): string {
   return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
 }
 
-export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal }: IngestColumnProps) {
+export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const open = review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
   const targets: DecisionTarget[] =
@@ -327,6 +335,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
         <SubmissionDrop
           schemeName={schemeName}
           schemeId={ingest.schemeId}
+          caseId={caseId}
           onSubmission={(submission, mode, purpose) => void ingest.start(submission, mode, caseTarget(purpose, adjustment, renewal))}
           adjustment={adjustment === undefined ? undefined : offerView(adjustment)}
           renewal={renewal === undefined ? undefined : offerView(renewal)}

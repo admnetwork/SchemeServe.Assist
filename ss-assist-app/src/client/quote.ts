@@ -132,9 +132,10 @@ export async function createQuote(api: ApiClient, quote: NewQuote): Promise<Crea
 }
 
 // An adjustment of an open case (slice 5 Task 16). caseId and the answers that change always go in the body.
-// inceptionDate is the effective date as yyyy-MM-dd, and goes in only when set. Assist sends no expiryDate, so Core keeps
-// the expiry of the case (QA/BLL/CaseRecordCreationService.cs:413).
-export type NewAdjustment = { caseId: number; answers: readonly QuoteAnswer[]; inceptionDate?: string };
+// inceptionDate is the effective date as yyyy-MM-dd, and goes in only when set. expiryDate goes in only when set, from
+// the ExpiryDate of a quote request (quote request plan Task 25). Core sets it on the new record. With none, Core keeps
+// the expiry of the case (QA/BLL/CaseRecordCreationService.cs:422, :2301-2304).
+export type NewAdjustment = { caseId: number; answers: readonly QuoteAnswer[]; inceptionDate?: string; expiryDate?: string };
 
 // The write call for an adjustment. POST /quote/adjustment (QA/Controllers/QuoteController.cs:61-68). It is an entry in
 // WRITE_ROUTES in allowlist.ts, so canWrite refuses it on live and on a read-only session. The body is an
@@ -144,11 +145,13 @@ export type NewAdjustment = { caseId: number; answers: readonly QuoteAnswer[]; i
 // 486-507). The reply is a CaseResponse, as for createQuote. The client sends the write once, and never again after a
 // failure. A 2xx reply that does not parse is bad-json with its status.
 export async function createAdjustment(api: ApiClient, adjustment: NewAdjustment): Promise<CreateQuoteResult> {
-  const { caseId, answers, inceptionDate } = adjustment;
+  const { caseId, answers, inceptionDate, expiryDate } = adjustment;
   if (!isId(caseId)) return { ok: false, kind: "bad-path" };
   if (inceptionDate !== undefined && !isDate(inceptionDate)) return { ok: false, kind: "bad-path" };
+  if (expiryDate !== undefined && !isDate(expiryDate)) return { ok: false, kind: "bad-path" };
   const body: Record<string, unknown> = { caseId, answers };
   if (inceptionDate !== undefined) body.inceptionDate = inceptionDate;
+  if (expiryDate !== undefined) body.expiryDate = expiryDate;
   const result = await api.post("/quote/adjustment", body, { errorText: true });
   if (!result.ok) return result.kind === "http" && "body" in result ? withMessage(result) : result;
   const reply = parseQuoteReply(result.data);

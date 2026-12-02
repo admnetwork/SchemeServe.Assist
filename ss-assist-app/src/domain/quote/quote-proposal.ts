@@ -218,9 +218,10 @@ export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSessio
 // answers that change. Before comes from the latest record of the case, and after from the draft.
 
 // The fields of AdjustmentRequestWithAnswers that Assist sends (QA/Models/CaseRecordCreation/AdjustmentRequest.cs:8-18).
-// inceptionDate is the effective date of the adjustment (CaseRecordCreationService.cs:399-410). Assist sends no
-// expiryDate, so Core keeps the expiry of the case (:413).
-export type AdjustmentRequest = { caseId: number; answers: readonly QuoteAnswer[]; inceptionDate?: string };
+// inceptionDate is the effective date of the adjustment (CaseRecordCreationService.cs:399-410). expiryDate goes in only
+// from the readable ExpiryDate of a quote request (quote request plan Task 25). Core sets it on the new record
+// (:422, :2301-2304). With none, Core keeps the expiry of the case.
+export type AdjustmentRequest = { caseId: number; answers: readonly QuoteAnswer[]; inceptionDate?: string; expiryDate?: string };
 
 export type AdjustmentInput = {
   caseId: number;
@@ -231,6 +232,8 @@ export type AdjustmentInput = {
   // The effective date as yyyy-MM-dd, or "" for none. With none, Core uses today once the cover has started, else the
   // start of the cover (CaseRecordCreationService.cs:403-410).
   effectiveDate: string;
+  // The expiry date as yyyy-MM-dd, from the readable ExpiryDate of a quote request. Absent for none.
+  expiryDate?: string;
   // The names of the questions of control type InceptionDate. Core refuses a request date that differs from such an
   // answer (CaseRecordCreationService.cs:512-519).
   inceptionQuestions?: readonly string[];
@@ -239,6 +242,8 @@ export type AdjustmentInput = {
   // The facts of the review that are still open (Task 9n): each fact with an issue, and each fact that no question
   // takes, that the person did not mark as not needed. Absent counts as 0.
   openFacts?: number;
+  // The issues of a quote request that the person did not leave out (quote request plan Task 25). Absent counts as 0.
+  openRequestIssues?: number;
   attach?: AttachChoice;
 };
 
@@ -271,6 +276,7 @@ export function adjustmentRequestOf(input: AdjustmentInput): AdjustmentRequest {
     answers: input.changes.map((change) => ({ questionName: change.questionName, value: change.after })),
   };
   if (input.effectiveDate !== "") request.inceptionDate = input.effectiveDate;
+  if (input.expiryDate !== undefined) request.expiryDate = input.expiryDate;
   return request;
 }
 
@@ -284,6 +290,7 @@ export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSe
     issues.push({ id: "quote:open-decisions", title: QUOTE_PROPOSAL_TEXT.openTitle, reason: QUOTE_PROPOSAL_TEXT.openReason(input.openDecisions), blocking: true });
   }
   issues.push(...openFactIssues(input.openFacts));
+  issues.push(...requestIssueIssues(input.openRequestIssues));
   if (input.changes.length === 0) {
     issues.push({ id: "adjust:no-change", title: ADJUSTMENT_PROPOSAL_TEXT.noChangeTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.noChangeReason, blocking: true });
   }
@@ -306,7 +313,10 @@ export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSe
       after[change.questionName] = { value: change.after, source: change.source };
     }
     const request = adjustmentRequestOf(input);
-    const dates = request.inceptionDate === undefined ? {} : { inceptionDate: request.inceptionDate };
+    const dates = {
+      ...(request.inceptionDate === undefined ? {} : { inceptionDate: request.inceptionDate }),
+      ...(request.expiryDate === undefined ? {} : { expiryDate: request.expiryDate }),
+    };
     steps = [
       {
         n: 1,
@@ -333,7 +343,7 @@ export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSe
       });
     }
   }
-  const key = JSON.stringify([input.caseRecordId, input.changes, input.effectiveDate, input.checkedAt, input.attach ?? null]);
+  const key = JSON.stringify([input.caseRecordId, input.changes, input.effectiveDate, input.expiryDate ?? null, input.checkedAt, input.attach ?? null]);
   return {
     id: `quote-adjust:${input.caseId}:${hash(key)}`,
     title: ADJUSTMENT_PROPOSAL_TEXT.title,
@@ -367,6 +377,8 @@ export type RenewalInput = {
   // The facts of the review that are still open (Task 9n): each fact with an issue, and each fact that no question
   // takes, that the person did not mark as not needed. Absent counts as 0.
   openFacts?: number;
+  // The issues of a quote request that the person did not leave out (quote request plan Task 25). Absent counts as 0.
+  openRequestIssues?: number;
   attach?: AttachChoice;
 };
 
@@ -394,6 +406,7 @@ export function buildRenewalProposal(input: RenewalInput, session: QuoteSession)
     issues.push({ id: "quote:open-decisions", title: QUOTE_PROPOSAL_TEXT.openTitle, reason: QUOTE_PROPOSAL_TEXT.openReason(input.openDecisions), blocking: true });
   }
   issues.push(...openFactIssues(input.openFacts));
+  issues.push(...requestIssueIssues(input.openRequestIssues));
   const inception = new Set((input.inceptionQuestions ?? []).map((name) => name.toLowerCase()));
   const start = input.changes.find((change) => inception.has(change.questionName.toLowerCase()));
   if (start !== undefined) {
