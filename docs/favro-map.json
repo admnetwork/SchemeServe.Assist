@@ -301,6 +301,15 @@
   "sequentialId": 9304,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9304"
  },
+ "spec:slice-10-copy-gaps.md": {
+  "cardId": "cd7c09ec8e2d871a8e9828c3",
+  "column": "Doing",
+  "deps": [],
+  "hash": "ed27efda32c2ca16",
+  "path": "docs/specs/doing/slice-10-copy-gaps.md",
+  "sequentialId": 9622,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9622"
+ },
  "spec:slice-12-rating-generator.md": {
   "cardId": "74fe4404c5b072b112f0ecff",
   "column": null,

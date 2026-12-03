@@ -1,0 +1,388 @@
+---
+cardLabel: S10
+type: Guide
+title: "Plan: Slice 10, copy gaps"
+description: Ordered tasks with acceptance criteria and checkpoints for slice 10. Dev probes of the three new write routes first, then the two fixes from James's feedback, then import into an existing scheme (target, question names, risk groups, rule match, replace, endorsement update), then large lookups through a file, then the template cases, and the docs.
+tags: [plan, slice-10]
+timestamp: 2026-12-03T00:00:00Z
+---
+
+# Plan: Slice 10, copy gaps
+
+Status: draft for Nic's review, 2026-12-03.
+Spec: [Slice 10, copy gaps](slice-10-copy-gaps.md). The plan of record is this file. `/build` reads it directly.
+Design: no artboards. The new reviews use the existing parts of the import panel and the mapping review. After Checkpoint 2, Nic decides whether a Claude Design brief is needed.
+
+All commands run in `ss-assist-app/` under Node 22. Each task ends with `pnpm test` and `pnpm build` passing.
+
+## Overview
+
+Slice 10 builds in five phases:
+
+1. **Probes and quick fixes.** Nic checks the three new write routes on dev. In parallel, two fixes from James's feedback: the endorsement title, and the role check at load.
+2. **Import into an existing scheme, add only.** The target choice and read, the question-name mapping, and the risk-group mapping. Nic can then add rules to an existing dev scheme.
+3. **Rule match and the updates.** Skip equal rules, set the priority, replace a paired rule, and update a matched endorsement.
+4. **Lookups through a file** (Part B).
+5. **Template cases** (Part C), then the docs.
+
+**Start condition.** Build on `main`. Slice 5 follow-ups may be open. Both slices touch `src/client/allowlist.ts`. Each adds its own entries. The second to merge resolves the conflict.
+
+## Facts found while planning
+
+- **The rule PATCH path is not proven.** Core checks the paths against `RuleInput`, where `Conditions` is `List<RuleConditionInput>`, then applies them to `Rule`, where `Conditions` is `IEnumerable<object>` (`BaseApi/Extensions/JsonPatchDocumentExtension.cs:29-36`, `:88-95`, `RulesApi/Models/Rule.cs:40-41`, `:71-72`). A replace at `/conditions/{i}/parameters/{j}/value` may work or may fail. Task 1 checks it on dev before Task 8 builds on it.
+- **`fromfile` reads a JSON upload.** Core deserialises the uploaded file as the lookup `Input` (`DataLookupService.cs:84-93`). Task 1 checks that FileUploadsApi accepts a `.json` file and that the status is complete within Core's 10 checks.
+- **The settings block is in the plan only.** `import-plan.ts:917-918` blocks when the scheme step runs with settings and the user cannot read them. `ExportPanel.tsx:29-31` already gives a message for the export. The load path of `ImportPanel.tsx` has no such message.
+- **The later-batch path is the base of Part A.** `laterScheme` (`later-batch.ts:47-54`) accepts only a scheme with `how: "created"`. `buildImportPlan` refuses `matched` at `import-plan.ts:912`. Part A adds the `target: "existing"` mark, and the plan accepts it.
+- **The rule question names.** `import-plan.ts:1017-1045` reads `QuestionName\d*` parameters and question lists. Part A uses the same reader, so the mapping and the warning of slice 7 agree.
+- **Large files.** `import-plan.ts` (1,096 lines), `import-steps.ts` (1,443 lines), `ImportPanel.tsx` (737 lines), and `mapping.ts` (787 lines) are large. New logic goes in new modules. These files only call it.
+
+## Architecture decisions
+
+- **Existing scheme is a mode of the later-batch path.** It is not a new pipeline. The plan, the steps, the read-back, and the import map stay one design.
+- **Target ids come only from target reads.** A target rule id, endorsement id, question name, or risk group id comes from a read of the target scheme in this session. Never from the bundle.
+- **One step per kind.** "Add 40 rules", "Replace 3 rules", "Update 2 endorsements". The read-back rows list each record, as in slice 7.
+- **Match code is pure.** `rule-match.ts`, `question-map.ts`, `endorsement-update.ts`, and `template-ids.ts` take parsed records and give results. The UI holds the person's choices.
+
+## Id switching, for every task
+
+The section [Id switching](slice-7-scheme-export-import-plan.md#id-switching-for-every-task) of the slice 7 plan applies to every task. `/build` puts it in the brief of every implementation and review sub-agent. Slice 10 adds:
+
+1. A target id of a rule, endorsement, risk group, or question comes from a read of the target in this session, or from the import map. Never from the bundle.
+2. The fixtures add a fixed offset to every target id, as in slice 7. A test of a replace or an update must fail if a source id reaches the body.
+3. A question name is text, not an id. Code rewrites it only in the parameters that the question reader names.
+
+## Dependency graph
+
+```
+Task 1 dev probes (Nic) ─────────────────────────────┬──────────────┬─────────────┐
+                                                      │              │             │
+Task 2 endorsement label      Task 3 role check       │              │             │
+                                                      │              │             │
+Task 4 target choice + read ──> Task 5 question names ──> Task 6 risk groups      │
+        │                                             │              │             │
+        └──> Task 7 rule match + priority ──> Task 8 replace <───────┘             │
+        └──> Task 9 endorsement update <──────────────────── (Task 1)              │
+                                                                                   │
+Task 10 lookups through a file <───────────────────────────────────────────────────┘
+
+Task 11 template pick ── Task 12 template insurers ── Task 13 template type ── Task 14 ids in template files
+                                                                                   │
+                                                                         Task 15 docs
+```
+
+Tasks 2, 3, 11, 12, and 13 do not depend on Part A, so they can run in any order after Task 1 starts.
+
+## Task list
+
+### Phase 1: Probes and quick fixes
+
+#### Task 1: Dev probes of the three new write routes
+
+**Description:** A probe sheet that Nic runs on dev, in Postman or the browser console. An agent writes the sheet and never sends a call. The sheet gives each request body and what each result proves. Nic records each result in this plan.
+
+Probes:
+
+1. `PATCH /rules/{id}` with `replace` at `/conditions/0/parameters/0/value` on a test rule. Then read the rule. Proves the path form for Task 8.
+2. `PATCH /rules/{id}` with `replace` at `/enabled`. Then read the rule. Confirms R2 on dev.
+3. `POST /fileuploads/upload` with a small `.json` lookup body, then `POST /datalookups/fromfile` with its ids. Then read the lookup. Proves Task 10.
+4. `PATCH /endorsements/{id}` with `replace` at `/title` on a test endorsement. Then read it. Proves Task 9.
+
+**Acceptance criteria:**
+- [ ] `docs/specs/doing/slice-10-probes.md` holds each request, the expected result, and a blank for Nic's result.
+- [ ] No probe uses live, and no probe uses a real case or client.
+
+**Verification:**
+- [ ] Nic records each result in this plan, under "Found in the probes".
+
+**Dependencies:** None.
+**Files likely touched:** `docs/specs/doing/slice-10-probes.md`.
+**Estimated scope:** XS.
+
+#### Task 2: The endorsement title next to its identifier
+
+**Description:** The mapping review and the proposal show each endorsement as "<identifier>: <title>". The title comes from the bundle record for a source endorsement, and from the target read for a target endorsement. This also applies to a new-scheme import.
+
+**Acceptance criteria:**
+- [ ] Each endorsement row of the mapping review shows the identifier and the title, for source and target.
+- [ ] Each endorsement step row and left-out row of the proposal shows the identifier and the title.
+- [ ] An endorsement with no title shows the identifier only. No text comes from a model.
+
+**Verification:**
+- [ ] Component tests in the mapping review and proposal tests.
+- [ ] Manual check: Nic loads the labs bundle of scheme 2313 on dev and sees the titles.
+
+**Dependencies:** None.
+**Files likely touched:** `src/domain/bundle/mapping.ts`, `src/ui/bundle/MappingReview.tsx`, `src/ui/bundle/ImportProposal.tsx`, their tests.
+**Estimated scope:** S.
+
+#### Task 3: The role check at load
+
+**Description:** When a bundle with scheme settings loads for a new-scheme import, and the session is not in `AdmSuperUsers`, the load result says so before the mapping review. The person chooses "Create the scheme without its settings" or stops. Without settings, the scheme step sends no setting, and the proposal and the result list each one as left out with the reason. The block at `import:settings-access` stays as the last guard.
+
+**Acceptance criteria:**
+- [ ] The message shows at load, before "Map to", for a session outside `AdmSuperUsers` and a bundle with settings.
+- [ ] "Without its settings" removes the block, sends no setting, and lists each setting as left out with a reason code.
+- [ ] No message shows for an `AdmSuperUsers` session or a bundle with no settings.
+- [ ] The claim decides the message only. The Worker access check does not change.
+
+**Verification:**
+- [ ] Tests in `import-plan.test.ts`, `import-steps.test.ts`, and the import panel tests.
+- [ ] Manual check: a user in `Administrators` only (James's role on dev) loads a bundle with settings and sees the message before the mapping.
+
+**Dependencies:** None.
+**Files likely touched:** `src/ui/bundle/ImportPanel.tsx`, `src/domain/bundle/import-plan.ts`, `src/ui/bundle/import-steps.ts`, their tests.
+**Estimated scope:** M.
+
+### Checkpoint 1
+- [ ] Tests pass, the build is clean.
+- [ ] Nic has the probe results. Tasks 8, 9, and 10 change if a probe fails.
+
+### Phase 2: Import into an existing scheme, add only
+
+#### Task 4: The target choice and the target read
+
+**Description:** The import panel offers "A new scheme" or "An existing scheme". For an existing scheme, the person picks a scheme of the target by name or id. Assist reads its insurers, its published and saved question sets, its risk groups, its rules (list route), its endorsements, and its templates. The import map records the source scheme as `matched` with `target: "existing"`. The plan accepts that mark, runs no scheme, question-set, or Publish step, and leaves out each question-set and page unit with the reason. A rule's insurer can map only to an insurer of the target scheme, or 0. In this task, a rule that tests a question name that the published set does not have is blocked. Task 5 adds the mapping.
+
+**Acceptance criteria:**
+- [ ] The import map field `target` is optional. A map from slice 7 still loads, and a `matched` scheme without `target: "existing"` is still refused.
+- [ ] The plan in existing mode has no scheme, question-set, or Publish step, and lists each left-out question-set and page unit with the reason.
+- [ ] A rule whose insurer is not on the target scheme is blocked until the person maps it to a scheme insurer or leaves it out.
+- [ ] A rule that tests a name that is not in the published set is blocked, with the name.
+- [ ] A later batch of the same bundle adds to the same target scheme.
+- [ ] Rules add with the slice 7 rules step. Each write body passes the write check.
+
+**Verification:**
+- [ ] Tests: `target-scheme.test.ts`, `import-map.test.ts`, `import-plan.test.ts`, `later-batch.test.ts`.
+- [ ] Manual check: Nic imports a rules-only bundle of a labs scheme into a similar dev scheme, where every question name matches.
+
+**Dependencies:** None. Builds on slice 7 Task 12.
+**Files likely touched:** `src/domain/bundle/target-scheme.ts` (new), `src/domain/bundle/import-map.ts`, `src/domain/bundle/later-batch.ts`, `src/domain/bundle/import-plan.ts`, `src/ui/bundle/ImportPanel.tsx`, tests.
+**Estimated scope:** M to L. If it grows past 5 files of logic, split the target read (4a) from the plan mode (4b).
+
+#### Task 5: Question-name mapping
+
+**Description:** A review lists each question name that a kept rule tests and that the published target set does not have. The person maps each one to a target question or leaves out the rules that test it. Code suggests only an exact name, then a case or whitespace variant. When a tested name is in one of the saved and published sets and not in the other, the review warns. On create, code rewrites each mapped name in the parameters that the question reader names. A mapped source name in any other text parameter gets a warning that names the parameter.
+
+**Acceptance criteria:**
+- [ ] An unmapped name blocks Confirm. Leaving out its rules removes the block.
+- [ ] The suggestions are exact, then case or whitespace variants, never by label.
+- [ ] The rewrite changes only the named parameters. A test proves that other text does not change.
+- [ ] The saved and published difference shows as a warning, not a block.
+
+**Verification:**
+- [ ] Tests: `question-map.test.ts`, `import-plan.test.ts`, the review component test.
+- [ ] Manual check: Nic imports into a dev scheme where some question names differ, and maps them.
+
+**Dependencies:** Task 4.
+**Files likely touched:** `src/domain/bundle/question-map.ts` (new), `src/domain/bundle/import-plan.ts`, `src/ui/bundle/QuestionMapReview.tsx` (new), `src/ui/bundle/import-steps.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 6: Risk-group mapping to the target scheme
+
+**Description:** In existing mode, a risk group that a rule names by id maps by exact name to a risk group of the target scheme, from `GET /riskgroups/scheme/{id}`. A name with no match needs the person's choice: a target risk group, or leave out the rules that need it.
+
+**Acceptance criteria:**
+- [ ] An exact name match gives the target id. The map records it as `matched`.
+- [ ] No match blocks the rules that need it, until the person picks a group or leaves them out.
+- [ ] `RiskGroup`, `Commission_<id>`, and `RISKGROUP_ID_<id>` all use the mapped id. A test with offset ids proves it.
+
+**Verification:**
+- [ ] Tests: `mapping.test.ts`, `import-plan.test.ts`, `remap.test.ts`.
+- [ ] Manual check: Nic imports a rule with a commission action into an existing dev scheme.
+
+**Dependencies:** Task 4.
+**Files likely touched:** `src/domain/bundle/mapping.ts`, `src/domain/bundle/import-plan.ts`, `src/ui/bundle/MappingReview.tsx`, tests.
+**Estimated scope:** S to M.
+
+### Checkpoint 2: Add rules to an existing scheme
+- [ ] Spec success criterion 1 passes on dev.
+- [ ] Tests pass, the build is clean.
+- [ ] Nic decides whether the new reviews need a Claude Design brief.
+
+### Phase 3: Rule match and the updates
+
+#### Task 7: Rule match, skip, and priority
+
+**Description:** After the mapping, code builds a signature of each source rule and each target rule. An equal rule is skipped by default, and the person can add it. A rule with the same insurer and the same condition and action types in the same order, but other values, is a candidate pair. Before the proposal is ready, Assist reads by id each target rule that a match or a pair names, because of R9, and builds its signature again. Each added rule shows its priority, with the source priority as the default, and the person can change it. The proposal shows the target rules of the same insurer near that priority.
+
+**Acceptance criteria:**
+- [ ] Equal rules pair one to one in priority order. Each pair shows in the panel.
+- [ ] Skip is the default for an equal rule. Add is the default for any other rule.
+- [ ] The re-read by id runs only for the rules that a match or a pair names, through the paced queue.
+- [ ] The priority that the person sets is the priority of the create body, and the read-back compares it.
+
+**Verification:**
+- [ ] Tests: `rule-match.test.ts`, `import-plan.test.ts`, `import-steps.test.ts`.
+- [ ] Manual check: Nic imports the same bundle twice into one dev scheme. The second run skips every rule.
+
+**Dependencies:** Task 4.
+**Files likely touched:** `src/domain/bundle/rule-match.ts` (new), `src/domain/bundle/import-plan.ts`, `src/ui/bundle/RuleMatchReview.tsx` (new), `src/ui/bundle/import-steps.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 8: Replace a paired rule
+
+**Description:** The person can pair a source rule with a target rule and choose Replace. Replace is on only when the two have the same conditions and actions, of the same types and in the same order, and equal row fields. Otherwise the reason names R2 or each differing field. The proposal shows each changed value, before from the target and after from the bundle. The step sends `PATCH /rules/{id}` with `replace` operations on the changed parameter values only, in the path form that probe 1 proved. It reads back the rule and compares every value. A failure after the send is "outcome unknown", with no retry.
+
+**Acceptance criteria:**
+- [ ] `PATCH /rules/{id}` is on the allowlist for dev, labs, and beta, and refused on live and an unknown base.
+- [ ] The patch body holds only the changed parameter values. A test proves that no row field and no source id is in it.
+- [ ] A structure or row-field difference turns Replace off with the reason.
+- [ ] The read-back fails the step and names each value that differs.
+
+**Verification:**
+- [ ] Tests: `rule-match.test.ts`, `allowlist.test.ts`, `import-steps.test.ts`.
+- [ ] Manual check: Nic replaces a dev rule whose test value differs from the bundle, and reads it in the rules view.
+
+**Dependencies:** Tasks 1 (probe 1) and 7.
+**Files likely touched:** `src/client/rules.ts`, `src/client/allowlist.ts`, `src/domain/bundle/rule-match.ts`, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/RuleMatchReview.tsx`, tests.
+**Estimated scope:** M.
+
+#### Task 9: Update a matched endorsement
+
+**Description:** In existing mode, a matched endorsement with another title, body, or type is used as it is by default. The person can choose Update. The proposal shows each changed field and how many target rules name the endorsement. The step sends `PATCH /endorsements/{id}` with `replace` on `title`, `body`, and `type` only, then reads back the three fields. A failure after the send is "outcome unknown".
+
+**Acceptance criteria:**
+- [ ] `PATCH /endorsements/{id}` is on the allowlist for dev, labs, and beta only.
+- [ ] The patch never names `identifier`, `insurerId`, or `schemeId`. A test proves it.
+- [ ] The proposal shows the count of target rules that name the endorsement.
+- [ ] The read-back fails the step on any difference in the three fields.
+
+**Verification:**
+- [ ] Tests: `endorsement-update.test.ts`, `allowlist.test.ts`, `import-steps.test.ts`.
+- [ ] Manual check: Nic updates a dev endorsement whose body differs from the bundle.
+
+**Dependencies:** Tasks 1 (probe 4) and 4.
+**Files likely touched:** `src/domain/bundle/endorsement-update.ts` (new), `src/client/library.ts`, `src/client/allowlist.ts`, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/ImportProposal.tsx`, tests.
+**Estimated scope:** M.
+
+### Checkpoint 3: Part A complete
+- [ ] Spec success criteria 1 to 4 pass on dev.
+- [ ] Tests pass, the build is clean.
+
+### Phase 4: Lookups through a file
+
+#### Task 10: Create a large lookup from an uploaded file
+
+**Description:** A held lookup whose joined create body exceeds `LOOKUP_POST_MAX_BYTES` (25 MB) uses the file route: upload the JSON body through `POST /fileuploads/upload`, then `POST /datalookups/fromfile` with the upload ids. On a 400 with "File hasn't finished uploading yet", Assist waits and sends `fromfile` again, up to five times. The read-back compares the columns and the row count. The export panel no longer recommends "Reference only" for a lookup because of its size alone.
+
+**Acceptance criteria:**
+- [ ] `POST /datalookups/fromfile` is on the allowlist for dev, labs, and beta only.
+- [ ] A body at or under the limit uses `POST /datalookups`. A body over it uses the file route. A test covers each side of the limit.
+- [ ] The retry runs only on the "not finished" answer. Any other failure follows the slice 7 rules.
+- [ ] The upload body is the same create body that `POST /datalookups` would get, with every lookup id remapped.
+
+**Verification:**
+- [ ] Tests: `allowlist.test.ts`, `import-steps.test.ts`, the export panel test.
+- [ ] Manual check: Nic imports a lookup above 30 MB on dev.
+
+**Dependencies:** Task 1 (probe 3).
+**Files likely touched:** `src/client/data-lookups.ts`, `src/client/allowlist.ts`, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/ExportPanel.tsx`, tests.
+**Estimated scope:** M.
+
+### Phase 5: Template cases, then the docs
+
+#### Task 11: Pick a template in place of one that the bundle does not hold
+
+**Description:** A template id on a document control, or in a field with other text, that the bundle does not hold now gets a choice in the mapping review: a held template of the bundle for a new scheme, or a template of the target scheme in existing mode. Leaving out the units that need it stays a choice.
+
+**Acceptance criteria:**
+- [ ] The choice lists only held templates (new scheme) or target-scheme templates (existing scheme).
+- [ ] A picked template remaps the id in every slot that names it. A test with offset ids proves it.
+- [ ] With no choice, the units stay blocked, as in slice 7.
+
+**Verification:**
+- [ ] Tests: `mapping.test.ts`, `import-plan.test.ts`.
+- [ ] Manual check: Nic imports a bundle with such an id on dev.
+
+**Dependencies:** None. Task 4 for the existing-scheme list.
+**Files likely touched:** `src/domain/bundle/mapping.ts`, `src/domain/bundle/import-plan.ts`, `src/ui/bundle/MappingReview.tsx`, tests.
+**Estimated scope:** S to M.
+
+#### Task 12: The insurers of held templates
+
+**Description:** The export holds the insurer record of each held template whose insurer is not on the source scheme (slice 7 follow-up 1). The mapping review can then create that insurer or pick one. A bundle from before this task still loads.
+
+**Acceptance criteria:**
+- [ ] The bundle holds each such insurer. The format stays version 1, and `checkBundle` accepts an older bundle.
+- [ ] The mapping review offers create for such an insurer.
+
+**Verification:**
+- [ ] Tests: `templates.test.ts`, `scheme.test.ts`, `manifest.test.ts`, `mapping.test.ts`.
+- [ ] Manual check: Nic exports scheme 2313 on labs and sees the template insurers as "create" on dev.
+
+**Dependencies:** None.
+**Files likely touched:** `src/domain/bundle/templates.ts`, `src/domain/bundle/scheme.ts`, `src/domain/bundle/types.ts`, `src/domain/bundle/mapping.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 13: The type of a refused template file
+
+**Description:** When the template step would refuse a file because its extension differs from the template type, the proposal says why. When the file is a PDF, DOC, or DOCX file, the person can set the type to that of the file. The create then sends that type. Otherwise the person leaves it out.
+
+**Acceptance criteria:**
+- [ ] The choice shows only when the file extension is one of PDF, DOC, or DOCX.
+- [ ] The create sends the chosen type, and the attach succeeds in a test with the matching extension.
+- [ ] The proposal and the result name the type change.
+
+**Verification:**
+- [ ] Tests: `import-plan.test.ts`, `import-steps.test.ts`.
+- [ ] Manual check: Nic imports a template whose file and type differ.
+
+**Dependencies:** None.
+**Files likely touched:** `src/domain/bundle/import-plan.ts`, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/ImportProposal.tsx`, tests.
+**Estimated scope:** S.
+
+#### Task 14: Source ids in template files
+
+**Description:** Code reads the text of each held DOCX file (its XML parts, through `fflate`) and each QSD file. It finds the id tokens that the slot code reads, such as `RISKGROUP_ID_<id>` and `Commission_<id>`. A token whose id has a target id, and that is whole in one XML text node, is mapped: the proposal shows the change, and the template step uploads the changed file. Any other token gets a warning that names the template, the token, and the reason. DOC and PDF files are not read, and the proposal says so.
+
+**Acceptance criteria:**
+- [ ] A token in one text node is mapped. A token split across runs gets a warning and no change.
+- [ ] A token with no target id gets a warning and no change.
+- [ ] The changed DOCX file opens as a zip with the same parts, and only the mapped text differs.
+- [ ] The proposal lists each DOC and PDF template as not checked.
+
+**Verification:**
+- [ ] Tests: `template-ids.test.ts` with synthetic DOCX and QSD fixtures, `import-steps.test.ts`.
+- [ ] Manual check: Nic imports a DOCX template that holds a risk-group id, and opens the generated document.
+
+**Dependencies:** Task 6 for risk-group ids in existing mode. Works with slice 7 ids for a new scheme.
+**Files likely touched:** `src/domain/bundle/template-ids.ts` (new), `src/domain/bundle/import-plan.ts`, `src/ui/bundle/import-steps.ts`, tests and fixtures.
+**Estimated scope:** M.
+
+### Checkpoint 4
+- [ ] Spec success criteria 5 to 7 pass on dev.
+- [ ] Tests pass, the build is clean.
+
+#### Task 15: The docs
+
+**Description:** Update the slice 10 row of the brief with a link to the spec. Add the spec and the plan to `docs/index.md`. Record each Core fact that the probes found. Move the spec and the plan to `docs/specs/done/` when Nic signs off the slice.
+
+**Acceptance criteria:**
+- [ ] The brief and the index link the spec and the plan.
+- [ ] `docs/favro-map.json` is committed with the doc change.
+
+**Dependencies:** Checkpoint 4.
+**Files likely touched:** `docs/rewrite-brief.md`, `docs/index.md`, `docs/favro-map.json`.
+**Estimated scope:** XS.
+
+### Checkpoint: Complete
+- [ ] Every success criterion of the spec is met.
+- [ ] Tests pass offline. No test calls SchemeServe.
+
+## Found in the probes
+
+Nic records the result of each probe of Task 1 here.
+
+## Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| The rule PATCH path form fails on Core. | High for Task 8 | Probe 1 first. If it fails, Replace waits for R2, and Task 8 becomes a Core request. |
+| FileUploadsApi refuses a JSON file. | High for Task 10 | Probe 3 first. If it fails, Part B becomes a Core request. |
+| Two equal rules on the target. | Medium | Pair one to one in priority order, and show each pair. |
+| The rule read on a large target scheme is slow. | Medium | The list route for all rules. The re-read by id only for matched rules. The Core request for a bulk rule read. |
+| `import-plan.ts` and `import-steps.ts` grow further. | Medium | New logic in new pure modules. The review checks the size of each change to these two files. |
+
+## Open questions
+
+None.
