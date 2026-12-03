@@ -729,6 +729,153 @@
   "sequentialId": 9313,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9313"
  },
+ "task:slice-10-copy-gaps-plan.md#1": {
+  "cardId": "72eaf499868b13f1a2034e97",
+  "column": null,
+  "deps": [],
+  "hash": "7ad5d3b32f7352ce",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9626,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9626"
+ },
+ "task:slice-10-copy-gaps-plan.md#10": {
+  "cardId": "cfac5fd93cd3643102adbb81",
+  "column": null,
+  "deps": [],
+  "hash": "fa4f355ce7e30771",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9635,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9635"
+ },
+ "task:slice-10-copy-gaps-plan.md#11": {
+  "cardId": "140ff0704bca2442f27c866b",
+  "column": null,
+  "deps": [
+   "task:slice-10-copy-gaps-plan.md#4"
+  ],
+  "hash": "3ce667eb8ea5902d",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9636,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9636"
+ },
+ "task:slice-10-copy-gaps-plan.md#12": {
+  "cardId": "9cf2ad0c43ac86a942c7f00d",
+  "column": null,
+  "deps": [],
+  "hash": "0ff1aa8441aa0f28",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9637,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9637"
+ },
+ "task:slice-10-copy-gaps-plan.md#13": {
+  "cardId": "227fb8e4739fb8c1ff346b23",
+  "column": null,
+  "deps": [],
+  "hash": "8b8992e762f1a442",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9638,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9638"
+ },
+ "task:slice-10-copy-gaps-plan.md#14": {
+  "cardId": "536956ec56dbf8db8ef71cdf",
+  "column": null,
+  "deps": [
+   "task:slice-10-copy-gaps-plan.md#6"
+  ],
+  "hash": "89a5dfedd4590584",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9639,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9639"
+ },
+ "task:slice-10-copy-gaps-plan.md#15": {
+  "cardId": "6b640ebf706ae27d63bee071",
+  "column": null,
+  "deps": [
+   "task:slice-10-copy-gaps-plan.md#14"
+  ],
+  "hash": "3057cc9680ac3cdb",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9640,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9640"
+ },
+ "task:slice-10-copy-gaps-plan.md#2": {
+  "cardId": "b417b7ef8eddaa0e7abee360",
+  "column": null,
+  "deps": [],
+  "hash": "0ac194d490583057",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9627,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9627"
+ },
+ "task:slice-10-copy-gaps-plan.md#3": {
+  "cardId": "87c8373cdb4fbc68bdfc88fa",
+  "column": null,
+  "deps": [],
+  "hash": "a2ef33ccb3e3527c",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9628,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9628"
+ },
+ "task:slice-10-copy-gaps-plan.md#4": {
+  "cardId": "8e842fc1729fe3eb201d1f6b",
+  "column": null,
+  "deps": [],
+  "hash": "7af170658c3a739a",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9629,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9629"
+ },
+ "task:slice-10-copy-gaps-plan.md#5": {
+  "cardId": "4127190cb6b041cdfd9805ce",
+  "column": null,
+  "deps": [
+   "task:slice-10-copy-gaps-plan.md#4"
+  ],
+  "hash": "c9f71c2bba72f79f",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9630,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9630"
+ },
+ "task:slice-10-copy-gaps-plan.md#6": {
+  "cardId": "2d739f0eff1a96c321561be2",
+  "column": null,
+  "deps": [
+   "task:slice-10-copy-gaps-plan.md#4"
+  ],
+  "hash": "d179e7edc3144b15",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9631,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9631"
+ },
+ "task:slice-10-copy-gaps-plan.md#7": {
+  "cardId": "04695679bc1db63c6faf5916",
+  "column": null,
+  "deps": [
+   "task:slice-10-copy-gaps-plan.md#4"
+  ],
+  "hash": "c60c2410bc3ff881",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9632,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9632"
+ },
+ "task:slice-10-copy-gaps-plan.md#8": {
+  "cardId": "de4c5c84358b3414fff802d2",
+  "column": null,
+  "deps": [],
+  "hash": "4c69f035ffead7da",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9633,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9633"
+ },
+ "task:slice-10-copy-gaps-plan.md#9": {
+  "cardId": "6adfb47078702759a3a4f7c0",
+  "column": null,
+  "deps": [],
+  "hash": "a053854b67a588a0",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9634,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9634"
+ },
  "task:slice-2-scheme-edit-plan.md#1": {
   "cardId": "389e43eb7771db9a99e8e87f",
   "column": "Done",

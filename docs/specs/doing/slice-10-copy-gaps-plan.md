@@ -9,7 +9,7 @@ timestamp: 2026-12-03T00:00:00Z
 
 # Plan: Slice 10, copy gaps
 
-Status: draft for Nic's review, 2026-12-03.
+Status: approved by Nic, 2026-12-03.
 Spec: [Slice 10, copy gaps](slice-10-copy-gaps.md). The plan of record is this file. `/build` reads it directly.
 Design: no artboards. The new reviews use the existing parts of the import panel and the mapping review. After Checkpoint 2, Nic decides whether a Claude Design brief is needed.
 
@@ -155,7 +155,7 @@ Probes:
 - [ ] Tests: `target-scheme.test.ts`, `import-map.test.ts`, `import-plan.test.ts`, `later-batch.test.ts`.
 - [ ] Manual check: Nic imports a rules-only bundle of a labs scheme into a similar dev scheme, where every question name matches.
 
-**Dependencies:** None. Builds on slice 7 Task 12.
+**Dependencies:** None. It builds on the later-batch path of slice 7.
 **Files likely touched:** `src/domain/bundle/target-scheme.ts` (new), `src/domain/bundle/import-map.ts`, `src/domain/bundle/later-batch.ts`, `src/domain/bundle/import-plan.ts`, `src/ui/bundle/ImportPanel.tsx`, tests.
 **Estimated scope:** M to L. If it grows past 5 files of logic, split the target read (4a) from the plan mode (4b).
 
@@ -233,7 +233,7 @@ Probes:
 - [ ] Tests: `rule-match.test.ts`, `allowlist.test.ts`, `import-steps.test.ts`.
 - [ ] Manual check: Nic replaces a dev rule whose test value differs from the bundle, and reads it in the rules view.
 
-**Dependencies:** Tasks 1 (probe 1) and 7.
+**Dependencies:** Task 1, Task 7. Task 1 gives probe 1.
 **Files likely touched:** `src/client/rules.ts`, `src/client/allowlist.ts`, `src/domain/bundle/rule-match.ts`, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/RuleMatchReview.tsx`, tests.
 **Estimated scope:** M.
 
@@ -251,7 +251,7 @@ Probes:
 - [ ] Tests: `endorsement-update.test.ts`, `allowlist.test.ts`, `import-steps.test.ts`.
 - [ ] Manual check: Nic updates a dev endorsement whose body differs from the bundle.
 
-**Dependencies:** Tasks 1 (probe 4) and 4.
+**Dependencies:** Task 1, Task 4. Task 1 gives probe 4.
 **Files likely touched:** `src/domain/bundle/endorsement-update.ts` (new), `src/client/library.ts`, `src/client/allowlist.ts`, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/ImportProposal.tsx`, tests.
 **Estimated scope:** M.
 
@@ -275,7 +275,7 @@ Probes:
 - [ ] Tests: `allowlist.test.ts`, `import-steps.test.ts`, the export panel test.
 - [ ] Manual check: Nic imports a lookup above 30 MB on dev.
 
-**Dependencies:** Task 1 (probe 3).
+**Dependencies:** Task 1. Task 1 gives probe 3.
 **Files likely touched:** `src/client/data-lookups.ts`, `src/client/allowlist.ts`, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/ExportPanel.tsx`, tests.
 **Estimated scope:** M.
 
@@ -294,7 +294,7 @@ Probes:
 - [ ] Tests: `mapping.test.ts`, `import-plan.test.ts`.
 - [ ] Manual check: Nic imports a bundle with such an id on dev.
 
-**Dependencies:** None. Task 4 for the existing-scheme list.
+**Dependencies:** None for a new scheme. Task 4 for the list of target-scheme templates in existing mode.
 **Files likely touched:** `src/domain/bundle/mapping.ts`, `src/domain/bundle/import-plan.ts`, `src/ui/bundle/MappingReview.tsx`, tests.
 **Estimated scope:** S to M.
 
@@ -345,7 +345,7 @@ Probes:
 - [ ] Tests: `template-ids.test.ts` with synthetic DOCX and QSD fixtures, `import-steps.test.ts`.
 - [ ] Manual check: Nic imports a DOCX template that holds a risk-group id, and opens the generated document.
 
-**Dependencies:** Task 6 for risk-group ids in existing mode. Works with slice 7 ids for a new scheme.
+**Dependencies:** Task 6, for risk-group ids in existing mode. It works with slice 7 ids for a new scheme.
 **Files likely touched:** `src/domain/bundle/template-ids.ts` (new), `src/domain/bundle/import-plan.ts`, `src/ui/bundle/import-steps.ts`, tests and fixtures.
 **Estimated scope:** M.
 
@@ -361,7 +361,7 @@ Probes:
 - [ ] The brief and the index link the spec and the plan.
 - [ ] `docs/favro-map.json` is committed with the doc change.
 
-**Dependencies:** Checkpoint 4.
+**Dependencies:** Task 14 and Checkpoint 4.
 **Files likely touched:** `docs/rewrite-brief.md`, `docs/index.md`, `docs/favro-map.json`.
 **Estimated scope:** XS.
 
