@@ -366,6 +366,7 @@ the rules view is slice 3, and the insurer work is a slice of its own.
 On 2026-11-27 Nic joined slices 5 and 6 as slice 5, with ingestion first.
 On 2026-11-27 Nic also made slice 7 the scheme export and import, and cut slices 9 and 10 to what it leaves.
 On 2026-12-03 Nic dropped slice 9 because of the auth and security issues of a read from a second environment. The bundle compare is part of slice 11. The numbers of the later slices stay.
+On 2026-12-03 Nic added slice 2a for the feedback of the first user who is not an AdmSuperUser.
 Each slice ends with a feature that Nic can use in the UI on dev.
 Scheme work and case work alternate, so the product joins up early.
 
@@ -374,6 +375,7 @@ Scheme work and case work alternate, so the product joins up early.
 | 0. Skeleton | The package in Workers repo form. Worker and React shell. Both sign-in modes. The session and environment binding. The model adapter with a fake. The proposal contract and the workspace frame. A deploy to dev by copy. | Everything depends on it. |
 | 1. Domain library | A new, small library built from Core's contract: question-set types, the parser, the name index, and the first checks. It is not a port of the experiment's code. In the UI: open a scheme and see its pages, questions, and check results as context. No writes. Also E1, the evaluation of one change, which gates slice 2. | Needs no model in the UI. Gives the first thing to test in the UI. Later slices add operations and checks as they need them. |
 | 2. Scheme edit | The apply and diff pipeline with its first operations, on the one-change shape from E1. Load a question set, propose one change, Confirm, read back, Publish. | The loop that ran on dev first. Nic moved apply and diff here from slice 1 on 2026-11-25, because slice 1 has no operation. |
+| 2a. Feedback from user | Fix what James found on dev on 2026-12-03: coverage of multi-page columns and a column update, the list of planned changes, the history lines, the context refresh, the previous proposal, the model time, the rules check of two document rules, the import page, the session warning, the layout, Clarity, and R9. See [the spec](specs/doing/slice-2a-feedback-from-user.md). | Most items are slice 2 follow-ups. The first user outside the build team found them. |
 | 3. Rules view and rule test | Every rule of a scheme in one view, with the checks. Then open a case, read-only, and test the rules on it. | The underwriters' first two requests. Needs only reads, so it also works on live. |
 | 4. Case status | Find a case. Show its records and answers as context. Then one status change with read-back. | The smallest full case loop. Slice 3 already opens a case. |
 | 5. Ingestion and quotes | A text submission mapped to answers, with the facts review and a dry run by Core's validation. Then a new business quote, the file attach, an adjustment, and a renewal, each after one Confirm. Then PDF and DOCX. E3 gates the model. See [the spec](specs/doing/slice-5-ingestion-and-quotes.md). | Closes the gap the experiment never closed. Nic joined the old slices 5 and 6 on 2026-11-27, with ingestion first. |

@@ -202,6 +202,12 @@
   "sequentialId": 9324,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe/fbe63216c6211c36c3aba52f?card=Sch-9324"
  },
+ "slice:2a": {
+  "cardId": "c60477b0989cb73112d455ed",
+  "parent": "Sch-9288",
+  "sequentialId": 9624,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9624"
+ },
  "slice:3": {
   "cardId": "e2db707101760a8be1cbd82d",
   "sequentialId": 9351,
@@ -336,6 +342,15 @@
   "path": "docs/specs/done/slice-2-scheme-edit.md",
   "sequentialId": 9325,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9325"
+ },
+ "spec:slice-2a-feedback-from-user.md": {
+  "cardId": "62648194b0b21baa917b29ef",
+  "column": "Doing",
+  "deps": [],
+  "hash": "5603d6cb5d191164",
+  "path": "docs/specs/doing/slice-2a-feedback-from-user.md",
+  "sequentialId": 9625,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9625"
  },
  "spec:slice-3-rules-view.md": {
   "cardId": "c200c02ef51a5c43225044e6",
