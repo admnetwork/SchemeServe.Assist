@@ -310,6 +310,15 @@
   "sequentialId": 9622,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9622"
  },
+ "spec:slice-11-build-from-specification.md": {
+  "cardId": "d2598c8a525ad4d5499e44e6",
+  "column": "Doing",
+  "deps": [],
+  "hash": "d4e4dcfc034d1107",
+  "path": "docs/specs/doing/slice-11-build-from-specification.md",
+  "sequentialId": 9623,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9623"
+ },
  "spec:slice-12-rating-generator.md": {
   "cardId": "74fe4404c5b072b112f0ecff",
   "column": null,

@@ -365,6 +365,7 @@ Nic approved this order on 2026-11-25, including the two changes after his note 
 the rules view is slice 3, and the insurer work is a slice of its own.
 On 2026-11-27 Nic joined slices 5 and 6 as slice 5, with ingestion first.
 On 2026-11-27 Nic also made slice 7 the scheme export and import, and cut slices 9 and 10 to what it leaves.
+On 2026-12-03 Nic dropped slice 9 because of the auth and security issues of a read from a second environment. The bundle compare is part of slice 11. The numbers of the later slices stay.
 Each slice ends with a feature that Nic can use in the UI on dev.
 Scheme work and case work alternate, so the product joins up early.
 
@@ -379,9 +380,8 @@ Scheme work and case work alternate, so the product joins up early.
 | 6. None | The old slice 6 is part of slice 5. The numbers of the later slices stay. | - |
 | 7. Scheme export and import | Export a whole scheme or a cut by kind, risk group, or insurer to files, signed in to the source environment only. Import the files on dev, labs, or beta as a new scheme, with insurers created or mapped. No second sign-in. See [the spec](specs/doing/slice-7-scheme-export-import.md). Manual twins, one change across schemes, and the starter rule set move to a later slice. | The bulk move for a new product, and the only route today to give a scheme a new insurer. Nic changed this row on 2026-11-27. |
 | 8. Insurer across schemes | Add an insurer to many schemes by copy from another insurer. The panel view and the comparison come later. | A client does this by hand now. A small copy with an id mapping, before the large one. |
-| 9. Compare | Compare and specification export. A compare reads two bundles, or a bundle and an open scheme. The read from another environment is removed. | Deterministic. It is the measure for later slices. |
 | 10. Copy gaps | What slice 7 leaves: rating lookups over the size limit, the template cases that slice 7 blocks, and import into an existing scheme. | Slice 7 does the main copy. Needs contract answers first. |
-| 11. Build from specification | Sliced build with coverage checks. A deterministic import for Acturis data-capture workbooks. | The hardest model work. Needs slice 9 to measure it. |
+| 11. Build from specification | A bulk endorsement load from a readable endorsement file. Sliced build with coverage checks. A deterministic import for Acturis data-capture workbooks. A bundle compare. See [the spec](specs/doing/slice-11-build-from-specification.md). | The hardest model work. Measures with a slice 7 bundle of a finished scheme. |
 | 12. Gaps and rating | Close gaps on top of slices 7 to 11. The rating generator: rating drafts from Core's rating model, with real ratings as examples, a check by Core's convert route, and a draft rating written after Confirm. See [the stub](specs/idea/slice-12-rating-generator.md). | Composition of earlier slices. Core and database access make the rating draft much better than the experiment's CSV draft. |
 | 13. The rest | Synthetic submissions, voice, action routing. The "Get quote" link after Publish, from the Mono editor review, moved here from the old slice 5. | Isolated. Buttons are enough until then. |
 | Maybe. Page and risk group edit modes | Edit pages and risk groups in place, as the Mono question set editor does. See [Question Set Editor Review](question-set-editor-review.md). | Only if time allows. Nic's choice on 2026-11-26. |

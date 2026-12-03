@@ -56,7 +56,7 @@ These are candidates. The spec for this slice chooses from them.
 ## Relation to other slices
 
 - Slice 12, "Gaps and rating", holds this work. Nic first placed it after slice 13, then kept it in slice 12 on 2026-11-26.
-- Slice 9, read and compare, gives the measure. Slice 11, build from specification, gives the slicing.
+- The bundle compare of slice 11 gives the measure. Slice 11, build from specification, also gives the slicing. Slice 9 was dropped on 2026-12-03.
 - The [Panel of insurers](../../rewrite-brief.md#the-panel-of-insurers) row "Rating file: upload contract not yet read" is answered in part by the routes above.
 
 ## Queries for Nic to run
