@@ -402,7 +402,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   const personLeft = new Set(edits.leftOutUnits);
   const namedByKept = (key: string) =>
     [...units.values()].some((unit) => !personLeft.has(unit.key) && (unit.insurers.includes(key) || unit.otherInsurers.some((item) => item.key === key)));
-  const templateInsurers = templateInsurerCreates(manifest, byKey, namedByKept);
+  const templateInsurers = templateInsurerCreates(manifest, byKey, namedByKept, (key) => later !== undefined && inMap(key) !== undefined);
   const templateInsurerKeySet = templateInsurerKeys(manifest);
   for (const { key, name } of templateInsurers) units.set(`insurer:${key}`, { key: `insurer:${key}`, label: `Insurer ${name}`, kind: "insurer", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
   const targetIds = new Set(insurers.flatMap(({ target }) => (target ? [target.id] : [])));
