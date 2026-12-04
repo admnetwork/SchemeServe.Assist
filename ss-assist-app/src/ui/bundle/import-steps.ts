@@ -31,6 +31,7 @@ import { addDoneBatch, addEntry, entryOf, type ImportMap, type ImportMapEntry } 
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
+import { rewriteQuestionNames } from "../../domain/bundle/question-map";
 import { templateInsurerKeys } from "../../domain/bundle/template-insurers";
 import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/remap";
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
@@ -1312,7 +1313,9 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       const remapped = remapRecord(record, mapResolver(map));
       if (!remapped.ok) return tally.outcome({ state: "failed", reason: STEP_TEXT.ruleBlocked(label, remapped.blocked) });
       // The rule belongs to the new scheme. The export keeps schemeId with a slot, so remap gave the same id.
-      const body: Json = { ...(isObject(remapped.body) ? remapped.body : {}), schemeId: scheme.targetId };
+      // Slice 10 Task 5: in existing mode a mapped question name changes in the QuestionName parameters only.
+      const renamed = rewriteQuestionNames(remapped.body, plan.questions?.map ?? {});
+      const body: Json = { ...(isObject(renamed) ? renamed : {}), schemeId: scheme.targetId };
       const compare = (id: number, read: unknown) => {
         const matches = sameRule(body, read);
         tally.row(shown, ruleShape(body), ruleShape(read), matches);

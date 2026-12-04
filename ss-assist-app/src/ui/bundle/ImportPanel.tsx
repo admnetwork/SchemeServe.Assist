@@ -12,6 +12,7 @@ import { and, buildImportPlan, importProposal, NO_EDITS, type ImportEdits, type 
 import { laterScheme } from "../../domain/bundle/later-batch";
 import { SETTINGS_ACCESS_TEXT, settingsChoiceNeeded } from "../../domain/bundle/settings-access";
 import { existingTargetOf, isExistingTarget } from "../../domain/bundle/target-scheme";
+import { withQuestionName } from "../../domain/bundle/question-map";
 import { TargetChoice, type TargetMode } from "./TargetChoice";
 import type { TargetChooser } from "./useTargetScheme";
 import { bundleRecords, reviewMappings, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
@@ -19,6 +20,7 @@ import { mappedRiskGroups, riskGroupItems } from "../../domain/bundle/risk-group
 import { validateProposal } from "../../domain/validate-proposal";
 import { IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
 import { blockedText, MappingReview } from "./MappingReview";
+import { QuestionMapReview } from "./QuestionMapReview";
 import type { MappingRead } from "./useMapping";
 import { WorkingLine } from "../parts/WorkingLine";
 import type { ImportMap } from "../../domain/bundle/import-map";
@@ -773,6 +775,15 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: given
             </button>
           )}
         </div>
+      )}
+      {plan?.questions && targetScheme && (
+        <QuestionMapReview
+          schemeId={targetScheme.schemeId}
+          rows={plan.questions.rows}
+          published={targetScheme.published ?? []}
+          onMap={(name, to) => setEdits(withQuestionName(edits, name, to))}
+          onLeaveOut={(keys) => setEdits({ ...edits, leftOutUnits: [...new Set([...edits.leftOutUnits, ...keys])] })}
+        />
       )}
       {plan && targetInsurers && (
         <ImportProposal

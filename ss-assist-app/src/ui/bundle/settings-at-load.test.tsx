@@ -8,8 +8,10 @@ import type { ImportPlan } from "../../domain/bundle/import-plan";
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { mappingKey } from "../../domain/bundle/mapping";
 import { SETTINGS_ACCESS_TEXT, WITHOUT_SETTINGS_CODE } from "../../domain/bundle/settings-access";
+import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { unitKeyText, type Manifest } from "../../domain/bundle/types";
 import { ImportPanel } from "./ImportPanel";
+import { TARGET_CHOICE_TEXT } from "./TargetChoice";
 
 // Slice 10 Task 3: the role check at load. A session outside AdmSuperUsers that loads a new-scheme bundle with scheme
 // settings sees the message before "Map to", and can choose to create the scheme without its settings. Synthetic data.
@@ -49,9 +51,14 @@ function runner(map?: ReturnType<typeof emptyImportMap>) {
   };
 }
 
-type Options = { manifest?: Manifest; settingsReadable?: boolean; ready?: boolean; onBuilt?: (plan: ImportPlan) => void; map?: ReturnType<typeof emptyImportMap> };
+// A fake target chooser with the read of the existing target scheme (slice 10 Task 4).
+function chooser() {
+  return { search: { status: "idle" as const }, read: { status: "ready" as const, schemeId: TARGET_SCHEME_ID, target: TARGET_SCHEME }, find: async () => {}, readScheme: async () => {} };
+}
 
-function panel({ manifest = WITH_SETTINGS, settingsReadable = false, ready = false, onBuilt, map, state = stateOf(manifest) }: Options & { state?: ReturnType<typeof stateOf> } = {}): ReactElement {
+type Options = { manifest?: Manifest; settingsReadable?: boolean; ready?: boolean; onBuilt?: (plan: ImportPlan) => void; map?: ReturnType<typeof emptyImportMap>; target?: ReturnType<typeof chooser> };
+
+function panel({ manifest = WITH_SETTINGS, settingsReadable = false, ready = false, onBuilt, map, target, state = stateOf(manifest) }: Options & { state?: ReturnType<typeof stateOf> } = {}): ReactElement {
   return (
     <ImportPanel
       environment="dev"
@@ -66,6 +73,7 @@ function panel({ manifest = WITH_SETTINGS, settingsReadable = false, ready = fal
       settingsReadable={settingsReadable}
       {...(onBuilt ? { onBuilt } : {})}
       runner={runner(map) as never}
+      {...(target ? { target } : {})}
     />
   );
 }
@@ -106,6 +114,17 @@ describe("The role check at load (slice 10 Task 3)", () => {
 
   it("shows no message for a later batch, which adds to the scheme of the import map and runs no scheme step", () => {
     renderPanel({ map: laterMap() });
+    expect(screen.queryByLabelText(SETTINGS_ACCESS_TEXT.choose)).toBeNull();
+  });
+
+  // The merge of Task 3 and Task 4 passes the existing mode to settingsChoiceNeeded. An import into an existing scheme
+  // runs no scheme step, so it writes no setting.
+  it("shows no message in existing mode, for a session outside AdmSuperUsers and a bundle with settings", () => {
+    // No import map: the load is not a later batch, so only the existing mode takes the message away.
+    renderPanel({ target: chooser() });
+    expect(screen.getByText(SETTINGS_ACCESS_TEXT.load(3))).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: TARGET_CHOICE_TEXT.existingScheme }));
+    expect(screen.queryByText(SETTINGS_ACCESS_TEXT.load(3))).toBeNull();
     expect(screen.queryByLabelText(SETTINGS_ACCESS_TEXT.choose)).toBeNull();
   });
 
