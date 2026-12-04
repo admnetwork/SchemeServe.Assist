@@ -361,6 +361,14 @@ describe("buildManifest", () => {
     expect(result).toEqual({ ok: false, problems: [problem] });
   });
 
+  it("keeps the insurers of held templates with their known fields only, and gives none for a scheme with none (slice 10 Task 12)", async () => {
+    const plain = input();
+    const other = { sourceId: 9, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null };
+    const { manifest } = await built({ scheme: { ...plain.scheme, templateInsurers: [{ ...other, createdById: 70808 } as typeof other] } });
+    expect(manifest.scheme.templateInsurers).toEqual([other]);
+    expect((await built()).manifest.scheme).not.toHaveProperty("templateInsurers");
+  });
+
   it("records the batch limits of the export in the manifest", async () => {
     const limits = { maxRules: 3, maxBytes: 4096, maxLookupRows: 10 };
     const result = await buildManifest(input({ limits }));

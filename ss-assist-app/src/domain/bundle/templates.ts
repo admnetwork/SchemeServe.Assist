@@ -1,4 +1,4 @@
-import type { BundleRecord, SourceIdSlot } from "./types";
+import type { BundleRecord, SourceId, SourceIdSlot } from "./types";
 
 // The records of document templates in a bundle. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 13.
 // Source: ../SchemeServe.Core at e4dafc793. DTA is SchemeServe.DocumentTemplatesApi.
@@ -133,6 +133,14 @@ export function templateRecord({ documentTemplateId, record, file }: TemplateRea
   if (isPositiveInteger(body.schemeId)) slots.push({ path: "schemeId", idKind: "scheme", sourceId: body.schemeId });
   if (isPositiveInteger(body.insurerId)) slots.push({ path: "insurerId", idKind: "insurer", sourceId: body.insurerId });
   return { unit: { kind: "template", sourceId: documentTemplateId }, sourceIds: slots, body };
+}
+
+// Slice 10 Task 12: the insurer of each template that is not an insurer of the scheme, once each, in id order. Insurer 0
+// means any insurer, so it is not one. The export reads the record of each, so that import can create the insurer.
+export function templateInsurerIds<T extends { insurerId: number }>(templates: readonly T[], schemeInsurers: readonly SourceId[]): number[] {
+  const onScheme = new Set<SourceId>(schemeInsurers);
+  const ids = new Set(templates.map(({ insurerId }) => insurerId).filter((id) => isPositiveInteger(id) && !onScheme.has(id)));
+  return [...ids].sort((a, b) => a - b);
 }
 
 // The file extension of each template type. Core sets the extension of a template from its type on create

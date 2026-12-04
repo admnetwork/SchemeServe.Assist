@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import { listDataLookups, readDataLookup } from "../../client/data-lookups";
-import { listSchemeInsurerRecords, type InsurerRecord } from "../../client/insurers";
+import { listSchemeInsurerRecords, readInsurerRecord, type InsurerRecord } from "../../client/insurers";
 import { documentTemplatesPath, endorsementLibraryPath, getDocumentTemplates, getEndorsementRecords, readTemplate } from "../../client/library";
 import { pacedReads, READ_RETRIES, ReadStoppedError, type RetryReason } from "../../client/retry";
 import { getRule, getRules, rulesPath } from "../../client/rules";
@@ -26,6 +26,7 @@ import {
   type UnreadTemplate,
 } from "../../domain/bundle/scheme";
 import { schemeRecord } from "../../domain/bundle/scheme-record";
+import { templateInsurerIds } from "../../domain/bundle/templates";
 import { DEFAULT_HISTORIC_CUT, historicLeftOut, type HistoricCut, type HistoricItem } from "../../domain/bundle/historic";
 import { BundleChangedError, bundleDownloads, recommendShape, type BundleShape } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
@@ -74,6 +75,7 @@ export const EXPORT_TEXT = {
   templatesIncomplete:
     "Assist could not read every document template of the scheme. SchemeServe reported more templates than Assist could read. Assist made no file.",
   templateUnreadable: "Assist could not read a document template from SchemeServe.",
+  templateInsurerUnreadable: "Assist could not read the insurer of a document template from SchemeServe.",
   badLimits: "The batch limits are not whole numbers from 1. Assist made no file.",
   changed: "A batch file no longer has the hash that the manifest lists. Read the scheme again. Assist gave no further file.",
 } as const;
@@ -188,6 +190,10 @@ function lookupIdText(lookupId: number): string {
 // The id of the template whose read failed.
 function templateIdText(templateId: number): string {
   return `The read stopped at template ${templateId}.`;
+}
+
+function insurerIdText(insurerId: number): string {
+  return `The read stopped at insurer ${insurerId}.`;
 }
 
 function ended(kind: ApiFailureKind | "incomplete" | "stopped"): boolean {
@@ -468,6 +474,30 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       }
       if (!isCurrent()) return { kind: "dropped" };
 
+      // Slice 10 Task 12: the record of each insurer of a template that is not on the scheme, so that import can create
+      // it. Only the templates that Assist read with their file: no cut can hold another one. The cut can change after
+      // the read with no new read (a historic template put back), so the read is not limited to the first cut.
+      // An insurer that SchemeServe did not find or refused, or that is not in the form that Assist expects, goes with no
+      // record. Its templates still go, and the mapping review offers only a pick for it.
+      const templateInsurers: BundleInsurer[] = [];
+      if (kinds.includes("templates") && templates !== undefined) {
+        const readable = templates.filter(({ documentTemplateId }) => typeof templateReads.get(documentTemplateId) === "object");
+        const ids = templateInsurerIds(readable, insurers.data.map(({ insurerId }) => insurerId));
+        for (const insurerId of ids) {
+          if (!isCurrent()) return { kind: "dropped" };
+          const result = await readInsurerRecord(api, insurerId);
+          if (result.ok) templateInsurers.push(toBundleInsurer(result.data));
+          else if (result.kind === "bad-path" || result.kind === "bad-json" || (result.kind === "http" && (result.status === 403 || result.status === 404))) continue;
+          else if (ended(result.kind)) return { kind: "session-ended" };
+          else return { kind: "failed", reason: failureReason(`${EXPORT_TEXT.templateInsurerUnreadable} ${insurerIdText(insurerId)}`, result.kind, result.status) };
+        }
+        if (ids.length > 0) {
+          const records = templateInsurers.map(({ sourceId, name }) => ({ id: Number(sourceId), name }));
+          sources.push({ id: "export-template-insurers", name: "Insurers of templates, not on the scheme", environment, path: "/insurers/{id}", readAt, size: { insurers: templateInsurers.length }, records });
+        }
+      }
+      if (!isCurrent()) return { kind: "dropped" };
+
       const record = scheme.data;
       const schemeName = typeof record.name === "string" ? record.name : "";
       const input: ExportRead["input"] = {
@@ -483,6 +513,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         lookupNames: new Map(lookupList.data.map(({ dataLookupId, displayName }) => [dataLookupId, displayName])),
         templates,
         templateReads,
+        templateInsurers,
       };
       const cut: ExportCut = { ...NO_CUT, limits: lastLimits.current };
       const built = await build(input, cut);

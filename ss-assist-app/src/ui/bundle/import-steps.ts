@@ -30,6 +30,7 @@ import { addDoneBatch, addEntry, entryOf, type ImportMap, type ImportMapEntry } 
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
+import { templateInsurerKeys } from "../../domain/bundle/template-insurers";
 import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/remap";
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
 import type { QuestionSet } from "../../domain/question-set/types";
@@ -395,10 +396,13 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // A matched insurer that the person removed from the new scheme, or that is not on the scheme of a later batch, does
   // not join the map, so that no step can use it (review R3 of Task 12).
   const removedKeys = new Set(plan.removedInsurers.map(({ key }) => key));
+  // Slice 10 Task 12: an insurer of held templates is never on the scheme, and only templates keep it in a later batch.
+  const templateInsurers = templateInsurerKeys(manifest);
   for (const mapping of review.mappings) {
     if (mapping.state !== "matched" || !mapping.target || (mapping.idKind !== "insurer" && mapping.idKind !== "lookup")) continue;
     if (mapping.idKind === "insurer" && mapping.sourceId === 0) continue;
-    if (mapping.idKind === "insurer" && (removedKeys.has(mapping.key) || (plan.later?.insurers && !plan.later.insurers.includes(mapping.target.id)))) continue;
+    const offScheme = plan.later?.insurers && !plan.later.insurers.includes(mapping.target.id) && !templateInsurers.has(mapping.key);
+    if (mapping.idKind === "insurer" && (removedKeys.has(mapping.key) || offScheme)) continue;
     const found = entryOf(prepared, mapping.key);
     if (found && found.targetId !== mapping.target.id) return { ok: false, reason: STEP_TEXT.matchedChanged(`${mapping.idKind} ${mapping.name || String(mapping.sourceId)}`) };
     prepared = addEntry(prepared, { key: mapping.key, idKind: mapping.idKind, sourceId: mapping.sourceId, name: mapping.name, targetId: mapping.target.id, how: "matched" });
@@ -495,7 +499,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const insurersStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     const tally = new Tally();
-    const creates = plan.insurers.filter((insurer) => insurer.create && !leftOut.has(`insurer:${insurer.key}`) && want(insurer.key));
+    // Slice 10 Task 12: the insurers of held templates too. The scheme step does not add them to the new scheme.
+    const creates = [...plan.insurers, ...(plan.templateInsurers ?? [])].filter((insurer) => insurer.create && !leftOut.has(`insurer:${insurer.key}`) && want(insurer.key));
     progress(step, 0, creates.length);
     for (const [at, insurer] of creates.entries()) {
       const mapping = byKey.get(insurer.key);

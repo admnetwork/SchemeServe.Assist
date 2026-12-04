@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BLOCKED_UNITS, extraRule, keyOf, MANIFEST, OFFSET, plan, RESOLVING, TEMPLATE_31_BODY, variantPlan } from "../../../test/import-plan";
 import { validateProposal } from "../validate-proposal";
 import { importProposal, planUnitKey, type ImportPlan } from "./import-plan";
-import { SAME_ID_KINDS } from "./mapping";
+import { mappingKey, SAME_ID_KINDS, type MappingChoice } from "./mapping";
 import type { BundleRecord } from "./types";
 
 // Slice 7 Task 8: the import proposal. The fixture is in test/import-plan.ts.
@@ -70,6 +70,75 @@ describe("buildImportPlan: the steps", () => {
     const rule46 = planUnitKey({ kind: "rule", sourceId: 46 });
     expect(built.leftOut.some(({ key }) => key === rule46)).toBe(false);
     expect(built.ready).toBe(true);
+  });
+
+  // Slice 10 Task 12: template 32 is under insurer 60, which is not on the source scheme. The bundle holds its record.
+  describe("an insurer of a held template that is not on the source scheme", () => {
+    const SPARE = { sourceId: 60, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null };
+    const template32: BundleRecord = {
+      unit: { kind: "template", sourceId: 32 },
+      sourceIds: [
+        { path: "documentTemplateId", idKind: "template", sourceId: 32 },
+        { path: "insurerId", idKind: "insurer", sourceId: 60 },
+      ],
+      body: { ...TEMPLATE_31_BODY, name: "Old schedule", documentTemplateId: 32, insurerId: 60 },
+    };
+    const variant = (create: boolean) =>
+      variantPlan(
+        {
+          records: (records) => [...records, template32],
+          references: [
+            { kind: "template", sourceId: 32, name: "Old schedule", held: true },
+            { kind: "insurer", sourceId: 60, name: "Spare Insurer", held: true },
+          ],
+          units: [{ kind: "template", sourceId: 32, batch: "templates-1.json" }],
+          scheme: { templateInsurers: [SPARE] },
+        },
+        (key) => [...RESOLVING, ...(create ? [[key("insurer", 60), { kind: "create" }] as [string, MappingChoice]] : [])],
+        () => ({ leftOutUnits: BLOCKED_UNITS }),
+      );
+    const template32Key = planUnitKey({ kind: "template", sourceId: 32 });
+
+    it("creates the insurer in the insurers step, but the new scheme does not get it", () => {
+      const built = variant(true);
+      const insurerKey = mappingKey("insurer", 60);
+      expect(step(built, "insurers").count).toBe(2);
+      expect(built.templateInsurers).toEqual([{ key: insurerKey, name: "Spare Insurer", create: true, open: false }]);
+      expect(built.insurers.map(({ key }) => key)).not.toContain(insurerKey);
+      expect(step(built, "insurers").after).toEqual({ insurers: ["Calder Re", "Spare Insurer"] });
+      expect(step(built, "insurers").notes).toEqual(["The new scheme does not get Spare Insurer. It is not an insurer of the source scheme. Only templates of the bundle use it."]);
+      expect(step(built, "scheme").needs.some(({ key }) => key === insurerKey)).toBe(false);
+      expect(built.leftOut.some(({ key }) => key === template32Key)).toBe(false);
+      expect(step(built, "templates:templates-1.json").count).toBe(2);
+      expect(built.ready).toBe(true);
+    });
+
+    it("creates no insurer that no kept unit needs", () => {
+      const built = variantPlan(
+        {
+          records: (records) => [...records, template32],
+          references: [
+            { kind: "template", sourceId: 32, name: "Old schedule", held: true },
+            { kind: "insurer", sourceId: 60, name: "Spare Insurer", held: true },
+          ],
+          units: [{ kind: "template", sourceId: 32, batch: "templates-1.json" }],
+          scheme: { templateInsurers: [SPARE] },
+        },
+        (key) => [...RESOLVING, [key("insurer", 60), { kind: "create" }]],
+        () => ({ leftOutUnits: [...BLOCKED_UNITS, template32Key] }),
+      );
+      expect(built.templateInsurers ?? []).toEqual([]);
+      expect(step(built, "insurers").count).toBe(1);
+      expect(step(built, "insurers").notes).toBeUndefined();
+      expect(built.ready).toBe(true);
+    });
+
+    it("blocks the template until the person creates or picks the insurer", () => {
+      const built = variant(false);
+      expect(built.templateInsurers ?? []).toEqual([]);
+      expect(step(built, "templates:templates-1.json").open.map(({ idKind, sourceId }) => `${idKind} ${String(sourceId)}`)).toContain("insurer 60");
+      expect(built.ready).toBe(false);
+    });
   });
 
   it("has no insurer step when no insurer is created", () => {

@@ -13,6 +13,7 @@ import {
   BUNDLE_KINDS,
   REFERENCE_KINDS,
   type BatchLimits,
+  type BundleInsurer,
   type BundleKind,
   type BundleProblem,
   type BundleRecord,
@@ -223,6 +224,9 @@ export type SchemeBundleInput = {
   // The read of each template of the list, by id, with the Templates kind (Task 13). An UnreadTemplate says why Assist
   // has no file for it.
   templateReads?: ReadonlyMap<number, TemplateRead | UnreadTemplate>;
+  // Slice 10 Task 12: the record of each insurer of a template that is not on the scheme, as the export read it. The
+  // bundle holds the ones that a held template names. An insurer with no record here goes as a reference with no name.
+  templateInsurers?: readonly BundleInsurer[];
   excluded?: readonly ExcludedItem[];
   // The historic groups that the cut leaves out, and the items put back. None leaves nothing out.
   historic?: HistoricCut;
@@ -534,12 +538,18 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     }
   }
   const heldTemplates = new Set(templateRecords.map(({ unit }) => idKey("template", unit.sourceId)));
+  // Slice 10 Task 12: the record of each insurer of a held template that is not on the scheme.
+  const heldTemplateInsurers = new Set(
+    templateRecords.flatMap(({ sourceIds }) => sourceIds.filter((slot) => slot.idKind === "insurer" && !schemeInsurers.has(slot.sourceId)).map((slot) => idKey("insurer", slot.sourceId))),
+  );
+  const templateInsurers = (input.templateInsurers ?? []).filter((insurer) => heldTemplateInsurers.has(idKey("insurer", insurer.sourceId)));
+  const scheme: BundleScheme = templateInsurers.length === 0 ? input.scheme : { ...input.scheme, templateInsurers };
   const listedTemplates = new Set(templates.map(({ documentTemplateId }) => idKey("template", documentTemplateId)));
 
   // References.
   const templateName = (id: SourceId): string => templates.find((template) => template.documentTemplateId === id)?.name ?? "";
   const riskNames = riskGroupNames(input.set);
-  const insurerNames = new Map<SourceId, string>(input.scheme.insurers.map((insurer) => [insurer.sourceId, insurer.name]));
+  const insurerNames = new Map<SourceId, string>([...input.scheme.insurers, ...templateInsurers].map((insurer) => [insurer.sourceId, insurer.name]));
   const endorsementNames = new Map<SourceId, string>(library.map((item) => [item.id, item.identifier ?? ""]));
 
   const references: Reference[] = [];
@@ -646,7 +656,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   const result = await buildManifest({
     bundleId: input.bundleId,
     source: input.source,
-    scheme: input.scheme,
+    scheme,
     cut: { kinds, riskGroups: cutRiskGroups, insurers: cutInsurers },
     batches,
     references: references.map(withCode),

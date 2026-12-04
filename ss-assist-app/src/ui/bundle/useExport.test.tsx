@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { openCookieSession } from "../../client/cookie-session";
-import type { BundleKind } from "../../domain/bundle/types";
+import type { BundleKind, Manifest } from "../../domain/bundle/types";
 import { EXPORT_TEXT, NO_CUT, slowDownText, unexpectedReason, useExport } from "./useExport";
 
 // Slice 7 Task 2: the end states of an export. Synthetic data only.
@@ -515,6 +515,102 @@ describe("useExport and 429", () => {
       vi.useFakeTimers();
       const state = await readTemplates(templateRoutes(undefined, { [`${LIVE}/documenttemplates/`]: () => json(403, {}) }));
       expect(state).toEqual({ status: "failed", reason: `${EXPORT_TEXT.templatesUnreadable} SchemeServe returned status 403.` });
+    });
+
+    // Slice 10 Task 12: template 8402 is under insurer 9, which is not on the scheme. The question set names it, so the
+    // bundle holds it. Template 8403 is under insurer 12, but its read fails, so no cut can hold it.
+    describe("the insurers of templates that are not on the scheme", () => {
+      const LINK_2 = "https://schemeservelive.blob.core.windows.net/archive/7/documenttemplate_id_8402_1.docx";
+      const INSURER_9 = { insurerId: 9, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null, masterAccountId: 7, logoPath: null };
+
+      function otherRoutes(insurer: FetchHandler = () => json(200, INSURER_9)) {
+        return templateRoutes(undefined, {
+          [`${LIVE}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, { ...(JSON.parse(validRaw) as Json), schemeId: SCHEME_ID, privacyDocumentTemplateId: "8402" }),
+          [`${LIVE}/documenttemplates/`]: () =>
+            json(
+              200,
+              page([
+                { documentTemplateId: 8401, name: "Synth schedule", insurerId: 5, schemeId: SCHEME_ID },
+                { documentTemplateId: 8402, name: "Synth privacy", insurerId: 9, schemeId: SCHEME_ID },
+                { documentTemplateId: 8403, name: "Synth old", insurerId: 12, schemeId: SCHEME_ID },
+              ]),
+            ),
+          [`${LIVE}/documenttemplates/8402`]: () =>
+            json(200, { documentTemplateId: 8402, schemeId: SCHEME_ID, insurerId: 9, name: "Synth privacy", type: "DOCX", fileExtension: "docx", fileUrl: `${LINK_2}?sig=synthetic`, enabled: true }),
+          [`${LIVE}/documenttemplates/8403`]: () => json(404, {}),
+          [LINK_2]: () => new Response(new Uint8Array([80, 75, 3, 4]), { status: 200 }),
+          [`${LIVE}/insurers/9`]: insurer,
+        });
+      }
+
+      // The manifest that the export gives, from the download of the separate files.
+      async function manifestOf(rendered: { result: { current: ReturnType<typeof useExport> } }): Promise<Manifest> {
+        await act(async () => {
+          await rendered.result.current.download(SCHEME_ID, "files", false);
+        });
+        const call = downloads.mock.calls.find(([name]) => name === "manifest.json");
+        if (!call) throw new Error("no manifest");
+        return JSON.parse(new TextDecoder().decode(call[1] as Uint8Array)) as Manifest;
+      }
+
+      const downloads = vi.fn();
+
+      async function readOther(api: ReturnType<typeof otherRoutes>, kinds: BundleKind[] = TEMPLATE_KINDS) {
+        downloads.mockClear();
+        const session = liveSession();
+        const rendered = renderHook(() => useExport({ session, fetch: api.fake.fetch, onSessionEnded: vi.fn(), download: downloads }));
+        await act(async () => {
+          const pending = rendered.result.current.read(SCHEME_ID, "saved", kinds);
+          await vi.runAllTimersAsync();
+          await pending;
+        });
+        return rendered;
+      }
+
+      it("reads the record of the insurer, holds it in the bundle, and lists the read in the sources", async () => {
+        vi.useFakeTimers();
+        const api = otherRoutes();
+        const rendered = await readOther(api);
+        const state = rendered.result.current.stateFor(SCHEME_ID);
+        expect(state.status).toBe("ready");
+        if (state.status !== "ready") return;
+        expect(state.plan.sources.find((source) => source.id === "export-template-insurers")).toMatchObject({ path: "/insurers/{id}", size: { insurers: 1 }, records: [{ id: 9, name: "Spare Insurer" }] });
+        // Template 8403 has no read, so Assist does not read insurer 12.
+        expect(api.callsTo(`${LIVE}/insurers/12`)).toBe(0);
+        expect(api.callsTo(`${LIVE}/insurers/9`)).toBe(1);
+        const manifest = await manifestOf(rendered);
+        expect(manifest.scheme.templateInsurers).toEqual([{ sourceId: 9, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null }]);
+        expect(manifest.scheme.insurers.map(({ sourceId }) => sourceId)).toEqual([5]);
+      });
+
+      it.each([403, 404])("goes on with no record when SchemeServe answers %i", async (status) => {
+        vi.useFakeTimers();
+        const rendered = await readOther(otherRoutes(() => json(status, {})));
+        const state = rendered.result.current.stateFor(SCHEME_ID);
+        expect(state.status).toBe("ready");
+        if (state.status !== "ready") return;
+        expect(state.plan.sources.find((source) => source.id === "export-template-insurers")?.size).toEqual({ insurers: 0 });
+        const manifest = await manifestOf(rendered);
+        expect(manifest.scheme).not.toHaveProperty("templateInsurers");
+        expect(manifest.references).toContainEqual({ kind: "insurer", sourceId: 9, name: "", held: false });
+      });
+
+      it("stops the export with the text and the insurer id when the read fails in another way", async () => {
+        vi.useFakeTimers();
+        const rendered = await readOther(otherRoutes(() => json(500, {})));
+        expect(rendered.result.current.stateFor(SCHEME_ID)).toEqual({
+          status: "failed",
+          reason: `${EXPORT_TEXT.templateInsurerUnreadable} The read stopped at insurer 9. SchemeServe returned status 500.`,
+        });
+      });
+
+      it("reads no insurer without the Templates kind", async () => {
+        vi.useFakeTimers();
+        const api = otherRoutes();
+        const rendered = await readOther(api, KINDS);
+        expect(rendered.result.current.stateFor(SCHEME_ID).status).toBe("ready");
+        expect(api.callsTo(`${LIVE}/insurers/9`)).toBe(0);
+      });
     });
 
     it("does not read a template file without the Templates kind", async () => {
