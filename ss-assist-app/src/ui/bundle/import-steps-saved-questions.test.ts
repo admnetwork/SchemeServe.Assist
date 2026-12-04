@@ -122,9 +122,11 @@ async function run(edits: Partial<ImportEdits>, map: ImportMap) {
   return { core, maps, states: result.steps.map(({ state }) => state) };
 }
 
-// The map of a later batch: the existing target and the saved choices of the earlier run, and no rule.
+// The map that a later batch of other rules sees: the existing target and the saved choices of the earlier run. The
+// rule and the done batch of the earlier run leave it, so that the same fixture rule is new again.
 function laterMap(earlier: ImportMap): ImportMap {
-  return { ...earlier, entries: earlier.entries.filter(({ idKind }) => idKind === "scheme") };
+  const { batches: _done, ...rest } = earlier;
+  return { ...rest, entries: earlier.entries.filter(({ idKind }) => idKind === "scheme") };
 }
 
 describe("importRuns: the import map saves the question-name choices", () => {

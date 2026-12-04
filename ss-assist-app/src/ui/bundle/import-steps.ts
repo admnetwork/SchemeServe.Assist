@@ -34,6 +34,7 @@ import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem }
 import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
 import { rewriteQuestionNames } from "../../domain/bundle/question-map";
+import { withSavedQuestionNames } from "../../domain/bundle/question-name-choices";
 import { templateInsurerKeys } from "../../domain/bundle/template-insurers";
 import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/remap";
 import { pickEntries, pickResolver, staleTemplateKeys } from "../../domain/bundle/template-pick";
@@ -464,6 +465,9 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const picks = pickEntries(prepared, review.mappings);
   if (picks.changed) return { ok: false, reason: STEP_TEXT.matchedChanged(`template ${picks.changed.name || String(picks.changed.sourceId)}`) };
   for (const entry of picks.entries) prepared = addEntry(prepared, entry);
+  // Slice 10 Task 16: in existing mode the question-name choices of the plan join the map before step 1, for the target
+  // scheme. A changed choice replaces the saved one.
+  if (plan.later?.existing && plan.questions) prepared = withSavedQuestionNames(prepared, plan.later.schemeId, plan.questions.rows);
   let preparedSaved = prepared === input.map;
   let map = prepared;
 

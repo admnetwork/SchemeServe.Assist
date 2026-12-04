@@ -13,6 +13,7 @@ import { mapResolver } from "./remap";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
+import { chosenQuestionNames, savedQuestionNames } from "./question-name-choices";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
 import { templateFileOf } from "./templates";
@@ -607,7 +608,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   // Slice 10 Task 7: in existing mode, each rule against the rules of the target scheme (rule-match.ts). The target ids
   // come from the import map, then from a matched mapping of the review. A target id never comes from the bundle.
   // Slice 10 Task 5: the usable map of the question names. The rule match and the rules step rewrite these names.
-  const questionTargets = existing?.read && targetScheme ? questionTargetsOf(edits.questionNames, targetScheme.published) : {};
+  // Slice 10 Task 16: the choices that the import map saved for this scheme apply, unless the person changed them.
+  const earlierQuestions = existing?.read ? savedQuestionNames(ownMap, existing.schemeId) : {};
+  const questionTargets = existing?.read && targetScheme ? questionTargetsOf(chosenQuestionNames(edits.questionNames, earlierQuestions), targetScheme.published) : {};
   const ruleMatch =
     existing?.read && targetScheme
       ? planRuleMatch({
@@ -1124,6 +1127,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
         published: targetScheme.published,
         saved: targetScheme.saved,
         targets: questionTargets,
+        earlier: earlierQuestions,
       })
     : undefined;
   if (questions) {

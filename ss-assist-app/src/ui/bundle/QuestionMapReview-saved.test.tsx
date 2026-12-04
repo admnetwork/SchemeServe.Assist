@@ -46,6 +46,11 @@ describe("QuestionMapReview: saved choices", () => {
     );
   });
 
+  it("says that the person set a saved name to Not mapped", () => {
+    render(<QuestionMapReview schemeId={1501} rows={[{ name: "Roof", rules: [{ key: "r47", label: "Rule 47" }], suggestions: ["roof"], earlier: { target: "roof", usable: true } }]} published={PUBLISHED} onMap={vi.fn()} onLeaveOut={vi.fn()} />);
+    expect(screen.getByText(QUESTION_MAP_TEXT.savedCleared("roof"))).toBeTruthy();
+  });
+
   it("lets the person change a saved choice", () => {
     const { onMap } = renderReview();
     fireEvent.change(screen.getByRole("combobox", { name: QUESTION_MAP_TEXT.choose("Roof") }), { target: { value: "Town" } });

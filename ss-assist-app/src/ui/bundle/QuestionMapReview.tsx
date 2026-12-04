@@ -6,6 +6,8 @@ import { fieldName } from "./field-name";
 // tests and that the published question set of the target scheme does not have. The person maps each name to a
 // question of the published set, or leaves out the rules that test it. The suggestions come from code: an exact name,
 // then a case or whitespace variant (question-map.ts). The review uses the parts of the mapping review. No design brief.
+// Slice 10 Task 16: a row shows the choice that the import map saved in an earlier run, and why the plan does not use
+// it when the published set does not have its target name.
 
 export type QuestionMapReviewProps = {
   schemeId: number;
@@ -17,6 +19,14 @@ export type QuestionMapReviewProps = {
   // Leave out these rules, by plan unit key.
   onLeaveOut: (keys: string[]) => void;
 };
+
+// Slice 10 Task 16: the note of a choice that the import map saved in an earlier run.
+function earlierText(row: QuestionNameRow, schemeId: number): string | undefined {
+  if (!row.earlier) return undefined;
+  if (!row.earlier.usable) return QUESTION_MAP_TEXT.savedGone(row.earlier.target, schemeId);
+  if (row.target === undefined) return QUESTION_MAP_TEXT.savedCleared(row.earlier.target);
+  return row.target === row.earlier.target ? QUESTION_MAP_TEXT.savedUsed(row.earlier.target) : QUESTION_MAP_TEXT.savedReplaced(row.earlier.target);
+}
 
 export function QuestionMapReview({ schemeId, rows, published, onMap, onLeaveOut }: QuestionMapReviewProps) {
   const titleId = useId();
@@ -35,6 +45,7 @@ export function QuestionMapReview({ schemeId, rows, published, onMap, onLeaveOut
               {row.target !== undefined && <span className="mapping-row__target-name">{row.target}</span>}
             </div>
             <p className="compare__note">{row.target === undefined ? QUESTION_MAP_TEXT.notMapped : QUESTION_MAP_TEXT.mapped(row.target)}</p>
+            {row.earlier && <p className="compare__note">{earlierText(row, schemeId)}</p>}
             <p className="compare__note">{QUESTION_MAP_TEXT.testedBy(row.rules.map(({ label }) => label))}</p>
             <div className="export-row">
               <select

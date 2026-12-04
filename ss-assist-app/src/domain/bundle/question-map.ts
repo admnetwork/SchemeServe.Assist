@@ -22,6 +22,9 @@ export type QuestionNameRow = {
   suggestions: string[];
   // The question of the published set that the person chose.
   target?: string;
+  // Slice 10 Task 16: the choice that the import map saved in an earlier run, for this target scheme. `usable` is false
+  // when the published set does not have the target name. The plan then does not use it.
+  earlier?: { target: string; usable: boolean };
 };
 
 // A tested name that is in one of the saved and published sets of the target and not in the other.
@@ -41,6 +44,11 @@ export const QUESTION_MAP_TEXT = {
   leaveOut: (name: string) => `Leave out the rules that test ${name}`,
   notMapped: "Not mapped. The rules that test this name block Confirm.",
   mapped: (target: string) => `Mapped to ${target}.`,
+  savedUsed: (target: string) => `An earlier run saved ${target} as the choice. You can change it.`,
+  savedReplaced: (target: string) => `An earlier run saved ${target} as the choice. The next run replaces it with your choice.`,
+  savedCleared: (target: string) => `An earlier run saved ${target} as the choice. You set the name to Not mapped.`,
+  savedGone: (target: string, schemeId: number) =>
+    `An earlier run saved ${target} as the choice. The published question set of scheme ${schemeId} has no question of that name, so Assist does not use it. Choose again.`,
   testedBy: (labels: readonly string[]) => `Tested by ${labels.join(", ")}.`,
   renamed: (name: string, target: string, rules: readonly string[]) => `Question ${name} becomes ${target} in ${rules.join(", ")}.`,
   setDiffers: (name: string, where: "published" | "saved", rules: readonly string[]) =>
@@ -143,6 +151,8 @@ export type QuestionReviewInput = {
   saved: readonly string[] | null;
   // The usable choices of the person (questionTargetsOf).
   targets: QuestionTargets;
+  // Slice 10 Task 16: the choices that the import map saved for the target scheme (question-name-choices.ts).
+  earlier?: QuestionTargets;
 };
 
 export type QuestionReview = {
@@ -156,7 +166,7 @@ export type QuestionReview = {
 // - differences: each name that a rule tests after the mapping, in one of the saved and published sets and not in the
 //   other. Only when Assist read both sets.
 // - otherText: each other text parameter that holds a mapped source name.
-export function questionReview({ rules, published, saved, targets }: QuestionReviewInput): QuestionReview {
+export function questionReview({ rules, published, saved, targets, earlier = {} }: QuestionReviewInput): QuestionReview {
   const inPublished = new Set(published ?? []);
   const inSaved = saved ? new Set(saved) : undefined;
   const rows = new Map<string, QuestionNameRow>();
@@ -166,7 +176,14 @@ export function questionReview({ rules, published, saved, targets }: QuestionRev
     for (const name of testedQuestionNames(body)) {
       const target = own(targets, name);
       if (!inPublished.has(name)) {
-        const row = rows.get(name) ?? { name, rules: [], suggestions: questionSuggestions(name, published), ...(target !== undefined ? { target } : {}) };
+        const before = own(earlier, name);
+        const row = rows.get(name) ?? {
+          name,
+          rules: [],
+          suggestions: questionSuggestions(name, published),
+          ...(target !== undefined ? { target } : {}),
+          ...(before !== undefined ? { earlier: { target: before, usable: inPublished.has(before) } } : {}),
+        };
         row.rules.push({ key, label });
         rows.set(name, row);
       }
@@ -181,9 +198,10 @@ export function questionReview({ rules, published, saved, targets }: QuestionRev
   return { rows: [...rows.values()], differences: [...differences.values()], otherText };
 }
 
-// The edits with the person's choice for a name. Undefined removes the choice.
+// The edits with the person's choice for a name. Undefined sets the choice to "Not mapped": an empty target, so that a
+// choice that the import map saved does not apply (slice 10 Task 16). The plan uses no empty target.
 export function withQuestionName<T extends { questionNames?: QuestionTargets }>(edits: T, name: string, target: string | undefined): T {
   const next = Object.fromEntries(Object.entries(edits.questionNames ?? {}).filter(([source]) => source !== name));
-  if (target !== undefined) next[name] = target;
+  next[name] = target ?? "";
   return { ...edits, questionNames: next };
 }
