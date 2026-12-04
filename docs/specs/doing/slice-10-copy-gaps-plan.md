@@ -446,6 +446,11 @@ The probe sheet stays in `slice-10-probes.md` as the record of what each route s
 | The rule read on a large target scheme is slow. | Medium | The list route for all rules. The re-read by id only for matched rules. The Core request for a bulk rule read. |
 | `import-plan.ts` and `import-steps.ts` grow further. | Medium | New logic in new pure modules. The review checks the size of each change to these two files. |
 
+## Fixes from Nic's UI checks
+
+- **The note under "Build the proposal"** (2026-12-04). A batch file was not loaded, so the button was off. But the note named only the mappings. The note now gives the reason first. It names the files that are not loaded, or the target scheme that is not chosen or still in its read.
+- **An endorsement create that SchemeServe refuses** (2026-12-04). An import stopped at the endorsement step, because a held endorsement had an empty body. Core requires title, body, and identifier (`EndorsementsApi/Models/EndorsementLibs.cs:45-57`). The plan now blocks such an endorsement before `Confirm` (`endorsement-create-check.ts`). The person can leave it out, and the rules that need it are then left out too.
+
 ## Known limits after the build
 
 - **Question-name choices on a map-file merge.** The stored choice wins with no note (Task 16).
