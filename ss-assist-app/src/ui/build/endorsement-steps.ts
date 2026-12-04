@@ -40,6 +40,7 @@ export const ENDORSEMENT_STEP_TEXT = {
   found: (identifier: string, id: number) => `An endorsement ${identifier} is now on the scheme, id ${id}. Assist kept it and did not create it again.`,
   noneFound: (identifier: string) => `Assist found no new endorsement ${identifier} on the scheme.`,
   many: (identifier: string, count: number) => `The scheme has ${count} new endorsements ${identifier} for the same insurer. Check them.`,
+  incomplete: "SchemeServe gave fewer endorsements than it counted.",
   rereadFailed: (identifier: string) => `Assist could not read the library again. The endorsement ${identifier} may be on the scheme.`,
   notSent: (identifiers: readonly string[]) => `Not sent: ${identifiers.join(", ")}.`,
   created: (items: readonly string[]) => `Created: ${items.join(", ")}.`,
@@ -253,7 +254,8 @@ export function endorsementLoadRun(input: EndorsementLoadRunInput): { step: Step
         onProgress?.(index + 1, toCreate.length);
         continue;
       }
-      report.notSent = notSentFrom(index + 1);
+      // A create that the client did not send leaves the current endorsement not sent too.
+      report.notSent = notSentFrom(NOT_SENT_FAILURES.has(result.kind as ApiFailureKind) ? index : index + 1);
       if (result.kind === "invalid" || NOT_SENT_FAILURES.has(result.kind)) {
         const reason = result.kind === "invalid" ? ENDORSEMENT_STEP_TEXT.unconfirmed(item.identifier, createFailure(result)) : ENDORSEMENT_STEP_TEXT.notSentCreate(item.identifier, createFailure(result));
         stop = { state: "failed", reason };
@@ -265,6 +267,7 @@ export function endorsementLoadRun(input: EndorsementLoadRunInput): { step: Step
       const again = await getEndorsementRecords(reads, schemeId);
       let reason: string;
       if (!again.ok) reason = `${unconfirmed} ${ENDORSEMENT_STEP_TEXT.rereadFailed(item.identifier)}`;
+      else if (again.data.items.length !== again.data.reported) reason = `${unconfirmed} ${ENDORSEMENT_STEP_TEXT.incomplete} ${ENDORSEMENT_STEP_TEXT.rereadFailed(item.identifier)}`;
       else {
         const added = again.data.items.filter((record) => keyOf(record.identifier, record.insurerId) === keyOf(item.identifier, item.insurerId) && !before.has(idOf(record)) && !createdIds.has(idOf(record)));
         if (added.length === 1) {
@@ -283,8 +286,9 @@ export function endorsementLoadRun(input: EndorsementLoadRunInput): { step: Step
 
     // 5. The read-back.
     const back = await getEndorsementRecords(reads, schemeId);
-    if (!back.ok) {
-      const reason = [stop?.reason, ENDORSEMENT_STEP_TEXT.readBackFailed(failureText(back.kind, "status" in back ? back.status : undefined))].filter(Boolean).join(" ");
+    const backFailure = !back.ok ? failureText(back.kind, "status" in back ? back.status : undefined) : back.data.items.length !== back.data.reported ? ENDORSEMENT_STEP_TEXT.incomplete : undefined;
+    if (!back.ok || backFailure !== undefined) {
+      const reason = [stop?.reason, ENDORSEMENT_STEP_TEXT.readBackFailed(backFailure ?? "")].filter(Boolean).join(" ");
       return outcome(stop?.state === "failed" ? "failed" : "outcome unknown", reason);
     }
     const differ: string[] = [];

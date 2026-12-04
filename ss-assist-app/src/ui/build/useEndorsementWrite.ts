@@ -97,7 +97,8 @@ export function useEndorsementWrite({ session, fetch, confirmer, queue, storage,
         });
         if (!locked.ok) set({ status: "refused", reason: ENDORSEMENT_RUN_TEXT.otherTab });
       } catch {
-        set({ status: "refused", reason: ENDORSEMENT_RUN_TEXT.unexpected });
+        // The step may have run, so the load stays locked and Confirm does not show again.
+        set({ status: "error", reason: ENDORSEMENT_RUN_TEXT.unexpected });
       } finally {
         running.current = false;
         setRunningNow(false);

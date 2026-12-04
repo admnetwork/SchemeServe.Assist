@@ -6,6 +6,7 @@ import type { Coverage } from "../../domain/build/coverage";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source, StepState } from "../../domain/proposal";
 import { STATE_TEXT } from "../bundle/import-result";
+import { WRITE_PAUSE_MS } from "../bundle/useImportRun";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { stepTitle, type EndorsementField, type EndorsementLoadReport, type EndorsementReadBack } from "./endorsement-steps";
@@ -25,7 +26,9 @@ export type EndorsementLoadRunState =
   | { status: "idle" }
   | { status: "running"; done?: number; total?: number }
   | { status: "finished"; state: StepState; message?: string; report: EndorsementLoadReport }
-  | { status: "refused"; reason: string };
+  | { status: "refused"; reason: string }
+  // An unexpected error during the run. The step may have run, so the load stays locked, as after "finished".
+  | { status: "error"; reason: string };
 
 export type EndorsementLoadRunView = { state: EndorsementLoadRunState; off: boolean; onConfirm: (review: LoadReview) => void };
 
@@ -68,7 +71,7 @@ export const ENDORSEMENT_LOAD_TEXT = {
   noInsurer: "Choose an insurer",
   confirm: (count: number, environment: string) => `Confirm: create ${plural(count, "endorsement", "endorsements")} on ${environment}`,
   writes: (environment: string) =>
-    `Confirm reads the endorsement library again, then creates each endorsement on ${environment} in this order. Each create waits 1 second after the one before. A failure stops the load. Assist never sends a create again by itself. Then Assist reads the library back.`,
+    `Confirm reads the endorsement library again, then creates each endorsement on ${environment} in this order. Each create waits ${plural(WRITE_PAUSE_MS / 1000, "second", "seconds")} after the one before. A failure stops the load. Assist never sends a create again by itself. Then Assist reads the library back.`,
   confirmOff: "Confirm is off until no row fails and at least one endorsement is ready to create.",
   running: (done: number | undefined, total: number | undefined) =>
     done === undefined || total === undefined ? "Assist is starting the load." : `Assist created ${done} of ${total} endorsements.`,
@@ -302,24 +305,24 @@ function ReadBackTable({ item, insurers }: { item: EndorsementReadBack; insurers
   return (
     <div className="step-diff__scroll">
       <table className="step-diff" aria-label={`Read-back of ${item.identifier}`}>
-      <thead>
-        <tr>
-          <th scope="col">Field</th>
-          <th scope="col">In the file</th>
-          <th scope="col">Read back</th>
-          <th scope="col">Result</th>
-        </tr>
-      </thead>
-      <tbody>
-        {item.fields.map(({ field, intended, readBack, same }) => (
-          <tr key={field}>
-            <th scope="row">{FIELD_LABEL[field]}</th>
-            <td className={field === "body" ? "mono" : undefined}>{valueText(field, intended, insurers)}</td>
-            <td className={field === "body" ? "mono" : undefined}>{valueText(field, readBack, insurers)}</td>
-            <td>{same ? ENDORSEMENT_LOAD_TEXT.same : ENDORSEMENT_LOAD_TEXT.different}</td>
+        <thead>
+          <tr>
+            <th scope="col">Field</th>
+            <th scope="col">In the file</th>
+            <th scope="col">Read back</th>
+            <th scope="col">Result</th>
           </tr>
-        ))}
-      </tbody>
+        </thead>
+        <tbody>
+          {item.fields.map(({ field, intended, readBack, same }) => (
+            <tr key={field}>
+              <th scope="row">{FIELD_LABEL[field]}</th>
+              <td className={field === "body" ? "mono" : undefined}>{valueText(field, intended, insurers)}</td>
+              <td className={field === "body" ? "mono" : undefined}>{valueText(field, readBack, insurers)}</td>
+              <td>{same ? ENDORSEMENT_LOAD_TEXT.same : ENDORSEMENT_LOAD_TEXT.different}</td>
+            </tr>
+          ))}
+        </tbody>
       </table>
     </div>
   );
@@ -404,7 +407,7 @@ function LoadProposal({ review, environment, insurers, run }: { review: LoadRevi
           </ul>
         </section>
       )}
-      {state.status !== "finished" && (
+      {state.status !== "finished" && state.status !== "error" && (
         <>
           <div className="export-row">
             <button
@@ -425,7 +428,7 @@ function LoadProposal({ review, environment, insurers, run }: { review: LoadRevi
         </>
       )}
       {state.status === "running" && <WorkingLine text={ENDORSEMENT_LOAD_TEXT.running(state.done, state.total)} className="compare__note" />}
-      {state.status === "refused" && (
+      {(state.status === "refused" || state.status === "error") && (
         <p className="error" role="alert">
           {state.reason}
         </p>
