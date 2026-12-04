@@ -98,6 +98,8 @@ describe("ImportPanel: the rule match (slice 10 Task 7)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
     fireEvent.change(review().getByRole("combobox", { name: RULE_REVIEW_TEXT.choice("Rule 46") }), { target: { value: "add" } });
     expect((review().getByRole("combobox", { name: RULE_REVIEW_TEXT.choice("Rule 46") }) as HTMLSelectElement).value).toBe("add");
+    // Review O2: Add of an equal rule at its priority creates a second rule with the same content. The row says so.
+    expect(within(review().getByRole("listitem", { name: "Rule 46" })).getByText(RULE_MATCH_TEXT.duplicate(0, 90046))).toBeTruthy();
     const row42 = within(review().getByRole("listitem", { name: "Rule 42" }));
     expect(row42.getByText(RULE_REVIEW_TEXT.near([{ id: 90046, priority: 0 }, { id: 90050, priority: 10 }]))).toBeTruthy();
     fireEvent.change(row42.getByRole("spinbutton", { name: RULE_REVIEW_TEXT.priority("Rule 42") }), { target: { value: "12" } });

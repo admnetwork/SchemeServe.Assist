@@ -9,8 +9,9 @@ import type { BundleRecord } from "./types";
 // A rule has no name in Core. Its row holds the scheme, the insurer, Enabled, Priority, CaseRecordType, and
 // CaseRecordStatus, with conditions and actions (RulesApi/Models/Rule.cs:21-41). So code matches rules by content.
 // After the mapping, each source rule body has target ids. It is compared with each rule of the target scheme:
-// - equal: the same content as sameRule gives (import-rules.ts): the insurer, the row fields, and each live condition
-//   and action with its type and parameters. Equal rules pair one to one, in priority order. Skip is the default.
+// - equal: the insurer, the row fields, and each live condition and action with its type and parameters, in the order of
+//   the record (spec, "Rule match"). sameRule (import-rules.ts) does not count the order, so the match uses sameInOrder.
+//   Equal rules pair one to one, in priority order. Skip is the default.
 // - similar: the same insurer and the same condition and action types in the same order, with other values. It is a
 //   candidate pair for Replace, which waits for Core R2 (Task 8). Add is the default.
 // - none: no such target rule. Add is the default.
@@ -48,6 +49,9 @@ export type RuleMatchRow = {
   priorityValid: boolean;
   // The target rules of the same insurer next to the priority, in priority order.
   near: NearRule[];
+  // Review O2: set when the rule is added and its body, with the priority of the row, has the content of this target
+  // rule. Add then creates a second rule with the same content.
+  duplicateOf?: number;
 };
 
 export type RuleMatchPlan = {
@@ -59,6 +63,9 @@ export type RuleMatchPlan = {
   // Every rule of the target scheme that Assist read before the proposal. The rules step does not take such a rule as
   // a lost create of an earlier run: the person saw each match before Confirm.
   targetRuleIds: number[];
+  // Review R1: the planned priority of each kept rule, the rules of the import map too: the person's, else the source
+  // priority. The rules step sends it, and reads back a rule of the import map with it.
+  priorities: Record<string, number>;
 };
 
 // Fixed text from code. No text comes from a record or a model.
@@ -68,6 +75,7 @@ export const RULE_MATCH_TEXT = {
   similar: (id: number, differs: readonly string[]) =>
     `Similar to rule ${id} of the target scheme: the same insurer, and the same condition and action types in the same order. Other values: ${differs.join(", ")}. Replace waits for Core R2, so Assist adds this rule as a new rule.`,
   none: "No rule of the target scheme has the same insurer and the same condition and action types.",
+  duplicate: (priority: number, id: number) => `At priority ${priority} this rule has the same content as rule ${id} of the target scheme. Add creates a second rule with the same content.`,
   reread: (count: number) =>
     `Assist reads ${count === 1 ? "1 rule" : `${count} rules`} of the target scheme by id before the proposal is ready. The list of the rules does not mark a deleted condition or action (R9).`,
   badPriority: (labels: readonly string[]) => `The priority of ${labels.join(", ")} is not a whole number from -2147483648 to 2147483647. Core keeps the priority as an int.`,
@@ -105,6 +113,37 @@ const ROW_FIELDS = [
   ["caseRecordStatus", "CaseRecordStatus"],
 ] as const;
 
+// The parameters of a condition or an action by name, in a fixed order. null, absent, and "" are the same text, as in
+// ruleShape.
+function parametersOf(list: unknown): [string, unknown][] {
+  const text = (value: unknown) => (value === undefined || value === null || value === "" ? null : value);
+  return (Array.isArray(list) ? list : [])
+    .filter(isObject)
+    .map((item): [string, unknown] => [String(item.name ?? ""), text(item.value)])
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+// The content of a rule with the live conditions and actions in the order of the record.
+function orderedShape(rule: unknown): string {
+  const value = isObject(rule) ? rule : {};
+  const { insurerId, enabled, priority, caseRecordType, caseRecordStatus } = ruleShape(rule);
+  const text = (item: unknown) => (item === undefined || item === null || item === "" ? null : item);
+  return JSON.stringify({
+    insurerId,
+    enabled,
+    priority,
+    caseRecordType,
+    caseRecordStatus,
+    conditions: live(value.conditions).map((item) => [item.conditionTypeId, text(item.operator), text(item.testValue), parametersOf(item.parameters)]),
+    actions: live(value.actions).map((item) => [item.actionTypeId, parametersOf(item.parameters)]),
+  });
+}
+
+// Equal for the rule match: the content of sameRule, and the conditions and actions in the same order (review R2).
+export function sameInOrder(a: unknown, b: unknown): boolean {
+  return orderedShape(a) === orderedShape(b);
+}
+
 // What differs between two rules of the same structure.
 function differences(a: unknown, b: unknown): string[] {
   const left = ruleShape(a);
@@ -125,7 +164,7 @@ export function pairRules(sources: readonly MatchSource[], targets: readonly Mat
   const result = new Map<string, RulePairing>();
   for (const { source } of order) {
     if (source.body === undefined) continue;
-    const found = free.find((target) => !used.has(target.id) && sameRule(source.body, target.rule));
+    const found = free.find((target) => !used.has(target.id) && sameInOrder(source.body, target.rule));
     if (!found) continue;
     used.add(found.id);
     result.set(source.key, { match: "equal", targetId: found.id });
@@ -174,9 +213,11 @@ export type RuleMatchInput = {
   mapped: ReadonlySet<number>;
   choices?: Readonly<Record<string, RuleChoice>>;
   priorities?: Readonly<Record<string, number>>;
+  // The kept rules that the import map holds, with their source priority. They get no row, only a planned priority.
+  held?: readonly { key: string; priority: number }[];
 };
 
-export function ruleMatchPlan({ sources, targets, reads, mapped, choices = {}, priorities = {} }: RuleMatchInput): RuleMatchPlan {
+export function ruleMatchPlan({ sources, targets, reads, mapped, choices = {}, priorities = {}, held = [] }: RuleMatchInput): RuleMatchPlan {
   const known = targets.filter(({ id }) => !mapped.has(id)).map(({ id, rule }) => ({ id, rule: reads.has(id) ? reads.get(id) : rule }));
   const pairs = pairRules(sources, known);
   const rows: RuleMatchRow[] = [];
@@ -191,6 +232,11 @@ export function ruleMatchPlan({ sources, targets, reads, mapped, choices = {}, p
     const priority = set ?? sourcePriority;
     const insurerId = source.insurerId ?? (typeof insurerOf(source.body) === "number" ? (insurerOf(source.body) as number) : undefined);
     if (pair.match !== "none" && !reads.has(pair.targetId)) unverified.add(pair.targetId);
+    // Review O2: the body that Add sends, with this priority, against each target rule. The check uses sameRule, the
+    // content that the rules step reads back, so that the warning covers each rule that the read-back would take as the
+    // same.
+    const sent = choice === "add" && isObject(source.body) && isPriority(priority) ? { ...source.body, priority } : undefined;
+    const duplicate = sent ? known.find((target) => sameRule(sent, target.rule)) : undefined;
     if (choice === "skip") skipped.set(source.key, pair.match === "equal" && choice === fallback ? { by: "match", reason: RULE_MATCH_TEXT.equal(pair.targetId) } : { by: "you", reason: RULE_MATCH_TEXT.youSkip });
     rows.push({
       key: source.key,
@@ -203,9 +249,16 @@ export function ruleMatchPlan({ sources, targets, reads, mapped, choices = {}, p
       priority,
       priorityValid: isPriority(priority),
       near: insurerId !== undefined && isPriority(priority) ? nearRules(known, insurerId, priority) : [],
+      ...(duplicate ? { duplicateOf: duplicate.id } : {}),
     });
   }
-  return { rows, skipped, unverified: [...unverified].sort((a, b) => a - b), targetRuleIds: targets.map(({ id }) => id) };
+  const planned: Record<string, number> = {};
+  for (const item of held) {
+    const set = priorities[item.key];
+    planned[item.key] = isPriority(set) ? set : item.priority;
+  }
+  for (const row of rows) planned[row.key] = row.priority;
+  return { rows, skipped, unverified: [...unverified].sort((a, b) => a - b), targetRuleIds: targets.map(({ id }) => id), priorities: planned };
 }
 
 // The rule match of the plan of an import into an existing scheme. Each kept rule of the bundle that the import map does
@@ -242,8 +295,13 @@ export function planRuleMatch({
   priorities?: Readonly<Record<string, number>>;
 }): RuleMatchPlan {
   const sources: MatchSource[] = [];
+  const held: { key: string; priority: number }[] = [];
   for (const record of records) {
-    if (record.unit.kind !== "rule" || inMap(record) || leftOut(keyOf(record))) continue;
+    if (record.unit.kind !== "rule" || leftOut(keyOf(record))) continue;
+    if (inMap(record)) {
+      held.push({ key: keyOf(record), priority: priorityOf(record.body) });
+      continue;
+    }
     const remapped = remapRecord(record, resolve);
     const insurer = isObject(record.body) ? record.body.insurerId : undefined;
     const insurerId = typeof insurer === "number" ? resolve("insurer", insurer) : undefined;
@@ -255,5 +313,5 @@ export function planRuleMatch({
       priority: priorityOf(record.body),
     });
   }
-  return ruleMatchPlan({ sources, targets, reads, mapped, ...(choices ? { choices } : {}), ...(priorities ? { priorities } : {}) });
+  return ruleMatchPlan({ sources, targets, reads, mapped, held, ...(choices ? { choices } : {}), ...(priorities ? { priorities } : {}) });
 }

@@ -112,6 +112,7 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
                 />
                 <span className="compare__note">{RULE_REVIEW_TEXT.source(row.sourcePriority)}</span>
                 <span className="compare__note">{RULE_REVIEW_TEXT.near(row.near)}</span>
+                {row.duplicateOf !== undefined && <p className="compare__note">{RULE_MATCH_TEXT.duplicate(row.priority, row.duplicateOf)}</p>}
                 {!row.priorityValid && (
                   <p className="error" role="alert">
                     {RULE_MATCH_TEXT.badPriority([row.label])}

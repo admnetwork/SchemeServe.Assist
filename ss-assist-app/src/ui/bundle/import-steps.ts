@@ -143,6 +143,8 @@ export const STEP_TEXT = {
       .join("; ")}.`,
   anyInsurer: (label: string) =>
     `${label.charAt(0).toUpperCase()}${label.slice(1)}: SchemeServe refused a rule under any insurer (insurer 0). The Rules API of this environment does not have the Core fix R3 yet. The rule was not created.`,
+  heldPriority: (label: string, id: number, back: number, planned: number) =>
+    `${label} (id ${id}) is in the import map with priority ${back} on the target. The plan gives priority ${planned}. Assist kept the rule as it is: an earlier run may have created it with a priority that you set then.`,
   lostRule: (label: string, id: number) =>
     `The new scheme has a rule with the content of ${label} already (id ${id}), and the import map does not have it. An earlier run may have created it and lost the save of the map. Assist created no rule in this step. Check the rules of the new scheme.`,
   ruleDiffers: (labels: readonly string[]) => `The read-back of ${labels.slice(0, 10).join(", ")}${labels.length > 10 ? `, and ${labels.length - 10} more` : ""} differs from the bundle.`,
@@ -1301,9 +1303,9 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (!Array.isArray(read)) return tally.outcome(read);
       onScheme = read;
     }
-    // Slice 10 Task 7: the rule match of the plan gives the priority of each added rule. The person saw each rule of the
+    // Slice 10 Task 7: the rule match of the plan gives the priority of each kept rule. The person saw each rule of the
     // target scheme before Confirm, so such a rule is not a lost create of an earlier run.
-    const matchRows = new Map((plan.ruleMatch?.rows ?? []).map((row) => [row.key, row]));
+    const planned = plan.ruleMatch?.priorities ?? {};
     const seenBefore = new Set(plan.ruleMatch?.targetRuleIds ?? []);
     const differ: string[] = [];
     for (const [at, record] of list.entries()) {
@@ -1314,6 +1316,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (!remapped.ok) return tally.outcome({ state: "failed", reason: STEP_TEXT.ruleBlocked(label, remapped.blocked) });
       // The rule belongs to the new scheme. The export keeps schemeId with a slot, so remap gave the same id.
       const body: Json = { ...(isObject(remapped.body) ? remapped.body : {}), schemeId: scheme.targetId };
+      const priority = planned[planUnitKey(record.unit)];
+      if (priority !== undefined) body.priority = priority;
       const compare = (id: number, read: unknown) => {
         const matches = sameRule(body, read);
         tally.row(shown, ruleShape(body), ruleShape(read), matches);
@@ -1323,13 +1327,17 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (known) {
         const read = await getRule(reads, known.targetId);
         if (!read.ok) return tally.outcome(read.kind === "http" && read.status === 404 ? missing(step, key, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, read.status)}` });
-        compare(known.targetId, read.data);
+        // Review R1: the priority of the edits is gone in a new session. A rule of the import map may have the priority
+        // that the person set in the earlier run. Only a difference in the priority is kept, with a note.
+        const back = ruleShape(read.data).priority;
+        if (!sameRule(body, read.data) && sameRule({ ...body, priority: back }, read.data)) {
+          tally.row(shown, ruleShape(body), ruleShape(read.data), true);
+          tally.notes.push(STEP_TEXT.heldPriority(shown, known.targetId, Number(back), Number(body.priority ?? 0)));
+        } else compare(known.targetId, read.data);
         tally.kept.push(`${shown} (id ${known.targetId})`);
         progress(step, at + 1, list.length);
         continue;
       }
-      const row = matchRows.get(planUnitKey(record.unit));
-      if (row) body.priority = row.priority;
       const lost = onScheme.find((item) => !mapped.has(item.id) && !seenBefore.has(item.id) && sameRule(body, item.rule));
       if (lost) return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.lostRule(label, lost.id) });
       const refused = refusedBody(label, body, record);
