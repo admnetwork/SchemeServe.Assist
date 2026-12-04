@@ -146,6 +146,8 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `3ffccb93` before
 
 #### Task 5: E1 cases for columns
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `e45de4b1` before the merge. E1 scored 76/76 with hash `d44b722a`. Prompt rule 30 now asks for the `update-column` with a type that the parent does not permit, so that Assist shows a blocking issue.
+
 **Description:** Add the column cases to E1: "all Yes/No to Text" on a set with Yes/No columns, and "change column X to Text". Add James's move request (a column to a single page) to [E1 with harder requests](../idea/e1-hard-requests.md) as a stub. Run E1.
 
 **Acceptance criteria:**
