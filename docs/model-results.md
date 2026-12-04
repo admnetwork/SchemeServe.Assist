@@ -332,6 +332,24 @@ The act route now routes a typed request that is not a scheme edit, such as a su
 
 Each of the 16 case groups scores 100%. The slowest call took 9.2 s, far below the time limit.
 
+## E1 with the columns of multi-row questions: 2026-12-04
+
+Slice 2a Task 2 sends the columns of each TableControl and MultiPage question to the model. The E1 set has one TableControl with 3 columns. The cases did not change.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Prompt hash | `23e6f77ee0acf4ce614a591110a1e2b8a373608ea94c7f971c020d4281a7d9db` |
+| Cases | 71, the same as the run of 2026-11-27. |
+| Raw results | `inputs/eval-runs/2026-12-04-e1-23e6f77e/` |
+| Pacing | No 429 and no error occurred. |
+
+| Configuration | Complete | Valid | Target | After value | Median | Mean | p95 | Max | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 71/71 | 71/71 | 71/71 | 1,276 ms | 1,647 ms | 4,467 ms | 9,394 ms | 530,906 | 16,029 |
+
+Each case group scores 100%. The columns add about 19,000 input tokens over the 71 calls.
+
 ## E3 run 1, one call for each case: 2026-11-27
 
 E3 measures the mapping of a synthetic broker submission to the answers of a scheme, and Clef's option for each misfit and each implicit gate. The cases and the scoring rules are in `ss-assist-app/eval/e3/README.md`.
