@@ -42,6 +42,27 @@ describe("the columns of a multi-row question", () => {
   });
 });
 
+// Slice 2a Task 3: the op update-column changes one field of one column.
+describe("the rules for update-column", () => {
+  const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
+
+  it("tells the model to change a column with update-column, named by the question and the column form names", () => {
+    expect(rules()).toMatch(/"update-column" changes one field of one column/);
+    expect(rules()).toMatch(/"formName" is the formName of the TableControl or MultiPage question/);
+    expect(rules()).toMatch(/"column" is the formName of the column/);
+  });
+
+  it("names the fields of a column change and what it cannot do", () => {
+    for (const field of ["text", "helpText", "infoText", "required", "controlType"]) expect(rules(), field).toContain(field);
+    expect(rules()).toMatch(/never to a lookup type/i);
+    expect(rules()).toMatch(/every match, the columns included/i);
+  });
+
+  it("keeps the line that a column is not a question", () => {
+    expect(oneChangeFixedPart()).toMatch(/a column is not a question/i);
+  });
+});
+
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
 describe("the rules for changes in order", () => {
   const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));

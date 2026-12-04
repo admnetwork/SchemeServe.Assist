@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CONTROL_TYPES } from "../question-set/control-types";
 import { LOOKUP_TYPES } from "./lookups";
 import { CHANGES_SCHEMA, ONE_CHANGE_SCHEMA } from "./one-change-schema";
-import { NOT_SCHEME_EDIT_REASONS, OPS, QUOTE_TYPE_FLAGS, UPDATE_FIELDS, parseChanges, parseOneChange } from "./one-change";
+import { COLUMN_FIELDS, NOT_SCHEME_EDIT_REASONS, OPS, QUOTE_TYPE_FLAGS, UPDATE_FIELDS, parseChanges, parseOneChange } from "./one-change";
 
 type Schema = Record<string, unknown>;
 
@@ -197,6 +197,25 @@ describe("ONE_CHANGE_SCHEMA", () => {
   it("gives the three text fields of update-question one variant with a string value", () => {
     expect(props(updateOf("infoText")).field?.enum).toEqual(["text", "helpText", "infoText"]);
     expect(props(updateOf("infoText")).value).toEqual({ type: "string" });
+  });
+
+  // Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 3.
+  it("gives update-column a variant for each column field, with the question form name and the column form name", () => {
+    const columnVariants = variantsOf("update-column");
+    const fields = columnVariants.flatMap((variant) => props(variant).field?.enum as string[]);
+    expect(new Set(fields)).toEqual(new Set(COLUMN_FIELDS));
+    expect(fields).toHaveLength(COLUMN_FIELDS.length);
+    for (const variant of columnVariants) {
+      expect(Object.keys(props(variant)).sort()).toEqual(["column", "field", "formName", "op", "value"]);
+      expect(props(variant).formName).toEqual({ type: "string", minLength: 1 });
+      expect(props(variant).column).toEqual({ type: "string", minLength: 1 });
+    }
+    const columnOf = (field: string) => columnVariants.find((variant) => (props(variant).field?.enum as string[]).includes(field)) ?? {};
+    // A column change sets no lookup, so its control type is never a lookup type.
+    const lookupTypes: readonly string[] = LOOKUP_TYPES;
+    expect(props(columnOf("controlType")).value?.enum).toEqual(CONTROL_TYPES.filter((type) => !lookupTypes.includes(type)));
+    for (const field of ["required", ...QUOTE_TYPE_FLAGS]) expect(props(columnOf(field)).value?.type, field).toBe("boolean");
+    expect(props(columnOf("text")).value).toEqual({ type: "string" });
   });
 });
 

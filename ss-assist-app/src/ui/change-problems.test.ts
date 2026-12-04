@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { problemText } from "./change-problems";
+
+// The reasons of the update-column problems. Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 3.
+// All names are synthetic.
+describe("problemText: update-column", () => {
+  it("names the question and the column of a column that does not exist", () => {
+    expect(problemText({ kind: "column-not-found", formName: "Premises", column: "Sprinklers" })).toBe(
+      "The question Premises has no column with the form name Sprinklers.",
+    );
+  });
+
+  it("names the column and says why a change to or from a table, load, or discount type is refused", () => {
+    expect(problemText({ kind: "column-control-type-change-not-allowed", formName: "Premises", column: "Sprinklers", controlType: "TableLoad" })).toBe(
+      "Assist cannot change the column Premises_Sprinklers to or from a table, load, or discount type. A table, load, or discount question needs more than one change.",
+    );
+  });
+
+  it("says that a column with no options cannot change to a select type", () => {
+    expect(problemText({ kind: "column-no-options-for-type", formName: "Stock", column: "Item", controlType: "Radio" })).toBe(
+      "The column Stock_Item has no options, so it cannot change to Radio.",
+    );
+  });
+
+  it("says that Assist cannot change a column to a lookup type", () => {
+    expect(problemText({ kind: "column-lookup-type-not-allowed", formName: "Stock", column: "Item", controlType: "FileLookup" })).toBe(
+      "Assist cannot change the column Stock_Item to the lookup type FileLookup, because it cannot set the lookup of a column.",
+    );
+  });
+
+  it("says why a text change of a column with no form name is refused", () => {
+    expect(problemText({ kind: "column-text-no-form-name", formName: "Premises", column: " " })).toBe(
+      "A column of the question Premises has no form name. SchemeServe takes the column text as its name, so a change of the text would rename the column.",
+    );
+  });
+
+  it("cuts a long identifier", () => {
+    const long = "A".repeat(100);
+    expect(problemText({ kind: "column-not-found", formName: long, column: "B" })).toBe(`The question ${"A".repeat(80)}… has no column with the form name B.`);
+  });
+});

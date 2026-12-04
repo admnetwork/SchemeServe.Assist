@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
 import type { Question, TableColumn } from "../question-set/types";
-import { COVERAGE_REASON, findMatches, kindLabel, planCoverage, requestKinds } from "./coverage";
+import { COVERAGE_REASON, findMatches, kindLabel, planCoverage, requestKinds, requestTarget } from "./coverage";
 import type { OneChange } from "./one-change";
 
 // Coverage of a request kind. Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 1.
@@ -79,6 +79,19 @@ describe("requestKinds", () => {
     "",
   ])("reads no kind from %s", (request) => {
     expect(requestKinds(request)).toEqual([]);
+  });
+
+  it.each<[string, unknown]>([
+    ["Change all Yes/No to Text", { kind: "control-type", controlType: "Text" }],
+    ["change all yes/no questions to text", { kind: "control-type", controlType: "Text" }],
+    ["Change all Dropdown questions to a Radio", { kind: "control-type", controlType: "Radio" }],
+    ["Change every Radio question to Yes/No", { kind: "yes-no" }],
+    ["Make every Yes/No question optional", undefined],
+    ["Add help text to all Yes/No questions", undefined],
+    ["Set the help text of all Yes/No questions to Fire cover", undefined],
+    ["Change all Yes/No to Text, and all DropDown questions to Radio", undefined],
+  ])("reads the target type of %s", (request, target) => {
+    expect(requestTarget(request)).toEqual(target);
   });
 
   it("names each kind in plain words", () => {
@@ -174,7 +187,65 @@ describe("planCoverage", () => {
       ["Premises_Sprinklers", false, COVERAGE_REASON.column],
       ["Stock_Insured", false, COVERAGE_REASON.column],
     ]);
-    expect(COVERAGE_REASON.column).toBe("Assist cannot change a column yet.");
+    // Task 3: Assist can change a column, so the reason no longer says that it cannot.
+    expect(COVERAGE_REASON.column).toBe("The planned changes do not change this column.");
+  });
+
+  // Plan Task 3: update-column names a column as "<question>_<column>".
+  it("covers a column that an update-column of the plan changes", () => {
+    const columnToText = (formName: string, column: string): OneChange => ({ op: "update-column", formName, column, field: "controlType", value: "Text" });
+    const statement = planCoverage(set(), "Change all Yes/No to Text", [
+      update("HasAlarm"),
+      update("HasSafe"),
+      columnToText("Premises", "Sprinklers"),
+      columnToText("Stock", "Insured"),
+    ]);
+    expect(statement?.entries.map((entry) => [entry.name, entry.covered])).toEqual([
+      ["HasAlarm", true],
+      ["HasSafe", true],
+      ["Premises_Sprinklers", true],
+      ["Stock_Insured", true],
+    ]);
+  });
+
+  // Review finding O1 of Task 1: a change that names a match but does not change its type must not hide a miss.
+  it("covers a match only when a change sets its control type to the type that the request names", () => {
+    const statement = planCoverage(set(), "Change all Yes/No to Text", [
+      update("HasAlarm"),
+      { op: "update-question", formName: "HasSafe", field: "helpText", value: "Help" },
+      { op: "update-column", formName: "Premises", column: "Sprinklers", field: "required", value: true },
+      { op: "update-column", formName: "Stock", column: "Insured", field: "controlType", value: "TextArea" },
+    ]);
+    expect(statement?.target).toEqual({ kind: "control-type", controlType: "Text" });
+    expect(statement?.entries.map((entry) => [entry.name, entry.covered, entry.reason])).toEqual([
+      ["HasAlarm", true, undefined],
+      ["HasSafe", false, COVERAGE_REASON.typeNotChanged],
+      ["Premises_Sprinklers", false, COVERAGE_REASON.typeNotChanged],
+      ["Stock_Insured", false, COVERAGE_REASON.typeNotChanged],
+    ]);
+    expect(COVERAGE_REASON.typeNotChanged).toBe("A planned change names it, but does not change its control type as the request asks.");
+  });
+
+  it("covers a match that any change names when the request names no target type", () => {
+    const statement = planCoverage(set(), "Make every Yes/No question optional", [
+      { op: "update-question", formName: "HasAlarm", field: "required", value: false },
+      { op: "update-column", formName: "Premises", column: "Sprinklers", field: "required", value: false },
+    ]);
+    expect(statement?.target).toBeUndefined();
+    expect(statement?.entries.map((entry) => [entry.name, entry.covered])).toEqual([
+      ["HasAlarm", true],
+      ["HasSafe", false],
+      ["Premises_Sprinklers", true],
+      ["Stock_Insured", false],
+    ]);
+  });
+
+  // Nit of the Task 1 review: the reason of a column names its question.
+  it("gives a column of a question with no form name its own reason", () => {
+    const table = question(null, "MultiPage", [yesNoColumn("Named")]);
+    const statement = planCoverage(setWithPages([table]), "all Yes/No", []);
+    expect(statement?.entries.map((entry) => [entry.covered, entry.reason])).toEqual([[false, COVERAGE_REASON.columnQuestionNoFormName]]);
+    expect(COVERAGE_REASON.columnQuestionNoFormName).toBe("Its question has no form name.");
   });
 
   it("covers all when the request matches questions only and the plan changes each", () => {
