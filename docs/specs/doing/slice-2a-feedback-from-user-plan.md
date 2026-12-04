@@ -166,6 +166,8 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `20e219f6` before
 
 #### Task 6: The list of planned changes
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `8169e931` before the rebase. The builder is in `src/ui/planned-changes.ts`. Open from the review: a test that a read-back that differs leaves the row as the current change, and the insurer name on a current or saved add-insurer row.
+
 **Description:** When a request gives more than one change, the proposal shows all planned changes above the current change, grouped by page. Each row opens to show its before and after. Rows that are done show as saved. Confirm writes only the current change.
 
 **Acceptance criteria:**
