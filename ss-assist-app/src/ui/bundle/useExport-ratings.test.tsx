@@ -181,7 +181,14 @@ describe("useExport and the lookups that a rating names", () => {
   it("says why no lookup is in the cut", async () => {
     const api = routes({ [`${LIVE}/ratings/`]: () => json(200, page([])) });
     const { plan } = await readWith(api, ["lookups"]);
-    expect(plan.lookupNotes).toEqual([EXPORT_TEXT.noLookups]);
+    expect(plan.lookupNotes).toEqual([EXPORT_TEXT.noRatings, EXPORT_TEXT.noLookups]);
+  });
+
+  it("says that Assist found no ratings, and still builds the plan with the picks", async () => {
+    const api = routes({ [`${LIVE}/ratings/`]: () => json(200, page([])) });
+    const { plan } = await readWith(api, ["lookups"], { picked: [3311] });
+    expect(plan.lookupNotes).toEqual([EXPORT_TEXT.noRatings]);
+    expect(plan.sources.find((source) => source.id === "export-ratings")).toMatchObject({ size: { ratings: 0 }, note: EXPORT_TEXT.noRatings });
   });
 
   it("does not read the ratings without the Lookups kind", async () => {
