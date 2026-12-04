@@ -120,6 +120,7 @@ export const READ_TEXT = {
   unsafe: (items: string[]) => `The wording holds HTML that Assist does not save: ${items.join(", ")}.`,
   noIdentifier: 'The heading has no identifier. Write the heading as "## <identifier>: <title>".',
   noTitle: "The heading has no title.",
+  noWording: "The section has no wording. SchemeServe requires the wording of an endorsement. Add the wording under the fields.",
   identifierLength: (length: number) => `The identifier has ${length} characters. The limit is ${IDENTIFIER_MAX_LENGTH}.`,
   titleLength: (length: number) => `The title has ${length} characters. The limit is ${TITLE_MAX_LENGTH}.`,
   noType: `The section has no type. Add "- Type: Conditions" or "- Type: Memorandum".`,
@@ -294,6 +295,8 @@ function readSection(chunk: Chunk): ReadSection {
   const insurerName = insurer.toLowerCase() === ANY_INSURER.toLowerCase() ? null : insurer;
 
   const body = markdownToHtml(lines.slice(index).join("\n"));
+  // Core refuses a create with an empty body or a body of only spaces ([Required], EndorsementsApi/Models/EndorsementLibs.cs:49-50).
+  if (body.trim() === "") return failed(READ_TEXT.noWording);
   const html = checkBodyHtml(body);
   if (html.unsafe.length > 0) return failed(READ_TEXT.unsafe(html.unsafe));
   return { ok: true, line, identifier, title, type, insurerName, body, unusualHtml: html.unusual };

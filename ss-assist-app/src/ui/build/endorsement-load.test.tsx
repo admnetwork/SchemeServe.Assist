@@ -109,6 +109,8 @@ const FILE_TEXT = [
   "- Type: Conditions",
   "- Insurer: Any insurer",
   "",
+  "Old wording.",
+  "",
 ].join("\n");
 
 async function loadFile(text = FILE_TEXT) {
