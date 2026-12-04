@@ -192,6 +192,8 @@ describe("importRuns: the lookup route by the size of the body (slice 10 Task 10
     expect(sent?.init.body).toBeInstanceOf(Blob);
     expect(posts(core, "/datalookups/fromfile")[0].body).toEqual({ fileUploadCorrelationId: guid(1), fileUploadMessageId: guid(501) });
     expect(entryOf(map, mappingKey("lookup", 6))).toMatchObject({ how: "created", targetId: 70001 });
+    // The result says that the lookup went as a file, with the ids of the upload.
+    expect(outcome.message).toContain(STEP_TEXT.fileRoute("Synth Rates", sizeOf(), { correlationId: guid(1), messageId: guid(501) }));
     // The read-back compares the columns and the row count.
     expect(outcome.readBack).toEqual(
       expect.arrayContaining([

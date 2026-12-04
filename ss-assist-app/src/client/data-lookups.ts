@@ -1,5 +1,7 @@
 import type { DataLookup } from "../domain/change/lookups";
 import type { ApiClient, ApiResult } from "./api";
+import { REQUEST_ID } from "../domain/quote/quote-answers";
+import type { UploadIds } from "./documents";
 import { postCreate, type CreateResult } from "./write-issues";
 import { MAX_PAGE_SIZE, readAllPages, type PagedListResult } from "./paged-list";
 import { isId } from "./schemes";
@@ -222,6 +224,58 @@ export type DataLookupCreateBody = Omit<DataLookupRecord, "dataLookupId">;
 // must read back by name before it creates the lookup again.
 export function createDataLookup(api: ApiClient, body: DataLookupCreateBody): Promise<CreateResult> {
   return postCreate(api, "/datalookups", body, "dataLookupId");
+}
+
+// Slice 10 Task 10: a lookup whose create body is over this size goes through the file route: the upload of the body
+// as a file (uploadFile in documents.ts), then createDataLookupFromFile. DataLookupsApi sets no request size limit, so
+// the server default of about 30 MB applies. FileUploadsApi raises it (FileUploadsApi/Startup.cs:33-41). A body at or
+// under the limit goes to POST /datalookups/.
+export const LOOKUP_POST_MAX_BYTES = 25 * 1024 * 1024;
+
+// The create body as the bytes that a request sends: the UTF-8 bytes of its JSON text. The file route uploads these
+// bytes, so the file is the same body that POST /datalookups/ would get.
+export function lookupBodyBytes(body: DataLookupCreateBody): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify(body));
+}
+
+// The start of Core's message when the status of the upload is not Complete after its 10 checks
+// (DataLookupsApi/BLL/DataLookupService.cs:30, :49-73). Core throws it before it reads the file, so no lookup exists.
+export const NOT_FINISHED_MESSAGE = "File hasn't finished uploading yet";
+// The sends of one create from a file at most, the first one included.
+export const FROMFILE_TRIES = 5;
+// The wait before each new send after the not-finished 400. Core's 10 checks have no wait between them.
+export const FROMFILE_WAIT_MS = 3000;
+
+// Every send got the not-finished 400. No lookup exists.
+export type NotFinished = { ok: false; kind: "not-finished"; tries: number };
+
+export type FromFileOptions = {
+  tries?: number;
+  waitMs?: number;
+  // The wait itself. Tests give one that records the time.
+  wait?: (ms: number) => Promise<void>;
+};
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// POST /datalookups/fromfile: create a lookup from an uploaded file (DataLookupsController.cs:34-55). The body is
+// DataLookupUploadFile, with both ids required (DataLookupsApi/Models/DataLookup.cs:106-112). Core reads the file with
+// System.Text.Json, with names in any case and enums as strings, as a DataLookupInput, then runs the normal create
+// (DataLookupService.cs:75-95). So the 200 body and the 400s of the create are those of createDataLookup.
+// The retry rule: only the not-finished 400 gets a new send, after a fixed wait, up to `tries` sends. Core gives it before
+// the create, so a new send cannot make a second lookup. Any other failure is never sent again.
+export async function createDataLookupFromFile(api: ApiClient, upload: UploadIds, options: FromFileOptions = {}): Promise<CreateResult | NotFinished> {
+  const { tries = FROMFILE_TRIES, waitMs = FROMFILE_WAIT_MS, wait = sleep } = options;
+  if (!REQUEST_ID.test(upload.correlationId) || !REQUEST_ID.test(upload.messageId)) return { ok: false, kind: "bad-path" };
+  const body = { fileUploadCorrelationId: upload.correlationId, fileUploadMessageId: upload.messageId };
+  for (let send = 1; ; send += 1) {
+    const result = await postCreate(api, "/datalookups/fromfile", body, "dataLookupId", { collection: false });
+    if (result.ok || result.kind !== "invalid" || !result.issues.some(({ message }) => message.startsWith(NOT_FINISHED_MESSAGE))) return result;
+    if (send >= tries) return { ok: false, kind: "not-finished", tries: send };
+    await wait(waitMs);
+  }
 }
 
 // The lookups of the account whose name holds the text, page by page, for the import (slice 7 Task 10): the read by name

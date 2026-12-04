@@ -1,7 +1,7 @@
 import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind } from "../../client/api";
-import { createDataLookup, findDataLookups, readDataLookupSummary, type DataLookupCreateBody } from "../../client/data-lookups";
+import { createDataLookup, createDataLookupFromFile, findDataLookups, LOOKUP_POST_MAX_BYTES, lookupBodyBytes, NOT_FINISHED_MESSAGE, readDataLookupSummary, type DataLookupCreateBody } from "../../client/data-lookups";
 import { createInsurer, getInsurer, listAccountInsurers, type InsurerCreateBody } from "../../client/insurers";
-import { uploadFile } from "../../client/documents";
+import { uploadFile, uploadFileName, type UploadIds } from "../../client/documents";
 import {
   attachTemplateFile,
   createDocumentTemplate,
@@ -75,6 +75,11 @@ import type { StepFn, StepOutcome } from "../useConfirm";
 // - A lookup in parts is joined in the browser and sent in one create (Nic, 2026-11-30: Core has no route that adds
 //   rows). Above 250,000 rows Core's read after the create gives 400, so Assist finds the lookup by name. The row count
 //   comes from one paged read: Core counts every row of the table for any page (DataLookupsApi/DAL/DataLookupDb.cs:164-176).
+// - Slice 10 Task 10: a lookup whose create body is over LOOKUP_POST_MAX_BYTES goes as a file. Assist uploads the body
+//   (POST /fileuploads/upload), then sends POST /datalookups/fromfile with the two ids of the upload. Only the
+//   not-finished 400 of fromfile gets a new send, after a wait (createDataLookupFromFile). The read-back compares the
+//   row count with the bundle, because Core drops a row with fewer items than columns and gives no error
+//   (DataLookupsApi/DAL/DataLookupDb.cs:352-361).
 // - Task 12: the map records each loaded batch that the run completed, by its file name and the hash of its manifest
 //   entry (doneBatchWatch). A later session skips such a batch.
 
@@ -99,6 +104,14 @@ export const STEP_TEXT = {
   otherMap: "The import map is for another bundle or environment. Assist did not start.",
   noJoin: (name: string) => `The parts of lookup ${name} do not join. Assist did not send it.`,
   sending: (name: string, rows: number) => `Lookup ${name}: sending ${rows} rows in one request`,
+  sendingFile: (name: string, rows: number, bytes: number) => `Lookup ${name}: uploading ${rows} rows as a file of ${(bytes / (1024 * 1024)).toFixed(1)} MB`,
+  uploadFailed: (label: string, failure: string) => `SchemeServe did not confirm the upload of the file of ${label}. ${failure} ${label.charAt(0).toUpperCase()}${label.slice(1)} was not created.`,
+  notFinished: (label: string, tries: number) =>
+    `SchemeServe did not finish the upload of the file of ${label}. Assist sent the create from the file ${tries} times, with a wait between the sends, and SchemeServe gave "${NOT_FINISHED_MESSAGE}" each time. ${label.charAt(0).toUpperCase()}${label.slice(1)} was not created.`,
+  fileRoute: (name: string, bytes: number, ids: UploadIds) =>
+    `Lookup ${name} went as an uploaded file of ${(bytes / (1024 * 1024)).toFixed(1)} MB, through POST /datalookups/fromfile: correlation id ${ids.correlationId}, message id ${ids.messageId}.`,
+  rowCount: (name: string, bundle: number, target: number) =>
+    `The read-back of lookup ${name} has ${target} rows, and the bundle has ${bundle}.${target < bundle ? " SchemeServe drops a row that has fewer items than columns, and gives no error." : ""}`,
   counting: (name: string) => `Lookup ${name}: reading back the row count`,
   onlyOther: "Assist created only the item that you asked for. This step had nothing to do.",
   recreateBlocked: (label: string, names: readonly string[]) =>
@@ -189,6 +202,9 @@ export type ImportRunInput = {
   lastWrite?: { at?: number };
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  // Slice 10 Task 10: a lookup create body over this size goes as a file. The default is LOOKUP_POST_MAX_BYTES. Tests
+  // set a small limit.
+  lookupPostMaxBytes?: number;
 };
 
 export type ImportRuns = { ok: true; runs: StepFn[]; map: () => ImportMap } | { ok: false; reason: string };
@@ -241,7 +257,8 @@ const ROWS_MESSAGE = "More than 250000 rows";
 // Core's 400s of a lookup create that come before the insert (DataLookupService.cs:99-107). Model validation gives a
 // 400 with field names before the service runs. Any other 400 can come after the insert: the duplicate-key 400 of the
 // table build comes after the DataLookups row exists (DAL/DataLookupData.cs:48-58, DAL/DataLookupDb.cs:409-428).
-const BEFORE_INSERT_MESSAGES = ["Column names cannot contain", "DisplayName cannot be null"];
+// The not-finished 400 of POST /datalookups/fromfile comes before Core reads the file (DataLookupService.cs:49-73).
+const BEFORE_INSERT_MESSAGES = ["Column names cannot contain", "DisplayName cannot be null", NOT_FINISHED_MESSAGE];
 
 // The items of the map that depend on an item of each kind. Each holds the target id of the item, so a new copy would
 // leave them pointing at the old one (re-review 2).
@@ -469,7 +486,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     create: () => Promise<CreateResult>;
     // True to read by name after a 400 too. Core can refuse a lookup with 400 after the create.
     readAfterInvalid: boolean;
-    // The size of the body, for the reason of a 413. Counted only then, because a large body takes time and memory.
+    // The size of the body, for the reason of a 413.
     bytes?: () => number;
   }): Promise<Guarded> => {
     const before = await spec.readNamed();
@@ -714,30 +731,59 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       );
       return read;
     };
+    // Slice 10 Task 10: a short count fails the step and names both counts.
+    const counted = (rowCount: number): Stop | undefined => (item.body && rowCount !== item.body.rows.length ? { state: "failed", reason: STEP_TEXT.rowCount(item.name, item.body.rows.length, rowCount) } : undefined);
     if (known) {
       const read = await readBack(known.targetId);
       if (!read.ok) return read.kind === "http" && read.status === 404 ? missing(step, item.key, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, "status" in read ? read.status : undefined)}` };
       tally.kept.push(`${item.name} (id ${known.targetId})`);
-      return undefined;
+      return counted(read.data.rowCount);
     }
     const body = item.body;
     if (!body) return { state: "failed", reason: `The import map has no id for ${label}, which the step of its first part creates.` };
     const refused = refusedBody(label, body);
     if (refused) return { state: "failed", reason: refused };
-    progress(step, at, total, STEP_TEXT.sending(item.name, body.rows.length));
+    const bytes = lookupBodyBytes(body);
+    // Slice 10 Task 10: a body over the limit goes as a file. The upload comes first, so that a failed upload leaves no
+    // lookup. The file is the same body, so the write check above covers it.
+    let upload: UploadIds | undefined;
+    let notFinished: number | undefined;
+    if (bytes.byteLength > (input.lookupPostMaxBytes ?? LOOKUP_POST_MAX_BYTES)) {
+      progress(step, at, total, STEP_TEXT.sendingFile(item.name, body.rows.length, bytes.byteLength));
+      const sent = await write(() => uploadFile(writes, { name: uploadFileName(`assist-lookup-${item.name}.json`), content: new Blob([bytes as BlobPart]) }));
+      if (!sent.ok) return { state: "failed", reason: STEP_TEXT.uploadFailed(label, failureText(sent.kind, "status" in sent ? sent.status : undefined)) };
+      upload = sent.data;
+    } else {
+      progress(step, at, total, STEP_TEXT.sending(item.name, body.rows.length));
+    }
+    // A const copy, so that the create below sees the ids as set.
+    const ids = upload;
     const done = await guardedCreate({
       label,
       idKind: "lookup",
       readNamed: () => lookupsNamed(item.name),
       seen: new Set(input.target.lookups.map(({ id }) => id)),
-      create: () => createDataLookup(writes, body),
+      create: ids
+        ? async () => {
+            const result = await createDataLookupFromFile(writes, ids, { wait: sleep });
+            if (result.ok || result.kind !== "not-finished") return result;
+            notFinished = result.tries;
+            return { ok: false, kind: "invalid", status: 400, issues: [{ message: NOT_FINISHED_MESSAGE }] };
+          }
+        : () => createDataLookup(writes, body),
       readAfterInvalid: true,
-      bytes: () => new TextEncoder().encode(JSON.stringify(body)).length,
+      bytes: () => bytes.byteLength,
     });
-    if (done.kind === "stop") return done.stop;
+    if (done.kind === "stop") {
+      if (!upload || done.stop.state !== "failed") return done.stop;
+      // The lookup was not created, so the upload is not used.
+      const reason = notFinished === undefined ? done.stop.reason : STEP_TEXT.notFinished(label, notFinished);
+      return { state: "failed", reason: `${reason} ${STEP_TEXT.unusedUpload(upload)}` };
+    }
     keep({ key: item.key, idKind: "lookup", sourceId: item.sourceId, name: item.name, targetId: done.id, how: "created" });
     const shown = item.uses ? `${item.name} (id ${done.id}), used by ${item.uses.length > 0 ? and(item.uses) : "no unit of the bundle"}` : `${item.name} (id ${done.id})`;
     (item.uses ? tally.empties : tally.exists).push(shown);
+    if (upload) tally.notes.push(STEP_TEXT.fileRoute(item.name, bytes.byteLength, upload));
     progress(step, at, total, STEP_TEXT.counting(item.name));
     const read = await readBack(done.id);
     if (done.kind === "found") {
@@ -746,7 +792,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       return { state: "failed", reason: `${done.reason} A lookup of this name is now on the target, id ${done.id}. Assist added it to the import map and did not create it again. Check its rows on the target, then run the import again.` };
     }
     if (!read.ok) return { state: "outcome unknown", reason: `Assist created ${label} and could not read it back.` };
-    return undefined;
+    return counted(read.data.rowCount);
   };
 
   const lookupItems = (step: ImportStep): LookupItem[] | { noJoin: string } => {

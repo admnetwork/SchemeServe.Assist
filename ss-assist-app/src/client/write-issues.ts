@@ -85,8 +85,9 @@ function isNewId(value: unknown): value is number {
 // A BadRequestException gives 400 with ProblemDetails (see saveIssuesOf).
 // A 200 with no valid id in idKey gives "bad-json". The record may exist on the target all the same. The caller reads
 // back and reports it.
-export async function postCreate(api: ApiClient, route: string, body: unknown, idKey: string): Promise<CreateResult> {
-  const result = await api.post(route, body, { errorBody: true, collection: true });
+// A route below the root, such as POST /datalookups/fromfile, sets collection to false, so that the client adds no slash.
+export async function postCreate(api: ApiClient, route: string, body: unknown, idKey: string, { collection = true }: { collection?: boolean } = {}): Promise<CreateResult> {
+  const result = await api.post(route, body, { errorBody: true, collection });
   if (result.ok) {
     const record = result.data;
     const id = isObject(record) ? record[idKey] : undefined;
