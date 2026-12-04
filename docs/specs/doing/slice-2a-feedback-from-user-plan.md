@@ -295,6 +295,8 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `63bc5592` before
 
 #### Task 13: Keep the import choices
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `715bab89` before the rebase. The key is `assist.import-choices.<environment>.<bundleId>`. A complete run clears the kept choices. Task 18 must call `forget()` from Close. The manual check on dev is still open.
+
 **Description:** Keep the mapping choices and the edits of an import in browser storage, keyed by environment and bundle id. Load them when the same bundle loads again. Clear them when the import closes or completes. They hold ids and scheme configuration only.
 
 **Acceptance criteria:**

@@ -1435,7 +1435,7 @@
  },
  "task:slice-2a-feedback-from-user-plan.md#13": {
   "cardId": "ab42127283b61bdcea8f14f3",
-  "column": null,
+  "column": "done",
   "deps": [],
   "hash": "bdd4549d0cb1c12a",
   "path": "docs/specs/doing/slice-2a-feedback-from-user-plan.md",
