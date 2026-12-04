@@ -215,6 +215,8 @@ Status: done. Branch `feat/slice-10-t6-risk-groups` at `80ad031`, merged to `mai
 
 #### Task 7: Rule match, skip, and priority
 
+Status: done. Branch `feat/slice-10-t7-rule-match` at `18eb5d4`, merged to `main` on 2026-12-04. Nic's manual check is still open. Equal means the same conditions and actions in the same order, and equal row fields, Priority included. So equal content at another priority is "similar", and the default is Add (open question for Nic). The match applies the Task 5 question-name rewrite and the Task 6 risk-group mappings. On a resumed run in existing mode, a rule of the import map that differs only in Priority passes with a note, unless the person set its priority. Replace is not offered (Task 8 waits for R2).
+
 **Description:** After the mapping, code builds a signature of each source rule and each target rule. An equal rule is skipped by default, and the person can add it. A rule with the same insurer and the same condition and action types in the same order, but other values, is a candidate pair. Before the proposal is ready, Assist reads by id each target rule that a match or a pair names, because of R9, and builds its signature again. Each added rule shows its priority, with the source priority as the default, and the person can change it. The proposal shows the target rules of the same insurer near that priority.
 
 **Acceptance criteria:**
