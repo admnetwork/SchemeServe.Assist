@@ -10,6 +10,7 @@ import { EXPORT_PANEL_TEXT, sizeText } from "./ExportPanel";
 import type { ImportChecked, ImportState } from "./useImport";
 import { and, buildImportPlan, importProposal, NO_EDITS, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
 import { laterScheme } from "../../domain/bundle/later-batch";
+import { SETTINGS_ACCESS_TEXT, settingsChoiceNeeded } from "../../domain/bundle/settings-access";
 import { bundleRecords, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
 import { validateProposal } from "../../domain/validate-proposal";
 import { IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
@@ -290,10 +291,28 @@ function MapFileLoad({ onLoad, note }: { onLoad: (file: File) => void; note: { o
 
 type MapProps = { mapping: MappingRead; review: Review | undefined; onMap: () => void; onChoose: (key: string, choice: MappingChoice | undefined) => void };
 
+// Slice 10 Task 3: the role check at load. `count` is the number of scheme settings that need the person's choice.
+type SettingsChoice = { count: number; chosen: boolean; onChoose: (chosen: boolean) => void };
+
 type Subset = { all: boolean; notLoaded: readonly string[]; chosen: boolean; onChoose: (chosen: boolean) => void };
 
-function BundleSummary({ manifest, environment, onMap, reading, subset }: { manifest: Manifest; environment: EnvironmentName; onMap: () => void; reading: boolean; subset: Subset }) {
+function BundleSummary({
+  manifest,
+  environment,
+  onMap,
+  reading,
+  subset,
+  settings,
+}: {
+  manifest: Manifest;
+  environment: EnvironmentName;
+  onMap: () => void;
+  reading: boolean;
+  subset: Subset;
+  settings?: SettingsChoice;
+}) {
   const chooseId = useId();
+  const settingsId = useId();
   const titleId = useId();
   const nextNoteId = useId();
   const { source } = manifest;
@@ -372,6 +391,16 @@ function BundleSummary({ manifest, environment, onMap, reading, subset }: { mani
             {splitText(group)}
           </p>
         ))
+      )}
+      {settings && settings.count > 0 && (
+        <>
+          <p className="export-panel__flag export-panel__flag--warning">{SETTINGS_ACCESS_TEXT.load(settings.count)}</p>
+          <div className="export-row">
+            <input id={settingsId} name="import-without-settings" type="checkbox" checked={settings.chosen} onChange={(event) => settings.onChoose(event.target.checked)} />
+            <label htmlFor={settingsId}>{SETTINGS_ACCESS_TEXT.choose}</label>
+          </div>
+          <p className="compare__note">{settings.chosen ? SETTINGS_ACCESS_TEXT.chosen(settings.count) : SETTINGS_ACCESS_TEXT.stop}</p>
+        </>
       )}
       <div className="export-row">
         <button type="button" className="small-button" disabled={reading} aria-describedby={nextNoteId} onClick={onMap}>
@@ -471,6 +500,9 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
     setPlanMap(undefined);
   }, [mapped]);
   useEffect(() => setOnlyLoaded(false), [state]);
+  // Slice 10 Task 3: the person's choice to create the scheme without its settings. A new load drops it.
+  const [withoutSettings, setWithoutSettings] = useState(false);
+  useEffect(() => setWithoutSettings(false), [state]);
   // Review O2: a load of an import map file drops the built proposal, so that the person builds it again with the map.
   const mapFile = runner?.mapFile;
   useEffect(() => {
@@ -505,16 +537,18 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
   const laterRead = runner?.later;
   const schemeInsurers = laterRead?.status === "ready" && laterRead.schemeId === laterId ? laterRead.insurers : undefined;
   const readLater = runner?.readLater;
+  // Slice 10 Task 3: the role claim decides this message only. A later batch runs no scheme step, so it needs no choice.
+  const settingsCount = whole ? settingsChoiceNeeded({ manifest: whole, settingsReadable, later: laterScheme(whole, runner?.map) !== undefined }) : 0;
   useEffect(() => {
     if (built && laterId !== undefined && readLater) void readLater(laterId);
   }, [built, laterId, readLater]);
   const planFor = (next: ImportEdits, map: ImportMap | undefined): ImportPlan | undefined =>
     whole && review && targetInsurers
-      ? buildImportPlan({ manifest: whole, records, review, environment, targetInsurers, edits: { ...next, onlyLoaded }, settingsReadable, ...(map ? { map } : {}), ...(schemeInsurers ? { schemeInsurers } : {}) })
+      ? buildImportPlan({ manifest: whole, records, review, environment, targetInsurers, edits: { ...next, onlyLoaded, withoutSettings }, settingsReadable, ...(map ? { map } : {}), ...(schemeInsurers ? { schemeInsurers } : {}) })
       : undefined;
   const plan = useMemo(
     () => (built ? planFor(edits, planMap) : undefined),
-    [built, edits, whole, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, schemeInsurers],
+    [built, edits, whole, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, withoutSettings, schemeInsurers],
   );
   const proposal = useMemo(() => (plan && whole ? importProposal(plan, { manifest: whole, accountId, sources: [], notRead: [] }) : undefined), [plan, whole, accountId]);
   const issues = useMemo(() => (proposal ? validateProposal(proposal) : []), [proposal]);
@@ -584,6 +618,7 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
           onMap={onMap}
           reading={mapping.status === "reading"}
           subset={{ all: whole.batches.every(({ file }) => checked.files.has(file)), notLoaded: notLoaded, chosen: onlyLoaded, onChoose: setOnlyLoaded }}
+          settings={{ count: settingsCount, chosen: withoutSettings, onChoose: setWithoutSettings }}
         />
       )}
       {whole && mapping.status === "reading" && (
