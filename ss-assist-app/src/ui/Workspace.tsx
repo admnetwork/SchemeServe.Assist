@@ -168,6 +168,7 @@ function ContextRail({
   );
 }
 
+// Each panel of the workspace can show case or client data, so each has data-clarity-mask="true" (slice 2a Task 19).
 export function Workspace(props: WorkspaceProps) {
   const { ref, width } = useWidth(props.width);
   const [storage] = useState(() => (props.storage === undefined ? browserStorage() : props.storage));
@@ -237,6 +238,7 @@ export function Workspace(props: WorkspaceProps) {
       id={contextId}
       aria-label="Context"
       className={contextClass}
+      data-clarity-mask="true"
       style={contextStyle}
       onKeyDown={railed ? closeRailOnEscape : undefined}
       onBlur={railed ? closeRailOnFocusOut : undefined}
@@ -254,7 +256,13 @@ export function Workspace(props: WorkspaceProps) {
       <div className="workspace__panels">
         {!docked && (
           <>
-            <section id={conversationId} aria-label="Conversation" className="panel panel--conversation" style={{ width: conversationWidth }}>
+            <section
+              id={conversationId}
+              aria-label="Conversation"
+              className="panel panel--conversation"
+              style={{ width: conversationWidth }}
+              data-clarity-mask="true"
+            >
               <div className="panel__header">
                 <h2 className="panel__title">Conversation</h2>
               </div>
@@ -300,13 +308,13 @@ export function Workspace(props: WorkspaceProps) {
             />
           </>
         )}
-        <section aria-label="Proposal" className="panel panel--proposal">
+        <section aria-label="Proposal" className="panel panel--proposal" data-clarity-mask="true">
           {!railed && stacked && contextPanel}
           <div className="panel__body panel__body--proposal">{props.proposal}</div>
         </section>
       </div>
       {docked && (
-        <section aria-label="Conversation" className="dock">
+        <section aria-label="Conversation" className="dock" data-clarity-mask="true">
           <div className="dock__bar">
             <button
               type="button"

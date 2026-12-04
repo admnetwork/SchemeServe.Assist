@@ -241,7 +241,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   };
 
   return (
-    <div className="facts-review">
+    <div className="facts-review" data-clarity-mask="true">
       <div role="group" aria-label={REVIEW_TEXT.summary} className="review-summary">
         <button type="button" className="review-summary__link" onClick={() => focusId(ids.mapped)}>
           {plural(counts.facts, "fact", "facts")}

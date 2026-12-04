@@ -23,6 +23,7 @@
     "e2e:baseline": "node e2e/scripts/baseline.mjs"
   },
   "dependencies": {
+    "@microsoft/clarity": "1.0.2",
     "fflate": "0.8.3",
     "pdfjs-dist": "6.5.438",
     "react": "18.3.1",

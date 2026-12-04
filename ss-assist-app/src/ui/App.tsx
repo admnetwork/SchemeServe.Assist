@@ -16,6 +16,7 @@ import {
 } from "../client/cookie-session";
 import { isEnvironmentName, type EnvironmentName } from "../client/environments";
 import { StaleSessionError, type Session } from "../client/session";
+import { isClarityProjectId, loadClarity, startClarity, type ClarityLoader } from "./clarity";
 import { DebugProvider, hasAssistGroup } from "./debug";
 import { LoopWorkspace, type SessionHistory } from "./LoopWorkspace";
 import { SignIn } from "./SignIn";
@@ -47,6 +48,8 @@ export type AppProps = {
   fetch?: FetchLike;
   // Tests give the cookie and the hostname. The page reads document.cookie and location.hostname.
   page?: Page;
+  // Tests give a fake. The page loads the Clarity package with a dynamic import, only when the Worker gives an id.
+  clarity?: ClarityLoader;
 };
 
 type View =
@@ -58,9 +61,10 @@ type View =
 // The user record values stay in React state only. Nothing writes them to storage.
 type User = { status: "loading" } | { status: "ready"; name: string } | { status: "failed" };
 
+// clarityProjectId is present only when the Worker configuration gives one (slice 2a Task 19).
 type RouteAnswer =
-  | { kind: "local" }
-  | { kind: "cookie"; environment: EnvironmentName; debug: boolean }
+  | { kind: "local"; clarityProjectId?: string }
+  | { kind: "cookie"; environment: EnvironmentName; debug: boolean; clarityProjectId?: string }
   | { kind: "message"; text: string };
 
 function browserFetch(url: string, init: RequestInit): Promise<Response> {
@@ -91,9 +95,10 @@ async function askWorker(send: FetchLike): Promise<RouteAnswer> {
   }
   if (body === null || typeof body !== "object") return { kind: "message", text: TEXT.checkFailed };
   const record = body as Record<string, unknown>;
-  if (record.mode === "local") return { kind: "local" };
+  const clarity = isClarityProjectId(record.clarityProjectId) ? { clarityProjectId: record.clarityProjectId } : {};
+  if (record.mode === "local") return { kind: "local", ...clarity };
   if (isEnvironmentName(record.environment)) {
-    return { kind: "cookie", environment: record.environment, debug: hasAssistGroup(record.accessGroup) };
+    return { kind: "cookie", environment: record.environment, debug: hasAssistGroup(record.accessGroup), ...clarity };
   }
   return { kind: "message", text: TEXT.checkFailed };
 }
@@ -139,7 +144,7 @@ function useSessionTime(session: Session | undefined, onEnded: (session: Session
   return time;
 }
 
-export function App({ fetch, page }: AppProps = {}) {
+export function App({ fetch, page, clarity }: AppProps = {}) {
   const send = fetch ?? browserFetch;
   const [view, setView] = useState<View>({ kind: "checking" });
   const [user, setUser] = useState<User>({ status: "loading" });
@@ -149,6 +154,8 @@ export function App({ fetch, page }: AppProps = {}) {
   // The Debug switch shows in local dev mode and for a session of Administrators or AdmSuperUsers.
   // Own login opens only in local dev mode, so the Worker's answer decides for both sign-in modes.
   const [debugAvailable, setDebugAvailable] = useState(false);
+  // The Clarity project id from the Worker. Undefined means that Clarity is off.
+  const [clarityProjectId, setClarityProjectId] = useState<string | undefined>(undefined);
 
   // Start: ask the Worker, then show the sign-in panel or open the cookie session.
   useEffect(() => {
@@ -156,6 +163,7 @@ export function App({ fetch, page }: AppProps = {}) {
     askWorker(send).then((answer) => {
       if (!active) return;
       if (answer.kind === "message") return setView(answer);
+      setClarityProjectId(answer.clarityProjectId);
       if (answer.kind === "local") {
         setDebugAvailable(true);
         return setView({ kind: "sign-in" });
@@ -188,6 +196,16 @@ export function App({ fetch, page }: AppProps = {}) {
 
   const session = view.kind === "workspace" ? view.session : undefined;
   const time = useSessionTime(session, sessionEnded);
+
+  // Clarity starts only when a session opens, so only after the access check passes. startClarity also checks the
+  // group of the session and does nothing with no id.
+  useEffect(() => {
+    if (!session) return;
+    // Tests give the page. The page reads location.
+    const where = page ? { hostname: page.hostname, origin: `https://${page.hostname}` } : window.location;
+    void startClarity(clarityProjectId, session.identity, { hostname: where.hostname, origin: where.origin }, clarity ?? loadClarity);
+    // The loader and the page do not change during the life of the page.
+  }, [session, clarityProjectId]);
 
   // After a session opens, read the user record for the name in the top bar.
   useEffect(() => {

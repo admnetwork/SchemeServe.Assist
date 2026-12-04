@@ -127,7 +127,7 @@ function History({ count, items, current, onSelect }: HistoryProps) {
         History, {count} {count === 1 ? "proposal" : "proposals"}
       </button>
       {enabled && open && (
-        <ul id={listId} className="history__list" aria-label="Proposals of this session">
+        <ul id={listId} className="history__list" aria-label="Proposals of this session" data-clarity-mask="true">
           {items.map((item) => (
             <li key={item.id}>
               <button

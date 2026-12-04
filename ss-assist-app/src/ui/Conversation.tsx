@@ -65,7 +65,7 @@ export function Conversation({ environment, messages }: ConversationProps) {
       return next;
     });
   return (
-    <ol className="messages" role="log" aria-live="polite" aria-label="Messages">
+    <ol className="messages" role="log" aria-live="polite" aria-label="Messages" data-clarity-mask="true">
       <li>
         <Greeting environment={environment} />
       </li>

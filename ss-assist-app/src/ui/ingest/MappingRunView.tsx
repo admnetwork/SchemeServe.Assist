@@ -110,7 +110,7 @@ export function MappingRunNotes({ run }: { run: MappingResult }) {
   const repairedList = repairedFacts(run.calls);
   if (notCovered === 0 && droppedCount === 0 && repaired === null) return null;
   return (
-    <div className="mapping-run__notes">
+    <div className="mapping-run__notes" data-clarity-mask="true">
       {notCovered > 0 && (
         <p className="error" role="alert">
           {notCoveredText(notCovered)}
@@ -224,7 +224,7 @@ export function callsSummary(run: MappingResult): string {
 export function MappingRunDetails({ run, onRetry, retrying }: { run: MappingResult } & RetryProps) {
   const [callsOpen] = useState(() => failedUnits(run.calls) > 0);
   return (
-    <section className="review-section mapping-run" aria-label={RUN_TEXT.heading}>
+    <section className="review-section mapping-run" aria-label={RUN_TEXT.heading} data-clarity-mask="true">
       <h3 className="manual-form__heading">{RUN_TEXT.heading}</h3>
       <h4 className="mapping-run__heading">{RUN_TEXT.coverage}</h4>
       <ul className="mapping-run__list" aria-label={RUN_TEXT.coverage}>

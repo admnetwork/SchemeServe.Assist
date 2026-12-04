@@ -38,7 +38,7 @@ export function SubmissionSource({ text, marks }: SubmissionSourceProps) {
     box.current?.querySelector("mark")?.scrollIntoView?.({ block: "nearest" });
   }, [marks]);
   return (
-    <section className="submission-source" aria-label={SUBMISSION_SOURCE_TEXT.label}>
+    <section className="submission-source" aria-label={SUBMISSION_SOURCE_TEXT.label} data-clarity-mask="true">
       <p className="submission-source__note">{SUBMISSION_SOURCE_TEXT.note}</p>
       <div ref={box} className="submission-source__text">
         {pieces(text, marks)}

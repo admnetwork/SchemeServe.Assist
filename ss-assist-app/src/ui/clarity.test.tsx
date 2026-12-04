@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, tokenResponse, type FetchHandler } from "../../test/fake-fetch";
 import type { SessionIdentity } from "../client/session";
 import { App } from "./App";
-import { clarityTags, isClarityProjectId, loadClarity, startClarity, type ClarityApi } from "./clarity";
+import { clarityTags, isClarityProjectId, loadClarity, startClarity, type ClarityApi, type ClarityLoader } from "./clarity";
 import appSource from "./App.tsx?raw";
 import claritySource from "./clarity.ts?raw";
 
@@ -49,7 +49,7 @@ function identity(fields: Partial<SessionIdentity> = {}): SessionIdentity {
 }
 
 // A fake of the four calls that Assist makes, which records each call in order.
-function recorder(): { api: ClarityApi; calls: unknown[][]; load: ReturnType<typeof vi.fn> } {
+function recorder(): { api: ClarityApi; calls: unknown[][]; load: ReturnType<typeof vi.fn<ClarityLoader>> } {
   const calls: unknown[][] = [];
   const api: ClarityApi = {
     init: (...args) => void calls.push(["init", ...args]),
@@ -57,7 +57,7 @@ function recorder(): { api: ClarityApi; calls: unknown[][]; load: ReturnType<typ
     identify: (...args) => void calls.push(["identify", ...args]),
     setTag: (...args) => void calls.push(["setTag", ...args]),
   };
-  return { api, calls, load: vi.fn(() => Promise.resolve(api)) };
+  return { api, calls, load: vi.fn<ClarityLoader>(() => Promise.resolve(api)) };
 }
 
 const DEV_PAGE = { hostname: DEV_HOST, origin: `https://${DEV_HOST}` };
@@ -121,7 +121,7 @@ describe("startClarity", () => {
   });
 
   it("returns false and throws nothing when the load fails", async () => {
-    const load = vi.fn(() => Promise.reject(new Error("offline")));
+    const load = vi.fn<ClarityLoader>(() => Promise.reject(new Error("offline")));
     expect(await startClarity(ID, identity(), DEV_PAGE, load)).toBe(false);
   });
 

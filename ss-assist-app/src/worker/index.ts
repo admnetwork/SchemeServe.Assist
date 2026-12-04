@@ -4,11 +4,13 @@ import { loadAccessConfig, type KeyEnv } from "./keys";
 import { workersAiDecider, workersAiModel, type ModelEnv } from "./model";
 import { act } from "./routes/act";
 import { convert } from "./routes/convert";
-import { session } from "./routes/session";
+import { clarityProjectId, session } from "./routes/session";
 
 export interface Env extends KeyEnv, ModelEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
   DEPLOYMENT_ENV: string;
+  // The Clarity project id. Absent means that Clarity is off. wrangler.toml sets none (slice 2a Task 19).
+  CLARITY_PROJECT_ID?: string;
 }
 
 const BASE_PATH = "/apps/assist";
@@ -26,13 +28,19 @@ const DENIED_TEXT = {
 // DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85). Only the account of an allowed environment is allowed, never
 // a wildcard of blob.core.windows.net, which any storage account matches. The browser sends no token and no cookie to it
 // (src/client/library.ts, readTemplateFile).
-function contentSecurityPolicy(bases: readonly string[]): string {
+// With a Clarity project id, the policy also allows the hosts that Microsoft lists for Clarity: the script, its
+// collect requests, and its images. With no id, the policy does not change.
+const CLARITY_HOSTS = ["https://*.clarity.ms", "https://c.bing.com"];
+
+function contentSecurityPolicy(bases: readonly string[], clarity = false): string {
   const files = Object.values(ENVIRONMENTS)
     .filter((environment) => bases.includes(environment.base))
     .map((environment) => TEMPLATE_FILE_ORIGINS[environment.name]);
-  const connect = ["'self'", ...bases, ...new Set(files)];
+  const extra = clarity ? CLARITY_HOSTS : [];
+  const connect = ["'self'", ...bases, ...new Set(files), ...extra];
   return [
     "default-src 'self'",
+    ...(clarity ? [`script-src 'self' ${extra.join(" ")}`, `img-src 'self' ${extra.join(" ")}`] : []),
     `connect-src ${connect.join(" ")}`,
     "font-src 'self' https://frontend.schemeserve.com",
     "style-src 'self'",
@@ -43,13 +51,13 @@ function contentSecurityPolicy(bases: readonly string[]): string {
   ].join("; ");
 }
 
-function withSecurityHeaders(response: Response, bases: readonly string[], serveAppShell = false): Response {
+function withSecurityHeaders(response: Response, bases: readonly string[], serveAppShell = false, clarity = false): Response {
   const headers = new Headers(response.headers);
   if (serveAppShell) {
     headers.set("Content-Type", "text/html; charset=utf-8");
     headers.delete("Content-Disposition");
   }
-  headers.set("Content-Security-Policy", contentSecurityPolicy(bases));
+  headers.set("Content-Security-Policy", contentSecurityPolicy(bases, clarity));
   headers.set("X-Content-Type-Options", "nosniff");
   // ASSETS sees the path without the prefix. A root-relative redirect from
   // ASSETS must get the prefix back, or it sends the browser out of the app.
@@ -111,7 +119,7 @@ function isApiPath(pathname: string): boolean {
 async function api(request: Request, env: Env, pathname: string, access: AccessAllowed | "local"): Promise<Response> {
   if (pathname === `${API_PATH}/session`) {
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-    return json(session(access));
+    return json(session(access, clarityProjectId(env.CLARITY_PROJECT_ID)));
   }
   if (pathname === `${API_PATH}/act`) {
     const result = await act(request, env, access, workersAiModel(env), workersAiDecider(env));
@@ -164,8 +172,10 @@ export default {
       access = result;
     }
 
+    // Clarity hosts go in the policy only after a passed access check, and only when the configuration gives an id.
+    const clarity = clarityProjectId(env.CLARITY_PROJECT_ID) !== undefined;
     if (isApiPath(url.pathname)) {
-      return withSecurityHeaders(withPrivateCache(await api(request, env, url.pathname, access), false), bases);
+      return withSecurityHeaders(withPrivateCache(await api(request, env, url.pathname, access), false), bases, false, clarity);
     }
 
     // ASSETS needs no cookie. Remove it so that the token goes nowhere past this check.
@@ -175,6 +185,6 @@ export default {
     const response = await env.ASSETS.fetch(new Request(url, { method: request.method, headers }));
     // The two entry URLs and index.html serve the built HTML, not a download.
     const serveAppShell = response.status === 200 && (path === "/" || path === "/index.html");
-    return withSecurityHeaders(withPrivateCache(response, isHashedAsset(path, response)), bases, serveAppShell);
+    return withSecurityHeaders(withPrivateCache(response, isHashedAsset(path, response)), bases, serveAppShell, clarity);
   },
 };
