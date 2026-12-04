@@ -981,6 +981,30 @@ describe("importRuns: templates (Task 14)", () => {
     expect(stateOf("question-set:question-set-1.json")?.state).toBe("not run");
   });
 
+  // Slice 10 Task 13: the person sets the type of the template to that of its file.
+  it("creates the template with the type of its file when the person sets it, attaches the file, and names the change", async () => {
+    const core = fakeCore();
+    const { stateOf, map, result } = await run(core, withTemplates({ templateTypes: [TEMPLATE_31] }, templateRecord({ type: "DOCX" })));
+    expect(templatePosts(core).map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/fileuploads/upload", "/documenttemplates/", "/documenttemplates/{id}:uploaddocument"]);
+    const [upload, create] = templatePosts(core);
+    expect(upload.body).toEqual({ fileName: "documenttemplate.pdf", size: TEMPLATE_BYTES.byteLength });
+    expect(create.body.type).toBe("PDF");
+    const id = entryOf(map, mappingKey("template", 31))?.targetId;
+    expect(core.templates.get(id as number)?.fileExtension).toBe("pdf");
+    expect(core.templates.get(id as number)?.file).toEqual(TEMPLATE_BYTES);
+    const step = stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("done");
+    expect(step?.message).toMatch(/set the type of template Schedule from DOCX to PDF, the type of its file/);
+    expect(result.readBack.find(({ field }) => field === "Template Schedule: type")).toMatchObject({ intended: "PDF", readBack: "PDF", matches: true });
+  });
+
+  it("refuses before the upload a type change that the plan did not offer", async () => {
+    const core = fakeCore();
+    const { stateOf } = await run(core, withTemplates({ templateTypes: [TEMPLATE_31] }, templateRecord({ type: "DOCX", file: { ...TEMPLATE_31_BODY.file, fileExtension: "qsd" } })));
+    expect(templatePosts(core)).toEqual([]);
+    expect(stateOf("templates:templates-1.json")?.state).toBe("failed");
+  });
+
   it("refuses before the upload a file whose bytes do not match its size", async () => {
     const core = fakeCore();
     const { stateOf } = await run(core, withTemplates({}, templateRecord({ file: { ...TEMPLATE_31_BODY.file, size: 99 } })));

@@ -192,6 +192,46 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(by.get("Rule 46")).toBe("dependency");
   });
 
+  // Slice 10 Task 13: a PDF, DOC, or DOCX file under another type. The person can set the type to that of the file.
+  const TEMPLATE_KEY = planUnitKey({ kind: "template", sourceId: 31 });
+
+  it("offers to set the type of a template to that of its file, and says why the step would refuse the file", () => {
+    const built = variantPlan({ records: badTemplate({ type: "DOCX" }) }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS }));
+    expect(built.ready).toBe(false);
+    expect(built.templateTypes).toEqual([{ key: TEMPLATE_KEY, name: "Schedule", from: "DOCX", to: "PDF", set: false }]);
+    const reason = built.blocked.find(({ label }) => label === "Template Schedule")?.open[0].reason ?? "";
+    expect(reason).toMatch(/type DOCX needs the file extension docx/);
+    expect(reason).toMatch(/set the type to PDF/);
+  });
+
+  it("is ready when the person sets the type to that of the file, and the template step names the change", () => {
+    const built = variantPlan({ records: badTemplate({ type: "DOCX" }) }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS, templateTypes: [TEMPLATE_KEY] }));
+    expect(built.ready).toBe(true);
+    expect(built.blocked.find(({ label }) => label === "Template Schedule")).toBeUndefined();
+    expect(built.templateTypes).toEqual([{ key: TEMPLATE_KEY, name: "Schedule", from: "DOCX", to: "PDF", set: true }]);
+    const templates = step(built, "templates:templates-1.json");
+    expect(templates.included).toBe(true);
+    expect(templates.notes).toEqual(["Import sets the type of template Schedule from DOCX to PDF, the type of its file."]);
+    expect(validateProposal(proposalOf(built))).toEqual([]);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a QSD file", { file: { fileExtension: "qsd", size: 3, base64: "QUJD" } }],
+    ["a file extension in capitals", { file: { fileExtension: "PDF", size: 3, base64: "QUJD" } }],
+    ["a type that SchemeServe does not know", { type: "XLSX" }],
+  ])("offers no type change for %s, so the person can only leave out the template", (_name, change) => {
+    const built = variantPlan({ records: badTemplate(change) }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS, templateTypes: [TEMPLATE_KEY] }));
+    expect(built.ready).toBe(false);
+    expect(built.templateTypes).toEqual([]);
+    expect(built.blocked.find(({ label }) => label === "Template Schedule")?.open[0].reason).not.toMatch(/set the type/);
+  });
+
+  it("offers no type change and has no note for a template whose file matches its type", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, templateTypes: [TEMPLATE_KEY] });
+    expect(built.templateTypes).toEqual([]);
+    expect(step(built, "templates:templates-1.json").notes).toBeUndefined();
+  });
+
   it("titles the template step with its count and batch, and lists the template names", () => {
     const templates = step(READY(), "templates:templates-1.json");
     expect(templates.title).toBe("Create 1 template from templates-1.json");
