@@ -138,6 +138,43 @@ describe("Load endorsements", () => {
     expect(screen.queryByRole("button", { name: "Load endorsements" })).toBeNull();
   });
 
+  it("writes only after the Confirm, never on a typed yes, and shows each created id and the read-back", async () => {
+    const library: Json[] = [...LIBRARY];
+    const endorsements: FetchHandler = (_url, init) => {
+      if ((init.method ?? "GET") === "POST") {
+        const record = { endorsementLibId: 880_001, ...(JSON.parse(String(init.body)) as Json) };
+        library.push(record);
+        return json(200, record);
+      }
+      return json(200, page(library, 100));
+    };
+    const api = await start("dev", routes("dev", { [`${BASES.dev}/endorsements/`]: endorsements }));
+    await loadFile();
+    await proposalPanel().findByRole("listitem", { name: "Section 1, NEW01" });
+
+    const step = within(proposalPanel().getByRole("region", { name: "Step 1: Create 1 endorsement" }));
+    expect(step.getByText("NEW01")).toBeTruthy();
+    expect(step.getByText("New one")).toBeTruthy();
+
+    // A typed "yes" never confirms.
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "yes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.calls.filter((call) => (call.init.method ?? "GET") === "POST" && call.url.startsWith(BASES.dev))).toEqual([]);
+
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Confirm: create 1 endorsement on dev" }));
+    const result = within(await proposalPanel().findByRole("region", { name: "Result of the load" }, { timeout: 5000 }));
+    expect(result.getByText(ENDORSEMENT_LOAD_TEXT.created("NEW01", 880_001))).toBeTruthy();
+    const posted = api.calls.filter((call) => (call.init.method ?? "GET") === "POST" && call.url.startsWith(BASES.dev));
+    expect(posted).toHaveLength(1);
+    expect(JSON.parse(String(posted[0].init.body))).toEqual({ schemeId: SCHEME_ID, insurerId: INSURER_A, identifier: "NEW01", title: "New one", type: "Conditions", body: "<p>Wording.</p>" });
+    const readBack = within(result.getByRole("table", { name: "Read-back of NEW01" }));
+    for (const field of ["Identifier", "Title", "Type", "Wording", "Insurer"]) {
+      expect(within(readBack.getByRole("row", { name: new RegExp(`^${field}`) })).getByText("Same")).toBeTruthy();
+    }
+    expect(proposalPanel().queryByRole("button", { name: "Confirm: create 1 endorsement on dev" })).toBeNull();
+  });
+
   it("shows a failure and no list when the library read is partial", async () => {
     await start("labs", routes("labs", { [`${BASES.labs}/endorsements/`]: () => json(200, page(LIBRARY, 100, 2)) }));
     await loadFile();

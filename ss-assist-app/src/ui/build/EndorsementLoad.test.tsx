@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { READ_TEXT, readEndorsementFile } from "../../domain/build/endorsements/file";
 import { LOAD_TEXT, type LoadTarget } from "../../domain/build/endorsements/load";
-import { ENDORSEMENT_LOAD_TEXT, EndorsementLoad, endorsementLoadEntry, type EndorsementLoadState } from "./EndorsementLoad";
+import { ENDORSEMENT_LOAD_TEXT, EndorsementLoad, endorsementLoadEntry, type EndorsementLoadRunView, type EndorsementLoadState } from "./EndorsementLoad";
 
 // The review of an endorsement load, slice 11 Task 3: the list, the marks, the wording, the edits, and the coverage
 // line. No write. Synthetic data only.
@@ -184,6 +184,62 @@ describe("EndorsementLoad", () => {
     const file = new File(["# Endorsements"], "endorsements.md", { type: "text/markdown" });
     fireEvent.change(screen.getByLabelText("Endorsement file"), { target: { files: [file] } });
     expect(onLoad).toHaveBeenCalledWith(file);
+  });
+});
+
+describe("EndorsementLoad Confirm (Task 4)", () => {
+  const CLEAN = ["# Endorsements", "", "- Format: SchemeServe Assist endorsements", "- Version: 1", "", section("NEW01", "Flood exclusion", "Conditions", "Synth Mutual"), section("NEW02", "Theft cover", "Memorandum", "Any insurer")].join("\n");
+
+  function showRun(state: EndorsementLoadState, run: Partial<EndorsementLoadRunView> = {}) {
+    const onConfirm = vi.fn();
+    render(<EndorsementLoad schemeName="Synthetic shop" environment="dev" state={state} onLoad={vi.fn()} run={{ state: { status: "idle" }, off: false, onConfirm, ...run }} />);
+    return onConfirm;
+  }
+
+  it("keeps the Confirm off while a row failed", () => {
+    const onConfirm = showRun(ready());
+    const confirm = screen.getByRole("button", { name: /^Confirm: create/ });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("shows one step with each identifier and title, and gives the review to onConfirm", () => {
+    const onConfirm = showRun(ready(CLEAN));
+    const step = within(screen.getByRole("region", { name: "Step 1: Create 2 endorsements" }));
+    expect(step.getByText("NEW01")).toBeTruthy();
+    expect(step.getByText("Flood exclusion")).toBeTruthy();
+    expect(step.getByText("NEW02")).toBeTruthy();
+    expect(step.getByText("Theft cover")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm: create 2 endorsements on dev" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm.mock.calls[0][0].toCreate.map(({ identifier }: { identifier: string }) => identifier)).toEqual(["NEW01", "NEW02"]);
+  });
+
+  it("keeps the Confirm off while the action is off", () => {
+    showRun(ready(CLEAN), { off: true });
+    expect((screen.getByRole("button", { name: "Confirm: create 2 endorsements on dev" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows the failure and each endorsement not yet sent", () => {
+    showRun(ready(CLEAN), {
+      state: {
+        status: "finished",
+        state: "failed",
+        message: "Step message.",
+        report: {
+          created: [{ identifier: "NEW01", title: "Flood exclusion", insurerId: INSURER_A, id: 880_001 }],
+          failure: { identifier: "NEW02", reason: "SchemeServe refused it: Title: too long." },
+          notSent: [{ identifier: "NEW03", title: "Fire cover", insurerId: 0 }],
+          readBack: [],
+          others: [],
+        },
+      },
+    });
+    const result = within(screen.getByRole("region", { name: "Result of the load" }));
+    expect(result.getByText(ENDORSEMENT_LOAD_TEXT.created("NEW01", 880_001))).toBeTruthy();
+    expect(result.getByText(ENDORSEMENT_LOAD_TEXT.failed("NEW02", "SchemeServe refused it: Title: too long."))).toBeTruthy();
+    expect(within(result.getByRole("list", { name: "Not sent" })).getByText("NEW03")).toBeTruthy();
   });
 });
 
