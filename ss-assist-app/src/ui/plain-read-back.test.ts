@@ -24,6 +24,14 @@ describe("readBackFieldLabel", () => {
     expect(readBackFieldLabel("Page1 / Fee", validSet())).toBe("Shop details / The question Fee");
   });
 
+  // Slice 2a Task 4: a row of a column names the column and the field.
+  it("names a column field by the column form name and the field label", () => {
+    expect(readBackFieldLabel("Page1 / StockItems / columns[Description] / controlType", validSet())).toBe("Shop details / Stock items (StockItems) / Column Description / Type");
+    expect(readBackFieldLabel("Page1 / StockItems / columns[Item value] / text", validSet())).toBe("Shop details / Stock items (StockItems) / Column Item value / Text");
+    expect(readBackFieldLabel("Page1 / StockItems / columns[Value]", validSet())).toBe("Shop details / Stock items (StockItems) / Column Value");
+    expect(readBackFieldLabel("Page1 / StockItems / columnOrder", validSet())).toBe("Shop details / Stock items (StockItems) / The order of the columns");
+  });
+
   it("keeps fixed text as it is", () => {
     expect(readBackFieldLabel("The response from SchemeServe", validSet())).toBe("The response from SchemeServe");
   });
