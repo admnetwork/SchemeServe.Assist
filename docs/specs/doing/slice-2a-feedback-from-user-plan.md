@@ -419,6 +419,8 @@ Task 22 waits for the Assist Clarity project. It can run after Task 21.
 
 #### Task 20: R9 evidence
 
+Status: done. Merged to `main` on 2026-12-04. R9 now has the sections "Cost to Assist" and "Gain of a fix". The Favro card of R9 does not change, because `tools/favro_sync.py` does not edit the text of a card.
+
 **Description:** Add the new evidence to [R9](../../core-issues/r9-rules-list-deleted-children.md): the export reads each rule by id (`src/ui/bundle/useExport.ts:399`). 137 rules took more than 3 minutes with rate limits. Some DOA schemes have about 2,000 rules. Run `tools/favro_sync.py --apply` if the card text changes.
 
 **Acceptance criteria:**
