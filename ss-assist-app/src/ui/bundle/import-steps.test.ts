@@ -1976,6 +1976,18 @@ describe("importRuns: a later batch (Task 12)", () => {
       expect(templateCreate(posts)?.insurerId).toBe(created);
     });
 
+    it("does not show a create of an insurer that the import map already has, and uses the id of the map", async () => {
+      const { setupResult, ran, posts } = await laterRun([[spareKey, { kind: "create" }]], (map) =>
+        addEntry(map, { key: spareKey, idKind: "insurer", sourceId: 60, name: "Spare Insurer", targetId: 80060, how: "created" }),
+      );
+      expect(setupResult.plan.templateInsurers ?? []).toEqual([]);
+      expect(setupResult.plan.steps.map(({ key }) => key)).toEqual(["templates:templates-2.json"]);
+      expect(setupResult.plan.ready).toBe(true);
+      expect(posts.map(({ path }) => path)).not.toContain("/insurers/");
+      expect(templateCreate(posts)?.insurerId).toBe(80060);
+      expect(ran.stateOf("templates:templates-2.json")?.state).toBe("done");
+    });
+
     it("still leaves out a later rule under that insurer, because the rule needs the insurer on the scheme", async () => {
       const core = fakeCore();
       const first = await firstSession(core);
