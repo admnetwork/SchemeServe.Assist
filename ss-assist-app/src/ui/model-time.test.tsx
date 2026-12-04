@@ -133,8 +133,11 @@ describe("isTimeLimit", () => {
     expect(isTimeLimit(undefined, 235_100)).toBe(false);
   });
 
-  it("says that the request took too long, and that a narrower request can help", () => {
-    expect(TIME_LIMIT_TEXT).toMatch(/took too long/);
+  it("says that the model service stopped the request at its time limit, and that a narrower request can help", () => {
+    expect(TIME_LIMIT_TEXT).toBe(
+      "The model service stopped the request at its time limit. A narrower request can help, for example a change to one page.",
+    );
+    expect(TIME_LIMIT_TEXT).toMatch(/time limit/);
     expect(TIME_LIMIT_TEXT).toMatch(/narrower request/);
     expect(TIME_LIMIT_TEXT).toMatch(/one page/);
   });
@@ -167,7 +170,9 @@ describe("the time of a scheme-edit request", () => {
     expect(screen.queryByText(TIME_LIMIT_TEXT)).toBeNull();
   });
 
-  it("counts the working time from the send", async () => {
+  // This test guards the time on the page from the send. The LoopProgress test in working-line-places.test.tsx guards
+  // the remount.
+  it("shows the working time counted from the send (not a remount test)", async () => {
     const reply = deferred<Response>();
     await startAndOpen(() => reply.promise);
     send();

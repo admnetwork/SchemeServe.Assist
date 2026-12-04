@@ -38,7 +38,7 @@ const NONE = () => {};
 
 describe("the working line in each in-progress state", () => {
   it("LoopProgress: in the heading, with the heading name and aria-busy kept", () => {
-    const { container } = render(<LoopProgress stage="Load" />);
+    const { container } = render(<LoopProgress stage="Load" startedAt={Date.now()} />);
     expect(lineOf("Working on your message")).not.toBeNull();
     expect(screen.getByRole("heading", { name: "Working on your message" })).toBeTruthy();
     expect(container.querySelector("article")?.getAttribute("aria-busy")).toBe("true");
