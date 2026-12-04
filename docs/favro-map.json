@@ -1480,7 +1480,7 @@
  },
  "task:slice-2a-feedback-from-user-plan.md#18": {
   "cardId": "d30d9698789fc8c8122528aa",
-  "column": null,
+  "column": "done",
   "deps": [
    "task:slice-2a-feedback-from-user-plan.md#13"
   ],
