@@ -12,12 +12,13 @@
 //    each request.
 // 2. The user message: the curated question set, then the risk groups with the names of their insurers, then the names
 //    of the scheme's insurers, then the names of the account's insurers (plan Task 25), then the shortlist of the data
-//    lookups for the request, then the request. For one set, only the shortlist and the request change.
+//    lookups for the request, then the record of the previous proposal when the body has one (slice 2a Task 9), then
+//    the request. For one set, only the shortlist, the record, and the request change.
 
 import { LOOKUP_TYPES } from "../../domain/change/lookups";
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import { COLUMN_TYPES_NEED_SETUP, PERMITTED_MULTI_PAGE_CHILDREN, PERMITTED_TABLE_CHILDREN } from "../../domain/question-set/control-types";
-import type { CuratedContext } from "../../domain/change/context";
+import type { CuratedContext, PreviousProposal } from "../../domain/change/context";
 import type { ChatMessage } from "../model";
 
 // The name of the schema for the response_format method, and of the tool for the tools method.
@@ -70,7 +71,8 @@ const RULES = [
   '29. "update-column" changes one field of one column: text, helpText, infoText, required, controlType, or one quote-type flag. "formName" is the formName of the TableControl or MultiPage question. "column" is the formName of the column in its "columns". Never use "update-question" for a column.',
   `30. A column of a TableControl can change its control type only to one of: ${columnTypes(PERMITTED_TABLE_CHILDREN)}. A column of a MultiPage can change its control type only to one of: ${columnTypes(PERMITTED_MULTI_PAGE_CHILDREN)}. Never change a column to a lookup type. Each update-column changes one field of one column. Give a separate change for each column and for each field. If the request asks for a column type that its parent does not permit, give "update-column" with that type. Assist then shows a blocking issue.`,
   '31. When the request asks to change all questions of a kind, change every match in the scope of the request, the columns included: give an "update-question" for each question and an "update-column" for each column that matches. A Yes/No question or column is a YesNo or YesNoDropDown, or a Radio or DropDown with exactly the options Yes and No.',
-  "32. Reply with the JSON object only. Do not add text before or after it.",
+  '32. The user message can give the previous proposal on this scheme, as names only: its request, the names that its changes changed ("changed"), and each match of its request kind with "covered" true or false. A follow-up request such as "you missed the ones on page MP" refers to the previous request. Then do the previous request again, limited to what the follow-up says, and propose only the changes that are still missing: a match with "covered": false. Never repeat a change to a name in "changed" or to a match with "covered": true. If the request does not refer to the previous proposal, ignore it.',
+  "33. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.
@@ -90,9 +92,16 @@ function accountInsurersText(context: CuratedContext): string {
   return read ? JSON.stringify(names) : "The account insurer list is not loaded yet. Give the insurer name as the request gives it.";
 }
 
+// The record of the previous proposal, or no text when the body has none. So a request with no record has the same
+// user message as before slice 2a Task 9.
+function previousText(previous: PreviousProposal | undefined): string {
+  return previous === undefined ? "" : `The previous proposal on this scheme, as names only (rule 32):\n${JSON.stringify(previous)}\n\n`;
+}
+
 // The messages for one request. context is the curated context, which code builds. Only the lookup shortlist of the
-// request goes to the model. The lookup counts do not.
-export function oneChangeMessages(context: CuratedContext, request: string): ChatMessage[] {
+// request goes to the model. The lookup counts do not. previous is the record of the previous proposal on the same
+// scheme, which the act route read with readPreviousProposal.
+export function oneChangeMessages(context: CuratedContext, request: string, previous?: PreviousProposal): ChatMessage[] {
   return [
     { role: "system", content: oneChangeFixedPart() },
     {
@@ -103,6 +112,7 @@ export function oneChangeMessages(context: CuratedContext, request: string): Cha
         `The insurers of the scheme:\n${insurersText(context)}\n\n` +
         `The insurers of the account, which Assist can add to the scheme:\n${accountInsurersText(context)}\n\n` +
         `The data lookups whose names share a word with the request:\n${JSON.stringify(context.lookups.shortlist)}\n\n` +
+        previousText(previous) +
         `The request:\n${request}`,
     },
   ];

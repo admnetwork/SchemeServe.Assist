@@ -3,7 +3,9 @@
 //
 // POST /e1 takes { caseId, method, strict? }. The Worker builds the prompt of that case from the bundled E1 set and
 // the shortlist of the bundled E1 lookups for the request. It calls the model through the same adapter as the act
-// route, and returns the record of the call.
+// route, and returns the record of the call. For a follow-up case (a case with previous in cases.json), the body must
+// also hold previous: the record of the previous proposal, which the Worker reads with readPreviousProposal, as the act
+// route does (slice 2a Task 9). The body of another case must not hold it.
 // POST /e5 takes the same body for an E5 case. The Worker builds the prompt of that case from the worker part of the
 // bundled E5 context, with the messages of the rules-request act task. The browser part never goes to the model.
 // POST /e6 takes the same body for an E6 case. For a GLM method, the Worker builds the messages of the case-request act
@@ -55,6 +57,7 @@ import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
 import { E1_OUTPUT_NAME, E5_OUTPUT_NAME, E6_OUTPUT_NAME, e1Messages, e1PromptHash, e5Messages, e5PromptHash, e6Messages, e6PromptHash, e6StatusDecision } from "./prompt";
+import { readPreviousProposal, type PreviousProposal } from "../src/domain/change/context";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import { VIEW_REQUEST_SCHEMA } from "../src/domain/rules/view-request-schema";
 import e5CasesJson from "./e5/cases.json";
@@ -151,10 +154,11 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-type EvalCase = { id: string; request: string };
+type EvalCase = { id: string; request: string; previous?: unknown };
 
-// The sets of SETS have no Clef-flash method. Only /e3 takes it.
-type CallRequest = { c: EvalCase; method: E1Method | "clef"; strict: boolean | null };
+// The sets of SETS have no Clef-flash method. Only /e3 takes it. previous is the record of the previous proposal of an
+// E1 follow-up case.
+type CallRequest = { c: EvalCase; method: E1Method | "clef"; strict: boolean | null; previous?: PreviousProposal };
 
 // What one set gives the call: its cases, its output name and schema, its messages, its prompt hash, and the Clef
 // decision of a case when the set has the method "clef".
@@ -163,8 +167,10 @@ type EvalSet = {
   cases: readonly EvalCase[];
   outputName: string;
   schema: Record<string, unknown>;
-  messages: (c: EvalCase) => ChatMessage[];
+  messages: (c: EvalCase, previous?: PreviousProposal) => ChatMessage[];
   promptHash: () => Promise<string>;
+  // True when a follow-up case of the set takes the record of the previous proposal. Only E1 has follow-up cases.
+  takesPrevious?: boolean;
   decision?: (c: EvalCase) => DecisionRequest;
 };
 
@@ -181,8 +187,9 @@ const SETS: Readonly<Record<string, EvalSet>> = {
     cases,
     outputName: E1_OUTPUT_NAME,
     schema: CHANGES_SCHEMA,
-    messages: (c) => e1Messages(set, lookups, c.request, insurers, accountInsurers),
+    messages: (c, previous) => e1Messages(set, lookups, c.request, insurers, accountInsurers, previous),
     promptHash: () => e1PromptHash(set, lookups, insurers, accountInsurers),
+    takesPrevious: true,
   },
   "/e5": {
     name: "E5",
@@ -206,19 +213,30 @@ const SETS: Readonly<Record<string, EvalSet>> = {
 // Return the request, or a fixed text that says why the body is not valid.
 function readBody(body: unknown, evalSet: EvalSet): CallRequest | string {
   if (!isObject(body)) return "The body must be an object with caseId, method, and strict.";
-  if (Object.keys(body).some((key) => !["caseId", "method", "strict"].includes(key))) return "The body can hold only caseId, method, and strict.";
+  const keys = evalSet.takesPrevious === true ? ["caseId", "method", "strict", "previous"] : ["caseId", "method", "strict"];
+  if (Object.keys(body).some((key) => !keys.includes(key))) return `The body can hold only ${keys.join(", ")}.`;
   const c = evalSet.cases.find((item) => item.id === body.caseId);
   if (c === undefined) return `caseId is not an ${evalSet.name} case id.`;
+  // A follow-up case needs the record of the previous proposal. Another case must not have one.
+  let previous: PreviousProposal | undefined;
+  if (c.previous !== undefined) {
+    if (!Object.hasOwn(body, "previous")) return "A follow-up case needs previous.";
+    const read = readPreviousProposal(body.previous);
+    if (!read.ok) return read.message;
+    previous = read.previous;
+  } else if (Object.hasOwn(body, "previous")) {
+    return "Only a follow-up case takes previous.";
+  }
   if (body.method === "clef") {
     if (evalSet.decision === undefined) return `The clef method is not part of ${evalSet.name}.`;
     if (body.strict !== undefined) return "The clef method takes no strict.";
-    return { c, method: "clef", strict: null };
+    return { c, method: "clef", strict: null, ...(previous === undefined ? {} : { previous }) };
   }
   const method = E1_METHODS.find((item) => item === body.method);
   if (method === undefined) return evalSet.decision === undefined ? "method must be tools, response_format, or json." : "method must be tools, response_format, json, or clef.";
   if (body.strict !== undefined && typeof body.strict !== "boolean") return "strict must be true or false.";
   if (method === "json" && body.strict !== undefined) return "The json method takes no strict.";
-  return { c, method, strict: body.strict ?? null };
+  return { c, method, strict: body.strict ?? null, ...(previous === undefined ? {} : { previous }) };
 }
 
 function outputOf(evalSet: EvalSet, method: E1Method, strict: boolean | null): ModelOutput {
@@ -358,7 +376,7 @@ async function callReadPage(env: EvalEnv, body: unknown): Promise<Response> {
   }
 }
 
-async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict }: CallRequest): Promise<Response> {
+async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, previous }: CallRequest): Promise<Response> {
   const base = { caseId: c.id, method, strict, promptHash: await evalSet.promptHash() };
   if (method === "clef") {
     if (evalSet.decision === undefined) return json({ error: "bad_request", message: `The clef method is not part of ${evalSet.name}.` }, 400);
@@ -367,7 +385,7 @@ async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict }: 
   const started = Date.now();
   try {
     const task = evalSet.name.toLowerCase();
-    const reply = await workersAiModel(env).run({ task, messages: evalSet.messages(c), output: outputOf(evalSet, method, strict) });
+    const reply = await workersAiModel(env).run({ task, messages: evalSet.messages(c, previous), output: outputOf(evalSet, method, strict) });
     const result: E1CallResult = {
       ...base,
       model: reply.model,

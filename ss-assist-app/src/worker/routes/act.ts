@@ -5,7 +5,8 @@
 //   proposal for each change, in order (docs/specs/done/slice-2-scheme-edit-plan.md, Task 23).
 //   Spec: docs/specs/done/slice-2-scheme-edit.md, "worker" and "Contracts".
 //   A request that is not a scheme edit, such as "Add a submission", gives one item with the op "not-scheme-edit" and a
-//   reason from a closed list (slice 5 Task T3b). The browser makes no proposal from it.
+//   reason from a closed list (slice 5 Task T3b). The browser makes no proposal from it. The body can hold the record
+//   of the previous proposal on the same scheme, with names only (slice 2a Task 9).
 // - task "rules-request": the route calls the model once for one view action on the rules view, and returns the parsed
 //   ViewRequest. The body holds the request text and the curated context only: no rule body, case, or answer.
 //   Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words" and "worker".
@@ -46,7 +47,7 @@
 
 import { isEnvironmentName } from "../../domain/environments";
 import type { EnvironmentName } from "../../domain/environments";
-import { readCuratedContext } from "../../domain/change/context";
+import { readCuratedContext, readPreviousProposal, type PreviousProposal } from "../../domain/change/context";
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import { parseChanges, type OneChange } from "../../domain/change/one-change";
 import type { Issue, Proposal, Source } from "../../domain/proposal";
@@ -553,18 +554,26 @@ function runModel(model: Model, request: ModelRequest): Promise<ModelReply | Act
   return runCall(() => model.run(request));
 }
 
-// The scheme-edit task. The body holds exactly task, request, and context.
+// The scheme-edit task. The body holds task, request, and context, and can hold previous: the record of the previous
+// proposal on the same scheme, with names only (slice 2a Task 9). It holds no other key.
 async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<ActResult> {
-  if (Object.keys(body).some((key) => key !== "task" && key !== "request" && key !== "context"))
-    return bad("The scheme-edit body can hold only task, request, and context.");
+  if (Object.keys(body).some((key) => key !== "task" && key !== "request" && key !== "context" && key !== "previous"))
+    return bad("The scheme-edit body can hold only task, request, context, and previous.");
   const { request } = body;
   if (typeof request !== "string" || !request.trim()) return bad("request must be text that is not empty.");
   if (request.length > MAX_MESSAGE_CHARS) return bad(`request can hold no more than ${MAX_MESSAGE_CHARS} characters.`);
   const read = readCuratedContext(body.context);
   if (!read.ok) return bad(read.message);
   const { context } = read;
+  // The record of the previous proposal is optional (slice 2a Task 9). When the key is there, it must read strictly.
+  let previous: PreviousProposal | undefined;
+  if (Object.hasOwn(body, "previous")) {
+    const readPrevious = readPreviousProposal(body.previous);
+    if (!readPrevious.ok) return bad(readPrevious.message);
+    previous = readPrevious.previous;
+  }
 
-  const messages = oneChangeMessages(context, request);
+  const messages = oneChangeMessages(context, request, previous);
   if (estimatedTokens(messages) > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The question set is too large for one model call.");
   }

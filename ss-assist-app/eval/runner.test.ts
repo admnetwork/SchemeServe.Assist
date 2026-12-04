@@ -436,7 +436,8 @@ describe("summarize", () => {
       expect(totals?.duplicateCheck.duplicateCases.overAll).toEqual({ count: 4, of: 4, rate: 1 });
       // The summary that run-e1.mjs writes holds the totals of each case group.
       expect(totals?.groups["e1-lookup"]?.valid).toEqual({ count: 4, of: 4, rate: 1 });
-      expect(Object.keys(totals?.groups ?? {})).toHaveLength(17);
+      // Slice 2a Task 9 adds the group e1-followup.
+      expect(Object.keys(totals?.groups ?? {})).toHaveLength(18);
       // Slice 2a Task 5: the summary also holds the coverage of the one case whose request names a kind.
       expect(totals?.coverage).toEqual({ cases: 1, matches: { count: 11, of: 11, rate: 1 } });
     }

@@ -1195,5 +1195,86 @@
       "value": "Radio"
     },
     "blocked": "column-type-not-permitted"
+  },
+  {
+    "id": "e1-followup-01",
+    "kind": "in-order",
+    "request": "You missed the ones on page PagePremises.",
+    "previous": {
+      "request": "Change all Yes/No questions to Text.",
+      "changes": [
+        {
+          "op": "update-question",
+          "formName": "ListedBuilding",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "FireAlarm",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "NearWater",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "BusinessInterruption",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "EmployersLiabilityCover",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "PreviousClaims",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "InsuranceRefused",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "CriminalConvictions",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "CountyCourtJudgements",
+          "field": "controlType",
+          "value": "Text"
+        }
+      ]
+    },
+    "expected": [
+      {
+        "op": "update-column",
+        "formName": "OtherPremises",
+        "column": "OtherOccupied",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-column",
+        "formName": "OtherPremises",
+        "column": "OtherAlarmFitted",
+        "field": "controlType",
+        "value": "Text"
+      }
+    ],
+    "anyOrder": true
   }
 ]

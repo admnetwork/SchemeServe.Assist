@@ -15,7 +15,7 @@
 //    (docs/specs/done/slice-2-scheme-edit.md, "Lookup questions (decided)", point 2).
 // The prompt is the same for each output method, so all five configurations have one prompt hash.
 
-import { contextInsurance, contextLookups, curatedContext } from "../src/domain/change/context";
+import { contextInsurance, contextLookups, curatedContext, type PreviousProposal } from "../src/domain/change/context";
 import type { InsurerList } from "../src/domain/change/insurers";
 import type { DataLookup } from "../src/domain/change/lookups";
 import type { QuestionSet } from "../src/domain/question-set/types";
@@ -49,9 +49,17 @@ function pagesText(set: QuestionSet): string {
 
 // The messages for one request. lookups is the full loaded list. Only its shortlist for the request goes to the model.
 // insurers is the E1 insurer list of the scheme (e1/insurers.json), and accountInsurers the E1 insurer list of the
-// account (e1/account-insurers.json).
-export function e1Messages(set: QuestionSet, lookups: readonly DataLookup[], request: string, insurers: InsurerList, accountInsurers: InsurerList): ChatMessage[] {
-  return oneChangeMessages(curatedContext(set, lookups, request, insurers, accountInsurers), request);
+// account (e1/account-insurers.json). previous is the record of the previous proposal of a follow-up case (slice 2a
+// Task 9), as the act route sends it.
+export function e1Messages(
+  set: QuestionSet,
+  lookups: readonly DataLookup[],
+  request: string,
+  insurers: InsurerList,
+  accountInsurers: InsurerList,
+  previous?: PreviousProposal,
+): ChatMessage[] {
+  return oneChangeMessages(curatedContext(set, lookups, request, insurers, accountInsurers), request, previous);
 }
 
 // The SHA-256, as hex, of the fixed part (which holds the schema), the curated pages, the risk groups and the insurer

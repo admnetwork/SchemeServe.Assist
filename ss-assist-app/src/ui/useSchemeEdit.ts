@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
-import { curatedContext, type CuratedContext } from "../domain/change/context";
+import { curatedContext, previousProposal, type CuratedContext, type PreviousProposal } from "../domain/change/context";
 import { planCoverage } from "../domain/change/coverage";
 import { notSchemeEditAlone, parseOneChange, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
 import type { Issue, Method, Source } from "../domain/proposal";
@@ -156,8 +156,9 @@ async function failureReason(response: Response, elapsedMs: number): Promise<str
   return TEXT.failed;
 }
 
-// One call to the act route. It carries the request and the curated context, and no token.
-async function runAct(send: FetchLike, request: string, context: CuratedContext): Promise<Outcome> {
+// One call to the act route. It carries the request, the curated context, and the record of the previous proposal on the
+// same scheme when one exists (slice 2a Task 9), and no token.
+async function runAct(send: FetchLike, request: string, context: CuratedContext, previous?: PreviousProposal): Promise<Outcome> {
   let response: Response;
   const started = Date.now();
   try {
@@ -167,7 +168,7 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext)
       cache: "no-store",
       redirect: "error",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ task: "scheme-edit", request, context }),
+      body: JSON.stringify({ task: "scheme-edit", request, context, ...(previous === undefined ? {} : { previous }) }),
     });
   } catch {
     return { kind: "failed", reason: TEXT.unreachable };
@@ -290,6 +291,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   // The base that the save of each proposal gave, keyed by the id of the proposal. After the last save of a request,
   // Assist reads the Saved set again for it (plan Task 8 of slice 2a). In memory only.
   const savedBases = useRef(new Map<string, OpenBase>());
+  // The record of the last proposal, with the key of its subject: the session and the scheme (slice 2a Task 9). Only a
+  // Saved set takes a scheme edit, so the scheme names the version too. The next request on the same subject sends it.
+  // In memory only. It holds names only.
+  const previous = useRef<{ subject: string; record: PreviousProposal } | undefined>(undefined);
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const { begin, stop, add, say, setDraft } = loop;
   // The handler of the render now. A request that started in an earlier render reads the open scheme of now.
@@ -521,9 +526,12 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // The context holds the fields that the spec decision table lists, the risk group and insurer names, the account
       // insurer names, and the lookup shortlist. No other part of the set goes out.
       const context = curatedContext(base.set, base.lookups ?? [], text, base.insurers, base.accountInsurers);
+      // The record of the previous proposal goes out only for the same session and scheme (slice 2a Task 9).
+      const subject = `${identity.environment}:${identity.revision}:${used.schemeId}`;
+      const prior = previous.current?.subject === subject ? previous.current.record : undefined;
       let outcome: Outcome;
       try {
-        outcome = await runAct(fetch, text, context);
+        outcome = await runAct(fetch, text, context, prior);
       } catch {
         outcome = { kind: "failed", reason: TEXT.unexpected };
       } finally {
@@ -566,6 +574,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // The view is built here, once, from the base that the request read, so later proposals show the same page names.
       const statement = planCoverage(base.set, text, changes);
       const coverage = statement ? requestCoverage(statement, base.set) : undefined;
+      // This proposal is the previous proposal of the next request on the same subject. A reply with no change, or a
+      // request that is not a scheme edit, keeps the record of the proposal before it.
+      if (changes.length > 0) previous.current = { subject, record: previousProposal(base.set, text, changes) };
       // The list of planned changes is built here, once, from the same set. It is read-only.
       const planned = planChanges(base, changes);
       // Proposal 1 holds change 1 on the open base. The other changes wait for its save.

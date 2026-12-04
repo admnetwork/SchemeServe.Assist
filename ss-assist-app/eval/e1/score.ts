@@ -27,7 +27,8 @@ export type FreeField = "question.formName" | "question.text" | "options.key" | 
 // One case of cases.json. expected is one change, or for a case of the kind "in-order" a list of changes in order.
 // blocked is the problem kind that the expected change gives, for a request that Assist must block, such as a request
 // to clear an insurer. README.md, "Valid". anyOrder marks an in-order case whose changes may come in any order, such as
-// the changes of "all Yes/No questions". README.md, "A list of changes".
+// the changes of "all Yes/No questions". README.md, "A list of changes". previous marks a follow-up case: the request
+// and the changes of the previous proposal. The runner sends their record (slice 2a Task 9). README.md, "The case shape".
 export type E1Case = {
   id: string;
   kind: string;
@@ -37,6 +38,7 @@ export type E1Case = {
   accept?: { controlType: string[] };
   blocked?: ApplyProblem["kind"];
   anyOrder?: boolean;
+  previous?: { request: string; changes: unknown[] };
 };
 
 // The reply of one run for one case: the structured value (ModelReply.value), or the kind of the ModelError. The value

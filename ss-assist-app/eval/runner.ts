@@ -22,7 +22,8 @@
 
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
-import type { LoadedLookups } from "../src/domain/change/one-change";
+import { parseOneChange, type LoadedLookups, type OneChange } from "../src/domain/change/one-change";
+import { previousProposal, type PreviousProposal } from "../src/domain/change/context";
 import { buildNameIndex, type NameIndex } from "../src/domain/question-set/names";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
@@ -207,8 +208,34 @@ function readResult(body: unknown, caseId: string, method: EvalMethod, status: n
   return body as E1CallResult;
 }
 
+// The record of the previous proposal of an E1 follow-up case, built as the browser builds it: previousProposal with the
+// set, the previous request, and the previous changes of the case (slice 2a Task 9). Undefined for another case.
+export function e1Previous(c: E1Case, set: QuestionSet): PreviousProposal | undefined {
+  if (c.previous === undefined) return undefined;
+  const changes = c.previous.changes.map((item): OneChange => {
+    const parsed = parseOneChange(item);
+    if (!parsed.ok) throw new Error(`A previous change of ${c.id} does not parse.`);
+    return parsed.change;
+  });
+  return previousProposal(set, c.previous.request, changes);
+}
+
+// The other fields of the body of each E1 case: previous for a follow-up case, and nothing for another case.
+export function e1ExtraBody(input: Pick<E1Input, "cases" | "set">): (caseId: string) => Record<string, unknown> {
+  const records = new Map<string, PreviousProposal>();
+  for (const c of input.cases) {
+    const previous = e1Previous(c, input.set);
+    if (previous !== undefined) records.set(c.id, previous);
+  }
+  return (caseId) => {
+    const previous = records.get(caseId);
+    return previous === undefined ? {} : { previous };
+  };
+}
+
+// The E1 run. A follow-up case sends the record of its previous proposal, unless the options give their own extraBody.
 export function runE1(options: RunOptions): Promise<E1Line[]> {
-  return runSet("e1", options);
+  return runSet("e1", { ...options, extraBody: options.extraBody ?? e1ExtraBody(loadE1()) });
 }
 
 // The E5 run. The lines have the format of E1Line.
@@ -732,7 +759,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     summary = summarizeE6(lines, args.configurations, cases);
   } else if (args.set === "e1") {
     const { cases, set, nameIndex, lookups, lookupIds: ids, insurers, accountInsurers } = loadE1();
-    const lines = await run(cases, await e1PromptHash(set, lookups, insurers, accountInsurers));
+    const lines = await run(cases, await e1PromptHash(set, lookups, insurers, accountInsurers), args.configurations, existing, e1ExtraBody({ cases, set }));
     summary = summarize(lines, args.configurations, cases, set, nameIndex, ids, insurers, accountInsurers);
   } else {
     const { cases, context } = loadE5();
