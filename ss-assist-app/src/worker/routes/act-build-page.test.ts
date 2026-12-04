@@ -119,8 +119,8 @@ describe("POST /apps/assist/api/act, task build-page", () => {
   it("sends the text of the page's sections and the name index only", async () => {
     const { env, ai } = makeEnv([reply(REPLY)]);
     await build(env);
-    const sent = JSON.stringify(ai.calls[0]!.inputs.messages);
-    for (const section of SECTIONS) expect(sent).toContain(JSON.stringify(section.text).slice(1, -1));
+    const user = (ai.calls[0]!.inputs.messages as { content: string }[])[1]!.content;
+    for (const section of SECTIONS) expect(user).toContain(JSON.stringify(section));
     const withQuestions = makeEnv([reply(REPLY)]);
     const response = await worker.fetch(post(DEV, body({ index: { ...INDEX, pages: [{ ...INDEX.pages[0], questions: [{ text: "Question text 5501" }] }] } })), withQuestions.env);
     expect(response.status).toBe(400);
