@@ -455,12 +455,14 @@ describe("readActurisWorkbook", () => {
   });
 
   it("records a blank row and gives it no unit", () => {
-    const book = workbook([
-      ["1", "1", "Proposer", "Name", "Text"],
-      ["", "", "", "", ""],
-    ]);
-    const answers = book.sheets[2];
-    answers.rows.push({ number: 4, cells: ["", " ", ""] });
+    const book = workbook(
+      [
+        ["1", "1", "Proposer", "Name", "Text"],
+        ["", "", "", "", ""],
+      ],
+      [["1", "1", "Proposer", "Name", "", "Text", ""]],
+    );
+    book.sheets[2].rows.push({ number: 4, cells: ["", " ", ""] });
     const source = read(book);
     expect(source.units.map((unit) => unit.row)).toEqual([2]);
     expect(source.blank).toEqual([

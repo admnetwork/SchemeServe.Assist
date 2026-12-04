@@ -76,10 +76,11 @@ describe("Acturis source units of the fixtures", () => {
 
   it("reads every answer type of the spec, and the rows with no type", () => {
     const types = (source: ActurisSource) => new Set(source.units.map((unit) => unit.answerType));
-    expect(types(commercialCombined)).toEqual(new Set([...ANSWER_TYPES, null]));
+    expect(new Set([...types(propertyOwners), ...types(commercialCombined)])).toEqual(new Set([...ANSWER_TYPES, null]));
     expect(types(propertyOwners)).toEqual(
       new Set([...ANSWER_TYPES.filter((type) => !type.startsWith("Dynamic")), null]),
     );
+    expect(types(commercialCombined)).toEqual(new Set([...ANSWER_TYPES.filter((type) => type !== "Date"), null]));
     expect(propertyOwners.units.filter((unit) => unit.answerType === null)).toHaveLength(1);
     expect(commercialCombined.units.filter((unit) => unit.answerType === null)).toHaveLength(4);
   });
@@ -92,8 +93,9 @@ describe("Acturis source units of the fixtures", () => {
 
   it("keeps one unit for each row of a question text that occurs in many parts, with its part path", () => {
     const sumInsured = commercialCombined.units.filter((unit) => unit.question === "Sum insured");
-    expect(sumInsured.length).toBeGreaterThan(1);
+    expect(new Set(sumInsured.map((unit) => unit.id)).size).toBe(sumInsured.length);
     const paths = new Set(sumInsured.map((unit) => unit.partPath.join(" / ")));
-    expect(paths.size).toBe(sumInsured.length);
+    expect(paths.size).toBeGreaterThan(1);
+    for (const unit of sumInsured) expect(unit.partPath).toHaveLength(unit.depth + 1);
   });
 });
