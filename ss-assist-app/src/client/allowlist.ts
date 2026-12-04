@@ -44,9 +44,13 @@ export const MAX_ID = 2_147_483_647;
 // RoutePrefixes.cs:39), so the route has the slash. POST /documenttemplates/{id}:uploaddocument moves an uploaded file
 // to the template (:125-160, DocumentTemplatesApi/BLL/DocumentTemplateService.cs:171-236). The file goes first through
 // POST /fileuploads/upload above. Only library.ts sends them. :uploadimage is not here.
+// Endorsement update (slice 10 Task 9): PATCH /endorsements/{id} is the base CrudController.Patch with UpdateAuthorise
+// (BaseApi/Controllers/CrudController.cs:188-212) on EndorsementsController (EndorsementsApi/Controllers/
+// EndorsementsController.cs:13-15). It applies the patch and writes the row (EndorsementsApi/BLL/EndorsementLibsService.cs:
+// 62-68, DAL/EndorsementLibsData.cs:67-71). Only library.ts sends it, with replace on title, body, and type only.
 // A route with id true captures the id in group 1, and the id must be at most MAX_ID. A route with id false has no
 // capture group. allowlist.test.ts checks that each route with a capture group has id true.
-export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; id: boolean }>[] = Object.freeze([
+export const WRITE_ROUTES: readonly Readonly<{ method: "POST" | "PATCH"; pattern: RegExp; id: boolean }>[] = Object.freeze([
   Object.freeze({ method: "POST", pattern: /^\/questionsets\/scheme\/([1-9][0-9]{0,9})\/$/, id: true }),
   Object.freeze({ method: "POST", pattern: /^\/questionsets\/scheme\/([1-9][0-9]{0,9}):publish$/, id: true }),
   Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access$/, id: false }),
@@ -64,6 +68,7 @@ export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; 
   Object.freeze({ method: "POST", pattern: /^\/rules\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/documenttemplates\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/documenttemplates\/([1-9][0-9]{0,9}):uploaddocument$/, id: true }),
+  Object.freeze({ method: "PATCH", pattern: /^\/endorsements\/([1-9][0-9]{0,9})$/, id: true }),
 ]);
 
 // The check routes. A check is not a business write, so it is allowed on every environment, live included.

@@ -27,7 +27,8 @@ function files() {
 
 function renderPanel() {
   const mappings = buildMappings(MANIFEST_47, RECORDS_47, TARGET);
-  const review = reviewMappings(mappings, new Map([[mappingKey("insurer", 9), { kind: "use" as const, target: { id: 7 + OFFSET, name: "Synth Insurer" } }]]), TARGET);
+  const choices = new Map([[mappingKey("insurer", 9), { kind: "use" as const, target: { id: 7 + OFFSET, name: "Synth Insurer" } }]]);
+  const review = reviewMappings(mappings, choices, TARGET);
   const state = { status: "checked" as const, files: files(), check: { problems: [], manifest: MANIFEST_47 }, format: undefined, readAt: "2026-12-04T10:00:00Z" };
   const target = { search: { status: "idle" as const }, read: { status: "ready" as const, schemeId: TARGET_SCHEME_ID, target: SCHEME }, find: async () => {}, readScheme: async () => {} };
   render(
@@ -37,6 +38,7 @@ function renderPanel() {
       onLoad={() => {}}
       mapping={{ status: "ready", mappings, target: TARGET, sources: [], notRead: [] }}
       review={review}
+      choices={choices}
       onMap={() => {}}
       onChoose={() => {}}
       accountId={4471}

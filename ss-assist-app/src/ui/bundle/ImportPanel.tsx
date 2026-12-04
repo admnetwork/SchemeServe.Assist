@@ -13,6 +13,7 @@ import { laterScheme } from "../../domain/bundle/later-batch";
 import { SETTINGS_ACCESS_TEXT, settingsChoiceNeeded } from "../../domain/bundle/settings-access";
 import { existingTargetOf, isExistingTarget } from "../../domain/bundle/target-scheme";
 import { withQuestionName } from "../../domain/bundle/question-map";
+import { importMapTarget, withEndorsementMatches } from "../../domain/bundle/endorsement-update";
 import { TargetChoice, type TargetMode } from "./TargetChoice";
 import type { TargetChooser } from "./useTargetScheme";
 import { bundleRecords, reviewMappings, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
@@ -571,12 +572,20 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: given
   const targetScheme = existingMode && targetRead?.status === "ready" && (fixedId === undefined || targetRead.schemeId === fixedId) ? targetRead.target : undefined;
   // Slice 10 Task 6: in existing mode each risk group maps by exact name to a risk group of the target scheme, or to
   // the person's pick (risk-group-map.ts).
-  const review = useMemo(
+  const riskReview = useMemo(
     () =>
       given && whole && targetScheme && mapping.status === "ready"
         ? reviewMappings(mapping.mappings, choices, { ...mapping.target, riskGroups: riskGroupItems(targetScheme), mappedRiskGroups: mappedRiskGroups(runner?.map, whole.bundleId, environment) })
         : given,
     [given, whole, choices, targetScheme, mapping, runner?.map, environment],
+  );
+  // Slice 10 Task 9: in existing mode a held endorsement maps to the target endorsement of the same identifier and
+  // insurer. The mapping review shows it with the title from the target read. The plan makes the same match with the
+  // same import map: the map of the build, else the map in this browser, which becomes the map of the build.
+  const matchMap = planMap ?? runner?.map;
+  const review = useMemo(
+    () => (riskReview && targetScheme && whole ? withEndorsementMatches(riskReview, records, targetScheme, importMapTarget(matchMap, whole.bundleId, environment)) : riskReview),
+    [riskReview, records, targetScheme, whole, matchMap, environment],
   );
   // In existing mode the mapping review offers only the insurers of the target scheme for an insurer (Part A).
   const reviewInsurers = mapping.status === "ready" ? (targetScheme ? mapping.target.insurers.filter(({ id }) => targetScheme.insurers.includes(id)) : mapping.target.insurers) : [];
