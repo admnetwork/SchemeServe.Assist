@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { droppedText, holdDecision, orderNote, runDecision, saveDropReason } from "./change-order";
+import type { OneChange } from "../domain/change/one-change";
+import type { QuestionSet } from "../domain/question-set/types";
+import { droppedText, holdDecision, ORDER_TEXT, orderNote, runDecision, saveDropReason, savedDetail } from "./change-order";
+import type { PlainChange, PlainItem } from "./plain-change";
 import { RUNNER_TEXT } from "./useConfirm";
 
 // The plain words for changes in order. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
@@ -161,5 +164,105 @@ describe("saveDropReason", () => {
     [undefined, "The save of change 1 of 2 did not finish."],
   ])("gives the reason for the step result %o", (result, reason) => {
     expect(saveDropReason(result, 1, 2)).toBe(reason);
+  });
+});
+
+// The saved line of each change of a request. Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 7.
+// Each part comes from the plain words of the proposal, which come from the diff of the saved proposal.
+function plainOf(page: string, ...items: PlainItem[]): PlainChange {
+  return { groups: [{ page, items }], pages: 1, questions: items.length };
+}
+
+function item(fields: Partial<PlainItem> & Pick<PlainItem, "kind" | "action" | "subject">): PlainItem {
+  return { text: "", rows: [], details: [], ...fields };
+}
+
+const TYPE_CHANGE: OneChange = { op: "update-question", formName: "PackageAdjustmentYN", field: "controlType", value: "Text" };
+
+describe("ORDER_TEXT.saved", () => {
+  it("names the change number and the saved change", () => {
+    expect(ORDER_TEXT.saved(15, 16, "Package adjustment (PackageAdjustmentYN) on Commercial Adjustments, Type: Yes/No to Text")).toBe(
+      "Saved change 15 of 16: Package adjustment (PackageAdjustmentYN) on Commercial Adjustments, Type: Yes/No to Text.",
+    );
+  });
+});
+
+describe("savedDetail", () => {
+  it("names the question, its label, the page, and the field change", () => {
+    const plain = plainOf(
+      "Commercial Adjustments",
+      item({ kind: "change", action: "Change question", subject: "Package adjustment (PackageAdjustmentYN)", rows: [{ label: "Type", before: "Yes/No", after: "Text" }] }),
+    );
+    expect(savedDetail({ plain, change: TYPE_CHANGE })).toBe("Package adjustment (PackageAdjustmentYN) on Commercial Adjustments, Type: Yes/No to Text");
+  });
+
+  it("counts the other field changes of the question", () => {
+    const rows = [
+      { label: "Type", before: "Yes/No", after: "Text" },
+      { label: "Options", before: "Yes, No", after: "none" },
+    ];
+    const plain = plainOf("Cover", item({ kind: "change", action: "Change question", subject: "Flood (FloodYN)", rows }));
+    expect(savedDetail({ plain, change: TYPE_CHANGE })).toBe("Flood (FloodYN) on Cover, Type: Yes/No to Text, and 1 more field change");
+  });
+
+  it("names a column as <question>_<column> with the column text, and leaves the column out of the field label", () => {
+    const set = {
+      questionPages: [
+        {
+          questionPageId: "PageVehicles",
+          questions: [{ formName: "Vehicles", controlType: "MultiPage", columns: [{ formName: "Towing", text: "Towing a trailer?" }] }],
+        },
+      ],
+    } as unknown as QuestionSet;
+    const change: OneChange = { op: "update-column", formName: "Vehicles", column: "Towing", field: "controlType", value: "Text" };
+    const plain = plainOf(
+      "Vehicles",
+      item({ kind: "change", action: "Change question", subject: "Vehicles (Vehicles)", rows: [{ label: "Column Towing: Type", before: "Yes/No", after: "Text" }] }),
+    );
+    expect(savedDetail({ plain, change, set })).toBe("Towing a trailer? (Vehicles_Towing) on Vehicles, Type: Yes/No to Text");
+  });
+
+  it("says that a page was added, with no page after it", () => {
+    const plain = plainOf("Claims", item({ kind: "add", action: "Add page", subject: "Claims" }));
+    expect(savedDetail({ plain, change: null })).toBe("added page Claims");
+  });
+
+  it("says that a question was added, and names its page", () => {
+    const plain = plainOf("Claims", item({ kind: "add", action: "Add question", subject: "Any claims? (ClaimsYN)" }));
+    expect(savedDetail({ plain, change: null })).toBe("added question Any claims? (ClaimsYN) on Claims");
+  });
+
+  it("says that an insurer was added, with no field rows", () => {
+    const plain = plainOf("The scheme", item({ kind: "add", action: "Add insurer", subject: "Acme Insurance", rows: [{ label: "Insurers", before: "None", after: "Acme Insurance" }] }));
+    expect(savedDetail({ plain, change: null })).toBe("added insurer Acme Insurance");
+  });
+
+  it("names the risk group and its field change", () => {
+    const plain = plainOf(
+      "Risk groups",
+      item({ kind: "change", action: "Change risk group", subject: "Property", rows: [{ label: "Default insurer", before: "Not set", after: "Acme Insurance" }] }),
+    );
+    expect(savedDetail({ plain, change: null })).toBe("changed risk group Property, Default insurer: Not set to Acme Insurance");
+  });
+
+  it("gives the detail line of a change with no field rows", () => {
+    const plain = plainOf("Cover", item({ kind: "change", action: "Change question", subject: "Cover (Cover)", details: ["The order of the options changes."] }));
+    expect(savedDetail({ plain, change: null })).toBe("Cover (Cover) on Cover, the order of the options changes");
+  });
+
+  it("counts the other changes of a change with more than one card", () => {
+    const plain: PlainChange = {
+      groups: [
+        { page: "Claims", items: [item({ kind: "add", action: "Add page", subject: "Claims" })] },
+        { page: "Other", items: [item({ kind: "remove", action: "Remove question", subject: "Old (Old)" })] },
+      ],
+      pages: 2,
+      questions: 1,
+    };
+    expect(savedDetail({ plain, change: null })).toBe("added page Claims, and 1 more change");
+  });
+
+  it("names the change from its op when the proposal has no plain words", () => {
+    expect(savedDetail({ change: TYPE_CHANGE })).toBe("Change question PackageAdjustmentYN");
   });
 });

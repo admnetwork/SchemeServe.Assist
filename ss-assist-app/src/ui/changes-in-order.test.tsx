@@ -76,7 +76,7 @@ const TEXT = {
   skipNote: "This change needs no save, so Assist shows the next change now.",
   dropNote: "Assist does not make a proposal for the later changes. The conversation says why.",
   firstDoesNotApply: "Change 1 of 2 does not apply to the question set. Assist did not make a proposal for change 2 of 2.",
-  saved: "SchemeServe saved change 1 of 2 (proposal 2), and the read-back matches.",
+  saved: "Saved change 1 of 2: added page Claims.",
 } as const;
 
 type QuestionSetJson = { questionPages: { questionPageId: string; questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
