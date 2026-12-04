@@ -37,6 +37,11 @@
 //   set only, never the text of a section. Code checks that each section is in exactly one page or in notUsed with a
 //   reason (src/domain/build/spec-plan.ts). A plan that fails the check goes back as null with its problems.
 //   Spec: docs/specs/doing/slice-11-build-from-specification.md, "The model build".
+// - task "build-page": the route calls GLM 5.3 once, at its default effort, for the slice 2 operations of one page of a
+//   specification build (slice 11 Task 21). The body holds the name index of the set so far, the title of the page, and
+//   the text of that page's sections only. Code reads each operation with the slice 2 reader and checks each section id
+//   against the page's sections (src/domain/build/spec-build.ts). The route does not apply the operations. The browser
+//   applies them with buildPage, runs the checks, and records the coverage.
 // It logs no request body, no field of the context, no image, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
@@ -71,6 +76,8 @@ import { PAGE_IMAGE_MAX_CHARS } from "../../domain/ingest/page-vision";
 import { readPageInput, readPageLines, readPageRequest } from "../prompts/read-page";
 import { checkPlanCoverage, parsePlan, type PlanProblem, type SpecPlan } from "../../domain/build/spec-plan";
 import { buildPlanRequest, readBuildPlanInput } from "../prompts/build-plan";
+import { checkPageSections, parsePageReply, type PageReply, type PageReplyProblem } from "../../domain/build/spec-build";
+import { buildPageRequest, readBuildPageInput } from "../prompts/build-page";
 
 export type ActResult = { status: number; body: unknown };
 
@@ -135,6 +142,12 @@ export type ReadPageReply = { lines: string[] | null; model: string; durationMs:
 // a problem. issues then holds one blocking issue for each kind of failure, and problems lists each problem of the
 // coverage check. A problem holds a section id of the request or a place in the reply, never an id of the model.
 export type BuildPlanReply = { plan: SpecPlan | null; problems: PlanProblem[]; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-page task. reply is null when the model reply does not parse, or when the section check finds
+// a problem. issues then holds one blocking issue for each kind of failure, and problems lists each problem of the
+// section check. A problem holds a section id of the request or a place in the reply, never an id of the model. The
+// browser records a null reply as a failed page (failedPage in spec-build.ts).
+export type BuildPageReply = { reply: PageReply | null; problems: PageReplyProblem[]; model: string; durationMs: number; issues: Issue[] };
 
 // One body limit for every task. Slice 0 sized 256 KiB for the echo body, which holds no scheme data.
 // The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
@@ -262,6 +275,35 @@ const PLAN_PROBLEM_ISSUES: Readonly<Record<PlanProblem["kind"], Issue>> = {
     id: "act:plan-missing-section",
     title: "The plan leaves out a section",
     reason: "Each section must be on one page, or be listed as not used with a reason. No page is built. Make the plan again.",
+    blocking: true,
+  },
+};
+
+const UNREADABLE_BUILD_PAGE: Issue = {
+  id: "act:unreadable-build-page",
+  title: "The model did not give changes for the page that Assist can read",
+  reason: "The reply of the model is not one list of changes in the expected form. The page is not built. Run the page again.",
+  blocking: true,
+};
+
+// One issue for each kind of section problem of a page reply.
+const PAGE_PROBLEM_ISSUES: Readonly<Record<PageReplyProblem["kind"], Issue>> = {
+  unknown: {
+    id: "act:build-page-unknown-section",
+    title: "The page names a section that is not one of its sections",
+    reason: "A change or a section that is not built has an id that Assist did not give for this page. The page is not built. Run the page again.",
+    blocking: true,
+  },
+  missing: {
+    id: "act:build-page-missing-section",
+    title: "The page leaves out a section",
+    reason: "Each section must have changes, or be listed as not built with a reason. The page is not built. Run the page again.",
+    blocking: true,
+  },
+  conflict: {
+    id: "act:build-page-section-conflict",
+    title: "The page puts a section in more than one place",
+    reason: "Each section must have changes, or be listed once as not built with a reason. The page is not built. Run the page again.",
     blocking: true,
   },
 };
@@ -395,7 +437,8 @@ export async function act(
     if (body.task === "choose-option") return chooseOption(body, decider);
     if (body.task === "read-page") return readPage(body, model);
     if (body.task === "build-plan") return buildPlan(body, model);
-    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, or build-plan, or absent for the echo task.");
+    if (body.task === "build-page") return buildPageTask(body, model);
+    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, or build-page, or absent for the echo task.");
   }
   if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
     return bad("The request body can hold only message, sources, and environment.");
@@ -805,5 +848,33 @@ async function buildPlan(body: Record<string, unknown>, model: Model): Promise<A
     return failed(kinds.map((kind) => PLAN_PROBLEM_ISSUES[kind]), problems);
   }
   const result: BuildPlanReply = { plan: parsed.plan, problems: [], model: reply.model, durationMs: reply.durationMs, issues: [] };
+  return { status: 200, body: result };
+}
+
+// The build-page task. The body holds exactly task, pageTitle, sections, and index. The index holds page ids, page
+// titles, and form names only, so a question text gives 400. The route sends no effort and no token cap. It keeps no
+// copy and logs no field. The operations go back only after the section check passes. The route does not apply them.
+async function buildPageTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildPageInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = buildPageRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The sections of the page are too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const failed = (issues: Issue[], problems: PageReplyProblem[]): ActResult => {
+    const result: BuildPageReply = { reply: null, problems, model: reply.model, durationMs: reply.durationMs, issues };
+    return { status: 200, body: result };
+  };
+  const parsed = parsePageReply(reply.value);
+  if (!parsed.ok) return failed([UNREADABLE_BUILD_PAGE], []);
+  const problems = checkPageSections(parsed.reply, input.sections.map((section) => section.id));
+  if (problems.length > 0) {
+    const kinds = [...new Set(problems.map((problem) => problem.kind))];
+    return failed(kinds.map((kind) => PAGE_PROBLEM_ISSUES[kind]), problems);
+  }
+  const result: BuildPageReply = { reply: parsed.reply, problems: [], model: reply.model, durationMs: reply.durationMs, issues: [] };
   return { status: 200, body: result };
 }

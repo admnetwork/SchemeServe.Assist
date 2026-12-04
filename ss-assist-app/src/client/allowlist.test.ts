@@ -587,7 +587,7 @@ describe("canSend with the create routes", () => {
       `/${name}/12`,
       `/${name}/12/`,
       `/${name}/?x=1`,
-      `/${name}/fromfile`,
+      ...(name === "datalookups" ? [] : [`/${name}/fromfile`]),
       `/${name.toUpperCase()}/`,
       `/${name}s/`,
       `/api/${name}/`,
@@ -597,10 +597,46 @@ describe("canSend with the create routes", () => {
     });
   });
 
-  it("refuses the lookup file route and the logo route on dev", () => {
-    expect(canSend(dev, "POST", "/datalookups/fromfile")).toBe(false);
+  it("refuses the logo route on dev", () => {
     expect(canSend(dev, "POST", "/insurers/12:uploadlogo")).toBe(false);
   });
+});
+
+// Slice 10 Task 10: POST /datalookups/fromfile creates a lookup from an uploaded file
+// (DataLookupsApi/Controllers/DataLookupsController.cs:34-55). It makes a record on the target, so it is a business
+// write and needs canWrite.
+describe("canSend with the lookup file route", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTE = "/datalookups/fromfile";
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("is allowed on %s", (_name, session) => {
+    expect(canSend(session, "POST", ROUTE)).toBe(true);
+  });
+
+  it("is refused on live, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...live, readOnly: false }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...beta, readOnly: true }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "POST", ROUTE)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, ROUTE)).toBe(false);
+  });
+
+  it.each(["/datalookups/fromfile/", "/datalookups/FromFile", "/datalookups/fromfile?x=1", "/datalookups/12/fromfile", "/datalookups/fromfiles", "/api/datalookups/fromfile", "datalookups/fromfile"])(
+    "refuses POST %s on dev",
+    (path) => {
+      expect(canSend(dev, "POST", path)).toBe(false);
+    },
+  );
 });
 
 // Slice 7 Task 14: the template routes of an import. The create is DocumentTemplateController.Post on the root route
@@ -715,5 +751,56 @@ describe("canSend with the document list", () => {
 
   it.each(["POST", "PUT", "PATCH", "DELETE"])("refuses %s to the list route on dev", (method) => {
     expect(canSend(dev, method, LIST)).toBe(false);
+  });
+});
+
+// Slice 10 Task 9: PATCH /endorsements/{id} updates a matched endorsement of an existing scheme. It is the base
+// CrudController.Patch with UpdateAuthorise (BaseApi/Controllers/CrudController.cs:188) on EndorsementsController
+// (EndorsementsApi/Controllers/EndorsementsController.cs:13-15). It is a business write, so it needs canWrite.
+describe("canSend with the endorsement update", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTE = "/endorsements/21001";
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("allows PATCH on %s", (_name, session) => {
+    expect(canSend(session, "PATCH", ROUTE)).toBe(true);
+    expect(canSend(session, "PATCH", "/endorsements/2147483647")).toBe(true);
+  });
+
+  it("refuses PATCH on live, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...live, readOnly: false }, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "PATCH", ROUTE)).toBe(false);
+  });
+
+  it.each(["PUT", "DELETE", "patch", "POST"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, ROUTE)).toBe(false);
+  });
+
+  it.each([
+    "/endorsements/",
+    "/endorsements",
+    "/endorsements/0",
+    "/endorsements/021001",
+    "/endorsements/2147483648",
+    "/endorsements/21001/",
+    "/endorsements/21001?x=1",
+    "/endorsements/deleted/21001",
+    "/Endorsements/21001",
+    "/endorsements/x",
+  ])("refuses PATCH %s on dev", (path) => {
+    expect(canSend(dev, "PATCH", path)).toBe(false);
+  });
+
+  it("still refuses PATCH to the other routes on dev", () => {
+    expect(canSend(dev, "PATCH", "/rules/12")).toBe(false);
+    expect(canSend(dev, "PATCH", "/schemes/12")).toBe(false);
+    expect(canSend(dev, "PATCH", "/documenttemplates/12")).toBe(false);
   });
 });

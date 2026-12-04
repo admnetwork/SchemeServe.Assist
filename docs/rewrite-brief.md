@@ -367,6 +367,7 @@ On 2026-11-27 Nic joined slices 5 and 6 as slice 5, with ingestion first.
 On 2026-11-27 Nic also made slice 7 the scheme export and import, and cut slices 9 and 10 to what it leaves.
 On 2026-12-03 Nic dropped slice 9 because of the auth and security issues of a read from a second environment. The bundle compare is part of slice 11. The numbers of the later slices stay.
 On 2026-12-03 Nic added slice 2a for the feedback of the first user who is not an AdmSuperUser.
+On 2026-12-04 Nic added slice 14, usage and cost logging, for the CTO's request. It gates the deploy to labs and beta, so its work comes before that deploy. The number gives no order.
 Each slice ends with a feature that Nic can use in the UI on dev.
 Scheme work and case work alternate, so the product joins up early.
 
@@ -386,6 +387,7 @@ Scheme work and case work alternate, so the product joins up early.
 | 11. Build from specification | A bulk endorsement load from a readable endorsement file. Sliced build with coverage checks. A deterministic import for Acturis data-capture workbooks. A bundle compare. See [the spec](specs/doing/slice-11-build-from-specification.md). | The hardest model work. Measures with a slice 7 bundle of a finished scheme. |
 | 12. Gaps and rating | Close gaps on top of slices 7 to 11. The rating generator: rating drafts from Core's rating model, with real ratings as examples, a check by Core's convert route, and a draft rating written after Confirm. See [the stub](specs/idea/slice-12-rating-generator.md). | Composition of earlier slices. Core and database access make the rating draft much better than the experiment's CSV draft. |
 | 13. The rest | Synthetic submissions, voice, action routing. The "Get quote" link after Publish, from the Mono editor review, moved here from the old slice 5. | Isolated. Buttons are enough until then. |
+| 14. Usage and cost logging | One usage event for each model call and each job: tokens, neurons, duration, outcome, site, user, job, workflow, and input size. The Worker writes each event to Arden through the logs sink, with its own System token. Core counts the SchemeServe calls of a job by the job's correlation id. An AdmSuperUser-only usage page in Assist reads Arden and gives the cost for each site, workflow, and job, with a CSV export. See [the spec](specs/doing/slice-14-usage-cost-logging.md). | The CTO blocks the deploy to labs and beta until SchemeServe can monitor the usage cost. Nic added it on 2026-12-04. It comes before the labs deploy. |
 | Maybe. Page and risk group edit modes | Edit pages and risk groups in place, as the Mono question set editor does. See [Question Set Editor Review](question-set-editor-review.md). | Only if time allows. Nic's choice on 2026-11-26. |
 
 ## Open decisions

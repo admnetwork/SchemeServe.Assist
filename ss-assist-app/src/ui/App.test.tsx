@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, header, json, tokenResponse, type FetchHandler } from "../../test/fake-fetch";
 import { SESSION_ENDED_MESSAGE } from "../client/cookie-session";
@@ -195,6 +195,53 @@ describe("cookie mode", () => {
     render(<App fetch={api.fetch} page={{ cookie: "", hostname: "acme.dev.schemeserve.com" }} />);
     expect(await screen.findByText("Sign in to SchemeServe first.")).toBeTruthy();
     expect(api.calls).toHaveLength(1);
+  });
+});
+
+describe("cookie session time", () => {
+  const START = Date.UTC(2026, 11, 4, 9, 0, 0);
+  const WARNING = "Your SchemeServe session ends in 5 min. To keep the session, use SchemeServe in the other tab.";
+
+  function api() {
+    return routes({
+      [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+      [`${DEV}/users/self`]: () => json(200, USER),
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(START);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows the time left in the top bar and warns 5 minutes before the end", async () => {
+    const exp = Math.floor(START / 1000) + 7 * 60;
+    const page = { cookie: `ss_access=${fakeAccessToken({ exp })}`, hostname: "acme.dev.schemeserve.com" };
+    render(<App fetch={api().fetch} page={page} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    const header = screen.getByRole("banner");
+    expect(within(header).getByText("Session: 7 min left")).toBeTruthy();
+    expect(screen.queryByText(WARNING)).toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(2 * 60 * 1000);
+    });
+    expect(within(header).getByText("Session: 5 min left")).toBeTruthy();
+    expect(screen.getByText(WARNING).getAttribute("role")).toBe("alert");
+  });
+
+  it("shows no time left and no warning when the token has no exp claim", async () => {
+    render(<App fetch={api().fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(60 * 60 * 1000);
+    });
+    expect(screen.queryByText(/^Session:/)).toBeNull();
+    expect(screen.queryByText(/To keep the session/)).toBeNull();
   });
 });
 

@@ -24,6 +24,13 @@ export type RuleCheckInput = {
   templates?: readonly DocumentTemplateItem[] | null;
   // The name index of the Published set. Null or absent when Assist did not read the set.
   nameIndex?: NameIndex | null;
+  // The rules that Assist read by id with GET /rules/{id}, with only their live conditions and actions, by rule id.
+  // Only the rules that rulesToConfirm in two-document-rules.ts names. A rule that Assist did not read is absent.
+  // Null or absent when Assist read none. Reading EXCLUSIVE_EQUAL_TESTS.
+  liveRules?: ReadonlyMap<number, Rule> | null;
+  // The count of rules of the scheme that parseRules did not read. Their actions are not known, so a check that needs
+  // every action of the scheme cannot rule one out. Absent is 0.
+  rulesNotRead?: number;
 };
 
 // One finding of a rule check. target is the id of the rule that the finding is about, as text.

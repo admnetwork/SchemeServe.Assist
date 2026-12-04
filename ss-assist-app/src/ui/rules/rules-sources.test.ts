@@ -63,6 +63,118 @@ async function load(extra: Record<string, Answer> = {}, scheme = SCHEME) {
   return { data: outcome.data, calls: fake.calls };
 }
 
+// Two synthetic On Cover rules that send one document and test different versions of one answer.
+function documentRule(ruleId: number, version: string) {
+  return {
+    ruleId,
+    schemeId: SCHEME_ID,
+    insurerId: 0,
+    enabled: true,
+    priority: 10,
+    caseRecordType: "All",
+    caseRecordStatus: "On Cover",
+    masterAccountId: 1,
+    conditions: [
+      {
+        conditionId: ruleId * 10,
+        conditionTypeId: 902,
+        conditionTypeName: "Get Answer",
+        operator: "Equal_To",
+        testValue: version,
+        parameters: [{ parameterValueId: ruleId * 100, name: "QuestionName", value: "SYN_DocVersion" }],
+      },
+    ],
+    actions: [
+      {
+        actionId: ruleId * 10,
+        actionTypeId: 44,
+        actionTypeName: "Generate document and send to client",
+        parameters: [{ parameterValueId: ruleId * 100 + 1, name: "DocumentName", value: "SYN Policy Schedule" }],
+      },
+    ],
+  };
+}
+
+describe("the rules that the two document rules check confirms by id", () => {
+  const list = [documentRule(11, "1"), documentRule(12, "2"), { ...documentRule(13, "3"), caseRecordStatus: "Quotation" }];
+
+  it("reads each rule of a candidate pair once with GET /rules/{id}, and gives the live rules to the checks", async () => {
+    const { data, calls } = await load({ "/rules": () => ok(list), "/rules/11": () => ok(documentRule(11, "1")), "/rules/12": () => ok(documentRule(12, "2")) });
+    expect(calls.filter((path) => /^\/rules\/\d+$/.test(path))).toEqual(["/rules/11", "/rules/12"]);
+    expect([...(data.checkSources.liveRules?.keys() ?? [])]).toEqual([11, 12]);
+    expect(data.notRead).toEqual([]);
+  });
+
+  it("lists a failed read in Not read, and leaves that rule out of the live rules", async () => {
+    const { data } = await load({ "/rules": () => ok(list), "/rules/11": () => ok(documentRule(11, "1")), "/rules/12": () => ({ ok: false, kind: "http", status: 500 }) });
+    expect([...(data.checkSources.liveRules?.keys() ?? [])]).toEqual([11]);
+    expect(data.notRead).toContain("Rule 12 not read by id. SchemeServe returned status 500. The two document rules check keeps its warning for this rule.");
+  });
+
+  it("ends the session when a read by id ends it", async () => {
+    const fake = routes({ "/rules": () => ok(list), "/rules/11": () => ({ ok: false, kind: "session-ended", status: 401 }), "/rules/12": () => ok(documentRule(12, "2")) });
+    expect((await loadRules(fake.api, IDENTITY, SCHEME, () => true)).kind).toBe("session-ended");
+  });
+
+  it("sends at most 4 reads by id at one time", async () => {
+    const many = Array.from({ length: 10 }, (_value, index) => documentRule(21 + index, String(index + 1)));
+    let open = 0;
+    let most = 0;
+    const answers: Record<string, Answer> = { "/rules": () => ok(many) };
+    const fake = routes(answers);
+    const get = fake.api.get;
+    fake.api.get = async <T,>(path: string, options?: Parameters<typeof get>[1]) => {
+      if (!/^\/rules\/\d+$/.test(path)) return get<T>(path, options);
+      open += 1;
+      most = Math.max(most, open);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      open -= 1;
+      return ok(documentRule(Number(path.slice(7)), "1")) as ApiResult<T>;
+    };
+    const outcome = await loadRules(fake.api, IDENTITY, SCHEME, () => true);
+    expect(outcome.kind).toBe("loaded");
+    expect(most).toBe(4);
+  });
+
+  it("sends no new read by id after the load is no longer current", async () => {
+    const many = Array.from({ length: 10 }, (_value, index) => documentRule(21 + index, String(index + 1)));
+    let current = true;
+    const fake = routes({ "/rules": () => ok(many) });
+    const get = fake.api.get;
+    fake.api.get = async <T,>(path: string, options?: Parameters<typeof get>[1]) => {
+      if (/^\/rules\/\d+$/.test(path)) current = false;
+      return get<T>(path, options);
+    };
+    expect((await loadRules(fake.api, IDENTITY, SCHEME, () => current)).kind).toBe("dropped");
+    expect(fake.calls.filter((path) => /^\/rules\/\d+$/.test(path)).length).toBeLessThanOrEqual(4);
+  });
+
+  it("gives the checks the count of rules not parsed, and sends no read by id then", async () => {
+    const { data, calls } = await load({ "/rules": () => ok([...list, { ruleId: "bad" }]) });
+    expect(data.checkSources.rulesNotRead).toBe(1);
+    expect(calls.some((path) => /^\/rules\/\d+$/.test(path))).toBe(false);
+  });
+
+  it("starts no new read by id after a read ends the session", async () => {
+    const many = Array.from({ length: 10 }, (_value, index) => documentRule(21 + index, String(index + 1)));
+    const fake = routes({ "/rules": () => ok(many) });
+    const get = fake.api.get;
+    fake.api.get = async <T,>(path: string, options?: Parameters<typeof get>[1]) => {
+      if (!/^\/rules\/\d+$/.test(path)) return get<T>(path, options);
+      fake.calls.push(path);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { ok: false, kind: "session-ended", status: 401 } as ApiResult<T>;
+    };
+    expect((await loadRules(fake.api, IDENTITY, SCHEME, () => true)).kind).toBe("session-ended");
+    expect(fake.calls.filter((path) => /^\/rules\/\d+$/.test(path))).toHaveLength(4);
+  });
+
+  it("sends no read by id when no pair needs it", async () => {
+    const { calls } = await load();
+    expect(calls.some((path) => /^\/rules\/\d+$/.test(path))).toBe(false);
+  });
+});
+
 describe("the check sources of the rules view", () => {
   it("reads the library and the templates once each, lists them in Context, and gives every source to the checks", async () => {
     const { data, calls } = await load();

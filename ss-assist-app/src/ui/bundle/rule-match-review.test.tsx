@@ -68,6 +68,7 @@ const panel = (ruleReads: TargetRuleReads | undefined, readRules: (schemeId: num
     onLoad={() => {}}
     mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
     review={reviewOf([...RESOLVING])}
+    choices={new Map(RESOLVING)}
     onMap={() => {}}
     onChoose={() => {}}
     accountId={4471}

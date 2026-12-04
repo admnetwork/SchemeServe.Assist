@@ -108,6 +108,8 @@ Status: done. Merged to `main` on 2026-12-04. The local round trip over the labs
 
 #### Task 2: Export endorsements
 
+Status: done. Merged to `main` on 2026-12-04. The entry is under the bundle export of the open scheme. It reads through the read queue of the bundle export, so one queue paces both.
+
 **Description:** With a scheme open on any environment, including live, the person chooses "Export endorsements" for the scheme or for one insurer. Assist reads the library with `getEndorsementRecords`, reads the insurer names of the scheme, writes the file with Task 1, and downloads it as `endorsements-<environment>-<scheme id>.md`.
 
 **Acceptance criteria:**
@@ -459,6 +461,8 @@ Status: done. Merged to `main` on 2026-12-04. The plan call takes at most 300 se
 
 #### Task 21: The page call
 
+Status: done. Merged to `main` on 2026-12-04. The page call builds pages, questions, and options with the slice 2 operations. It cannot build a trigger, or a MultiPage or TableControl question with its columns. The model puts such a section in `notBuilt` with a reason. A page fails when a section has no operation and no `notBuilt` item. `recordPage` applies each outcome to the set of the build.
+
 **Description:** A Worker route and prompt for one page. The model sees the name index of the set so far, the page of the plan, and that page's sections. It returns slice 2 operations. The browser applies them with the slice 2 pipeline, runs the checks, and records coverage. An operation for a trigger or a MultiPage column is added only when E4 or a fixture needs it, as a task of its own if it is more than S.
 
 **Acceptance criteria:**
@@ -502,6 +506,8 @@ Status: done. Merged to `main` on 2026-12-04. The plan call takes at most 300 se
 
 **Verification:**
 - [ ] The results file and Nic's gate number.
+
+**Note from the Task 21 review:** E4 has 20 triggers and 8 risk groups. Record how many E4 sections go to `notBuilt` for a trigger or a MultiPage column. Each operation that E4 needs is a task of its own.
 
 **Note from the Task 20 review:** run the plan call on the largest real specification. Record the section count, the size of the schema, and the call time. Set `MAX_PLAN_SECTIONS` from that result.
 

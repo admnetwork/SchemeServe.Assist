@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, header, json, tokenResponse } from "../../test/fake-fetch";
-import { createApiClient } from "./api";
+import { createApiClient, RawFile, WRITE_TIMEOUT_MS } from "./api";
 import { signIn } from "./auth";
 import { bindToken } from "./token-access";
 import { openSession, StaleSessionError, type Session, type SessionIdentity } from "./session";
@@ -401,6 +401,26 @@ describe("401 and refresh", () => {
     await api.post("/questionsets/scheme/1/", {});
     expect(fake.calls[0].init.signal).toBeUndefined();
     expect(fake.calls[1].init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  // Slice 10 Task 10 review: the upload of a large lookup file can take longer than WRITE_TIMEOUT_MS.
+  it("gives a raw file its own time limit when it has one, and WRITE_TIMEOUT_MS when it has none", async () => {
+    const timeouts: number[] = [];
+    const original = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
+      timeouts.push(ms);
+      return original(ms);
+    });
+    try {
+      const fake = fakeFetch(() => json(202, {}));
+      const api = createApiClient(handSession(), { fetch: fake.fetch });
+      await api.post("/fileuploads/upload", new RawFile("a.json", new Blob(["{}"]), 600_000));
+      await api.post("/fileuploads/upload", new RawFile("b.json", new Blob(["{}"])));
+      expect(fake.calls).toHaveLength(2);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(timeouts).toEqual([600_000, WRITE_TIMEOUT_MS]);
   });
 
   it("gives the kind timeout when a write takes too long", async () => {

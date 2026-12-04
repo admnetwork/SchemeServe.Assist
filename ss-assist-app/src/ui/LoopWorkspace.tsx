@@ -26,6 +26,7 @@ import { ConsequencesBlock } from "./case/Consequences";
 import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
 import { ExportPanel } from "./bundle/ExportPanel";
+import { EndorsementExport } from "./build/EndorsementExport";
 import { useExport } from "./bundle/useExport";
 import { useMapping } from "./bundle/useMapping";
 import { ImportPanel, IMPORT_TEXT, importReply, importSource, mappingReply, proposalReply } from "./bundle/ImportPanel";
@@ -680,17 +681,30 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         <ContextPart context={{ sources: [], notRead: [TEXT.notExported] }} />
       );
     proposal = (
-      <ExportPanel
-        key={exportSubject.schemeId}
-        name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
-        version={exportSubject.version}
-        state={exportState}
-        off={compareOff}
-        settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
-        onRead={(version, kinds) => void exporter.read(exportSubject.schemeId, version, kinds)}
-        onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
-        onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
-      />
+      <>
+        <ExportPanel
+          key={exportSubject.schemeId}
+          name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
+          version={exportSubject.version}
+          state={exportState}
+          off={compareOff}
+          settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
+          onRead={(version, kinds) => void exporter.read(exportSubject.schemeId, version, kinds)}
+          onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
+          onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
+        />
+        {/* Slice 11 Task 2: the endorsement file of the open scheme. It only reads, so it shows on every environment. It reads
+            through the queue of the bundle export, and Read is off while a bundle read runs. */}
+        <EndorsementExport
+          key={`endorsements-${exportSubject.schemeId}`}
+          session={session}
+          queue={exporter.queue}
+          onSessionEnded={onSessionEnded}
+          schemeId={exportSubject.schemeId}
+          schemeName={exportSubject.name}
+          off={compareOff || exportReads}
+        />
+      </>
     );
   } else if (view.kind === "import" && canImport) {
     // The import panel has no proposal yet. Context lists the loaded bundle by its id and counts, and the reads of the
@@ -723,6 +737,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         }}
         mapping={mapRead}
         review={mapper.review}
+        choices={mapper.choices}
         onMap={() => {
           if (importState.status !== "checked" || !importState.check.manifest || importState.check.problems.length > 0) return;
           void mapper.map(importState.check.manifest, importState.files, environment).then((done) => {
