@@ -2,10 +2,13 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SYNTH_COLUMNS, syntheticBundle } from "../../../test/bundle";
-import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, fakeStorage, json } from "../../../test/fake-fetch";
 import type { ApiResult } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { checkBundle } from "../../domain/bundle/check";
+import { importChoicesStorageKey, saveImportChoices } from "../../domain/bundle/import-choices";
+import { NO_EDITS } from "../../domain/bundle/import-plan";
+import type { MappingChoice } from "../../domain/bundle/mapping";
 import type { Manifest } from "../../domain/bundle/types";
 import { useMapping } from "./useMapping";
 
@@ -120,5 +123,128 @@ describe("useMapping, the column read of a picked lookup", () => {
     await waitFor(() => expect(flood(result).state).toBe("unresolved"));
     expect(flood(result).reason).toMatch(/could not read the columns/);
     error.mockRestore();
+  });
+});
+
+// Slice 2a Task 13: the choices and the edits of an import stay in browser storage, by environment and bundle id, until
+// the import closes or completes. A fake storage stands in for localStorage.
+describe("useMapping, the kept choices of an import", () => {
+  const OTHER_RE = { id: 1050, name: "Other Flood" };
+
+  function renderWith(storage: Parameters<typeof useMapping>[0]["storage"]) {
+    const session = devSession();
+    const api = fakeFetch(() => json(404, {}));
+    return renderHook(() => useMapping({ session, fetch: api.fetch, onSessionEnded: vi.fn(), storage }));
+  }
+
+  async function mapped(storage: Parameters<typeof useMapping>[0]["storage"], environment: "dev" | "labs" = "dev") {
+    const { manifest, files } = await bundle();
+    const hook = renderWith(storage);
+    await act(async () => {
+      await hook.result.current.map(manifest, files, environment);
+    });
+    return { ...hook, manifest, files };
+  }
+
+  it("brings the choices and the edits back after a reload with the same bundle", async () => {
+    readColumns.mockImplementation(columnsOf);
+    const storage = fakeStorage();
+    const first = await mapped(storage);
+    const key = flood(first.result).key;
+    act(() => first.result.current.choose(key, { kind: "use", target: { id: 1003, name: "Synth Postcodes" } }));
+    act(() => first.result.current.keepEdits({ ...NO_EDITS, schemeName: "Synth Home 2027" }));
+    expect(storage.getItem(importChoicesStorageKey(first.manifest.bundleId, "dev"))).not.toBeNull();
+    first.unmount();
+
+    const again = await mapped(storage);
+    expect(again.result.current.choices.get(key)).toEqual({ kind: "use", target: { id: 1003, name: "Synth Postcodes" } });
+    expect(again.result.current.keptEdits?.schemeName).toBe("Synth Home 2027");
+  });
+
+  it("does not bring the choices to another environment", async () => {
+    readColumns.mockImplementation(columnsOf);
+    const storage = fakeStorage();
+    const first = await mapped(storage);
+    act(() => first.result.current.choose(flood(first.result).key, { kind: "use", target: { id: 1003, name: "Synth Postcodes" } }));
+    first.unmount();
+    const other = await mapped(storage, "labs");
+    expect(other.result.current.choices.size).toBe(0);
+  });
+
+  it("drops a kept choice whose target is gone, and does not apply it", async () => {
+    readColumns.mockImplementation(columnsOf);
+    const storage = fakeStorage();
+    const first = await mapped(storage);
+    const key = flood(first.result).key;
+    first.unmount();
+    // A stored choice of a lookup that the target no longer has, and of an item that the bundle no longer has.
+    const choices: [string, MappingChoice][] = [
+      [key, { kind: "use", target: { id: 4040, name: "Gone lookup" } }],
+      ['["lookup","number",404]', { kind: "create" }],
+    ];
+    saveImportChoices(storage, first.manifest.bundleId, "dev", { choices: new Map(choices), edits: NO_EDITS });
+    const again = await mapped(storage);
+    expect(again.result.current.choices.size).toBe(0);
+    expect(flood(again.result).choice).toBeUndefined();
+    expect(storage.getItem(importChoicesStorageKey(first.manifest.bundleId, "dev"))).toBeNull();
+  });
+
+  it("keeps the stored choices when the review clears, and forgets them when the import closes", async () => {
+    readColumns.mockImplementation(columnsOf);
+    const storage = fakeStorage();
+    const first = await mapped(storage);
+    const stored = importChoicesStorageKey(first.manifest.bundleId, "dev");
+    act(() => first.result.current.choose(flood(first.result).key, { kind: "use", target: OTHER_RE }));
+    act(() => first.result.current.clear());
+    expect(first.result.current.choices.size).toBe(0);
+    expect(storage.getItem(stored)).not.toBeNull();
+    await act(async () => {
+      await first.result.current.map(first.manifest, first.files, "dev");
+    });
+    expect(first.result.current.choices.size).toBe(1);
+    act(() => first.result.current.forget());
+    expect(first.result.current.choices.size).toBe(0);
+    expect(first.result.current.read.status).toBe("idle");
+    expect(storage.getItem(stored)).toBeNull();
+  });
+
+  it("forgets the stored choices when the import completes, and keeps the review", async () => {
+    readColumns.mockImplementation(columnsOf);
+    const storage = fakeStorage();
+    const first = await mapped(storage);
+    const stored = importChoicesStorageKey(first.manifest.bundleId, "dev");
+    act(() => first.result.current.choose(flood(first.result).key, { kind: "use", target: OTHER_RE }));
+    act(() => first.result.current.forgetKept());
+    expect(storage.getItem(stored)).toBeNull();
+    expect(first.result.current.choices.size).toBe(1);
+    // No later choice of this review goes to storage again.
+    act(() => first.result.current.choose(flood(first.result).key, undefined));
+    expect(storage.getItem(stored)).toBeNull();
+  });
+
+  it("maps as before when the storage throws or holds bad JSON", async () => {
+    readColumns.mockImplementation(columnsOf);
+    const throwing = {
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("quota");
+      },
+      removeItem: () => {
+        throw new Error("denied");
+      },
+    };
+    const first = await mapped(throwing);
+    expect(first.result.current.read.status).toBe("ready");
+    act(() => first.result.current.choose(flood(first.result).key, { kind: "use", target: OTHER_RE }));
+    expect(first.result.current.choices.size).toBe(1);
+    first.unmount();
+
+    const storage = fakeStorage();
+    storage.setItem(importChoicesStorageKey(first.manifest.bundleId, "dev"), "{not json");
+    const again = await mapped(storage);
+    expect(again.result.current.read.status).toBe("ready");
+    expect(again.result.current.choices.size).toBe(0);
   });
 });
