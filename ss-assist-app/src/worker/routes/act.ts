@@ -32,6 +32,11 @@
 //   and the option words of its text layer. The browser checks the reply against the option words
 //   (src/domain/ingest/page-vision.ts). The task is part of the act route, because it is one model call with a JSON
 //   body: it uses the same origin check, body limit, error statuses, and model adapter as the other tasks.
+// - task "build-plan": the route calls GLM 5.3 once, at its default effort, for the plan of a specification build (slice
+//   11 Task 20). The body holds the section ids and titles of the specification and the page titles of the reference
+//   set only, never the text of a section. Code checks that each section is in exactly one page or in notUsed with a
+//   reason (src/domain/build/spec-plan.ts). A plan that fails the check goes back as null with its problems.
+//   Spec: docs/specs/doing/slice-11-build-from-specification.md, "The model build".
 // It logs no request body, no field of the context, no image, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
@@ -64,6 +69,8 @@ import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/ma
 import { chooseOptionDecision, optionAnswerId, optionOfAnswerId, readChooseOptionInput } from "../prompts/choose-option";
 import { PAGE_IMAGE_MAX_CHARS } from "../../domain/ingest/page-vision";
 import { readPageInput, readPageLines, readPageRequest } from "../prompts/read-page";
+import { checkPlanCoverage, parsePlan, type PlanProblem, type SpecPlan } from "../../domain/build/spec-plan";
+import { buildPlanRequest, readBuildPlanInput } from "../prompts/build-plan";
 
 export type ActResult = { status: number; body: unknown };
 
@@ -123,6 +130,11 @@ export type ChooseOptionReply = {
 // The reply of the read-page task. lines holds the lines of the page, as the vision model gave them. It is null when
 // the reply is not one list of lines, and issues then holds one blocking issue. The browser checks the lines.
 export type ReadPageReply = { lines: string[] | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-plan task. plan is null when the model reply does not parse, or when the coverage check finds
+// a problem. issues then holds one blocking issue for each kind of failure, and problems lists each problem of the
+// coverage check. A problem holds a section id of the request or a place in the reply, never an id of the model.
+export type BuildPlanReply = { plan: SpecPlan | null; problems: PlanProblem[]; model: string; durationMs: number; issues: Issue[] };
 
 // One body limit for every task. Slice 0 sized 256 KiB for the echo body, which holds no scheme data.
 // The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
@@ -211,6 +223,35 @@ const UNREADABLE_PAGE: Issue = {
   title: "The vision model did not give the lines of the page",
   reason: "The reply of the vision model is not one list of lines in the expected form. The page stays not read.",
   blocking: true,
+};
+
+const UNREADABLE_PLAN: Issue = {
+  id: "act:unreadable-plan",
+  title: "The model did not give a plan that Assist can read",
+  reason: "The reply of the model is not one plan of pages in the expected form. No page is built. Make the plan again.",
+  blocking: true,
+};
+
+// One issue for each kind of coverage problem, in the order of the problems of checkPlanCoverage.
+const PLAN_PROBLEM_ISSUES: Readonly<Record<PlanProblem["kind"], Issue>> = {
+  unknown: {
+    id: "act:plan-unknown-section",
+    title: "The plan names a section that is not in the specification",
+    reason: "A page or a section that no page reads has an id that Assist did not give. No page is built. Make the plan again.",
+    blocking: true,
+  },
+  duplicate: {
+    id: "act:plan-duplicate-section",
+    title: "The plan puts a section in more than one place",
+    reason: "Each section must be on one page, or be listed as not used with a reason. No page is built. Make the plan again.",
+    blocking: true,
+  },
+  missing: {
+    id: "act:plan-missing-section",
+    title: "The plan leaves out a section",
+    reason: "Each section must be on one page, or be listed as not used with a reason. No page is built. Make the plan again.",
+    blocking: true,
+  },
 };
 
 const LOCAL_ACCOUNT_NOTE: Issue = {
@@ -341,7 +382,8 @@ export async function act(
     if (body.task === "map-submission") return mapSubmission(body, model);
     if (body.task === "choose-option") return chooseOption(body, decider);
     if (body.task === "read-page") return readPage(body, model);
-    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, or read-page, or absent for the echo task.");
+    if (body.task === "build-plan") return buildPlan(body, model);
+    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, or build-plan, or absent for the echo task.");
   }
   if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
     return bad("The request body can hold only message, sources, and environment.");
@@ -723,5 +765,33 @@ async function readPage(body: Record<string, unknown>, model: Model): Promise<Ac
     lines === null
       ? { lines: null, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_PAGE] }
       : { lines, model: reply.model, durationMs: reply.durationMs, issues: [] };
+  return { status: 200, body: result };
+}
+
+// The build-plan task. The body holds exactly task, sections, and pageTitles. Each section holds only its id and its
+// title, so the text of a section gives 400. The route sends no effort and no token cap. It keeps no copy and logs no
+// field. The model text of the plan goes back only after the coverage check passes.
+async function buildPlan(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildPlanInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = buildPlanRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The titles of the specification are too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const failed = (issues: Issue[], problems: PlanProblem[]): ActResult => {
+    const result: BuildPlanReply = { plan: null, problems, model: reply.model, durationMs: reply.durationMs, issues };
+    return { status: 200, body: result };
+  };
+  const parsed = parsePlan(reply.value);
+  if (!parsed.ok) return failed([UNREADABLE_PLAN], []);
+  const problems = checkPlanCoverage(parsed.plan, input.sections.map((section) => section.id));
+  if (problems.length > 0) {
+    const kinds = [...new Set(problems.map((problem) => problem.kind))];
+    return failed(kinds.map((kind) => PLAN_PROBLEM_ISSUES[kind]), problems);
+  }
+  const result: BuildPlanReply = { plan: parsed.plan, problems: [], model: reply.model, durationMs: reply.durationMs, issues: [] };
   return { status: 200, body: result };
 }
