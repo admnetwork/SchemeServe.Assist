@@ -224,6 +224,8 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `62c417f7` before
 
 #### Task 9: The record of the previous proposal
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `e485bc82` before the rebase. E1 scored 78/78 with hash `8d0cab8a`. The record is the last proposal, not the last save. A follow-up replaces the record with its own. The browser keeps a record only when the Worker rules accept it, and a 400 drops it.
+
 **Description:** The act body gets an optional `previous` field. It holds the request text, the changed names, and the coverage list of the last proposal on the same subject. The Worker checks its size and keys. The prompt tells the model how to use it. Update the prompt hash and run E1 with a follow-up case: "you missed the ones on page MP".
 
 **Acceptance criteria:**

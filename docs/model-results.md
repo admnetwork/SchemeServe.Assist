@@ -404,6 +404,24 @@ Slice 2a Task 5 adds 5 column cases to E1, and the MultiPage question `OtherPrem
 
 Each case group scores 100%. Coverage, which is not part of the score, is 11 of 11 matches for the one case whose request names a kind.
 
+## E1 with the record of the previous proposal: 2026-12-04
+
+Slice 2a Task 9 adds an optional record of the previous proposal to the act body. Prompt rule 32 says how to use it. The record holds names only: the request text, the changed names, and the coverage list. Two cases come with it. The case `e1-followup-01` asks for the Yes/No columns that a previous request missed. The case `e1-not-followup-01` sends a record with a request that does not refer to it.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Prompt hash | `8d0cab8ae32661011e22f966c1e38027e54a4b22c9220332743432a78ab831c3` |
+| Cases | 78: the 76 cases of the run with hash `d44b722a`, and the 2 new cases. |
+| Raw results | `inputs/eval-runs/2026-12-04-e1-8d0cab8a/` |
+| Pacing | No 429 and no error occurred. |
+
+| Configuration | Complete | Valid | Target | After value | Median | Mean | p95 | Max | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 78/78 | 78/78 | 78/78 | 1,567 ms | 2,018 ms | 4,767 ms | 10,918 ms | 691,494 | 20,107 |
+
+Each case group scores 100%. An earlier version of rule 32, with hash `b1395324`, scored 77/77 on the first 77 cases (`inputs/eval-runs/2026-12-04-e1-b1395324/`). The review then limited the rule to a follow-up and added the case `e1-not-followup-01`.
+
 ## E3 run 1, one call for each case: 2026-11-27
 
 E3 measures the mapping of a synthetic broker submission to the answers of a scheme, and Clef's option for each misfit and each implicit gate. The cases and the scoring rules are in `ss-assist-app/eval/e3/README.md`.

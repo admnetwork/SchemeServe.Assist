@@ -181,10 +181,10 @@ describe("e1PromptHash", () => {
     // question OtherPremises with Radio Yes/No columns to the E1 set, and a sentence to rule 30: a request for a column
     // type that the parent does not permit gets that change, so that Assist shows a blocking issue: hash d44b722a…2256,
     // E1 76/76 on 2026-12-04. Slice 2a Task 9 adds rule 32, which says how to use the record of the previous proposal
-    // for a follow-up request. The rule for a JSON reply only is now rule 33: hash b1395324…37c4, E1 did not run. The
+    // for a follow-up request. The rule for a JSON reply only is now rule 33: hash b1395324…37c4, E1 77/77. The
     // Task 9 review puts first in rule 32 that a request that does not refer to the record ignores it, limits the rest
-    // to a follow-up, and lets a match with covered false take a change when its name is in changed. E1 has not run
-    // with this hash.
+    // to a follow-up, and lets a match with covered false take a change when its name is in changed. E1 78/78 on
+    // 2026-12-04.
     expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("8d0cab8ae32661011e22f966c1e38027e54a4b22c9220332743432a78ab831c3");
   });
 

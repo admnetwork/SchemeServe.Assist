@@ -51,13 +51,13 @@ After an add of an insurer applies, the scorer adds that account insurer to the 
 
 The prompt hash also covers the risk groups and the insurer names. A change to `insurers.json`, to `account-insurers.json`, or to the risk groups of the set changes the hash.
 
-The current prompt hash is `8d0cab8ae32661011e22f966c1e38027e54a4b22c9220332743432a78ab831c3`. It adds rule 32 (slice 2a Task 9). The rule says how to use the record of the previous proposal. First, a request that does not refer to the previous proposal ignores the record. Only a follow-up request proposes the missing changes and repeats no change. A match with `"covered": false` can take a change even when its name is in `changed`. The rule that asks for a JSON reply only is now rule 33. E1 has not run with it. The hash does not cover the record of a case, because the record comes from `cases.json`, as the request does. `eval/prompt.test.ts` checks the current hash.
+The current prompt hash is `8d0cab8ae32661011e22f966c1e38027e54a4b22c9220332743432a78ab831c3`. It adds rule 32 (slice 2a Task 9). The rule says how to use the record of the previous proposal. First, a request that does not refer to the previous proposal ignores the record. Only a follow-up request proposes the missing changes and repeats no change. A match with `"covered": false` can take a change even when its name is in `changed`. The rule that asks for a JSON reply only is now rule 33. E1 scored 78/78 with this hash on 2026-12-04 (`docs/model-results.md`). The hash does not cover the record of a case, because the record comes from `cases.json`, as the request does. `eval/prompt.test.ts` checks the current hash.
 
 The record has two known limits. It is the record of the last proposal, not of the last save, so it can name a change that the person did not save. A follow-up gives a proposal too, so its record replaces the record before it. So a second follow-up sees only the first follow-up, and loses the request kind of the request before it.
 
 The earlier hashes, from the newest:
 
-- `b1395324…37c4` (slice 2a Task 9) held the first version of rule 32, and E1 did not run with it.
+- `b1395324…37c4` (slice 2a Task 9) held the first version of rule 32. E1 scored 77/77 with it on 2026-12-04.
 
 - `d44b722a…2256` (slice 2a Task 5) adds the MultiPage question `OtherPremises` with its 4 columns to the E1 set. It also adds a sentence to rule 30. The sentence covers a request for a column type that its parent does not permit. The model then gives `update-column` with that type, and Assist shows a blocking issue. E1 scored 76/76 with that hash on 2026-12-04 (`docs/model-results.md`).
 
