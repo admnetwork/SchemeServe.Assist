@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { readWorkbook, sheetByName, type Workbook } from "./xlsx";
+import { cellAt, readWorkbook, sheetByName, type Workbook } from "./xlsx";
 
 // The two Acturis workbooks in test/fixtures/acturis/ are the approved fixtures (CLAUDE.md, Data rules).
 // Each sheet count includes the header row: Risk capture has 190 question rows in Property Owners and 338 in
@@ -48,7 +48,7 @@ describe("Acturis fixtures", () => {
   it("keeps the leading spaces that give the nesting", () => {
     const rows = sheetByName(load(PROPERTY_OWNERS), "Risk capture")!.rows.slice(1);
     const indents = new Set(
-      rows.flatMap((row) => [row.cells[2] ?? "", row.cells[3] ?? ""]).map((text) => text.length - text.trimStart().length),
+      rows.flatMap((row) => [cellAt(row, 2), cellAt(row, 3)]).map((text) => text.length - text.trimStart().length),
     );
     // Depth steps of six spaces, to depth 3.
     expect([...indents].sort((a, b) => a - b)).toEqual(expect.arrayContaining([0, 6, 12, 18]));

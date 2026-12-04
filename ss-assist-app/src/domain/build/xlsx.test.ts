@@ -1,6 +1,6 @@
 import { strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 import { describe, expect, it } from "vitest";
-import { readWorkbook, sheetByName } from "./xlsx";
+import { cellAt, readWorkbook, sheetByName } from "./xlsx";
 
 // The workbooks are synthetic. Each test builds a small xlsx zip in memory with fflate. No value comes from inputs/.
 
@@ -186,6 +186,17 @@ describe("readWorkbook", () => {
     files["xl/worksheets/sheet1.xml"] = strToU8(data);
     const result = readWorkbook(zipSync(files));
     expect(result.ok && result.workbook.sheets[0].rows).toEqual([{ number: 1, cells: ["prefixed"] }]);
+  });
+
+  it("reads a raw > inside a quoted attribute value", () => {
+    const workbook = read([{ name: "A>B", data: "" }, RISK]);
+    expect(workbook.sheets.map((sheet) => sheet.name)).toEqual(["A>B", "Risk capture"]);
+  });
+
+  it("gives an empty string for a cell past the end of a row", () => {
+    const row = { number: 1, cells: ["a"] };
+    expect(cellAt(row, 0)).toBe("a");
+    expect(cellAt(row, 5)).toBe("");
   });
 
   it("finds a sheet by name without regard to case", () => {

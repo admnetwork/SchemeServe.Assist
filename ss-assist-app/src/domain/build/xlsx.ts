@@ -1,8 +1,8 @@
 import { unzipSync } from "fflate";
 
 // The sheet reader of an xlsx workbook. Plan: docs/specs/doing/slice-11-build-from-specification-plan.md, Task 5.
-// No XML parser runs in the browser, the Worker, and the vitest node environment alike. So this file reads the few
-// parts that it needs with its own small scan: the workbook part for the sheet names, the shared string table, and
+// No one XML parser runs in all three places: the browser, the Worker, and vitest. So this file reads the few parts
+// that it needs with its own small scan: the workbook part for the sheet names, the shared string table, and
 // the rows and cells of each sheet. It keeps every character of a cell, so the leading spaces that give the nesting of
 // an Acturis workbook stay. It makes no network call and never throws on bad bytes. A bad file gives a refusal.
 
@@ -50,6 +50,11 @@ class Refusal extends Error {
 export function sheetByName(workbook: Workbook, name: string): Sheet | undefined {
   const wanted = name.trim().toLowerCase();
   return workbook.sheets.find((sheet) => sheet.name.trim().toLowerCase() === wanted);
+}
+
+// The text of the cell at a column index from 0. A missing cell gives an empty string.
+export function cellAt(row: SheetRow, index: number): string {
+  return row.cells[index] ?? "";
 }
 
 export function readWorkbook(bytes: Uint8Array, options: XlsxOptions = {}): XlsxRead {
@@ -226,19 +231,34 @@ type Element = { attributes: string; content: string };
 
 // Each element of the local name in the XML, with or without a namespace prefix. A self-closing element has empty
 // content. The scan does not nest: the elements that this file reads do not hold an element of their own name.
+// The attributes may hold a raw ">" inside a quoted value. Each pattern is compiled once for each name.
+const elementPatterns = new Map<string, RegExp>();
+
 function elements(xml: string, name: string): Element[] {
-  const pattern = new RegExp(
-    `<(?:[\\w.-]+:)?${name}(?=[\\s/>])([^>]*?)(?:/>|>([\\s\\S]*?)</(?:[\\w.-]+:)?${name}\\s*>)`,
-    "g",
-  );
+  let pattern = elementPatterns.get(name);
+  if (pattern === undefined) {
+    pattern = new RegExp(
+      `<(?:[\\w.-]+:)?${name}(?=[\\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)(?:/>|>([\\s\\S]*?)</(?:[\\w.-]+:)?${name}\\s*>)`,
+      "g",
+    );
+    elementPatterns.set(name, pattern);
+  }
+  // matchAll works on a copy of the pattern, so the shared pattern keeps no state between calls.
   const result: Element[] = [];
   for (const match of xml.matchAll(pattern)) result.push({ attributes: match[1], content: match[2] ?? "" });
   return result;
 }
 
 // The value of an attribute by its local name, with or without a namespace prefix. Entities stay encoded.
+const attributePatterns = new Map<string, RegExp>();
+
 function attribute(attributes: string, name: string): string | undefined {
-  const match = new RegExp(`(?:^|\\s)(?:[\\w.-]+:)?${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`).exec(attributes);
+  let pattern = attributePatterns.get(name);
+  if (pattern === undefined) {
+    pattern = new RegExp(`(?:^|\\s)(?:[\\w.-]+:)?${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`);
+    attributePatterns.set(name, pattern);
+  }
+  const match = pattern.exec(attributes);
   return match?.[2];
 }
 
