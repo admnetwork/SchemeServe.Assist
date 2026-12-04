@@ -9,6 +9,7 @@ import type { Issue, Method, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 import { droppedText, holdDecision, ORDER_NOTE_ID, ORDER_TEXT, orderNote, runDecision, savedDetail, type RunDecision } from "./change-order";
+import { isTimeLimit, TIME_LIMIT_TEXT } from "./model-time";
 import { markChange, planChanges, type PlannedChanges } from "./planned-changes";
 import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
@@ -145,8 +146,10 @@ async function errorCode(response: Response): Promise<string | undefined> {
 }
 
 // The reason in plain words for a status that is not 200. Spec: docs/specs/done/slice-2-scheme-edit-plan.md, Task 7.
-async function failureReason(response: Response): Promise<string> {
+// elapsedMs is the time of the act request. An "unavailable" stop after the time limit has its own reason (model-time.ts).
+async function failureReason(response: Response, elapsedMs: number): Promise<string> {
   const code = await errorCode(response);
+  if (response.status === 502 && isTimeLimit(code, elapsedMs)) return TIME_LIMIT_TEXT;
   if (response.status === 502) return code === "bad-reply" ? TEXT.badReply : TEXT.modelDown;
   if (response.status === 429) return TEXT.busy;
   if (response.status === 413) return code === "too_large_for_model" ? TEXT.tooLargeForModel : TEXT.tooLarge;
@@ -156,6 +159,7 @@ async function failureReason(response: Response): Promise<string> {
 // One call to the act route. It carries the request and the curated context, and no token.
 async function runAct(send: FetchLike, request: string, context: CuratedContext): Promise<Outcome> {
   let response: Response;
+  const started = Date.now();
   try {
     response = await send(ACT_ROUTE, {
       method: "POST",
@@ -168,7 +172,7 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext)
   } catch {
     return { kind: "failed", reason: TEXT.unreachable };
   }
-  if (response.status !== 200) return { kind: "failed", reason: await failureReason(response) };
+  if (response.status !== 200) return { kind: "failed", reason: await failureReason(response, Date.now() - started) };
   let body: unknown;
   try {
     body = JSON.parse(await response.text());

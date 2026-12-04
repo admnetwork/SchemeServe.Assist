@@ -82,7 +82,9 @@ export type OtherProposal = Omit<SessionProposal, "number">;
 export type LoopView =
   | { kind: "empty" }
   // The title names the work, for example "Opening <scheme>". With no title, the panel names the message.
-  | { kind: "running"; stage: LoopStage; title?: string }
+  // startedAt is the start of the run, in epoch milliseconds. The view keeps it, so that the working line
+  // keeps its time when the panel mounts again (plan Task 10 of slice 2a). A change of stage keeps it.
+  | { kind: "running"; stage: LoopStage; title?: string; startedAt: number }
   | { kind: "failed"; stage: LoopStage; issue: Issue; sources: Source[] }
   | { kind: "proposal"; id: string }
   // The rules view of the open scheme. It has no proposal. useRules holds the rules.
@@ -275,14 +277,15 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
       setDraft("");
       say("you", text);
       viewToken.current += 1;
-      setView({ kind: "running", stage: "Load" });
+      const startedAt = Date.now();
+      setView({ kind: "running", stage: "Load", startedAt });
 
       // The same session is still open and the workspace is still on the page.
       const current = () => mounted.current && session.current() === session.identity;
       let stage: LoopStage = "Load";
       const toStage = (next: LoopStage) => {
         stage = next;
-        if (current()) setView({ kind: "running", stage: next });
+        if (current()) setView({ kind: "running", stage: next, startedAt });
       };
 
       let outcome: Outcome;
@@ -332,7 +335,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     const token = ++viewToken.current;
     // settle shows this view again. A run never starts from a run view, but the empty view replaces one.
     beforeRun.current = viewRef.current.kind === "running" ? { kind: "empty" } : viewRef.current;
-    if (mounted.current) setView({ kind: "running", stage, title });
+    if (mounted.current) setView({ kind: "running", stage, title, startedAt: Date.now() });
     return token;
   }, []);
 
