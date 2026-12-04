@@ -274,10 +274,24 @@ describe("the previous proposal", () => {
     expect(rule()).toContain("previous proposal");
     expect(rule()).toContain('"you missed the ones on page');
     expect(rule()).toMatch(/refers to the previous request/);
-    expect(rule()).toMatch(/only the changes that are still missing/);
+    expect(rule()).toMatch(/only the missing changes/);
     expect(rule()).toMatch(/"covered": false/);
-    expect(rule()).toMatch(/Never repeat a change/);
-    expect(rule()).toMatch(/does not refer to the previous proposal, ignore it/);
+    expect(rule()).toMatch(/never repeat a change/);
+  });
+
+  // Review R3 of Task 9: the record must not bias a request that does not refer to it. The rule says that first, and
+  // limits the follow-up part to a follow-up.
+  it("says first that a request that does not refer to the previous proposal ignores the record", () => {
+    const first = "If the request does not refer to the previous proposal, ignore the record and answer the request alone.";
+    expect(rule()).toContain(first);
+    expect(rule().indexOf(first)).toBeLessThan(rule().indexOf("you missed the ones on page"));
+    expect(rule()).toMatch(/For such a follow-up, propose only the missing changes/);
+  });
+
+  // Review O3 of Task 9: a name in "changed" can still have a match that the previous plan did not cover, such as a
+  // help text change to a Yes/No question that kept its type.
+  it("lets a match with covered false take a change even when its name is in changed", () => {
+    expect(rule()).toMatch(/A match with "covered": false can take a change even when its name is in "changed"\./);
   });
 
   it("keeps the rule for a JSON reply only as the last rule", () => {

@@ -12,6 +12,8 @@ import worker, { type Env } from "../worker/index";
 import { App } from "./App";
 import { PANEL_SIZES_KEY } from "./Workspace";
 import { pickProposal } from "../../test/history";
+import { PREVIOUS_LIMITS } from "../domain/change/context";
+import { previousSubject } from "./useSchemeEdit";
 
 // The scheme-edit proposal in the UI. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop" and "Contracts".
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 8. All names and values are synthetic.
@@ -736,6 +738,84 @@ describe("the coverage of a request kind", () => {
     });
     expect(storedValues().join("\n")).not.toContain("HasAlarm");
     expect(setItem.mock.calls.flat().join("\n")).not.toContain(YES_NO_REQUEST);
+  });
+
+  // Review R1 of Task 9: the browser reads the record with the reader of the Worker, and keeps it only when it reads.
+  // A record that the Worker would refuse must not block the later requests on the scheme. Nothing is cut.
+  it("keeps no record when a changed name is longer than the limit, so the next request sends no previous", async () => {
+    const long = `Q${"x".repeat(PREVIOUS_LIMITS.nameChars)}`;
+    const api = await start(coverageRoutes([{ op: "update-question", formName: long, field: "required", value: false }]));
+    await openScheme();
+    await request(YES_NO_REQUEST);
+    await proposal2(YES_NO_REQUEST);
+    await request("Make the shop name optional.");
+    await waitFor(() => expect(actCalls(api)).toHaveLength(2));
+    const second = JSON.parse(String(actCalls(api)[1]!.init.body)) as Record<string, unknown>;
+    expect(second).not.toHaveProperty("previous");
+  });
+
+  it("drops the record after a 400 from the act route", async () => {
+    let n = 0;
+    const api = await start(
+      routes({
+        [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, yesNoSet()),
+        [ACT_URL]: () => {
+          n += 1;
+          if (n === 2) return json(400, { error: "bad_request", message: "previous could not be read." });
+          return json(200, { changes: [toText("HasAlarm")], model: MODEL, durationMs: 1500, issues: [] });
+        },
+      }),
+    );
+    await openScheme();
+    await request(YES_NO_REQUEST);
+    await proposal2(YES_NO_REQUEST);
+    await request("Do the same for HasSafe.");
+    await waitFor(() => expect(actCalls(api)).toHaveLength(2));
+    type("Make the shop name optional.");
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(actCalls(api)).toHaveLength(3));
+    const [, second, third] = actCalls(api).map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+    expect(second).toHaveProperty("previous");
+    expect(third).not.toHaveProperty("previous");
+  });
+
+  // Review R2 of Task 9: the record belongs to one scheme of one session.
+  it("sends no previous proposal after the person opens another scheme", async () => {
+    const OTHER_ID = 56;
+    const OTHER_NAME = "Synthetic marine";
+    const other = { ...scheme(), schemeId: OTHER_ID, name: OTHER_NAME };
+    const api = await start(
+      routes({
+        [`${DEV}/schemes/`]: () => json(200, page([scheme(), other])),
+        [`${DEV}/schemes/${OTHER_ID}`]: () => json(200, other),
+        [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, yesNoSet()),
+        [`${DEV}/questionsets/scheme/${OTHER_ID}/saved`]: () => json(200, { ...yesNoSet(), schemeId: OTHER_ID }),
+        [ACT_URL]: () => json(200, { changes: [toText("HasAlarm")], model: MODEL, durationMs: 1500, issues: [] }),
+      }),
+    );
+    await openScheme();
+    await request(YES_NO_REQUEST);
+    await proposal2(YES_NO_REQUEST);
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    const changeScheme = screen.queryByRole("button", { name: "Change scheme" });
+    if (changeScheme) fireEvent.click(changeScheme);
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${OTHER_NAME}, id ${OTHER_ID}` }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${OTHER_NAME}` });
+    await request(YES_NO_REQUEST);
+    await waitFor(() => expect(actCalls(api)).toHaveLength(2));
+    const second = JSON.parse(String(actCalls(api)[1]!.init.body)) as Record<string, unknown>;
+    expect(second).not.toHaveProperty("previous");
+  });
+
+  it("keys the record by the environment, the session revision, and the scheme", () => {
+    const key = previousSubject({ environment: "dev", revision: 1 }, 55);
+    expect(previousSubject({ environment: "dev", revision: 1 }, 55)).toBe(key);
+    expect(previousSubject({ environment: "dev", revision: 2 }, 55)).not.toBe(key);
+    expect(previousSubject({ environment: "labs", revision: 1 }, 55)).not.toBe(key);
+    expect(previousSubject({ environment: "dev", revision: 1 }, 56)).not.toBe(key);
   });
 
   it("sends no previous proposal with the first request on a scheme", async () => {

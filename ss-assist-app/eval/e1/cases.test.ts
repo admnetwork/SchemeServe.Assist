@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { InsurerList, SchemeInsurer } from "../../src/domain/change/insurers";
 import { lookupIds, shortlistLookups, type DataLookup } from "../../src/domain/change/lookups";
 import { applyChange } from "../../src/domain/change/apply";
+import { previousProposal } from "../../src/domain/change/context";
 import { findMatches, planCoverage, requestKinds, requestTarget } from "../../src/domain/change/coverage";
 import { checkOneChange, parseOneChange, QUOTE_TYPE_FLAGS, type OneChange } from "../../src/domain/change/one-change";
 import { ALL_CHECKS, runChecks } from "../../src/domain/checks/run-checks";
@@ -216,12 +217,12 @@ describe("the E1 insurers", () => {
 });
 
 describe("the E1 cases", () => {
-  it("has 77 cases with unique ids", () => {
-    expect(cases).toHaveLength(77);
-    expect(new Set(cases.map((c) => c.id)).size).toBe(77);
+  it("has 78 cases with unique ids", () => {
+    expect(cases).toHaveLength(78);
+    expect(new Set(cases.map((c) => c.id)).size).toBe(78);
   });
 
-  it("has 17 add-question, 14 update-question, 4 update-column, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 5 add-page, 6 in-order, 4 risk-group.set-insurer, 1 risk-group.clear-insurer, 3 scheme.add-insurer, and 5 not-scheme-edit cases", () => {
+  it("has 17 add-question, 15 update-question, 4 update-column, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 5 add-page, 6 in-order, 4 risk-group.set-insurer, 1 risk-group.clear-insurer, 3 scheme.add-insurer, and 5 not-scheme-edit cases", () => {
     const count = (kind: string) => cases.filter((c) => c.kind === kind).length;
     const kinds = [
       "add-question",
@@ -238,7 +239,7 @@ describe("the E1 cases", () => {
       "scheme.add-insurer",
       "not-scheme-edit",
     ];
-    expect(kinds.map(count)).toEqual([17, 14, 4, 4, 6, 4, 4, 5, 6, 4, 1, 3, 5]);
+    expect(kinds.map(count)).toEqual([17, 15, 4, 4, 6, 4, 4, 5, 6, 4, 1, 3, 5]);
   });
 
   // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25.
@@ -319,7 +320,7 @@ describe("the E1 cases", () => {
     expect(close.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("has the 30 slice 1 cases, 34 slice 2 cases, 7 slice 5 cases, and 6 slice 2a cases, grouped by the id", () => {
+  it("has the 30 slice 1 cases, 34 slice 2 cases, 7 slice 5 cases, and 7 slice 2a cases, grouped by the id", () => {
     const count = (prefix: string) => cases.filter((c) => new RegExp(`^${prefix}-\\d+$`).test(c.id)).length;
     const groups = [
       "e1-add",
@@ -340,8 +341,9 @@ describe("the E1 cases", () => {
       "e1-near",
       "e1-column",
       "e1-followup",
+      "e1-not-followup",
     ];
-    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3, 4, 3, 2, 5, 2, 5, 1]);
+    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3, 4, 3, 2, 5, 2, 5, 1, 1]);
   });
 
   it("covers each field of update-question except showOnRenewalQuote, which an add covers", () => {
@@ -448,7 +450,7 @@ describe("the E1 cases", () => {
   // previous plan does not cover, and no change that the previous plan made.
   it("has a follow-up case that expects exactly the columns that the previous proposal missed on the named page", () => {
     const set = e1Set();
-    const followUps = cases.filter((c) => c.previous !== undefined);
+    const followUps = cases.filter((c) => c.previous !== undefined && /^e1-followup-\d+$/.test(c.id));
     expect(followUps.map((c) => c.id)).toEqual(["e1-followup-01"]);
     for (const c of followUps) {
       const previous = c.previous!;
@@ -478,6 +480,27 @@ describe("the E1 cases", () => {
       expect(named.map(([name]) => name).sort(), c.id).toEqual(missed.map((entry) => entry.name).sort());
       expect(new Set(named.map(([, value]) => value)), c.id).toEqual(new Set(["Text"]));
       expect(requestTarget(previous.request), c.id).toEqual({ kind: "control-type", controlType: "Text" });
+    }
+  });
+
+  // Review R3 of Task 9: a case with a record and a request that does not refer to it. The request changes a name in
+  // "changed" again, with another field, so the record must not stop that change.
+  it("has a case with a record and an unrelated request that changes a name of the record again", () => {
+    const set = e1Set();
+    const unrelated = cases.filter((c) => /^e1-not-followup-\d+$/.test(c.id));
+    expect(unrelated.map((c) => c.id)).toEqual(["e1-not-followup-01"]);
+    for (const c of unrelated) {
+      expect(c.previous, c.id).toBeDefined();
+      const previousChanges = c.previous!.changes.map(parsed);
+      const record = previousProposal(set, c.previous!.request, previousChanges);
+      const [expected] = changesOf(c);
+      expect(changesOf(c), c.id).toHaveLength(1);
+      expect(expected?.op, c.id).toBe("update-question");
+      if (expected?.op !== "update-question") continue;
+      expect(record.changed, c.id).toContain(expected.formName);
+      expect(previousChanges.some((item) => item.op === "update-question" && item.field === expected.field), c.id).toBe(false);
+      expect(statesQuestion(c.request, set, expected.formName), c.id).toBe(true);
+      expect(requestKinds(c.request), c.id).toEqual([]);
     }
   });
 

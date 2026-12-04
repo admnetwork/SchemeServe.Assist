@@ -59,27 +59,29 @@ describe("E1 fixture and the act route", () => {
   });
 });
 
-describe("E1 follow-up case and the act route", () => {
-  // The size of the act body of the follow-up case e1-followup-01, with the record of the previous proposal (slice 2a
-  // Task 9). The record adds the previous request, the changed names, and the coverage list. Measured on 2026-12-04.
-  const E1_FOLLOW_UP_BODY_BYTES = 16_612;
+describe("E1 cases with a record of the previous proposal and the act route", () => {
+  // The size of the act body of each case with the record of the previous proposal (slice 2a Task 9). The record adds
+  // the previous request, the changed names, and the coverage list. Measured on 2026-12-04.
+  const BODY_BYTES: Readonly<Record<string, number>> = { "e1-followup-01": 16_612, "e1-not-followup-01": 0 };
 
-  it("records the size of the act body with the record of the previous proposal, which is far below the limit", () => {
+  it("records the size of each act body with the record of the previous proposal, which is far below the limit", () => {
     const parsed = parseQuestionSet(e1SetJson);
     if (!parsed.ok) throw new Error("The E1 question set does not parse.");
-    const followUp = (e1CasesJson as E1Case[]).find((c) => c.previous !== undefined);
-    if (followUp?.previous === undefined) throw new Error("The E1 cases have no follow-up case.");
-    const changes = followUp.previous.changes.map((item): OneChange => {
-      const change = parseOneChange(item);
-      if (!change.ok) throw new Error("A previous change does not parse.");
-      return change.change;
-    });
-    const previous = previousProposal(parsed.set, followUp.previous.request, changes);
-    const request = followUp.request;
-    const context = curatedContext(parsed.set, e1LookupsJson as DataLookup[], request, { status: "loaded", list: e1InsurersJson }, { status: "loaded", list: e1AccountInsurersJson });
-    const bytes = new TextEncoder().encode(JSON.stringify({ task: "scheme-edit", request, context, previous })).length;
-    expect(bytes).toBe(E1_FOLLOW_UP_BODY_BYTES);
-    expect(bytes).toBeLessThan(MAX_BODY_BYTES / 100);
+    const withPrevious = (e1CasesJson as E1Case[]).filter((c) => c.previous !== undefined);
+    expect(withPrevious.map((c) => c.id)).toEqual(Object.keys(BODY_BYTES));
+    for (const c of withPrevious) {
+      const changes = c.previous!.changes.map((item): OneChange => {
+        const change = parseOneChange(item);
+        if (!change.ok) throw new Error("A previous change does not parse.");
+        return change.change;
+      });
+      const previous = previousProposal(parsed.set, c.previous!.request, changes);
+      const request = c.request;
+      const context = curatedContext(parsed.set, e1LookupsJson as DataLookup[], request, { status: "loaded", list: e1InsurersJson }, { status: "loaded", list: e1AccountInsurersJson });
+      const bytes = new TextEncoder().encode(JSON.stringify({ task: "scheme-edit", request, context, previous })).length;
+      expect(bytes, c.id).toBe(BODY_BYTES[c.id]);
+      expect(bytes, c.id).toBeLessThan(MAX_BODY_BYTES / 100);
+    }
   });
 });
 
