@@ -617,9 +617,9 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const schemeStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     const tally = new Tally();
+    if (!want(schemeKey)) return { state: "done", message: STEP_TEXT.onlyOther };
     // Slice 10 Task 3: the result lists each setting that the person left out at load, with the reason code.
     tally.notes.push(...(plan.scheme.leftOutSettings ?? []).map(leftOutSettingNote));
-    if (!want(schemeKey)) return { state: "done", message: STEP_TEXT.onlyOther };
     progress(step, 0, 1);
     const insurers: number[] = [];
     for (const insurer of plan.insurers) {

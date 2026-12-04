@@ -539,16 +539,18 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
   const readLater = runner?.readLater;
   // Slice 10 Task 3: the role claim decides this message only. A later batch runs no scheme step, so it needs no choice.
   const settingsCount = whole ? settingsChoiceNeeded({ manifest: whole, settingsReadable, later: laterScheme(whole, runner?.map) !== undefined }) : 0;
+  // The choice counts only while the message shows. An import map that makes the load a later batch drops it (review).
+  const settingsChosen = withoutSettings && settingsCount > 0;
   useEffect(() => {
     if (built && laterId !== undefined && readLater) void readLater(laterId);
   }, [built, laterId, readLater]);
   const planFor = (next: ImportEdits, map: ImportMap | undefined): ImportPlan | undefined =>
     whole && review && targetInsurers
-      ? buildImportPlan({ manifest: whole, records, review, environment, targetInsurers, edits: { ...next, onlyLoaded, withoutSettings }, settingsReadable, ...(map ? { map } : {}), ...(schemeInsurers ? { schemeInsurers } : {}) })
+      ? buildImportPlan({ manifest: whole, records, review, environment, targetInsurers, edits: { ...next, onlyLoaded, withoutSettings: settingsChosen }, settingsReadable, ...(map ? { map } : {}), ...(schemeInsurers ? { schemeInsurers } : {}) })
       : undefined;
   const plan = useMemo(
     () => (built ? planFor(edits, planMap) : undefined),
-    [built, edits, whole, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, withoutSettings, schemeInsurers],
+    [built, edits, whole, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, settingsChosen, schemeInsurers],
   );
   const proposal = useMemo(() => (plan && whole ? importProposal(plan, { manifest: whole, accountId, sources: [], notRead: [] }) : undefined), [plan, whole, accountId]);
   const issues = useMemo(() => (proposal ? validateProposal(proposal) : []), [proposal]);
