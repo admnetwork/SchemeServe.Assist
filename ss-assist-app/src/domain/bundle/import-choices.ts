@@ -2,7 +2,7 @@ import { isEnvironmentName, type EnvironmentName } from "../environments";
 import type { StepResult } from "../proposal";
 import type { ImportMap } from "./import-map";
 import { NO_EDITS, type ImportEdits } from "./import-plan";
-import { reviewMapping, type InsurerFields, type Mapping, type MappingChoice, type MappingTarget, type TargetItem } from "./mapping";
+import { INSURER_FIELDS, reviewMapping, type InsurerFields, type Mapping, type MappingChoice, type MappingTarget, type TargetItem } from "./mapping";
 import type { RuleChoice } from "./rule-match";
 
 // Slice 2a Task 13: the mapping choices and the edits of an import, kept in browser storage by environment and bundle
@@ -19,7 +19,10 @@ export type ChoiceStorage = Pick<Storage, "getItem" | "setItem"> & Partial<Pick<
 
 export type KeptChoices = { choices: ReadonlyMap<string, MappingChoice>; edits: ImportEdits };
 
-const MAX_TEXT = 4000;
+// The largest text that the stored value holds: twice the largest field length that Core allows for an insurer, the
+// TradeDeclaration of 8000 characters (INSURER_FIELDS in mapping.ts). A value that the person typed longer than Core
+// allows stays, so that the review shows its problem again after a reload.
+const MAX_TEXT = 2 * Math.max(...INSURER_FIELDS.map(({ max }) => max));
 const MAX_ID = 2_147_483_647;
 
 export function importChoicesStorageKey(bundleId: string, environment: EnvironmentName): string {
@@ -100,7 +103,7 @@ const isRuleChoice = (value: unknown): value is RuleChoice => value === "add" ||
 const isPriority = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && Math.abs(value) <= MAX_ID;
 
 const EDIT_KEYS = ["removedInsurers", "addedInsurers", "leftOutSteps", "leftOutUnits", "publish"] as const;
-const EDIT_OPTIONAL = ["schemeName", "templateTypes", "ruleChoices", "rulePriorities", "questionNames", "endorsementUpdates"] as const;
+const EDIT_OPTIONAL = ["schemeName", "templateTypes", "ruleChoices", "rulePriorities", "questionNames", "questionNamesScheme", "endorsementUpdates"] as const;
 
 // The edits as the format holds them. onlyLoaded and withoutSettings are not kept: the panel sets both from its own
 // state at each build of the plan.
@@ -141,6 +144,10 @@ function toEdits(value: unknown): ImportEdits | undefined {
     const record = toRecord(value.questionNames, isText);
     if (!record) return undefined;
     edits.questionNames = record;
+  }
+  if (value.questionNamesScheme !== undefined) {
+    if (!isId(value.questionNamesScheme) || value.questionNamesScheme < 1) return undefined;
+    edits.questionNamesScheme = value.questionNamesScheme;
   }
   return edits;
 }
@@ -248,6 +255,7 @@ export function forgetImportChoices(storage: ChoiceStorage | null, bundleId: str
 // dropped. A held template choice needs its held template in the bundle. A risk group choice stays until Assist reads
 // the risk groups of an existing target, because the review checks it then.
 // An insurer edit needs its insurer mapping or its target insurer. An added insurer takes its current target name.
+// Question names that name no target scheme are dropped. questionNamesFit checks the scheme once Assist reads it.
 export function fitImportChoices(kept: KeptChoices, mappings: readonly Mapping[], target: MappingTarget): KeptChoices {
   const byKey = new Map(mappings.map((mapping) => [mapping.key, mapping]));
   const choices = new Map<string, MappingChoice>();
@@ -270,13 +278,25 @@ export function fitImportChoices(kept: KeptChoices, mappings: readonly Mapping[]
     removedInsurers: kept.edits.removedInsurers.filter((key) => insurerKeys.has(key)),
     addedInsurers: kept.edits.addedInsurers.flatMap((item) => target.insurers.filter(({ id }) => id === item.id).slice(0, 1)),
   };
-  return { choices, edits };
+  return { choices, edits: edits.questionNamesScheme === undefined ? withoutQuestionNames(edits) : edits };
+}
+
+function withoutQuestionNames(edits: ImportEdits): ImportEdits {
+  if (edits.questionNames === undefined && edits.questionNamesScheme === undefined) return edits;
+  const { questionNames: _names, questionNamesScheme: _scheme, ...rest } = edits;
+  return rest;
+}
+
+// Review N1: the edits without the question names when they are of another target scheme than the one that Assist
+// read. The same edits when they fit.
+export function questionNamesFit(edits: ImportEdits, schemeId: number): ImportEdits {
+  return edits.questionNames !== undefined && edits.questionNamesScheme !== schemeId ? withoutQuestionNames(edits) : edits;
 }
 
 // True when the run ended the import: no step failed, is held, or has an unknown outcome, and the import map has every
-// batch done. A map with no batch total counts as done.
+// batch done. With no map or no batch total, Assist cannot tell, so the import is not complete and the choices stay.
 export function importComplete(run: { result: { steps: readonly StepResult[] } }, map: ImportMap | undefined): boolean {
   if (!run.result.steps.every(({ state }) => state === "done" || state === "not run")) return false;
-  if (map?.total === undefined) return true;
+  if (map?.total === undefined) return false;
   return (map.batches?.length ?? 0) >= map.total;
 }

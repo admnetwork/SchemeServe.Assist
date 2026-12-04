@@ -29,6 +29,7 @@ import { EnvTag } from "./EnvTag";
 import { ExportPanel } from "./bundle/ExportPanel";
 import { EndorsementExport } from "./build/EndorsementExport";
 import { useExport } from "./bundle/useExport";
+import { useImportEnd } from "./bundle/useImportEnd";
 import { useMapping } from "./bundle/useMapping";
 import { ImportPanel, IMPORT_TEXT, importReply, importSource, mappingReply, proposalReply } from "./bundle/ImportPanel";
 import { reviewMappings } from "../domain/bundle/mapping";
@@ -55,7 +56,6 @@ import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import { RuleTest } from "./rules/RuleTest";
 import { RulesColumn } from "./rules/RulesColumn";
-import { importComplete } from "../domain/bundle/import-choices";
 import { incompleteImports } from "../domain/bundle/import-map";
 import { useRules } from "./rules/useRules";
 import { testChoices } from "./rules/rules-request";
@@ -273,17 +273,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       clearTarget();
     }
   }, [importShown, clearImport, clearMapping, clearRun, clearTarget]);
-  // Slice 2a Task 13: a run that completes the import removes the kept choices. Each run counts once, so that a later
-  // map of a bundle keeps its choices while the result of an earlier run is still on show.
-  const forgetKeptChoices = mapper.forgetKept;
-  const runState = importRun.state;
-  const runMap = importRun.map;
-  const handledRun = useRef<unknown>(undefined);
-  useEffect(() => {
-    if (runState.status !== "finished" || handledRun.current === runState.run) return;
-    handledRun.current = runState.run;
-    if (importComplete(runState.run, runMap)) forgetKeptChoices();
-  }, [runState, runMap, forgetKeptChoices]);
+  // Slice 2a Task 13: a run that completes the import removes the kept choices.
+  useImportEnd(importRun.state, importRun.map, mapper.forgetKept);
   // The Client name tab of the find panel. The client names and the search text stay in its React state.
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
   // The tab of the find panel. It stays when the find panel shows again.

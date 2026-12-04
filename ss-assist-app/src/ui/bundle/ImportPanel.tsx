@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source } from "../../domain/proposal";
 import { splitLookups, type LoadRefusal, type SplitLookup } from "../../domain/bundle/read";
@@ -14,6 +14,7 @@ import { SETTINGS_ACCESS_TEXT, settingsChoiceNeeded } from "../../domain/bundle/
 import { existingTargetOf, isExistingTarget } from "../../domain/bundle/target-scheme";
 import { mappedTemplateIds, templatePickItems, withTemplatePicks, type TemplatePickMode } from "../../domain/bundle/template-pick";
 import { RuleMatchReview } from "./RuleMatchReview";
+import { questionNamesFit } from "../../domain/bundle/import-choices";
 import { withQuestionName } from "../../domain/bundle/question-map";
 import { importMapTarget, withEndorsementMatches } from "../../domain/bundle/endorsement-update";
 import { TargetChoice, type TargetMode } from "./TargetChoice";
@@ -538,10 +539,10 @@ export function ImportPanel({
   kept.current = keptEdits;
   const editsOut = useRef(onEdits);
   editsOut.current = onEdits;
-  const setEdits = (next: ImportEdits) => {
+  const setEdits = useCallback((next: ImportEdits) => {
     setEditsState(next);
     editsOut.current?.(next);
-  };
+  }, []);
   // The import map when the person built the proposal (Task 12). The plan keeps it, so that the saves of a run do not
   // change the steps that the run shows.
   const [planMap, setPlanMap] = useState<ImportMap | undefined>(undefined);
@@ -661,7 +662,7 @@ export function ImportPanel({
           review,
           environment,
           targetInsurers,
-          edits: { ...next, onlyLoaded, withoutSettings: settingsChosen },
+          edits: { ...(targetScheme ? questionNamesFit(next, targetScheme.schemeId) : next), onlyLoaded, withoutSettings: settingsChosen },
           settingsReadable,
           ...(map ? { map } : {}),
           ...(schemeInsurers ? { schemeInsurers } : {}),
@@ -677,6 +678,12 @@ export function ImportPanel({
   const unverified = plan?.ruleMatch?.unverified;
   const unverifiedKey = unverified?.join(",") ?? "";
   const targetSchemeId = targetScheme?.schemeId;
+  // Slice 2a Task 13, review N1: kept question names of another target scheme go, also from browser storage.
+  useEffect(() => {
+    if (targetSchemeId === undefined) return;
+    const fitted = questionNamesFit(edits, targetSchemeId);
+    if (fitted !== edits) setEdits(fitted);
+  }, [targetSchemeId, edits, setEdits]);
   useEffect(() => {
     if (unverified && unverified.length > 0 && readRules && targetSchemeId !== undefined) void readRules(targetSchemeId, unverified);
     // unverifiedKey stands for the list, so that a new plan with the same ids does not read again.
@@ -859,7 +866,7 @@ export function ImportPanel({
           schemeId={targetScheme.schemeId}
           rows={plan.questions.rows}
           published={targetScheme.published ?? []}
-          onMap={(name, to) => setEdits(withQuestionName(edits, name, to))}
+          onMap={(name, to) => setEdits({ ...withQuestionName(questionNamesFit(edits, targetScheme.schemeId), name, to), questionNamesScheme: targetScheme.schemeId })}
           onLeaveOut={(keys) => setEdits({ ...edits, leftOutUnits: [...new Set([...edits.leftOutUnits, ...keys])] })}
         />
       )}

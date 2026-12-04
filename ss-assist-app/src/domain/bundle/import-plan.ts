@@ -66,6 +66,9 @@ export type ImportEdits = {
   // Slice 10 Task 5: the person's map of a question name that the published set of the existing target does not have,
   // to a question of that set (question-map.ts).
   questionNames?: Readonly<Record<string, string>>;
+  // Slice 2a Task 13, review N1: the target scheme of the question names. Browser storage keeps the names with it, and
+  // drops them when the target scheme changes. The plan does not read it.
+  questionNamesScheme?: number;
   // Slice 10 Task 9: the keys of the matched endorsement units (planUnitKey) that the person chose to update. The default
   // uses a matched endorsement as it is.
   endorsementUpdates?: readonly string[];
