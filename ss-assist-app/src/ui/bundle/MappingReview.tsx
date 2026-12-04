@@ -122,6 +122,9 @@ export type MappingReviewProps = {
   // (template-pick.ts). Undefined while the list is not known, such as while the target read runs in existing mode: the
   // row then shows no picker.
   templates?: readonly TemplatePickItem[];
+  // The target id of each such template id that the import map of an earlier run holds, by mapping key. The row then
+  // says so in place of the picker.
+  mappedTemplates?: ReadonlyMap<string, number>;
   onChoose: (key: string, choice: MappingChoice | undefined) => void;
   // Builds the import proposal. Without it, "Build the proposal" is off.
   onBuild?: () => void;
@@ -355,7 +358,10 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
           )}
         </div>
       )}
-      {needsTemplatePick(mapping) && props.templates && <TemplatePicker mapping={mapping} items={props.templates} environment={environment} onChoose={onChoose} />}
+      {needsTemplatePick(mapping) && !mapping.choice && props.mappedTemplates?.has(mapping.key) && (
+        <p className="compare__note">{TEMPLATE_PICK_TEXT.inMap(props.mappedTemplates.get(mapping.key) ?? 0)}</p>
+      )}
+      {needsTemplatePick(mapping) && props.templates && (mapping.choice || !props.mappedTemplates?.has(mapping.key)) && <TemplatePicker mapping={mapping} items={props.templates} environment={environment} onChoose={onChoose} />}
       {(mapping.idKind === "primary-category" || mapping.idKind === "secondary-category") && (
         <div className="export-row">
           <CategoryInput mapping={mapping} environment={environment} onChoose={onChoose} />

@@ -1,5 +1,6 @@
 import { entryOf, type ImportMap, type ImportMapEntry } from "./import-map";
 import { mappingKey, type MappingChoice, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
+import type { Issue } from "../proposal";
 import { mapResolver, type Resolve } from "./remap";
 import type { TargetTemplate } from "./target-scheme";
 
@@ -28,6 +29,9 @@ export const TEMPLATE_PICK_TEXT = {
   none: "No template can be picked in its place. Leave out each unit that needs it.",
   held: (name: string) => `The import creates held template ${name} and uses its new id in each place that names this id.`,
   scheme: (name: string) => `Each place that names this id uses template ${name} of the target scheme.`,
+  inMap: (id: number) => `The import map uses template ${id} from an earlier run.`,
+  conflict: (source: string, name: string, id: number) =>
+    `The import map of an earlier run uses template ${name} (${id}) in place of template ${source}. Undo the pick to use it again, or start a new import map.`,
 } as const;
 
 // True for a template id that the bundle does not hold and that the names left not resolved. A broken reference or a
@@ -116,9 +120,38 @@ export function pickEntries(map: ImportMap, mappings: readonly ReviewedMapping[]
   return { entries };
 }
 
-// The keys of the picks of the held templates in `keys`. A create again of such a template drops their entries too.
-export function pickKeysOf(mappings: readonly ReviewedMapping[], keys: ReadonlySet<string>): string[] {
-  return mappings.filter((mapping) => mapping.create?.kind === "held-template" && keys.has(mapping.create.key)).map(({ key }) => key);
+// The keys of each template entry that a pick matched (how "matched") to the target id of a template entry in `keys`.
+// A create again of such a template drops them too, so that no later batch writes the old id. The review of the session
+// may not hold the pick, so the map decides.
+export function staleTemplateKeys(map: ImportMap, keys: ReadonlySet<string>): string[] {
+  const ids = new Set(map.entries.filter((entry) => entry.idKind === "template" && keys.has(entry.key)).map(({ targetId }) => targetId));
+  return map.entries.filter((entry) => entry.idKind === "template" && entry.how === "matched" && !keys.has(entry.key) && ids.has(entry.targetId)).map(({ key }) => key);
+}
+
+// A blocking issue for each held-template pick that the import map of an earlier run records with another target. It
+// names the template of the map, so that the plan is not ready before Confirm (the run stops too, pickEntries).
+export function pickConflicts(map: ImportMap | undefined, mappings: readonly ReviewedMapping[]): Issue[] {
+  if (!map) return [];
+  const changed = pickEntries(map, mappings).changed;
+  if (!changed) return [];
+  const found = entryOf(map, changed.key);
+  if (!found) return [];
+  const template = map.entries.find((entry) => entry.idKind === "template" && entry.how === "created" && entry.targetId === found.targetId);
+  const source = changed.name || String(changed.sourceId);
+  return [{ id: "import:template-pick", title: "A template pick of an earlier run", reason: TEMPLATE_PICK_TEXT.conflict(source, template?.name || String(found.targetId), found.targetId), blocking: true }];
+}
+
+// The target id of each template id that the bundle does not hold and that the import map holds, by mapping key, so
+// that the review says so in place of the picker.
+export function mappedTemplateIds(map: ImportMap | undefined, mappings: readonly ReviewedMapping[]): ReadonlyMap<string, number> {
+  const ids = new Map<string, number>();
+  if (!map) return ids;
+  for (const mapping of mappings) {
+    if (!needsTemplatePick(mapping)) continue;
+    const entry = entryOf(map, mapping.key);
+    if (entry) ids.set(mapping.key, entry.targetId);
+  }
+  return ids;
 }
 
 // The resolver of the run: the import map (mapResolver), and for a picked held template the target id of that template

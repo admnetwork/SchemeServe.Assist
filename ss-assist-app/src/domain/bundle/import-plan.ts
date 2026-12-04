@@ -13,6 +13,7 @@ import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuest
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
 import { templateFileOf } from "./templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-type";
+import { pickConflicts } from "./template-pick";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
 // The import proposal, slice 7 Task 8. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 8, and
@@ -1012,6 +1013,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   if (map && !mapOfBundle) issues.push({ id: "import:other-map", title: "Import map of another bundle", reason: PLAN_TEXT.otherMap, blocking: true });
   if (schemeEntry && schemeNotCreated) issues.push({ id: "import:map-scheme", title: "The scheme of the import map", reason: PLAN_TEXT.mapScheme(schemeEntry.targetId), blocking: true });
   if (mode.issue) issues.push(mode.issue);
+  // Slice 10 Task 11: a template pick that the import map of an earlier run records with another target.
+  issues.push(...pickConflicts(ownMap, review.mappings));
   const missingBatches = earlierBatchProblems(manifest, loadedBatches, ownMap).flatMap((problem) => (problem.kind === "earlier-batch-missing" ? [problem] : []));
   if (missingBatches.length > 0) issues.push({ id: "import:earlier-batches", title: "An earlier batch is missing", reason: PLAN_TEXT.earlierBatches(missingBatches), blocking: true });
   if (notLoaded.length > 0 && edits.onlyLoaded !== true) issues.push({ id: "import:not-loaded", title: "Batch files not loaded", reason: PLAN_TEXT.notLoaded(notLoaded), blocking: true });

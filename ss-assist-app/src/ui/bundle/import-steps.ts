@@ -33,7 +33,7 @@ import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSet
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
 import { templateInsurerKeys } from "../../domain/bundle/template-insurers";
 import { remapRecord, type RemapBlock } from "../../domain/bundle/remap";
-import { pickEntries, pickKeysOf, pickResolver } from "../../domain/bundle/template-pick";
+import { pickEntries, pickResolver, staleTemplateKeys } from "../../domain/bundle/template-pick";
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { checkWriteBody, sourceIdIndex, type SourceIdIndex, type WriteRefusal } from "../../domain/bundle/write-check";
@@ -385,8 +385,12 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const index: SourceIdIndex = sourceIdIndex(manifest, records);
   const want = (key: string) => only === undefined || only.has(key);
 
-  // A create again needs a map with no created item that depends on the missing item.
-  for (const key of only ?? []) {
+  // Slice 10 Task 11: a template id that a pick matched to a template that is created again leaves the map with it, also
+  // when the review of this session has no pick. Its target id is the old one.
+  const stale = only ? staleTemplateKeys(input.map, only) : [];
+  // A create again needs a map with no created item that depends on the missing item, or on a template id picked in its
+  // place.
+  for (const key of [...(only ?? []), ...stale]) {
     const entry = entryOf(input.map, key);
     if (!entry) continue;
     const dependents = input.map.entries.filter((item) => item.how === "created" && dependsOnItem(item, entry, records));
@@ -394,8 +398,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   }
 
   // The items to create again leave the map first, so that their create goes through every check of a create.
-  // Slice 10 Task 11: the entry of a template id picked in place of such an item leaves too.
-  const again = only ? new Set([...only, ...pickKeysOf(review.mappings, only)]) : undefined;
+  const again = only ? new Set([...only, ...stale]) : undefined;
   let prepared: ImportMap = again ? { ...input.map, entries: input.map.entries.filter(({ key }) => !again.has(key)) } : input.map;
   // Slice 10 Task 4: the existing scheme that the person picked joins the map before step 1, as matched with target
   // "existing". A map that names another scheme for the bundle stops the run before any write.

@@ -12,7 +12,7 @@ import { and, buildImportPlan, importProposal, NO_EDITS, type ImportEdits, type 
 import { laterScheme } from "../../domain/bundle/later-batch";
 import { SETTINGS_ACCESS_TEXT, settingsChoiceNeeded } from "../../domain/bundle/settings-access";
 import { existingTargetOf, isExistingTarget } from "../../domain/bundle/target-scheme";
-import { templatePickItems, withTemplatePicks, type TemplatePickMode } from "../../domain/bundle/template-pick";
+import { mappedTemplateIds, templatePickItems, withTemplatePicks, type TemplatePickMode } from "../../domain/bundle/template-pick";
 import { TargetChoice, type TargetMode } from "./TargetChoice";
 import type { TargetChooser } from "./useTargetScheme";
 import { bundleRecords, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
@@ -567,6 +567,9 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: mappe
   );
   const review = useMemo(() => mappedReview && withTemplatePicks(mappedReview, pickMode), [mappedReview, pickMode]);
   const templateItems = useMemo(() => (review ? templatePickItems(review.mappings, pickMode) : []), [review, pickMode]);
+  // A template id that the import map of this bundle already holds shows that target in place of the picker.
+  const pickMap = whole && runner?.map && runner.map.bundleId === whole.bundleId && runner.map.environment === environment ? runner.map : undefined;
+  const mappedTemplates = useMemo(() => (review ? mappedTemplateIds(pickMap, review.mappings) : new Map<string, number>()), [review, pickMap]);
   // In existing mode the mapping review offers only the insurers of the target scheme for an insurer (Part A).
   const reviewInsurers = mapping.status === "ready" ? (targetScheme ? mapping.target.insurers.filter(({ id }) => targetScheme.insurers.includes(id)) : mapping.target.insurers) : [];
   // Review R3: a later batch keeps the insurers of the scheme of the map, which the runner reads from the target. In
@@ -706,6 +709,7 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: mappe
           insurers={reviewInsurers}
           lookups={mapping.target.lookups}
           {...(pickMode ? { templates: templateItems } : {})}
+          mappedTemplates={mappedTemplates}
           onChoose={onChoose}
           {...((notLoaded.length > 0 && !onlyLoaded) || (existingMode && !targetScheme)
             ? {}
