@@ -24,18 +24,19 @@ export const BUILD_TEXT = {
   product: "Product",
   rows: "Rows",
   complete: "Every row of both sheets is in a unit, a failed row, or the blank rows.",
-  notComplete: "The rows do not add up. Assist shows every row that it read, and these problems:",
+  notComplete: "The row counts do not agree with the rows of the sheets. Assist found these problems:",
   parts: "Parts",
   failed: "Rows that Assist cannot read",
   noFailed: "None. Assist read every row.",
   notOnCover: "Not on the cover",
   noType: "No type",
-  later: "The build of a scheme from these units comes in a later task.",
+  later: "Assist cannot build a scheme from these units yet.",
+  firstOnly: "Assist read only the first file.",
   unreadable: "The browser could not read the file.",
   notRead: "Assist reads the workbook in this browser. It reads no environment.",
 } as const;
 
-type ReadState = { status: "empty" } | { status: "reading" } | { status: "read"; read: SourceRead };
+type ReadState = { status: "empty" } | { status: "reading" } | { status: "read"; read: SourceRead; firstOnly: boolean };
 
 export function BuildPanel() {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -54,6 +55,8 @@ export function BuildPanel() {
   async function take(files: FileList | null) {
     const file = files?.[0];
     if (!file) return;
+    // A drop of more than one file reads the first file only, and says so.
+    const firstOnly = (files?.length ?? 0) > 1;
     const mine = ++token.current;
     setState({ status: "reading" });
     let read: SourceRead;
@@ -62,7 +65,7 @@ export function BuildPanel() {
     } catch {
       read = { ok: false, reason: BUILD_TEXT.unreadable };
     }
-    if (mine === token.current) setState({ status: "read", read });
+    if (mine === token.current) setState({ status: "read", read, firstOnly });
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
@@ -95,6 +98,7 @@ export function BuildPanel() {
         <LoopStrip stages={stages} />
       </header>
       {state.status === "reading" && <p className="compare__note">{BUILD_TEXT.reading}</p>}
+      {state.status === "read" && state.firstOnly && <p className="compare__note">{BUILD_TEXT.firstOnly}</p>}
       {source && <ActurisReadView source={source} />}
       <div
         role="group"

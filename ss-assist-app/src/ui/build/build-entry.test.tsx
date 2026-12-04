@@ -3,7 +3,9 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { SEARCH_SIZE } from "../../client/schemes";
 import type { EnvironmentName } from "../../domain/environments";
 import { App } from "../App";
 import { BUILD_TEXT } from "./BuildPanel";
@@ -26,15 +28,41 @@ const HOSTS: Record<EnvironmentName, string> = {
 };
 const PROPERTY_OWNERS = resolve("test/fixtures/acturis/Property Owners.xlsx");
 
+// The scheme of the scheme-open case, as in start-view.test.tsx. Synthetic data only.
+const SCHEME_ID = 55;
+const SCHEME_NAME = "Synthetic cargo";
+
+function scheme() {
+  return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 };
+}
+
+function page(items: unknown[]) {
+  return { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: 0, totalItemCount: items.length, items };
+}
+
 function routes(environment: EnvironmentName) {
+  const base = BASES[environment];
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
-    [`${BASES[environment]}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
+    [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
+    [`${base}/schemes/`]: () => json(200, page([scheme()])),
+    [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
+    [`${base}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, JSON.parse(validRaw)),
+    [`${base}/datalookups/`]: () => json(200, { ...page([]), size: 100 }),
   };
   return fakeFetch((url, init) => {
-    const handler = table[url];
+    const parsed = new URL(url, "https://assist.invalid");
+    const key = url.startsWith("/") ? parsed.pathname : parsed.origin + parsed.pathname;
+    const handler = table[key];
     return handler ? handler(url, init) : json(404, { error: "not_found" });
   });
+}
+
+function openScheme() {
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  return screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }).then((button) => fireEvent.click(button));
 }
 
 afterEach(() => {
@@ -67,6 +95,14 @@ describe("The build from a source entry", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Build from a source/ }));
     await proposalPanel().findByRole("heading", { name: BUILD_TEXT.title });
     expect(proposalPanel().getByLabelText("Source workbook")).toBeTruthy();
+  });
+
+  it("does not show with a scheme open", async () => {
+    await start("dev");
+    expect(screen.getByRole("button", { name: /^Build from a source/ })).toBeTruthy();
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    expect(screen.queryByRole("button", { name: /^Build from a source/ })).toBeNull();
   });
 
   it("reads a workbook with no request to the API or the Worker", async () => {

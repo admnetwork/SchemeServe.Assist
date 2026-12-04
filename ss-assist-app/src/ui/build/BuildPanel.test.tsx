@@ -101,6 +101,32 @@ describe("The read view of an Acturis workbook", () => {
     drop(onlyRiskCapture(), "partial.xlsx");
     expect((await screen.findByRole("alert")).textContent).toBe('The workbook has no "Risk capture with answers" sheet.');
   });
+
+  it("drops the last read when a later file is refused", async () => {
+    render(<BuildPanel />);
+    drop(new Uint8Array(readFileSync(PROPERTY_OWNERS)), "Property Owners.xlsx");
+    await screen.findByRole("heading", { name: BUILD_TEXT.readTitle });
+    drop(strToU8("x"), "other.xlsx");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: BUILD_TEXT.readTitle })).toBeNull();
+  }, 30000);
+
+  it("reads only the first file of a drop of more than one, and says so", async () => {
+    render(<BuildPanel />);
+    const first = new File([new Uint8Array(readFileSync(PROPERTY_OWNERS))], "Property Owners.xlsx");
+    const second = new File([strToU8("x")], "other.xlsx");
+    fireEvent.drop(screen.getByRole("group", { name: "Workbook drop" }), { dataTransfer: { files: [first, second] } });
+    await screen.findByRole("heading", { name: BUILD_TEXT.readTitle });
+    expect(screen.getByText(BUILD_TEXT.firstOnly)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  }, 30000);
+
+  it("gives no note for a drop of one file", async () => {
+    render(<BuildPanel />);
+    drop(new Uint8Array(readFileSync(PROPERTY_OWNERS)), "Property Owners.xlsx");
+    await screen.findByRole("heading", { name: BUILD_TEXT.readTitle });
+    expect(screen.queryByText(BUILD_TEXT.firstOnly)).toBeNull();
+  }, 30000);
 });
 
 describe("ActurisReadView", () => {
