@@ -442,4 +442,26 @@ describe("worker Clarity configuration", () => {
     expect(policy).toContain(`connect-src 'self' ${BASES.dev} ${FILES.dev} ${CLARITY_HOSTS}`);
     expect(policy).toContain(`img-src 'self' ${CLARITY_HOSTS}`);
   });
+
+  it("gives the full CSP with an id: the Clarity hosts added, no unsafe source, other directives unchanged", async () => {
+    const { env } = fakeEnv();
+    env.CLARITY_PROJECT_ID = ID;
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    const expected = [
+      "default-src 'self'",
+      `script-src 'self' ${CLARITY_HOSTS}`,
+      `img-src 'self' ${CLARITY_HOSTS}`,
+      `connect-src 'self' ${BASES.dev} ${FILES.dev} ${CLARITY_HOSTS}`,
+      "font-src 'self' https://frontend.schemeserve.com",
+      "style-src 'self'",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "form-action 'self'",
+    ].join("; ");
+    const policy = response.headers.get("Content-Security-Policy") ?? "";
+    expect(policy).toBe(expected);
+    expect(policy).not.toContain("unsafe-inline");
+    expect(policy).not.toContain("unsafe-eval");
+  });
 });
