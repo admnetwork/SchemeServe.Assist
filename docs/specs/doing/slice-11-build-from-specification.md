@@ -9,14 +9,14 @@ timestamp: 2026-12-03T00:00:00Z
 # Spec: Slice 11, build from specification
 
 Status: draft for Nic's review, 2026-12-03.
-Source: the slice 11 row in [Rewrite Brief](../../rewrite-brief.md#slice-order), Nic's answers of 2026-12-03 in session, the session with the underwriters of 2026-11-23, and James's review session of 2026-12-03 ([James's feedback](../idea/james-feedback-2026-12-03.md)).
+Source: the slice 11 row in [Rewrite Brief](../../rewrite-brief.md#slice-order), Nic's answers of 2026-12-03 in session, and the session with the underwriters of 2026-11-23. Another source is James's review session of 2026-12-03 ([James's feedback](../idea/james-feedback-2026-12-03.md)).
 A version for James, the underwriter who will use it, is in [Slice 11 for James](slice-11-build-from-specification-james.md).
 Depends on: [Slice 1](../done/slice-1-domain-library.md) for the question-set parser and checks. [Slice 2](../done/slice-2-scheme-edit.md) for the operations and apply. [Slice 5](slice-5-ingestion-and-quotes.md) for the DOCX and PDF readers. [Slice 7](slice-7-scheme-export-import.md) for the bundle format, the import, and the export read.
 
 - [Objective](#objective)
 - [Decisions for this slice](#decisions-for-this-slice)
 - [Changes to the slice order](#changes-to-the-slice-order)
-- [Assumptions to confirm](#assumptions-to-confirm)
+- [Assumptions to agree](#assumptions-to-agree)
 - [The Acturis workbook](#the-acturis-workbook)
 - [The design](#the-design)
 - [Coverage](#coverage)
@@ -53,8 +53,8 @@ Slice 11 builds a new scheme from a source, and accounts for every unit of the s
 2. **Acturis import.** Code reads the workbook and builds the question set by fixed conventions. No model.
 3. **Specification build.** A model plans the pages from the section titles, then builds one page in each call.
 
-The Acturis import and the specification build give a slice 7 bundle. The slice 7 import maps it, shows the proposal, and writes a new scheme after one Confirm.
-The endorsement load writes through the slice 7 endorsement create after one Confirm.
+The Acturis import and the specification build give a slice 7 bundle. The slice 7 import maps it, shows the proposal, and writes a new scheme after one `Confirm`.
+The endorsement load writes through the slice 7 endorsement create after one `Confirm`.
 So slice 11 adds no new write route.
 
 The users are the internal underwriters, James and Ben, and Nic. Each is in `Administrators` or `AdmSuperUsers`.
@@ -62,13 +62,13 @@ The users are the internal underwriters, James and Ben, and Nic. Each is in `Adm
 User stories, phase 1, endorsement load:
 
 1. With a scheme open on any environment, I choose "Export endorsements". I get the endorsement file of the scheme, or of one insurer of it.
-2. I can read the file in a text editor: one section for each endorsement, with the identifier and the title in its heading, then the type, the insurer, and the wording.
+2. I can read the file in a text editor. It has one section for each endorsement, with the identifier and the title in its heading. The type, the insurer, and the wording follow.
 3. I can write or change a file by hand, such as from a client's list, and keep the same layout.
 4. With a scheme open on dev, labs, or beta, I choose "Load endorsements" and drop the file.
 5. Assist shows a list. Each row shows the identifier and the title side by side, then the type and the insurer. It marks each identifier that the scheme's library already holds, and each section that it cannot read, with the reason.
 6. I open a row to see the wording as it will be saved.
 7. I can change a title, a type, or the insurer, and leave an endorsement out with a reason.
-8. After one Confirm, Assist creates each endorsement, reads the library back, and shows each created id and each failure.
+8. After one `Confirm`, Assist creates each endorsement, reads the library back, and shows each created id and each failure.
 
 User stories, phase 2, Acturis read:
 
@@ -81,7 +81,7 @@ User stories, phase 3, Acturis build:
 12. Assist builds the question set by the Acturis conventions. Each convention names its source.
 13. I see the built set as pages and questions, with the check results of slice 1, and the coverage of every workbook row.
 14. I can change a choice that the conventions leave open, such as the scheme name, the page split, or how a long list is held.
-15. I choose "Import as a new scheme". The slice 7 import panel opens with the built bundle. I map insurers, review the proposal, and Confirm.
+15. I choose "Import as a new scheme". The slice 7 import panel opens with the built bundle. I map insurers, review the proposal, and `Confirm`.
 16. Assist writes the new scheme on dev, labs, or beta, reads it back, and shows the result.
 
 User stories, phase 4, compare:
@@ -92,7 +92,7 @@ User stories, phase 4, compare:
 User stories, phase 5, specification build:
 
 19. I drop a written specification as text, DOCX, or PDF.
-20. Assist plans the pages from the section titles. I see the plan, with the section of the specification that each page reads, and Confirm the plan.
+20. Assist plans the pages from the section titles. I see the plan, with the section of the specification that each page reads, and `Confirm` the plan.
 21. Assist builds one page in each model call. Each page shows its coverage and its open questions.
 22. A page that fails or times out shows as failed. I can run it again. Assist never drops it without a mark.
 23. I import the result as a new scheme, as in phase 3.
@@ -109,7 +109,7 @@ Nic's answers of 2026-12-03:
 | Endorsement load | Added by Nic on 2026-12-03, after James's review session. |
 | Phase order | Nic, 2026-12-03: the endorsement load comes first, as phase 1. James named endorsements as one of his two largest costs in a new build. It does not depend on the Acturis read. It reuses the slice 7 endorsement format and the slice 7 create, with no model. So it gives James a feature on dev soonest. |
 | Endorsement format | Nic, 2026-12-03: start from the endorsement format of the slice 7 export and import. Make it readable by a person. Make it ready for a later update from natural language. The shape of a client source is not known: it can be one document or an email chain. Do not design a reader for one source shape now. |
-| Build from nothing | James confirmed on 2026-12-03 that he wants a build of a new scheme from nothing. |
+| Build from nothing | James said on 2026-12-03 that he wants a build of a new scheme from nothing. |
 | Sign-off | James agreed on 2026-12-03 to sign off [his version](slice-11-build-from-specification-james.md) of this spec. |
 
 ## Changes to the slice order
@@ -120,7 +120,7 @@ Nic approved these on 2026-12-03. [The slice order](../../rewrite-brief.md#slice
 - Slice 11 row: "Why here" no longer says "Needs slice 9 to measure it". It says "Measures with a slice 7 bundle of a finished scheme."
 - Slice 12 stub: "Slice 9, read and compare, gives the measure" becomes "the bundle compare of slice 11 gives the measure".
 
-## Assumptions to confirm
+## Assumptions to agree
 
 1. The output of a build is a slice 7 bundle with format version 1. The manifest gets an `origin` that says "built from" a file, in place of a source environment. The import reads it as it reads an export.
 2. A built bundle holds the question set only. The workbook has no rules, endorsements, lookups, templates, or ratings. A Power List held as a lookup is the one exception (open question 3). Endorsements come from phase 1, not from the built bundle.
@@ -173,7 +173,7 @@ Source file ──▶ Read (browser) ──▶ Source units ──▶ Build ─�
 5. **Bundle.** Code writes the built set as a slice 7 bundle, with `summary.md`.
 6. **Import.** The slice 7 import panel opens with the bundle in memory. The person can also download the bundle and import it later.
 
-The build has no write of its own. The Confirm, the step runner, the read-back, and the import map are the ones of slice 7.
+The build has no write of its own. The `Confirm`, the step runner, the read-back, and the import map are the ones of slice 7.
 
 ## Coverage
 
@@ -204,7 +204,7 @@ These are the measures of E4, so the UI and the evaluation use one compare.
 Phase 5 carries over the slicing that worked in the experiment, not its code.
 
 1. **Read.** The browser turns the specification into text. A DOCX goes to the slice 5 convert route. A PDF goes to the slice 5 pdf.js reader. Code splits the text into sections by heading.
-2. **Plan call.** The model sees the section titles and the blank set's page titles only. It returns pages, with the sections that each page reads. Code checks that every section has a page or a reason. The person confirms the plan.
+2. **Plan call.** The model sees the section titles and the blank set's page titles only. It returns pages, with the sections that each page reads. Code checks that every section has a page or a reason. The person accepts the plan with `Confirm`.
 3. **Page call.** One call for each page. The model sees the name index of the set so far, the page in the plan, and that page's sections. It returns slice 2 operations. Code applies them, runs the checks, and records the coverage.
 4. **Retry.** A page that fails, times out, or gives an operation that does not apply shows as failed. The person runs it again. The other pages keep their result.
 
@@ -230,7 +230,7 @@ The file is the endorsement part of a slice 7 bundle, in a form that a person ca
 - The wording follows the field list. The body is HTML in Core, so the file holds it as Markdown, and code converts in each direction. HTML that Markdown cannot hold stays as HTML in the section.
 - The file has a short header: the format name and version, and the scheme and environment that it came from, if any. It holds no source ids. The insurer is a name, which the load maps on the target as the slice 7 mapping does.
 
-The identifier is the key of each section. The key makes the file ready for a later update from natural language: a request such as "change the wording of LEI001A" or "add a manual twin of each automatic endorsement" becomes a list of add, update, and remove changes on keyed sections. The slice 2 pipeline shows such a list as a diff before Confirm. This slice does not build that update. It keeps the format ready for it.
+The identifier is the key of each section. The key makes the file ready for a later update from natural language. For example, a request such as "change the wording of LEI001A" becomes a list of add, update, and remove changes on keyed sections. So does a request such as "add a manual twin of each automatic endorsement". The slice 2 pipeline shows such a list as a diff before `Confirm`. This slice does not build that update. It keeps the format ready for it.
 
 ### Export
 
@@ -243,7 +243,7 @@ The identifier is the key of each section. The key makes the file ready for a la
 2. **Check.** Code checks that each identifier is unique in the file, and marks each one that the scheme's library already holds. It checks the type, and maps each insurer name to the target.
 3. **Review.** The list shows the identifier and the title side by side on each row, then the type and the insurer. The person can open the wording.
 4. **Coverage.** Every section has a state: built, not built with a reason, or failed. The total equals the count of sections.
-5. **Apply.** After one Confirm, the slice 7 step runner calls `createEndorsement` for each one, paced as slice 7 paces writes. Assist reads the library back and compares each identifier, title, type, and body.
+5. **Apply.** After one `Confirm`, the slice 7 step runner calls `createEndorsement` for each one, paced as slice 7 paces writes. Assist reads the library back and compares each identifier, title, type, and body.
 
 An automatic endorsement with no manual twin is a warning, where the scheme uses twins (see [Underwriter needs](../../rewrite-brief.md#needs-and-what-assist-does-about-each)).
 An update of an endorsement that exists is not in this slice. A section whose identifier exists on the scheme for the same insurer shows "exists" and is not built. A duplicate in the file is the same identifier and insurer twice (Nic, 2026-12-04). Core allows one identifier on two insurers, so the export of a panel scheme loads with no duplicate.
@@ -321,9 +321,9 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
 |---|---|
 | Unit | The sheet read: nesting, repeats, types, follows, a missing type, a row with no question. Each convention. Coverage totals. The compare measures. The `origin` of the manifest. |
 | Fixture | Both Acturis workbooks: read every row, build the set, and check that every row has a coverage state and the totals match the row counts. The built set passes every fail check. |
-| Import | A built bundle passes `checkBundle` and the slice 7 import plan, with a fake fetch. |
-| Worker | The plan and page routes with the fake AI: a bad reply, a time-out, and an operation that does not apply each give a failed page. |
-| Endorsements | Phase 1: a file written from a synthetic library reads back to the same records. A body with HTML that Markdown cannot hold keeps it. A duplicate identifier, an identifier that exists, a bad type, and a section that cannot be read. Coverage totals. A write with a fake fetch. |
+| Import | A built bundle passes `checkBundle` and the slice 7 import plan, with a fake `fetch`. |
+| Worker | The plan and page routes run with the fake AI. A bad reply, a time-out, and an operation that does not apply each give a failed page. |
+| Endorsements | Phase 1: a file written from a synthetic library reads back to the same records. A body with HTML that Markdown cannot hold keeps it. A duplicate identifier, an identifier that exists, a bad type, and a section that cannot be read. Coverage totals. A write with a fake `fetch`. |
 | Evaluation | E4, phase 5 only, run by the agent against the eval Worker. Results go in [Model Results](../../model-results.md). |
 | Manual | Nic, then James: build Property Owners from the workbook and import it on dev. Compare with a reference bundle. |
 
@@ -332,7 +332,7 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
 - Always:
   - Account for every source unit. Show the totals.
   - Name the source of each convention.
-  - Write only through the slice 7 import, after the person's Confirm.
+  - Write only through the slice 7 import, after the person's `Confirm`.
   - Run the slice 1 checks on the built set before import.
   - Keep the workbook and the specification in the browser, except one section for each phase 5 call.
 - Ask first:
@@ -349,13 +349,13 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
 
 ## Success criteria
 
-1. Phase 1: Nic exports the endorsements of a scheme, reads the file, and loads it into a new scheme on dev. Each row shows the identifier and the title. After Confirm, the read-back matches each identifier, title, type, and body.
+1. Phase 1: Nic exports the endorsements of a scheme, reads the file, and loads it into a new scheme on dev. Each row shows the identifier and the title. After `Confirm`, the read-back matches each identifier, title, type, and body.
 2. Phase 2: both workbooks read with every row in a source unit or a failed unit with a reason. The counts match the sheets: 190 and 3,402 rows for Property Owners, 338 and 29,199 for Commercial Combined.
 3. Phase 3: the Property Owners build has a coverage state for every unit, and no failed unit. The built set passes every fail check.
 4. Phase 3: Nic imports the Property Owners build on dev as a new scheme. The read-back matches the bundle.
-5. Phase 4: the compare of a built bundle with a reference bundle shows found, same type, and exact for every reference question, and the extras of each side.
+5. Phase 4: the compare of a built bundle with a reference bundle shows found, same type, and exact for every reference question. It also shows the extras of each side.
 6. Phase 5: E4 exists with an offline-tested scorer. A GLM 5.3 run keeps more than 42 of 76 questions. Nic sets the gate number.
-7. Phase 5: a specification build shows coverage for every section, and a page that fails stays marked until it is run again or marked not built.
+7. Phase 5: a specification build shows coverage for every section. A page that fails stays marked until it is run again or marked not built.
 8. Each phase ends with a feature that Nic can use in the UI on dev.
 9. James builds one scheme from a workbook with Assist and says whether it saves time against the admin screens.
 
@@ -363,10 +363,10 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
 
 | Risk | Mitigation |
 |---|---|
-| The conventions are wrong for James's schemes. | Confirm each one with James before phase 3 is built. Measure with the compare against a finished Acturis-fed scheme. |
+| The conventions are wrong for James's schemes. | Agree each one with James before phase 3 is built. Measure with the compare against a finished Acturis-fed scheme. |
 | A large repeated part gives a very large page. Property Owners has 280 premises with nested parts. The experiment's spec had one MultiPage with 407 columns. | Measure the size of the set before import. Check Core's limits on a question set save. The slice 7 batches do not split a question set. |
 | A Power List of 15,500 answers makes the set too large if each answer is an option. | Hold it as a lookup that the import creates (provisional answer to open question 3). The slice 7 limit of 250,000 rows for each lookup part is far above the largest list. |
-| Triggers from `FOLLOWS` conflict with how Acturis sends answers. | The experiment's candidate was no triggers. James confirms (open question 2). |
+| Triggers from `FOLLOWS` conflict with how Acturis sends answers. | The experiment's candidate was no triggers. James decides (open question 2). |
 | A phase 5 page call passes the time limit of about 230 seconds. | One page in each call. Split a page by its sections if E4 shows a time-out. Never cut a section silently. |
 | The conversion between HTML and Markdown changes a body. | Test the round trip on each body of a real export. Keep HTML that Markdown cannot hold as HTML. The read-back compares the body. |
 | A later reader of client sources needs a field that the file does not hold. | The format has a version. Add the field in a new version when the reader is specified. |
@@ -374,7 +374,7 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
 
 ## Open questions
 
-For James, also in [his version](slice-11-build-from-specification-james.md#what-we-need-from-you). Nic gave provisional answers on 2026-12-03, and the Newsagents set gave evidence on 2026-12-04. James confirms or changes each one at sign-off. Questions 2 and 3 wait for James.
+For James, also in [his version](slice-11-build-from-specification-james.md#what-we-need-from-you). Nic gave provisional answers on 2026-12-03, and the Newsagents set gave evidence on 2026-12-04. James accepts or changes each one at sign-off. Questions 2 and 3 wait for James.
 
 1. Which finished Acturis-fed scheme is the best reference for the conventions and the compare? The inputs hold a Newsagents set built on the Shops and Salons framework. Provisional (Nic, 2026-12-03): the Newsagents scheme on the Shops and Salons framework. Nic exports it with slice 7 as the reference bundle.
 2. Should a `FOLLOWS` trigger become a SchemeServe trigger, or does Acturis decide which questions it sends? Evidence (2026-12-04): the Newsagents set has no question triggers, and its five page triggers only hide fixed pages. That suggests Acturis decides.

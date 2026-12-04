@@ -2,7 +2,7 @@
 cardLabel: S11
 type: Guide
 title: "Plan: Slice 11, build from specification"
-description: Ordered tasks with acceptance criteria and checkpoints for slice 11. The endorsement file and its load first, then the Acturis workbook read, the Acturis build into a slice 7 bundle with coverage, the bundle compare, and last the sliced model build from a written specification with the E4 gate.
+description: Ordered tasks with acceptance criteria and checkpoints for slice 11. The endorsement file and its load come first. Then come the Acturis workbook read, the Acturis build into a slice 7 bundle with coverage, and the bundle compare. The sliced model build from a written specification with the E4 gate comes last.
 tags: [plan, slice-11]
 timestamp: 2026-12-04T00:00:00Z
 ---
@@ -31,17 +31,17 @@ Slice 11 builds in five phases, in the order of the spec:
 
 ## Facts found while planning
 
-- **No blank set exists in code.** Spec assumption 3 names `src/domain/question-set/blank.ts`, but that file holds only `isBlank` and `hasText`. The test builders copy `test/fixtures/question-sets/valid.json`. So the built set starts from the reference bundle: its question set gives the fixed pages (open question 5), and its scheme record gives the category, the fields, and the settings. Task 9 and Task 13 do this. The spec changes in Task 24.
+- **No blank set exists in code.** Spec assumption 3 names `src/domain/question-set/blank.ts`, but that file holds only `isBlank` and `hasText`. The test builders copy `test/fixtures/question-sets/valid.json`. So the built set starts from the reference bundle. Its question set gives the fixed pages (open question 5). Its scheme record gives the category, the fields, and the settings. Task 9 and Task 13 do this. The spec changes in Task 24.
 - **The import keys the scheme by its source id.** `import-plan.ts:284` and `:323` key the scheme entry of the import map by `manifest.source.schemeId`. `check.ts:153-157` requires an environment name, a scheme id, a scheme name, a question-set version, and a read time. A built bundle has none of these from an environment. Task 9 decides the `origin` shape so that the map key stays unique for each built bundle.
 - **`BundleScheme` requires a primary category and the insurers** (`types.ts`, `BundleScheme`). The workbook gives neither. They come from the reference bundle. The person maps the insurers in the slice 7 mapping review, as for any import.
-- **Endorsement bodies use a small set of HTML tags.** In the three local labs bundles, 1,187 endorsement bodies hold `strong`, `br`, `li`, `em`, `ol`, `p`, `ul`, `div`, `span`, and `b` only. 123 tags have a `style` attribute, and `ol` and `li` have `type`, `start`, and `value`. Markdown cannot hold those attributes, so such an element stays as HTML in the section. A small converter of our own covers this set. No new dependency is needed.
-- **The slice 7 endorsement step has the lost-save guard.** `import-steps.ts:794-860` reads the endorsements of the scheme once, stops on an endorsement of the same identifier and insurer that the map does not hold, and reads again by identifier after an unknown outcome. Core does not keep identifiers unique. The load uses the same rules in its own step (Task 4).
+- **Endorsement bodies use a small set of HTML tags.** In the three local labs bundles, 1,187 endorsement bodies hold ten tags and no others. The tags are `strong`, `br`, `li`, `em`, `ol`, `p`, `ul`, `div`, `span`, and `b`. 123 tags have a `style` attribute, and `ol` and `li` have `type`, `start`, and `value`. Markdown cannot hold those attributes, so such an element stays as HTML in the section. A small converter of our own covers this set. No new dependency is needed.
+- **The slice 7 endorsement step has the lost-save guard.** `import-steps.ts:794-860` reads the endorsements of the scheme once. It stops on an endorsement of the same identifier and insurer that the map does not hold. After an unknown outcome, it reads again by identifier. Core does not keep identifiers unique. The load uses the same rules in its own step (Task 4).
 - **No XML parser runs in all three places.** The browser has `DOMParser`. vitest runs with `environment: "node"`, and the Worker has no `DOMParser`. The workbook read needs only shared strings, inline strings, and cell values. A small reader of the sheet XML in `domain` covers this. No new dependency is needed.
 - **The import entry shows only with no scheme open, and never on live** (`LoopWorkspace.tsx:528-540`). "Build from a source" uses the same rule. "Export endorsements" shows on an open scheme on any environment. "Load endorsements" shows on an open scheme on dev, labs, and beta.
 
 ## Architecture decisions
 
-- **No new write route.** The endorsement load is a step of its own, with the step runner, the pacing, the run lock, and the Confirm of slice 7. The Acturis and specification builds give a bundle in memory to the slice 7 import panel.
+- **No new write route.** The endorsement load is a step of its own. It uses the step runner, the pacing, the run lock, and the `Confirm` of slice 7. The Acturis and specification builds give a bundle in memory to the slice 7 import panel.
 - **Pure domain.** `src/domain/build/` holds the endorsement file, the workbook read, the source units, the conventions, the build, coverage, and the bundle write. It makes no network call and passes `node-free.test.ts`.
 - **Conventions are data.** Each convention is a `Convention` record with its source. The build reads the list. A test fails when a convention has no source.
 - **Each built item names its source units.** Coverage reads these records. It never guesses from names.
@@ -52,7 +52,7 @@ Slice 11 builds in five phases, in the order of the spec:
 The section [Id switching](slice-7-scheme-export-import-plan.md#id-switching-for-every-task) of the slice 7 plan applies to every task. `/build` puts it in the brief of every implementation and review sub-agent. Slice 11 adds:
 
 1. The endorsement file holds no source id. The insurer is a name. The load maps the name to an insurer of the target scheme from a read in this session.
-2. A built bundle holds no id of an environment, apart from the ids that it copies from the reference bundle, which keep their slots as in any export.
+2. A built bundle holds no id of an environment, apart from the ids that it copies from the reference bundle. Those ids keep their slots as in any export.
 3. A test of the load and of the built bundle must fail if a source id reaches a create body.
 
 ## Dependency graph
@@ -88,19 +88,19 @@ Phase 1 and phase 2 do not depend on each other. Task 16 needs only Task 9, so i
 
 #### Task 1: The endorsement file
 
-Status: done. Merged to `main` on 2026-12-04. The local round trip over the labs bundles gave 0 different bodies and 0 failed sections. A section fails on unsafe HTML: script and other unsafe elements, an `on*` attribute, a URL scheme other than http, https, or mailto, or a tag with no closing `>`. Other unusual tags and attributes are warnings in `unusualHtml`.
+Status: done. Merged to `main` on 2026-12-04. The local round trip over the labs bundles gave 0 different bodies and 0 failed sections. A section fails on unsafe HTML. Unsafe HTML is script or another unsafe element, or an `on*` attribute. A URL scheme other than http, https, or mailto is unsafe, and so is a tag with no closing `>`. Other unusual tags and attributes are warnings in `unusualHtml`.
 
-**Description:** Pure code in `src/domain/build/endorsements/`. `writeEndorsementFile` turns endorsement records and insurer names into the Markdown file of the spec: a header with the format name, the version, and the scheme and environment it came from; then one section for each endorsement, with the heading `## <identifier>: <title>`, a field list with the type and the insurer by name ("Any insurer" for 0), and the wording. `readEndorsementFile` turns a file into sections. A section that it cannot read is a failed unit with the reason, and the rest of the file still reads. The converter turns HTML into Markdown and back for `p`, `br`, `strong`, `b`, `em`, `ol`, `ul`, and `li`. An element with an attribute, or any other tag, stays as HTML in the section.
+**Description:** Pure code in `src/domain/build/endorsements/`. `writeEndorsementFile` turns endorsement records and insurer names into the Markdown file of the spec. The file starts with a header that gives the format name, the version, and the scheme and environment that it came from. Then the file has one section for each endorsement. Each section has the heading `## <identifier>: <title>`, a field list with the type and the insurer by name ("Any insurer" for 0), and the wording. `readEndorsementFile` turns a file into sections. A section that it cannot read is a failed unit with the reason, and the rest of the file still reads. The converter turns HTML into Markdown and back for `p`, `br`, `strong`, `b`, `em`, `ol`, `ul`, and `li`. An element with an attribute, or any other tag, stays as HTML in the section.
 
 **Acceptance criteria:**
 - [ ] A file written from a synthetic library reads back to the same identifier, title, type, insurer name, and body. The body compares after whitespace normalisation of the HTML.
 - [ ] An `ol` with `type` or `start`, a `span` with `style`, and a `div` stay as HTML and come back the same.
-- [ ] A missing heading, a heading with no identifier, a bad type, an identifier over 25 characters, and a title over 4,000 give a failed section with the reason. The other sections read.
+- [ ] A missing heading, a heading with no identifier, or a bad type gives a failed section with the reason. So does an identifier over 25 characters or a title over 4,000. The other sections read.
 - [ ] The file holds no `endorsementLibId`, `schemeId`, or `insurerId`.
 
 **Verification:**
 - [ ] Unit tests with synthetic bodies that copy the tag shapes of the real bodies.
-- [ ] The agent runs a local round trip over the endorsement bodies of the bundles in `inputs/`, and reports only the counts: same, same after normalisation, and different, with the tag of each difference. Nothing from `inputs/` goes in a test or a commit.
+- [ ] The agent runs a local round trip over the endorsement bodies of the bundles in `inputs/`. It reports only the counts: same, same after normalisation, and different, with the tag of each difference. Nothing from `inputs/` goes in a test or a commit.
 
 **Dependencies:** None.
 **Files likely touched:** `src/domain/build/endorsements/file.ts`, `src/domain/build/endorsements/markdown.ts`, their tests.
@@ -118,7 +118,7 @@ Status: done. Merged to `main` on 2026-12-04. The entry is under the bundle expo
 - [ ] A failed read shows the reason and downloads nothing. A partial page read is a failure, not a short file.
 
 **Verification:**
-- [ ] Component test with a fake fetch.
+- [ ] Component test with a fake `fetch`.
 - [ ] Manual check: Nic exports the endorsements of a labs scheme and reads the file in a text editor.
 
 **Dependencies:** Task 1.
@@ -133,11 +133,11 @@ Status: done. Merged to `main` on 2026-12-04. Nic decided on 2026-12-04:
 
 The load reads through the read queue of the bundle export. `LoadReview.ready` and `toCreate` are the hand-over to Task 4. The wording preview builds React elements from the allowed tags only.
 
-**Description:** With a scheme open on dev, labs, or beta, the person chooses "Load endorsements" and drops a file. Assist reads the file, reads the library and the insurers of the scheme, and shows the list. Each row shows the identifier and the title side by side, then the type and the insurer. Rows are marked: new, exists on the scheme (not built), duplicate in the file (failed), unknown insurer (failed), and unreadable section (failed). The person opens a row to see the wording as it will be saved, changes a title, a type, or the insurer, or leaves a row out with a reason. A coverage line gives the count of each state, and the total equals the count of sections. No write.
+**Description:** With a scheme open on dev, labs, or beta, the person chooses "Load endorsements" and drops a file. Assist reads the file, reads the library and the insurers of the scheme, and shows the list. Each row shows the identifier and the title side by side, then the type and the insurer. Rows are marked: new, exists on the scheme (not built), duplicate in the file (failed), unknown insurer (failed), and unreadable section (failed). The person opens a row to see the wording as it will be saved. The person changes a title, a type, or the insurer, or leaves a row out with a reason. A coverage line gives the count of each state, and the total equals the count of sections. No write.
 
 **Acceptance criteria:**
 - [ ] Every section has one state: built (to create), not built with a reason, or failed. The totals match the section count.
-- [ ] An insurer name maps only to an insurer of the target scheme, by exact name. "Any insurer" maps to 0. A failed row blocks the Confirm until the person fixes it or leaves it out.
+- [ ] An insurer name maps only to an insurer of the target scheme, by exact name. "Any insurer" maps to 0. A failed row blocks the `Confirm` until the person fixes it or leaves it out.
 - [ ] An automatic endorsement with no manual twin shows a warning where the scheme uses twins.
 - [ ] The action does not show on live. It is off while another run is in progress.
 
@@ -145,7 +145,7 @@ The load reads through the read queue of the bundle export. `LoadReview.ready` a
 - [ ] Domain tests of the checks and coverage. Component tests of the list and the edits.
 - [ ] Manual check: Nic drops the file of Task 2 on a dev scheme and sees the states.
 
-**Note from the Task 1 review:** show each section's `unusualHtml` warnings before Confirm. Never render a body with `dangerouslySetInnerHTML` unless it is sanitised. Use `checkIdentifier`, `checkTitle`, and `parseType` from `file.ts` for the person's edits.
+**Note from the Task 1 review:** show each section's `unusualHtml` warnings before `Confirm`. Never render a body with `dangerouslySetInnerHTML` unless it is sanitised. Use `checkIdentifier`, `checkTitle`, and `parseType` from `file.ts` for the person's edits.
 
 **Dependencies:** Task 1.
 **Files likely touched:** `src/domain/build/endorsements/load.ts`, `src/domain/build/coverage.ts`, `src/ui/build/EndorsementLoad.tsx`, their tests.
@@ -153,19 +153,19 @@ The load reads through the read queue of the bundle export. `LoadReview.ready` a
 
 #### Task 4: Load write and read-back
 
-**Description:** The proposal shows one step, "Create N endorsements", with each identifier and title. After Confirm, the step runner of slice 7 calls `createEndorsement` for each one, paced as slice 7 paces writes, under the run lock. The lost-save guard of `import-steps.ts:794-860` applies: read the library once at the start, stop on an endorsement of the same identifier and insurer that this run did not create, and after an unknown outcome read again by identifier. Then Assist reads the library back and compares the identifier, title, type, and body of each one. The result lists each created id and each failure.
+**Description:** The proposal shows one step, "Create N endorsements", with each identifier and title. After `Confirm`, the step runner of slice 7 calls `createEndorsement` for each one, paced as slice 7 paces writes, under the run lock. The lost-save guard of `import-steps.ts:794-860` applies. Read the library once at the start. Stop on an endorsement of the same identifier and insurer that this run did not create. After an unknown outcome, read again by identifier. Then Assist reads the library back and compares the identifier, title, type, and body of each one. The result lists each created id and each failure.
 
 **Acceptance criteria:**
-- [ ] Only the Confirm starts the write. A typed "yes" does nothing.
+- [ ] Only the `Confirm` starts the write. A typed "yes" does nothing.
 - [ ] A create body holds only target ids: the open scheme and the mapped insurer.
 - [ ] A failure stops the step with the reason, and lists the endorsements not yet sent.
 - [ ] The read-back row of each endorsement shows same or different for each field.
 
 **Verification:**
-- [ ] Tests with a fake fetch: success, a 4xx, a network failure after send, and an endorsement that appears on the scheme during the run.
+- [ ] Tests with a fake `fetch` cover success, a 4xx, and a network failure after send. They also cover an endorsement that appears on the scheme during the run.
 - [ ] Manual check: Nic loads the file of Task 2 into a new scheme on dev and sees a clean read-back.
 
-**Note from the Task 3 review:** read the library again at Confirm, as the lost-save guard does. The review data can be stale.
+**Note from the Task 3 review:** read the library again at `Confirm`, as the lost-save guard does. The review data can be stale.
 
 **Dependencies:** Task 3.
 **Files likely touched:** `src/ui/build/endorsement-steps.ts`, `src/ui/build/EndorsementLoad.tsx`, their tests.
@@ -173,7 +173,7 @@ The load reads through the read queue of the bundle export. `LoadReview.ready` a
 
 ### Checkpoint 1: Endorsement load
 - [ ] Tests pass, the build is clean.
-- [ ] Success criterion 1 of the spec: Nic exports the endorsements of a scheme, reads the file, and loads it into a new scheme on dev, with a clean read-back.
+- [ ] Success criterion 1 of the spec: Nic exports the endorsements of a scheme and reads the file. He loads it into a new scheme on dev, with a clean read-back.
 - [ ] Nic decides whether the build panel needs a Claude Design brief.
 - [ ] James tries the load on dev, if he is free.
 
@@ -206,7 +206,7 @@ Status: done. Merged to `main` on 2026-12-04. A unit id is `<sheet>:<row>`, such
 
 **Acceptance criteria:**
 - [ ] Property Owners gives 190 question units from 190 rows and 3,402 answer rows. Commercial Combined gives 338 from 338 and 29,199. Each row is in a unit or a failed unit.
-- [ ] Nesting to depth 3, repeat limits, every answer type of the spec, a row with no type, and repeated question text in different parts are each tested.
+- [ ] Tests cover nesting to depth 3, repeat limits, and every answer type of the spec. Tests also cover a row with no type, and repeated question text in different parts.
 - [ ] A question text that occurs in many parts keeps one unit for each row, with its part path.
 
 **Verification:**
@@ -220,7 +220,7 @@ Status: done. Merged to `main` on 2026-12-04. A unit id is `<sheet>:<row>`, such
 
 Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card shows with no scheme open, and not on live. The read stays in the browser.
 
-**Description:** A "Build from a source" start card, with the rule of the import card: no scheme open, not live. The person drops a workbook. The browser reads it with Task 6 and shows the product, the parts as a tree with their repeat limits, the question count and the answer type of each part, and each failed row with its reason. No write. The Worker never receives the workbook.
+**Description:** A "Build from a source" start card, with the rule of the import card: no scheme open, not live. The person drops a workbook. The browser reads it with Task 6 and shows the product and the parts as a tree with their repeat limits. It also shows the question count and the answer type of each part, and each failed row with its reason. No write. The Worker never receives the workbook.
 
 **Acceptance criteria:**
 - [ ] The view shows the counts of Task 6 for both fixtures.
@@ -260,11 +260,11 @@ Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card sho
 
 #### Task 9: The origin of a built bundle
 
-**Description:** Add an `origin` to the manifest for a built bundle: the kind (`built`), the source file name, its kind (`acturis` or `specification`), the reference bundle id, and the build time. The scheme record, the category, the fields, and the settings come from the reference bundle. Change `checkBundle`, the import plan, and the import panel so that a built bundle loads as an export does, and the scheme key of the import map is unique for each built bundle. An export keeps its current manifest.
+**Description:** Add an `origin` to the manifest for a built bundle. The `origin` holds the kind (`built`), the source file name, its kind (`acturis` or `specification`), the reference bundle id, and the build time. The scheme record, the category, the fields, and the settings come from the reference bundle. Change `checkBundle`, the import plan, and the import panel so that a built bundle loads as an export does. Also make the scheme key of the import map unique for each built bundle. An export keeps its current manifest.
 
 **Acceptance criteria:**
 - [ ] A bundle from before this task still passes `checkBundle` and loads.
-- [ ] A built bundle passes `checkBundle` and the slice 7 import plan with a fake fetch.
+- [ ] A built bundle passes `checkBundle` and the slice 7 import plan with a fake `fetch`.
 - [ ] The import panel shows "Built from <file>" in place of the source environment.
 - [ ] Two built bundles of the same workbook never share a map key.
 
@@ -311,7 +311,7 @@ Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card sho
 
 #### Task 12: Long lists as lookups
 
-**Description:** A Power List becomes a lookup record in the bundle, and its question becomes a drop-down on that lookup, by the answer to open question 3. The slice 7 import creates the lookup, or reuses one of the same exact name. The lookup splits into parts by the slice 7 row limit.
+**Description:** A Power List becomes a lookup record in the bundle. Its question becomes a drop-down on that lookup. Both follow the answer to open question 3. The slice 7 import creates the lookup, or reuses one of the same exact name. The lookup splits into parts by the slice 7 row limit.
 
 **Acceptance criteria:**
 - [ ] The Commercial Combined Trade list gives one lookup with about 15,500 rows, and the bundle passes `checkBundle`.
@@ -361,7 +361,7 @@ Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card sho
 
 #### Task 15: Build view and import hand-over
 
-**Description:** The build panel shows the built set as pages and questions with the slice 1 check results, and the coverage view. The person sets the scheme name and the choices that the conventions leave open, such as the page split and how a long list is held. Then "Import as a new scheme" opens the slice 7 import panel with the built bundle in memory. "Download bundle" saves it as a zip with `summary.md`.
+**Description:** The build panel shows the built set as pages and questions with the slice 1 check results, and the coverage view. The person sets the scheme name and the choices that the conventions leave open. Examples are the page split and how a long list is held. Then "Import as a new scheme" opens the slice 7 import panel with the built bundle in memory. "Download bundle" saves it as a zip with `summary.md`.
 
 **Acceptance criteria:**
 - [ ] A fail check or a failed unit disables "Import as a new scheme", with the reason.
@@ -441,7 +441,7 @@ Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card sho
 
 Status: done. Merged to `main` on 2026-12-04.
 
-**Description:** The browser turns a specification into text: plain text as is, DOCX through the slice 5 convert route, and PDF through the slice 5 pdf.js reader. Code splits the text into sections by heading. Each section is a source unit. A part with no heading becomes one section, "Start".
+**Description:** The browser turns a specification into text. It keeps plain text as is, reads DOCX through the slice 5 convert route, and reads PDF through the slice 5 pdf.js reader. Code splits the text into sections by heading. Each section is a source unit. A part with no heading becomes one section, "Start".
 
 **Acceptance criteria:**
 - [ ] Every character of the text is in exactly one section.
@@ -456,7 +456,7 @@ Status: done. Merged to `main` on 2026-12-04.
 
 #### Task 20: The plan call
 
-Status: done. Merged to `main` on 2026-12-04. The plan call takes at most 300 sections for now, because the only proof of a strict enum on Workers AI is 9 to 86 ids. Task 23 sets the final value.
+Status: done. Merged to `main` on 2026-12-04. For now, the plan call takes at most 300 sections. The reason is that the only proof of a strict enum on Workers AI is 9 to 86 ids. Task 23 sets the final value.
 
 **Description:** A Worker route and prompt. The model sees the section titles and the page titles of the reference set only. It returns pages, each with the sections it reads, through `response_format` with `strict: true` on GLM 5.3, at the model's default effort. Code checks that every section has a page or a reason. The route stores nothing and makes no SchemeServe call.
 
@@ -475,7 +475,7 @@ Status: done. Merged to `main` on 2026-12-04. The plan call takes at most 300 se
 
 Status: done. Merged to `main` on 2026-12-04. The page call builds pages, questions, and options with the slice 2 operations. It cannot build a trigger, or a MultiPage or TableControl question with its columns. The model puts such a section in `notBuilt` with a reason. A page fails when a section has no operation and no `notBuilt` item. `recordPage` applies each outcome to the set of the build.
 
-**Description:** A Worker route and prompt for one page. The model sees the name index of the set so far, the page of the plan, and that page's sections. It returns slice 2 operations. The browser applies them with the slice 2 pipeline, runs the checks, and records coverage. An operation for a trigger or a MultiPage column is added only when E4 or a fixture needs it, as a task of its own if it is more than S.
+**Description:** A Worker route and prompt for one page. The model sees the name index of the set so far, the page of the plan, and that page's sections. It returns slice 2 operations. The browser applies them with the slice 2 pipeline, runs the checks, and records coverage. An operation for a trigger or a MultiPage column is added only when E4 or a fixture needs it. If such an operation is more than S, it is a task of its own.
 
 **Acceptance criteria:**
 - [ ] A failed page, a time-out, and an operation that does not apply each give a failed page. The other pages keep their result.
@@ -490,10 +490,10 @@ Status: done. Merged to `main` on 2026-12-04. The page call builds pages, questi
 
 #### Task 22: The specification build view
 
-**Description:** The build panel takes a specification. It shows the plan with the section of each page for the person to confirm, then builds one page at a time. Each page shows its coverage and its open questions. A failed page shows "Run again". The person marks a page not built with a reason. Import and download work as in Task 15.
+**Description:** The build panel takes a specification. It shows the plan with the section of each page for the person to `Confirm`, then builds one page at a time. Each page shows its coverage and its open questions. A failed page shows "Run again". The person marks a page not built with a reason. Import and download work as in Task 15.
 
 **Acceptance criteria:**
-- [ ] No page call starts before the plan Confirm.
+- [ ] No page call starts before the plan `Confirm`.
 - [ ] A failed page blocks the import until it is built or marked not built.
 
 **Verification:**
