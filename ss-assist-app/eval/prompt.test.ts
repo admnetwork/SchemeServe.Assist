@@ -169,8 +169,10 @@ describe("e1PromptHash", () => {
     // permits (schema and rule 30), one change for each column and field, and the Yes/No shape and the request scope in
     // rule 31: hash 134edcf2…f386, E1 71/71. Slice 2a Task 4 removes the composite column types and the column types
     // that need a setting from rule 30 and the schema: hash ae93e914…bcfc, E1 71/71. Slice 2a Task 5 adds the MultiPage
-    // question OtherPremises with Radio Yes/No columns to the E1 set. E1 has not run with this hash yet.
-    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("6e21ba6926774fb5b7dd3abd7303644ca966ed285909eaac2a198ed1ce38628f");
+    // question OtherPremises with Radio Yes/No columns to the E1 set, and a sentence to rule 30: a request for a column
+    // type that the parent does not permit gets that change, so that Assist shows a blocking issue. E1 has not run with
+    // this hash yet.
+    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("d44b722a3e568effc7f99bd2df38d33153234f4f180b249bc89332ab3b552256");
   });
 
   it("changes when the insurer list changes", async () => {
