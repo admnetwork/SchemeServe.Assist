@@ -815,14 +815,23 @@
  },
  "task:slice-10-copy-gaps-plan.md#16": {
   "cardId": "aa4ec2b9c665ae13c48c9b5c",
-  "column": "done",
+  "column": "Done",
   "deps": [
    "task:slice-10-copy-gaps-plan.md#5"
   ],
-  "hash": "f461f13df0ec258d",
+  "hash": "ad1f75a8f80d3870",
   "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
   "sequentialId": 9690,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9690"
+ },
+ "task:slice-10-copy-gaps-plan.md#17": {
+  "cardId": "605ed76fcac416568c9ac2ab",
+  "column": null,
+  "deps": [],
+  "hash": "c69c93fc3414703f",
+  "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
+  "sequentialId": 9695,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9695"
  },
  "task:slice-10-copy-gaps-plan.md#2": {
   "cardId": "b417b7ef8eddaa0e7abee360",
