@@ -66,6 +66,8 @@ Slice 2a builds in the phase order of the spec:
 
 #### Task 1: Coverage of a request kind
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `153353bc` before the rebase. Nic decided that the Yes/No kind also matches YesNoDropDown and a DropDown with exactly Yes and No (2026-12-04).
+
 **Description:** Add `coverage.ts`. For a request that names a kind of question, code lists every match in the set, columns included. The first kind is the control type: Yes/No (Radio with exactly the options Yes and No, or YesNo), and each other control type by name. The proposal shows the matches that the planned changes cover, and each match that they do not cover, with the reason. Until Task 3, the reason for a column is "Assist cannot change a column yet."
 
 **Acceptance criteria:**
@@ -83,6 +85,8 @@ Slice 2a builds in the phase order of the spec:
 **Estimated scope:** Medium
 
 #### Task 2: Columns in the model context
+
+Status: done. Merged to `main` in `9b14259a` on 2026-12-04. E1 scored 71/71 with hash `23e6f77e`.
 
 **Description:** `curatedContext` sends the columns of each multi-row question with the same fields as a question. `readCuratedContext` accepts them. Update the E1 prompt hash.
 

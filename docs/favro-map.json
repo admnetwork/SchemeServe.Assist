@@ -1371,7 +1371,7 @@
  },
  "task:slice-2a-feedback-from-user-plan.md#1": {
   "cardId": "0cec32341068009eabd5636f",
-  "column": null,
+  "column": "done",
   "deps": [],
   "hash": "2f42335ba3507b27",
   "path": "docs/specs/doing/slice-2a-feedback-from-user-plan.md",
@@ -1474,7 +1474,7 @@
  },
  "task:slice-2a-feedback-from-user-plan.md#2": {
   "cardId": "6c98922a1fb1d8ade29412cd",
-  "column": "doing",
+  "column": "done",
   "deps": [],
   "hash": "57ec845b6f5eec75",
   "path": "docs/specs/doing/slice-2a-feedback-from-user-plan.md",
