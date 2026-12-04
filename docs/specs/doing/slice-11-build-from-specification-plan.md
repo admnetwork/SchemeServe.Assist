@@ -88,6 +88,8 @@ Phase 1 and phase 2 do not depend on each other. Task 16 needs only Task 9, so i
 
 #### Task 1: The endorsement file
 
+Status: done. Merged to `main` on 2026-12-04. The local round trip over the labs bundles gave 0 different bodies and 0 failed sections. A section fails on unsafe HTML: script and other unsafe elements, an `on*` attribute, a URL scheme other than http, https, or mailto, or a tag with no closing `>`. Other unusual tags and attributes are warnings in `unusualHtml`.
+
 **Description:** Pure code in `src/domain/build/endorsements/`. `writeEndorsementFile` turns endorsement records and insurer names into the Markdown file of the spec: a header with the format name, the version, and the scheme and environment it came from; then one section for each endorsement, with the heading `## <identifier>: <title>`, a field list with the type and the insurer by name ("Any insurer" for 0), and the wording. `readEndorsementFile` turns a file into sections. A section that it cannot read is a failed unit with the reason, and the rest of the file still reads. The converter turns HTML into Markdown and back for `p`, `br`, `strong`, `b`, `em`, `ol`, `ul`, and `li`. An element with an attribute, or any other tag, stays as HTML in the section.
 
 **Acceptance criteria:**
@@ -134,6 +136,8 @@ Phase 1 and phase 2 do not depend on each other. Task 16 needs only Task 9, so i
 **Verification:**
 - [ ] Domain tests of the checks and coverage. Component tests of the list and the edits.
 - [ ] Manual check: Nic drops the file of Task 2 on a dev scheme and sees the states.
+
+**Note from the Task 1 review:** show each section's `unusualHtml` warnings before Confirm. Never render a body with `dangerouslySetInnerHTML` unless it is sanitised. Use `checkIdentifier`, `checkTitle`, and `parseType` from `file.ts` for the person's edits.
 
 **Dependencies:** Task 1.
 **Files likely touched:** `src/domain/build/endorsements/load.ts`, `src/domain/build/coverage.ts`, `src/ui/build/EndorsementLoad.tsx`, their tests.
