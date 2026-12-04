@@ -85,10 +85,12 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 // A raw file as the body of a call, for POST /fileuploads/upload. Core reads the file from the request body and its
 // name from the file-name header (FileUploadsApi/Controllers/FileUploadsController.cs:37-61). Only documents.ts sends
 // one. The client sends the content as application/octet-stream, as dev request 12 does.
+// timeoutMs replaces WRITE_TIMEOUT_MS for this call. The upload of a large lookup file sets it (slice 10 Task 10).
 export class RawFile {
   constructor(
     readonly name: string,
     readonly content: Blob,
+    readonly timeoutMs?: number,
   ) {}
 }
 
@@ -212,7 +214,7 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     if (!token) return { kind: "done", result: { ok: false, kind: "no-token" } };
     const headers: Record<string, string> = { accept: "application/json", authorization: `Bearer ${token}` };
     const init: RequestInit = { method, headers, redirect: "error", cache: "no-store" };
-    if (method !== "GET") init.signal = AbortSignal.timeout(WRITE_TIMEOUT_MS);
+    if (method !== "GET") init.signal = AbortSignal.timeout(body instanceof RawFile && body.timeoutMs !== undefined ? body.timeoutMs : WRITE_TIMEOUT_MS);
     if (body instanceof RawFile) {
       headers["content-type"] = "application/octet-stream";
       headers["file-name"] = body.name;

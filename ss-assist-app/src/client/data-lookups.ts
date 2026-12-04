@@ -232,6 +232,10 @@ export function createDataLookup(api: ApiClient, body: DataLookupCreateBody): Pr
 // under the limit goes to POST /datalookups/.
 export const LOOKUP_POST_MAX_BYTES = 25 * 1024 * 1024;
 
+// The time limit of the upload of a lookup file. A file of more than 25 MB can take longer than WRITE_TIMEOUT_MS
+// (api.ts) on a slow link.
+export const LOOKUP_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+
 // The create body as the bytes that a request sends: the UTF-8 bytes of its JSON text. The file route uploads these
 // bytes, so the file is the same body that POST /datalookups/ would get.
 export function lookupBodyBytes(body: DataLookupCreateBody): Uint8Array {
