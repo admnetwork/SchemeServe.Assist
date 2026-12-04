@@ -11,7 +11,7 @@
 export const TIME_LIMIT_MS = 200_000;
 
 export const TIME_LIMIT_TEXT =
-  "The model service stopped the request at its time limit. The request took too long. A narrower request can help, for example a change to one page.";
+  "The model service stopped the request at its time limit. A narrower request can help, for example a change to one page.";
 
 // True when a Worker error code and the time of the request show a stop at the time limit.
 export function isTimeLimit(code: string | undefined, elapsedMs: number): boolean {

@@ -791,7 +791,7 @@ function MalformedProposal({ number, issues, proposal, readOnly }: { number: num
 
 // The proposal panel while a loop runs. It shows the stage that runs now. startedAt is the start of the run, which the
 // loop view keeps. The working line counts from it, so its time does not reset when the panel mounts again.
-export function LoopProgress({ stage, title = "Working on your message", startedAt }: { stage: "Load" | "Act"; title?: string; startedAt?: number }) {
+export function LoopProgress({ stage, title = "Working on your message", startedAt }: { stage: "Load" | "Act"; title?: string; startedAt: number }) {
   const loading = stage === "Load";
   const stages: Stage[] = [
     { name: "Load", status: loading ? "reading" : "done", done: !loading, current: loading },
