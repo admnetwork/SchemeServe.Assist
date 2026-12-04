@@ -306,6 +306,8 @@ Status: done. Branch `feat/slice-10-t10-lookup-file` at `5fb53b1`, merged to `ma
 
 #### Task 11: Pick a template in place of one that the bundle does not hold
 
+Status: done. Branch `feat/slice-10-t11-template-pick` at `7397c45`, merged to `main` on 2026-12-04. Nic's manual check is still open. A pick goes into the import map, in both modes, so a later batch uses the same target. A pick that conflicts with the map blocks the plan. A create again of a held template drops the stale pick entries, and it is refused when a created unit uses the old id. No panel test covers the template picks together with the Task 6 risk groups and the Task 9 endorsement matches.
+
 **Description:** A template id on a document control, or in a field with other text, that the bundle does not hold now gets a choice in the mapping review: a held template of the bundle for a new scheme, or a template of the target scheme in existing mode. Leaving out the units that need it stays a choice.
 
 **Acceptance criteria:**
