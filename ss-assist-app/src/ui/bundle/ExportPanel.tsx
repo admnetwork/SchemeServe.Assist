@@ -9,10 +9,10 @@ import type { BundleKind } from "../../domain/bundle/types";
 import { useDebug } from "../debug";
 import { plural } from "../text";
 import { EXPORT_KINDS, type ExportCut, type ExportDone, type ExportPlan, type ExportState, type PlanBatch } from "./useExport";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // What the panel gives to Read beside the version and the kinds (useExport, ExportExtras). Slice 10 Task 17.
 export type ReadExtras = { ratingFiles: string[]; picked: number[] };
-import { WorkingLine } from "../parts/WorkingLine";
 
 // The export panel of the open scheme, slice 7 Tasks 2, 3, 4, 5, and 13. The person picks the saved or the published
 // question set and the kinds, and Read reads them. The plan then shows the risk groups and the insurers to choose, the
@@ -308,6 +308,8 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
   const [ratingFiles, setRatingFiles] = useState<string[]>([]);
   const [picked, setPicked] = useState<number[]>([]);
   const [pickFilter, setPickFilter] = useState("");
+  // The count of file choices. Only the text of the last choice goes in ratingFiles.
+  const ratingChoice = useRef(0);
   const ratingFileId = useId();
   const pickId = useId();
   const busy = off || state.status === "reading";
@@ -336,9 +338,14 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
   // The extras of a read: the rating files and the picks go only with the Lookups kind.
   const extrasOf = (): ReadExtras => (kinds.includes("lookups") ? { ratingFiles, picked } : { ratingFiles: [], picked: [] });
 
-  // Read each rating file in the browser. A new choice of files replaces the earlier files.
+  // Read each rating file in the browser. A new choice of files replaces the earlier files. The text of an older choice
+  // that comes after a newer choice is dropped.
   const takeRatingFiles = (files: FileList | null) => {
-    void Promise.all([...(files ?? [])].map((file) => file.text())).then(setRatingFiles, () => setRatingFiles([]));
+    const choice = ++ratingChoice.current;
+    const keep = (texts: string[]) => {
+      if (choice === ratingChoice.current) setRatingFiles(texts);
+    };
+    void Promise.all([...(files ?? [])].map((file) => file.text())).then(keep, () => keep([]));
   };
 
   const togglePick = (id: number, on: boolean) => setPicked((current) => (on ? [...current.filter((item) => item !== id), id] : current.filter((item) => item !== id)));
@@ -422,6 +429,11 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
     if (on && kind === "rules") {
       next.add("endorsements");
       next.add("lookups");
+    }
+    // The rating files go only with Lookups. A clear of Lookups drops them, and drops a file read in progress.
+    if (!next.has("lookups")) {
+      ratingChoice.current += 1;
+      setRatingFiles([]);
     }
     setKinds(EXPORT_KINDS.filter((item) => next.has(item)));
   };
