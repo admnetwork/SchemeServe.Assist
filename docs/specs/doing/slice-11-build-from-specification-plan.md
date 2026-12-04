@@ -153,6 +153,8 @@ The load reads through the read queue of the bundle export. `LoadReview.ready` a
 
 #### Task 4: Load write and read-back
 
+Status: done. Merged to `main` on 2026-12-04. The step reads the library at `Confirm`, after an unknown outcome, and for the read-back. Each read must be complete. A short read stops the step, and Assist keeps nothing from it. An unexpected error keeps the rows locked and hides `Confirm`.
+
 **Description:** The proposal shows one step, "Create N endorsements", with each identifier and title. After `Confirm`, the step runner of slice 7 calls `createEndorsement` for each one, paced as slice 7 paces writes, under the run lock. The lost-save guard of `import-steps.ts:794-860` applies. Read the library once at the start. Stop on an endorsement of the same identifier and insurer that this run did not create. After an unknown outcome, read again by identifier. Then Assist reads the library back and compares the identifier, title, type, and body of each one. The result lists each created id and each failure.
 
 **Acceptance criteria:**
@@ -166,6 +168,8 @@ The load reads through the read queue of the bundle export. `LoadReview.ready` a
 - [ ] Manual check: Nic loads the file of Task 2 into a new scheme on dev and sees a clean read-back.
 
 **Note from the Task 3 review:** read the library again at `Confirm`, as the lost-save guard does. The review data can be stale.
+
+**Note from the Task 4 review:** the run lock is `assist.endorsement-load.<env>.<schemeId>`. The bundle import uses `assist.import-run.<env>.<bundleId>`. So a load in one tab and an import into the same scheme in another tab do not stop each other. Inside one tab, one run goes at a time. Decide whether both need one lock for each scheme. The load copies the failure text and the not-sent rule of `import-steps.ts`. Move both into one shared module after slice 10 merges.
 
 **Dependencies:** Task 3.
 **Files likely touched:** `src/ui/build/endorsement-steps.ts`, `src/ui/build/EndorsementLoad.tsx`, their tests.
