@@ -49,6 +49,13 @@ describe("readSpecification", () => {
     expect(result.text).toBe(text);
     expect(result.sections.map((section) => section.title)).toEqual(SPEC_TITLES);
     expect(result.sections.map((section) => section.text).join("")).toBe(text);
+    expect(result.startOnly).toBe(false);
+  });
+
+  it("notes a long text with no heading", async () => {
+    const text = "A plain line with no heading.\n".repeat(200);
+    const result = await readSpecification(noSend, new File([text], "spec.txt"), legacy);
+    expect(result).toMatchObject({ ok: true, startOnly: true, sections: [{ title: "Start", text }] });
   });
 
   it("reads a PDF with pdf.js in the browser, with no request", async () => {

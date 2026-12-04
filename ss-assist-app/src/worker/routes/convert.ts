@@ -34,6 +34,7 @@
 // convert, or when the text is over SUBMISSION_MAX_CHARACTERS. The route never cuts the text. 502 when the binding
 // throws. 503 when the binding has no toMarkdown.
 
+import { convertMarks, IMAGE_MARK } from "../../domain/ingest/convert-marks";
 import { characterCount, CONVERT_MAX_BYTES, CONVERT_MIME, SUBMISSION_MAX_CHARACTERS, type ConvertKind } from "../../domain/ingest/submission";
 import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
 import type { AiBinding } from "../model";
@@ -101,21 +102,12 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// A structural heading of the toMarkdown output: the file-name heading, "## Contents", "## Metadata", or "### Page N".
-const STRUCTURAL_HEADING = /^#{1,6}[ \t]+(submission\.(pdf|docx)|contents|metadata|page[ \t]+\d+)[ \t]*$/i;
-const METADATA_HEADING = /^#{1,6}[ \t]+metadata[ \t]*$/i;
-
 // True when the text has a letter or a digit outside the structural headings, the Metadata section, image marks, and
-// HTML comments. A file of scanned images gives no such text. The Metadata section runs from its heading to the next
-// heading.
+// HTML comments (convert-marks.ts). A file of scanned images gives no such text.
 function hasText(text: string): boolean {
-  let inMetadata = false;
-  const rest: string[] = [];
-  for (const line of text.replace(/<!--[\s\S]*?-->/g, "").split("\n")) {
-    if (/^#{1,6}[ \t]/.test(line)) inMetadata = METADATA_HEADING.test(line);
-    if (inMetadata || STRUCTURAL_HEADING.test(line)) continue;
-    rest.push(line.replace(/!\[[^\]]*\]\([^)]*\)/g, ""));
-  }
+  const lines = text.replace(/<!--[\s\S]*?-->/g, "").split("\n");
+  const marks = convertMarks(lines);
+  const rest = lines.filter((_, index) => !marks[index]).map((line) => line.replace(IMAGE_MARK, ""));
   return /[\p{L}\p{N}]/u.test(rest.join("\n"));
 }
 

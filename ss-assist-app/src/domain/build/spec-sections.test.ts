@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { pdfDataWithMetadata } from "../../../test/convert-fixtures";
 import { specDocxData, specMarkdown, SPEC_TITLES } from "../../../test/spec-fixture";
-import { specSections, type SpecSection } from "./spec-sections";
+import { specSections, startOnly, START_ONLY_NOTE_CHARACTERS, type SpecSection } from "./spec-sections";
 
 // Slice 11 Task 19: code splits the text of a specification into sections by heading. Each section is a source unit.
 // Synthetic text only.
@@ -96,5 +97,50 @@ describe("specSections", () => {
       expect(titles(text)).toEqual(SPEC_TITLES);
       expectEveryCharacterOnce(text, specSections(text));
     }
+  });
+  it("keeps a numbered list under heading 1 in its section, in each heading form", () => {
+    const list = ["1. Broker enters", "2. Broker gets a quote", "3. Broker binds"];
+    const forms = {
+      atx: ["## 1. Purpose", ...list, "## 2. Overview", "Text."],
+      bold: ["**1. Purpose**", ...list, "**2. Overview**", "Text."],
+      plain: ["1. Purpose", ...list.map((item) => `   ${item}`), "2. Overview", "Text."],
+    };
+    for (const lines of Object.values(forms)) {
+      const text = lines.join("\n");
+      expect(titles(text)).toEqual(["1. Purpose", "2. Overview"]);
+      expect(specSections(text)[0]!.text).toContain("3. Broker binds");
+      expectEveryCharacterOnce(text, specSections(text));
+    }
+  });
+
+  it("takes a plain list at the first column as headings when its numbers continue the outline (a known limit)", () => {
+    expect(titles(["1. Purpose", "1. Broker enters", "2. Broker gets a quote", "2. Overview"].join("\n"))).toEqual(["1. Purpose", "2. Broker gets a quote"]);
+  });
+
+  it("uses the # headings when no heading has a number", () => {
+    const text = "# submission.docx\n\n# Synthetic Specification\n\nIntro.\n\n## Purpose\n\nText one.\n\n## Overview\n\nText two.";
+    expect(titles(text)).toEqual(["Synthetic Specification", "Purpose", "Overview"]);
+    expect(specSections(text)[0]!.start).toBe(0);
+    expectEveryCharacterOnce(text, specSections(text));
+  });
+
+  it("accepts a no-break space after the number", () => {
+    expect(titles("1.\u00a0Purpose\ntext\n2.\u00a0\u00a0Wide\u00a0 title\ntext")).toEqual(["1. Purpose", "2. Wide title"]);
+  });
+
+  it("gives no Start for the Metadata section and the headings of the convert route", () => {
+    const text = pdfDataWithMetadata(["1. Purpose\nText one.\n2. Overview\nText two."]);
+    expect(titles(text)).toEqual(["1. Purpose", "2. Overview"]);
+    expect(specSections(text)[0]!.start).toBe(0);
+    expectEveryCharacterOnce(text, specSections(text));
+  });
+
+  it("notes a long text that gives only the section Start", () => {
+    const long = `${"A plain line with no heading.\n".repeat(Math.ceil(START_ONLY_NOTE_CHARACTERS / 20))}`;
+    expect(startOnly(long, specSections(long))).toBe(true);
+    const short = "A plain line with no heading.\n";
+    expect(startOnly(short, specSections(short))).toBe(false);
+    const numbered = `1. Purpose\n${long}`;
+    expect(startOnly(numbered, specSections(numbered))).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import type { FetchLike } from "../../client/auth";
-import { specSections, type SpecSection } from "../../domain/build/spec-sections";
+import { specSections, startOnly, type SpecSection } from "../../domain/build/spec-sections";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import { characterCount, convertKind, CONVERT_MAX_BYTES, SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
 import { convertFile, type ConvertRefusal } from "../ingest/convert-file";
@@ -12,14 +12,19 @@ import type { PdfJsLib } from "../ingest/pdf-text";
 // - A DOCX goes to the slice 5 convert route (convertFile). The request carries the bytes only, never the file name.
 // - A PDF goes to the slice 5 pdf.js reader (convertFile). It never leaves the browser. unread lists the pages that
 //   code could not read. Their text is not in the sections.
+// startOnly is true when a long text gives only the section Start. The UI shows SPEC_READ_TEXT.startOnly then.
 // The text and the sections go to React state only. Nothing is logged or stored.
+
+export const SPEC_READ_TEXT = {
+  startOnly: "Assist found no heading in this specification, so it is one section. Number the headings, such as \"1. Cover\", or mark them as headings.",
+} as const;
 
 export type SpecKind = "text" | "pdf" | "docx";
 
 export type SpecReadRefusal = ConvertRefusal | "empty";
 
 export type SpecReadResult =
-  | { ok: true; kind: SpecKind; text: string; sections: SpecSection[]; unread: UnreadPage[] }
+  | { ok: true; kind: SpecKind; text: string; sections: SpecSection[]; startOnly: boolean; unread: UnreadPage[] }
   | { ok: false; reason: SpecReadRefusal; unread?: UnreadPage[] };
 
 // The kind of a specification file, by its extension, or null.
@@ -47,5 +52,6 @@ export async function readSpecification(send: FetchLike, file: File, loadPdf: ()
   const read = await textOf(send, file, kind, loadPdf);
   if (!read.ok) return read;
   if (read.text.trim() === "") return { ok: false, reason: "empty" };
-  return { ok: true, kind, text: read.text, sections: specSections(read.text), unread: read.unread };
+  const sections = specSections(read.text);
+  return { ok: true, kind, text: read.text, sections, startOnly: startOnly(read.text, sections), unread: read.unread };
 }
