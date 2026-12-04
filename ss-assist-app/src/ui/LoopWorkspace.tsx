@@ -26,6 +26,7 @@ import { ConsequencesBlock } from "./case/Consequences";
 import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
 import { ExportPanel } from "./bundle/ExportPanel";
+import { EndorsementExport } from "./build/EndorsementExport";
 import { useExport } from "./bundle/useExport";
 import { useMapping } from "./bundle/useMapping";
 import { ImportPanel, IMPORT_TEXT, importReply, importSource, mappingReply, proposalReply } from "./bundle/ImportPanel";
@@ -680,6 +681,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         <ContextPart context={{ sources: [], notRead: [TEXT.notExported] }} />
       );
     proposal = (
+      <>
       <ExportPanel
         key={exportSubject.schemeId}
         name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
@@ -691,6 +693,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
         onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
       />
+      {/* Slice 11 Task 2: the endorsement file of the open scheme. It only reads, so it shows on every environment. */}
+      <EndorsementExport key={`endorsements-${exportSubject.schemeId}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} schemeId={exportSubject.schemeId} schemeName={exportSubject.name} off={compareOff} />
+      </>
     );
   } else if (view.kind === "import" && canImport) {
     // The import panel has no proposal yet. Context lists the loaded bundle by its id and counts, and the reads of the

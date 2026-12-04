@@ -129,10 +129,14 @@ describe("Export endorsements", () => {
     await panel().findByText(`Assist gave endorsements-live-${SCHEME_ID}.md with 3 endorsements.`);
 
     expect(downloads.map((item) => item.name)).toEqual([`endorsements-live-${SCHEME_ID}.md`]);
-    const file = readEndorsementFile(await textOf(downloads[0].blob));
+    const text = await textOf(downloads[0].blob);
+    expect(text).toContain("- Insurer: Any insurer");
+    expect(text).not.toMatch(/endorsementLibId|insurerId|schemeId/);
+    const file = readEndorsementFile(text);
     expect(file.header).toMatchObject({ schemeName: SCHEME_NAME, environment: "live" });
     expect(file.sections.map((section) => (section.ok ? [section.identifier, section.insurerName] : section.reason))).toEqual([
-      ["ANY001", "Any insurer"],
+      // The read gives null for "Any insurer" (insurer 0).
+      ["ANY001", null],
       ["SYN001", "Synth Insurer"],
       ["OTH001", "Other Insurer"],
     ]);
