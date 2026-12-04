@@ -35,7 +35,16 @@ export type ImportMapTarget = "existing";
 export type DoneBatch = { file: string; sha256: string };
 
 // `batches` is optional, so that a map of version 1 from before Task 12 still loads. The format stays version 1.
-export type ImportMap = { format: typeof IMPORT_MAP_FORMAT; bundleId: string; environment: EnvironmentName; entries: ImportMapEntry[]; batches?: DoneBatch[] };
+// `total` is the number of batch files in the manifest of the bundle (slice 2a Task 16). It is optional, so that a map
+// from before slice 2a still loads. A map with no total never says that an import did not finish.
+export type ImportMap = {
+  format: typeof IMPORT_MAP_FORMAT;
+  bundleId: string;
+  environment: EnvironmentName;
+  entries: ImportMapEntry[];
+  batches?: DoneBatch[];
+  total?: number;
+};
 
 // The part of Storage that the map uses. Each call can throw, for example in a private window.
 export type MapStorage = Pick<Storage, "getItem" | "setItem">;
@@ -46,6 +55,11 @@ const MAX_ID = 2_147_483_647;
 
 export function emptyImportMap(bundleId: string, environment: EnvironmentName): ImportMap {
   return { format: IMPORT_MAP_FORMAT, bundleId, environment, entries: [] };
+}
+
+// The map with the batch total of the bundle: the number of batch files in its manifest.
+export function withTotal(map: ImportMap, total: number): ImportMap {
+  return map.total === total ? map : { ...map, total };
 }
 
 export function entryOf(map: ImportMap, key: string): ImportMapEntry | undefined {
@@ -80,10 +94,11 @@ export function isBatchDone(map: ImportMap, batch: DoneBatch): boolean {
 
 // The stored map with the entries and the done batches of a loaded map added (Task 12: the person loads the downloaded
 // file in a new session). Undefined when the maps are of another bundle or environment, name another target for one
-// key, or name another hash for one batch file.
+// key, name another hash for one batch file, or give two different batch totals. A total in one map only is kept.
 export function mergeImportMaps(stored: ImportMap, loaded: ImportMap): ImportMap | undefined {
   if (stored.bundleId !== loaded.bundleId || stored.environment !== loaded.environment) return undefined;
-  let map = stored;
+  if (stored.total !== undefined && loaded.total !== undefined && stored.total !== loaded.total) return undefined;
+  let map = stored.total === undefined && loaded.total !== undefined ? withTotal(stored, loaded.total) : stored;
   try {
     for (const entry of loaded.entries) map = addEntry(map, entry);
     for (const batch of loaded.batches ?? []) map = addDoneBatch(map, batch);
@@ -181,8 +196,9 @@ export function parseImportMap(text: string): ImportMap | undefined {
   } catch {
     return undefined;
   }
-  if (!isObject(value) || !hasOnly(value, ["format", "bundleId", "environment", "entries"], ["batches"])) return undefined;
-  const { format, bundleId, environment, entries } = value;
+  if (!isObject(value) || !hasOnly(value, ["format", "bundleId", "environment", "entries"], ["batches", "total"])) return undefined;
+  const { format, bundleId, environment, entries, total } = value;
+  if (total !== undefined && !(typeof total === "number" && Number.isInteger(total) && total >= 1 && total <= MAX_ID)) return undefined;
   const batches = value.batches === undefined ? undefined : toBatches(value.batches);
   if (value.batches !== undefined && !batches) return undefined;
   if (!isObject(format) || format.name !== IMPORT_MAP_FORMAT.name || format.version !== IMPORT_MAP_FORMAT.version) return undefined;
@@ -195,7 +211,41 @@ export function parseImportMap(text: string): ImportMap | undefined {
     keys.add(entry.key);
     list.push(entry);
   }
-  return { format: IMPORT_MAP_FORMAT, bundleId, environment, entries: list, ...(batches ? { batches } : {}) };
+  return { format: IMPORT_MAP_FORMAT, bundleId, environment, entries: list, ...(batches ? { batches } : {}), ...(total !== undefined ? { total } : {}) };
+}
+
+// An import of the open scheme that did not finish (slice 2a Task 16): its bundle, its done batches, and its total.
+export type IncompleteImport = { bundleId: string; done: number; total: number };
+
+// The part of Storage that the scan uses. A storage that cannot list its keys gives no result.
+export type ScanStorage = Pick<Storage, "getItem"> & Partial<Pick<Storage, "length" | "key">>;
+
+// Each import map of this environment in browser storage that has a scheme entry with the target id of the open scheme,
+// a batch total, and fewer done batches than the total. The rules view knows the scheme id, not the bundle id, so it
+// scans every key of this environment. A map with no total, or one that does not parse, gives nothing.
+export function incompleteImports(storage: ScanStorage | null, environment: EnvironmentName, schemeId: number): IncompleteImport[] {
+  if (!storage || typeof storage.key !== "function") return [];
+  const prefix = `assist.import-map.${environment}.`;
+  const found: IncompleteImport[] = [];
+  try {
+    const count = storage.length ?? 0;
+    const keys: string[] = [];
+    for (let at = 0; at < count; at += 1) {
+      const key = storage.key(at);
+      if (key !== null && key.startsWith(prefix)) keys.push(key);
+    }
+    for (const key of keys.sort()) {
+      const text = storage.getItem(key);
+      const map = text === null ? undefined : parseImportMap(text);
+      if (!map || map.environment !== environment || importMapStorageKey(map.bundleId, environment) !== key || map.total === undefined) continue;
+      if (!map.entries.some((entry) => entry.idKind === "scheme" && entry.targetId === schemeId)) continue;
+      const done = map.batches?.length ?? 0;
+      if (done < map.total) found.push({ bundleId: map.bundleId, done, total: map.total });
+    }
+  } catch {
+    return [];
+  }
+  return found;
 }
 
 // The map as a file to download. A later session on another machine can load it (Task 12).

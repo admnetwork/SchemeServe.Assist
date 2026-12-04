@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import type { IncompleteImport } from "../../domain/bundle/import-map";
 import { runRuleChecks, warningCount, warningsByRule, warningsOnRules } from "../../domain/checks/rules/run-rule-checks";
 import { formulaCount } from "../../domain/rules/formula-words";
 import { DEFAULT_RULES_VIEW_STATE, revealRule, type RulesViewState } from "../../domain/rules/filter";
@@ -48,6 +49,23 @@ export function summaryLine(data: RulesData, warnings: number): string {
   return notRead === 0 ? text : `${text} ${plural(notRead, "rule", "rules")} not read.`;
 }
 
+// Slice 2a Task 16: the note when the import map of this environment shows that an import of the open scheme did not
+// finish. The rules view counts the rules that are on the scheme, so rules of a batch that did not run are not in it.
+export function IMPORT_NOTE_TEXT(imports: readonly IncompleteImport[]): string {
+  const counts = imports.map(({ done, total }) => `${done} of ${plural(total, "batch", "batches")} done`).join(", ");
+  const lead = imports.length === 1 ? "The import of this scheme did not finish" : `${imports.length} imports of this scheme did not finish`;
+  return `${lead}: ${counts}. Some rules may be missing, so the warnings may be incomplete.`;
+}
+
+function ImportNote({ imports }: { imports?: readonly IncompleteImport[] }) {
+  if (!imports || imports.length === 0) return null;
+  return (
+    <p className="rules-tab__summary rules-import-note" role="note">
+      {IMPORT_NOTE_TEXT(imports)}
+    </p>
+  );
+}
+
 // The measure of the formula subset. It shows only when the scheme has a Formula condition.
 export function formulaCountLine(data: RulesData): string | null {
   const count = formulaCount(data.rules);
@@ -60,16 +78,19 @@ function RulesTab({
   state,
   onStateChange,
   comparison,
+  incompleteImports,
 }: {
   data: RulesData;
   warnings: number;
   state: RulesViewState;
   onStateChange: (state: RulesViewState) => void;
   comparison?: ReactNode;
+  incompleteImports?: readonly IncompleteImport[];
 }) {
   const formulas = useMemo(() => formulaCountLine(data), [data]);
   return (
     <div className="rules-tab">
+      <ImportNote imports={incompleteImports} />
       <p className="rules-tab__summary">{summaryLine(data, warnings)}</p>
       {formulas !== null && <p className="rules-tab__summary">{formulas}</p>}
       {comparison}
@@ -115,16 +136,19 @@ function ReadingsTable() {
 }
 
 // test is the content of the Test on a case tab. LoopWorkspace gives it, because the case also shows in the subject bar.
+// incompleteImports lists each import of the scheme on this environment that did not finish (slice 2a Task 16).
 export function RulesColumn({
   data,
   test,
   action,
   onActionDone,
+  incompleteImports,
 }: {
   data: RulesData;
   test?: ReactNode;
   action?: RulesAction;
   onActionDone?: (seq: number) => void;
+  incompleteImports?: readonly IncompleteImport[];
 }) {
   const [tab, setTab] = useState<TabId>("rules");
   const { debug } = useDebug();
@@ -248,12 +272,18 @@ export function RulesColumn({
               warnings={warnings}
               state={view}
               onStateChange={changeView}
+              incompleteImports={incompleteImports}
               comparison={
                 shownComparison && <ComparisonGroup comparison={shownComparison} onOpenRule={openRule} onClose={() => setComparison(null)} />
               }
             />
           )}
-          {tab === "warnings" && <WarningsTab results={results} onOpenRule={openRule} focusCheck={focusCheck} />}
+          {tab === "warnings" && (
+            <>
+              <ImportNote imports={incompleteImports} />
+              <WarningsTab results={results} onOpenRule={openRule} focusCheck={focusCheck} />
+            </>
+          )}
           {tab === "test" && test}
         </RuleMarksProvider>
       </div>

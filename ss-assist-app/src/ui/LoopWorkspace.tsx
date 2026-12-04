@@ -54,6 +54,7 @@ import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import { RuleTest } from "./rules/RuleTest";
 import { RulesColumn } from "./rules/RulesColumn";
+import { incompleteImports } from "../domain/bundle/import-map";
 import { useRules } from "./rules/useRules";
 import { testChoices } from "./rules/rules-request";
 import { useRulesRequest } from "./rules/useRulesRequest";
@@ -229,6 +230,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     }
   }, [storage]);
   const importRun = useImportRun({ session, fetch, confirmer, storage: mapStorage });
+  // Slice 2a Task 16: each import of the open scheme on this environment that did not finish, from the import maps in
+  // browser storage. The scan runs again for each open of the scheme and after each change of the import map.
+  const rulesSchemeId = rules.data?.scheme.schemeId;
+  const rulesOpenId = rules.data?.scheme.openId;
+  const incomplete = useMemo(
+    () => (rulesSchemeId === undefined ? [] : incompleteImports(mapStorage, environment, rulesSchemeId)),
+    // rulesOpenId and importRun.map are not read here. Each change of them means that the stored maps may differ.
+    [mapStorage, environment, rulesSchemeId, rulesOpenId, importRun.map],
+  );
   // The existing target scheme of an import (slice 10 Task 4). It reads the target with GET only, into React state.
   const targetChooser = useTargetScheme({ session, fetch });
   // The loaded bundle and its mappings go when the person leaves the import view.
@@ -837,7 +847,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         onOpenScheme={(schemeId, name) => void openSchemeRules(schemeId, name)}
       />
     );
-    proposal = <RulesColumn data={rules.data} test={test} action={requests.action} onActionDone={requests.actionDone} />;
+    proposal = (
+      <RulesColumn data={rules.data} test={test} action={requests.action} onActionDone={requests.actionDone} incompleteImports={incomplete} />
+    );
     contextRail = { sources: sources.length, notRead: notRead.length };
   } else if (shown && statusChange.isStatusProposal(shown.proposal.id)) {
     // A status proposal, artboards C04 and C05. Context is the open case. After a run it shows the case read again.

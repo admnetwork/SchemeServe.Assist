@@ -29,7 +29,7 @@ import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "../../domain/bundle/template-type";
 import { bundleRiskGroupIds, mapTemplateFile, templateIdNotes } from "../../domain/bundle/template-ids";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
-import { addDoneBatch, addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
+import { addDoneBatch, addEntry, entryOf, withTotal, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
@@ -422,6 +422,9 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // The items to create again leave the map first, so that their create goes through every check of a create.
   const again = only ? new Set([...only, ...stale]) : undefined;
   let prepared: ImportMap = again ? { ...input.map, entries: input.map.entries.filter(({ key }) => !again.has(key)) } : input.map;
+  // Slice 2a Task 16: the map records the batch total of the bundle, so that the rules view can say when the import of
+  // the scheme did not finish. The map saves it with its next change.
+  prepared = withTotal(prepared, manifest.batches.length);
   // Slice 10 Task 4: the existing scheme that the person picked joins the map before step 1, as matched with target
   // "existing". A map that names another scheme for the bundle stops the run before any write.
   if (plan.later?.existing) {
