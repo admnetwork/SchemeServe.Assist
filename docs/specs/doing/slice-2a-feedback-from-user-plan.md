@@ -42,7 +42,7 @@ Slice 2a builds in the phase order of the spec:
 - **The model gets no columns and no earlier proposal.** `curatedContext` (`context.ts:87-111`) sends every page and question, with no columns. The act body is `task, request, context` (`act.ts:461-462`). A new field changes the E1 prompt hash (`prompts/one-change.ts:1-6`, `eval/runner.ts:272`). So E1 runs again after Tasks 2, 3, and 9.
 - **Many changes live in an in-memory queue.** `send` presents change 1 (`useSchemeEdit.ts:454-467`). `presentOne` keeps the rest (`:342-353`). `afterRun` applies the next change with the first request's context (`:547-610`). No list of all changes exists.
 - **The history lines name no question.** `ORDER_TEXT.saved` (`change-order.ts:17`). `Conversation.tsx:13-33` renders a flat list.
-- **The context after a save is the save response.** `replaceBase` (`useOpenScheme.ts:432-442`) sets the base. Assist sends no new GET. Each proposal shows the counts of its own base (`LoopWorkspace.tsx:423`). The cause of James's stale counts is not confirmed. Task 8 finds it first.
+- **The context after a save is the save response.** `replaceBase` (`useOpenScheme.ts:432-442`) sets the base. Assist sends no new GET. Each proposal shows the counts of its own base (`LoopWorkspace.tsx:423`). The cause of James's stale counts is not known. Task 8 finds it first.
 - **A timer exists.** `WorkingLine` shows the seconds (`parts/WorkingLine.tsx:17-21`). It counts from its mount, so it resets on a remount. A timeout has no error kind of its own (`model.ts:301-312`).
 - **The two document rules check compares scopes only.** `scopesOverlap` (`run-order.ts:37-41`) checks the insurer and the record type. Each condition has `conditionTypeName`, `operator`, `testValue`, and `parameters` (`rules/types.ts:46-53`). `ALL_CONDITIONS` (`readings.ts:158-167`) says that a rule fires only when every condition is true.
 - **The import map cannot show "not complete".** It holds the done batches, not the total (`import-map.ts:97-99`). The rules view knows the scheme id, not the bundle id.
@@ -54,8 +54,8 @@ Slice 2a builds in the phase order of the spec:
 ## Architecture decisions
 
 - **Coverage is code, not model.** `src/domain/change/coverage.ts` finds the matches of a request kind in the set. The model plans the changes. Code compares the two and lists each match that the plan does not cover. A model claim of "none" never hides a match.
-- **One new op, `update-column`.** It names the question `formName` and the column `formName`. Fields: `controlType` (not to or from a multi-row, load, or discount type), `required`, `helpText`, `infoText`, the three quote-type flags, and `text` (Nic, 2026-12-04). A `text` change is refused for a column with no form name, and the apply always sends the column's form name, so a text change never renames a column.
-- **Each change stays one Confirm.** The list of planned changes is read-only.
+- **One new op, `update-column`.** It names the question `formName` and the column `formName`. Fields: `controlType` (not to or from a multi-row, load, or discount type), `required`, `helpText`, `infoText`, the three quote-type flags, and `text` (Nic, 2026-12-04). A `text` change is refused for a column with no form name. The apply always sends the column's form name, so a text change never renames a column.
+- **Each change stays one `Confirm`.** The list of planned changes is read-only.
 - **The previous proposal record is names only.** Request text, the changed names (question or `<question>_<column>`), and the coverage list. No answer and no case data.
 - **The import map gets an optional `total` per bundle.** The format stays version 1. The rules view scans the keys of this environment for a scheme entry with the target id.
 - **The cookie is read again only for GETs.** A write keeps "unauthorized-after-send", because its result is not known.
@@ -126,7 +126,7 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `20e219f6` before
 
 #### Task 4: Column diff and read-back
 
-**Description:** Add a column level to the diff, so each changed column field is its own entry. The read-back compares the changed column, with the existing allowances, and an allowance for a column lookup that reads back as FileLookup. Remove the "Slice 2 does not change columns" notes.
+**Description:** Add a column level to the diff, so each changed column field is its own entry. The read-back compares the changed column, with the existing allowances, and an allowance for a column lookup that reads back as FileLookup. Delete the "Slice 2 does not change columns" notes.
 
 **Acceptance criteria:**
 - [ ] The diff shows one entry for each changed column field, with before and after from the record.
@@ -136,7 +136,7 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `20e219f6` before
 
 **Verification:**
 - [ ] `diff.test.ts` and `read-back.test.ts` column cases.
-- [ ] Manual check on dev: change one multi-page column to Text, Confirm, and see the read-back pass.
+- [ ] Manual check on dev: change one multi-page column to Text, `Confirm`, and see the read-back pass.
 
 **Dependencies:** Task 3
 **Files likely touched:** `src/domain/change/diff.ts`, `read-back.ts`, `src/ui/StepDiff.tsx`
@@ -166,14 +166,14 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `20e219f6` before
 
 #### Task 6: The list of planned changes
 
-Status: done. Merged to `main` on 2026-12-04, last code commit `8169e931` before the rebase. The builder is in `src/ui/planned-changes.ts`. Open from the review: a test that a read-back that differs leaves the row as the current change, and the insurer name on a current or saved add-insurer row.
+Status: done. Merged to `main` on 2026-12-04, last code commit `8169e931` before the rebase. The builder is in `src/ui/planned-changes.ts`. Two review points stay open. A test must show that a read-back that differs leaves the row as the current change. A current or saved add-insurer row must show the insurer name.
 
-**Description:** When a request gives more than one change, the proposal shows all planned changes above the current change, grouped by page. Each row opens to show its before and after. Rows that are done show as saved. Confirm writes only the current change.
+**Description:** When a request gives more than one change, the proposal shows all planned changes above the current change, grouped by page. Each row opens to show its before and after. Rows that are done show as saved. `Confirm` writes only the current change.
 
 **Acceptance criteria:**
 - [ ] The list shows every change of the queue, grouped by page.
 - [ ] The current change is marked. Saved changes are marked.
-- [ ] The list has no Confirm or write action.
+- [ ] The list has no `Confirm` or write action.
 
 **Verification:**
 - [ ] `changes-in-order.test.tsx`: grouping, marks, no write action.
@@ -184,7 +184,7 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `8169e931` before
 
 #### Task 7: History lines and folding
 
-**Description:** Each saved line names the question or column, its label, the page, and the change. Example: "Saved change 15 of 16: `PackageAdjustmentYN` on Commercial Adjustments, Yes/No to Text." The conversation shows the latest line of a request and folds the older lines.
+**Description:** Each saved line names the question or column, its label, the page, and the change. The conversation shows the latest line of a request and folds the older lines. An example of a saved line: "Saved change 15 of 16: `PackageAdjustmentYN` on Commercial Adjustments, Yes/No to Text."
 
 **Acceptance criteria:**
 - [ ] Each saved line holds the form name, the page, and the field change.
@@ -216,7 +216,7 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `8169e931` before
 
 #### Task 9: The record of the previous proposal
 
-**Description:** The act body gets an optional `previous` field: the request text, the changed names, and the coverage list of the last proposal on the same subject. The Worker checks its size and keys. The prompt tells the model how to use it. Update the prompt hash and run E1 with a follow-up case: "you missed the ones on page MP".
+**Description:** The act body gets an optional `previous` field. It holds the request text, the changed names, and the coverage list of the last proposal on the same subject. The Worker checks its size and keys. The prompt tells the model how to use it. Update the prompt hash and run E1 with a follow-up case: "you missed the ones on page MP".
 
 **Acceptance criteria:**
 - [ ] `previous` holds names only. A test proves that no answer or case field can enter it.
@@ -232,7 +232,7 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `8169e931` before
 
 #### Task 10: Model time
 
-**Description:** The timer counts from the send and survives a remount. A stop near the platform limit (about 235 s) gets its own error kind and message: the request took too long, and a narrower request can help, for example one page.
+**Description:** The timer counts from the send and survives a remount. A stop near the platform limit (about 235 s) gets its own error kind and message. The message says that the request took too long, and that a narrower request can help, for example one page.
 
 **Acceptance criteria:**
 - [ ] The timer does not reset on a remount.
@@ -248,7 +248,7 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `8169e931` before
 #### Checkpoint B: after Tasks 6 to 10
 
 - [ ] Tests pass. Build passes. E1 results recorded.
-- [ ] Nic runs a 10-change request on dev: he sees the list, the named history lines, the fresh counts, and a working follow-up request.
+- [ ] Nic runs a 10-change request on dev. He sees the list, the named history lines, the fresh counts, and a working follow-up request.
 
 ### Phase E: session and layout
 
@@ -305,6 +305,8 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `63bc5592` before
 
 #### Task 14: Height and divider
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `320f9105` before the rebase. The class `app--workspace` replaces the `:has()` selector. Nic must still check the window height in Safari at James's window size, with and without the alert bars.
+
 **Description:** Make the workspace fill the window without `:has()`, or with a fallback. Make the divider visible, with a handle, at rest.
 
 **Acceptance criteria:**
@@ -327,7 +329,7 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `63bc5592` before
 
 #### Task 15: Two document rules compare conditions
 
-Status: done. Merged to `main` on 2026-12-04, last code commit `4c9261f4` before the rebase. Nic's decisions (2026-12-04): a pass needs GET /rules/{id} to confirm that the deciding conditions are live, because the list holds deleted conditions. Rules run in order, so a pass also needs no rule in the scheme with an action that can change the answer (`src/domain/rules/answer-changers.ts`). A rule that does not parse stops a pass. Open: the action type of Ben's rule that clears and sets an answer, for the safe list.
+Status: done. Merged to `main` on 2026-12-04, last code commit `4c9261f4` before the rebase. Nic's decisions (2026-12-04): a pass needs GET /rules/{id} to show that the deciding conditions are live, because the list also holds deleted conditions. Rules run in order, so a pass also needs no rule in the scheme with an action that can change the answer (`src/domain/rules/answer-changers.ts`). A rule that does not parse stops a pass. Open: the action type of Ben's rule that clears and sets an answer, for the safe list.
 
 **Description:** Two rules cannot both fire when each has a Get Answer condition with `Equal_To` on the same question and a different fixed value. Mark such a pair as passed. A Formula condition that `parseFormula` reads as a plain equal test counts the same way. Any other pair keeps the warning.
 
@@ -417,7 +419,7 @@ Task 22 waits for the Assist Clarity project. It can run after Task 21.
 
 #### Task 20: R9 evidence
 
-**Description:** Add the new evidence to [R9](../../core-issues/r9-rules-list-deleted-children.md): the export reads each rule by id (`src/ui/bundle/useExport.ts:399`), 137 rules took more than 3 minutes with rate limits, and some DOA schemes have about 2,000 rules. Run `tools/favro_sync.py --apply` if the card text changes.
+**Description:** Add the new evidence to [R9](../../core-issues/r9-rules-list-deleted-children.md): the export reads each rule by id (`src/ui/bundle/useExport.ts:399`). 137 rules took more than 3 minutes with rate limits. Some DOA schemes have about 2,000 rules. Run `tools/favro_sync.py --apply` if the card text changes.
 
 **Acceptance criteria:**
 - [ ] R9 holds the evidence and the gain of a fix.
@@ -433,13 +435,13 @@ Task 22 waits for the Assist Clarity project. It can run after Task 21.
 
 **Description:** Update the slice 2a row of the brief to done, move the spec and plan to `docs/specs/done/`, and record the E1 results.
 
-**Dependencies:** Task 1, Task 2, Task 3, Task 4, Task 5, Task 6, Task 7, Task 8, Task 9, Task 10, Task 11, Task 12, Task 13, Task 14, Task 15, Task 16, Task 17, Task 18, Task 19, Task 20
+**Dependencies:** Tasks 1 to 20
 **Files likely touched:** `docs/rewrite-brief.md`, `docs/specs/`
 **Estimated scope:** Small
 
 #### Task 22: Switch to the Assist Clarity project
 
-**Description:** Nic creates the Assist Clarity project (expected 2026-12-08) and gives the project id of each environment. Set `CLARITY_PROJECT_ID` in `[env.dev.vars]` first, then in `[env.labs.vars]` for the labs release. Remove the frontend id from `.dev.vars` (Nic) and drop the `app=assist-local` tag if the Assist project makes it unnecessary.
+**Description:** Nic creates the Assist Clarity project (expected 2026-12-08) and gives the project id of each environment. Set `CLARITY_PROJECT_ID` in `[env.dev.vars]` first, then in `[env.labs.vars]` for the labs release. Delete the frontend id from `.dev.vars` (Nic) and drop the `app=assist-local` tag if the Assist project makes it unnecessary.
 
 **Acceptance criteria:**
 - [ ] Dev records to the Assist project, with masked panels.
