@@ -540,7 +540,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
         // The risk group comes from the saved set, which Publish turns into a record with an id. With no question-set
         // unit, nothing creates the risk group. The key names no unit, so the unit that needs it
         // is left out, as for a held endorsement or lookup with no record.
-        // In existing mode the question set does not change, so nothing creates a risk group. Task 6 maps it by name.
+        // In existing mode the question set does not change, so nothing creates a risk group. The review maps it to a
+        // risk group of the target scheme (Task 6, risk-group-map.ts), so it is not in the create state there.
         return questionSetUnit && !existing ? planUnitKey(questionSetUnit.unit) : laterPublish ? "later-publish" : "question-set:absent";
       default:
         return undefined;
@@ -609,7 +610,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
           const creator = creatorOf(mapping);
           // An item that no unit of this plan creates and that the import map has comes from an earlier run (Task 12).
           if (creator !== undefined && !units.has(creator) && inMap(key)) return [];
-          // In existing mode nothing creates a risk group. The reason names it (Task 6 maps it by name).
+          // In existing mode nothing creates a risk group. A review without the risk groups of the target scheme leaves
+          // it in the create state, and the reason names it.
           const reason = existing && mapping.idKind === "risk-group" ? { reason: TARGET_TEXT.riskGroupNotMapped(mapping.name || String(mapping.sourceId)) } : {};
           return creator !== undefined && creator !== unit.key ? [{ key: creator, label: units.get(creator)?.label ?? mappingLabel(mapping), ...reason }] : [];
         }),

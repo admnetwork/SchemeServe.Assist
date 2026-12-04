@@ -2,6 +2,7 @@ import type { EnvironmentName } from "../environments";
 import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../rules/document-actions";
 import { endorsementRecordTitle } from "./endorsement-label";
 import { ENDORSEMENT_ACTIONS } from "./rules";
+import { pickedRiskGroup, riskGroupByName } from "./risk-group-map";
 import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "./scheme";
 import { CORE_SET_IDS } from "./slots";
 import { clearUnheldTemplates, unheldTemplateIds } from "./unheld-templates";
@@ -57,6 +58,9 @@ export type MappingTarget = {
   lookupColumns: ReadonlyMap<number, readonly unknown[] | "unread">;
   // The type table of the target, or undefined when Assist does not know it.
   types: readonly TargetType[] | undefined;
+  // Slice 10 Task 6: the risk groups of the existing target scheme, read in this session. Set only in existing mode. A
+  // risk group of the bundle then maps by exact name to one of them, or to the person's pick (risk-group-map.ts).
+  riskGroups?: readonly TargetItem[];
 };
 
 // - matched: the id has a target id.
@@ -703,13 +707,16 @@ function usedTarget(mapping: Mapping, chosen: TargetItem, target: MappingTarget)
     case "primary-category":
     case "secondary-category":
       return { id: chosen.id, name: chosen.name };
+    case "risk-group":
+      return pickedRiskGroup(chosen, target.riskGroups);
     default:
       return undefined;
   }
 }
 
 // One mapping with the choice of the person. A choice that is not allowed leaves the mapping as the names gave it.
-export function reviewMapping(mapping: Mapping, choice: MappingChoice | undefined, target: MappingTarget): ReviewedMapping {
+export function reviewMapping(given: Mapping, choice: MappingChoice | undefined, target: MappingTarget): ReviewedMapping {
+  const mapping = given.idKind === "risk-group" && target.riskGroups ? riskGroupByName(given, target.riskGroups) : given;
   const plain: ReviewedMapping = {
     ...mapping,
     byName: mapping.state,

@@ -324,7 +324,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
           <CategoryInput mapping={mapping} environment={environment} onChoose={onChoose} />
         </div>
       )}
-      {(mapping.idKind === "condition-type" || mapping.idKind === "action-type") && mapping.choice && (
+      {(mapping.idKind === "condition-type" || mapping.idKind === "action-type" || mapping.idKind === "risk-group") && mapping.choice && (
         <div className="export-row">
           <button type="button" className="small-button" onClick={() => onChoose(mapping.key, undefined)}>
             Undo

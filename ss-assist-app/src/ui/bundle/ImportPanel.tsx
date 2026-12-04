@@ -14,7 +14,8 @@ import { SETTINGS_ACCESS_TEXT, settingsChoiceNeeded } from "../../domain/bundle/
 import { existingTargetOf, isExistingTarget } from "../../domain/bundle/target-scheme";
 import { TargetChoice, type TargetMode } from "./TargetChoice";
 import type { TargetChooser } from "./useTargetScheme";
-import { bundleRecords, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
+import { bundleRecords, reviewMappings, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
+import { riskGroupItems } from "../../domain/bundle/risk-group-map";
 import { validateProposal } from "../../domain/validate-proposal";
 import { IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
 import { blockedText, MappingReview } from "./MappingReview";
@@ -294,7 +295,15 @@ function MapFileLoad({ onLoad, note }: { onLoad: (file: File) => void; note: { o
   );
 }
 
-type MapProps = { mapping: MappingRead; review: Review | undefined; onMap: () => void; onChoose: (key: string, choice: MappingChoice | undefined) => void };
+// choices: the person's choices of the review (slice 10 Task 6). In existing mode the panel reviews the mappings again
+// with the risk groups of the target scheme. Without it, the panel shows the review as given.
+type MapProps = {
+  mapping: MappingRead;
+  review: Review | undefined;
+  choices?: ReadonlyMap<string, MappingChoice>;
+  onMap: () => void;
+  onChoose: (key: string, choice: MappingChoice | undefined) => void;
+};
 
 // Slice 10 Task 3: the role check at load. `count` is the number of scheme settings that need the person's choice.
 type SettingsChoice = { count: number; chosen: boolean; onChoose: (chosen: boolean) => void };
@@ -488,7 +497,7 @@ export type ImportPanelProps = {
   target?: Pick<TargetChooser, "search" | "read" | "find" | "readScheme">;
 } & MapProps;
 
-export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose, accountId = "", onBuilt, runner, settingsReadable = false, onLoadMap, target }: ImportPanelProps) {
+export function ImportPanel({ environment, state, onLoad, mapping, review: given, choices, onMap, onChoose, accountId = "", onBuilt, runner, settingsReadable = false, onLoadMap, target }: ImportPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -555,6 +564,12 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
     if (fixedId !== undefined && readScheme && targetRead?.schemeId !== fixedId) void readScheme(fixedId);
   }, [fixedId, readScheme, targetRead?.schemeId]);
   const targetScheme = existingMode && targetRead?.status === "ready" && (fixedId === undefined || targetRead.schemeId === fixedId) ? targetRead.target : undefined;
+  // Slice 10 Task 6: in existing mode each risk group maps by exact name to a risk group of the target scheme, or to
+  // the person's pick (risk-group-map.ts).
+  const review = useMemo(
+    () => (given && choices && targetScheme && mapping.status === "ready" ? reviewMappings(mapping.mappings, choices, { ...mapping.target, riskGroups: riskGroupItems(targetScheme) }) : given),
+    [given, choices, targetScheme, mapping],
+  );
   // In existing mode the mapping review offers only the insurers of the target scheme for an insurer (Part A).
   const reviewInsurers = mapping.status === "ready" ? (targetScheme ? mapping.target.insurers.filter(({ id }) => targetScheme.insurers.includes(id)) : mapping.target.insurers) : [];
   // Review R3: a later batch keeps the insurers of the scheme of the map, which the runner reads from the target. In

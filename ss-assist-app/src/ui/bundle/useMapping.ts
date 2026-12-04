@@ -232,7 +232,7 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
     }
   }, [review, read.status, session, queue, setColumns]);
 
-  return { read, review, map, choose, clear };
+  return { read, review, choices, map, choose, clear };
 }
 
 export type Mapper = ReturnType<typeof useMapping>;
