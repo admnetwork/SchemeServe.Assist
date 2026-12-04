@@ -1,9 +1,12 @@
 /* The workspace panels. Colours come only from tokens.css.
    Widths of the conversation and context panels come from Workspace.tsx through the CSSOM. */
 
-/* Each panel scrolls on its own, so the app takes the full height. */
-.app:has(> .workspace) {
-  height: 100%;
+/* Each panel scrolls on its own, so the app takes the window height. App.tsx sets the class with the workspace.
+   A class, not a :has selector, so that the rule does not depend on the browser version (slice 2a, task 14).
+   100dvh follows the visible window in Safari. A browser without dvh keeps 100vh. */
+.app--workspace {
+  height: 100vh;
+  height: 100dvh;
 }
 
 .workspace-alert {
@@ -190,6 +193,22 @@
 
 .divider:hover .divider__grip {
   background: var(--border-soft);
+}
+
+/* The handle shows at rest, so that people see that the panels change size (slice 2a, task 14).
+   It is centred on the 1px line. --muted keeps 3:1 or more on --surface in both themes. */
+.divider__handle {
+  position: absolute;
+  top: 50%;
+  left: -5px;
+  width: 9px;
+  height: 32px;
+  box-sizing: border-box;
+  transform: translateY(-50%);
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: linear-gradient(var(--muted), var(--muted)) center / 1px 14px no-repeat, var(--surface);
+  pointer-events: none;
 }
 
 /* --selected keeps 3:1 or more on --surface in both themes, as tokens.css notes. */

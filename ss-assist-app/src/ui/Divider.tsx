@@ -84,6 +84,7 @@ export function Divider({ label, controls, value, min, max, onChange, onCommit }
       onKeyDown={keyDown}
     >
       <span className="divider__grip" aria-hidden="true" />
+      <span className="divider__handle" aria-hidden="true" />
     </div>
   );
 }

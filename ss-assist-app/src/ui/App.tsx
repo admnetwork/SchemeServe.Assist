@@ -235,7 +235,7 @@ export function App({ fetch, page }: AppProps = {}) {
     if (view.kind === "workspace") {
       const identity = view.session.identity;
       return (
-        <div className="app">
+        <div className="app app--workspace">
           <TopBar
             identity={identity}
             userName={user.status === "ready" ? user.name : undefined}
