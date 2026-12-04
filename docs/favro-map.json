@@ -1590,7 +1590,7 @@
  },
  "task:slice-2a-feedback-from-user-plan.md#7": {
   "cardId": "7f0d3990184ea49f0a6c67da",
-  "column": null,
+  "column": "done",
   "deps": [],
   "hash": "4e56b8b9d953d611",
   "path": "docs/specs/doing/slice-2a-feedback-from-user-plan.md",

@@ -186,6 +186,8 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `8169e931` before
 
 #### Task 7: History lines and folding
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `9b69cbbe` before the rebase. Deferred: clear the last saved lines in memory when a queue retires. Add a test that a request with one change gets no saved line.
+
 **Description:** Each saved line names the question or column, its label, the page, and the change. The conversation shows the latest line of a request and folds the older lines. An example of a saved line: "Saved change 15 of 16: `PackageAdjustmentYN` on Commercial Adjustments, Yes/No to Text."
 
 **Acceptance criteria:**
