@@ -414,6 +414,8 @@ Task 22 waits for the Assist Clarity project. It can run after Task 21.
 
 #### Task 19: Clarity
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `bca0c397` before the rebase. The Worker gives the id in the session answer, only after the access check. The tags are `masterAccountId`, `userId`, `accessGroup`, `masterUrl`, and `app=assist-local` on a local host. When an id is set, the Worker CSP allows `https://*.clarity.ms` and `https://c.bing.com` for scripts, images, and connections, as the Microsoft Clarity CSP page says. The manual checks are still open.
+
 **Description:** Add `@microsoft/clarity` 1.0.2. The Worker gives the project id from the var `CLARITY_PROJECT_ID`. No id means off. This task sets no id in `wrangler.toml`, so a deploy to dev stays off until Task 22. For the local test, Nic puts the project id of the SchemeServe frontend in the git-ignored `.dev.vars`. The agent does not read that file. Each local session gets the tag `app=assist-local`, so the frontend team can filter it out. After the access check passes, call `init`, `consentV2` (ad storage denied, analytics storage granted), `identify` with the user id, and the tags of the SchemeServe frontend. Mark the context, the proposal, the ingestion views, and the conversation with `data-clarity-mask="true"`.
 
 **Acceptance criteria:**
