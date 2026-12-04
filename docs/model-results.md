@@ -76,7 +76,7 @@ Cost is not computed here. The run used about 86,000 tokens in and 5,500 tokens 
 
 1. **Three methods are correct on every case.** `json`, and `response_format` with strict on or off, give 30 of 30 on each measure.
 2. **`tools` with strict off sends the wrong shape.** The model chooses the right change. But it sends each nested object as JSON text, for example an `option` value of `"{\"key\": ...}"`, and each boolean as the text `"true"` or `"false"`. So every add and every add-option reply fails the parse. Only the flat replies pass: the text updates and the duplicates. The `tools` method also sends about 50% more input tokens, because the schema goes in the tool definition as well.
-3. **`tools` with strict on does not finish.** 6 of 12 calls stopped at the provider limit of about 235 s with `unavailable`, on different cases, in two separate runs. The other configurations ran in the same period with no error. So the platform was available, and the hang comes from this configuration. The run was stopped after 12 calls to save time and cost. It can resume from case 6.
+3. **`tools` with strict on does not finish.** 6 of 12 calls stopped at the provider limit of about 235 s with `unavailable`. They stopped on different cases, in two separate runs. The other configurations ran in the same period with no error. So the platform was available, and the hang comes from this configuration. The run was stopped after 12 calls to save time and cost. It can resume from case 6.
 4. **E1 does not separate the good methods.** The three complete methods all score 100%, so E1 is saturated for GLM 5.3. A harder set is needed to measure accuracy between methods. Examples: requests in looser words, larger sets, and near-duplicates that are not duplicates.
 
 ## E1 with the slice 2 operations: 2026-11-26
@@ -104,7 +104,7 @@ Each measure is over all 48 cases. A reply that fails or does not parse counts a
 | `json` | yes | 48/48 | 48/48 | 48/48 | 4/4 | 44/44 |
 | `tools`, strict off | yes | 22/48 | 22/48 | 22/48 | 4/4 | 18/44 |
 
-The three complete methods score 100% in each case group: add 12, update 8, add an option 6, duplicate 4, remove 4, change an option 4, info text 2, quote-type flags 4, and lookups 4.
+The three complete methods score 100% in each case group. The groups are add 12, update 8, add an option 6, duplicate 4, and remove 4. The other groups are change an option 4, info text 2, quote-type flags 4, and lookups 4.
 `tools` with strict off scores 0 on every add, every add of an option, and every flag case, and 2 of 4 on lookups. These are the cases with a nested object or a boolean.
 
 ### Duration and tokens
@@ -119,13 +119,13 @@ The three complete methods score 100% in each case group: add 12, update 8, add 
 ### Findings
 
 1. **The larger strict schema works.** `response_format` with strict on scores 48 of 48. Its p95 rose from 3,459 ms to 3,645 ms, a small change. No call hung, and no call was refused.
-2. **The new operations and fields are correct on every case.** This includes the lookup case that names its lookup by a near name, and the cases that must choose between two similar lookups.
-3. **`tools` with strict off still sends the wrong shape.** The failures are the same kind as in the first run: nested values and booleans as text.
+2. **The new operations and fields are correct on every case.** This includes the lookup case that names its lookup by a near name. It also includes the cases that must choose between two similar lookups.
+3. **`tools` with strict off still sends the wrong shape.** The failures are the same kind as in the first run. They are nested values and booleans as text.
 4. **E1 is still saturated.** Three methods score 100%. E1 shows that GLM 5.3 handles each kind of change. It does not measure the accuracy gap between methods, or the effect of harder requests. A harder set stays a separate piece of work.
 
 ## E1 with the production context: 2026-11-26
 
-The Task 7 review found that E1 sent 5 fields for each question, while the act route sends 11: it also sends help text, info text, the three quote-type flags, `fileLookup`, and the options. The extra fields hold the current values that 9 of the 18 new cases change. E1 now builds its messages with `curatedContext`, the same code as the act route, and a test proves that the two send the same messages.
+The Task 7 review found that E1 sent 5 fields for each question, while the act route sends 11. The act route also sends help text, info text, the three quote-type flags, `fileLookup`, and the options. The extra fields hold the current values that 9 of the 18 new cases change. E1 now builds its messages with `curatedContext`, the same code as the act route, and a test proves that the two send the same messages.
 
 | Item | Value |
 |---|---|
@@ -145,7 +145,7 @@ The larger context adds about 44% more input tokens and no loss of accuracy. E1 
 
 ## E1 with add-page: 2026-11-26
 
-Task 22 added the operation `add-page`, four E1 cases for it, prompt rules 16 to 19, and a `postQuote` mark on each page of the curated context. These change the prompt for every request.
+Task 22 added the operation `add-page`, four E1 cases for it, and prompt rules 16 to 19. It also added a `postQuote` mark on each page of the curated context. These change the prompt for every request.
 
 | Item | Value |
 |---|---|
@@ -165,7 +165,7 @@ The p95 of `response_format` with strict on rose from 3,491 ms to 6,284 ms. The 
 
 ## E1 with changes in order: 2026-11-26
 
-Task 23 made the reply an ordered list of changes (`CHANGES_SCHEMA`, an object with a `changes` array of the same variants). It added prompt rules for when to give more than one change, and three E1 cases: a page and then a question on it, two field changes on one question, and a request for one change that must give exactly one. The scorer now checks the count, then each change in order on the set after the changes before it.
+Task 23 made the reply an ordered list of changes (`CHANGES_SCHEMA`, an object with a `changes` array of the same variants). It added prompt rules for when to give more than one change. It also added three E1 cases. One case is a page and then a question on it. One is two field changes on one question. One is a request for one change that must give exactly one. The scorer now checks the count, then each change in order on the set after the changes before it.
 
 The first run, with prompt hash `413950025f4e6ab7ad575540bf2099e45dacc2e321ef68ee92545361d18636ea`, scored 55/55 on valid and target, but 54/55 on after value for both methods. In `e1-order-03` the request does not say whether an answer is required, and the model set `required: true` in both methods. The prompt had no rule for that default. Nic decided on 2026-11-26 that a new question is not required unless the request says that it must be answered. Prompt rule 8 now says so.
 
@@ -230,11 +230,11 @@ Fields by group, for `response_format` with strict on: search 5/5, filter 6/9, o
 
 ### Findings
 
-1. **Every wrong reply is a filter or test field, never a wrong kind.** With `response_format` and strict on, every reply is valid and has the right kind. The four wrong replies are:
+1. **Every wrong reply is a filter or test field, never a wrong kind.** With `response_format` and strict on, every reply is valid. Every reply also has the right kind. The four wrong replies are:
    - `e5-filter-02`, "List the document rules at Invited for renewals": the reply leaves out the text `document` and the record type, and groups by record type.
    - `e5-filter-03`, "Show all of Aldgate's rules at quotation": the reply adds `show: "both"`. The case reads "all" as all of the insurer's rules, not the switched-off ones.
    - `e5-filter-04`, "Group everything by insurer and include the switched-off ones": the reply leaves out `show: "both"`.
-   - `e5-test-05`, "Try rule 48377 on case 790312 before I switch it on": the reply adds `includeOff: true` to `includeRuleId`, so the test would include every switched-off rule.
+   - `e5-test-05`, "Try rule 48377 on case 790312 before I switch it on": the reply adds `includeOff: true` to `includeRuleId`. As a result, the test would include every switched-off rule.
 2. **`e5-filter-03` fails in all three methods that return JSON.** "Show all" is open to two readings. Either the case or the prompt must change. `json` also fails `e5-test-05`, so that rule of the prompt is weak.
 3. **No reply changes the scheme.** Each reply only sets the view, and each control stays editable. So a wrong reply costs the person one more step. It never writes.
 4. **`tools` with strict off fails as in E1.** It is valid for search, filter, open-warnings, and refuse only.
@@ -274,10 +274,10 @@ Fields by group, for `response_format` with strict on: search 5/5, filter 9/11, 
 1. **The three cases of the weak rules now pass** with `response_format` and strict on: `e5-filter-03`, `e5-filter-04`, and `e5-test-05`. The four new cases also pass.
 2. **Two filter cases fail with the act route's method.**
    - `e5-filter-01`, "What sends documents at User Saved?": the reply sets the status, but leaves out the search text `document`. It passed in the first run.
-   - `e5-filter-02`, "List the document rules at Invited for renewals": the reply now gives the text and the status, but it leaves out the record type `Renewal`, and adds `show: "on"` and `groupBy: "recordType"`. It reads "for renewals" as a grouping.
+   - `e5-filter-02`, "List the document rules at Invited for renewals": the reply now gives the text and the status. However, it leaves out the record type `Renewal`, and adds `show: "on"` and `groupBy: "recordType"`. It reads "for renewals" as a grouping.
    Both failures keep the view editable, and neither one writes. `e5-filter-01` shows that one run does not give a fixed result for each case. A case can pass in one run and fail in the next.
 3. **`json` had very slow calls.** Its p95 is 30.5 s and its slowest call took 102 s. `response_format` with strict off also had one call of 69 s. The act route's method had no call over 18 s.
-4. The method of the act route stays `response_format` with strict on: the same fields score as the other JSON methods, and the lowest p95 of the three.
+4. The method of the act route stays `response_format` with strict on. It has the same fields score as the other JSON methods, and the lowest p95 of the three.
 
 ## E6, requests in words on cases: 2026-11-26
 
@@ -370,7 +370,7 @@ Each case group scores 100%. The new rules add about 62,000 input tokens over th
 
 ## E1 with the column types that need setup: 2026-12-04
 
-Slice 2a Task 4 removes from prompt rule 30 and the schema the column types that need more than a type change: DvlaLookup, EmployersReferenceNumber, Address, ePostcode_Address_Lookup, ApiCallback, and PostcodePerilsData. The cases did not change.
+Slice 2a Task 4 changes prompt rule 30 and the schema. It removes the column types that need more than a type change: DvlaLookup, EmployersReferenceNumber, Address, ePostcode_Address_Lookup, ApiCallback, and PostcodePerilsData. The cases did not change.
 
 | Item | Value |
 |---|---|
@@ -637,7 +637,7 @@ The check compares the `[x]` and `[ ]` marks only. Invented free text with no ma
 
 ## E3 after Tasks 9j and 9k: 2026-11-29
 
-Two runs at the effort high, after the merge of Task 9k (`373455f`). Tasks 9j and 9k changed the extract-facts prompt (quote pieces) and the map-submission prompt (rules 19 to 21: premises address first, "t/a" means Sole Trader, "of which" in one fact). Run 7 is the run before these changes.
+Two runs at the effort high, after the merge of Task 9k (`373455f`). Tasks 9j and 9k changed the extract-facts prompt (quote pieces). They also changed the map-submission prompt (rules 19 to 21: premises address first, "t/a" means Sole Trader, "of which" in one fact). Run 7 is the run before these changes.
 
 | Run | Destinations | Values | Misfits clarified | Gates | Quotes dropped |
 |---|---|---|---|---|---|
@@ -652,20 +652,20 @@ Two runs at the effort high, after the merge of Task 9k (`373455f`). Tasks 9j an
 
 ## E3 after Task 9m: 2026-11-29
 
-Two runs at the effort high on branch `fix/slice-5-heron-811`. Task 9m changed extract-facts rule 10 (a short value with its label in the quote) and map-submission rule 11 (a sum insured for a cover is a Yes to its gate). Three gates became expected Yes facts (s2 and s5 `Terrorism`, s3 `MP_LoRYesNo`), so the fact count is 337 and the gate count is 5.
+Two runs at the effort high on branch `fix/slice-5-heron-811`. Task 9m changed extract-facts rule 10 (a short value with its label in the quote). It also changed map-submission rule 11 (a sum insured for a cover is a Yes to its gate). Three gates became expected Yes facts (s2 and s5 `Terrorism`, s3 `MP_LoRYesNo`), so the fact count is 337 and the gate count is 5.
 
 | Run | Destinations | Values | Misfits clarified | Gates | Quotes dropped |
 |---|---|---|---|---|---|
 | Run 10 (first prompts of 9m) | 285 / 337 | 282 | 15 / 18 (2 missed) | 1 / 5 | 82 |
 | Run 11 (fixed prompts) | 330 / 337 | 330 | 16 / 18 | 4 / 5 | 0 |
 
-- Run 10: rule 10 made the model give label and value as two pieces for 203 of 479 facts. In s1 to s4 the label and the value stand on one line with " | " between them, and the Task 9k rule refuses two pieces on one line with other text between them. Rule 11 made the model read rent received as a sum insured, which gave Yes to 3 loss of rent gates.
+- Run 10: rule 10 made the model give label and value as two pieces for 203 of 479 facts. In s1 to s4 the label and the value stand on one line with " | " between them. The Task 9k rule refuses two pieces on one line with other text between them. Rule 11 made the model read rent received as a sum insured, which gave Yes to 3 loss of rent gates.
 - Run 11: rule 10 now asks for one quote from the label to the value when both stand on one line. 38 facts used pieces, and no quote was dropped. Rule 11 now counts only an amount that the submission names as a sum insured or a limit. The loss of rent gates of s1, s4, and s6 stayed open.
 - The gate guessed in run 11 is s1 `MP_LISTEDPREMISES`, the same as in run 10.
 
 ## E3 after Task 9n: 2026-11-30
 
-One run at the effort high on branch `feat/slice-5-task-9n` (prompt hash `8ada4fc8…504e`). Task 9n added map rule 22 (a fact that settles a condition question), the address replacement in rule 19, the name join in rule 20, and extract-facts rule 11 (tick marks where the transcript writes them). It added case s8 (12 facts, 3 open questions), so the fact count is 349.
+One run at the effort high on branch `feat/slice-5-task-9n` (prompt hash `8ada4fc8…504e`). Task 9n added map rule 22 (a fact that settles a condition question). It also added the address replacement in rule 19 and the name join in rule 20. In extract-facts, it added rule 11 (tick marks where the transcript writes them). It added case s8 (12 facts, 3 open questions), so the fact count is 349.
 
 | Run | Destinations | Values | Misfits clarified | Gates | Open left | Quotes dropped |
 |---|---|---|---|---|---|---|
@@ -673,7 +673,7 @@ One run at the effort high on branch `feat/slice-5-task-9n` (prompt hash `8ada4f
 | Run 12 (9n) | 345 / 349 | 344 | 17 / 18 | 4 / 5 | 3 / 3 | 0 |
 
 - Cases s1 to s7 alone: 333 / 337 destinations, against 330 in run 11.
-- s8 scored all 12 facts, including the condition answers (flat roof No from a pitched roof, trees No from 20 m, one business No), and left the 3 negative questions open (flooding and adjoining premises from a High Street location, state of repair from the year built).
+- s8 scored all 12 facts, including the condition answers (flat roof No from a pitched roof, trees No from 20 m, one business No). It left the 3 negative questions open (flooding and adjoining premises from a High Street location, state of repair from the year built).
 - The gate guessed is s1 `MP_LISTEDPREMISES`, as in runs 10 and 11. The misfit guessed is s5 `MP_PROPERTYTYPE`.
 
 ## E3 after Task 9p: 2026-11-30
@@ -685,7 +685,7 @@ One run at the effort high on `main` after the merge of Task 9p (`fccbcf3`, prom
 | Run 12 (9n) | 345 / 349 | 344 | 17 / 18 | 4 / 5 | 3 / 3 | 0 |
 | Run 13 (9p) | 340 / 349 | 339 | 15 / 18 | 4 / 5 | 3 / 3 | 0 |
 
-- "Statement of fact" was missed in s1, s2, s3, s5 and s6 (run 12: s3 only; run 11: s3 and s5). The extracted fact is the same in both runs ("… special terms | Confirmed"). The map model gave "needs clarification" in place of Yes to the statement-of-fact question. This item is unstable across runs 10 to 13, so it is variance at the edge of rule 22, not an effect of Task 9p. The person answers it in one click.
+- "Statement of fact" was missed in s1, s2, s3, s5 and s6 (s3 only in run 12, s3 and s5 in run 11). The extracted fact is the same in both runs ("… special terms | Confirmed"). The map model gave "needs clarification" in place of Yes to the statement-of-fact question. This item is unstable across runs 10 to 13, so it is variance at the edge of rule 22, not an effect of Task 9p. The person answers it in one click.
 - s2 lost the contact email at the extract step again (as in run 8).
 - Misfits guessed: s4 `MP_CONSTRUCTIONWALLS`, s5 `MP_PROPERTYTYPE`, s6 `MP_PREMISESHEATED`.
 - No quote was dropped (499 checked), and s8 scored all its facts and open questions.
@@ -699,15 +699,15 @@ One run at the effort high on `main` after the merge of Task 9ac (`11a69d62`, pr
 | Run 13 (9p) | 340 / 349 | 339 | 15 / 18 | 4 / 5 | 3 / 3 | 0 |
 | Run 14 (all) | 357 / 365 | 356 | 16 / 18 | 4 / 5 | 3 / 3 | 9 |
 
-- The earlier runs on branches gave: 9t (`afa86cc3…`) 358 / 365 with 0 drops, and `main` at `02ecdfe` (same prompt as run 14) 356 / 365 with 2 drops. The run on 9r did not complete.
-- All 9 dropped quotes are rows of a claims table. In s2 the model wrote a column header and a cell as one quote ("Paid (£) | 3,465.00"), which is not in the text. In s6 the model quoted one table row twice in one quote, for 6 facts. Rule 10 (a label and a short value as one quote on one line) is the probable cause: in a table the label is the column header, on another line. Watch item: if it repeats, add to rule 10 that a table cell is quoted with its row, not with its column header.
+- Of the earlier runs on branches, 9t (`afa86cc3…`) gave 358 / 365 with 0 drops. `main` at `02ecdfe` (same prompt as run 14) gave 356 / 365 with 2 drops. The run on 9r did not complete.
+- All 9 dropped quotes are rows of a claims table. In s2 the model wrote a column header and a cell as one quote ("Paid (£) | 3,465.00"), which is not in the text. In s6 the model quoted one table row twice in one quote, for 6 facts. Rule 10 (a label and a short value as one quote on one line) is the probable cause. In a table the label is the column header, on another line. Watch item: if it repeats, add to rule 10 that a table cell is quoted with its row, not with its column header.
 - Clef on the 23 items: 15 / 23 at the default effort, 13 / 23 with the flash model, about the same as before.
 
 ## Vision read of wrapped-label pages: 2026-11-29 (watch only)
 
 Task 9m records a real labs run of a broker presentation of 8 pages. The transcript did not read 3 pages. The vision model then read 2 of them, and its reply gave no box mark for 7 option words. The check refused both pages, so they stayed not read.
 
-- On these pages, each Yes and No pair of boxes stands beside a label of 2 to 4 lines, at the midpoint between two lines of the label.
+- On these pages, each Yes and No pair of boxes stands beside a label of 2 to 4 lines. The pair is at the midpoint between two lines of the label.
 - After Task 9m, the text layer reads this layout, so these pages do not go to the vision model.
 - Task 9m does not change the vision check. Watch for a page of this layout that still goes to the vision model.
 
@@ -717,7 +717,7 @@ No client data is recorded here.
 
 | Task | Choice | Evidence |
 |---|---|---|
-| Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, 48/48 with the production context, 52/52 with `add-page`, 55/55 with changes in order, and 59/59 with the risk group insurer. The platform enforces the schema. `json` is the fallback, with the same score. |
+| Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | The score was 30/30 in the first run, and 48/48 with the slice 2 operations and the larger schema. It was 48/48 with the production context, 52/52 with `add-page`, 55/55 with changes in order, and 59/59 with the risk group insurer. The platform enforces the schema. `json` is the fallback, with the same score. |
 | Slice 3, one view action from a request in words | GLM 5.3 with `response_format` and `strict: true`. | E5: 44/48 fields in the first run, 50/52 with the prompt fix. Every reply valid, with the right kind. Nic accepted E5 on 2026-11-26. |
 | Slice 4, one case request from words | GLM 5.3 with `response_format` and `strict: true`. Clef is not called. | E6: 30/30 on the whole request, checked, and 12/12 on the status. Clef also gives 12/12 on the status, but GLM 5.3 gives the status in the same call. Nic chose this method. |
 | Slice 5, the option for a misfit or an implicit gate | Clef, with the threshold 0.80. | E3 run 2: 23/30 correct, 12/12 gates. At 0.80, 17 preselected, 16 correct. Clef-flash was worse on accuracy, and preselects fewer items at each threshold from 0.60. Nic chose 0.80 on 2026-11-27. |
