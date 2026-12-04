@@ -223,6 +223,50 @@ describe("importRuns: a picked template in place of one that the bundle does not
     expect((core.posts[1].body.actions as Row[])[0].parameters).toEqual([{ name: "Template", value: `Send DOCUMENTTEMPLATE_ID_${TEMPLATE_31_ID} now` }]);
   });
 
+  it("drops the entry of the picked id when its held template is created again, also with no pick in the review", () => {
+    const core = fakeCore();
+    const map = addEntry(newSchemeMap(), { key: KEY_777, idKind: "template", sourceId: 777, name: "", targetId: TEMPLATE_31_ID, how: "matched" });
+    const plain = setup({ kind: "new" }, [], map, undefined, [RULE_49]);
+    const built = importRuns({
+      writes: core.api,
+      reads: core.api,
+      plan: plain.plan,
+      manifest: MANIFEST_T,
+      records: plain.records,
+      review: plain.review,
+      target: { insurers: TARGET.insurers, lookups: TARGET.lookups },
+      map,
+      onMap: () => true,
+      settingsReadable: false,
+      only: new Set([KEY_31]),
+    });
+    if (!built.ok) throw new Error(built.reason);
+    expect(entryOf(built.map(), KEY_31)).toBeUndefined();
+    expect(entryOf(built.map(), KEY_777)).toBeUndefined();
+    expect(entryOf(built.map(), KEY_32)?.targetId).toBe(TEMPLATE_32_ID);
+  });
+
+  it("refuses to create the held template again while a created rule uses it through the pick", () => {
+    const core = fakeCore();
+    let map = addEntry(newSchemeMap(), { key: KEY_777, idKind: "template", sourceId: 777, name: "", targetId: TEMPLATE_31_ID, how: "matched" });
+    map = addEntry(map, { key: mappingKey("rule", 48), idKind: "rule", sourceId: 48, name: "", targetId: 80001, how: "created" });
+    const plain = setup({ kind: "new" }, [], map, undefined, [RULE_48]);
+    const built = importRuns({
+      writes: core.api,
+      reads: core.api,
+      plan: plain.plan,
+      manifest: MANIFEST_T,
+      records: plain.records,
+      review: plain.review,
+      target: { insurers: TARGET.insurers, lookups: TARGET.lookups },
+      map,
+      onMap: () => true,
+      settingsReadable: false,
+      only: new Set([KEY_31]),
+    });
+    expect(built.ok).toBe(false);
+  });
+
   it("blocks the rule with no pick, and writes nothing", () => {
     const built = setup({ kind: "existing", templates: SCHEME.templates }, [], undefined, SCHEME);
     expect(built.plan.ready).toBe(false);

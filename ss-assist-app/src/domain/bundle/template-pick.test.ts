@@ -7,7 +7,7 @@ import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type Rev
 import { remapRecord } from "./remap";
 import { REFERENCE_REASON } from "./scheme";
 import type { TargetScheme } from "./target-scheme";
-import { pickEntries, pickResolver, templatePickItems, withTemplatePicks, type TemplatePickMode } from "./template-pick";
+import { mappedTemplateIds, pickConflicts, pickEntries, pickResolver, staleTemplateKeys, TEMPLATE_PICK_TEXT, templatePickItems, withTemplatePicks, type TemplatePickMode } from "./template-pick";
 import type { BundleRecord, Manifest } from "./types";
 
 // Slice 10 Task 11: a template id that the bundle does not hold, on a document control or in a field with other text,
@@ -205,6 +205,45 @@ describe("pickEntries", () => {
     const other = addEntry(empty, { key: KEY_777, idKind: "template", sourceId: UNHELD, name: "", targetId: 5032, how: "matched" });
     expect(pickEntries(other, picked).changed?.key).toBe(KEY_777);
     expect(pickEntries(addEntry(other, held31), picked).changed?.key).toBe(KEY_777);
+  });
+});
+
+describe("an import map that already holds the picked id", () => {
+  const empty = emptyImportMap(MANIFEST_T.bundleId, "dev");
+  const held31 = { key: KEY_31, idKind: "template" as const, sourceId: 31, name: "Schedule", targetId: 5031, how: "created" as const };
+  const held32 = { key: mappingKey("template", 32), idKind: "template" as const, sourceId: 32, name: "Wording", targetId: 5032, how: "created" as const };
+  const pick777 = (targetId: number) => ({ key: KEY_777, idKind: "template" as const, sourceId: UNHELD, name: "", targetId, how: "matched" as const });
+  const picked = reviewed([[KEY_777, { kind: "held", key: KEY_31 }]], NEW).mappings;
+
+  it("finds a pick that the map records with another target, and names the template of the map", () => {
+    const other = addEntry(addEntry(addEntry(empty, held31), held32), pick777(5032));
+    const [issue] = pickConflicts(other, picked);
+    expect(issue).toMatchObject({ id: "import:template-pick", blocking: true });
+    expect(issue.reason).toBe(TEMPLATE_PICK_TEXT.conflict(String(UNHELD), "Wording", 5032));
+    expect(pickConflicts(addEntry(addEntry(empty, held31), pick777(5031)), picked)).toEqual([]);
+    expect(pickConflicts(empty, picked)).toEqual([]);
+    expect(pickConflicts(undefined, picked)).toEqual([]);
+  });
+
+  it("blocks the plan of a later batch with such a pick, before Confirm", () => {
+    const map = addEntry(addEntry(addEntry(empty, held31), held32), pick777(5032));
+    const review = reviewed([[KEY_777, { kind: "held", key: KEY_31 }]], NEW);
+    const plan = buildImportPlan({ manifest: MANIFEST_T, records: RECORDS_T, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: NO_EDITS, map });
+    expect(plan.issues.find(({ id }) => id === "import:template-pick")?.reason).toBe(TEMPLATE_PICK_TEXT.conflict(String(UNHELD), "Wording", 5032));
+    expect(plan.ready).toBe(false);
+  });
+
+  it("gives the target id of each unheld template id that the map holds, for the review", () => {
+    const map = addEntry(addEntry(empty, held31), pick777(5031));
+    expect([...mappedTemplateIds(map, reviewed([], NEW).mappings)]).toEqual([[KEY_777, 5031]]);
+    expect(mappedTemplateIds(undefined, reviewed([], NEW).mappings).size).toBe(0);
+  });
+
+  it("names each matched template entry with the target id of a template that is created again", () => {
+    const map = addEntry(addEntry(addEntry(empty, held31), held32), pick777(5031));
+    expect(staleTemplateKeys(map, new Set([KEY_31]))).toEqual([KEY_777]);
+    expect(staleTemplateKeys(map, new Set([held32.key]))).toEqual([]);
+    expect(staleTemplateKeys(map, new Set([mappingKey("lookup", 3)]))).toEqual([]);
   });
 });
 
