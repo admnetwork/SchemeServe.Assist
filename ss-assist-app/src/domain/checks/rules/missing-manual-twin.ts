@@ -21,11 +21,12 @@ const TEXT = {
 } as const;
 
 // The identifier without its last letter, when the identifier ends in the letter and has other text before it.
-function stem(identifier: string, letter: "A" | "M"): string | null {
+// The endorsement load (src/domain/build/endorsements/load.ts) uses this rule and hasTwinPair too.
+export function stem(identifier: string, letter: "A" | "M"): string | null {
   return identifier.length > 1 && identifier.endsWith(letter) ? identifier.slice(0, -1) : null;
 }
 
-function hasTwinPair(identifiers: ReadonlySet<string>): boolean {
+export function hasTwinPair(identifiers: ReadonlySet<string>): boolean {
   for (const identifier of identifiers) {
     const base = stem(identifier, "A");
     if (base !== null && identifiers.has(`${base}M`)) return true;

@@ -432,3 +432,23 @@
 .mapping-row__hint {
   color: var(--muted);
 }
+
+/* The wording of a row of the endorsement load, slice 11 Task 3. The view holds the allowed tags only. The HTML that
+   the write saves shows as text and wraps. */
+.endorsement-wording {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.endorsement-wording__html pre {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}

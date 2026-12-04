@@ -97,7 +97,9 @@ export type LoopView =
   // The import of a bundle, slice 7 Task 6. It opens with no scheme, on dev, labs, and beta only. useImport holds it.
   | { kind: "import" }
   // The read view of "Build from a source", slice 11 Task 7. It has the rule of the import. BuildPanel holds the read.
-  | { kind: "build" };
+  | { kind: "build" }
+  // The endorsement load of the open scheme, slice 11 Task 3. On dev, labs, and beta only. useEndorsementLoad holds it.
+  | { kind: "endorsement-load" };
 
 type Outcome =
   | { kind: "proposal"; proposal: Proposal; sources: Source[]; ready: boolean }
@@ -470,6 +472,14 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     return true;
   }, []);
 
+  // The endorsement load panel takes the proposal column, as for showExport. It returns false when it does nothing.
+  const showEndorsementLoad = useCallback((): boolean => {
+    if (!mounted.current || running.current || viewRef.current.kind === "running") return false;
+    viewToken.current += 1;
+    setView({ kind: "endorsement-load" });
+    return true;
+  }, []);
+
   // "Start" in the subject bar: the start cards take the proposal column again. While any loop runs, the panel stays,
   // as for showImport. It returns false when it does nothing. The proposals of the session stay.
   const showStart = useCallback((): boolean => {
@@ -503,6 +513,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     showExport,
     showImport,
     showBuild,
+    showEndorsementLoad,
     showStart,
   };
 }

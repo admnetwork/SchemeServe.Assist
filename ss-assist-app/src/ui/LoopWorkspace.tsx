@@ -35,6 +35,8 @@ import { reviewMappings } from "../domain/bundle/mapping";
 import { useImport } from "./bundle/useImport";
 import { useImportRun } from "./bundle/useImportRun";
 import { useTargetScheme } from "./bundle/useTargetScheme";
+import { EndorsementLoad, endorsementLoadEntry } from "./build/EndorsementLoad";
+import { useEndorsementLoad } from "./build/useEndorsementLoad";
 import { IngestColumn } from "./ingest/IngestColumn";
 import { adjustmentOffer } from "./ingest/adjustment-offer";
 import { renewalOffer } from "./ingest/renewal-offer";
@@ -100,6 +102,7 @@ const TEXT = {
   ingestTypedYes: "A typed yes does not confirm and does not accept a choice of Clef. Use the controls of each decision.",
   notExported: "No export yet.",
   notImported: "No bundle loaded yet.",
+  noEndorsementFile: "No endorsement file loaded yet.",
 } as const;
 
 type FindReads = { sources: Source[]; notRead: string[] };
@@ -234,6 +237,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const clearRun = importRun.clear;
   const clearTarget = targetChooser.clear;
   const importShown = loop.view.kind === "import";
+  // The endorsement load of the open scheme (slice 11 Task 3). It reads with GET only. The file and the reads stay in
+  // its React state, and go when the person leaves the view.
+  const endorsementLoader = useEndorsementLoad({ session, fetch, onSessionEnded });
+  const clearEndorsementLoad = endorsementLoader.clear;
+  const endorsementLoadShown = loop.view.kind === "endorsement-load";
+  useEffect(() => {
+    if (!endorsementLoadShown) clearEndorsementLoad();
+  }, [endorsementLoadShown, clearEndorsementLoad]);
   useEffect(() => {
     if (!importShown) {
       clearImport();
@@ -554,6 +565,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           loop.showBuild();
         }
       : undefined;
+  // "Load endorsements" (slice 11 Task 3): an open scheme on dev, labs, or beta. It is off while any run is in progress.
+  const endorsementEntry = endorsementLoadEntry({ environment, readOnly, schemeOpen: scheme.subject !== undefined, busy: compareOff || importOff });
+  const onLoadEndorsements =
+    endorsementEntry === "hidden"
+      ? undefined
+      : () => {
+          if (compareOff || importOff) return;
+          setFinding(false);
+          loop.showEndorsementLoad();
+        };
   // "Start" in the subject bar (slice 7 Task 16). It clears the subject, the open case, and the proposal column, so the
   // start cards show again. The proposals of the session stay. It shows while any of the three is open. It is off as
   // "Import a bundle" is, and also while a request in words, a submission run, or an export read is in progress.
@@ -716,6 +737,20 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           off={compareOff || exportReads}
         />
       </>
+    );
+  } else if (view.kind === "endorsement-load" && scheme.subject && endorsementEntry !== "hidden") {
+    // The endorsement load has no proposal yet. Context lists the file and the reads of the scheme.
+    const loadSubject = scheme.subject;
+    const loadState = endorsementLoader.stateFor(loadSubject.schemeId);
+    context = <ContextPart context={{ sources: loadState.status === "ready" ? loadState.sources : [], notRead: loadState.status === "ready" ? [] : [TEXT.noEndorsementFile] }} />;
+    proposal = (
+      <EndorsementLoad
+        key={loadSubject.schemeId}
+        schemeName={loadSubject.name || `scheme ${loadSubject.schemeId}`}
+        environment={environment}
+        state={loadState}
+        onLoad={(file) => void endorsementLoader.load(file, loadSubject.schemeId, environment)}
+      />
     );
   } else if (view.kind === "import" && canImport) {
     // The import panel has no proposal yet. Context lists the loaded bundle by its id and counts, and the reads of the
@@ -960,6 +995,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
               }
             : undefined
         }
+        onLoadEndorsements={onLoadEndorsements}
+        loadEndorsementsOff={endorsementEntry === "off"}
         onImport={onImport}
         importOff={importOff}
         onStart={onStart}

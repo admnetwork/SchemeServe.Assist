@@ -33,7 +33,7 @@ const FILE = [
   section("OLD01", "Old one", "Memorandum", "Any insurer"),
   section("DUP01", "First copy", "Conditions", "Synth Mutual"),
   section("DUP01", "Second copy", "Conditions", "Synth Mutual"),
-  section("NEW05", "Unknown insurer", "Conditions", "Nobody Ltd"),
+  section("NEW05", "Theft cover", "Conditions", "Nobody Ltd"),
   section("BAD06", "Bad type", "Other", "Synth Mutual"),
   section("SYN07A", "Automatic", "Conditions", "Synth Mutual", "<table><tr><td>Cell</td></tr></table>"),
 ].join("\n");
