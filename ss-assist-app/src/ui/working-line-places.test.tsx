@@ -208,6 +208,9 @@ function plan(): ExportPlan {
     unmoved: 0,
     recommended: "zip",
     sources: [],
+    accountLookups: [],
+    picked: [],
+    lookupNotes: [],
   };
 }
 

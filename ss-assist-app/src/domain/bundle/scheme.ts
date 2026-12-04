@@ -20,6 +20,8 @@ import {
   type BundleScheme,
   type BundleSource,
   type CutItem,
+  type LookupFrom,
+  type LookupSources,
   type Reference,
   type ReasonCode,
   type ReferenceKind,
@@ -90,6 +92,11 @@ export const LOOKUP_UNMOVED_TEXT = {
   // Assist reads each lookup that the set or any rule names, before the cut. The cut can leave out every item that
   // names a lookup, for example the historic rules.
   notNamed: "Assist read this lookup, but no item of the bundle names it. Only items that the cut leaves out name it, so the bundle does not need it.",
+  // Slice 10 Task 17. The source id of such an item is the name that the rating gives, because no lookup id exists.
+  ratingMissing:
+    "A rating names this lookup, and the account has no lookup with that name. Quoting on the target can fail until someone makes the lookup there.",
+  ratingAmbiguous:
+    "A rating names this lookup, and the account has more than one lookup with that name. The rating engine reads one of them, and Assist cannot know which one. Pick the lookup by hand.",
 } as const;
 
 // The size of the rows of a lookup, as the length of their JSON text. The plan shows it, so the person can choose which
@@ -143,6 +150,8 @@ export const REASON_TEXT: Readonly<Record<ReasonCode, string>> = {
   "lookup:not-found": LOOKUP_UNMOVED_TEXT.notFound,
   "lookup:reference-only": LOOKUP_UNMOVED_TEXT.referenceOnly,
   "lookup:not-named": LOOKUP_UNMOVED_TEXT.notNamed,
+  "lookup:rating-missing": LOOKUP_UNMOVED_TEXT.ratingMissing,
+  "lookup:rating-ambiguous": LOOKUP_UNMOVED_TEXT.ratingAmbiguous,
   "rule:not-found": RULE_UNMOVED_TEXT.notFound,
   "rule:unreadable": RULE_UNMOVED_TEXT.unreadable,
   "rule:lookup-test-value": RULE_UNMOVED_TEXT.lookupTestValue,
@@ -232,6 +241,17 @@ export type SchemeBundleInput = {
   historic?: HistoricCut;
   // The batch limits. None means DEFAULT_BATCH_LIMITS.
   limits?: BatchLimits;
+  // Slice 10 Task 17: with the Lookups kind, the lookups that a rating names or that the person picked, by id, with
+  // where each came from. The bundle holds each one as a lookup unit, as if a held unit named it. `unresolved` holds
+  // each name of a rating that Assist could not find in the account list, with why. `ratings` says whether Assist read
+  // every rating of the scheme.
+  lookupSources?: ExportLookupSources;
+};
+
+export type ExportLookupSources = {
+  ratings: "read" | "unread";
+  lookups: ReadonlyMap<number, readonly LookupFrom[]>;
+  unresolved: readonly { name: string; why: "missing" | "ambiguous" }[];
 };
 
 export type SchemeBundleResult =
@@ -453,7 +473,10 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   // Lookups: each lookup that a held unit of the set or a held rule names, and that SchemeServe gave. A lookup whose
   // rows Assist could not prove goes in `unmoved`.
   const lookupReads = input.lookups ?? new Map<number, LookupRead | null | UnreadLookup>();
-  const namedLookups = want("lookups") ? lookupIdsOf([...setRecords, ...ruleRecords]) : [];
+  // Slice 10 Task 17: also each lookup that a rating names or that the person picked, after the lookups of the units.
+  const extraLookups = want("lookups") ? (input.lookupSources?.lookups ?? new Map<number, readonly LookupFrom[]>()) : new Map<number, readonly LookupFrom[]>();
+  const unitLookups = want("lookups") ? lookupIdsOf([...setRecords, ...ruleRecords]) : [];
+  const namedLookups: SourceId[] = [...unitLookups, ...[...extraLookups.keys()].filter((id) => !unitLookups.includes(id))];
   const lookupCandidates = namedLookups
     .map((id) => (typeof id === "number" ? lookupReads.get(id) : undefined))
     .filter((read): read is LookupRead => read !== undefined && read !== null && !isUnread(read));
@@ -482,6 +505,12 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
         const name = lookupName(id);
         unmoved.push(name === "" ? { kind: "lookup", sourceId: id, reason: LOOKUP_UNMOVED_TEXT.notNamed } : { kind: "lookup", sourceId: id, name, reason: LOOKUP_UNMOVED_TEXT.notNamed });
       }
+    }
+  }
+  // Each name of a rating that Assist could not find in the account list. The name stands for the source id.
+  if (want("lookups")) {
+    for (const { name, why } of input.lookupSources?.unresolved ?? []) {
+      unmoved.push({ kind: "lookup", sourceId: name, reason: why === "missing" ? LOOKUP_UNMOVED_TEXT.ratingMissing : LOOKUP_UNMOVED_TEXT.ratingAmbiguous });
     }
   }
   const heldLookupReads = lookupCandidates.filter((read) => !excluded.has(idKey("lookup", read.dataLookupId)));
@@ -616,6 +645,8 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
       if (referenceKinds.has(slot.idKind)) add(ofSlot(slot.idKind as ReferenceKind, slot.sourceId, slot.name));
     }
   }
+  // Slice 10 Task 17: each lookup that a rating names or that the person picked is a reference too, held or not.
+  for (const id of extraLookups.keys()) add(ofSlot("lookup", id));
   for (const { named } of heldRules) {
     for (const item of named) {
       if (item.sourceId === null) add({ kind: item.kind, sourceId: null, byName: true, name: item.name, held: false, ...(item.reason === undefined ? {} : { reason: item.reason }) });
@@ -662,6 +693,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     references: references.map(withCode),
     unmoved: unmoved.map(withCode),
     limits,
+    ...(want("lookups") && input.lookupSources !== undefined ? { lookupSources: lookupSourcesOf(input.lookupSources, extraLookups) } : {}),
   });
   if (!result.ok) return { ok: false, reason: "bundle-problems", problems: result.problems };
 
@@ -698,6 +730,10 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     })),
   ];
   return { ...result, choices, historic };
+}
+
+function lookupSourcesOf(sources: ExportLookupSources, lookups: ReadonlyMap<number, readonly LookupFrom[]>): LookupSources {
+  return { ratings: sources.ratings, lookups: [...lookups].map(([sourceId, from]) => ({ sourceId, from: [...from] })) };
 }
 
 function byText(a: string, b: string): number {

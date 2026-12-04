@@ -9,6 +9,9 @@ import type { BundleKind } from "../../domain/bundle/types";
 import { useDebug } from "../debug";
 import { plural } from "../text";
 import { EXPORT_KINDS, type ExportCut, type ExportDone, type ExportPlan, type ExportState, type PlanBatch } from "./useExport";
+
+// What the panel gives to Read beside the version and the kinds (useExport, ExportExtras). Slice 10 Task 17.
+export type ReadExtras = { ratingFiles: string[]; picked: number[] };
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The export panel of the open scheme, slice 7 Tasks 2, 3, 4, 5, and 13. The person picks the saved or the published
@@ -76,7 +79,18 @@ export const EXPORT_PANEL_TEXT = {
   summary: `Add ${SUMMARY_FILE}`,
   files: "Save each export in its own folder. The browser renames a second manifest.json, and it can ask you to allow more than one download.",
   download: "Download",
+  // Slice 10 Task 17.
+  ratingFile: "Rating CSV files (optional)",
+  ratingFileNote:
+    "With Lookups, Assist reads the ratings of the scheme and holds each lookup that a rating names. A rating file adds the lookups that it names. Assist reads the file in the browser, keeps no copy, and sends it to no service.",
+  pickTitle: "Pick lookups of the account",
+  pickNote: "Pick a lookup that nothing names, and read again. The bundle then holds it.",
+  pickFilter: "Find a lookup by name",
+  readPicks: "Read again with the picked lookups",
 } as const;
+
+// The most lookups of the account that the pick list shows. Type in the find box to show others.
+export const PICK_LIST_MAX = 200;
 
 const VERSIONS: readonly { value: QuestionSetVersion; label: string }[] = [
   { value: "saved", label: "Saved" },
@@ -157,7 +171,7 @@ export type ExportPanelProps = {
   state: ExportState;
   // True while another run is in progress. Read and Download are then off.
   off: boolean;
-  onRead: (version: QuestionSetVersion, kinds: BundleKind[]) => void;
+  onRead: (version: QuestionSetVersion, kinds: BundleKind[], extras: ReadExtras) => void;
   // True when the signed-in user is not an AdmSuperUser. The Read card then warns that scheme settings are missing.
   settingsLimited?: boolean;
   onChoose: (cut: ExportCut) => void;
@@ -290,6 +304,12 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
   const [rulesText, setRulesText] = useState("");
   const [megabytesText, setMegabytesText] = useState("");
   const [badLimits, setBadLimits] = useState(false);
+  // Slice 10 Task 17: the text of each rating file that the person gave, in memory only, and the picked lookups.
+  const [ratingFiles, setRatingFiles] = useState<string[]>([]);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [pickFilter, setPickFilter] = useState("");
+  const ratingFileId = useId();
+  const pickId = useId();
   const busy = off || state.status === "reading";
   // The plan shows only for the version and the kinds that it read.
   const plan = state.status === "ready" && state.plan.version === chosen && sameKinds(state.plan.kinds, kinds) ? state : undefined;
@@ -305,6 +325,22 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
     setMegabytesText(megabytes(planBytes));
     setBadLimits(false);
   }, [planRules, planBytes]);
+
+  // The picks of each new plan are the picks of its read.
+  const planPicked = plan?.plan.picked;
+  useEffect(() => {
+    if (planPicked !== undefined) setPicked(planPicked);
+  }, [planPicked]);
+
+  // The extras of a read: the rating files and the picks go only with the Lookups kind.
+  const extrasOf = (): ReadExtras => (kinds.includes("lookups") ? { ratingFiles, picked } : { ratingFiles: [], picked: [] });
+
+  // Read each rating file in the browser. A new choice of files replaces the earlier files.
+  const takeRatingFiles = (files: FileList | null) => {
+    void Promise.all([...(files ?? [])].map((file) => file.text())).then(setRatingFiles, () => setRatingFiles([]));
+  };
+
+  const togglePick = (id: number, on: boolean) => setPicked((current) => (on ? [...current.filter((item) => item !== id), id] : current.filter((item) => item !== id)));
 
   // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
   useEffect(() => {
@@ -457,6 +493,23 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
           </div>
           <p className="compare__note">{EXPORT_PANEL_TEXT.kindsNote}</p>
         </fieldset>
+        {kinds.includes("lookups") && (
+          <div className="export-card__field">
+            <label htmlFor={ratingFileId} className="export-card__label">
+              {EXPORT_PANEL_TEXT.ratingFile}
+            </label>
+            <input
+              id={ratingFileId}
+              type="file"
+              accept=".csv,text/csv"
+              multiple
+              disabled={busy}
+              onChange={(event) => takeRatingFiles(event.target.files)}
+            />
+            {ratingFiles.length > 0 && <p className="compare__note">{`${plural(ratingFiles.length, "rating file", "rating files")} read.`}</p>}
+            <p className="compare__note">{EXPORT_PANEL_TEXT.ratingFileNote}</p>
+          </div>
+        )}
         <div className="export-row">
           <button
             type="button"
@@ -464,7 +517,7 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
             disabled={busy || kinds.length === 0}
             aria-disabled={busy || kinds.length === 0}
             onClick={() => {
-              if (!busy && kinds.length > 0) onRead(chosen, kinds);
+              if (!busy && kinds.length > 0) onRead(chosen, kinds, extrasOf());
             }}
           >
             {EXPORT_PANEL_TEXT.read}
@@ -492,6 +545,11 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
         )}
         {/* The line stays while the plan builds, so the Cut card under it does not move on each click. */}
         {plan && <p className="banner banner--all-done">{readCompleteText(plan.plan)}</p>}
+        {plan?.plan.lookupNotes.map((note) => (
+          <p key={note} className="banner banner--unknown-outcome">
+            {note}
+          </p>
+        ))}
         {debug && state.status === "failed" && state.debug !== undefined && <p className="compare__note mono">{state.debug}</p>}
       </section>
 
@@ -614,6 +672,31 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
                 </details>
               )}
               <p className="compare__note">{EXPORT_PANEL_TEXT.itemsNote}</p>
+            </fieldset>
+          )}
+          {plan.plan.kinds.includes("lookups") && plan.plan.accountLookups.length > 0 && (
+            <fieldset className="export-card__field" aria-labelledby={pickId}>
+              <legend id={pickId} className="export-card__label">
+                {EXPORT_PANEL_TEXT.pickTitle}
+              </legend>
+              <input type="search" aria-label={EXPORT_PANEL_TEXT.pickFilter} placeholder={EXPORT_PANEL_TEXT.pickFilter} value={pickFilter} onChange={(event) => setPickFilter(event.target.value)} />
+              <div className="export-grid export-grid--wide export-pick">
+                {plan.plan.accountLookups
+                  .filter((item) => picked.includes(item.id) || item.name.toLowerCase().includes(pickFilter.trim().toLowerCase()))
+                  .slice(0, PICK_LIST_MAX)
+                  .map((item) => (
+                    <label key={item.id} className="export-grid__item">
+                      <input type="checkbox" checked={picked.includes(item.id)} disabled={busy} onChange={(event) => togglePick(item.id, event.target.checked)} />
+                      <span>{item.name || `Lookup ${item.id}`}</span>
+                    </label>
+                  ))}
+              </div>
+              <p className="compare__note">{EXPORT_PANEL_TEXT.pickNote}</p>
+              <div className="export-row">
+                <button type="button" className="small-button" disabled={busy} aria-disabled={busy} onClick={() => !busy && onRead(chosen, kinds, extrasOf())}>
+                  {EXPORT_PANEL_TEXT.readPicks}
+                </button>
+              </div>
             </fieldset>
           )}
           {plan.plan.kinds.includes("rules") && (

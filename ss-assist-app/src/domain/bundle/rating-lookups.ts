@@ -1,3 +1,5 @@
+import type { LookupFrom } from "./types";
+
 // Slice 10 Task 17: the lookups that a rating names. Plan: docs/specs/doing/slice-10-copy-gaps-plan.md, Task 17.
 // The bundle does not hold ratings (slice 12 adds them). But a rating reads lookups of the account by name, so the
 // export must hold each lookup that a rating of the scheme names. This module is pure. It reads the items of a rating
@@ -226,4 +228,75 @@ export function resolveLookupRefs(refs: readonly LookupRef[], lookups: readonly 
     else if (!found.has(matches[0].dataLookupId)) found.set(matches[0].dataLookupId, ref.name);
   }
   return { found: [...found].map(([id, name]) => ({ id, name })), missing, ambiguous };
+}
+
+// Where the export found a lookup: the question set, a rule, a rating, a rating file, or a pick by the person.
+export type LookupOrigin = "set" | "rule" | LookupFrom;
+
+const ORIGIN_TEXT: Readonly<Record<LookupOrigin, string>> = { set: "set", rule: "rule", rating: "rating", "rating-file": "rating file", picked: "picked" };
+
+// The text of the origins of a lookup, for its line on the lookups card, such as "set, rating".
+export function originText(origins: readonly LookupOrigin[]): string {
+  return origins.map((origin) => ORIGIN_TEXT[origin]).join(", ");
+}
+
+export type ExportLookupsInput = {
+  // The lookup ids that the whole question set names, and that the rules name, as lookupIdsToRead gives them.
+  setIds: readonly number[];
+  ruleIds: readonly number[];
+  // The lookups that the ratings of the scheme name, and that the rating files of the person name.
+  ratingRefs: readonly LookupRef[];
+  fileRefs: readonly LookupRef[];
+  // The lookup ids that the person picked from the account list.
+  picked: readonly number[];
+  account: readonly AccountLookup[];
+  ratings: "read" | "unread";
+};
+
+export type ExportLookups = {
+  // Each lookup id to read, once each: the set, the rules, the ratings, the rating files, then the picks.
+  ids: number[];
+  // The origins of each id, in that order.
+  origins: Map<number, LookupOrigin[]>;
+  // The input of buildSchemeBundle (SchemeBundleInput.lookupSources).
+  sources: { ratings: "read" | "unread"; lookups: Map<number, LookupFrom[]>; unresolved: { name: string; why: "missing" | "ambiguous" }[] };
+};
+
+// Join the lookups of the set, the rules, the ratings, the rating files, and the picks. A name of a rating or a rating
+// file resolves against the account list. A name that does not resolve goes in `unresolved` once.
+export function exportLookups(input: ExportLookupsInput): ExportLookups {
+  const origins = new Map<number, LookupOrigin[]>();
+  const addOrigin = (id: number, origin: LookupOrigin) => {
+    const list = origins.get(id) ?? [];
+    if (!list.includes(origin)) list.push(origin);
+    origins.set(id, list);
+  };
+  for (const id of input.setIds) addOrigin(id, "set");
+  for (const id of input.ruleIds) addOrigin(id, "rule");
+  const unresolved: { name: string; why: "missing" | "ambiguous" }[] = [];
+  const unresolvedNames = new Set<string>();
+  for (const [refs, origin] of [
+    [input.ratingRefs, "rating"],
+    [input.fileRefs, "rating-file"],
+  ] as const) {
+    const resolved = resolveLookupRefs(refs, input.account);
+    for (const { id } of resolved.found) addOrigin(id, origin);
+    for (const [names, why] of [
+      [resolved.missing, "missing"],
+      [resolved.ambiguous, "ambiguous"],
+    ] as const) {
+      for (const name of names) {
+        if (unresolvedNames.has(name)) continue;
+        unresolvedNames.add(name);
+        unresolved.push({ name, why });
+      }
+    }
+  }
+  for (const id of input.picked) addOrigin(id, "picked");
+  const lookups = new Map<number, LookupFrom[]>();
+  for (const [id, list] of origins) {
+    const from = list.filter((origin): origin is LookupFrom => origin !== "set" && origin !== "rule");
+    if (from.length > 0) lookups.set(id, from);
+  }
+  return { ids: [...origins.keys()], origins, sources: { ratings: input.ratings, lookups, unresolved } };
 }

@@ -477,3 +477,9 @@
   border: 1px solid var(--warning-text);
   border-radius: 6px;
 }
+
+/* Slice 10 Task 17: the pick list of the lookups of the account scrolls. */
+.export-pick {
+  max-height: 240px;
+  overflow-y: auto;
+}

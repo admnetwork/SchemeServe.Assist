@@ -4,6 +4,7 @@ import type { FetchLike } from "../../client/auth";
 import { listDataLookups, readDataLookup } from "../../client/data-lookups";
 import { listSchemeInsurerRecords, readInsurerRecord, type InsurerRecord } from "../../client/insurers";
 import { documentTemplatesPath, endorsementLibraryPath, getDocumentTemplates, getEndorsementRecords, readTemplate } from "../../client/library";
+import { ratingsPath } from "../../client/ratings";
 import { pacedReads, READ_RETRIES, ReadStoppedError, type RetryReason } from "../../client/retry";
 import { getRule, getRules, rulesPath } from "../../client/rules";
 import { getQuestionSet, getScheme, type QuestionSetVersion } from "../../client/schemes";
@@ -25,15 +26,17 @@ import {
   type TemplateRead,
   type UnreadTemplate,
 } from "../../domain/bundle/scheme";
+import { exportLookups, lookupRefsOf, originText, ratingCsvItems } from "../../domain/bundle/rating-lookups";
 import { schemeRecord } from "../../domain/bundle/scheme-record";
 import { templateInsurerIds } from "../../domain/bundle/templates";
 import { DEFAULT_HISTORIC_CUT, historicLeftOut, type HistoricCut, type HistoricItem } from "../../domain/bundle/historic";
 import { BundleChangedError, bundleDownloads, recommendShape, type BundleShape } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
 import { MANIFEST_FILE, type BundleInsurer, type BundleKind, type BundleProblem, type CutItem, type ManifestBatch } from "../../domain/bundle/types";
-import type { Source } from "../../domain/proposal";
+import type { Source, SourceRecord } from "../../domain/proposal";
 import { failureReason } from "../text";
 import { downloadFile } from "./download";
+import { readRatingLookups } from "./export-ratings";
 
 // Export a scheme, whole or cut, in the shape that the person picks.
 // Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 2, 3, 4, 5, and 13.
@@ -78,6 +81,12 @@ export const EXPORT_TEXT = {
   templateInsurerUnreadable: "Assist could not read the insurer of a document template from SchemeServe.",
   badLimits: "The batch limits are not whole numbers from 1. Assist made no file.",
   changed: "A batch file no longer has the hash that the manifest lists. Read the scheme again. Assist gave no further file.",
+  // Slice 10 Task 17.
+  ratingsUnread:
+    "Assist could not read every rating of the scheme. The bundle can miss a lookup that only a rating names. Give a rating file, or pick the lookup from the lookups of the account.",
+  noLookups:
+    "No lookup is in the cut, because nothing that Assist read names a lookup. Tick Question set or Rules, give a rating file, or pick lookups of the account.",
+  ratingFiles: "Assist keeps no copy of the files and sends them to no service.",
 } as const;
 
 // The failure text for an exception that Assist did not expect. For an Error, the text adds its name, such as
@@ -151,7 +160,17 @@ export type ExportPlan = {
   unmoved: number;
   recommended: BundleShape;
   sources: Source[];
+  // Slice 10 Task 17, with the Lookups kind: the lookups of the account that the person can pick, the ids picked for
+  // this read, and the notes about the lookups of the cut. Empty without the Lookups kind.
+  accountLookups: SourceRecord[];
+  picked: number[];
+  lookupNotes: string[];
 };
+
+// Slice 10 Task 17: what the person gives to a read beside the kinds. ratingFiles holds the text of each rating CSV
+// file that the person gave. picked holds the lookup ids that the person picked from the account list. Each is used
+// only with the Lookups kind.
+export type ExportExtras = { ratingFiles?: readonly string[]; picked?: readonly number[] };
 
 // The files that the last download gave.
 export type ExportDone = { shape: BundleShape; files: string[]; summary: boolean };
@@ -224,6 +243,7 @@ type ExportRead = {
   sources: Source[];
   built: BuiltBundle;
   cut: ExportCut;
+  lookups: Pick<ExportPlan, "accountLookups" | "picked" | "lookupNotes">;
 };
 
 type Built = { kind: "built"; built: BuiltBundle } | { kind: "failed"; reason: string; debug?: string };
@@ -282,6 +302,9 @@ function planOf(read: ExportRead): ExportPlan {
     unmoved: manifest.unmoved.length,
     recommended: recommendShape(bytes),
     sources: read.sources,
+    accountLookups: read.lookups.accountLookups,
+    picked: [...read.lookups.picked],
+    lookupNotes: [...read.lookups.lookupNotes],
   };
 }
 
@@ -315,6 +338,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       id: number,
       version: QuestionSetVersion,
       kinds: readonly BundleKind[],
+      extras: ExportExtras,
       isCurrent: () => boolean,
       showProgress: (progress: ReadProgress) => void,
     ): Promise<Outcome> => {
@@ -427,10 +451,32 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       }
       if (!isCurrent()) return { kind: "dropped" };
 
-      // Each lookup that the whole set or a rule names, with every row. A lookup that SchemeServe did not find is null.
+      // Each lookup that the whole set, a rule, a rating, or a rating file names, and each lookup that the person picked,
+      // with every row. A lookup that SchemeServe did not find is null. Slice 10 Task 17 adds the ratings, the files,
+      // and the picks (rating-lookups.ts, export-ratings.ts).
       const lookups = new Map<number, LookupRead | null | UnreadLookup>();
+      let lookupSources: SchemeBundleInput["lookupSources"];
+      const lookupPlan: ExportRead["lookups"] = { accountLookups: [], picked: [], lookupNotes: [] };
       if (kinds.includes("lookups")) {
-        const ids = lookupIdsToRead(kinds.includes("question-set") ? set.data : undefined, rules);
+        const ratings = await readRatingLookups(api, id, isCurrent, (done, total) => progress(`Assist read ${done} of ${total} ratings.`, { done, total }));
+        if (ratings.kind !== "read") return ratings;
+        sources.push({ id: "export-ratings", name: "Ratings of the scheme, each read by id", environment, path: ratingsPath(id), readAt, size: { ratings: ratings.ratings }, ...(ratings.unread ? { note: EXPORT_TEXT.ratingsUnread } : {}) });
+        const files = extras.ratingFiles ?? [];
+        if (files.length > 0) sources.push({ id: "export-rating-files", name: "Rating files that you gave", environment, path: "loaded file", readAt, size: { files: files.length }, note: EXPORT_TEXT.ratingFiles });
+        const joined = exportLookups({
+          setIds: kinds.includes("question-set") ? lookupIdsToRead(set.data, []) : [],
+          ruleIds: lookupIdsToRead(undefined, rules),
+          ratingRefs: ratings.refs,
+          fileRefs: lookupRefsOf(files.flatMap(ratingCsvItems)),
+          picked: extras.picked ?? [],
+          account: lookupList.data,
+          ratings: ratings.unread ? "unread" : "read",
+        });
+        const ids = joined.ids;
+        lookupSources = joined.sources;
+        lookupPlan.accountLookups = lookupList.data.map(({ dataLookupId, displayName }) => ({ id: dataLookupId, name: displayName }));
+        lookupPlan.picked = [...(extras.picked ?? [])];
+        lookupPlan.lookupNotes = [...(ratings.unread ? [EXPORT_TEXT.ratingsUnread] : []), ...(ids.length === 0 ? [EXPORT_TEXT.noLookups] : [])];
         for (const [index, lookupId] of ids.entries()) {
           if (!isCurrent()) return { kind: "dropped" };
           progress(`Assist read ${index} of ${ids.length} lookups.`, { done: index, total: ids.length });
@@ -449,8 +495,13 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         const rows = [...lookups.values()].reduce((sum, read) => sum + (typeof read === "object" && read !== null ? read.rows.length : 0), 0);
         // Each lookup by id and name, so that the card lists them and opens the rows of each (slice 7 Task 19).
         const names = new Map(lookupList.data.map(({ dataLookupId, displayName }) => [dataLookupId, displayName]));
-        const records = ids.map((lookupId) => ({ id: lookupId, name: names.get(lookupId) ?? "" }));
-        sources.push({ id: "export-lookups", name: "Lookups that the set and the rules name", environment, path: "/datalookups/{id}", readAt, size: { lookups: ids.length, rows }, records });
+        // Each name has the origins of the lookup after it, such as "Synth Rates (set, rating)".
+        const records = ids.map((lookupId) => {
+          const origins = `(${originText(joined.origins.get(lookupId) ?? [])})`;
+          const name = names.get(lookupId) ?? "";
+          return { id: lookupId, name: name === "" ? origins : `${name} ${origins}` };
+        });
+        sources.push({ id: "export-lookups", name: "Lookups that the set, the rules, and the ratings name", environment, path: "/datalookups/{id}", readAt, size: { lookups: ids.length, rows }, records });
       }
       if (!isCurrent()) return { kind: "dropped" };
 
@@ -514,20 +565,21 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         templates,
         templateReads,
         templateInsurers,
+        ...(lookupSources === undefined ? {} : { lookupSources }),
       };
       const cut: ExportCut = { ...NO_CUT, limits: lastLimits.current };
       const built = await build(input, cut);
       if (built.kind === "failed") return built;
       if (!isCurrent()) return { kind: "dropped" };
       sources[1] = { ...sources[1], size: { units: built.built.manifest.units.length } };
-      return { kind: "done", read: { id, version, environment, input, sources, built: built.built, cut } };
+      return { kind: "done", read: { id, version, environment, input, sources, built: built.built, cut, lookups: lookupPlan } };
     },
     [queue, session, fetch],
   );
 
   // Read the chosen version and kinds, and build the plan with no cut.
   const read = useCallback(
-    async (id: number, version: QuestionSetVersion, kinds: readonly BundleKind[] = ["question-set"]) => {
+    async (id: number, version: QuestionSetVersion, kinds: readonly BundleKind[] = ["question-set"], extras: ExportExtras = {}) => {
       const request = ++latest.current;
       const identity = session.identity;
       const current = () => mounted.current && request === latest.current && session.current() === identity;
@@ -539,7 +591,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       };
       let outcome: Outcome;
       try {
-        outcome = await run(id, version, kinds, current, progress);
+        outcome = await run(id, version, kinds, extras, current, progress);
       } catch (error) {
         // The read queue stops with ReadStoppedError when the run is no longer current.
         outcome = error instanceof StaleSessionError || error instanceof ReadStoppedError ? { kind: "dropped" } : { kind: "failed", ...unexpectedFailure(error) };

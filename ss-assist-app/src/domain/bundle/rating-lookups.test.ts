@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  exportLookups,
   lookupRefsOf,
+  originText,
   ratingCsvItems,
   ratingIdsOf,
   ratingItemsOf,
@@ -218,5 +220,45 @@ describe("resolveLookupRefs", () => {
 
   it("gives one lookup once when two names find it", () => {
     expect(resolveLookupRefs([byName("Synth Lower"), byName("synth lower"), { kind: "id", id: 3306 }], account).found).toEqual([{ id: 3306, name: "Synth Lower" }]);
+  });
+});
+
+describe("exportLookups", () => {
+  const account = [
+    { dataLookupId: 3301, displayName: "Synth Set Lookup" },
+    { dataLookupId: 3310, displayName: "Synth Commission Rates" },
+    { dataLookupId: 3311, displayName: "Synth Picked" },
+  ];
+
+  it("joins the set, the rules, the ratings, the rating files, and the picks, once each, with the origins of each", () => {
+    const joined = exportLookups({
+      setIds: [3301],
+      ruleIds: [3301, 3302],
+      ratingRefs: [byName("Synth Set Lookup"), byName("Synth Commission Rates"), byName("Synth Absent")],
+      fileRefs: [byName("Synth Commission Rates"), byName("Synth Absent")],
+      picked: [3311, 3310],
+      account,
+      ratings: "read",
+    });
+    expect(joined.ids).toEqual([3301, 3302, 3310, 3311]);
+    expect(originText(joined.origins.get(3301) ?? [])).toBe("set, rule, rating");
+    expect(originText(joined.origins.get(3310) ?? [])).toBe("rating, rating file, picked");
+    expect(joined.sources).toEqual({
+      ratings: "read",
+      lookups: new Map([
+        [3301, ["rating"]],
+        [3310, ["rating", "rating-file", "picked"]],
+        [3311, ["picked"]],
+      ]),
+      unresolved: [{ name: "Synth Absent", why: "missing" }],
+    });
+  });
+
+  it("gives no lookup for nothing, and keeps the ratings state", () => {
+    expect(exportLookups({ setIds: [], ruleIds: [], ratingRefs: [], fileRefs: [], picked: [], account, ratings: "unread" })).toEqual({
+      ids: [],
+      origins: new Map(),
+      sources: { ratings: "unread", lookups: new Map(), unresolved: [] },
+    });
   });
 });

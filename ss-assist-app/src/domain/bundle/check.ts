@@ -7,6 +7,7 @@ import {
   BUNDLE_FORMAT,
   BUNDLE_KINDS,
   ID_KINDS,
+  LOOKUP_FROM,
   MANIFEST_FILE,
   REASON_CODES,
   REFERENCE_KINDS,
@@ -145,6 +146,14 @@ function isSlot(value: unknown): boolean {
   );
 }
 
+// Slice 10 Task 17. Each lookup is a lookup id from 1, once, with a known source.
+function isLookupSources(value: unknown): boolean {
+  if (!isObject(value) || (value.ratings !== "read" && value.ratings !== "unread")) return false;
+  if (!isArrayOf(value.lookups, (item) => isObject(item) && typeof item.sourceId === "number" && Number.isSafeInteger(item.sourceId) && item.sourceId > 0 && isArrayOf(item.from, (from) => isOneOf(LOOKUP_FROM, from)))) return false;
+  const ids = value.lookups.map((item) => (item as Fields).sourceId);
+  return new Set(ids).size === ids.length;
+}
+
 function isManifest(value: Fields): value is Manifest {
   const { source, cut } = value;
   return (
@@ -161,6 +170,7 @@ function isManifest(value: Fields): value is Manifest {
     isArrayOf(cut.riskGroups, isCutItem) &&
     isArrayOf(cut.insurers, isCutItem) &&
     (value.limits === undefined || isLimits(value.limits)) &&
+    (value.lookupSources === undefined || isLookupSources(value.lookupSources)) &&
     isArrayOf(value.units, (unit) => isObject(unit) && isString(unit.batch) && isUnitKey(unit)) &&
     isArrayOf(
       value.batches,

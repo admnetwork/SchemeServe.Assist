@@ -206,6 +206,8 @@ export const REASON_CODES = [
   "lookup:not-found",
   "lookup:reference-only",
   "lookup:not-named",
+  "lookup:rating-missing",
+  "lookup:rating-ambiguous",
   "rule:not-found",
   "rule:unreadable",
   "rule:lookup-test-value",
@@ -259,6 +261,16 @@ export type Unmoved = { kind: UnitKind; sourceId: SourceId; item?: UnmovedItem; 
 // - maxLookupRows: the most rows in one part of a lookup.
 export type BatchLimits = { maxRules: number; maxBytes: number; maxLookupRows: number };
 
+// Slice 10 Task 17: why the export took in a lookup that no unit of the bundle has to name. "rating": a rating of the
+// scheme names it. "rating-file": a rating file that the person gave names it. "picked": the person picked it.
+export const LOOKUP_FROM = ["rating", "rating-file", "picked"] as const;
+export type LookupFrom = (typeof LOOKUP_FROM)[number];
+
+// Slice 10 Task 17: the lookups that a rating names or that the person picked, by source id, with where each came from.
+// `ratings` is "read" when Assist read every rating of the scheme, and "unread" when a ratings read failed. The bundle
+// can then miss a lookup that only a rating names. The references give the name of each lookup.
+export type LookupSources = { ratings: "read" | "unread"; lookups: { sourceId: number; from: LookupFrom[] }[] };
+
 export type Manifest = {
   format: BundleFormat;
   bundleId: string;
@@ -271,6 +283,8 @@ export type Manifest = {
   unmoved: Unmoved[];
   // Absent in a bundle from before Task 5.
   limits?: BatchLimits;
+  // Set with the Lookups kind. Absent in a bundle from before slice 10 Task 17.
+  lookupSources?: LookupSources;
 };
 
 // A problem of a bundle. Each holds file names and unit keys only, never record values.

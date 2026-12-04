@@ -1,7 +1,7 @@
 import { batchOverLimit } from "./batch";
 import { HISTORIC_SIGNALS, HISTORIC_TEXT } from "./historic";
 import { isUndefinedSettingKey, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
-import type { BundleKind, CutItem, Manifest, ReferenceKind, SourceId, UnitKey, UnitKind, UnmovedItem } from "./types";
+import type { BundleKind, CutItem, LookupFrom, Manifest, ReferenceKind, SourceId, UnitKey, UnitKind, UnmovedItem } from "./types";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words, for a person who reviews a bundle
 // before import. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3.
@@ -34,7 +34,17 @@ export const SUMMARY_TEXT = {
   customVisibility: "CustomSchemeVisibility is on. The users allocated to the scheme do not move. Allocate them again on the target.",
   noSchemeSettings: "This bundle is from before Assist exported the fields and settings of the scheme. It holds none of them.",
   byName: "\"by name\" means that a rule names the item by name, and the bundle has no source id for it. Import must find it on the target by name.",
+  // Slice 10 Task 17.
+  ratingsUnread: "Assist could not read every rating of the scheme. The bundle can miss a lookup that only a rating names.",
+  noRatingLookups: "No rating names a lookup, and the person picked no lookup.",
 } as const;
+
+// Slice 10 Task 17: why the export took in a lookup that no unit has to name.
+const LOOKUP_FROM_TEXT: Readonly<Record<LookupFrom, string>> = {
+  rating: "a rating of the scheme names it",
+  "rating-file": "a rating file names it",
+  picked: "the person picked it",
+};
 
 export const KIND_TEXT: Readonly<Record<BundleKind, string>> = {
   "question-set": "question set",
@@ -199,6 +209,19 @@ export function bundleSummary(manifest: Manifest): string {
     for (const { kind, sourceId, name, reason } of reasons) {
       const id = sourceId === null ? "" : ` ${idText(sourceId)}`;
       lines.push(`- ${REFERENCE_TEXT[kind]}${id} (${name === "" ? SUMMARY_TEXT.noName : escapeMarkdown(name)}): ${reason}`);
+    }
+  }
+
+  // Slice 10 Task 17: the lookups from the ratings and the picks.
+  const { lookupSources } = manifest;
+  if (lookupSources !== undefined) {
+    lines.push("", "## Lookups from ratings and picks", "");
+    if (lookupSources.ratings === "unread") lines.push(SUMMARY_TEXT.ratingsUnread, "");
+    if (lookupSources.lookups.length === 0) lines.push(SUMMARY_TEXT.noRatingLookups);
+    for (const { sourceId, from } of lookupSources.lookups) {
+      const name = references.find((reference) => reference.kind === "lookup" && reference.sourceId === sourceId)?.name ?? "";
+      const why = from.map((item) => LOOKUP_FROM_TEXT[item]).join(", and ");
+      lines.push(`- Lookup ${idText(sourceId)} (${name === "" ? SUMMARY_TEXT.noName : escapeMarkdown(name)}): ${why}.`);
     }
   }
 

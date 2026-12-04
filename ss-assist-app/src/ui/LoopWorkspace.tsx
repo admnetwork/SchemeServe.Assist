@@ -747,7 +747,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           state={exportState}
           off={compareOff}
           settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
-          onRead={(version, kinds) => void exporter.read(exportSubject.schemeId, version, kinds)}
+          onRead={(version, kinds, extras) => void exporter.read(exportSubject.schemeId, version, kinds, extras)}
           onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
           onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
         />

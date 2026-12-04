@@ -29,6 +29,7 @@ import {
   type SchemeSetting,
   type SourceIdSlot,
   type UnitInTwoBatches,
+  type LookupSources,
   type UnitKey,
   type Unmoved,
 } from "./types";
@@ -48,6 +49,8 @@ export type BuildManifestInput = {
   unmoved: Unmoved[];
   // The limits that split the batches. The manifest records them.
   limits?: BatchLimits;
+  // Slice 10 Task 17: the lookups that a rating names or that the person picked.
+  lookupSources?: LookupSources;
 };
 
 // `files` holds the manifest first, then each batch file in order. It keeps the bytes of the manifest only. It makes
@@ -220,6 +223,10 @@ function copyReference({ kind, sourceId, byName, name, held, reason, code, looku
   };
 }
 
+function copyLookupSources({ ratings, lookups }: LookupSources): LookupSources {
+  return { ratings, lookups: lookups.map(({ sourceId, from }) => ({ sourceId, from: [...from] })) };
+}
+
 function copyUnmoved({ kind, sourceId, item, name, reason, code }: Unmoved): Unmoved {
   return {
     kind,
@@ -325,6 +332,7 @@ export async function buildManifest(input: BuildManifestInput): Promise<BuildMan
     references: input.references.map(copyReference),
     unmoved: input.unmoved.map(copyUnmoved),
     ...(input.limits === undefined ? {} : { limits: copyLimits(input.limits) }),
+    ...(input.lookupSources === undefined ? {} : { lookupSources: copyLookupSources(input.lookupSources) }),
   };
   return { ok: true, manifest, files: new BundleFileSet(encode(manifest), batchFiles) };
 }
