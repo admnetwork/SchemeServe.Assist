@@ -143,6 +143,24 @@ export function insurerIdsToRead(schemeIds: readonly number[] | null, rules: rea
   return [...new Set(fromScheme), ...fromRules];
 }
 
+// The most reads by id at one time. A burst of reads can get 429 from SchemeServe (client/retry.ts:3-11).
+export const RULE_READS_AT_ONCE = 4;
+
+// GET /rules/{id} for each id, at most RULE_READS_AT_ONCE at one time. No new read starts after isCurrent gives false.
+// The answers keep the order of the ids. An id with no read is left out, and the caller then drops the load.
+async function readRulesById(api: ApiClient, ids: readonly number[], isCurrent: () => boolean) {
+  const answers: { id: number; result: Awaited<ReturnType<typeof getRule>> }[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < ids.length && isCurrent()) {
+      const index = next++;
+      answers[index] = { id: ids[index], result: await getRule(api, ids[index]) };
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(RULE_READS_AT_ONCE, ids.length) }, worker));
+  return answers.filter((answer) => answer !== undefined);
+}
+
 function ruleByIdNotRead(id: number, kind: ApiFailureKind | "not-rule", status: number | undefined): string {
   const keeps = "The two document rules check keeps its warning for this rule.";
   if (kind === "not-rule") return `Rule ${id} not read by id. SchemeServe sent a body that is not this rule. ${keeps}`;
@@ -299,7 +317,7 @@ export async function loadRules(
   // The rules of each candidate pair of the two document rules check, read by id to confirm their live conditions
   // (reading EXCLUSIVE_EQUAL_TESTS). Each id once.
   const confirmIds = rulesToConfirm(parsed.rules);
-  const byIdRead = Promise.all(confirmIds.map(async (id) => ({ id, result: await getRule(api, id) })));
+  const byIdRead = readRulesById(api, confirmIds, isCurrent);
   byIdRead.catch(() => undefined);
   if (scheme.insurerIds !== null || ids.length > 0) {
     const reads = await Promise.all(ids.map(async (id) => ({ id, result: await getInsurer(api, id) })));

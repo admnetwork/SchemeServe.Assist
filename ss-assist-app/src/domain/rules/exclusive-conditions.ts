@@ -102,9 +102,17 @@ export function valuesDiffer(a: string, b: string): boolean {
 }
 
 // Reading ALL_CONDITIONS: a rule fires only when every condition is true. So two rules cannot both fire when each
-// tests the same answer with Equal_To for a different fixed value.
-export function conditionsExclude(a: Rule, b: Rule): boolean {
+// tests the same answer with Equal_To for a different fixed value, and the answer does not change during the run.
+// The questions where the two rules differ in this way, each once, in the order of the conditions of a.
+export function decidingQuestions(a: Rule, b: Rule): string[] {
   const tests = (rule: Rule) => rule.conditions.map(fixedEqualTest).filter((test) => test !== null);
   const other = tests(b);
-  return tests(a).some((left) => other.some((right) => left.question === right.question && valuesDiffer(left.value, right.value)));
+  const questions = tests(a)
+    .filter((left) => other.some((right) => left.question === right.question && valuesDiffer(left.value, right.value)))
+    .map((test) => test.question);
+  return [...new Set(questions)];
+}
+
+export function conditionsExclude(a: Rule, b: Rule): boolean {
+  return decidingQuestions(a, b).length > 0;
 }
