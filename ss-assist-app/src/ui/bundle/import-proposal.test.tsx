@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BLOCKED_UNITS, keyOf, MANIFEST, MAPPINGS, plan, RECORDS, RESOLVING, reviewOf, SCHEME_10A, TARGET } from "../../../test/import-plan";
+import { BLOCKED_UNITS, keyOf, MANIFEST, MAPPINGS, plan, RECORDS, RESOLVING, reviewOf, SCHEME_10A, TARGET, variantPlan } from "../../../test/import-plan";
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { unitKeyText } from "../../domain/bundle/types";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
@@ -87,6 +87,44 @@ describe("The import proposal", () => {
     const group = within(screen.getByRole("group", { name: "Insurer 12" }));
     fireEvent.click(group.getByRole("button", { name: /Leave out the 1 unit/ }));
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ leftOutUnits: [planUnitKey({ kind: "rule", sourceId: 45 })] }));
+  });
+
+  // Slice 10 Task 13: a template whose file is a PDF, DOC, or DOCX file under another type.
+  const docxTemplate = (records: typeof RECORDS) =>
+    records.map((record) => (record.unit.kind === "template" ? { ...record, body: { ...(record.body as Record<string, unknown>), type: "DOCX" } } : record));
+  const TEMPLATE_KEY = planUnitKey({ kind: "template", sourceId: 31 });
+
+  it("offers to set the type of a template to that of its file, beside the leave-out button", () => {
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS };
+    const onEdit = renderProposal(variantPlan({ records: docxTemplate }, () => RESOLVING, () => edits), edits);
+    const group = within(screen.getByRole("group", { name: "Template Schedule" }));
+    expect(group.getByText(/set the type to PDF/)).toBeTruthy();
+    fireEvent.click(group.getByRole("button", { name: "Set the type of Schedule to PDF" }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ templateTypes: [TEMPLATE_KEY] }));
+  });
+
+  it("lists each type change that the person set, with a button that keeps the type of the bundle", () => {
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, templateTypes: [TEMPLATE_KEY] };
+    const onEdit = renderProposal(variantPlan({ records: docxTemplate }, () => RESOLVING, () => edits), edits);
+    expect(screen.getByText(/^Ready/)).toBeTruthy();
+    const list = within(screen.getByRole("list", { name: "Template types changed" }));
+    expect(list.getByText(/Schedule: DOCX to PDF/)).toBeTruthy();
+    expect(screen.getByText("Import sets the type of template Schedule from DOCX to PDF, the type of its file.")).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: "Keep the type DOCX for Schedule" }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ templateTypes: [] }));
+  });
+
+  it("lists no type change for a template that the person left out", () => {
+    const edits = { ...NO_EDITS, leftOutUnits: [...BLOCKED_UNITS, TEMPLATE_KEY], templateTypes: [TEMPLATE_KEY] };
+    renderProposal(variantPlan({ records: docxTemplate }, () => RESOLVING, () => edits), edits);
+    expect(screen.queryByRole("list", { name: "Template types changed" })).toBeNull();
+    expect(screen.queryByText(/Import sets the type of template Schedule/)).toBeNull();
+  });
+
+  it("lists no type change when the person left out the template step", () => {
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, leftOutSteps: ["templates:templates-1.json"], templateTypes: [TEMPLATE_KEY] };
+    renderProposal(variantPlan({ records: docxTemplate }, () => RESOLVING, () => edits), edits);
+    expect(screen.queryByRole("list", { name: "Template types changed" })).toBeNull();
   });
 
   it("shows a ready proposal, and says that Confirm writes nothing yet", () => {

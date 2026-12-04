@@ -199,6 +199,8 @@ function BlockedGroups({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan"
       {[...groups.values()].map(({ need, units }) => {
         const label = needText(need);
         const shown = units.slice(0, 10).map(({ label: text }) => text);
+        // Slice 10 Task 13: a template whose file is a PDF, DOC, or DOCX file under another type.
+        const offer = plan.templateTypes?.find(({ key, set }) => !set && need.key === `template-file:${key}`);
         return (
           <div key={need.key} role="group" aria-label={label} className="mapping-row mapping-row--unresolved">
             <div className="mapping-row__head">
@@ -214,6 +216,11 @@ function BlockedGroups({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan"
               >
                 {`Leave out the ${plural(units.length, "unit", "units")} that ${units.length === 1 ? "needs" : "need"} it`}
               </button>
+              {offer && (
+                <button type="button" className="small-button" onClick={() => onEdit({ ...edits, templateTypes: toggle(edits.templateTypes ?? [], offer.key, true) })}>
+                  {`Set the type of ${offer.name} to ${offer.to}`}
+                </button>
+              )}
             </div>
           </div>
         );
@@ -222,6 +229,30 @@ function BlockedGroups({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan"
   );
 }
 
+// Slice 10 Task 13: each kept template whose type the person set to that of its file, with a button that keeps the type
+// of the bundle. The template is then blocked again until the person leaves it out or sets the type.
+function TemplateTypes({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan" | "edits" | "onEdit">) {
+  // A template that is left out gets no write, so its change does not show (review of Task 13).
+  const leftOut = new Set(plan.leftOut.map(({ key }) => key));
+  const set = (plan.templateTypes ?? []).filter((offer) => offer.set && !leftOut.has(offer.key));
+  if (set.length === 0) return null;
+  return (
+    <>
+      <h3 className="export-card__label">Template types changed</h3>
+      <ul className="mapping-list" aria-label="Template types changed">
+        {set.map((offer) => (
+          <li key={offer.key} className="mapping-row mapping-row--matched">
+            <span className="mapping-row__name">{`${offer.name}: ${offer.from} to ${offer.to}`}</span>
+            <span className="compare__note"> The create sends the type of the file, so that SchemeServe takes the file.</span>
+            <button type="button" className="small-button" onClick={() => onEdit({ ...edits, templateTypes: toggle(edits.templateTypes ?? [], offer.key, false) })}>
+              {`Keep the type ${offer.from} for ${offer.name}`}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 // One missing item, with its own Confirm. The first press asks, the second press creates.
 function MissingRow({ item, environment, disabled, onRecreate }: { item: MissingItem; environment: string; disabled: boolean; onRecreate: (key: string) => void }) {
@@ -475,6 +506,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
       </ol>
 
       <BlockedGroups plan={plan} edits={edits} onEdit={onEdit} />
+      <TemplateTypes plan={plan} edits={edits} onEdit={onEdit} />
 
       {plan.leftOut.length > 0 && (
         <>

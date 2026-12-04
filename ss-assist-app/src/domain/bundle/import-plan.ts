@@ -9,6 +9,7 @@ import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { templateFileOf } from "./templates";
+import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-type";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
 // The import proposal, slice 7 Task 8. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 8, and
@@ -41,6 +42,8 @@ export type ImportEdits = {
   // Task 12, review R1: true when the person chose "Import only these batches", so that the batch files that are neither
   // loaded nor done stay out. Without it, such files block the proposal.
   onlyLoaded?: boolean;
+  // Slice 10 Task 13: the keys of the template units (planUnitKey) whose type the person sets to that of the file.
+  templateTypes?: readonly string[];
 };
 
 export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], leftOutSteps: [], leftOutUnits: [], publish: false };
@@ -135,7 +138,12 @@ export type ImportPlan = {
   // Task 12, review O1: the steps (by n) that hold each unit of the plan, by planUnitKey. A held lookup that the person
   // creates empty is held by the empty-lookups step.
   unitSteps: Record<string, number[]>;
+  // Slice 10 Task 13: each template whose file is a PDF, DOC, or DOCX file under another type. `set` is true when the
+  // person sets the type to that of the file. The template step then sends that type.
+  templateTypes?: TemplateTypeOffer[];
 };
+
+export type TemplateTypeOffer = { key: string; name: string; from: string; to: string; set: boolean };
 
 export type ImportPlanInput = {
   manifest: Manifest;
@@ -605,15 +613,23 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   // The template units whose file the template step would refuse (review R1 of Task 14): the type, the file extension,
   // the base64, and the size. Each one is open on the unit itself, so the proposal is not ready until the person leaves
   // it out. The step runs the same check again before any write.
+  // Slice 10 Task 13: when the file is a PDF, DOC, or DOCX file under another type, the person can set the type to that
+  // of the file. The check then runs on the body with that type.
   const badFiles = new Map<string, NeededId>();
+  const typeSet = new Set(edits.templateTypes ?? []);
+  const templateTypes: TemplateTypeOffer[] = [];
   for (const record of records) {
     if (record.unit.kind !== "template") continue;
     const body = isObject(record.body) ? record.body : {};
     const name = textOf(body.name) ?? String(record.unit.sourceId);
-    const file = templateFileOf(body, `template ${name}`);
-    if (file.ok) continue;
     const key = planUnitKey(record.unit);
-    badFiles.set(key, { key: `template-file:${key}`, idKind: "template", sourceId: record.unit.sourceId, name, state: "unresolved", open: true, reason: `${file.reason} ${PLAN_TEXT.badTemplate}` });
+    const change = fileTypeChange(body);
+    const set = change !== undefined && typeSet.has(key);
+    if (change) templateTypes.push({ key, name, ...change, set });
+    const file = templateFileOf(set ? withFileType(body) : body, `template ${name}`);
+    if (file.ok) continue;
+    const offer = change && !set ? ` ${TEMPLATE_TYPE_TEXT.offer(change.to)}` : "";
+    badFiles.set(key, { key: `template-file:${key}`, idKind: "template", sourceId: record.unit.sourceId, name, state: "unresolved", open: true, reason: `${file.reason}${offer} ${PLAN_TEXT.badTemplate}` });
   }
   const openOf = (unit: PlanUnit): NeededId[] => {
     const removedList = removedNeeds(unit);
@@ -758,6 +774,12 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
       case "templates":
         step.title = `Create ${plural(step.count, "template", "templates")}${from}`;
         step.after = { templates: names };
+        {
+          // Only a kept template gets the change. A left-out step shows its members, so the check is on each unit.
+          const keptKeys = new Set(members.filter(({ key }) => !left.has(key)).map(({ key }) => key));
+          const typeNotes = templateTypes.filter(({ key, set }) => set && keptKeys.has(key)).map((offer) => TEMPLATE_TYPE_TEXT.plan(offer.name, offer));
+          if (typeNotes.length > 0) step.notes = typeNotes;
+        }
         break;
       case "question-set": {
         const pages = shown.filter(({ kind }) => kind === "page").length;
@@ -938,6 +960,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     ...(later ? { later: { schemeId: later.targetId, schemeName: later.name, ...(schemeInsurers ? { insurers: [...schemeInsurers] } : {}) } } : {}),
     notLoaded,
     unitSteps: unitStepsOf(units),
+    templateTypes,
   };
 }
 

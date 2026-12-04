@@ -24,6 +24,7 @@ import { joinLookupParts } from "../../domain/bundle/batch";
 import { IMPORT_OPERATION, PLAN_TEXT, planUnitKey, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
 import { isSchemeField, isSchemeSetting } from "../../domain/bundle/scheme-record";
 import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
+import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "../../domain/bundle/template-type";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
 import { addDoneBatch, addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
@@ -903,6 +904,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       onScheme = read;
     }
     const differ: string[] = [];
+    // Slice 10 Task 13: the templates whose type the person set to that of the file, as the plan offered.
+    const typeSet = new Set((plan.templateTypes ?? []).filter(({ set }) => set).map(({ key }) => key));
 
     // The upload of the file. The file goes as raw bytes, so the request is the size of the file.
     const upload = async (label: string, bytes: Uint8Array, extension: string, created: boolean): Promise<{ ok: true; ids: TemplateUploadIds } | { ok: false; stop: Stop }> => {
@@ -937,9 +940,12 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     };
 
     for (const [at, record] of list.entries()) {
-      const source = isObject(record.body) ? record.body : {};
-      const name = typeof source.name === "string" ? source.name : String(record.unit.sourceId);
+      const held = isObject(record.body) ? record.body : {};
+      const name = typeof held.name === "string" ? held.name : String(record.unit.sourceId);
       const label = `template ${name}`;
+      // The change runs again on the body, so that only a change that code offers can go in the create.
+      const typeChange = typeSet.has(planUnitKey(record.unit)) ? fileTypeChange(held) : undefined;
+      const source = typeChange ? withFileType(held) : held;
       const key = mappingKey("template", record.unit.sourceId);
       const sourceInsurer = source.insurerId;
       let insurerId = 0;
@@ -960,11 +966,17 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         if (!read.data.fileStored) {
           // An earlier run created the template, and its file did not reach it. Upload and attach the file again.
           const file = templateFileOf(source, label);
-          if (!file.ok) return tally.outcome({ state: "failed", reason: file.reason });
+          if (!file.ok) {
+            // Review of Task 13: an earlier run set the type to that of the file, and the person removed the change.
+            const offer = typeChange ? undefined : fileTypeChange(held);
+            if (offer && read.data.record.type === offer.to) return tally.outcome({ state: "failed", reason: TEMPLATE_TYPE_TEXT.targetHas(name, known.targetId, offer) });
+            return tally.outcome({ state: "failed", reason: file.reason });
+          }
           const sent = await upload(label, file.bytes, file.extension, true);
           if (!sent.ok) return tally.outcome(sent.stop);
           const stop = await attachAndRead(label, name, known.targetId, sent.ids, body, file.extension);
           if (stop) return tally.outcome(stop);
+          if (typeChange) tally.notes.push(TEMPLATE_TYPE_TEXT.result(name, typeChange));
         } else {
           differ.push(...compareTemplate(tally, name, body, read.data, typeof source.file === "object" && source.file !== null ? String((source.file as Json).fileExtension) : ""));
         }
@@ -1002,6 +1014,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       keep({ key, idKind: "template", sourceId: record.unit.sourceId, name, targetId: created.data.id, how: "created" });
       mapped.add(created.data.id);
       tally.exists.push(`${name} (id ${created.data.id})`);
+      if (typeChange) tally.notes.push(TEMPLATE_TYPE_TEXT.result(name, typeChange));
       const stop = await attachAndRead(label, name, created.data.id, sent.ids, body, file.extension);
       if (stop) return tally.outcome(stop);
       progress(step, at + 1, list.length);
