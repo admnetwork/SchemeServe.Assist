@@ -31,6 +31,8 @@ export const IMPORT_PROPOSAL_TEXT = {
     `Confirm writes to ${environment}: insurers, the scheme, lookups, endorsements, templates, the question set, Publish when you turn it on, and the rules, in the order of the steps. Each write waits 1 second after the one before, so about 1,000 rules take about 17 minutes. A failure stops its step and each step that depends on it. Assist never sends a write again by itself.`,
   later: (name: string, id: number, environment: string) =>
     `This import adds to the scheme ${name} (id ${id}) on ${environment}, which an earlier run of this bundle created. The import map gives every id of the earlier batches.`,
+  existing: (name: string, id: number, environment: string) =>
+    `This import adds to the existing scheme ${name} (id ${id}) on ${environment}. It does not change its question set and adds no insurer to it.`,
   continues: (count: number) => `An import map of an earlier run of this bundle is in this browser, with ${count === 1 ? "1 item" : `${count} items`}. Confirm continues from it and creates nothing again.`,
   notSaved: "Browser storage refused the import map. Download it now, so that a later run can continue.",
   forget:
@@ -492,7 +494,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
 
       {plan.later ? (
         // Task 12: a later batch creates no scheme. It adds to the scheme of the import map.
-        <p className="compare__note">{IMPORT_PROPOSAL_TEXT.later(plan.later.schemeName, plan.later.schemeId, environment)}</p>
+        <p className="compare__note">{(plan.later.existing ? IMPORT_PROPOSAL_TEXT.existing : IMPORT_PROPOSAL_TEXT.later)(plan.later.schemeName, plan.later.schemeId, environment)}</p>
       ) : (
         <SchemeEdits plan={plan} environment={environment} targetInsurers={targetInsurers} edits={edits} onEdit={onEdit} />
       )}

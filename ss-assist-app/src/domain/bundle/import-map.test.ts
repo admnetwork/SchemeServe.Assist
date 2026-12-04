@@ -155,3 +155,29 @@ describe("a done batch with another hash", () => {
     expect(mergeImportMaps(map, addDoneBatch(emptyImportMap("b-1", "dev"), other))).toBeUndefined();
   });
 });
+
+// Slice 10 Task 4: the optional mark target "existing" on the scheme entry of an import into an existing scheme. The
+// format stays version 1.
+describe("the existing-target mark", () => {
+  const scheme: ImportMapEntry = { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home Dev", targetId: 88001, how: "matched", target: "existing" };
+  const base = { format: IMPORT_MAP_FORMAT, bundleId: "b-1", environment: "dev" };
+
+  it("loads a map from slice 7 with no target field", () => {
+    const map = parseImportMap(JSON.stringify({ ...base, entries: [insurer, { ...scheme, how: "created", target: undefined }] }));
+    expect(map?.entries.map(({ key }) => key)).toEqual([insurer.key, scheme.key]);
+    expect(map?.entries.every((entry) => entry.target === undefined && !Object.hasOwn(entry, "target"))).toBe(true);
+  });
+
+  it("keeps the mark through a save and a load, and through addEntry", () => {
+    const map = addEntry(emptyImportMap("b-1", "dev"), scheme);
+    expect(entryOf(map, scheme.key)?.target).toBe("existing");
+    const read = parseImportMap(new TextDecoder().decode(importMapFile(map).bytes));
+    expect(read && entryOf(read, scheme.key)).toEqual(scheme);
+  });
+
+  it("refuses any other value of target, and the mark on an entry that is not a matched scheme", () => {
+    expect(parseImportMap(JSON.stringify({ ...base, entries: [{ ...scheme, target: "new" }] }))).toBeUndefined();
+    expect(parseImportMap(JSON.stringify({ ...base, entries: [{ ...scheme, how: "created" }] }))).toBeUndefined();
+    expect(parseImportMap(JSON.stringify({ ...base, entries: [{ ...insurer, how: "matched", target: "existing" }] }))).toBeUndefined();
+  });
+});

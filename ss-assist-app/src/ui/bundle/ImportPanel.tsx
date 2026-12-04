@@ -11,6 +11,9 @@ import type { ImportChecked, ImportState } from "./useImport";
 import { and, buildImportPlan, importProposal, NO_EDITS, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
 import { laterScheme } from "../../domain/bundle/later-batch";
 import { SETTINGS_ACCESS_TEXT, settingsChoiceNeeded } from "../../domain/bundle/settings-access";
+import { existingTargetOf, isExistingTarget } from "../../domain/bundle/target-scheme";
+import { TargetChoice, type TargetMode } from "./TargetChoice";
+import type { TargetChooser } from "./useTargetScheme";
 import { bundleRecords, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
 import { validateProposal } from "../../domain/validate-proposal";
 import { IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
@@ -48,6 +51,8 @@ export const IMPORT_TEXT = {
   readAgain: "Read again",
   schemeGone: (id: number, environment: string) =>
     `Scheme ${id} is not on ${environment}. The import map in this browser names it as the scheme that an earlier run of this bundle created. Start a new import map, then build the proposal again. The first batch then creates a new scheme.`,
+  targetGone: (id: number, environment: string) =>
+    `Scheme ${id} is not on ${environment}. The import map in this browser names it as the existing target of this bundle. Start a new import map, then choose the target again.`,
   startNewMap: "Start a new import map",
   confirmNewMap: "Confirm: forget this import map in this browser",
   cancel: "Cancel",
@@ -448,6 +453,9 @@ function ProblemList({ checked }: { checked: ImportChecked }) {
 export function proposalReply(plan: ImportPlan, environment: EnvironmentName): string {
   const included = plan.steps.filter(({ included: on }) => on).length;
   const base = `I built the import proposal: ${plural(plan.steps.length, "step", "steps")}, ${included} included, on ${environment}.`;
+  if (plan.ready && plan.later?.existing) {
+    return `${base} Every id that a kept unit needs has a mapping. Your Confirm adds the loaded batches to the existing scheme ${plan.later.schemeId}. It does not change its question set. I wrote nothing.`;
+  }
   if (plan.ready && plan.later) {
     return `${base} Every id that a kept unit needs has a mapping or an entry in the import map. Your Confirm adds the loaded batches to scheme ${plan.later.schemeId}, which an earlier run created. I wrote nothing.`;
   }
@@ -476,9 +484,11 @@ export type ImportPanelProps = {
   runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "mapFile" | "later" | "show" | "readLater" | "start" | "recreate" | "download" | "downloadResult" | "forget">;
   // Load the import map file of an earlier session (Task 12).
   onLoadMap?: (file: File) => void;
+  // The choice and the read of an existing target scheme (slice 10 Task 4). Without it, the import creates a new scheme.
+  target?: Pick<TargetChooser, "search" | "read" | "find" | "readScheme">;
 } & MapProps;
 
-export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose, accountId = "", onBuilt, runner, settingsReadable = false, onLoadMap }: ImportPanelProps) {
+export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose, accountId = "", onBuilt, runner, settingsReadable = false, onLoadMap, target }: ImportPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -503,6 +513,9 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
   // Slice 10 Task 3: the person's choice to create the scheme without its settings. A new load drops it.
   const [withoutSettings, setWithoutSettings] = useState(false);
   useEffect(() => setWithoutSettings(false), [state]);
+  // Slice 10 Task 4: "A new scheme" or "An existing scheme". A new load starts with a new scheme.
+  const [targetMode, setTargetMode] = useState<TargetMode>("new");
+  useEffect(() => setTargetMode("new"), [state]);
   // Review O2: a load of an import map file drops the built proposal, so that the person builds it again with the map.
   const mapFile = runner?.mapFile;
   useEffect(() => {
@@ -532,25 +545,51 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
   const files = checked?.files;
   const records = useMemo(() => (files && whole ? bundleRecords(files, whole) : []), [files, whole]);
   const targetInsurers = mapping.status === "ready" ? mapping.target.insurers : undefined;
-  // Review R3: a later batch keeps the insurers of the scheme of the map, which the runner reads from the target.
-  const laterId = whole && planMap ? laterScheme(whole, planMap)?.targetId : undefined;
+  // Slice 10 Task 4: the import map of the bundle can name an existing target. The choice is then fixed to it, so that a
+  // later batch adds to the same scheme, and Assist reads that scheme.
+  const fixedId = whole && runner?.map ? existingTargetOf(whole, runner.map)?.targetId : undefined;
+  const existingMode = target !== undefined && (fixedId !== undefined || targetMode === "existing");
+  const targetRead = target?.read;
+  const readScheme = target?.readScheme;
+  useEffect(() => {
+    if (fixedId !== undefined && readScheme && targetRead?.schemeId !== fixedId) void readScheme(fixedId);
+  }, [fixedId, readScheme, targetRead?.schemeId]);
+  const targetScheme = existingMode && targetRead?.status === "ready" && (fixedId === undefined || targetRead.schemeId === fixedId) ? targetRead.target : undefined;
+  // In existing mode the mapping review offers only the insurers of the target scheme for an insurer (Part A).
+  const reviewInsurers = mapping.status === "ready" ? (targetScheme ? mapping.target.insurers.filter(({ id }) => targetScheme.insurers.includes(id)) : mapping.target.insurers) : [];
+  // Review R3: a later batch keeps the insurers of the scheme of the map, which the runner reads from the target. In
+  // existing mode the target read gives them.
+  const laterEntry = whole && planMap ? laterScheme(whole, planMap) : undefined;
+  const laterId = laterEntry && !isExistingTarget(laterEntry) ? laterEntry.targetId : undefined;
   const laterRead = runner?.later;
   const schemeInsurers = laterRead?.status === "ready" && laterRead.schemeId === laterId ? laterRead.insurers : undefined;
   const readLater = runner?.readLater;
   // Slice 10 Task 3: the role claim decides this message only. A later batch runs no scheme step, so it needs no choice.
-  const settingsCount = whole ? settingsChoiceNeeded({ manifest: whole, settingsReadable, later: laterScheme(whole, runner?.map) !== undefined }) : 0;
+  const settingsCount = whole ? settingsChoiceNeeded({ manifest: whole, settingsReadable, existing: existingMode, later: laterScheme(whole, runner?.map) !== undefined }) : 0;
   // The choice counts only while the message shows. An import map that makes the load a later batch drops it (review).
   const settingsChosen = withoutSettings && settingsCount > 0;
   useEffect(() => {
     if (built && laterId !== undefined && readLater) void readLater(laterId);
   }, [built, laterId, readLater]);
+  // In existing mode the plan waits for the read of the target scheme.
   const planFor = (next: ImportEdits, map: ImportMap | undefined): ImportPlan | undefined =>
-    whole && review && targetInsurers
-      ? buildImportPlan({ manifest: whole, records, review, environment, targetInsurers, edits: { ...next, onlyLoaded, withoutSettings: settingsChosen }, settingsReadable, ...(map ? { map } : {}), ...(schemeInsurers ? { schemeInsurers } : {}) })
+    whole && review && targetInsurers && (!existingMode || targetScheme)
+      ? buildImportPlan({
+          manifest: whole,
+          records,
+          review,
+          environment,
+          targetInsurers,
+          edits: { ...next, onlyLoaded, withoutSettings: settingsChosen },
+          settingsReadable,
+          ...(map ? { map } : {}),
+          ...(schemeInsurers ? { schemeInsurers } : {}),
+          ...(targetScheme ? { targetScheme } : {}),
+        })
       : undefined;
   const plan = useMemo(
     () => (built ? planFor(edits, planMap) : undefined),
-    [built, edits, whole, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, settingsChosen, schemeInsurers],
+    [built, edits, whole, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, settingsChosen, schemeInsurers, existingMode, targetScheme],
   );
   const proposal = useMemo(() => (plan && whole ? importProposal(plan, { manifest: whole, accountId, sources: [], notRead: [] }) : undefined), [plan, whole, accountId]);
   const issues = useMemo(() => (proposal ? validateProposal(proposal) : []), [proposal]);
@@ -623,6 +662,21 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
           settings={{ count: settingsCount, chosen: withoutSettings, onChoose: setWithoutSettings }}
         />
       )}
+      {whole && checked && target && (
+        <TargetChoice
+          environment={environment}
+          mode={existingMode ? "existing" : "new"}
+          onMode={setTargetMode}
+          {...(fixedId !== undefined ? { fixedId } : {})}
+          search={target.search}
+          onFind={(text) => void target.find(text)}
+          onPick={(id) => void target.readScheme(id)}
+          read={targetRead}
+          onReadAgain={() => {
+            if (targetRead) void target.readScheme(targetRead.schemeId);
+          }}
+        />
+      )}
       {whole && mapping.status === "reading" && (
         <WorkingLine text={`Assist is reading the insurers and the lookups of ${environment}.`} className="compare__note" />
       )}
@@ -637,10 +691,10 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
           sourceEnvironment={whole.source.environment}
           environment={environment}
           review={reviewed}
-          insurers={mapping.target.insurers}
+          insurers={reviewInsurers}
           lookups={mapping.target.lookups}
           onChoose={onChoose}
-          {...(notLoaded.length > 0 && !onlyLoaded
+          {...((notLoaded.length > 0 && !onlyLoaded) || (existingMode && !targetScheme)
             ? {}
             : {
                 onBuild: () => {
@@ -653,10 +707,11 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
               })}
         />
       )}
-      {built && laterRead?.status === "failed" && laterRead.schemeId === laterId && laterRead.gone && (
+      {((built && laterRead?.status === "failed" && laterRead.schemeId === laterId && laterRead.gone) ||
+        (fixedId !== undefined && targetRead?.status === "failed" && targetRead.schemeId === fixedId && targetRead.gone)) && (
         <div className="export-row">
           <p className="error" role="alert">
-            {IMPORT_TEXT.schemeGone(laterRead.schemeId, environment)}
+            {fixedId !== undefined ? IMPORT_TEXT.targetGone(fixedId, environment) : IMPORT_TEXT.schemeGone(laterRead?.schemeId ?? 0, environment)}
           </p>
           {runner &&
             (forgetting ? (

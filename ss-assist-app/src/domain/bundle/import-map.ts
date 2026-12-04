@@ -24,7 +24,12 @@ export type ImportMapEntry = {
   name: string;
   targetId: number;
   how: ImportMapHow;
+  // Slice 10 Task 4: "existing" on the scheme entry when the person chose an existing scheme of the target as the
+  // target of the bundle. Only a matched scheme entry has it. A map without it, from slice 7, still loads.
+  target?: ImportMapTarget;
 };
+
+export type ImportMapTarget = "existing";
 
 // A batch that a run completed (Task 12): the file name and the SHA-256 of its manifest entry. A later session skips it.
 export type DoneBatch = { file: string; sha256: string };
@@ -55,7 +60,9 @@ export function addEntry(map: ImportMap, entry: ImportMapEntry): ImportMap {
     if (found.targetId !== entry.targetId) throw new Error(`The import map already names another target for ${entry.key}.`);
     return map;
   }
-  return { ...map, entries: [...map.entries, { key: entry.key, idKind: entry.idKind, sourceId: entry.sourceId, name: entry.name, targetId: entry.targetId, how: entry.how }] };
+  const copy: ImportMapEntry = { key: entry.key, idKind: entry.idKind, sourceId: entry.sourceId, name: entry.name, targetId: entry.targetId, how: entry.how };
+  if (entry.target !== undefined) copy.target = entry.target;
+  return { ...map, entries: [...map.entries, copy] };
 }
 
 // The map with the batch recorded as done. A batch that the map has already gives the same map. Another hash for a file
@@ -153,13 +160,16 @@ const ENTRY_KEYS = ["key", "idKind", "sourceId", "name", "targetId", "how"] as c
 const ID_KIND_SET: ReadonlySet<string> = new Set(ID_KINDS);
 
 function toEntry(value: unknown): ImportMapEntry | undefined {
-  if (!isObject(value) || !hasOnly(value, ENTRY_KEYS)) return undefined;
-  const { key, idKind, sourceId, name, targetId, how } = value;
+  if (!isObject(value) || !hasOnly(value, ENTRY_KEYS, ["target"])) return undefined;
+  const { key, idKind, sourceId, name, targetId, how, target } = value;
   if (!isText(key) || key === "" || typeof idKind !== "string" || !ID_KIND_SET.has(idKind) || !isText(name)) return undefined;
   if (sourceId !== null && !(typeof sourceId === "number" && Number.isSafeInteger(sourceId)) && !isText(sourceId)) return undefined;
   if (typeof targetId !== "number" || !Number.isInteger(targetId) || targetId < 1 || targetId > MAX_ID) return undefined;
   if (how !== "created" && how !== "matched") return undefined;
-  return { key, idKind: idKind as IdKind, sourceId, name, targetId, how };
+  if (target === undefined) return { key, idKind: idKind as IdKind, sourceId, name, targetId, how };
+  // Only the matched scheme entry of an import into an existing scheme has the mark.
+  if (target !== "existing" || how !== "matched" || idKind !== "scheme") return undefined;
+  return { key, idKind, sourceId, name, targetId, how, target };
 }
 
 // Read an import map from JSON text, from storage or from a file. Any field that the map does not define refuses the

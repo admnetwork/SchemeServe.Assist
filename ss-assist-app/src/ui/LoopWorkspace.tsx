@@ -32,6 +32,7 @@ import { ImportPanel, IMPORT_TEXT, importReply, importSource, mappingReply, prop
 import { reviewMappings } from "../domain/bundle/mapping";
 import { useImport } from "./bundle/useImport";
 import { useImportRun } from "./bundle/useImportRun";
+import { useTargetScheme } from "./bundle/useTargetScheme";
 import { IngestColumn } from "./ingest/IngestColumn";
 import { adjustmentOffer } from "./ingest/adjustment-offer";
 import { renewalOffer } from "./ingest/renewal-offer";
@@ -222,18 +223,22 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     }
   }, [storage]);
   const importRun = useImportRun({ session, fetch, confirmer, storage: mapStorage });
+  // The existing target scheme of an import (slice 10 Task 4). It reads the target with GET only, into React state.
+  const targetChooser = useTargetScheme({ session, fetch });
   // The loaded bundle and its mappings go when the person leaves the import view.
   const clearImport = importer.clear;
   const clearMapping = mapper.clear;
   const clearRun = importRun.clear;
+  const clearTarget = targetChooser.clear;
   const importShown = loop.view.kind === "import";
   useEffect(() => {
     if (!importShown) {
       clearImport();
       clearMapping();
       clearRun();
+      clearTarget();
     }
-  }, [importShown, clearImport, clearMapping, clearRun]);
+  }, [importShown, clearImport, clearMapping, clearRun, clearTarget]);
   // The Client name tab of the find panel. The client names and the search text stay in its React state.
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
   // The tab of the find panel. It stays when the find panel shows again.
@@ -708,8 +713,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         settingsReadable={isAdmSuperUser(session.identity.accessGroup)}
         state={importState}
         onLoad={(files) => {
-          // A new bundle drops the mappings of the last one.
+          // A new bundle drops the mappings and the target scheme of the last one.
           mapper.clear();
+          targetChooser.clear();
           // Task 12: the stored import map of the bundle on this environment names the batches that are done.
           void importer.load(files, (bundleId) => importRun.mapFor(bundleId, environment)).then((next) => {
             if (next?.status === "checked") loop.say("assist", importReply(next, environment));
@@ -730,6 +736,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         accountId={session.identity.accountId}
         onBuilt={(built) => loop.say("assist", proposalReply(built, environment))}
         runner={importRun}
+        target={targetChooser}
         onLoadMap={(file) => {
           const manifest = importState.status === "checked" ? importState.check.manifest : undefined;
           if (!manifest) return;
