@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { RuleAction, RuleCondition } from "../../rules/types";
 import { MUTUAL, RE, getAnswer, rule } from "./test-rules";
-import { twoDocumentRules } from "./two-document-rules";
+import type { Rule } from "../../rules/types";
+import { rulesToConfirm, twoDocumentRules } from "./two-document-rules";
 
 // Synthetic document actions. The action type names and ids come from query B. No value comes from inputs/.
 const TYPE_IDS: Readonly<Record<string, number>> = {
@@ -175,7 +176,10 @@ describe("two-document-rules", () => {
     const schedule = [generate(TO_CLIENT, "SYN Policy Schedule")];
     const onCover = (ruleId: number, conditions: RuleCondition[]) =>
       rule(ruleId, { caseRecordStatus: "On Cover", conditions, actions: schedule });
-    const pair = (a: RuleCondition[], b: RuleCondition[]) => twoDocumentRules.run({ rules: [onCover(1, a), onCover(2, b)] });
+    // The rules as GET /rules/{id} confirms them: here the same rules, with every condition live.
+    const confirmed = (rules: readonly Rule[]) => new Map(rules.map((item) => [item.ruleId, item]));
+    const run = (rules: Rule[]) => twoDocumentRules.run({ rules, liveRules: confirmed(rules) });
+    const pair = (a: RuleCondition[], b: RuleCondition[]) => run([onCover(1, a), onCover(2, b)]);
 
     it("passes James's case: three On Cover rules, each for another document version, with a renewal transfer test", () => {
       // Synthetic equivalent of the case in docs/specs/doing/slice-2a-feedback-from-user.md, Phase C item 1.
@@ -184,7 +188,7 @@ describe("two-document-rules", () => {
         onCover(2, [getAnswer("SYN_DocVersion", "2", 1), getAnswer("SYN_RenewalTransfer", "No", 2)]),
         onCover(3, [formula('[SYN_DocVersion_Value] = 3', "True", 1), getAnswer("SYN_RenewalTransfer", "No", 2)]),
       ];
-      expect(twoDocumentRules.run({ rules })).toEqual({ state: "passed", findings: [] });
+      expect(run(rules)).toEqual({ state: "passed", findings: [] });
     });
 
     it("passes when two rules of one version differ in the renewal transfer answer", () => {
@@ -259,11 +263,54 @@ describe("two-document-rules", () => {
         onCover(2, [getAnswer("SYN_DocVersion", "2")]),
         onCover(3, [getAnswer("SYN_RenewalTransfer", "Yes")]),
       ];
-      expect(twoDocumentRules.run({ rules }).findings.map((finding) => finding.ruleIds)).toEqual([
+      expect(run(rules).findings.map((finding) => finding.ruleIds)).toEqual([
         [1, 3],
         [2, 3],
         [3, 1, 2],
       ]);
+    });
+
+    const versions = () => [onCover(1, [getAnswer("SYN_DocVersion", "1")]), onCover(2, [getAnswer("SYN_DocVersion", "2")])];
+    const unconfirmed =
+      "Rule 1 and rule 2 can both fire at On Cover, in overlapping scopes. Each has the action Generate document and send to client, with document SYN Policy Schedule. No answer has an Equal_To test with a different fixed value in each rule. Assist does not compare other conditions. Assist could not confirm the conditions of rule 2 with GET /rules/{id}, so the warning stays.";
+
+    it("keeps the warning when Assist did not read the rules by id, and says why", () => {
+      const outcome = twoDocumentRules.run({ rules: versions() });
+      expect(outcome.state).toBe("failed");
+      expect(outcome.findings[0].message).toBe(unconfirmed);
+    });
+
+    it("keeps the warning when the read by id of one rule is missing", () => {
+      const rules = versions();
+      expect(twoDocumentRules.run({ rules, liveRules: new Map([[1, rules[0]]]) }).state).toBe("failed");
+      expect(twoDocumentRules.run({ rules, liveRules: null }).state).toBe("failed");
+    });
+
+    it("keeps the warning when the read by id has no live deciding condition", () => {
+      // GET /rules/{id} leaves the deleted condition out, so the live rule 2 has no version test.
+      const rules = versions();
+      const live = confirmed(rules);
+      live.set(2, { ...rules[1], conditions: [] });
+      expect(twoDocumentRules.run({ rules, liveRules: live }).state).toBe("failed");
+    });
+
+    it("keeps the warning when a read by id is for another rule", () => {
+      const rules = versions();
+      const live = new Map([[1, rules[0]], [2, rules[0]]]);
+      expect(twoDocumentRules.run({ rules, liveRules: live }).state).toBe("failed");
+    });
+
+    it("asks to confirm only the rules of a pair whose conditions differ, each id once, from low to high", () => {
+      const rules = [
+        onCover(3, [getAnswer("SYN_DocVersion", "3")]),
+        ...versions(),
+        onCover(4, [getAnswer("SYN_RenewalTransfer", "Yes")]),
+        rule(5, { caseRecordStatus: "Quotation", conditions: [getAnswer("SYN_DocVersion", "5")], actions: schedule }),
+        onCover(6, [getAnswer("SYN_DocVersion", "6")]),
+      ];
+      rules[5] = { ...rules[5], enabled: false };
+      expect(rulesToConfirm(rules)).toEqual([1, 2, 3]);
+      expect(rulesToConfirm([onCover(1, [getAnswer("SYN_DocVersion", "1")]), onCover(2, [getAnswer("SYN_DocVersion", "1")])])).toEqual([]);
     });
   });
 });

@@ -63,6 +63,65 @@ async function load(extra: Record<string, Answer> = {}, scheme = SCHEME) {
   return { data: outcome.data, calls: fake.calls };
 }
 
+// Two synthetic On Cover rules that send one document and test different versions of one answer.
+function documentRule(ruleId: number, version: string) {
+  return {
+    ruleId,
+    schemeId: SCHEME_ID,
+    insurerId: 0,
+    enabled: true,
+    priority: 10,
+    caseRecordType: "All",
+    caseRecordStatus: "On Cover",
+    masterAccountId: 1,
+    conditions: [
+      {
+        conditionId: ruleId * 10,
+        conditionTypeId: 902,
+        conditionTypeName: "Get Answer",
+        operator: "Equal_To",
+        testValue: version,
+        parameters: [{ parameterValueId: ruleId * 100, name: "QuestionName", value: "SYN_DocVersion" }],
+      },
+    ],
+    actions: [
+      {
+        actionId: ruleId * 10,
+        actionTypeId: 44,
+        actionTypeName: "Generate document and send to client",
+        parameters: [{ parameterValueId: ruleId * 100 + 1, name: "DocumentName", value: "SYN Policy Schedule" }],
+      },
+    ],
+  };
+}
+
+describe("the rules that the two document rules check confirms by id", () => {
+  const list = [documentRule(11, "1"), documentRule(12, "2"), { ...documentRule(13, "3"), caseRecordStatus: "Quotation" }];
+
+  it("reads each rule of a candidate pair once with GET /rules/{id}, and gives the live rules to the checks", async () => {
+    const { data, calls } = await load({ "/rules": () => ok(list), "/rules/11": () => ok(documentRule(11, "1")), "/rules/12": () => ok(documentRule(12, "2")) });
+    expect(calls.filter((path) => /^\/rules\/\d+$/.test(path))).toEqual(["/rules/11", "/rules/12"]);
+    expect([...(data.checkSources.liveRules?.keys() ?? [])]).toEqual([11, 12]);
+    expect(data.notRead).toEqual([]);
+  });
+
+  it("lists a failed read in Not read, and leaves that rule out of the live rules", async () => {
+    const { data } = await load({ "/rules": () => ok(list), "/rules/11": () => ok(documentRule(11, "1")), "/rules/12": () => ({ ok: false, kind: "http", status: 500 }) });
+    expect([...(data.checkSources.liveRules?.keys() ?? [])]).toEqual([11]);
+    expect(data.notRead).toContain("Rule 12 not read by id. SchemeServe returned status 500. The two document rules check keeps its warning for this rule.");
+  });
+
+  it("ends the session when a read by id ends it", async () => {
+    const fake = routes({ "/rules": () => ok(list), "/rules/11": () => ({ ok: false, kind: "session-ended", status: 401 }), "/rules/12": () => ok(documentRule(12, "2")) });
+    expect((await loadRules(fake.api, IDENTITY, SCHEME, () => true)).kind).toBe("session-ended");
+  });
+
+  it("sends no read by id when no pair needs it", async () => {
+    const { calls } = await load();
+    expect(calls.some((path) => /^\/rules\/\d+$/.test(path))).toBe(false);
+  });
+});
+
 describe("the check sources of the rules view", () => {
   it("reads the library and the templates once each, lists them in Context, and gives every source to the checks", async () => {
     const { data, calls } = await load();
