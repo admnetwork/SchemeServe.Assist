@@ -108,6 +108,8 @@ Status: done. Merged to `main` on 2026-12-04. The local round trip over the labs
 
 #### Task 2: Export endorsements
 
+Status: done. Merged to `main` on 2026-12-04. The entry is under the bundle export of the open scheme. It reads through the read queue of the bundle export, so one queue paces both.
+
 **Description:** With a scheme open on any environment, including live, the person chooses "Export endorsements" for the scheme or for one insurer. Assist reads the library with `getEndorsementRecords`, reads the insurer names of the scheme, writes the file with Task 1, and downloads it as `endorsements-<environment>-<scheme id>.md`.
 
 **Acceptance criteria:**
