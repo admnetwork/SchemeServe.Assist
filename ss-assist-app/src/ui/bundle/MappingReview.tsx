@@ -416,7 +416,7 @@ export function MappingReview(props: MappingReviewProps) {
   const { review, schemeName, environment } = props;
   return (
     <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title">
+      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
         Mapping review: {schemeName} to {environment}
       </h2>
       <p className="compare__note">{`Assist mapped each reference by name. Every id from the bundle is a source id and means nothing on ${environment}.`}</p>

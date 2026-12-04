@@ -32,7 +32,7 @@ export function QuestionMapReview({ schemeId, rows, published, onMap, onLeaveOut
   if (rows.length === 0) return null;
   return (
     <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title">
+      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
         {QUESTION_MAP_TEXT.title}
       </h2>
       <p className="compare__note">{QUESTION_MAP_TEXT.lead(schemeId)}</p>

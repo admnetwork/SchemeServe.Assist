@@ -88,8 +88,9 @@ export const IMPORT_TEXT = {
     `The import map shows here after the first Confirm on ${environment}. It holds the ids and names of the items that a run creates or matches, and the batches that are done.`,
   close: "Close this import",
   closeAsk: "Close this import?",
-  closeLead: "Your mapping choices and edits go. Assist removes them from this browser. The import map of the batches that are done stays. Assist writes nothing to SchemeServe.",
-  closeConfirm: "Confirm: close this import",
+  closeLead: "Assist removes your mapping choices and edits from this browser. The import map of the batches that are done stays. Assist writes nothing to SchemeServe.",
+  closeRun: "The run summary and the result download go.",
+  closeConfirm: "Yes, close this import",
   closeOff: "Close is off while a run is going.",
 } as const;
 
@@ -110,13 +111,12 @@ const SECTION_TEXT = {
 type SectionKey = keyof typeof SECTION_TEXT;
 
 // A link of the section list moves the focus to the first heading of its section, or to the section when it has none.
+// Each section heading and the drop zone have tabIndex -1 in their markup, so that they can take the focus.
 function goToSection(event: MouseEvent<HTMLAnchorElement>, id: string) {
   const section = document.getElementById(id);
   if (!section) return;
   event.preventDefault();
-  const target = section.querySelector<HTMLElement>("h2") ?? section;
-  if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
-  target.focus();
+  (section.querySelector<HTMLElement>("h2") ?? section).focus();
 }
 
 const REFUSAL_TEXT: Readonly<Record<LoadRefusal, string>> = {
@@ -305,7 +305,7 @@ function MapFileLoad({ onLoad, note }: { onLoad: (file: File) => void; note: { o
   const input = useRef<HTMLInputElement>(null);
   return (
     <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title">
+      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
         {IMPORT_TEXT.mapTitle}
       </h2>
       <p className="compare__note">{IMPORT_TEXT.mapLead}</p>
@@ -391,7 +391,7 @@ function BundleSummary({
   ];
   return (
     <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title">
+      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
         Bundle of {source.schemeName}
       </h2>
       {subset.all ? (
@@ -483,7 +483,7 @@ function ProblemList({ checked }: { checked: ImportChecked }) {
   const { problems } = checked.check;
   return (
     <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title">
+      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
         {IMPORT_TEXT.refusedTitle}
       </h2>
       <p className="compare__note">
@@ -618,9 +618,16 @@ export function ImportPanel({
   const [closing, setClosing] = useState(false);
   useEffect(() => setClosing(false), [state]);
   const cancelClose = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const closeLeadId = useId();
   useEffect(() => {
     if (closing) cancelClose.current?.focus();
   }, [closing]);
+  // Review O2: a run that starts closes the question. The person presses Close again after the run.
+  const runStarted = closeOff || runner?.state.status === "running";
+  useEffect(() => {
+    if (runStarted) setClosing(false);
+  }, [runStarted]);
   const sectionBase = useId();
   const sectionId = (key: SectionKey) => `${sectionBase}${key}`;
   const mapTitleId = useId();
@@ -807,8 +814,10 @@ export function ImportPanel({
   };
   const sections = (Object.keys(SECTION_TEXT) as SectionKey[]).filter((key) => shows[key]);
   // Close: the person's choices and edits of this import. With none, Close needs no question.
+  // A run that finished or stopped has a summary and a result download, which Close drops too (review O1).
+  const runShown = runner !== undefined && runner.state.status !== "idle";
   const madeChoices =
-    choices.size > 0 || JSON.stringify(edits) !== JSON.stringify(NO_EDITS) || onlyLoaded || withoutSettings || (targetMode === "existing" && fixedId === undefined);
+    runShown || choices.size > 0 || JSON.stringify(edits) !== JSON.stringify(NO_EDITS) || onlyLoaded || withoutSettings || (targetMode === "existing" && fixedId === undefined);
   const runGoing = closeOff || runner?.state.status === "running";
   const closeShown = onClose !== undefined && (state.status === "checked" || state.status === "refused");
   const close = () => {
@@ -817,7 +826,9 @@ export function ImportPanel({
     onClose?.();
     heading.current?.focus();
   };
-  const shownMap = runner?.map && runner.map.entries.length > 0 ? runner.map : undefined;
+  // Review R1: only the import map of the loaded bundle on this environment shows. The map of an earlier bundle stays
+  // in the runner until the next run or close, and its Start a new import map must not show under another bundle.
+  const shownMap = whole && runner?.map && runner.map.bundleId === whole.bundleId && runner.map.environment === environment && runner.map.entries.length > 0 ? runner.map : undefined;
   // The scheme that the import map names is not on the target. The message offers Start a new import map, so the map
   // section does not offer it again.
   const schemeGone =
@@ -835,6 +846,7 @@ export function ImportPanel({
         {closeShown && (
           <div className="export-row">
             <button
+              ref={closeButton}
               type="button"
               className="small-button"
               disabled={runGoing}
@@ -855,13 +867,24 @@ export function ImportPanel({
           </div>
         )}
         {closeShown && closing && (
-          <div role="group" aria-label={IMPORT_TEXT.closeAsk} className="import-close">
-            <p className="compare__note">{IMPORT_TEXT.closeLead}</p>
+          <div role="group" aria-label={IMPORT_TEXT.closeAsk} aria-describedby={closeLeadId} className="import-close">
+            <p id={closeLeadId} className="compare__note">
+              {runShown ? `${IMPORT_TEXT.closeLead} ${IMPORT_TEXT.closeRun}` : IMPORT_TEXT.closeLead}
+            </p>
             <div className="export-row">
               <button type="button" className="small-button" disabled={runGoing} onClick={close}>
                 {IMPORT_TEXT.closeConfirm}
               </button>
-              <button ref={cancelClose} type="button" className="small-button" onClick={() => setClosing(false)}>
+              <button
+                ref={cancelClose}
+                type="button"
+                className="small-button"
+                onClick={() => {
+                  setClosing(false);
+                  // Review R2: the question goes, so the focus goes back to Close.
+                  closeButton.current?.focus();
+                }}
+              >
                 {IMPORT_TEXT.cancel}
               </button>
             </div>

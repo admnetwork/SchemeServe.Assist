@@ -59,7 +59,7 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
 
   return (
     <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title">
+      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
         {RULE_REVIEW_TEXT.title}
       </h2>
       <p className="compare__note">{RULE_REVIEW_TEXT.lead}</p>

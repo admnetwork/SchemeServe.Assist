@@ -500,7 +500,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
   const blockedText = issues.map(({ title }) => title).join(". ");
   return (
     <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title">
+      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
         {`Import proposal: ${plan.schemeName || "a new scheme"} to ${environment}`}
       </h2>
       {ready ? <p className="banner banner--all-done">{IMPORT_PROPOSAL_TEXT.ready}</p> : <p className="error">{`Blocked: ${blockedText}.`}</p>}

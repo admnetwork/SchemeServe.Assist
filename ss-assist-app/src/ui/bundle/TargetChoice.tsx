@@ -63,7 +63,7 @@ export function TargetChoice({ environment, mode, onMode, fixedId, search, onFin
 
   return (
     <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title">
+      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
         {TARGET_CHOICE_TEXT.title}
       </h2>
       <fieldset className="export-row">
