@@ -11,6 +11,7 @@ import { runSteps } from "../useConfirm";
 import { importResultMarkdown } from "./import-result";
 import { dependsOnItem, importRuns, readSchemeInsurers, STEP_TEXT, type MissingItem } from "./import-steps";
 import { WITHOUT_SETTINGS_CODE } from "../../domain/bundle/settings-access";
+import { withTemplatePicks } from "../../domain/bundle/template-pick";
 
 // Slice 7 Task 10: the steps for insurers, the scheme, lookups, and endorsements. A fake Core on dev gives every new
 // record an id far from every source id, and the target items of the fixture differ from their source ids by OFFSET.
@@ -2120,5 +2121,37 @@ describe("readSchemeInsurers", () => {
   it("does not mark another failure as gone", async () => {
     const read = await readSchemeInsurers(reads(500), 70002);
     expect(read.ok === false && read.gone).toBe(false);
+  });
+});
+
+// Slice 10 Task 11: a held template that the person picked in place of template 777, which the bundle does not hold.
+// The template step creates it. The import map then records 777 as matched to its new id, so that a later batch keeps
+// one target for 777, and the question set holds that id.
+describe("importRuns: a picked held template in the same run (slice 10 Task 11)", () => {
+  const PAGE_5: BundleRecord = {
+    unit: { kind: "page", sourceId: "p-5" },
+    sourceIds: [{ path: "questions.0.downloadDocumentTemplateId", idKind: "template", sourceId: 777, match: "777", at: 0 }],
+    body: { name: "Wording", questions: [{ name: "Docs", controlType: "DownloadDocument", downloadDocumentTemplateId: "777" }] },
+  };
+  const manifest: Manifest = {
+    ...MANIFEST_6,
+    units: [...MANIFEST_6.units, { kind: "page", sourceId: "p-5", batch: "question-set-1.json" }],
+    references: [...MANIFEST_6.references, { kind: "template", sourceId: 777, name: "", held: false, reason: "x" }],
+  };
+  const records = [...RECORDS_6, PAGE_5];
+
+  it("records the picked id as matched to the new id of the held template, and saves that id in the set", async () => {
+    const choices = new Map<string, MappingChoice>([...RESOLVING, [mappingKey("template", 777), { kind: "held", key: mappingKey("template", 31) }]]);
+    const review = withTemplatePicks(reviewMappings(buildMappings(manifest, records, TARGET), choices, TARGET), { kind: "new" });
+    const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, leftOutUnits: WITH_TEMPLATES } });
+    const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
+    const core = fakeCore();
+    const { map } = await run(core, { review, plan, proposal, manifest, records, target: TARGET });
+    const templateId = entryOf(map, mappingKey("template", 31))?.targetId;
+    expect(templateId).toBeDefined();
+    expect(entryOf(map, mappingKey("template", 777))).toMatchObject({ how: "matched", targetId: templateId });
+    const set = core.posts.find(({ path }) => path.startsWith("/questionsets/"))?.body as { questionPages: { name: string; questions: Row[] }[] };
+    expect(set.questionPages.find(({ name }) => name === "Wording")?.questions[0].downloadDocumentTemplateId).toBe(String(templateId));
+    expect(JSON.stringify(set)).not.toContain("777");
   });
 });

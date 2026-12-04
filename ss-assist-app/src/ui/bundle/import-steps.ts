@@ -34,7 +34,8 @@ import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSet
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
 import { rewriteQuestionNames } from "../../domain/bundle/question-map";
 import { templateInsurerKeys } from "../../domain/bundle/template-insurers";
-import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/remap";
+import { remapRecord, type RemapBlock } from "../../domain/bundle/remap";
+import { pickEntries, pickResolver, staleTemplateKeys } from "../../domain/bundle/template-pick";
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { checkWriteBody, sourceIdIndex, type SourceIdIndex, type WriteRefusal } from "../../domain/bundle/write-check";
@@ -403,8 +404,12 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const index: SourceIdIndex = sourceIdIndex(manifest, records);
   const want = (key: string) => only === undefined || only.has(key);
 
-  // A create again needs a map with no created item that depends on the missing item.
-  for (const key of only ?? []) {
+  // Slice 10 Task 11: a template id that a pick matched to a template that is created again leaves the map with it, also
+  // when the review of this session has no pick. Its target id is the old one.
+  const stale = only ? staleTemplateKeys(input.map, only) : [];
+  // A create again needs a map with no created item that depends on the missing item, or on a template id picked in its
+  // place.
+  for (const key of [...(only ?? []), ...stale]) {
     const entry = entryOf(input.map, key);
     if (!entry) continue;
     const dependents = input.map.entries.filter((item) => item.how === "created" && dependsOnItem(item, entry, records));
@@ -412,7 +417,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   }
 
   // The items to create again leave the map first, so that their create goes through every check of a create.
-  let prepared: ImportMap = only ? { ...input.map, entries: input.map.entries.filter(({ key }) => !only.has(key)) } : input.map;
+  const again = only ? new Set([...only, ...stale]) : undefined;
+  let prepared: ImportMap = again ? { ...input.map, entries: input.map.entries.filter(({ key }) => !again.has(key)) } : input.map;
   // Slice 10 Task 4: the existing scheme that the person picked joins the map before step 1, as matched with target
   // "existing". A map that names another scheme for the bundle stops the run before any write.
   if (plan.later?.existing) {
@@ -430,7 +436,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // the target scheme that Assist read in this session (risk-group-map.ts).
   const matchedKind = (idKind: IdKind) => idKind === "insurer" || idKind === "lookup" || (idKind === "risk-group" && plan.later?.existing === true);
   for (const mapping of review.mappings) {
-    if (mapping.state !== "matched" || !mapping.target || !matchedKind(mapping.idKind)) continue;
+    // Slice 10 Task 11: a template of the target scheme that the person picked joins the map too.
+    if (mapping.state !== "matched" || !mapping.target || !(matchedKind(mapping.idKind) || mapping.idKind === "template")) continue;
     if (mapping.idKind === "insurer" && mapping.sourceId === 0) continue;
     // Slice 10: in existing mode a matched insurer that is not on the scheme joins the map too. Only an endorsement or a
     // template can use it: the plan blocks each rule whose insurer is not on the scheme (existingNeedsOf). Task 12: an
@@ -448,12 +455,19 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     if (found && found.targetId !== match.target.id) return { ok: false, reason: STEP_TEXT.matchedChanged(`endorsement ${match.identifier}`) };
     prepared = addEntry(prepared, { key: match.mappingKey, idKind: "endorsement", sourceId: match.sourceId, name: match.identifier, targetId: match.target.id, how: "matched" });
   }
+  // Slice 10 Task 11: a template id picked in place of a held template joins the map as matched to the target id of
+  // that template, here when the map has it, else when the template step creates it (keep). Another target in the map
+  // stops.
+  const picks = pickEntries(prepared, review.mappings);
+  if (picks.changed) return { ok: false, reason: STEP_TEXT.matchedChanged(`template ${picks.changed.name || String(picks.changed.sourceId)}`) };
+  for (const entry of picks.entries) prepared = addEntry(prepared, entry);
   let preparedSaved = prepared === input.map;
   let map = prepared;
 
   // Gives false when the caller could not save the map.
   const keep = (entry: ImportMapEntry): boolean => {
     map = addEntry(map, entry);
+    for (const picked of pickEntries(map, review.mappings).entries) map = addEntry(map, picked);
     return onMap(map) !== false;
   };
   const save = () => {
@@ -1133,7 +1147,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   };
 
   // The save body of the set with the ids of the import map now.
-  const saveBodyOf = (settings: BundleRecord, pages: readonly BundleRecord[]) => questionSetSaveBody(settings, pages, mapResolver(map));
+  const saveBodyOf = (settings: BundleRecord, pages: readonly BundleRecord[]) => questionSetSaveBody(settings, pages, pickResolver(map, review.mappings));
 
   // The risk group records of the new scheme after a publish (GET /riskgroups/scheme/{id},
   // RiskGroupsApi/Controllers/RiskGroupsController.cs:43-46). Each risk group of the set joins the import map with the
@@ -1193,7 +1207,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         const first = firstSaveOf(settings, pages);
         if (!first.ok) return { state: "failed", reason: first.reason };
         if (first.leftOut.length > 0) tally.notes.push(FIRST_SAVE_TEXT.leftOut(first.leftOut));
-        const built = questionSetSaveBody(first.settings, first.pages, mapResolver(map));
+        const built = questionSetSaveBody(first.settings, first.pages, pickResolver(map, review.mappings));
         if (!built.ok) return { state: "failed", reason: STEP_TEXT.setBlocked(built.blocked) };
         const sent = await sendSave(tally, schemeId, built);
         if ("stop" in sent) return sent.stop;
@@ -1375,7 +1389,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       const label = `rule ${String(record.unit.sourceId)}`;
       const shown = `Rule ${String(record.unit.sourceId)}`;
       const key = mappingKey("rule", record.unit.sourceId);
-      const remapped = remapRecord(record, mapResolver(map));
+      const remapped = remapRecord(record, pickResolver(map, review.mappings));
       if (!remapped.ok) return tally.outcome({ state: "failed", reason: STEP_TEXT.ruleBlocked(label, remapped.blocked) });
       // The rule belongs to the new scheme. The export keeps schemeId with a slot, so remap gave the same id.
       // Slice 10 Task 5: in existing mode a mapped question name changes in the QuestionName parameters only.

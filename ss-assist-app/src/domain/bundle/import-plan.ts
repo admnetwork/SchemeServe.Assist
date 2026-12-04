@@ -15,6 +15,7 @@ import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuest
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
 import { templateFileOf } from "./templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-type";
+import { pickConflicts } from "./template-pick";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
 // The import proposal, slice 7 Task 8. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 8, and
@@ -559,6 +560,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       case "endorsement":
         return mapping.sourceId === null ? undefined : planUnitKey({ kind: "endorsement", sourceId: mapping.sourceId });
       case "template":
+        // Slice 10 Task 11: a picked held template creates the item of the mapping (template-pick.ts).
+        if (mapping.create?.kind === "held-template") return planUnitKey({ kind: "template", sourceId: mapping.create.sourceId });
         return mapping.sourceId === null ? undefined : planUnitKey({ kind: "template", sourceId: mapping.sourceId });
       case "risk-group":
         // The risk group comes from the saved set, which Publish turns into a record with an id. With no question-set
@@ -633,7 +636,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           if (!mapping || removed.has(key)) return [];
           const creator = creatorOf(mapping);
           // An item that no unit of this plan creates and that the import map has comes from an earlier run (Task 12).
-          if (creator !== undefined && !units.has(creator) && inMap(key)) return [];
+          if (creator !== undefined && !units.has(creator) && inMap(mapping.create?.kind === "held-template" ? mapping.create.key : key)) return [];
           // In existing mode nothing creates a risk group. A review without the risk groups of the target scheme leaves
           // it in the create state, and the reason names it.
           const reason = existing && mapping.idKind === "risk-group" ? { reason: TARGET_TEXT.riskGroupNotMapped(mapping.name || String(mapping.sourceId)) } : {};
@@ -1090,6 +1093,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   if (map && !mapOfBundle) issues.push({ id: "import:other-map", title: "Import map of another bundle", reason: PLAN_TEXT.otherMap, blocking: true });
   if (schemeEntry && schemeNotCreated) issues.push({ id: "import:map-scheme", title: "The scheme of the import map", reason: PLAN_TEXT.mapScheme(schemeEntry.targetId), blocking: true });
   if (mode.issue) issues.push(mode.issue);
+  // Slice 10 Task 11: a template pick that the import map of an earlier run records with another target.
+  issues.push(...pickConflicts(ownMap, review.mappings));
   const missingBatches = earlierBatchProblems(manifest, loadedBatches, ownMap).flatMap((problem) => (problem.kind === "earlier-batch-missing" ? [problem] : []));
   if (missingBatches.length > 0) issues.push({ id: "import:earlier-batches", title: "An earlier batch is missing", reason: PLAN_TEXT.earlierBatches(missingBatches), blocking: true });
   if (notLoaded.length > 0 && edits.onlyLoaded !== true) issues.push({ id: "import:not-loaded", title: "Batch files not loaded", reason: PLAN_TEXT.notLoaded(notLoaded), blocking: true });

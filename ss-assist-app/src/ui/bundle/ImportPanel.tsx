@@ -12,6 +12,7 @@ import { and, buildImportPlan, importProposal, NO_EDITS, type ImportEdits, type 
 import { laterScheme } from "../../domain/bundle/later-batch";
 import { SETTINGS_ACCESS_TEXT, settingsChoiceNeeded } from "../../domain/bundle/settings-access";
 import { existingTargetOf, isExistingTarget } from "../../domain/bundle/target-scheme";
+import { mappedTemplateIds, templatePickItems, withTemplatePicks, type TemplatePickMode } from "../../domain/bundle/template-pick";
 import { withQuestionName } from "../../domain/bundle/question-map";
 import { importMapTarget, withEndorsementMatches } from "../../domain/bundle/endorsement-update";
 import { TargetChoice, type TargetMode } from "./TargetChoice";
@@ -583,10 +584,25 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: given
   // insurer. The mapping review shows it with the title from the target read. The plan makes the same match with the
   // same import map: the map of the build, else the map in this browser, which becomes the map of the build.
   const matchMap = planMap ?? runner?.map;
-  const review = useMemo(
+  const matchedReview = useMemo(
     () => (riskReview && targetScheme && whole ? withEndorsementMatches(riskReview, records, targetScheme, importMapTarget(matchMap, whole.bundleId, environment)) : riskReview),
     [riskReview, records, targetScheme, whole, matchMap, environment],
   );
+  // Slice 10 Task 11: a template in place of a template id that the bundle does not hold. For a new scheme, a held
+  // template of the bundle. In existing mode, a template of the target scheme, once Assist has read it.
+  // Each template of the target scheme shows its insurer, from the insurers that Assist read from the target.
+  const pickTemplates = existingMode ? targetScheme?.templates : undefined;
+  const pickInsurers = mapping.status === "ready" ? mapping.target.insurers : undefined;
+  const pickMode = useMemo<TemplatePickMode | undefined>(
+    () => (!existingMode ? { kind: "new" } : pickTemplates ? { kind: "existing", templates: pickTemplates, ...(pickInsurers ? { insurers: pickInsurers } : {}) } : undefined),
+    [existingMode, pickTemplates, pickInsurers],
+  );
+  // The picks apply to the final review: after the risk groups (Task 6) and the endorsement matches (Task 9).
+  const review = useMemo(() => matchedReview && withTemplatePicks(matchedReview, pickMode), [matchedReview, pickMode]);
+  const templateItems = useMemo(() => (review ? templatePickItems(review.mappings, pickMode) : []), [review, pickMode]);
+  // A template id that the import map of this bundle already holds shows that target in place of the picker.
+  const pickMap = whole && runner?.map && runner.map.bundleId === whole.bundleId && runner.map.environment === environment ? runner.map : undefined;
+  const mappedTemplates = useMemo(() => (review ? mappedTemplateIds(pickMap, review.mappings) : new Map<string, number>()), [review, pickMap]);
   // In existing mode the mapping review offers only the insurers of the target scheme for an insurer (Part A).
   const reviewInsurers = mapping.status === "ready" ? (targetScheme ? mapping.target.insurers.filter(({ id }) => targetScheme.insurers.includes(id)) : mapping.target.insurers) : [];
   // Review R3: a later batch keeps the insurers of the scheme of the map, which the runner reads from the target. In
@@ -725,6 +741,8 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: given
           review={reviewed}
           insurers={reviewInsurers}
           lookups={mapping.target.lookups}
+          {...(pickMode ? { templates: templateItems } : {})}
+          mappedTemplates={mappedTemplates}
           onChoose={onChoose}
           {...((notLoaded.length > 0 && !onlyLoaded) || (existingMode && !targetScheme)
             ? {}
