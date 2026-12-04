@@ -167,8 +167,9 @@ describe("e1PromptHash", () => {
     // columns are: hash 23e6f77e…d9db, E1 71/71. Slice 2a Task 3 adds the op update-column, rules 29 to 31, and column
     // form names in rule 27: hash 4a81c8ba…8f64, E1 did not run. The Task 3 review adds the column types that each parent
     // permits (schema and rule 30), one change for each column and field, and the Yes/No shape and the request scope in
-    // rule 31. E1 has not run with this hash yet.
-    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("134edcf28c6cc0728487ae0df7b17f4b7973626ddeacfc5597afa0eef403f386");
+    // rule 31: hash 134edcf2…f386, E1 71/71. Slice 2a Task 4 removes the composite column types and the column types
+    // that need a setting from rule 30 and the schema. E1 has not run with this hash yet.
+    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("ae93e914a41729be33884e9851460a5e0d824b067a2e4d4bea270a1df1e3bcfc");
   });
 
   it("changes when the insurer list changes", async () => {

@@ -1,4 +1,4 @@
-import { CONTROL_TYPES, PERMITTED_MULTI_PAGE_CHILDREN } from "../question-set/control-types";
+import { COLUMN_TYPES_NEED_SETUP, CONTROL_TYPES, PERMITTED_MULTI_PAGE_CHILDREN } from "../question-set/control-types";
 import { LOOKUP_TYPES } from "./lookups";
 import { NOT_SCHEME_EDIT_REASONS } from "./one-change";
 
@@ -24,9 +24,11 @@ const boolean = { type: "boolean" } as const;
 const lookupTypes: readonly string[] = LOOKUP_TYPES;
 const plainControlType = { type: "string", enum: CONTROL_TYPES.filter((type) => !lookupTypes.includes(type)) } as const;
 const lookupControlType = { type: "string", enum: [...LOOKUP_TYPES] } as const;
-// The column types that Core permits in a MultiPage, with no lookup type. The TableControl list is a part of it, and
-// checkOneChange refuses a type that the parent type does not permit (review R1 of slice 2a Task 3).
-const columnControlType = { type: "string", enum: PERMITTED_MULTI_PAGE_CHILDREN.filter((type) => !lookupTypes.includes(type)) } as const;
+// The column types that Core permits in a MultiPage, with no lookup type and no type that needs more than a type change
+// (COLUMN_TYPES_NEED_SETUP, slice 2a Task 4). The TableControl list is a part of it, and checkOneChange refuses a type
+// that the parent type does not permit (review R1 of slice 2a Task 3).
+const refusedColumnTypes: readonly string[] = [...LOOKUP_TYPES, ...COLUMN_TYPES_NEED_SETUP];
+const columnControlType = { type: "string", enum: PERMITTED_MULTI_PAGE_CHILDREN.filter((type) => !refusedColumnTypes.includes(type)) } as const;
 
 function object(properties: Record<string, unknown>, description?: string): Record<string, unknown> {
   return {

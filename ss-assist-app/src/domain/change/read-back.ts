@@ -15,7 +15,7 @@ import type {
   TableColumn,
   Validator,
 } from "../question-set/types";
-import { diffSets, fieldNames, sameJson, type DiffEntry } from "./diff";
+import { COLUMN_ORDER, diffSets, fieldNames, sameJson, type DiffEntry } from "./diff";
 import { LOOKUP_TYPES } from "./lookups"; // The types that keep a lookup id. SER:108-113.
 
 // Compare the set that Core returns after a save with the set that Assist sent. After a publish, compare the published
@@ -34,7 +34,6 @@ import { LOOKUP_TYPES } from "./lookups"; // The types that keep a lookup id. SE
 // Core changes that have no allowance, so each gives a mismatch row:
 // - Rule fields that the read derives, such as testValueType (SER:448, :881-899). Slice 2 does not change rules.
 // - Risk group ids and report fields that the read takes from the risk group API (SER:163-182).
-// - A column lookup, which the read turns into the type FileLookup (TP:424-428). Slice 2 does not change columns.
 
 export type ReadBackResult = {
   // True when no row is left.
@@ -237,7 +236,7 @@ const QUESTION_ALLOWANCES: readonly QuestionAllowance[] = [
   },
   // Read: the group All reads as Standard or Calculation (TP:310-318).
   ({ field, sent, before, after }) => field === "group" && before === "All" && after === readGroupOfAll(sent),
-  // The columns, one by one. See columnsPass.
+  // The columns list as one value, when one set has no list. See columnsPass.
   ({ field, sent, back }) => field === "columns" && columnsPass(sent.columns, back.columns),
 ];
 
@@ -309,6 +308,14 @@ function columnFormNamePasses(sent: TableColumn, back: TableColumn, index: numbe
   return after.startsWith(prefix) && part.length === GUID_PART_LENGTHS[index % 5] && /^[0-9a-f]+$/.test(part);
 }
 
+// True when the read gives the column the type FileLookup. Save: a column with a lookup id writes the id as its Type,
+// with the prefix when the id starts with a digit (SER:1191-1200). Read: a Type that holds the prefix gives the type
+// FileLookup and the id without the prefix (TP:423-428).
+function readsAsFileLookup(sent: TableColumn): boolean {
+  const id = sent.fileLookup;
+  return typeof id === "string" && id !== "" && (/^[0-9]/.test(id) || id.includes(DATALOOKUP_PREFIX));
+}
+
 function columnFieldPasses(field: string, sent: TableColumn, back: TableColumn, index: number, before: unknown, after: unknown): boolean {
   switch (field) {
     case "formName":
@@ -319,12 +326,20 @@ function columnFieldPasses(field: string, sent: TableColumn, back: TableColumn, 
       return typeof before === "string" && after === htmlDecode(before);
     // Save: a YesNo column is written as Radio, and a YesNoDropDown column as DropDown, with the options Yes and No
     // (SER:1155-1169). Read: the same change (SER:744-758). So the read type passes only with exactly those options.
+    // A column lookup reads back as the type FileLookup. See readsAsFileLookup.
     case "controlType": {
+      if (readsAsFileLookup(sent) && after === "FileLookup") return true;
       const sentType = parseControlType(sent.controlType);
       return isYesNo(sentType) && sameJson(back.options, YES_NO) && after === readType(sentType);
     }
+    // Save: a column with a lookup id writes no options (SER:1191-1215). Read: such a column keeps the empty list of
+    // the constructor (SER:794-818, QSA/Models/QuestionSets/TableColumn.cs:18).
     case "options":
+      if (readsAsFileLookup(sent) && sameJson(after, [])) return true;
       return isYesNo(parseControlType(sent.controlType)) && sameJson(after, YES_NO);
+    // Read: the prefix is removed from the lookup id (TP:428).
+    case "fileLookup":
+      return typeof before === "string" && before.includes(DATALOOKUP_PREFIX) && after === before.replaceAll(DATALOOKUP_PREFIX, "");
     // Read: the empty list of upload types joins to "" (SER:770).
     case "uploadTypes":
       return (before === undefined || before === null) && after === "";
@@ -401,7 +416,7 @@ function readPageTriggers(sent: QuestionSet): PageTrigger[] {
 
 // A limit of the three predictions below: they use the sent column names. Core uses the names that its read gives,
 // for example a TEMPID name for a column with no form name (SER:783). So a column whose name changes on read can give
-// a false mismatch row, never a false pass. Slice 2 does not change columns.
+// a false mismatch row, never a false pass.
 
 // The questions that the read keeps. The read leaves out a question with a blank form name (SER:576-579).
 function readQuestions(page: QuestionPage): Question[] {
@@ -514,6 +529,25 @@ function pageEntryAllowed(entry: DiffEntry, sent: QuestionSet): boolean {
   return false;
 }
 
+// The nth column with the form name, and its index in the list, as diffSets pairs them. Undefined when the list has no
+// such column.
+function nthColumn(columns: readonly TableColumn[], name: string | null | undefined, n: number | undefined): { column: TableColumn; index: number } | undefined {
+  const column = columns.filter((item) => item.formName === name)[n ?? 0];
+  return column === undefined ? undefined : { column, index: columns.indexOf(column) };
+}
+
+// An entry of a column. diffSets matches the columns by form name, but Core writes and reads them in place order, and
+// the read can give a column a new form name (columnFormNamePasses). So an added or a removed column, and a move, pass
+// only when the whole list passes when paired by place. A changed field passes when its own allowance accepts it.
+// Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 4.
+function columnEntryAllowed(entry: DiffEntry, sentQuestion: Question, backQuestion: Question): boolean {
+  if (entry.path.field === null) return columnsPass(sentQuestion.columns, backQuestion.columns);
+  const sent = nthColumn(sentQuestion.columns, entry.path.column, entry.path.columnOccurrence);
+  const back = nthColumn(backQuestion.columns, entry.path.column, entry.path.columnOccurrence);
+  if (sent === undefined || back === undefined) return false;
+  return columnFieldPasses(entry.path.field, sent.column, back.column, sent.index, entry.before, entry.after);
+}
+
 function questionEntryAllowed(entry: DiffEntry, sent: QuestionSet, back: QuestionSet): boolean {
   const { level, page, formName, field } = entry.path;
   // Read: a question with a blank form name is left out (SER:576-579).
@@ -521,6 +555,8 @@ function questionEntryAllowed(entry: DiffEntry, sent: QuestionSet, back: Questio
   const sentQuestion = findQuestion(sent, page, formName);
   const backQuestion = findQuestion(back, page, formName);
   if (sentQuestion === undefined || backQuestion === undefined) return false;
+  if (level === "column") return columnEntryAllowed(entry, sentQuestion, backQuestion);
+  if (field === COLUMN_ORDER) return columnsPass(sentQuestion.columns, backQuestion.columns);
   // An option entry, the order of the options, or the options list as one value.
   if (level === "option" || field === "order" || field === "options") return optionsPass(sentQuestion, backQuestion);
   const fields: QuestionField = { field: String(field), sent: sentQuestion, back: backQuestion, before: entry.before, after: entry.after };

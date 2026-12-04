@@ -1,4 +1,4 @@
-import type { QuestionOption, QuestionPage, QuestionSet, RiskGroup } from "../question-set/types";
+import type { QuestionOption, QuestionPage, QuestionSet, RiskGroup, TableColumn } from "../question-set/types";
 
 // The differences between two question sets. Spec: docs/specs/done/slice-2-scheme-edit.md, "domain/change".
 // diffSets works on any two sets, not only on a set that applyChange made. The read-back compare also uses it.
@@ -8,8 +8,9 @@ import type { QuestionOption, QuestionPage, QuestionSet, RiskGroup } from "../qu
 export type DiffKind = "added" | "removed" | "changed";
 
 // "set" is a field of the set. "page" is a page or a field of a page. "question" and "option" are the same for a
-// question or an option. "risk-group" is a risk group or a field of a risk group.
-export type DiffLevel = "set" | "page" | "question" | "option" | "risk-group";
+// question or an option. "column" is a column of a question or a field of a column. "risk-group" is a risk group or a
+// field of a risk group.
+export type DiffLevel = "set" | "page" | "question" | "option" | "column" | "risk-group";
 
 export type DiffPath = {
   level: DiffLevel;
@@ -23,10 +24,14 @@ export type DiffPath = {
   // risk-group level. diffList matches the nth risk group with a name to the nth one in the other set.
   riskGroup?: string | null;
   riskGroupOccurrence?: number;
-  // The field that changed. Null for an added or a removed page, question, option, or risk group.
+  // The form name of the column, and its place among the columns of the question with that form name, from 0. Present
+  // only at the column level. diffList matches the nth column with a form name to the nth one in the other set.
+  column?: string | null;
+  columnOccurrence?: number;
+  // The field that changed. Null for an added or a removed page, question, option, column, or risk group.
   field: string | null;
-  // The path as text for the UI, for example "Page1 / ShopType / options[Retail] / value" or
-  // "riskGroups[Main] / defaultInsurer".
+  // The path as text for the UI, for example "Page1 / ShopType / options[Retail] / value",
+  // "Page1 / StockItems / columns[Description] / controlType", or "riskGroups[Main] / defaultInsurer".
   display: string;
 };
 
@@ -35,7 +40,7 @@ export type DiffPath = {
 export type DiffEntry = { kind: DiffKind; path: DiffPath; before: unknown; after: unknown };
 
 // The field "order" shows a move. A list is the pages of the set, the questions of a page, or the options of a
-// question. When the items that are in both sets have a different order, the list gives one changed entry for
+// question. The columns of a question use the field "columnOrder" (COLUMN_ORDER). When the items that are in both sets have a different order, the list gives one changed entry for
 // "order" on its owner: the set, the page, or the question. Its before and after values are the ids of those items
 // in the order of each set. An insert or a remove alone does not change the order. The order entry comes before
 // the entries of the items. For the set, the order entry of the pages comes before the page entries, and the other
@@ -51,8 +56,9 @@ function displayOf(location: Location, field: string | null): string {
   const parts: string[] = [];
   if (location.level === "risk-group") parts.push(`riskGroups[${String(location.riskGroup)}]`);
   else if (location.level !== "set") parts.push(String(location.page));
-  if (location.level === "question" || location.level === "option") parts.push(String(location.formName));
+  if (location.level === "question" || location.level === "option" || location.level === "column") parts.push(String(location.formName));
   if (location.level === "option") parts.push(`options[${String(location.optionKey)}]`);
+  if (location.level === "column") parts.push(`columns[${String(location.column)}]`);
   if (field !== null) parts.push(field);
   return parts.join(" / ");
 }
@@ -187,6 +193,37 @@ function optionEntries(before: unknown, after: unknown, question: Location): Dif
   );
 }
 
+// The order field of the columns of a question. It differs from "order", the order of the options, so that the two
+// never mix.
+export const COLUMN_ORDER = "columnOrder";
+
+// The place of the item among the items with its id, in the list that holds it.
+function occurrenceIn<T>(item: T, before: readonly T[], after: readonly T[], idOf: (item: T) => string | null): number {
+  const list = after.includes(item) ? after : before;
+  return list.slice(0, list.indexOf(item)).filter((other) => idOf(other) === idOf(item)).length;
+}
+
+// The entries of the columns of a question, matched by form name. Each changed field of a column gives one entry at the
+// column level. The options of a column are one field. A move gives the question field columnOrder. Plan:
+// docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 4.
+function columnEntries(before: unknown, after: unknown, question: Location): DiffEntry[] {
+  if (!Array.isArray(before) || !Array.isArray(after)) {
+    return sameJson(before, after) ? [] : [entry("changed", question, "columns", before, after)];
+  }
+  const a = before as TableColumn[];
+  const b = after as TableColumn[];
+  const idOf = (column: TableColumn) => column.formName;
+  return listEntries<TableColumn>(
+    question,
+    a,
+    b,
+    idOf,
+    (column) => ({ ...question, level: "column", column: column.formName, columnOccurrence: occurrenceIn(column, a, b, idOf) }),
+    (x, y, location) => fieldEntries(x, y, location),
+    COLUMN_ORDER,
+  );
+}
+
 function pageEntries(before: readonly QuestionPage[], after: readonly QuestionPage[]): DiffEntry[] {
   return listEntries(
     SET_LOCATION,
@@ -202,7 +239,11 @@ function pageEntries(before: readonly QuestionPage[], after: readonly QuestionPa
         b.questions,
         (question) => question.formName,
         (question) => ({ ...pageLocation, level: "question", formName: question.formName }),
-        (qa, qb, location) => [...fieldEntries(qa, qb, location, "options"), ...optionEntries(qa.options, qb.options, location)],
+        (qa, qb, location) => [
+          ...fieldEntries(qa, qb, location, "options", "columns"),
+          ...optionEntries(qa.options, qb.options, location),
+          ...columnEntries(qa.columns, qb.columns, location),
+        ],
       ),
     ],
   );
@@ -215,11 +256,7 @@ export const RISK_GROUP_ORDER = "riskGroupOrder";
 // entry at the risk-group level. The modifiers of a risk group are one field. A move gives the set field
 // riskGroupOrder. Publish also matches a risk group to its record by name (QSA/DAL/QuestionSetsData.cs:478).
 function riskGroupEntries(before: readonly RiskGroup[], after: readonly RiskGroup[]): DiffEntry[] {
-  // The place of the risk group among the risk groups with its name, in the list that holds it.
-  const occurrence = (group: RiskGroup): number => {
-    const list = after.includes(group) ? after : before;
-    return list.slice(0, list.indexOf(group)).filter((item) => item.name === group.name).length;
-  };
+  const occurrence = (group: RiskGroup): number => occurrenceIn(group, before, after, (item) => item.name);
   return listEntries(
     SET_LOCATION,
     before,

@@ -13,6 +13,8 @@ export function plainCell(value: unknown): string {
 // The field of a read-back row in plain words: the page name, the question, and the field label.
 // The row holds the diff path as text, as displayOf in src/domain/change/diff.ts writes it: "Page1 / ShopName / text"
 // or "Page1 / ShopType / options[Retail] / value". Form names and page ids hold no white space, so " / " splits it.
+// A column: "Page1 / StockItems / columns[Description] / controlType". A column form name can hold white space, because
+// the read can take the column text as its form name, so a regular expression reads the column part.
 // A field that has no plain label shows as "Another setting". Debug shows the path.
 export function readBackFieldLabel(display: string, set: QuestionSet): string {
   // A risk group: "riskGroups[Main] / defaultInsurer", as displayOf writes it. A risk group name can hold white space.
@@ -41,6 +43,14 @@ export function readBackFieldLabel(display: string, set: QuestionSet): string {
     return out.join(" / ");
   }
   out.push(question ? questionName(question, second) : second);
+  const column = /^columns\[(.*)\](?: \/ (.+))?$/.exec(parts.slice(2).join(" / "));
+  if (column) {
+    out.push(`Column ${column[1]}`);
+    const field = column[2];
+    if (field !== undefined) out.push(field === "text" ? "Text" : (FIELD_LABELS[field] ?? "Another setting"));
+    return out.join(" / ");
+  }
+  if (third === "columnOrder") return [...out, "The order of the columns"].join(" / ");
   const option = /^options\[(.*)\]$/.exec(third);
   if (option) {
     const found = question?.options?.find((item) => item.key === option[1]);

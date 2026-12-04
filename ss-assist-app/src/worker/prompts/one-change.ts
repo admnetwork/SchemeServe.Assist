@@ -16,7 +16,7 @@
 
 import { LOOKUP_TYPES } from "../../domain/change/lookups";
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
-import { PERMITTED_MULTI_PAGE_CHILDREN, PERMITTED_TABLE_CHILDREN } from "../../domain/question-set/control-types";
+import { COLUMN_TYPES_NEED_SETUP, PERMITTED_MULTI_PAGE_CHILDREN, PERMITTED_TABLE_CHILDREN } from "../../domain/question-set/control-types";
 import type { CuratedContext } from "../../domain/change/context";
 import type { ChatMessage } from "../model";
 
@@ -30,11 +30,11 @@ const TASK = [
   'In the question set, each question of type TableControl or MultiPage lists its columns in "columns". A column is not a question. Never give the formName of a column where an op asks for the formName of a question.',
 ].join("\n");
 
-// The column types that each parent type permits, with no lookup type, as a list for rule 30 (review R1 of slice 2a
-// Task 3). checkOneChange refuses each other type.
+// The column types that each parent type permits, as a list for rule 30 (review R1 of slice 2a Task 3), with no lookup
+// type and no type that needs more than a type change (slice 2a Task 4). checkOneChange refuses each other type.
 function columnTypes(types: readonly string[]): string {
-  const lookups: readonly string[] = LOOKUP_TYPES;
-  return types.filter((type) => !lookups.includes(type)).join(", ");
+  const refused: readonly string[] = [...LOOKUP_TYPES, ...COLUMN_TYPES_NEED_SETUP];
+  return types.filter((type) => !refused.includes(type)).join(", ");
 }
 
 const RULES = [

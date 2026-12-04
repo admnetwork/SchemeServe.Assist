@@ -62,8 +62,13 @@ describe("the rules for update-column", () => {
   it("asks for a separate change for each column and each field, and names the types that each parent permits", () => {
     expect(rules()).toContain("Each update-column changes one field of one column. Give a separate change for each column and for each field.");
     expect(rules()).not.toContain("any listed type");
-    expect(rules()).toMatch(/A column of a TableControl can change its control type only to one of: DatePicker, .*EmployersReferenceNumber\./);
+    expect(rules()).toMatch(/A column of a TableControl can change its control type only to one of: DatePicker, .*YesNoDropDown, DropDown\./);
     expect(rules()).toMatch(/A column of a MultiPage can change its control type only to one of: .*CheckBox, Radio/);
+    // Slice 2a Task 4: no type that needs more than a type change.
+    const rule30 = rules().split("\n").find((line) => line.startsWith("30. ")) ?? "";
+    for (const type of ["DvlaLookup", "EmployersReferenceNumber", "Address", "ePostcode_Address_Lookup", "ApiCallback", "PostcodePerilsData"]) {
+      expect(rule30).not.toMatch(new RegExp(`\\b${type}\\b`));
+    }
   });
 
   it("says what a Yes/No question or column is, and limits the matches to the scope of the request", () => {

@@ -155,6 +155,24 @@ export const PERMITTED_MULTI_PAGE_CHILDREN: readonly ControlType[] = [
   "EmployersReferenceNumber",
 ];
 
+// The column types that need more than a type change, so Assist refuses a column type change to them (slice 2a Task 4).
+// Source: ../SchemeServe.Core at 96789ef9a. QCT is QSA/Models/SchemeServeObjects/QuestionControlTypes.cs.
+// - Composite types: Core adds the name "<column>_<suffix>" for each part (QuestionSetsService.cs:446-456). DvlaLookup
+//   (QCT:163-186), EmployersReferenceNumber (QCT:188-197), and Address (QCT:199-211).
+// - Types that need a setting outside the question set. ePostcode_Address_Lookup (QCT:365) needs the address provider
+//   setting of the scheme or the site (SchemeServe.DataRequestsApi/BLL/Addresses/AddressesService.cs:125-157).
+//   PostcodePerilsData (QCT:352-357) needs the web service settings of the site
+//   (SchemeServe.Libs/SchemeServe.Core.Common/Models/SiteSettngKeys.cs:114-116). ApiCallback (QCT:359-363) is a custom
+//   control (IsAscxTemplate), and the question set holds none of its settings.
+export const COLUMN_TYPES_NEED_SETUP: readonly ControlType[] = [
+  "DvlaLookup",
+  "EmployersReferenceNumber",
+  "Address",
+  "ePostcode_Address_Lookup",
+  "ApiCallback",
+  "PostcodePerilsData",
+];
+
 // The column types that the multi-row type permits, or undefined for a type that is not multi-row.
 export function permittedChildren(parentType: string | null): readonly ControlType[] | undefined {
   const type = parseControlType(parentType);

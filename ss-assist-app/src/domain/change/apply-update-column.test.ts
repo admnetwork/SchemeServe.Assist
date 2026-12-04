@@ -96,10 +96,14 @@ describe("applyChange: update-column", () => {
   });
 
   // Task 4 adds a column level to the diff and the read-back. Until then, both must take a column change.
-  it("gives one diff entry for the columns, and a read-back of the same set passes", () => {
+  // Slice 2a Task 4: the diff gives one entry for each changed field of the column.
+  it("gives one diff entry for each changed field of the column, and a read-back of the same set passes", () => {
     const before = set();
     const after = applied({ op: "update-column", formName: "Premises", column: "Sprinklers", field: "controlType", value: "Text" }, before);
-    expect(diffSets(before, after).map((entry) => [entry.kind, entry.path.formName, entry.path.field])).toEqual([["changed", "Premises", "columns"]]);
+    expect(diffSets(before, after).map((entry) => [entry.kind, entry.path.level, entry.path.formName, entry.path.column, entry.path.field])).toEqual([
+      ["changed", "column", "Premises", "Sprinklers", "controlType"],
+      ["changed", "column", "Premises", "Sprinklers", "options"],
+    ]);
     expect(compareReadBack(after, JSON.parse(JSON.stringify(after)))).toMatchObject({ matches: true, rows: [] });
   });
 

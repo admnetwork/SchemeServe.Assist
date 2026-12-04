@@ -1,6 +1,6 @@
 import { newNameCollisions } from "../checks/name-collisions";
 import { CALCULATION_PAGE_ID } from "../question-set/calculation-page";
-import { isMultiRow, loadOrDiscountType, parseControlType, permittedChildren, type ControlType } from "../question-set/control-types";
+import { COLUMN_TYPES_NEED_SETUP, isMultiRow, loadOrDiscountType, parseControlType, permittedChildren, type ControlType } from "../question-set/control-types";
 import type { NameIndex } from "../question-set/names";
 import type { ParseIssue } from "../question-set/parse";
 import { isReservedName } from "../question-set/reserved-names";
@@ -527,7 +527,9 @@ export type ChangeProblem =
   | { kind: "column-lookup-type-not-allowed"; formName: string; column: string; controlType: string }
   // The parent type does not permit the new type for a column. parentType is the type of the question, as Core spells it.
   | { kind: "column-type-not-permitted"; formName: string; column: string; controlType: string; parentType: string }
-  | { kind: "column-text-no-form-name"; formName: string; column: string };
+  | { kind: "column-text-no-form-name"; formName: string; column: string }
+  // A composite type, or a type that needs a setting (COLUMN_TYPES_NEED_SETUP in control-types.ts).
+  | { kind: "column-type-needs-setup"; formName: string; column: string; controlType: string };
 
 // The types whose options a person chooses from. The read turns YesNo and YesNoDropDown into Radio and DropDown
 // (QSA/BLL/QuestionSetSerializerService.cs:589-603), so a read set holds only these two.
@@ -801,7 +803,8 @@ export function checkOneChange(
 // - The control type: not to or from a multi-row, load, or discount type, as for a question. A column change sets no
 //   lookup, so a lookup type is refused. The new type must be in Core's list for the parent type (permittedChildren in
 //   control-types.ts). The column's own current type is always allowed, because Core saves a YesNo column as Radio
-//   (SER:1155-1169), also in a TableControl, whose list has no Radio. A select type needs options, as for a question.
+//   (SER:1155-1169), also in a TableControl, whose list has no Radio. A type that needs more than a type change
+//   (COLUMN_TYPES_NEED_SETUP in control-types.ts) is refused. A select type needs options, as for a question.
 // - The text: the save writes the column text as its Name and QuestionName (SER:1149-1153). The read takes the
 //   FormName attribute when it exists, and the Name only when it does not (TP:392-399, :464-467). The apply keeps the
 //   form name, so a text change never renames a column with a form name. A column with no form name would take the
@@ -825,6 +828,7 @@ function checkUpdateColumn(change: UpdateColumn, question: Question): ChangeProb
   if (changes && !permitted.includes(type)) {
     return [{ kind: "column-type-not-permitted", formName, column: name, controlType: value, parentType: parseControlType(question.controlType) ?? question.controlType }];
   }
+  if (changes && COLUMN_TYPES_NEED_SETUP.includes(type)) return [{ kind: "column-type-needs-setup", formName, column: name, controlType: value }];
   if (isSelect(value) && column.options.length === 0) return [{ kind: "column-no-options-for-type", formName, column: name, controlType: value }];
   return [];
 }

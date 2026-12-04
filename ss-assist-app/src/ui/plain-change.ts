@@ -1,4 +1,4 @@
-import { sameJson, type DiffEntry } from "../domain/change/diff";
+import { COLUMN_ORDER, type DiffEntry } from "../domain/change/diff";
 import type { InsurerList } from "../domain/change/insurers";
 import type { DataLookup } from "../domain/change/lookups";
 import { QUOTE_TYPE_FLAGS, type QuoteTypeFlag } from "../domain/change/one-change";
@@ -186,41 +186,44 @@ function fieldRow(entry: DiffEntry, sets: Sets): PlainRow | null {
 // column has no question text.
 const COLUMN_FIELD_LABELS: Readonly<Record<string, string>> = { ...FIELD_LABELS, text: "Text" };
 
-// The rows of a change to the columns list of a question, one for each changed field of each column, with the values
-// from the record. Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 3. The diff has no column level
-// yet (Task 4), so it gives one entry with the whole list. The columns pair by place when the two lists have the same
-// length and the same form names. Any other change of the list, such as an added column, gives the field row with the
-// note and the hint.
-function columnRows(entry: DiffEntry): PlainRow[] {
-  const before = entry.before as TableColumn[] | undefined;
-  const after = entry.after as TableColumn[] | undefined;
-  const paired =
-    Array.isArray(before) && Array.isArray(after) && before.length === after.length && before.every((column, index) => column.formName === after[index].formName);
-  if (!paired) return [unnamedRow("columns", entry.before, entry.after)];
-  const rows: PlainRow[] = [];
-  before.forEach((was, index) => {
-    const now = after[index];
-    const prefix = `Column ${was.formName ?? "with no form name"}: `;
-    const fields = new Set([...Object.keys(was), ...Object.keys(now)]);
-    for (const field of fields) {
-      const from = (was as Record<string, unknown>)[field];
-      const to = (now as Record<string, unknown>)[field];
-      if (sameJson(from, to)) continue;
-      const label = COLUMN_FIELD_LABELS[field];
-      if (field === "options") {
-        const list = (options: QuestionOption[] | undefined) => ((options ?? []).length === 0 ? "none" : (options ?? []).map(optionText).join(", "));
-        rows.push({ label: `${prefix}Options`, before: list(was.options), after: list(now.options) });
-      } else if (field === "controlType") {
-        rows.push({ label: `${prefix}${label}`, before: controlTypeLabel(was.controlType, was.options), after: controlTypeLabel(now.controlType, now.options) });
-      } else if (label === undefined) {
-        rows.push({ ...unnamedRow(field, from, to), label: `${prefix}${field}` });
-      } else {
-        const row = valueRow(label, from, to);
-        rows.push({ ...row, label: `${prefix}${label}` });
-      }
-    }
-  });
-  return rows;
+// The column before or after, as diffSets pairs them: the nth column with the form name. Undefined when the set does
+// not have it.
+function columnOf(set: QuestionSet, entry: DiffEntry): TableColumn | undefined {
+  const question = findQuestion(set, entry.path.page, entry.path.formName);
+  return question?.columns.filter((column) => column.formName === entry.path.column)[entry.path.columnOccurrence ?? 0];
+}
+
+// "Column Description: " or "Column with no form name: ".
+function columnPrefix(name: string | null | undefined): string {
+  return `Column ${name ?? "with no form name"}: `;
+}
+
+// The options of a column as one line: their texts, or "none".
+function optionList(options: QuestionOption[] | undefined): string {
+  return (options ?? []).length === 0 ? "none" : (options ?? []).map(optionText).join(", ");
+}
+
+// One row of a column entry, with the values from the record. Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md,
+// Tasks 3 and 4. A changed field gives "Column <form name>: <label>". An added or a removed column gives one row with
+// its form name and its text.
+function columnRow(entry: DiffEntry, sets: Sets): PlainRow {
+  const name = entry.path.column;
+  const shown = (column: unknown) => {
+    const text = plainOf((column as TableColumn | undefined)?.text ?? null);
+    return text === "" ? (name ?? "with no form name") : `${text} (${name ?? "with no form name"})`;
+  };
+  if (entry.kind === "added") return { label: "Column", before: "does not exist yet", after: shown(entry.after) };
+  if (entry.kind === "removed") return { label: "Column", before: shown(entry.before), after: "removed" };
+  const prefix = columnPrefix(name);
+  const field = entry.path.field ?? "";
+  if (field === "options") return { label: `${prefix}Options`, before: optionList(entry.before as QuestionOption[] | undefined), after: optionList(entry.after as QuestionOption[] | undefined) };
+  if (field === "controlType") {
+    const type = (value: unknown, column: TableColumn | undefined) => (typeof value === "string" ? controlTypeLabel(value, column?.options) : NOT_SET);
+    return { label: `${prefix}${COLUMN_FIELD_LABELS.controlType}`, before: type(entry.before, columnOf(sets.before, entry)), after: type(entry.after, columnOf(sets.after, entry)) };
+  }
+  const label = COLUMN_FIELD_LABELS[field];
+  if (label === undefined) return { ...unnamedRow(field, entry.before, entry.after), label: `${prefix}${field}` };
+  return { ...valueRow(label, entry.before, entry.after), label: `${prefix}${label}` };
 }
 
 function optionRow(entry: DiffEntry): PlainRow {
@@ -366,8 +369,12 @@ export function describeChange({ entries, before, after, lookups, insurers, remo
       item.rows.push(optionRow(entry));
       continue;
     }
-    if (entry.path.field === "columns") {
-      item.rows.push(...columnRows(entry));
+    if (level === "column") {
+      item.rows.push(columnRow(entry, sets));
+      continue;
+    }
+    if (entry.path.field === COLUMN_ORDER) {
+      item.details.push("The order of the columns changes.");
       continue;
     }
     const row = fieldRow(entry, sets);

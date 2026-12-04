@@ -126,6 +126,8 @@ export function problemText(problem: ApplyProblem): string {
       return `Assist cannot change the column ${columnName(problem)} to the lookup type ${shown(problem.controlType)}, because it cannot set the lookup of a column.`;
     case "column-type-not-permitted":
       return `SchemeServe does not permit a ${shown(problem.controlType)} column in a ${shown(problem.parentType)} question, so the column ${columnName(problem)} cannot change to it.`;
+    case "column-type-needs-setup":
+      return `Assist cannot change the column ${columnName(problem)} to ${shown(problem.controlType)}. That type needs more than a type change: SchemeServe adds a name for each of its parts, or it needs a setting that Assist cannot make.`;
     case "column-text-no-form-name":
       return `A column of the question ${shown(problem.formName)} has no form name. SchemeServe takes the column text as its name, so a change of the text would rename the column.`;
     case "apply-failed":
