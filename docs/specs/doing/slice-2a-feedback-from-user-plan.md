@@ -205,6 +205,8 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `9b69cbbe` before
 
 #### Task 8: Context after a save
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `62c417f7` before the rebase. Cause: a test of James's steps showed no stale data. Assist already used the saved set for the counts and for the next request. The gap of 2 pages and 9 questions most likely comes from two count rules. With Debug off, the head of the context pane leaves out the calculation page and the underwriting page that SchemeServe makes. The source cards count them. Also, after a save the read time and the Debug Reads sizes still showed the first read. Assist now reads the set again after the last save of a request and before each new request. It shows that read with its own time and counts. The tests are in `useOpenScheme.test.tsx` and `changes-in-order.test.tsx`, not `loop.test.tsx`. Open for Nic: one count rule for both places, or a label on the head. The manual check on dev is still open.
+
 **Description:** First find the cause of James's stale counts with a test that follows his steps: 16 changes, then a new request. Then read the question set from Core after the last save of a queue and before a new request. The next request and the context pane use that read.
 
 **Acceptance criteria:**
