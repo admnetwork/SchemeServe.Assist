@@ -23,7 +23,7 @@ import { bundleRecords, reviewMappings, type MappingChoice, type MappingReview a
 import { mappedRiskGroups, riskGroupItems } from "../../domain/bundle/risk-group-map";
 import { validateProposal } from "../../domain/validate-proposal";
 import { IMPORT_PROPOSAL_TEXT, ImportMapPart, ImportProposal } from "./ImportProposal";
-import { blockedText, MappingReview } from "./MappingReview";
+import { blockedText, buildOffReason, MappingReview } from "./MappingReview";
 import { QuestionMapReview } from "./QuestionMapReview";
 import type { MappingRead } from "./useMapping";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -665,6 +665,7 @@ export function ImportPanel({
     if (fixedId !== undefined && readScheme && targetRead?.schemeId !== fixedId) void readScheme(fixedId);
   }, [fixedId, readScheme, targetRead?.schemeId]);
   const targetScheme = existingMode && targetRead?.status === "ready" && (fixedId === undefined || targetRead.schemeId === fixedId) ? targetRead.target : undefined;
+  const buildOff = buildOffReason({ notLoaded, onlyLoaded, existingMode, targetReady: targetScheme !== undefined, targetReading: targetRead?.status === "reading" });
   // Slice 10 Task 7: the target rules that Assist read by id for the rule match.
   const ruleReads = targetScheme && target?.ruleReads?.schemeId === targetScheme.schemeId ? target.ruleReads : undefined;
   const readRules = target?.readRules;
@@ -954,6 +955,7 @@ export function ImportPanel({
             {...(pickMode ? { templates: templateItems } : {})}
             mappedTemplates={mappedTemplates}
             onChoose={onChoose}
+            {...(buildOff ? { buildOff } : {})}
             {...((notLoaded.length > 0 && !onlyLoaded) || (existingMode && !targetScheme)
               ? {}
               : {

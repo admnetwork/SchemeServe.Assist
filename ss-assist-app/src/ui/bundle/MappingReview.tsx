@@ -128,6 +128,8 @@ export type MappingReviewProps = {
   onChoose: (key: string, choice: MappingChoice | undefined) => void;
   // Builds the import proposal. Without it, "Build the proposal" is off.
   onBuild?: () => void;
+  // Why "Build the proposal" is off (buildOffReason). The note under the button shows it first.
+  buildOff?: string;
 };
 
 function TargetPicker({
@@ -404,6 +406,18 @@ function summaryText({ mappings, counts }: Review): string {
   return `${plural(mappings.length, "mapping", "mappings")}. ${counts.matched} matched. ${counts.choice} ${counts.choice === 1 ? "needs" : "need"} a choice. ${counts.create} to create. ${counts.unresolved} not resolved. ${counts.broken} broken on the source too.`;
 }
 
+// Nic, 2026-12-04: the note under "Build the proposal" named only the mappings, while the button was off because a batch
+// file was not loaded. This gives the real reason. Undefined when neither reason applies.
+export type BuildOffInput = { notLoaded: readonly string[]; onlyLoaded: boolean; existingMode: boolean; targetReady: boolean; targetReading: boolean };
+
+export function buildOffReason({ notLoaded, onlyLoaded, existingMode, targetReady, targetReading }: BuildOffInput): string | undefined {
+  const target = existingMode && !targetReady ? (targetReading ? "while Assist reads the target scheme." : "until you choose the target scheme above.") : undefined;
+  if (notLoaded.length === 0 || onlyLoaded) return target && `"Build the proposal" is off ${target}`;
+  const files = notLoaded.length === 1 ? notLoaded[0] : `${notLoaded.slice(0, -1).join(", ")} and ${notLoaded[notLoaded.length - 1]}`;
+  const head = `"Build the proposal" is off: ${plural(notLoaded.length, "batch file is", "batch files are")} not loaded: ${files}. Load ${notLoaded.length === 1 ? "it" : "them"}, or choose "Import only these batches" above.`;
+  return target ? `${head} It is also off ${target}` : head;
+}
+
 // The line under "Build the proposal".
 export function blockedText({ counts }: Review): string {
   if (counts.unresolved === 0 && counts.choice === 0) return "Every mapping is resolved.";
@@ -445,7 +459,7 @@ export function MappingReview(props: MappingReviewProps) {
         </button>
       </div>
       <p id={nextId} className="compare__note">
-        {`${blockedText(review)} The proposal lists each unit that an open mapping blocks. You can leave such units out. Nothing is written.`}
+        {`${!props.onBuild && props.buildOff ? `${props.buildOff} ` : ""}${blockedText(review)} The proposal lists each unit that an open mapping blocks. You can leave such units out. Nothing is written.`}
       </p>
     </section>
   );
