@@ -256,10 +256,38 @@ describe("review findings", () => {
     ["a data: URL", '<a href="data:text/html,x">Link</a>', "data:"],
     ["a vbscript: URL", '<img src="vbscript:x">', "vbscript:"],
     ["a data: URL with character references", '<a href="d&#97;ta&colon;text/html,x">Link</a>', "data:"],
+    ["a frame", '<frame src="x">', "frame"],
+    ["a frameset", "<frameset></frameset>", "frameset"],
+    ["a portal", '<portal src="x"></portal>', "portal"],
+    ["an applet", "<applet></applet>", "applet"],
+    ["a plaintext element", "<plaintext>x", "plaintext"],
+    ["a srcset with a bad scheme", '<img srcset="data:image/png,x 1x">', "data:"],
+    ["a ping with a bad scheme", '<a href="/x" ping="vbscript:x">Link</a>', "vbscript:"],
   ])("fails a section whose wording holds %s", (_name, body, found) => {
     const [section] = roundTrip([{ identifier: "X1", title: "T", type: "Memorandum", insurerId: 0, body }]);
     expect(section.ok).toBe(false);
     if (!section.ok) expect(section.reason).toContain(found);
+  });
+
+  it.each([
+    ["a reference above U+10FFFF", '<a href="&#99999999;">x</a>'],
+    ["the reference 0x110000", '<a href="&#1114112;">x</a>'],
+    ["a hex reference above U+10FFFF", '<a href="&#x110000;">x</a>'],
+    ["a surrogate", '<a href="&#xD800;">x</a>'],
+    ["the reference 0", '<span style="&#0;">x</span>'],
+  ])("reads a section with %s, and the other sections", (_name, body) => {
+    const sections = roundTrip([LIBRARY[0], { identifier: "X1", title: "T", type: "Memorandum", insurerId: 0, body }, LIBRARY[1]]);
+    expect(sections).toHaveLength(3);
+    expect(sections[0]).toMatchObject({ ok: true, identifier: "LEI001A" });
+    expect(sections[1]).toMatchObject({ ok: true, identifier: "X1", body });
+    expect(sections[2]).toMatchObject({ ok: true, identifier: "SUB002M" });
+  });
+
+  it("warns of url( and position:fixed in a style", () => {
+    const body = '<span style="background: URL (x)">a</span><div style="Position : Fixed">b</div>';
+    const [section] = roundTrip([{ identifier: "X1", title: "T", type: "Memorandum", insurerId: 0, body }]);
+    expect(section).toMatchObject({ ok: true });
+    if (section.ok) expect(section.unusualHtml).toEqual(["url( in a style", "position:fixed in a style"]);
   });
 
   it("keeps http, https, mailto, and relative URLs, and the dir attribute", () => {

@@ -116,6 +116,7 @@ export const READ_TEXT = {
   noHeading: 'This text has no heading. Each section starts with a heading "## <identifier>: <title>".',
   badHeading: 'This heading is not correct. Write the heading as "## <identifier>: <title>".',
   cut: "A section with no heading starts inside the wording of this section. Check where this section ends, then add the missing heading.",
+  unexpected: "Assist could not read this section because of an unexpected error. Check the wording of the section.",
   unsafe: (items: string[]) => `The wording holds HTML that Assist does not save: ${items.join(", ")}.`,
   noIdentifier: 'The heading has no identifier. Write the heading as "## <identifier>: <title>".',
   noTitle: "The heading has no title.",
@@ -298,6 +299,15 @@ function readSection(chunk: Chunk): ReadSection {
   return { ok: true, line, identifier, title, type, insurerName, body, unusualHtml: html.unusual };
 }
 
+// A section that makes the read throw is a failed section, so that one section never stops the read of the file.
+function readSectionSafely(chunk: Chunk): ReadSection {
+  try {
+    return readSection(chunk);
+  } catch {
+    return { ok: false, line: chunk.start + 1, reason: READ_TEXT.unexpected };
+  }
+}
+
 // Reads a file into sections. A section that cannot be read is a failed section with the reason. The read goes on with
 // the next section, so one bad section never drops the rest of the file.
 export function readEndorsementFile(text: string): ReadEndorsementFile {
@@ -307,7 +317,7 @@ export function readEndorsementFile(text: string): ReadEndorsementFile {
   const sections: ReadSection[] = [];
   chunksOf(lines).forEach((chunk, index) => {
     if (index === 0 && chunk.heading === undefined && chunk.start === 0) sections.push(...readHeader(chunk, header, problems));
-    else sections.push(readSection(chunk));
+    else sections.push(readSectionSafely(chunk));
   });
   return { header, problems, sections };
 }

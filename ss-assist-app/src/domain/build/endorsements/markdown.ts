@@ -494,18 +494,25 @@ export function markdownToHtml(markdown: string): string {
 // dir, which 2 of them use. data-* attributes stay unusual.
 export const USUAL_TAGS: ReadonlySet<string> = new Set(["p", "br", "strong", "b", "em", "ol", "ul", "li", "div", "span"]);
 export const USUAL_ATTRIBUTES: ReadonlySet<string> = new Set(["style", "type", "start", "value", "dir"]);
-const UNSAFE_ELEMENTS: ReadonlySet<string> = new Set(["script", "iframe", "object", "embed", "style", "meta", "base", "link", "form", "svg", "math"]);
+const UNSAFE_ELEMENTS: ReadonlySet<string> = new Set(["script", "iframe", "object", "embed", "style", "meta", "base", "link", "form", "svg", "math", "frame", "frameset", "portal", "applet", "plaintext"]);
 // The attributes that hold a URL. A URL may use only these schemes. A URL with no scheme is relative, and stays.
-const URL_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "src", "action", "formaction", "xlink:href", "background", "poster", "cite"]);
+const URL_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "src", "action", "formaction", "xlink:href", "background", "poster", "cite", "srcset", "ping"]);
 const SAFE_SCHEMES: ReadonlySet<string> = new Set(["http", "https", "mailto"]);
 const SCHEME = /^([a-z][a-z0-9+.-]*):/;
+
+// The character of a numeric character reference. As a browser does, 0, a surrogate, and a value above 0x10FFFF give
+// U+FFFD, so that no value throws.
+function charOf(code: number): string {
+  if (!Number.isSafeInteger(code) || code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return "\uFFFD";
+  return String.fromCodePoint(code);
+}
 
 // An attribute value as a browser reads a URL: character references decoded, and spaces and control characters taken
 // out, so that "jav&#x61;script:" and "java script:" are found. Quotes at the start go, for a value quoted with &quot;.
 function decodedValue(value: string): string {
   return value
-    .replace(/&#x([0-9a-f]+);?/gi, (_all, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);?/g, (_all, digits: string) => String.fromCodePoint(Number(digits)))
+    .replace(/&#x([0-9a-f]+);?/gi, (_all, hex: string) => charOf(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);?/g, (_all, digits: string) => charOf(Number(digits)))
     .replace(/&colon;/gi, ":")
     .replace(/&(tab|newline);/gi, "")
     .replace(/&quot;/gi, '"')
@@ -522,7 +529,8 @@ function decodedValue(value: string): string {
 //   URL with a scheme other than http, https, or mailto, a javascript: URL in any attribute, and a "<" that starts a
 //   tag with no closing ">". This check reads a tag at each "<", in comments and attribute values too, so a comment
 //   or a quote cannot hide a tag from it.
-// - `unusual`: each tag and attribute that the real bodies do not use, from the tags in the order a browser reads them.
+// - `unusual`: each tag and attribute that the real bodies do not use, from the tags in the order a browser reads them,
+//   and url( or position:fixed in a style.
 export function checkBodyHtml(html: string): { unsafe: string[]; unusual: string[] } {
   const unsafe = new Set<string>();
   const unusual = new Set<string>();
@@ -542,7 +550,13 @@ export function checkBodyHtml(html: string): { unsafe: string[]; unusual: string
   for (const tag of tagsOf(html)) {
     if (tag.kind === "comment") continue;
     if (!USUAL_TAGS.has(tag.name)) unusual.add(`the tag ${tag.name}`);
-    for (const { name } of tag.attributes) if (!name.startsWith("on") && !USUAL_ATTRIBUTES.has(name)) unusual.add(`the attribute ${name}`);
+    for (const { name, value } of tag.attributes) {
+      if (!name.startsWith("on") && !USUAL_ATTRIBUTES.has(name)) unusual.add(`the attribute ${name}`);
+      if (name !== "style") continue;
+      const style = decodedValue(value);
+      if (style.includes("url(")) unusual.add("url( in a style");
+      if (style.includes("position:fixed")) unusual.add("position:fixed in a style");
+    }
   }
   return { unsafe: [...unsafe], unusual: [...unusual] };
 }
