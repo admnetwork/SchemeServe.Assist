@@ -796,8 +796,10 @@ describe("context after a save", () => {
   const NEXT = "Make the shop name optional.";
   // The fixture shows 1 page and 4 questions. The queue adds 2 pages and 2 questions. The read adds 1 page and 1 question.
   const READ_COUNTS = "4 pages, 7 questions";
+  const READ_AGAIN = "Question set, saved, read after the save";
   const TEXT_8 = {
     readFailed: "Assist could not read the question set again after the save. SchemeServe returned status 500. The context shows the set that the save returned.",
+    otherOpen: "You opened another scheme or version. Send the request again.",
     loadFailed: "Assist could not read the question set again from SchemeServe. SchemeServe returned status 500. Assist did not send the request. Send it again.",
   } as const;
 
@@ -873,6 +875,48 @@ describe("context after a save", () => {
     const body = JSON.stringify((JSON.parse(String(actCalls(api)[1]?.init.body)) as { context: unknown }).context);
     expect(body).toContain("LossesLastFiveYears");
     expect(body).toContain("ExtraQuestion");
+  });
+
+  it("shows the read after the last save as a read, with its time and its counts", async () => {
+    const api = await start(queueServer((saved) => json(200, withExtraPage(saved))));
+    await runQueue(api);
+    await waitFor(() => expect(counts()).toBe(READ_COUNTS));
+    fireEvent.click(screen.getByRole("button", { name: "Debug" }));
+    const reads = within(await screen.findByRole("list", { name: "Reads" }));
+    const row = reads.getByText(READ_AGAIN).closest("li")!;
+    // The size of a read counts the two pages that SchemeServe makes too: the calculation page with 1 question and the
+    // underwriting page. The count rules stay as they are (a decision for Nic).
+    expect(row.textContent).toContain("6 pages, 8 questions");
+    const time = row.querySelector("time")!.getAttribute("dateTime");
+    expect(document.querySelector(".scheme-source__head time")?.getAttribute("dateTime")).toBe(time);
+  });
+
+  it("keeps a waiting queue when a new request mid-queue reads a set equal to the save response", async () => {
+    const api = await start(queueServer((saved) => json(200, saved)));
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    await proposal(3, `${REQUEST} (change 2 of 4)`);
+    const before = savedReads(api).length;
+    request(NEXT);
+    await proposal(4, NEXT);
+    // The base of proposal 3 came from a save, so the request read the set first. The read equals the save response.
+    expect(savedReads(api).length).toBe(before + 1);
+    expect(messages().queryByText(/Assist did not make a proposal for change 3 of 4/)).toBeNull();
+    pickProposal(3);
+    await proposal(3, `${REQUEST} (change 2 of 4)`);
+    await confirmAndWait();
+    await proposal(5, `${REQUEST} (change 3 of 4)`);
+  });
+
+  it("ends a request that waits for a read that hangs when the person opens another version", async () => {
+    const api = await start(queueServer(() => new Promise<Response>(() => {})));
+    await runQueue(api);
+    request(NEXT);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
+    expect(await messages().findByText(TEXT_8.otherOpen)).toBeTruthy();
+    expect(actCalls(api)).toHaveLength(1);
   });
 
   it("says so when the read after the last save fails, and sends no request from the old set", async () => {

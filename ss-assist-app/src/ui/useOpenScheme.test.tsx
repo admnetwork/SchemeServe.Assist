@@ -346,3 +346,164 @@ describe("useOpenScheme, the scheme's insurers", () => {
     expect(accountInsurerCalls(fake)).toEqual([]);
   });
 });
+
+// Plan Task 8 of slice 2a: freshBase reads the Saved set again for a base that a save made.
+describe("useOpenScheme, freshBase", () => {
+  const SAVED = `${DEV}/questionsets/scheme/55/saved`;
+
+  // reply gives the answer to each read of the Saved set after the open, by its number from 1.
+  function api(reply: (n: number) => Response | Promise<Response>) {
+    let reads = 0;
+    return fakeFetch((url) => {
+      const parsed = new URL(url);
+      const path = parsed.origin + parsed.pathname;
+      if (path === `${DEV}/schemes/55`) return json(200, { schemeId: 55, name: "Synthetic cargo", masterAccountId: 7 });
+      if (path === SAVED) {
+        reads += 1;
+        return reads === 1 ? json(200, validSet()) : reply(reads - 1);
+      }
+      if (path === `${DEV}/datalookups/`) return json(200, { skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: 0, items: [] });
+      if (path === `${DEV}/insurers/`) return json(200, { skip: 0, size: 100, sortBy: "InsurerId", sortDirection: "ASC", totalItemCount: 0, items: [] });
+      return json(404, {});
+    });
+  }
+
+  function savedReads(fake: ReturnType<typeof api>) {
+    return fake.calls.filter((call) => call.url === SAVED);
+  }
+
+  // Open the Saved set, then make a base as a save does. A save base holds the save response, not a read.
+  async function saveBase(fake: ReturnType<typeof api>, raw: Record<string, unknown> = validSet()) {
+    const session = devSession();
+    const loop = { begin: vi.fn(), stop: vi.fn(), add: vi.fn((): number | undefined => 1) };
+    const { result } = renderHook(() => useOpenScheme({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop }));
+    await act(async () => {
+      await result.current.open(CHOICE);
+    });
+    const opened = result.current.editBase;
+    if (!opened) throw new Error("No base.");
+    let saved: ReturnType<typeof result.current.replaceBase>;
+    act(() => {
+      saved = result.current.replaceBase(opened, opened.set, raw);
+    });
+    if (!saved!) throw new Error("No save base.");
+    return { result, opened, saved: saved! };
+  }
+
+  // The set with one more page, so the read differs from the save response.
+  function withExtraPage(): Record<string, unknown> {
+    const set = validSet() as { questionPages: Record<string, unknown>[] };
+    set.questionPages = [...set.questionPages, { ...set.questionPages[0], questionPageId: "PageExtra", questions: [], validators: [], questionTriggers: [] }];
+    return set;
+  }
+
+  it("sends no read for the base of an open", async () => {
+    const fake = api(() => json(200, validSet()));
+    const { result, opened } = await saveBase(fake);
+    // The open base is no longer the open base after the save, so it gives changed and sends nothing.
+    await act(async () => {
+      expect(await result.current.freshBase(opened)).toEqual({ kind: "changed" });
+    });
+    expect(savedReads(fake)).toHaveLength(1);
+  });
+
+  it("keeps the base when the read equals the save response, and gives the read as a source", async () => {
+    const fake = api(() => json(200, validSet()));
+    const { result, saved } = await saveBase(fake);
+    let outcome: Awaited<ReturnType<typeof result.current.freshBase>> | undefined;
+    await act(async () => {
+      outcome = await result.current.freshBase(saved);
+    });
+    if (outcome?.kind !== "read") throw new Error("No read.");
+    expect(outcome.base).toBe(saved);
+    expect(result.current.editBase).toBe(saved);
+    expect(result.current.isOpenBase(saved)).toBe(true);
+    expect(outcome.source?.size.pages).toBe(3);
+    expect(Number.isNaN(Date.parse(outcome.source?.readAt ?? ""))).toBe(false);
+    // A second call gives the same base and sends no second read.
+    await act(async () => {
+      expect((await result.current.freshBase(saved)).kind).toBe("read");
+    });
+    expect(savedReads(fake)).toHaveLength(2);
+  });
+
+  it("makes a read that differs the open base", async () => {
+    const fake = api(() => json(200, withExtraPage()));
+    const { result, saved } = await saveBase(fake);
+    let outcome: Awaited<ReturnType<typeof result.current.freshBase>> | undefined;
+    await act(async () => {
+      outcome = await result.current.freshBase(saved);
+    });
+    if (outcome?.kind !== "read") throw new Error("No read.");
+    expect(outcome.base).not.toBe(saved);
+    expect(result.current.editBase).toBe(outcome.base);
+    expect(outcome.base.set.questionPages).toHaveLength(4);
+    expect(outcome.source?.size.pages).toBe(4);
+  });
+
+  it("shares one read between two calls while the read runs", async () => {
+    const held = deferred<Response>();
+    const fake = api(() => held.promise);
+    const { result, saved } = await saveBase(fake);
+    const first = result.current.freshBase(saved);
+    const second = result.current.freshBase(saved);
+    await act(async () => {
+      held.resolve(json(200, validSet()));
+      expect((await first).kind).toBe("read");
+      expect((await second).kind).toBe("read");
+    });
+    expect(savedReads(fake)).toHaveLength(2);
+  });
+
+  it("reads again after a failed read, and the second read gives the base", async () => {
+    const fake = api((n) => (n === 1 ? json(500, {}) : json(200, validSet())));
+    const { result, saved } = await saveBase(fake);
+    await act(async () => {
+      expect(await result.current.freshBase(saved)).toEqual({ kind: "failed", detail: "SchemeServe returned status 500." });
+    });
+    await act(async () => {
+      expect((await result.current.freshBase(saved)).kind).toBe("read");
+    });
+    expect(savedReads(fake)).toHaveLength(3);
+  });
+
+  it("gives changed when the read lands after a new open, and keeps the base of the new open", async () => {
+    const held = deferred<Response>();
+    const fake = api((n) => (n === 1 ? held.promise : json(200, validSet())));
+    const { result, saved } = await saveBase(fake);
+    const read = result.current.freshBase(saved);
+    await act(async () => {
+      await result.current.open(CHOICE);
+    });
+    const reopened = result.current.editBase;
+    await act(async () => {
+      held.resolve(json(200, withExtraPage()));
+      expect(await read).toEqual({ kind: "changed" });
+    });
+    expect(result.current.editBase).toBe(reopened);
+  });
+
+  it("gives changed at once on a new open while the read hangs", async () => {
+    const fake = api((n) => (n === 1 ? new Promise<Response>(() => {}) : json(200, validSet())));
+    const { result, saved } = await saveBase(fake);
+    const read = result.current.freshBase(saved);
+    await act(async () => {
+      await result.current.open(CHOICE);
+    });
+    await act(async () => {
+      expect(await read).toEqual({ kind: "changed" });
+    });
+  });
+
+  it("gives changed, not failed, when the read throws after a new open", async () => {
+    const held = deferred<Response>();
+    const fake = api((n) => (n === 1 ? held.promise.then(() => ({ get status(): number { throw new Error("Odd reply"); } }) as unknown as Response) : json(200, validSet())));
+    const { result, saved } = await saveBase(fake);
+    const read = result.current.freshBase(saved);
+    await act(async () => {
+      await result.current.open(CHOICE);
+      held.resolve(json(200, {}));
+      expect(await read).toEqual({ kind: "changed" });
+    });
+  });
+});
