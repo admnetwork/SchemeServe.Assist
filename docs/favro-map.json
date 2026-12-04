@@ -1467,7 +1467,7 @@
   "cardId": "68a5d65d2d64f9a87913fb95",
   "column": null,
   "deps": [],
-  "hash": "0aa30c0e72b8b7d7",
+  "hash": "aad00adc19c9af42",
   "path": "docs/specs/doing/slice-2a-feedback-from-user-plan.md",
   "sequentialId": 9660,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9660"
@@ -1519,6 +1519,17 @@
   "path": "docs/specs/doing/slice-2a-feedback-from-user-plan.md",
   "sequentialId": 9662,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9662"
+ },
+ "task:slice-2a-feedback-from-user-plan.md#22": {
+  "cardId": "ca9939d1ddc77ea35190d562",
+  "column": null,
+  "deps": [
+   "task:slice-2a-feedback-from-user-plan.md#19"
+  ],
+  "hash": "04beff490ce591a7",
+  "path": "docs/specs/doing/slice-2a-feedback-from-user-plan.md",
+  "sequentialId": 9687,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9687"
  },
  "task:slice-2a-feedback-from-user-plan.md#3": {
   "cardId": "919ab24b5abc84d0ba53eb78",

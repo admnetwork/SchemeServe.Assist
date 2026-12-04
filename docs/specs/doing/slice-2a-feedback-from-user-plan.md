@@ -27,6 +27,8 @@ Slice 2a builds in the phase order of the spec:
 6. **Phase F, Clarity.** Task 19.
 7. **Core request and docs.** Tasks 20 and 21.
 
+**Deploy while in flight.** Each task merges alone and leaves dev usable, so Nic can deploy dev at any point. A task that changes the model instructions (Tasks 2, 3, and 9) merges only after its E1 run passes. Clarity stays off on every environment until Task 22.
+
 **Start condition.** Build on `main`. Slice 10 tasks may run at the same time. Both slices touch `src/ui/bundle/ImportPanel.tsx` (Task 18) and `src/domain/bundle/import-map.ts` (Task 16). The second to merge resolves the conflict.
 
 ## Facts found while planning
@@ -378,20 +380,24 @@ Slice 2a builds in the phase order of the spec:
 
 ### Phase F: Clarity, R9, and docs
 
+Task 22 waits for the Assist Clarity project. It can run after Task 21.
+
 #### Task 19: Clarity
 
-**Description:** Add `@microsoft/clarity` 1.0.2. The Worker gives the project id of each environment from its configuration. No id means off. After the access check passes, call `init`, `consentV2` (ad storage denied, analytics storage granted), `identify` with the user id, and the tags of the SchemeServe frontend. Mark the context, the proposal, the ingestion views, and the conversation with `data-clarity-mask="true"`.
+**Description:** Add `@microsoft/clarity` 1.0.2. The Worker gives the project id from the var `CLARITY_PROJECT_ID`. No id means off. This task sets no id in `wrangler.toml`, so a deploy to dev stays off until Task 22. For the local test, Nic puts the project id of the SchemeServe frontend in the git-ignored `.dev.vars`. The agent does not read that file. Each local session gets the tag `app=assist-local`, so the frontend team can filter it out. After the access check passes, call `init`, `consentV2` (ad storage denied, analytics storage granted), `identify` with the user id, and the tags of the SchemeServe frontend. Mark the context, the proposal, the ingestion views, and the conversation with `data-clarity-mask="true"`.
 
 **Acceptance criteria:**
 - [ ] With no id, Assist loads no Clarity code.
+- [ ] `wrangler.toml` sets no `CLARITY_PROJECT_ID` in any environment.
 - [ ] Each panel that can show case or client data has the mask.
 - [ ] Clarity starts only after the access check.
 
 **Verification:**
 - [ ] Tests for the config and the mask attributes.
-- [ ] Manual check on dev with Nic's project id: a recording shows masked panels.
+- [ ] Manual check on local `pnpm dev` with the frontend project id: a recording shows masked panels.
+- [ ] Manual check on dev after the deploy: no Clarity request.
 
-**Dependencies:** None. Nic creates the Assist Clarity project and gives the ids.
+**Dependencies:** None.
 **Files likely touched:** `package.json`, `pnpm-lock.yaml`, `wrangler.toml`, `src/worker/index.ts`, `src/ui/App.tsx`, `src/ui/clarity.ts`, panel components
 **Estimated scope:** Medium
 
@@ -415,6 +421,21 @@ Slice 2a builds in the phase order of the spec:
 
 **Dependencies:** Task 1, Task 2, Task 3, Task 4, Task 5, Task 6, Task 7, Task 8, Task 9, Task 10, Task 11, Task 12, Task 13, Task 14, Task 15, Task 16, Task 17, Task 18, Task 19, Task 20
 **Files likely touched:** `docs/rewrite-brief.md`, `docs/specs/`
+**Estimated scope:** Small
+
+#### Task 22: Switch to the Assist Clarity project
+
+**Description:** Nic creates the Assist Clarity project (expected 2026-12-08) and gives the project id of each environment. Set `CLARITY_PROJECT_ID` in `[env.dev.vars]` first, then in `[env.labs.vars]` for the labs release. Remove the frontend id from `.dev.vars` (Nic) and drop the `app=assist-local` tag if the Assist project makes it unnecessary.
+
+**Acceptance criteria:**
+- [ ] Dev records to the Assist project, with masked panels.
+- [ ] No environment records to the frontend project.
+
+**Verification:**
+- [ ] Manual check on dev: a recording shows in the Assist project.
+
+**Dependencies:** Task 19. Nic gives the project ids.
+**Files likely touched:** `wrangler.toml`, `src/ui/clarity.ts`
 **Estimated scope:** Small
 
 ## Decisions from Nic
