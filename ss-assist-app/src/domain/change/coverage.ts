@@ -10,8 +10,9 @@ import type { OneChange } from "./one-change";
 // Known limit: the read finds the kind only. It does not read a page scope, such as "on the Claims page". So for a
 // request with a page scope, each match on another page shows as not covered.
 
-// The kind of question that a request names. "yes-no" is a Radio with exactly the options Yes and No, or a YesNo.
-// Core reads YesNo as Radio with Yes and No (QSA/BLL/QuestionSetSerializerService.cs:589-603, :744-758).
+// The kind of question that a request names. "yes-no" is a YesNo or a YesNoDropDown, or a Radio or a DropDown with
+// exactly the options Yes and No. Core reads YesNo as Radio and YesNoDropDown as DropDown, each with Yes and No
+// (QSA/BLL/QuestionSetSerializerService.cs:589-603, :744-758). Nic added the drop-down types on 2026-12-04.
 // "control-type" is one control type of Core's list, by name.
 export type RequestKind = { kind: "yes-no" } | { kind: "control-type"; controlType: ControlType };
 
@@ -102,7 +103,8 @@ function hasYesNoOptions(options: readonly QuestionOption[] | undefined): boolea
 function matchesKind(kind: RequestKind, controlType: string | null, options: readonly QuestionOption[] | undefined): boolean {
   const type = parseControlType(controlType);
   if (kind.kind === "control-type") return type === kind.controlType;
-  return type === "YesNo" || (type === "Radio" && hasYesNoOptions(options));
+  if (type === "YesNo" || type === "YesNoDropDown") return true;
+  return (type === "Radio" || type === "DropDown") && hasYesNoOptions(options);
 }
 
 // Every question and column of the set that matches one of the kinds, once each, in the order of the set.
