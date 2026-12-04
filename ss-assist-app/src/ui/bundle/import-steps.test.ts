@@ -1984,6 +1984,26 @@ describe("importRuns: a later batch (Task 12)", () => {
     expect((body.actions as Row[])[0]).toEqual({ actionTypeId: 9, parameters: [{ name: "RiskGroup", value: String(groupId) }] });
   });
 
+  // Nic, 2026-12-04: a later batch got a Publish step for risk groups that only a left-out rule named, or that the
+  // bundle does not hold. Publish cannot give such a group an id, and no kept unit needs it.
+  it("adds no later Publish for a risk group that only a left-out rule names, or that the bundle does not hold", async () => {
+    const core = fakeCore();
+    const QS_ONLY = new Set(["lookups-1.json", "lookups-2.json", "templates-1.json", "question-set-1.json"]);
+    const batchOf = new Map(LATER_MANIFEST.units.map((unit) => [JSON.stringify([unit.kind, unit.sourceId, unit.part ?? null]), unit.batch]));
+    const records = RECORDS_6.filter(({ unit }) => QS_ONLY.has(batchOf.get(JSON.stringify([unit.kind, unit.sourceId, unit.part ?? null])) ?? ""));
+    const first = await run(core, laterSetup(records, undefined), emptyImportMap(LATER_MANIFEST.bundleId, "dev"));
+    const map = newSession(first.map);
+    const insurers = await insurersOf(core, map);
+    const left = laterSetup([LATER], map, { leftOutUnits: [planUnitKey({ kind: "rule", sourceId: 47 })] }, insurers);
+    expect(left.plan.steps.map(({ key }) => key)).not.toContain("publish");
+    const notHeld: BundleRecord = {
+      ...LATER,
+      sourceIds: LATER.sourceIds.map((slot) => (slot.idKind === "risk-group" ? { ...slot, sourceId: 999 } : slot)),
+    };
+    const other = laterSetup([notHeld], map, {}, insurers);
+    expect(other.plan.steps.map(({ key }) => key)).not.toContain("publish");
+  });
+
   // Review R3: a later batch keeps the insurers of the scheme that the first run created.
   it("does not put a matched insurer that the person removed in the import map", async () => {
     const { map } = await run(fakeCore(), setup({ removedInsurers: [mappingKey("insurer", 7)] }));
