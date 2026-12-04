@@ -10,6 +10,7 @@ import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/t
 import { runSteps } from "../useConfirm";
 import { importResultMarkdown } from "./import-result";
 import { dependsOnItem, importRuns, readSchemeInsurers, STEP_TEXT, type MissingItem } from "./import-steps";
+import { WITHOUT_SETTINGS_CODE } from "../../domain/bundle/settings-access";
 
 // Slice 7 Task 10: the steps for insurers, the scheme, lookups, and endorsements. A fake Core on dev gives every new
 // record an id far from every source id, and the target items of the fixture differ from their source ids by OFFSET.
@@ -870,6 +871,21 @@ describe("importRuns: the fields and settings of the scheme (Task 10a)", () => {
     expect(setup({}, RECORDS_6, MANIFEST_10A).plan.ready).toBe(true);
     const leftOut = setup({ leftOutSteps: ["scheme"] }, RECORDS_6, MANIFEST_10A, { settingsReadable: false }).plan;
     expect(leftOut.issues.some(({ reason }) => reason === STEP_TEXT.settingsAccess)).toBe(false);
+  });
+
+  // Slice 10 Task 3: the person outside AdmSuperUsers chose "Create the scheme without its settings" at load.
+  it("creates the scheme with no setting, and the result lists each setting as left out with the reason code (slice 10 Task 3)", async () => {
+    const core = coreWith((record) => coreRead(record, { settings: false }));
+    const setupResult = setup({ withoutSettings: true }, RECORDS_6, MANIFEST_10A, { settingsReadable: false });
+    expect(setupResult.plan.ready).toBe(true);
+    const { result, stateOf, map } = await run(core, setupResult, undefined, { settingsReadable: false });
+    expect(stateOf("scheme")?.state).toBe("done");
+    expect(schemeBody(core)).not.toHaveProperty("schemeSettings");
+    const message = stateOf("scheme")?.message ?? "";
+    for (const { key } of SCHEME_SETTINGS_10A) expect(message).toContain(`Setting ${key} left out (${WITHOUT_SETTINGS_CODE})`);
+    expect(message).not.toContain(STEP_TEXT.settingsAccess);
+    const markdown = importResultMarkdown(setupResult.plan, { result, loadAgain: false }, map);
+    for (const { key } of SCHEME_SETTINGS_10A) expect(markdown).toContain(`Setting ${key} left out (${WITHOUT_SETTINGS_CODE})`);
   });
 
   it("sends no field outside the create's fields, and no setting that the export may not hold", async () => {
