@@ -1,4 +1,4 @@
-import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind } from "../../client/api";
+import type { ApiClient } from "../../client/api";
 import { createEndorsement, getEndorsementRecords, type EndorsementCreateBody } from "../../client/library";
 import type { CreateResult } from "../../client/write-issues";
 import { ANY_INSURER } from "../../domain/build/endorsements/file";
@@ -7,6 +7,7 @@ import { normaliseHtml } from "../../domain/build/endorsements/markdown";
 import { ENVIRONMENTS, type EnvironmentName } from "../../domain/environments";
 import type { Proposal, ReadBackRow, Source } from "../../domain/proposal";
 import type { StepFn, StepOutcome } from "../useConfirm";
+import { failureText, notSent } from "../step-failure";
 import { plural } from "../text";
 
 // The write and the read-back of an endorsement load, slice 11 Task 4. Spec: docs/specs/doing/
@@ -146,20 +147,8 @@ export function endorsementLoadProposal({ schemeId, schemeName, environment, acc
   };
 }
 
-function failureText(kind: ApiFailureKind | "invalid" | "dropped", status: number | undefined): string {
-  if (kind === "http" && status !== undefined) return `SchemeServe returned status ${status}.`;
-  if (kind === "network") return "Assist could not connect to SchemeServe.";
-  if (kind === "timeout") return "SchemeServe did not answer in time.";
-  if (kind === "bad-json") return "The answer is not JSON that Assist can read.";
-  if (kind === "session-ended" || kind === "signed-out") return "The session ended.";
-  if (kind === "read-only") return "This session cannot write on this environment.";
-  if (kind === "dropped") return "";
-  return `The call failed (${kind}).`;
-}
-
 function createFailure(result: Exclude<CreateResult, { ok: true }>): string {
-  if (result.kind === "invalid") return `SchemeServe refused it: ${result.issues.map(({ name, message }) => (name ? `${name}: ${message}` : message)).join(" ")}`.trim();
-  return failureText(result.kind, result.status);
+  return result.kind === "invalid" ? failureText("invalid", 400, result.issues).trim() : failureText(result.kind, result.status);
 }
 
 function keyOf(identifier: unknown, insurerId: unknown): string {
@@ -255,8 +244,8 @@ export function endorsementLoadRun(input: EndorsementLoadRunInput): { step: Step
         continue;
       }
       // A create that the client did not send leaves the current endorsement not sent too.
-      report.notSent = notSentFrom(NOT_SENT_FAILURES.has(result.kind as ApiFailureKind) ? index : index + 1);
-      if (result.kind === "invalid" || NOT_SENT_FAILURES.has(result.kind)) {
+      report.notSent = notSentFrom(notSent(result.kind) ? index : index + 1);
+      if (result.kind === "invalid" || notSent(result.kind)) {
         const reason = result.kind === "invalid" ? ENDORSEMENT_STEP_TEXT.unconfirmed(item.identifier, createFailure(result)) : ENDORSEMENT_STEP_TEXT.notSentCreate(item.identifier, createFailure(result));
         stop = { state: "failed", reason };
         report.failure = { identifier: item.identifier, reason };

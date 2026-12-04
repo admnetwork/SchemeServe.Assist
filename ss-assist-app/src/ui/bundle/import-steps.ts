@@ -1,4 +1,4 @@
-import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind } from "../../client/api";
+import type { ApiClient } from "../../client/api";
 import { createDataLookup, createDataLookupFromFile, findDataLookups, LOOKUP_POST_MAX_BYTES, LOOKUP_UPLOAD_TIMEOUT_MS, lookupBodyBytes, NOT_FINISHED_MESSAGE, readDataLookupSummary, type DataLookupCreateBody } from "../../client/data-lookups";
 import { createInsurer, getInsurer, listAccountInsurers, type InsurerCreateBody } from "../../client/insurers";
 import { uploadFile, uploadFileName, type UploadIds } from "../../client/documents";
@@ -44,6 +44,7 @@ import { checkWriteBody, sourceIdIndex, type SourceIdIndex, type WriteRefusal } 
 import { leftOutSettingNote } from "../../domain/bundle/settings-access";
 import type { ReadBackRow, StepState } from "../../domain/proposal";
 import type { StepFn, StepOutcome } from "../useConfirm";
+import { failureText, notSent } from "../step-failure";
 
 // The import steps for insurers, the scheme, lookups, and endorsements, slice 7 Task 10, and for templates, Task 14.
 // Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 10 and 14, "Id switching, for every task", and
@@ -239,24 +240,8 @@ function sameName(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
-function failureText(kind: ApiFailureKind | "invalid" | "bad-id" | "incomplete" | "stopped", status: number | undefined, issues?: readonly SaveIssue[]): string {
-  if (kind === "invalid") return `SchemeServe refused it: ${(issues ?? []).map(({ name, message }) => (name ? `${name}: ${message}` : message)).join(" ")}`;
-  if (kind === "http" && status !== undefined) return `SchemeServe returned status ${status}.`;
-  if (kind === "network") return "Assist could not connect to SchemeServe.";
-  if (kind === "timeout") return "SchemeServe did not answer in time.";
-  if (kind === "bad-json") return "The answer is not JSON that Assist can read.";
-  if (kind === "incomplete") return "SchemeServe sent the list in parts that do not agree.";
-  if (kind === "session-ended" || kind === "signed-out") return "The session ended.";
-  return `The call failed (${kind}).`;
-}
-
 function createFailure(result: Exclude<CreateResult, { ok: true }>): string {
   return result.kind === "invalid" ? failureText("invalid", 400, result.issues) : failureText(result.kind, result.status);
-}
-
-// A create that the client did not send: the item is not on the target.
-function notSent(result: Exclude<CreateResult, { ok: true }>): boolean {
-  return result.kind === "bad-path" || result.kind === "read-only" || result.kind === "unknown-base" || result.kind === "signed-out" || result.kind === "no-token";
 }
 
 // Core's 400 after the create of a lookup of more than 250,000 rows (DataLookupsApi/BLL/DataLookupService.cs:145-149).
@@ -543,7 +528,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const reason = `SchemeServe did not confirm the create of ${spec.label}. ${createFailure(result)}`;
     const beforeInsert =
       result.kind === "invalid" && (!spec.readAfterInvalid || result.issues.some(({ name }) => name !== undefined) || result.issues.some(({ message }) => BEFORE_INSERT_MESSAGES.some((text) => message.includes(text))));
-    if (notSent(result) || beforeInsert) return { kind: "stop", stop: { state: "failed", reason: `${reason} It was not created.` } };
+    if (notSent(result.kind) || beforeInsert) return { kind: "stop", stop: { state: "failed", reason: `${reason} It was not created.` } };
     const after = await spec.readNamed();
     if (!after.ok) return { kind: "stop", stop: { state: "outcome unknown", reason: `${reason} ${after.reason} It may exist on the target.` } };
     const added = after.ids.filter((id) => !before.ids.includes(id));
@@ -725,7 +710,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     if (!result.ok) {
       // The create is not one transaction (SchemesApi/BLL/SchemesService.cs:41-51). Read by name before anything else.
       const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(result)}`;
-      if (notSent(result)) return tally.outcome({ state: "failed", reason });
+      if (notSent(result.kind)) return tally.outcome({ state: "failed", reason });
       const after = await schemesNamed(plan.schemeName);
       if (!after.ok) return tally.outcome({ state: "outcome unknown", reason: `${reason} ${after.reason} The scheme may exist on the target.` });
       if (after.ids.length === 1) {
@@ -950,7 +935,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       const result = await write(() => createEndorsement(writes, body as EndorsementCreateBody));
       if (!result.ok) {
         const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(result)}`;
-        if (result.kind === "invalid" || notSent(result)) return tally.outcome({ state: "failed", reason });
+        if (result.kind === "invalid" || notSent(result.kind)) return tally.outcome({ state: "failed", reason });
         // Core does not keep identifiers unique, so read the endorsements of the new scheme for this identifier and
         // insurer that the map does not have.
         const found = await getEndorsementRecords(reads, scheme.targetId);
@@ -1044,7 +1029,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       let read: Awaited<ReturnType<typeof getTemplateRecord>> | undefined;
       if (!attached.ok) {
         const reason = `SchemeServe did not confirm the attach of the file of ${label} (id ${id}). ${createFailure(attached)}`;
-        if (attached.kind === "invalid" || notSent(attached)) return { state: "failed", reason: `${reason} The template has no file. Run the import again to upload the file. ${STEP_TEXT.unusedUpload(ids)}` };
+        if (attached.kind === "invalid" || notSent(attached.kind)) return { state: "failed", reason: `${reason} The template has no file. Run the import again to upload the file. ${STEP_TEXT.unusedUpload(ids)}` };
         // The read after the failure is also the read-back, when it gives a file link (review N4).
         read = await getTemplateRecord(reads, id);
         if (!read.ok || !read.data.fileStored) {
@@ -1118,7 +1103,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (!created.ok) {
         const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(created)}`;
         const unused = STEP_TEXT.unusedUpload(sent.ids);
-        if (created.kind === "invalid" || notSent(created)) return tally.outcome({ state: "failed", reason: `${reason} It was not created. ${unused}` });
+        if (created.kind === "invalid" || notSent(created.kind)) return tally.outcome({ state: "failed", reason: `${reason} It was not created. ${unused}` });
         // The create may have left the template. Read the templates of the new scheme for one of this name and insurer
         // that neither the map nor the read before the create has.
         const after = await readOnScheme();
@@ -1210,7 +1195,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const saved = await write(() => saveQuestionSet(writes, schemeId, built.body as unknown as QuestionSet));
     if (!saved.ok) {
       if (saved.kind === "invalid") return { stop: { state: "failed", reason: STEP_TEXT.saveRefused(saved.issues) } };
-      if (NOT_SENT_FAILURES.has(saved.kind)) return { stop: { state: "failed", reason: STEP_TEXT.saveNotSent } };
+      if (notSent(saved.kind)) return { stop: { state: "failed", reason: STEP_TEXT.saveNotSent } };
       return { stop: { state: "outcome unknown", reason: STEP_TEXT.saveUnknown } };
     }
     tally.exists.push(`a saved question set of scheme ${schemeId}, with ${built.body.questionPages.length} ${built.body.questionPages.length === 1 ? "page" : "pages"}`);
@@ -1240,7 +1225,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       }
       const published = await write(() => publishQuestionSet(writes, schemeId));
       if (!published.ok) {
-        if (NOT_SENT_FAILURES.has(published.kind)) return { state: "failed", reason: STEP_TEXT.publishNotSent };
+        if (notSent(published.kind)) return { state: "failed", reason: STEP_TEXT.publishNotSent };
         return { state: "outcome unknown", reason: STEP_TEXT.publishUnknown };
       }
       const id = isObject(published.data) ? published.data.questionSetId : undefined;
@@ -1315,7 +1300,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     else {
       const published = await write(() => publishQuestionSet(writes, scheme.targetId));
       if (!published.ok) {
-        if (NOT_SENT_FAILURES.has(published.kind)) return tally.outcome({ state: "failed", reason: STEP_TEXT.publishNotSent });
+        if (notSent(published.kind)) return tally.outcome({ state: "failed", reason: STEP_TEXT.publishNotSent });
         return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.publishUnknown });
       }
       const id = isObject(published.data) ? published.data.questionSetId : undefined;
@@ -1347,7 +1332,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     else {
       const published = await write(() => publishQuestionSet(writes, scheme.targetId));
       if (!published.ok) {
-        if (NOT_SENT_FAILURES.has(published.kind)) return tally.outcome({ state: "failed", reason: STEP_TEXT.publishNotSent });
+        if (notSent(published.kind)) return tally.outcome({ state: "failed", reason: STEP_TEXT.publishNotSent });
         return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.publishUnknown });
       }
       const id = isObject(published.data) ? published.data.questionSetId : undefined;
@@ -1463,7 +1448,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
           continue;
         }
         const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(result)}`;
-        if (result.kind === "invalid" || notSent(result)) return tally.outcome({ state: "failed", reason: `${reason} It was not created. Assist created no later rule of this step.` });
+        if (result.kind === "invalid" || notSent(result.kind)) return tally.outcome({ state: "failed", reason: `${reason} It was not created. Assist created no later rule of this step.` });
         // The create may have left the rule. Read the rules of the new scheme for a new one with this content.
         const after = await rulesOnScheme(scheme.targetId);
         if (!Array.isArray(after)) return tally.outcome({ state: "outcome unknown", reason: `${reason} ${after.reason} The rule may exist on the target.` });

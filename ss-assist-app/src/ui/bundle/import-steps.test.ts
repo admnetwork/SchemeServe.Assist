@@ -598,7 +598,7 @@ describe("importRuns: no second copy after an unknown outcome (review R1)", () =
   it("fails, not created, when the client refuses the create as an auth route before the send, with no read after it", async () => {
     const core = fakeCore();
     // The client refuses an auth route before the send (client/api.ts). The insurer create path never is one, so a
-    // client that answers "auth-route" for it stands in for that refusal.
+    // client that answers "auth-route" for it simulates that refusal.
     const writes = {
       ...core.api,
       post: (path: string, body?: unknown, options?: object) => (path === "/insurers" ? Promise.resolve({ ok: false, kind: "auth-route" }) : core.api.post(path, body, options as never)),

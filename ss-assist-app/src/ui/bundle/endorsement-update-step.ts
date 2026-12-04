@@ -1,4 +1,4 @@
-import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind } from "../../client/api";
+import type { ApiClient } from "../../client/api";
 import { coreMessage } from "../../client/core-message";
 import { getEndorsement, patchEndorsement } from "../../client/library";
 import { saveIssuesOf } from "../../client/write-issues";
@@ -6,6 +6,7 @@ import { endorsementLabel } from "../../domain/bundle/endorsement-label";
 import { emptyAfterFields, ENDORSEMENT_UPDATE_FIELDS, ENDORSEMENT_UPDATE_TEXT, endorsementPatch, type EndorsementMatch } from "../../domain/bundle/endorsement-update";
 import type { ReadBackRow } from "../../domain/proposal";
 import type { StepOutcome } from "../useConfirm";
+import { failureText, notSent } from "../step-failure";
 
 // The step that updates the matched endorsements that the person chose, slice 10 Task 9. Plan: docs/specs/doing/
 // slice-10-copy-gaps-plan.md, Task 9. Spec: docs/specs/doing/slice-10-copy-gaps.md, Part A, "Endorsement update".
@@ -47,15 +48,6 @@ function textValue(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
-function failureText(kind: ApiFailureKind, status: number | undefined): string {
-  if (kind === "http" && status !== undefined) return `SchemeServe returned status ${status}.`;
-  if (kind === "network") return "Assist could not connect to SchemeServe.";
-  if (kind === "timeout") return "SchemeServe did not answer in time.";
-  if (kind === "bad-json") return "The answer is not JSON that Assist can read.";
-  if (kind === "session-ended" || kind === "signed-out") return "The session ended.";
-  return `The call failed (${kind}).`;
-}
-
 // Core's answer to a refused update: the messages of a 400, or the title or message of another status.
 function coreAnswer(status: number, body: string | undefined): string | undefined {
   if (status === 400) return saveIssuesOf(body).map(({ name, message }) => (name ? `${name}: ${message}` : message)).join(" ");
@@ -95,7 +87,7 @@ export async function runEndorsementUpdates({ matches, writes, reads, write, che
     if (refused) return outcome({ state: "failed", reason: refused });
     const result = await write(() => patchEndorsement(writes, id, ops));
     if (!result.ok) {
-      if (NOT_SENT_FAILURES.has(result.kind)) return outcome({ state: "failed", reason: `Assist did not send the update of ${name}. ${failureText(result.kind, result.status)}` });
+      if (notSent(result.kind)) return outcome({ state: "failed", reason: `Assist did not send the update of ${name}. ${failureText(result.kind, result.status)}` });
       if (result.kind === "http" && result.status !== undefined && BEFORE_WRITE_STATUSES.has(result.status)) {
         const answer = "body" in result ? coreAnswer(result.status, result.body) : undefined;
         const media = result.status === 415 || (answer !== undefined && BODY_OR_MEDIA.test(answer));
