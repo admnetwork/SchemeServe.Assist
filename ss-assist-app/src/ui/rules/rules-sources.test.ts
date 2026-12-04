@@ -116,6 +116,39 @@ describe("the rules that the two document rules check confirms by id", () => {
     expect((await loadRules(fake.api, IDENTITY, SCHEME, () => true)).kind).toBe("session-ended");
   });
 
+  it("sends at most 4 reads by id at one time", async () => {
+    const many = Array.from({ length: 10 }, (_value, index) => documentRule(21 + index, String(index + 1)));
+    let open = 0;
+    let most = 0;
+    const answers: Record<string, Answer> = { "/rules": () => ok(many) };
+    const fake = routes(answers);
+    const get = fake.api.get;
+    fake.api.get = async <T,>(path: string, options?: Parameters<typeof get>[1]) => {
+      if (!/^\/rules\/\d+$/.test(path)) return get<T>(path, options);
+      open += 1;
+      most = Math.max(most, open);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      open -= 1;
+      return ok(documentRule(Number(path.slice(7)), "1")) as ApiResult<T>;
+    };
+    const outcome = await loadRules(fake.api, IDENTITY, SCHEME, () => true);
+    expect(outcome.kind).toBe("loaded");
+    expect(most).toBe(4);
+  });
+
+  it("sends no new read by id after the load is no longer current", async () => {
+    const many = Array.from({ length: 10 }, (_value, index) => documentRule(21 + index, String(index + 1)));
+    let current = true;
+    const fake = routes({ "/rules": () => ok(many) });
+    const get = fake.api.get;
+    fake.api.get = async <T,>(path: string, options?: Parameters<typeof get>[1]) => {
+      if (/^\/rules\/\d+$/.test(path)) current = false;
+      return get<T>(path, options);
+    };
+    expect((await loadRules(fake.api, IDENTITY, SCHEME, () => current)).kind).toBe("dropped");
+    expect(fake.calls.filter((path) => /^\/rules\/\d+$/.test(path)).length).toBeLessThanOrEqual(4);
+  });
+
   it("sends no read by id when no pair needs it", async () => {
     const { calls } = await load();
     expect(calls.some((path) => /^\/rules\/\d+$/.test(path))).toBe(false);

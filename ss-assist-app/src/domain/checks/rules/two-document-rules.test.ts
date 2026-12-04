@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RuleAction, RuleCondition } from "../../rules/types";
-import { MUTUAL, RE, getAnswer, rule } from "./test-rules";
+import { MUTUAL, RE, getAnswer, refer, rule } from "./test-rules";
 import type { Rule } from "../../rules/types";
 import { rulesToConfirm, twoDocumentRules } from "./two-document-rules";
 
@@ -271,8 +271,8 @@ describe("two-document-rules", () => {
     });
 
     const versions = () => [onCover(1, [getAnswer("SYN_DocVersion", "1")]), onCover(2, [getAnswer("SYN_DocVersion", "2")])];
-    const unconfirmed =
-      "Rule 1 and rule 2 can both fire at On Cover, in overlapping scopes. Each has the action Generate document and send to client, with document SYN Policy Schedule. No answer has an Equal_To test with a different fixed value in each rule. Assist does not compare other conditions. Assist could not confirm the conditions of rule 2 with GET /rules/{id}, so the warning stays.";
+    const head = "Rule 1 and rule 2 can both fire at On Cover, in overlapping scopes. Each has the action Generate document and send to client, with document SYN Policy Schedule.";
+    const unconfirmed = `${head} Assist could not confirm the conditions of rule 1 and rule 2 with GET /rules/{id}, so the warning stays. Assist does not compare other conditions.`;
 
     it("keeps the warning when Assist did not read the rules by id, and says why", () => {
       const outcome = twoDocumentRules.run({ rules: versions() });
@@ -282,7 +282,11 @@ describe("two-document-rules", () => {
 
     it("keeps the warning when the read by id of one rule is missing", () => {
       const rules = versions();
-      expect(twoDocumentRules.run({ rules, liveRules: new Map([[1, rules[0]]]) }).state).toBe("failed");
+      const outcome = twoDocumentRules.run({ rules, liveRules: new Map([[1, rules[0]]]) });
+      expect(outcome.findings.map((finding) => finding.message)).toEqual([
+        `${head} Assist could not confirm the conditions of rule 2 with GET /rules/{id}, so the warning stays. Assist does not compare other conditions.`,
+        "Rule 2 and rule 1 can both fire at On Cover, in overlapping scopes. Each has the action Generate document and send to client, with document SYN Policy Schedule. Assist could not confirm the conditions of rule 2 with GET /rules/{id}, so the warning stays. Assist does not compare other conditions.",
+      ]);
       expect(twoDocumentRules.run({ rules, liveRules: null }).state).toBe("failed");
     });
 
@@ -291,7 +295,10 @@ describe("two-document-rules", () => {
       const rules = versions();
       const live = confirmed(rules);
       live.set(2, { ...rules[1], conditions: [] });
-      expect(twoDocumentRules.run({ rules, liveRules: live }).state).toBe("failed");
+      const outcome = twoDocumentRules.run({ rules, liveRules: live });
+      expect(outcome.findings[0].message).toBe(
+        `${head} Assist could not confirm the conditions of rule 2 with GET /rules/{id}, so the warning stays. Assist does not compare other conditions.`,
+      );
     });
 
     it("keeps the warning when a read by id is for another rule", () => {
@@ -311,6 +318,54 @@ describe("two-document-rules", () => {
       rules[5] = { ...rules[5], enabled: false };
       expect(rulesToConfirm(rules)).toEqual([1, 2, 3]);
       expect(rulesToConfirm([onCover(1, [getAnswer("SYN_DocVersion", "1")]), onCover(2, [getAnswer("SYN_DocVersion", "1")])])).toEqual([]);
+    });
+
+    // A synthetic Set Answer action. Query B gives the type id 42, and query D1 the parameters.
+    const setAnswer = (question: string, value: string, actionId = 7) => ({
+      actionId,
+      actionTypeId: 42,
+      actionTypeName: "Set Answer",
+      parameters: [
+        { parameterValueId: actionId * 10, name: "QuestionName", value: question },
+        { parameterValueId: actionId * 10 + 1, name: "AnswerValue", value },
+      ],
+    });
+    const changed = (n: string) =>
+      `${head} ${n} an action that can change SYN_DocVersion, so the warning stays. Assist does not compare other conditions.`;
+
+    it("keeps the warning when any rule of the scheme has an action that names the question, at any status or scope, also switched off", () => {
+      const other = rule(7, { caseRecordStatus: "Quotation", insurerId: MUTUAL, enabled: false, conditions: [], actions: [setAnswer("SYN_DocVersion", "")] });
+      const outcome = run([...versions(), other]);
+      expect(outcome.state).toBe("failed");
+      expect(outcome.findings[0].message).toBe(changed("Rule 7 has"));
+    });
+
+    it("keeps the warning when an action of an allowed type names the question in any parameter, in any case", () => {
+      const other = rule(7, { conditions: [], actions: [refer("Check syn_docversion first")] });
+      expect(run([...versions(), other]).findings[0].message).toBe(changed("Rule 7 has"));
+    });
+
+    it("keeps the warning for an action type that Assist cannot rule out, or with no type name", () => {
+      const script = rule(7, { conditions: [], actions: [{ actionId: 1, actionTypeId: 99, actionTypeName: "Run Script", parameters: [] }] });
+      const noName = rule(8, { conditions: [], actions: [{ actionId: 1, actionTypeId: 98, actionTypeName: null, parameters: [] }] });
+      expect(run([...versions(), script, noName]).findings[0].message).toBe(changed("Rule 7 and rule 8 have"));
+    });
+
+    it("keeps the warning when only the live rule read by id has such an action", () => {
+      const rules = versions();
+      const live = confirmed(rules);
+      live.set(2, { ...rules[1], actions: [...rules[1].actions, setAnswer("SYN_DocVersion", "1", 9)] });
+      expect(twoDocumentRules.run({ rules, liveRules: live }).findings[0].message).toBe(changed("Rule 2 has"));
+    });
+
+    it("passes when the actions change other answers only", () => {
+      const other = rule(7, { conditions: [], actions: [setAnswer("SYN_RenewalTransfer", "No"), refer("Synthetic reason", 2)] });
+      expect(run([...versions(), other]).state).toBe("passed");
+    });
+
+    it("asks to confirm no rule when every deciding question can change", () => {
+      const other = rule(7, { conditions: [], actions: [setAnswer("SYN_DocVersion", "")] });
+      expect(rulesToConfirm([...versions(), other])).toEqual([]);
     });
   });
 });
