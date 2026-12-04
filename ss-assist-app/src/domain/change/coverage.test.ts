@@ -124,6 +124,20 @@ describe("findMatches", () => {
     expect(findMatches(setWithPages([flipped]), [{ kind: "yes-no" }]).map((match) => match.name)).toEqual(["Flipped"]);
   });
 
+  // Nic, 2026-12-04. Core stores YesNoDropDown as a DropDown with Yes and No (QSA/BLL/QuestionSetSerializerService.cs:597-603,
+  // :752-758), so Yes/No also matches YesNoDropDown and a DropDown with exactly the options Yes and No.
+  it("matches YesNoDropDown and a DropDown with Yes and No as Yes/No, in questions and columns", () => {
+    const dropDown = { ...question("DropYesNo", "DropDown"), options: [{ key: "no", value: "No" }, { key: "yes", value: "yes" }] };
+    const otherDropDown = { ...question("DropOther", "DropDown"), options: [{ key: "Y", value: "Yes" }, { key: "M", value: "Maybe" }] };
+    const table = question("Rows", "MultiPage", [
+      { ...column("ColDrop", "DropDown"), options: YES_NO_OPTIONS },
+      column("ColYesNoDrop", "YesNoDropDown"),
+      { ...column("ColOther", "DropDown"), options: [{ key: "A", value: "A" }] },
+    ]);
+    const matches = findMatches(setWithPages([question("YesNoDrop", "YesNoDropDown"), dropDown, otherDropDown, table]), [{ kind: "yes-no" }]);
+    expect(matches.map((match) => match.name)).toEqual(["YesNoDrop", "DropYesNo", "Rows_ColDrop", "Rows_ColYesNoDrop"]);
+  });
+
   it("does not list the columns of a question that is not multi-row", () => {
     const odd = question("Odd", "Text", [yesNoColumn("Hidden")]);
     expect(findMatches(setWithPages([odd]), [{ kind: "yes-no" }])).toEqual([]);
