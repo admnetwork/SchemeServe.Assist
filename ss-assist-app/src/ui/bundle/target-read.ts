@@ -49,7 +49,7 @@ export async function readTargetScheme(reads: ApiClient, schemeId: number): Prom
     const gone = scheme.kind === "http" && scheme.status === 404;
     return { ...(failed(schemeId, "the scheme", scheme) as Extract<TargetReadResult, { ok: false }>), gone };
   }
-  const record = schemeRecordOf(scheme.data);
+  const record = schemeRecordOf(scheme.data, schemeId);
   if (!record) return failed(schemeId, "the scheme", undefined);
 
   const published = await namesOf(reads, schemeId, "published");

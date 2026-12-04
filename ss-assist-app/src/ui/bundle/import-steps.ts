@@ -405,7 +405,9 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   for (const mapping of review.mappings) {
     if (mapping.state !== "matched" || !mapping.target || (mapping.idKind !== "insurer" && mapping.idKind !== "lookup")) continue;
     if (mapping.idKind === "insurer" && mapping.sourceId === 0) continue;
-    if (mapping.idKind === "insurer" && (removedKeys.has(mapping.key) || (plan.later?.insurers && !plan.later.insurers.includes(mapping.target.id)))) continue;
+    // Slice 10: in existing mode a matched insurer that is not on the scheme joins the map too. Only an endorsement or a
+    // template can use it: the plan blocks each rule whose insurer is not on the scheme (existingNeedsOf).
+    if (mapping.idKind === "insurer" && (removedKeys.has(mapping.key) || (plan.later?.insurers && !plan.later.existing && !plan.later.insurers.includes(mapping.target.id)))) continue;
     const found = entryOf(prepared, mapping.key);
     if (found && found.targetId !== mapping.target.id) return { ok: false, reason: STEP_TEXT.matchedChanged(`${mapping.idKind} ${mapping.name || String(mapping.sourceId)}`) };
     prepared = addEntry(prepared, { key: mapping.key, idKind: mapping.idKind, sourceId: mapping.sourceId, name: mapping.name, targetId: mapping.target.id, how: "matched" });

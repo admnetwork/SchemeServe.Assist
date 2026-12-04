@@ -3,8 +3,9 @@ import type { Issue } from "../proposal";
 import { parseQuestionSet } from "../question-set/parse";
 import { formNames } from "../question-set/names";
 import { addEntry, emptyImportMap, entryOf, type ImportMap, type ImportMapEntry } from "./import-map";
-import { mappingKey } from "./mapping";
-import type { Manifest } from "./types";
+import type { NeededId } from "./import-plan";
+import { mappingKey, type MappingState, type TargetItem } from "./mapping";
+import type { Manifest, SourceId, UnitKind } from "./types";
 
 // The target scheme of an import into an existing scheme, slice 10 Task 4. Plan: docs/specs/doing/slice-10-copy-gaps-
 // plan.md, Task 4. Spec: docs/specs/doing/slice-10-copy-gaps.md, Part A, "The target".
@@ -59,6 +60,8 @@ export const TARGET_TEXT = {
     "The import map names another scheme as the target of this bundle. Assist did not start and wrote nothing. Build the proposal again with the import map in this browser, or start a new import map.",
   notSchemeInsurer: (id: number) => `This insurer is not an insurer of scheme ${id}. Map it to an insurer of the scheme, or leave out each unit that needs it.`,
   notInPublished: "The published question set of the target scheme has no question of this name. Leave out each rule that tests it.",
+  riskGroupNotMapped: (name: string) =>
+    `Needs risk group ${name}. An import into an existing scheme does not change its question set, and Assist does not map risk groups to the target scheme yet. The import leaves out this unit.`,
 } as const;
 
 const SCHEME_KIND = "scheme";
@@ -114,7 +117,7 @@ export function withExistingTarget(map: ImportMap, manifest: Manifest, scheme: {
 // - `issue`: a blocking issue, when the map and the pick disagree, or the scheme of the map is not read.
 export type TargetMode = { map: ImportMap | undefined; existing?: { schemeId: number; read: boolean }; issue?: Issue };
 
-export function targetMode({ manifest, map, scheme, environment }: { manifest: Manifest; map: ImportMap | undefined; scheme?: TargetScheme; environment?: ImportMap["environment"] }): TargetMode {
+export function targetMode({ manifest, map, scheme, environment }: { manifest: Manifest; map: ImportMap | undefined; scheme?: TargetScheme; environment: ImportMap["environment"] }): TargetMode {
   const entry = map ? entryOf(map, mappingKey("scheme", manifest.source.schemeId)) : undefined;
   if (entry && isExistingTarget(entry)) {
     const existing = { schemeId: entry.targetId, read: scheme !== undefined && scheme.schemeId === entry.targetId };
@@ -127,13 +130,14 @@ export function targetMode({ manifest, map, scheme, environment }: { manifest: M
     const reason = entry.how === "created" ? TARGET_TEXT.createdTarget(entry.targetId) : TARGET_TEXT.otherTarget(entry.targetId);
     return { map, issue: { id: "import:target-scheme", title: "The target scheme of the import map", reason, blocking: true } };
   }
-  const base = map ?? emptyImportMap(manifest.bundleId, environment ?? "dev");
+  const base = map ?? emptyImportMap(manifest.bundleId, environment);
   return { map: addEntry(base, existingTargetEntry(manifest, scheme)), existing: { schemeId: scheme.schemeId, read: true } };
 }
 
-// The name and the insurers of the scheme record (GET /schemes/{id}, SchemesApi/Models/Schemes/Scheme.cs:136-139).
-export function schemeRecordOf(data: unknown): { name: string; insurers: number[] } | undefined {
-  if (!isObject(data) || typeof data.name !== "string" || !Array.isArray(data.insurers)) return undefined;
+// The name and the insurers of the scheme record (GET /schemes/{id}). Insurers is a list of insurer ids
+// (SchemesApi/Models/Schemes/Scheme.cs:104). A record of another scheme than the one asked for is refused.
+export function schemeRecordOf(data: unknown, schemeId: number): { name: string; insurers: number[] } | undefined {
+  if (!isObject(data) || data.schemeId !== schemeId || typeof data.name !== "string" || !Array.isArray(data.insurers)) return undefined;
   if (!data.insurers.every(isId)) return undefined;
   return { name: data.name, insurers: [...(data.insurers as number[])] };
 }
@@ -145,10 +149,15 @@ export function questionNamesOf(data: unknown): string[] | undefined {
   return parsed.ok ? [...formNames(parsed.set)] : undefined;
 }
 
-// Each rule of the list with its id. A rule with no id is not kept: it cannot be matched or read again.
+// Each rule of the list with its id. One rule with no id refuses the whole list, so that no rule is dropped silently.
 export function targetRulesOf(data: unknown): TargetRule[] | undefined {
   if (!Array.isArray(data)) return undefined;
-  return data.flatMap((rule) => (isObject(rule) && isId(rule.ruleId) ? [{ id: rule.ruleId, rule }] : []));
+  const list: TargetRule[] = [];
+  for (const rule of data) {
+    if (!isObject(rule) || !isId(rule.ruleId)) return undefined;
+    list.push({ id: rule.ruleId, rule });
+  }
+  return list;
 }
 
 // The endorsements of the scheme. One item without its id, identifier, or insurer refuses the whole list.
@@ -199,4 +208,49 @@ export function testedQuestionNames(body: unknown): string[] {
 export function missingQuestionNames(body: unknown, published: readonly string[] | null): string[] {
   const names = new Set(published ?? []);
   return testedQuestionNames(body).filter((name) => !names.has(name));
+}
+
+// What existingNeedsOf needs from the plan: the target scheme, and the mapping of each key.
+export type ExistingNeedsInput = {
+  schemeId: number;
+  schemeInsurers: readonly number[];
+  published: readonly string[] | null;
+  // The target id of an insurer key: from the import map, else from a matched mapping. 0 is any insurer.
+  insurerTarget: (key: string) => number | undefined;
+  // The mapping of a key, with the name from the import map when the review has none.
+  mappingOf: (key: string) => { sourceId: SourceId | null; name: string; state: MappingState; target?: TargetItem } | undefined;
+};
+
+export type ExistingNeedsUnit = { kind: UnitKind | string; insurers: readonly string[]; otherInsurers: readonly { key: string }[] };
+
+// The needs that an import into an existing scheme adds to a unit. Each blocks the unit:
+// - A rule's insurer that is not an insurer of the target scheme, or 0 (spec Part A, "Insurers", point 1). An endorsement
+//   or a template is not checked: Core does not ask that its insurer is on the scheme. The endorsement create inserts
+//   the input (EndorsementsApi/BLL/EndorsementLibsService.cs:21-24), and the template create checks
+//   Insurers_PermittedAsync only (DocumentTemplatesApi/BLL/DocumentTemplateService.cs:47-50).
+// - A question name that a rule tests and that the published set of the target does not have. Task 5 adds its mapping.
+// Task 6 adds the risk groups here.
+export function existingNeedsOf(unit: ExistingNeedsUnit, body: unknown, input: ExistingNeedsInput): NeededId[] {
+  if (unit.kind !== "rule") return [];
+  const list: NeededId[] = [];
+  for (const key of new Set([...unit.insurers, ...unit.otherInsurers.map((item) => item.key)])) {
+    const id = input.insurerTarget(key);
+    if (id === 0 || (id !== undefined && input.schemeInsurers.includes(id))) continue;
+    const mapping = input.mappingOf(key);
+    const [, , sourceId] = JSON.parse(key) as [string, string, SourceId | null];
+    list.push({
+      key,
+      idKind: "insurer",
+      sourceId: mapping?.sourceId ?? sourceId,
+      name: mapping?.name ?? "",
+      state: mapping?.state ?? "missing",
+      ...(mapping?.target ? { target: mapping.target } : {}),
+      open: true,
+      reason: TARGET_TEXT.notSchemeInsurer(input.schemeId),
+    });
+  }
+  for (const name of missingQuestionNames(body, input.published)) {
+    list.push({ key: mappingKey("question", null, name), idKind: "question", sourceId: null, name, state: "missing", open: true, reason: TARGET_TEXT.notInPublished });
+  }
+  return list;
 }

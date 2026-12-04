@@ -7,7 +7,7 @@ import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
 import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
-import { isExistingTarget, missingQuestionNames, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
+import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
 import { templateFileOf } from "./templates";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
@@ -388,6 +388,14 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     }
   }
 
+  // Slice 10 spec, "Order of the steps": in existing mode, the plan creates an insurer only for an endorsement or a
+  // template that needs one. Core does not ask that their insurer is on the scheme (target-scheme.ts, existingNeedsOf).
+  // The insurer never joins the scheme (R12).
+  const libraryInsurers = new Set(
+    [...units.values()]
+      .filter((unit) => (unit.kind === "endorsement" || unit.kind === "template") && !edits.leftOutUnits.includes(unit.key))
+      .flatMap((unit) => [...unit.insurers, ...unit.otherInsurers.map(({ key }) => key)]),
+  );
   // The insurers of the new scheme: the insurers of the source scheme less the removed ones, then the added ones.
   const insurers: SchemeInsurer[] = [];
   const removedInsurers: { key: string; name: string }[] = [];
@@ -399,7 +407,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
       continue;
     }
     const mapping = byKey.get(key);
-    const create = mapping?.state === "create" && mapping.create?.kind === "insurer";
+    const create = mapping?.state === "create" && mapping.create?.kind === "insurer" && (!existing || libraryInsurers.has(key));
     const name = create && mapping.create?.kind === "insurer" ? mapping.create.fields.name : insurer.name;
     insurers.push({
       key,
@@ -408,7 +416,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
       ...(create ? { create: true as const } : {}),
       open: !mapping || !(mapping.state === "matched" || create),
     });
-    if (create && !later) units.set(`insurer:${key}`, { key: `insurer:${key}`, label: `Insurer ${name}`, kind: "insurer", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
+    if (create && (existing || !later)) units.set(`insurer:${key}`, { key: `insurer:${key}`, label: `Insurer ${name}`, kind: "insurer", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
   }
   const targetIds = new Set(insurers.flatMap(({ target }) => (target ? [target.id] : [])));
   // An added insurer must be an insurer that Assist read from the target. Any other id is refused, so that no source
@@ -494,8 +502,9 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     if (mapping.state !== "create") return undefined;
     switch (mapping.idKind) {
       case "insurer":
-        // Part A adds no insurer to an existing scheme (R12). A rule's insurer must be an insurer of the scheme.
-        return existing ? undefined : `insurer:${mapping.key}`;
+        // Part A adds no insurer to an existing scheme (R12). A rule's insurer must be an insurer of the scheme. Only an
+        // endorsement or a template can have an insurer that the plan creates.
+        return existing && !libraryInsurers.has(mapping.key) ? undefined : `insurer:${mapping.key}`;
       case "scheme":
         return "scheme";
       case "lookup":
@@ -567,21 +576,23 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     for (const unit of units.values()) {
       if (left.has(unit.key)) continue;
       // A removed insurer that the unit names outside its insurerId blocks the unit (openOf), so it is not followed here.
-      const needed: { key: string; label: string }[] = [
+      const needed: { key: string; label: string; reason?: string }[] = [
         ...unit.needs.flatMap((key) => {
           const mapping = byKey.get(key);
           if (!mapping || removed.has(key)) return [];
           const creator = creatorOf(mapping);
           // An item that no unit of this plan creates and that the import map has comes from an earlier run (Task 12).
           if (creator !== undefined && !units.has(creator) && inMap(key)) return [];
-          return creator !== undefined && creator !== unit.key ? [{ key: creator, label: units.get(creator)?.label ?? mappingLabel(mapping) }] : [];
+          // In existing mode nothing creates a risk group. The reason names it (Task 6 maps it by name).
+          const reason = existing && mapping.idKind === "risk-group" ? { reason: TARGET_TEXT.riskGroupNotMapped(mapping.name || String(mapping.sourceId)) } : {};
+          return creator !== undefined && creator !== unit.key ? [{ key: creator, label: units.get(creator)?.label ?? mappingLabel(mapping), ...reason }] : [];
         }),
         ...unit.units.map((key) => ({ key, label: units.get(key)?.label ?? "an item of the bundle" })),
       ];
       const gone = needed.find(({ key }) => left.has(key) || !units.has(key));
       if (gone === undefined) continue;
       const cause = left.get(gone.key);
-      left.set(unit.key, { by: "dependency", reason: PLAN_TEXT.needs(gone.label), causes: cause ? cause.causes : [] });
+      left.set(unit.key, { by: "dependency", reason: gone.reason ?? PLAN_TEXT.needs(gone.label), causes: cause ? cause.causes : [] });
       changed = true;
     }
   }
@@ -637,36 +648,23 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     const key = planUnitKey(record.unit);
     badFiles.set(key, { key: `template-file:${key}`, idKind: "template", sourceId: record.unit.sourceId, name, state: "unresolved", open: true, reason: `${file.reason} ${PLAN_TEXT.badTemplate}` });
   }
-  // Slice 10 Task 4, in existing mode: each insurer of the unit that is not an insurer of the target scheme, and each
-  // question name that a rule tests and that the published set of the target does not have. Each blocks the unit until
-  // the person maps the insurer to a scheme insurer or leaves out the unit. Task 5 adds the mapping of a question name.
+  // Slice 10 Task 4, in existing mode: the needs of existingNeedsOf (target-scheme.ts). Each blocks the unit until the
+  // person maps it or leaves out the unit.
   const ruleBodies = new Map(records.filter(({ unit }) => unit.kind === "rule").map((record) => [planUnitKey(record.unit), record.body]));
-  const existingNeeds = (unit: PlanUnit): NeededId[] => {
-    if (!existing?.read || !targetScheme) return [];
-    const list: NeededId[] = [];
-    for (const key of new Set([...unit.insurers, ...unit.otherInsurers.map((item) => item.key)])) {
-      const id = insurerTarget(key);
-      if (id === 0 || (id !== undefined && targetScheme.insurers.includes(id))) continue;
-      const mapping = byKey.get(key);
-      const [, , sourceId] = JSON.parse(key) as [IdKind, string, SourceId | null];
-      list.push({
-        key,
-        idKind: "insurer",
-        sourceId: mapping?.sourceId ?? sourceId,
-        name: mapping?.name || inMap(key)?.name || "",
-        state: mapping?.state ?? "missing",
-        ...(mapping?.target ? { target: mapping.target } : {}),
-        open: true,
-        reason: TARGET_TEXT.notSchemeInsurer(existing.schemeId),
-      });
-    }
-    if (unit.kind === "rule") {
-      for (const name of missingQuestionNames(ruleBodies.get(unit.key), targetScheme.published)) {
-        list.push({ key: mappingKey("question", null, name), idKind: "question", sourceId: null, name, state: "missing", open: true, reason: TARGET_TEXT.notInPublished });
-      }
-    }
-    return list;
-  };
+  const existingNeeds = (unit: PlanUnit): NeededId[] =>
+    existing?.read && targetScheme
+      ? existingNeedsOf(unit, ruleBodies.get(unit.key), {
+          schemeId: existing.schemeId,
+          schemeInsurers: targetScheme.insurers,
+          published: targetScheme.published,
+          insurerTarget,
+          mappingOf: (key) => {
+            const mapping = byKey.get(key);
+            const name = mapping?.name || inMap(key)?.name || "";
+            return mapping ? { sourceId: mapping.sourceId, name, state: mapping.state, ...(mapping.target ? { target: mapping.target } : {}) } : inMap(key) ? { sourceId: inMap(key)?.sourceId ?? null, name, state: "matched" } : undefined;
+          },
+        })
+      : [];
   const openOf = (unit: PlanUnit): NeededId[] => {
     const removedList = removedNeeds(unit);
     const extra = existingNeeds(unit);

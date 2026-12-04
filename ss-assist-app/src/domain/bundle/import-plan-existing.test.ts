@@ -90,7 +90,9 @@ describe("buildImportPlan: import into an existing scheme", () => {
       edits: { leftOutUnits: [rule(45), planUnitKey({ kind: "endorsement", sourceId: 22 })] },
     });
     expect(create.steps.map(({ kind }) => kind)).not.toContain("insurers");
-    expect(openFor(create, rule(43)).map(({ key }) => key)).toContain(mappingKey("insurer", 9));
+    // Rule 43 names endorsement END2, so it goes with the endorsement. No unit of the plan creates insurer 9.
+    expect(create.leftOut.find(({ key }) => key === rule(43))?.reason).toBe(PLAN_TEXT.needs("Endorsement END2"));
+    expect(create.insurers.find(({ key }) => key === mappingKey("insurer", 9))?.create).toBeUndefined();
   });
 
   it("keeps an endorsement under a matched insurer that is not on the scheme, and blocks the rule of that insurer", () => {

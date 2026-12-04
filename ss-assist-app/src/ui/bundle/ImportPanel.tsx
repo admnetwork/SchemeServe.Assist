@@ -50,6 +50,8 @@ export const IMPORT_TEXT = {
   readAgain: "Read again",
   schemeGone: (id: number, environment: string) =>
     `Scheme ${id} is not on ${environment}. The import map in this browser names it as the scheme that an earlier run of this bundle created. Start a new import map, then build the proposal again. The first batch then creates a new scheme.`,
+  targetGone: (id: number, environment: string) =>
+    `Scheme ${id} is not on ${environment}. The import map in this browser names it as the existing target of this bundle. Start a new import map, then choose the target again.`,
   startNewMap: "Start a new import map",
   confirmNewMap: "Confirm: forget this import map in this browser",
   cancel: "Cancel",
@@ -668,10 +670,11 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
               })}
         />
       )}
-      {built && laterRead?.status === "failed" && laterRead.schemeId === laterId && laterRead.gone && (
+      {((built && laterRead?.status === "failed" && laterRead.schemeId === laterId && laterRead.gone) ||
+        (fixedId !== undefined && targetRead?.status === "failed" && targetRead.schemeId === fixedId && targetRead.gone)) && (
         <div className="export-row">
           <p className="error" role="alert">
-            {IMPORT_TEXT.schemeGone(laterRead.schemeId, environment)}
+            {fixedId !== undefined ? IMPORT_TEXT.targetGone(fixedId, environment) : IMPORT_TEXT.schemeGone(laterRead?.schemeId ?? 0, environment)}
           </p>
           {runner &&
             (forgetting ? (
