@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { question, setWithPages, validSet } from "../../../test/question-set-builder";
+import { column, question, setWithPages, validSet } from "../../../test/question-set-builder";
 import type { QuestionSet } from "../question-set/types";
 import { curatedContext, readCuratedContext, type CuratedContext } from "./context";
 import type { DataLookup } from "./lookups";
@@ -8,7 +8,22 @@ import type { DataLookup } from "./lookups";
 // "Decisions for this slice" (context sent to the Worker) and "Lookup questions (decided)", point 2.
 // All names and values are synthetic.
 
+const COLUMN_KEYS = [
+  "controlType",
+  "fileLookup",
+  "formName",
+  "helpText",
+  "infoText",
+  "options",
+  "required",
+  "showOnFirstPremiumQuote",
+  "showOnMtaQuote",
+  "showOnRenewalQuote",
+  "text",
+];
+
 const QUESTION_KEYS = [
+  "columns",
   "controlType",
   "fileLookup",
   "formName",
@@ -128,6 +143,7 @@ describe("curatedContext", () => {
       for (const item of page.questions) {
         expect(Object.keys(item).sort()).toEqual(QUESTION_KEYS);
         for (const option of item.options) expect(Object.keys(option).sort()).toEqual(["key", "value"]);
+        for (const entry of item.columns) expect(Object.keys(entry).sort()).toEqual(COLUMN_KEYS);
       }
     }
   });
@@ -138,7 +154,7 @@ describe("curatedContext", () => {
     expect(context.riskGroups).toEqual([{ name: "MarkerRiskGroup", insurer: null }]);
     const text = JSON.stringify({ ...context, riskGroups: [] });
     expect(text).not.toContain("Marker");
-    for (const key of ["riskGroup", "modifiers", "defaultInsurer", "reportName", "colour", "charges", "columns", "validators", "questionTriggers", "pageTriggers", "defaultRate", "group", "schemeId", "masterAccountId", "stubTitle"]) {
+    for (const key of ["riskGroup", "modifiers", "defaultInsurer", "reportName", "colour", "charges", "validators", "questionTriggers", "pageTriggers", "defaultRate", "group", "schemeId", "masterAccountId", "stubTitle"]) {
       expect(text).not.toContain(`"${key}"`);
     }
   });
@@ -157,6 +173,89 @@ describe("curatedContext", () => {
 
   it("sends an empty shortlist when no lookup shares a word with the request", () => {
     expect(curatedContext(validSet(), LOOKUPS, "Change the text of ShopName.").lookups).toEqual({ shortlist: [], sent: 0, total: 3 });
+  });
+});
+
+// Slice 2a Task 2: the model gets the columns of each multi-row question (TableControl, MultiPage), so that it can
+// propose a column change. Spec: docs/specs/doing/slice-2a-feedback-from-user.md, Phase A, point 3.
+function multiPageSet(): QuestionSet {
+  const yesNo = {
+    ...column("HasCover", "Radio"),
+    text: "Has cover?",
+    helpText: "Help for the column.",
+    infoText: "Info for the column.",
+    required: false,
+    showOnRenewalQuote: false,
+    fileLookup: null,
+    options: [
+      { key: "Yes", value: "Yes" },
+      { key: "No", value: "No" },
+    ],
+  };
+  const noText = { ...column(null, null) };
+  delete noText.text;
+  delete noText.helpText;
+  return setWithPages([question("Name"), question("Buildings", "MultiPage", [yesNo, noText])]);
+}
+
+describe("curatedContext columns", () => {
+  it("gives the columns of a MultiPage question, in column order, with the same fields as a question", () => {
+    const context = curatedContext(multiPageSet(), [], "Change all Yes/No questions to Text.");
+    expect(context.pages[0]!.questions[1]!.columns).toEqual([
+      {
+        formName: "HasCover",
+        controlType: "Radio",
+        text: "Has cover?",
+        helpText: "Help for the column.",
+        infoText: "Info for the column.",
+        required: false,
+        showOnFirstPremiumQuote: true,
+        showOnMtaQuote: true,
+        showOnRenewalQuote: false,
+        fileLookup: null,
+        options: [
+          { key: "Yes", value: "Yes" },
+          { key: "No", value: "No" },
+        ],
+      },
+      {
+        formName: null,
+        controlType: null,
+        text: null,
+        helpText: null,
+        infoText: null,
+        required: true,
+        showOnFirstPremiumQuote: true,
+        showOnMtaQuote: true,
+        showOnRenewalQuote: true,
+        fileLookup: null,
+        options: [],
+      },
+    ]);
+  });
+
+  it("gives the columns of a TableControl question", () => {
+    const context = curatedContext(validSet(), [], "Any request.");
+    const table = context.pages[0]!.questions.find((item) => item.formName === "StockItems")!;
+    expect(table.columns.map((entry) => [entry.formName, entry.controlType, entry.text])).toEqual([
+      ["Description", "Text", "Description"],
+      ["Value", "Money", "Value"],
+    ]);
+  });
+
+  it("gives an empty list of columns for a question that is not of a multi-row type, even when the record holds columns", () => {
+    const set = setWithPages([question("Plain"), question("Stale", "Text", [column("Leftover")])]);
+    const context = curatedContext(set, [], "Any request.");
+    expect(context.pages[0]!.questions.map((item) => item.columns)).toEqual([[], []]);
+  });
+
+  it("holds no column field other than the curated fields", () => {
+    const set = multiPageSet();
+    const multi = set.questionPages[0]!.questions[1]!;
+    multi.columns[0] = { ...multi.columns[0]!, width: "MarkerWidth", defaultValue: "MarkerDefault", defaultRate: "MarkerRate", key: true, sum: true };
+    const text = JSON.stringify(curatedContext(set, [], "Any request."));
+    expect(text).not.toContain("Marker");
+    for (const key of ["width", "sum", "key", "defaultValue", "defaultRate", "group", "reOrdered", "defaultTime"]) expect(text).not.toContain(`"${key}"`);
   });
 });
 
@@ -180,11 +279,20 @@ function edit(value: Record<string, unknown>, path: (string | number)[], next: u
 
 const Q0 = ["pages", 0, "questions", 0];
 const Q1 = ["pages", 0, "questions", 1];
+// The first column of the TableControl question StockItems of the valid fixture.
+const C0 = ["pages", 0, "questions", 2, "columns", 0];
 
 describe("readCuratedContext", () => {
   it("accepts the context that curatedContext gives, after a JSON round trip", () => {
     const value = wire();
     expect(readCuratedContext(value)).toEqual({ ok: true, context: value as CuratedContext });
+  });
+
+  it("accepts a context with the columns of a MultiPage question, after a JSON round trip", () => {
+    const value = JSON.parse(JSON.stringify(curatedContext(multiPageSet(), [], "Any request."))) as Record<string, unknown>;
+    const result = readCuratedContext(value);
+    expect(result).toEqual({ ok: true, context: value as CuratedContext });
+    if (result.ok) expect(result.context.pages[0]!.questions[1]!.columns).toHaveLength(2);
   });
 
   it.each(["text", null, [], 3])("refuses the context %j, which is not an object", (value) => {
@@ -216,6 +324,14 @@ describe("readCuratedContext", () => {
     ["options that are not a list", [...Q1, "options"], "Retail"],
     ["an option with an extra key", [...Q1, "options", 0, "rate"], 1],
     ["an option key that is a number", [...Q1, "options", 0, "key"], 1],
+    ["a question with no columns", [...Q0, "columns"], DELETE],
+    ["columns that are not a list", [...Q0, "columns"], {}],
+    ["a column with an extra key", [...C0, "width"], "200"],
+    ["a column with nested columns", [...C0, "columns"], []],
+    ["a column with no helpText", [...C0, "helpText"], DELETE],
+    ["a column control type that is a number", [...C0, "controlType"], 3],
+    ["a column required flag that is text", [...C0, "required"], "true"],
+    ["a column option with an extra key", [...C0, "options"], [{ key: "A", value: "A", rate: 1 }]],
     ["lookups with an extra key", ["lookups", "rows"], []],
     ["a lookup with an extra key", ["lookups", "shortlist", 0, "columns"], []],
     ["a lookup id that is a number", ["lookups", "shortlist", 0, "id"], 41],

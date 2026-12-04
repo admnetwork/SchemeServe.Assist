@@ -27,6 +27,21 @@ describe("oneChangeFixedPart", () => {
   });
 });
 
+// Slice 2a Task 2: the set lists the columns of each multi-row question. The model must not give a column form name
+// where an op asks for the form name of a question.
+describe("the columns of a multi-row question", () => {
+  it("says where the columns are, and that a column is not a question", () => {
+    const task = oneChangeFixedPart().slice(0, oneChangeFixedPart().indexOf("The JSON schema of the reply:"));
+    for (const word of ['"columns"', "TableControl", "MultiPage"]) expect(task, word).toContain(word);
+    expect(task).toMatch(/a column is not a question/i);
+  });
+
+  it("sends the columns in the question set of the user message", () => {
+    const [, user] = oneChangeMessages(curatedContext(validSet(), LOOKUPS, "Any request."), "Any request.");
+    expect(user!.content).toContain('"columns":[{"formName":"Description"');
+  });
+});
+
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
 describe("the rules for changes in order", () => {
   const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
