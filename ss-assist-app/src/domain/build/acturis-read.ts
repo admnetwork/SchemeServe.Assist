@@ -18,7 +18,7 @@ export type { ActurisSource } from "./units";
 // docs/specs/doing/slice-11-build-from-specification-plan.md. The spec section "The Acturis workbook" gives the layout.
 //
 // - "Cover" gives the category, the policy type, and the product target. Each label is in a cell, and its value is
-//   the next cell with text in the same row.
+//   the next cell with text in the same row. A colon after the label is ignored.
 // - "Risk capture" gives one row for each question, in order. Each row becomes one unit or one failed unit.
 // - "Risk capture with answers" gives one row for each answer and trigger of a question. The rows of a question are
 //   adjacent, and the questions are in the order of "Risk capture". The read matches the two sheets in order by the
@@ -33,6 +33,8 @@ export type { ActurisSource } from "./units";
 //
 // Limit: when a question row has no answer rows and its key also occurs later, the match takes the nearer of the two
 // explanations: the question row has no answer rows, or the answer rows before the match belong to no question row.
+// With two question rows of the same key and the answer rows of only one of them, the earlier row gets the answer rows
+// and the later row fails with no-answer-rows. The truth can be the opposite.
 
 export const ANSWERS_SHEET = "Risk capture with answers";
 export const COVER_SHEET = "Cover";
@@ -365,7 +367,7 @@ function readCover(sheet: Sheet | undefined): ActurisCover {
   if (sheet === undefined) return cover;
   for (const key of Object.keys(COVER_LABELS) as (keyof ActurisCover)[]) {
     for (const row of sheet.rows) {
-      const label = row.cells.findIndex((cell) => cell.trim().toLowerCase() === COVER_LABELS[key]);
+      const label = row.cells.findIndex((cell) => cell.trim().replace(/\s*:$/, "").toLowerCase() === COVER_LABELS[key]);
       if (label < 0) continue;
       const value = row.cells.slice(label + 1).find((cell) => cell.trim() !== "");
       if (value !== undefined) {

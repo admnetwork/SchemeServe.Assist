@@ -66,6 +66,15 @@ describe("readActurisWorkbook", () => {
     expect(source.cover).toEqual({ category: "Commercial", policyType: "Property Owners", productTarget: "Product X" });
   });
 
+  it("reads a cover label with a colon after it", () => {
+    const book = workbook([["1", "1", "Proposer", "Name", "Text"]]);
+    book.sheets[0] = {
+      name: "Cover",
+      rows: [{ number: 5, cells: ["", "Category:", "Commercial"] }],
+    };
+    expect(read(book).cover.category).toBe("Commercial");
+  });
+
   it("gives null for a cover value that the workbook does not hold", () => {
     const book = workbook([["1", "1", "Proposer", "Name", "Text"]]);
     book.sheets.shift();
@@ -356,6 +365,83 @@ describe("readActurisWorkbook", () => {
         ["1", "1", pad(2, "Address"), "Line 1", "Text"],
       ]);
       expect(source.failed.map((unit) => unit.code)).toEqual(["part-depth"]);
+    });
+
+    it("fails every row under a part that is too deep", () => {
+      const source = failed([
+        ["1", "1", pad(0, "Proposer"), "Name", "Text"],
+        ["1", "1", pad(2, "Address"), "Line 1", "Text"],
+        ["1", "1", pad(3, "Previous address"), "Line 1", "Text"],
+        ["1", "1", pad(1, "Contact"), "Phone", "Text"],
+      ]);
+      expect(source.units.map((unit) => [unit.row, unit.partPath])).toEqual([
+        [2, ["Proposer"]],
+        [5, ["Proposer", "Contact"]],
+      ]);
+      expect(source.failed.map((unit) => [unit.id, unit.code, unit.answerRows])).toEqual([
+        ["risk-capture:3", "part-depth", [3]],
+        ["risk-capture:4", "part-depth", [4]],
+      ]);
+    });
+
+    it("fails every row under a part whose spaces are not a multiple of six", () => {
+      const source = failed([
+        ["1", "1", pad(0, "Proposer"), "Name", "Text"],
+        ["1", "1", " ".repeat(9) + "Address", "Line 1", "Text"],
+        ["1", "1", pad(2, "Previous address"), "Line 1", "Text"],
+        ["1", "1", pad(1, "Contact"), "Phone", "Text"],
+      ]);
+      expect(source.units.map((unit) => [unit.row, unit.partPath])).toEqual([
+        [2, ["Proposer"]],
+        [5, ["Proposer", "Contact"]],
+      ]);
+      expect(source.failed.map((unit) => [unit.id, unit.code, unit.answerRows])).toEqual([
+        ["risk-capture:3", "part-indent", [3]],
+        ["risk-capture:4", "part-depth", [4]],
+      ]);
+    });
+
+    it("fails a question row with no answer rows when its key occurs again later", () => {
+      const source = failed(
+        [
+          ["1", "1", "Proposer", "X", "Drop Down"],
+          ["1", "1", "Proposer", "Y", "Drop Down"],
+          ["1", "1", "Proposer", "X", "Drop Down"],
+        ],
+        [
+          ["1", "1", "Proposer", "Y", "Yes", "Drop Down", ""],
+          ["1", "1", "Proposer", "X", "Red", "Drop Down", ""],
+          ["1", "1", "Proposer", "X", "Blue", "Drop Down", ""],
+        ],
+      );
+      expect(source.units.map((unit) => [unit.row, unit.answerRows.map((row) => row.row)])).toEqual([
+        [3, [2]],
+        [4, [3, 4]],
+      ]);
+      expect(source.failed.map((unit) => [unit.id, unit.code, unit.answerRows])).toEqual([
+        ["risk-capture:2", "no-answer-rows", []],
+      ]);
+    });
+
+    it("fails answer rows before the match that occur in no later question row", () => {
+      const source = failed(
+        [
+          ["1", "1", "Proposer", "A", "Drop Down"],
+          ["1", "1", "Proposer", "B", "Drop Down"],
+        ],
+        [
+          ["1", "1", "Proposer", "Z", "Red", "Drop Down", ""],
+          ["1", "1", "Proposer", "A", "Yes", "Drop Down", ""],
+          ["1", "1", "Proposer", "B", "No", "Drop Down", ""],
+        ],
+      );
+      expect(source.units.map((unit) => [unit.question, unit.answerRows.map((row) => row.row)])).toEqual([
+        ["A", [3]],
+        ["B", [4]],
+      ]);
+      expect(source.failed.map((unit) => [unit.id, unit.code, unit.answerRows])).toEqual([
+        ["with-answers:2", "orphan-answer-rows", [2]],
+      ]);
     });
 
     it("fails a row with no part", () => {
