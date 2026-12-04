@@ -457,6 +457,8 @@ Status: done. Merged to `main` on 2026-12-04. R9 now has the sections "Cost to A
 
 #### Task 21: Docs
 
+Status: in progress. Each task records its E1 result in `docs/model-results.md`. The last E1 run scored 78/78 with hash `8d0cab8a`. The section "Open items" below lists what is still open. The spec and the plan stay in `docs/specs/doing/` until Task 22 and the manual checks are done. Then they move to `docs/specs/done/`.
+
 **Description:** Update the slice 2a row of the brief to done, move the spec and plan to `docs/specs/done/`, and record the E1 results.
 
 **Dependencies:** Tasks 1 to 20
@@ -482,3 +484,29 @@ Status: done. Merged to `main` on 2026-12-04. R9 now has the sections "Cost to A
 
 1. **Options on a type change to Text.** Clear them, for questions and columns (2026-12-04).
 2. **Column text.** Include it in `update-column`, with the form name guard (2026-12-04).
+3. **The Yes/No kind.** It also matches YesNoDropDown, and a DropDown with exactly Yes and No (2026-12-04).
+4. **Deleted conditions in Task 15.** A pass needs GET /rules/{id} to show that the deciding conditions are live (2026-12-04).
+
+## Open items
+
+On 2026-12-04, Tasks 1 to 20 are merged. These items are still open.
+
+Decisions for Nic:
+
+1. **Count rule.** The head of the context pane leaves out the 2 pages that SchemeServe makes when Debug is off. The source cards count them. Use one rule for both, or add a label on the head (Task 8).
+2. **Ben's action type.** Name the action type of the rule that clears an answer and sets it again, for the safe list of Task 15.
+3. **The Assist Clarity ids.** Task 22 needs the project id of each environment.
+
+Manual checks by Nic:
+
+1. Checkpoint A: a request for all Yes/No questions and columns on dev.
+2. Checkpoint B: a request of 10 changes on dev, with the list, the history lines, the fresh counts, and a follow-up request.
+3. Checkpoint C and D: the rules of Dev Golf with no false document rule warning, and a close of an import.
+4. The session warning, the import choices after a reload, and the full-height workspace, also in Safari (Task 14).
+5. A local recording with masked panels (Task 19).
+
+Later items from the reviews:
+
+1. Task 6: a test that a read-back that differs leaves the row as the current change. Also, the insurer name on a current or saved add-insurer row.
+2. Task 7: clear the last saved lines in memory when a queue retires. Also, a test that a request with one change gets no saved line.
+3. Task 10: the other model tasks, such as `map-submission` and `extract-facts`, still show their old text at the time limit.
