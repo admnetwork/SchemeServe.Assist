@@ -356,3 +356,20 @@ describe("ExportPanel rating lookups", () => {
     screen.getByText(EXPORT_TEXT.noLookups);
   });
 });
+
+// Review fix 1: a new plan of the same read keeps the ticks of the pick list.
+describe("ExportPanel pick list after a change of the cut", () => {
+  it("keeps a tick when the plan of the same read builds again", () => {
+    const onRead = vi.fn();
+    const ready: ExportPlan = { ...plan(1), kinds: ["question-set", "lookups"], accountLookups: [{ id: 3311, name: "Synth Picked" }] };
+    const panel = (shown: ExportPlan) => (
+      <ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: shown, building: false }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />
+    );
+    const { rerender } = render(panel(ready));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Synth Picked" }));
+    rerender(panel({ ...ready, chosen: ["Contents"] }));
+    fireEvent.click(screen.getByRole("button", { name: EXPORT_PANEL_TEXT.readPicks }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups"], { ratingFiles: [], picked: [3311] });
+  });
+});

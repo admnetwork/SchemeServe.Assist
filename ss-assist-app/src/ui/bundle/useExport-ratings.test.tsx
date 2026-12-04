@@ -6,7 +6,7 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../te
 import { openCookieSession } from "../../client/cookie-session";
 import { LOOKUP_UNMOVED_TEXT } from "../../domain/bundle/scheme";
 import type { BundleKind, Manifest } from "../../domain/bundle/types";
-import { EXPORT_TEXT, useExport, type ExportExtras } from "./useExport";
+import { EXPORT_TEXT, NO_CUT, useExport, type ExportExtras } from "./useExport";
 
 // Slice 10 Task 17: the export reads the ratings of the scheme for the lookups that a rating names, and takes a rating
 // file and picked lookups. Synthetic data only. No value comes from inputs/.
@@ -190,5 +190,27 @@ describe("useExport and the lookups that a rating names", () => {
     expect(api.callsTo("/ratings")).toBe(0);
     expect(plan.lookupNotes).toEqual([]);
     expect(plan.accountLookups).toEqual([]);
+  });
+});
+
+// Review fix 1: a change of the cut or a download keeps the picks of the read, so the panel does not reset the ticks
+// that the person made after the read.
+describe("useExport keeps the picks of the read", () => {
+  it("gives the same picks after a change of the cut and after a download", async () => {
+    const api = routes({ [`${LIVE}/ratings/`]: () => json(200, page([])) });
+    const { rendered, plan } = await readWith(api, ["lookups"], { picked: [3311] });
+    const before = plan.picked;
+    await act(async () => {
+      const pending = rendered.result.current.choose(SCHEME_ID, { ...NO_CUT, limits: plan.limits });
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    const chosen = rendered.result.current.stateFor(SCHEME_ID);
+    if (chosen.status !== "ready") throw new Error("expected a plan");
+    expect(chosen.plan.picked).toBe(before);
+    await manifestOf(rendered);
+    const given = rendered.result.current.stateFor(SCHEME_ID);
+    if (given.status !== "ready") throw new Error("expected a plan");
+    expect(given.plan.picked).toBe(before);
   });
 });
