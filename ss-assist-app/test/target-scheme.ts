@@ -48,10 +48,12 @@ export type ExistingPlanInput = {
   // Null: Assist has not read the target scheme.
   scheme?: TargetScheme | null;
   map?: ImportMap;
+  // Slice 10 Task 7: the target rules that Assist read by id.
+  ruleReads?: ReadonlyMap<number, unknown>;
 };
 
 // The plan of the fixture into the existing target scheme.
-export function existingPlan({ manifest = MANIFEST, records = RECORDS, choices = () => [], edits = {}, scheme = TARGET_SCHEME, map }: ExistingPlanInput = {}): ImportPlan {
+export function existingPlan({ manifest = MANIFEST, records = RECORDS, choices = () => [], edits = {}, scheme = TARGET_SCHEME, map, ruleReads }: ExistingPlanInput = {}): ImportPlan {
   const mappings = buildMappings(manifest, records, TARGET);
   const key = (idKind: string, sourceId: SourceId | null) => {
     const found = mappings.find((item) => item.idKind === idKind && item.sourceId === sourceId);
@@ -69,5 +71,6 @@ export function existingPlan({ manifest = MANIFEST, records = RECORDS, choices =
     edits: { ...NO_EDITS, ...edits },
     ...(map ? { map } : {}),
     ...(scheme ? { targetScheme: scheme } : {}),
+    ...(ruleReads ? { ruleReads } : {}),
   });
 }
