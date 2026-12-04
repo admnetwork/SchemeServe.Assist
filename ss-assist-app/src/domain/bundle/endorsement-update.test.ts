@@ -7,9 +7,11 @@ import {
   endorsementMatchesOf,
   endorsementOpenOf,
   endorsementPatch,
+  importMapTarget,
   rulesNaming,
   withEndorsementMatches,
 } from "./endorsement-update";
+import { addEntry, emptyImportMap } from "./import-map";
 import { planUnitKey } from "./import-plan";
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from "./mapping";
 import type { TargetEndorsement, TargetRule, TargetScheme } from "./target-scheme";
@@ -140,6 +142,10 @@ describe("endorsementPatch", () => {
     for (const field of ["identifier", "insurerid", "schemeid"]) expect(text).not.toContain(field);
   });
 
+  it("refuses an empty value, because Core requires title, body, and type", () => {
+    expect(() => endorsementPatch([{ field: "type", before: "Conditions", after: null }])).toThrow();
+  });
+
   it("refuses a change of any other field", () => {
     expect(() => endorsementPatch([{ field: "identifier" as "title", before: "A", after: "B" }])).toThrow();
   });
@@ -227,5 +233,20 @@ describe("endorsementMatchesOf", () => {
     const [match] = endorsementMatchesOf(matched, RECORDS_TEXT, same, [UNIT_21]);
     expect(match.changes).toEqual([]);
     expect(match.update).toBe(false);
+  });
+});
+
+describe("importMapTarget", () => {
+  const map = addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("insurer", 9), idKind: "insurer", sourceId: 9, name: "Calder Re", targetId: 77 + OFFSET, how: "matched" });
+
+  it("gives the target id of the import map of the bundle on the environment", () => {
+    expect(importMapTarget(map, MANIFEST.bundleId, "dev")(mappingKey("insurer", 9))).toBe(77 + OFFSET);
+    expect(importMapTarget(map, MANIFEST.bundleId, "dev")(mappingKey("insurer", 7))).toBeUndefined();
+  });
+
+  it("ignores a map of another bundle or environment, and no map", () => {
+    expect(importMapTarget(map, "other", "dev")(mappingKey("insurer", 9))).toBeUndefined();
+    expect(importMapTarget(map, MANIFEST.bundleId, "labs")(mappingKey("insurer", 9))).toBeUndefined();
+    expect(importMapTarget(undefined, MANIFEST.bundleId, "dev")(mappingKey("insurer", 9))).toBeUndefined();
   });
 });

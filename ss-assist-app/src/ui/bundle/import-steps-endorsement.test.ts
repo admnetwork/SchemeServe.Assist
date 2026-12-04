@@ -212,6 +212,24 @@ describe("importRuns: a matched endorsement into an existing scheme", () => {
     expect(core.writes.filter(({ method }) => method === "PATCH")).toHaveLength(1);
   });
 
+  it("does not give the content-type advice for a 400 about the Body field", async () => {
+    const core = fakeCore(() => json(400, { title: "One or more validation errors occurred.", errors: { Body: ["The Body field is required."] } }));
+    const { result } = await run(core, setup({ endorsementUpdates: [UNIT_21] }));
+    expect(result.steps[1].state).toBe("failed");
+    expect(result.steps[1].message).toContain("Body: The Body field is required.");
+    expect(result.steps[1].message).not.toContain(ENDORSEMENT_UPDATE_TEXT.contentType);
+    expect(core.writes.filter(({ method }) => method === "PATCH")).toHaveLength(1);
+  });
+
+  it.each([
+    [400, { title: "The JSON patch document was malformed." }],
+    [400, { title: "One or more validation errors occurred.", errors: { "": ["A non-empty request body is required."] } }],
+  ])("gives the content-type advice for a %d about json-patch or the request body", async (status, body) => {
+    const core = fakeCore(() => json(status, body));
+    const { result } = await run(core, setup({ endorsementUpdates: [UNIT_21] }));
+    expect(result.steps[1].message).toContain(ENDORSEMENT_UPDATE_TEXT.contentType);
+  });
+
   it("gives outcome unknown on a failure after the send, and sends nothing again", async () => {
     const core = fakeCore(() => json(500, { message: "Synth failure" }));
     const { result } = await run(core, setup({ endorsementUpdates: [UNIT_21] }));

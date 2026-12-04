@@ -75,6 +75,19 @@ describe("buildImportPlan: a matched endorsement in an existing scheme", () => {
     expect(built.endorsementMatches?.[0]).toMatchObject({ changes: [], update: false });
   });
 
+  it("blocks an update that would send an empty type, with the reason, until the person uses the endorsement as it is", () => {
+    const noType = RECORDS_TEXT.map((record) =>
+      record.unit.kind === "endorsement" && record.unit.sourceId === 21 ? { ...record, body: { ...(record.body as Record<string, unknown>), type: "" } } : record,
+    );
+    const built = existingPlan({ records: noType, scheme: SCHEME, choices: ON_SCHEME, edits: { leftOutUnits: [rule(45)], endorsementUpdates: [UNIT_21] } });
+    expect(built.ready).toBe(false);
+    const open = built.blocked.find(({ key }) => key === UNIT_21)?.open ?? [];
+    expect(open[0]?.reason).toBe(ENDORSEMENT_UPDATE_TEXT.emptyField("END1", ["type"]));
+    const asIs = existingPlan({ records: noType, scheme: SCHEME, choices: ON_SCHEME, edits: { leftOutUnits: [rule(45)] } });
+    expect(asIs.blocked.map(({ key }) => key)).not.toContain(UNIT_21);
+    expect(asIs.ready).toBe(true);
+  });
+
   it("blocks a held endorsement that matches two target endorsements, until the person leaves it out", () => {
     const two = { ...SCHEME, endorsements: [END1_TARGET, { ...END1_TARGET, id: END1_TARGET.id + 1 }] };
     const built = plan({}, two);
