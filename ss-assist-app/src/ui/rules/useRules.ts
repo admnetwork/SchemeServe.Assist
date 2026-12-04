@@ -146,15 +146,20 @@ export function insurerIdsToRead(schemeIds: readonly number[] | null, rules: rea
 // The most reads by id at one time. A burst of reads can get 429 from SchemeServe (client/retry.ts:3-11).
 export const RULE_READS_AT_ONCE = 4;
 
-// GET /rules/{id} for each id, at most RULE_READS_AT_ONCE at one time. No new read starts after isCurrent gives false.
+// GET /rules/{id} for each id, at most RULE_READS_AT_ONCE at one time. No new read starts after isCurrent gives false,
+// or after a read ends the session.
 // The answers keep the order of the ids. An id with no read is left out, and the caller then drops the load.
 async function readRulesById(api: ApiClient, ids: readonly number[], isCurrent: () => boolean) {
   const answers: { id: number; result: Awaited<ReturnType<typeof getRule>> }[] = [];
   let next = 0;
+  // A read that ends the session stops every worker.
+  let ended = false;
   const worker = async () => {
-    while (next < ids.length && isCurrent()) {
+    while (next < ids.length && !ended && isCurrent()) {
       const index = next++;
-      answers[index] = { id: ids[index], result: await getRule(api, ids[index]) };
+      const result = await getRule(api, ids[index]);
+      if (!result.ok && (result.kind === "session-ended" || result.kind === "signed-out")) ended = true;
+      answers[index] = { id: ids[index], result };
     }
   };
   await Promise.all(Array.from({ length: Math.min(RULE_READS_AT_ONCE, ids.length) }, worker));
@@ -316,7 +321,7 @@ export async function loadRules(
   templatesRead.catch(() => undefined);
   // The rules of each candidate pair of the two document rules check, read by id to confirm their live conditions
   // (reading EXCLUSIVE_EQUAL_TESTS). Each id once.
-  const confirmIds = rulesToConfirm(parsed.rules);
+  const confirmIds = rulesToConfirm(parsed.rules, parsed.problems.length);
   const byIdRead = readRulesById(api, confirmIds, isCurrent);
   byIdRead.catch(() => undefined);
   if (scheme.insurerIds !== null || ids.length > 0) {
@@ -402,6 +407,7 @@ export async function loadRules(
     insurerIds: scheme.insurerIds,
     nameIndex,
     liveRules,
+    rulesNotRead: parsed.problems.length,
   };
 
   return {

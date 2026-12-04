@@ -60,7 +60,9 @@ type PairVerdict =
   // The rules whose read by id failed, or whose live conditions lost the deciding test.
   | { kind: "unconfirmed"; ruleIds: number[] }
   // The rules with an action that can change a deciding question.
-  | { kind: "changed"; ruleIds: number[]; questions: string[] };
+  | { kind: "changed"; ruleIds: number[]; questions: string[] }
+  // Rules of the scheme that Assist did not read, so an action that changes a deciding question cannot be ruled out.
+  | { kind: "not-read"; count: number; questions: string[] };
 
 const ruleWords = (ids: readonly number[]) => joinWords(ids.map((id) => `rule ${id}`));
 const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
@@ -79,6 +81,13 @@ function finding(subject: Rule, others: readonly { rule: Rule; verdict: PairVerd
   const questions = [...new Set(others.flatMap(({ verdict }) => (verdict.kind === "changed" ? verdict.questions : [])))];
   if (changers.length > 0) {
     sentences.push(`${capital(ruleWords(changers))} ${changers.length === 1 ? "has" : "have"} an action that can change ${joinWords(questions)}, so the warning stays.`);
+  }
+  const notRead = others.flatMap(({ verdict }) => (verdict.kind === "not-read" ? [verdict] : []));
+  if (notRead.length > 0) {
+    const count = notRead[0].count;
+    const subjectWords = count === 1 ? "1 rule of the scheme was" : `${count} rules of the scheme were`;
+    const changes = joinWords([...new Set(notRead.flatMap((verdict) => verdict.questions))]);
+    sentences.push(`${subjectWords} not read, so Assist cannot rule out an action that changes ${changes}.`);
   }
   sentences.push("Assist does not compare other conditions.");
   return {
@@ -114,7 +123,9 @@ function steadyQuestions(questions: readonly string[], everyRule: readonly Rule[
 
 // The ids of the rules that the check must read with GET /rules/{id} before a pair can pass: each rule of a pair
 // whose listed conditions differ on a question that no listed rule can change. Each id once, from low to high.
-export function rulesToConfirm(rules: readonly Rule[]): number[] {
+// None when a rule of the scheme was not read, because no pair can then pass.
+export function rulesToConfirm(rules: readonly Rule[], rulesNotRead = 0): number[] {
+  if (rulesNotRead > 0) return [];
   const ids = new Set<number>();
   for (const { rules: group } of documentGroups(rules)) {
     for (const a of group) {
@@ -135,9 +146,16 @@ function keepsTest(live: Rule, listed: Rule, questions: readonly string[]): bool
     .some((test) => test !== null && questions.includes(test.question) && liveTests.some((other) => other?.question === test.question && other.value === test.value));
 }
 
-function verdictOf(a: Rule, b: Rule, liveRules: ReadonlyMap<number, Rule> | null | undefined, everyRule: readonly Rule[]): PairVerdict {
+function verdictOf(
+  a: Rule,
+  b: Rule,
+  liveRules: ReadonlyMap<number, Rule> | null | undefined,
+  everyRule: readonly Rule[],
+  rulesNotRead: number,
+): PairVerdict {
   const listed = decidingQuestions(a, b);
   if (listed.length === 0) return { kind: "plain" };
+  if (rulesNotRead > 0) return { kind: "not-read", count: rulesNotRead, questions: listed };
   const liveOf = (rule: Rule) => {
     const live = liveRules?.get(rule.ruleId);
     return live !== undefined && live.ruleId === rule.ruleId ? live : undefined;
@@ -160,7 +178,7 @@ export const twoDocumentRules: RuleCheck = {
   id: "two-document-rules",
   title: "Two document rules that can both fire at one status",
   source: "Underwriter need. Session of 2026-11-23.",
-  run: ({ rules, liveRules }) => {
+  run: ({ rules, liveRules, rulesNotRead = 0 }) => {
     const findings: RuleFinding[] = [];
     for (const rule of rulesThatRun(rules)) {
       if (rule.caseRecordStatus === null) continue;
@@ -174,7 +192,7 @@ export const twoDocumentRules: RuleCheck = {
       for (const subject of group) {
         const others = group
           .filter((other) => other !== subject && scopesOverlap(subject, other))
-          .map((other) => ({ rule: other, verdict: verdictOf(subject, other, liveRules, everyRule) }))
+          .map((other) => ({ rule: other, verdict: verdictOf(subject, other, liveRules, everyRule, rulesNotRead) }))
           .filter(({ verdict }) => verdict.kind !== "apart");
         if (others.length > 0) findings.push(finding(subject, others, actionTypeName, documentName));
       }
