@@ -2,7 +2,7 @@
 cardLabel: S10
 type: Guide
 title: "Plan: Slice 10, copy gaps"
-description: Ordered tasks with acceptance criteria and checkpoints for slice 10. Dev probes of the three new write routes first, then the two fixes from James's feedback, then import into an existing scheme (target, question names, risk groups, rule match, replace, endorsement update), then large lookups through a file, then the template cases, and the docs.
+description: Ordered tasks with acceptance criteria and checkpoints for slice 10. First the dev probes of the three new write routes, then the two fixes from James's feedback. Then import into an existing scheme: target, question names, risk groups, rule match, replace, and endorsement update. Then large lookups through a file, the template cases, and the docs.
 tags: [plan, slice-10]
 timestamp: 2026-12-03T00:00:00Z
 ---
@@ -29,7 +29,7 @@ Slice 10 builds in five phases:
 
 ## Facts found while planning
 
-- **The rule PATCH path is not proven.** Core checks the paths against `RuleInput`, where `Conditions` is `List<RuleConditionInput>`, then applies them to `Rule`, where `Conditions` is `IEnumerable<object>` (`BaseApi/Extensions/JsonPatchDocumentExtension.cs:29-36`, `:88-95`, `RulesApi/Models/Rule.cs:40-41`, `:71-72`). A replace at `/conditions/{i}/parameters/{j}/value` may work or may fail. Task 1 checks it on dev before Task 8 builds on it.
+- **The rule PATCH path is not proven.** Core checks the paths against `RuleInput`. There `Conditions` is `List<RuleConditionInput>`. Then Core applies them to `Rule`, where `Conditions` is `IEnumerable<object>` (`BaseApi/Extensions/JsonPatchDocumentExtension.cs:29-36`, `:88-95`, `RulesApi/Models/Rule.cs:40-41`, `:71-72`). We do not know if a replace at `/conditions/{i}/parameters/{j}/value` works. Task 1 checks it on dev before Task 8 builds on it.
 - **`fromfile` reads a JSON upload.** Core deserialises the uploaded file as the lookup `Input` (`DataLookupService.cs:84-93`). Task 1 checks that FileUploadsApi accepts a `.json` file and that the status is complete within Core's 10 checks.
 - **The settings block is in the plan only.** `import-plan.ts:917-918` blocks when the scheme step runs with settings and the user cannot read them. `ExportPanel.tsx:29-31` already gives a message for the export. The load path of `ImportPanel.tsx` has no such message.
 - **The later-batch path is the base of Part A.** `laterScheme` (`later-batch.ts:47-54`) accepts only a scheme with `how: "created"`. `buildImportPlan` refuses `matched` at `import-plan.ts:912`. Part A adds the `target: "existing"` mark, and the plan accepts it.
@@ -39,7 +39,7 @@ Slice 10 builds in five phases:
 ## Architecture decisions
 
 - **Existing scheme is a mode of the later-batch path.** It is not a new pipeline. The plan, the steps, the read-back, and the import map stay one design.
-- **Target ids come only from target reads.** A target rule id, endorsement id, question name, or risk group id comes from a read of the target scheme in this session. Never from the bundle.
+- **Target ids come only from target reads.** They come from a read of the target scheme in this session, never from the bundle. This applies to rule, endorsement, and risk group ids, and to question names.
 - **One step per kind.** "Add 40 rules", "Replace 3 rules", "Update 2 endorsements". The read-back rows list each record, as in slice 7.
 - **Match code is pure.** `rule-match.ts`, `question-map.ts`, `endorsement-update.ts`, and `template-ids.ts` take parsed records and give results. The UI holds the person's choices.
 
@@ -47,7 +47,7 @@ Slice 10 builds in five phases:
 
 The section [Id switching](slice-7-scheme-export-import-plan.md#id-switching-for-every-task) of the slice 7 plan applies to every task. `/build` puts it in the brief of every implementation and review sub-agent. Slice 10 adds:
 
-1. A target id of a rule, endorsement, risk group, or question comes from a read of the target in this session, or from the import map. Never from the bundle.
+1. A target id of a rule, endorsement, risk group, or question comes from one of two sources. These are a read of the target in this session, and the import map. Never from the bundle.
 2. The fixtures add a fixed offset to every target id, as in slice 7. A test of a replace or an update must fail if a source id reaches the body.
 3. A question name is text, not an id. Code rewrites it only in the parameters that the question reader names.
 
@@ -85,7 +85,7 @@ Status: done. Branch `docs/slice-10-t1-probes` at `d921c72`, merged to `main` on
 Probes:
 
 1. `PATCH /rules/{id}` with `replace` at `/conditions/0/parameters/0/value` on a test rule. Then read the rule. Proves the path form for Task 8.
-2. `PATCH /rules/{id}` with `replace` at `/enabled`. Then read the rule. Confirms R2 on dev.
+2. `PATCH /rules/{id}` with `replace` at `/enabled`. Then read the rule. Proves R2 on dev.
 3. `POST /fileuploads/upload` with a small `.json` lookup body, then `POST /datalookups/fromfile` with its ids. Then read the lookup. Proves Task 10.
 4. `PATCH /endorsements/{id}` with `replace` at `/title` on a test endorsement. Then read it. Proves Task 9.
 
@@ -123,7 +123,7 @@ Status: done. Branch `feat/slice-10-t2-endorsement-title` at `a06e3cd`, merged t
 
 Status: done. Branch `feat/slice-10-t3-role-check` at `3558768`, merged to `main` on 2026-12-04. Nic's manual check is still open. The merge with Task 4 passes `existing` to `settingsChoiceNeeded`.
 
-**Description:** When a bundle with scheme settings loads for a new-scheme import, and the session is not in `AdmSuperUsers`, the load result says so before the mapping review. The person chooses "Create the scheme without its settings" or stops. Without settings, the scheme step sends no setting, and the proposal and the result list each one as left out with the reason. The block at `import:settings-access` stays as the last guard.
+**Description:** A bundle with scheme settings can load for a new-scheme import when the session is not in `AdmSuperUsers`. Then the load result says so before the mapping review. The person chooses "Create the scheme without its settings" or stops. Without settings, the scheme step sends no setting. The proposal and the result list each setting as left out, with the reason. The block at `import:settings-access` stays as the last guard.
 
 **Acceptance criteria:**
 - [ ] The message shows at load, before "Map to", for a session outside `AdmSuperUsers` and a bundle with settings.
@@ -147,14 +147,14 @@ Status: done. Branch `feat/slice-10-t3-role-check` at `3558768`, merged to `main
 
 #### Task 4: The target choice and the target read
 
-Status: done. Branch `feat/slice-10-t4-target-scheme` at `8208a92`, merged to `main` on 2026-12-04. Nic's manual check is still open. Core allows an insurer create for an endorsement or template that is not on the scheme (`EndorsementLibsService.cs:21-24`, `DocumentTemplateService.cs:41-54`), so existing mode creates one when such a unit needs it. The scheme insurers never change. Known gaps: an equal rule stops the rules step until Task 7. A held endorsement with the identifier of a target endorsement stops the endorsement step: Task 9 owns that match (spec Part A, point 2). An insurer can be created for a unit that a dependency leaves out; the proposal shows it.
+Status: done. Branch `feat/slice-10-t4-target-scheme` at `8208a92`, merged to `main` on 2026-12-04. Nic's manual check is still open. Core lets Assist create an insurer for an endorsement or template that is not on the scheme (`EndorsementLibsService.cs:21-24`, `DocumentTemplateService.cs:41-54`). So existing mode creates one when such a unit needs it. The scheme insurers never change. Known gaps: an equal rule stops the rules step until Task 7. A held endorsement with the identifier of a target endorsement stops the endorsement step: Task 9 owns that match (spec Part A, point 2). Assist can create an insurer for a unit that a dependency leaves out. The proposal shows it.
 
 **Description:** The import panel offers "A new scheme" or "An existing scheme". For an existing scheme, the person picks a scheme of the target by name or id. Assist reads its insurers, its published and saved question sets, its risk groups, its rules (list route), its endorsements, and its templates. The import map records the source scheme as `matched` with `target: "existing"`. The plan accepts that mark, runs no scheme, question-set, or Publish step, and leaves out each question-set and page unit with the reason. A rule's insurer can map only to an insurer of the target scheme, or 0. In this task, a rule that tests a question name that the published set does not have is blocked. Task 5 adds the mapping.
 
 **Acceptance criteria:**
 - [ ] The import map field `target` is optional. A map from slice 7 still loads, and a `matched` scheme without `target: "existing"` is still refused.
-- [ ] The plan in existing mode has no scheme, question-set, or Publish step, and lists each left-out question-set and page unit with the reason.
-- [ ] A rule whose insurer is not on the target scheme is blocked until the person maps it to a scheme insurer or leaves it out.
+- [ ] The plan in existing mode has no scheme, question-set, or Publish step. It lists each left-out question-set and page unit with the reason.
+- [ ] A rule whose insurer is not on the target scheme stays blocked. The person maps it to a scheme insurer or leaves it out.
 - [ ] A rule that tests a name that is not in the published set is blocked, with the name.
 - [ ] A later batch of the same bundle adds to the same target scheme.
 - [ ] Rules add with the slice 7 rules step. Each write body passes the write check.
@@ -174,7 +174,7 @@ Status: done. Branch `feat/slice-10-t5-question-names` at `3ba6338`, merged to `
 **Description:** A review lists each question name that a kept rule tests and that the published target set does not have. The person maps each one to a target question or leaves out the rules that test it. Code suggests only an exact name, then a case or whitespace variant. When a tested name is in one of the saved and published sets and not in the other, the review warns. On create, code rewrites each mapped name in the parameters that the question reader names. A mapped source name in any other text parameter gets a warning that names the parameter.
 
 **Acceptance criteria:**
-- [ ] An unmapped name blocks Confirm. Leaving out its rules removes the block.
+- [ ] An unmapped name blocks the import. Leaving out its rules removes the block.
 - [ ] The suggestions are exact, then case or whitespace variants, never by label.
 - [ ] The rewrite changes only the named parameters. A test proves that other text does not change.
 - [ ] The saved and published difference shows as a warning, not a block.
@@ -191,7 +191,7 @@ Status: done. Branch `feat/slice-10-t5-question-names` at `3ba6338`, merged to `
 
 Status: done. Branch `feat/slice-10-t6-risk-groups` at `80ad031`, merged to `main` on 2026-12-04. Nic's manual check is still open. A risk group in the import map keeps the map's target id in a later batch. A matched name has no override picker, as in slice 7.
 
-**Description:** In existing mode, a risk group that a rule names by id maps by exact name to a risk group of the target scheme, from `GET /riskgroups/scheme/{id}`. A name with no match needs the person's choice: a target risk group, or leave out the rules that need it.
+**Description:** In existing mode, code maps a risk group that a rule names by id to a target risk group with the same name. It reads the target risk groups from `GET /riskgroups/scheme/{id}`. A name with no match needs the person's choice: a target risk group, or leave out the rules that need it.
 
 **Acceptance criteria:**
 - [ ] An exact name match gives the target id. The map records it as `matched`.
@@ -215,9 +215,9 @@ Status: done. Branch `feat/slice-10-t6-risk-groups` at `80ad031`, merged to `mai
 
 #### Task 7: Rule match, skip, and priority
 
-Status: done. Branch `feat/slice-10-t7-rule-match` at `18eb5d4`, merged to `main` on 2026-12-04. Nic's manual check is still open. Equal means the same conditions and actions in the same order, and equal row fields, Priority included. So equal content at another priority is "similar", and the default is Add (open question for Nic). The match applies the Task 5 question-name rewrite and the Task 6 risk-group mappings. On a resumed run in existing mode, a rule of the import map that differs only in Priority passes with a note, unless the person set its priority. Replace is not offered (Task 8 waits for R2).
+Status: done. Branch `feat/slice-10-t7-rule-match` at `18eb5d4`, merged to `main` on 2026-12-04. Nic's manual check is still open. Equal means the same conditions and actions in the same order, and equal row fields, Priority included. So equal content at another priority is "similar", and the default is Add (open question for Nic). The match applies the Task 5 question-name rewrite and the Task 6 risk-group mappings. On a resumed run in existing mode, an import-map rule that differs only in Priority passes with a note. This does not apply when the person set its priority. Replace is not offered (Task 8 waits for R2).
 
-**Description:** After the mapping, code builds a signature of each source rule and each target rule. An equal rule is skipped by default, and the person can add it. A rule with the same insurer and the same condition and action types in the same order, but other values, is a candidate pair. Before the proposal is ready, Assist reads by id each target rule that a match or a pair names, because of R9, and builds its signature again. Each added rule shows its priority, with the source priority as the default, and the person can change it. The proposal shows the target rules of the same insurer near that priority.
+**Description:** After the mapping, code builds a signature of each source rule and each target rule. An equal rule is skipped by default, and the person can add it. A rule with the same insurer and the same condition and action types in the same order, but other values, is a candidate pair. Before the proposal is ready, Assist reads by id each target rule that a match or a pair names (R9). Then it builds its signature again. Each added rule shows its priority, with the source priority as the default, and the person can change it. The proposal shows the target rules of the same insurer near that priority.
 
 **Acceptance criteria:**
 - [ ] Equal rules pair one to one in priority order. Each pair shows in the panel.
@@ -235,9 +235,9 @@ Status: done. Branch `feat/slice-10-t7-rule-match` at `18eb5d4`, merged to `main
 
 #### Task 8: Replace a paired rule
 
-Status: blocked on Core R2 (Nic, 2026-12-04). The probes are not run. The Core source shows that probe 1 fails: on the read, the parameters of a condition are a lazy query and not a list, so a JSON Patch cannot step into `/conditions/{i}/parameters/{j}` (`RulesData.cs:257-265`), and the save enumerates the query again (`RulesData.cs:67-78`, `:197-212`). Replace waits for R2. Nic adds this case to the R2 request. Task 7 still gives skip and priority.
+Status: blocked on Core R2 (Nic, 2026-12-04). The probes are not run. The Core source shows that probe 1 fails. On the read, the parameters of a condition are a lazy query and not a list (`RulesData.cs:257-265`). So a JSON Patch cannot step into `/conditions/{i}/parameters/{j}`. The save also enumerates the query again (`RulesData.cs:67-78`, `:197-212`). Replace waits for R2. Nic adds this case to the R2 request. Task 7 still gives skip and priority.
 
-**Description:** The person can pair a source rule with a target rule and choose Replace. Replace is on only when the two have the same conditions and actions, of the same types and in the same order, and equal row fields. Otherwise the reason names R2 or each differing field. The proposal shows each changed value, before from the target and after from the bundle. The step sends `PATCH /rules/{id}` with `replace` operations on the changed parameter values only, in the path form that probe 1 proved. It reads back the rule and compares every value. A failure after the send is "outcome unknown", with no retry.
+**Description:** The person can pair a source rule with a target rule and choose Replace. Replace is on only when the two rules have the same conditions and actions, of the same types and in the same order. Their row fields must also be equal. Otherwise the reason names R2 or each differing field. The proposal shows each changed value, before from the target and after from the bundle. The step sends `PATCH /rules/{id}` with `replace` operations on the changed parameter values only. It uses the path form that probe 1 proved. It reads back the rule and compares every value. A failure after the send is "outcome unknown", with no retry.
 
 **Acceptance criteria:**
 - [ ] `PATCH /rules/{id}` is on the allowlist for dev, labs, and beta, and refused on live and an unknown base.
@@ -264,7 +264,7 @@ Status: done. Branch `feat/slice-10-t9-endorsement-update` at `75c57c7`, merged 
 - [ ] The patch never names `identifier`, `insurerId`, or `schemeId`. A test proves it.
 - [ ] The proposal shows the count of target rules that name the endorsement.
 - [ ] The read-back fails the step on any difference in the three fields.
-- [ ] A held endorsement whose identifier and insurer equal those of a target endorsement maps to that target endorsement (spec Part A, point 2). Without this, the endorsement step of an existing-scheme import stops. Task 4 did not build it. `TargetItem.title` comes from this target read (Task 2).
+- [ ] A held endorsement maps to a target endorsement with the same identifier and insurer (spec Part A, point 2). Without this, the endorsement step of an existing-scheme import stops. Task 4 did not build it. `TargetItem.title` comes from this target read (Task 2).
 - [ ] The step sends `Content-Type: application/json`. On a 400 or 415 that names the body or the media type, the step fails with Core's answer and names the content type. It sends nothing again.
 
 **Verification:**
@@ -285,7 +285,7 @@ Status: done. Branch `feat/slice-10-t9-endorsement-update` at `75c57c7`, merged 
 
 Status: done. Branch `feat/slice-10-t10-lookup-file` at `5fb53b1`, merged to `main` on 2026-12-04. Nic's manual check is still open. The upload waits up to 10 minutes. A short row count fails the step after every lookup of the step is written. Nic's first import of a large lookup on a dev test scheme replaces probe 3.
 
-**Description:** A held lookup whose joined create body exceeds `LOOKUP_POST_MAX_BYTES` (25 MB) uses the file route: upload the JSON body through `POST /fileuploads/upload`, then `POST /datalookups/fromfile` with the upload ids. On a 400 with "File hasn't finished uploading yet", Assist waits and sends `fromfile` again, up to five times. The read-back compares the columns and the row count. The export panel no longer recommends "Reference only" for a lookup because of its size alone.
+**Description:** A held lookup whose joined create body exceeds `LOOKUP_POST_MAX_BYTES` (25 MB) uses the file route. Assist uploads the JSON body through `POST /fileuploads/upload`. Then it sends `POST /datalookups/fromfile` with the upload ids. On a 400 with "File hasn't finished uploading yet", Assist waits and sends `fromfile` again, up to five times. The read-back compares the columns and the row count. The export panel no longer recommends "Reference only" for a lookup because of its size alone.
 
 **Acceptance criteria:**
 - [ ] `POST /datalookups/fromfile` is on the allowlist for dev, labs, and beta only.
@@ -310,7 +310,7 @@ Status: done. Branch `feat/slice-10-t10-lookup-file` at `5fb53b1`, merged to `ma
 
 Status: done. Branch `feat/slice-10-t11-template-pick` at `7397c45`, merged to `main` on 2026-12-04. Nic's manual check is still open. A pick goes into the import map, in both modes, so a later batch uses the same target. A pick that conflicts with the map blocks the plan. A create again of a held template drops the stale pick entries, and it is refused when a created unit uses the old id. No panel test covers the template picks together with the Task 6 risk groups and the Task 9 endorsement matches.
 
-**Description:** A template id on a document control, or in a field with other text, that the bundle does not hold now gets a choice in the mapping review: a held template of the bundle for a new scheme, or a template of the target scheme in existing mode. Leaving out the units that need it stays a choice.
+**Description:** The bundle may not hold a template that a document control, or a field with other text, names by id. The mapping review now gives a choice for that id. For a new scheme, the choice is a held template of the bundle. In existing mode, it is a template of the target scheme. Leaving out the units that need it stays a choice.
 
 **Acceptance criteria:**
 - [ ] The choice lists only held templates (new scheme) or target-scheme templates (existing scheme).
@@ -327,7 +327,7 @@ Status: done. Branch `feat/slice-10-t11-template-pick` at `7397c45`, merged to `
 
 #### Task 12: The insurers of held templates
 
-Status: done. Branch `feat/slice-10-t12-template-insurers` at `43cbe21`, merged to `main` on 2026-12-04. Nic's manual check is still open. A later batch can create a template insurer. An insurer can be created for a template that a dependency leaves out; the proposal shows it.
+Status: done. Branch `feat/slice-10-t12-template-insurers` at `43cbe21`, merged to `main` on 2026-12-04. Nic's manual check is still open. A later batch can create a template insurer. Assist can create an insurer for a template that a dependency leaves out. The proposal shows it.
 
 **Description:** The export holds the insurer record of each held template whose insurer is not on the source scheme (slice 7 follow-up 1). The mapping review can then create that insurer or pick one. A bundle from before this task still loads.
 
@@ -366,7 +366,7 @@ Status: done. Branch `feat/slice-10-t13-template-type` at `15fc6db`, merged to `
 
 Status: done. Branch `feat/slice-10-t14-template-ids` at `1ec9cbb`, merged to `main` on 2026-12-04. Nic's manual check is still open. Limit: on the first import into a new scheme, the template step comes before Publish, which creates the risk groups. So each risk-group token gets a warning, and the file goes with no change. The step order cannot change, because a question set can name a template id. The token mapping works in existing mode, and in a later batch after Publish. Follow-up: a step after Publish that uploads each such file again.
 
-**Description:** Code reads the text of each held DOCX file (its XML parts, through `fflate`) and each QSD file. It finds the id tokens that the slot code reads, such as `RISKGROUP_ID_<id>` and `Commission_<id>`. A token whose id has a target id, and that is whole in one XML text node, is mapped: the proposal shows the change, and the template step uploads the changed file. Any other token gets a warning that names the template, the token, and the reason. DOC and PDF files are not read, and the proposal says so.
+**Description:** Code reads the text of each held DOCX file (its XML parts, through `fflate`) and each QSD file. It finds the id tokens that the slot code reads, such as `RISKGROUP_ID_<id>` and `Commission_<id>`. Code maps a token when its id has a target id and the token is whole in one XML text node. The proposal shows the change, and the template step uploads the changed file. Any other token gets a warning that names the template, the token, and the reason. DOC and PDF files are not read, and the proposal says so.
 
 **Acceptance criteria:**
 - [ ] A token in one text node is mapped. A token split across runs gets a warning and no change.
@@ -388,6 +388,8 @@ Status: done. Branch `feat/slice-10-t14-template-ids` at `1ec9cbb`, merged to `m
 
 #### Task 15: The docs
 
+Status: done. Branch `docs/slice-10-t15-docs`, merged to `main` on 2026-12-04. The spec and the plan stay in `docs/specs/doing/` until Nic signs off the slice.
+
 **Description:** Update the slice 10 row of the brief with a link to the spec. Add the spec and the plan to `docs/index.md`. Record each Core fact that the probes found. Move the spec and the plan to `docs/specs/done/` when Nic signs off the slice.
 
 **Acceptance criteria:**
@@ -407,7 +409,7 @@ Status: done. Branch `feat/slice-10-t14-template-ids` at `1ec9cbb`, merged to `m
 Nic's decision of 2026-12-04: nobody runs the probes in Postman. ss-query sends GET requests only, so an agent cannot run them either.
 
 - Probe 1 (rule parameter PATCH): not run. The Core source shows that it fails. Task 8 is blocked on R2.
-- Probe 2 (`/enabled`): not run. It only confirms R2, which the source already shows.
+- Probe 2 (`/enabled`): not run. It only proves R2, which the source already shows.
 - Probe 3 (upload, then `fromfile`): replaced by Nic's first UI use of Task 10 on a dev test scheme. Task 10 builds the checks of the probe sheet into the step.
 - Probe 4 (endorsement PATCH): replaced by Nic's first UI use of Task 9 on a dev test scheme. Core writes the row (`EndorsementLibsData.cs:67-71`).
 
@@ -423,6 +425,16 @@ The probe sheet stays in `slice-10-probes.md` as the record of what each route s
 | The rule read on a large target scheme is slow. | Medium | The list route for all rules. The re-read by id only for matched rules. The Core request for a bulk rule read. |
 | `import-plan.ts` and `import-steps.ts` grow further. | Medium | New logic in new pure modules. The review checks the size of each change to these two files. |
 
+## Known limits after the build
+
+- **Question-name choices are not saved.** The import map does not record the names that the person mapped. A later batch or a resumed run asks again.
+- **A rule that differs only in priority is "similar".** The default for it is Add, not Skip.
+- **Risk-group tokens on the first import into a new scheme.** The template step comes before Publish, which creates the risk groups. So each such token gets a warning, and the file goes with no change (Task 14).
+- **An insurer for a left-out unit.** Assist can create an insurer for an endorsement or template that a dependency leaves out. The proposal shows it (Tasks 4 and 12).
+- **Test coverage.** No panel test covers template picks, risk-group choices, and endorsement matches in one import.
+- **Replace.** Task 8 waits for Core R2.
+
 ## Open questions
 
-None.
+1. Must the import map save the question-name choices, so that a later batch does not ask again?
+2. Must a rule that differs from a target rule only in priority be equal, and so skipped by default?

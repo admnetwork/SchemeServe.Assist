@@ -70,7 +70,7 @@ Result:
 
 ## Probe 2: replace `enabled` on a rule
 
-**Purpose.** Confirms R2 on dev: `PATCH /rules/{id}` does not write the rule row ([R2](../../core-issues/r2-rule-patch-skips-row.md)).
+**Purpose.** Proves R2 on dev: `PATCH /rules/{id}` does not write the rule row ([R2](../../core-issues/r2-rule-patch-skips-row.md)).
 
 **Preconditions.**
 
@@ -95,7 +95,7 @@ Content-Type: application/json
 
 | Result | Meaning |
 |---|---|
-| 200, and `enabled` did not change | R2 is confirmed on dev. `RulesData.Update` never writes the rule row (`RA/DAL/RulesData.cs:67-78`). This is the expected result while R2 is open. |
+| 200, and `enabled` did not change | This proves R2 on dev. `RulesData.Update` never writes the rule row (`RA/DAL/RulesData.cs:67-78`). This is the expected result while R2 is open. |
 | 200, and `enabled` changed | The R2 fix is on dev. Put the old value back. Tell the Core team and update R2. |
 | 400 | Record the message. The path is refused. |
 | 400 or 415 that names the body or the media type | Send the request again with `Content-Type: application/json-patch+json`. If that works, Tasks 8 and 9 must send that type (`ss-assist-app/src/client/api.ts:213-223`). |

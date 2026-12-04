@@ -1,7 +1,7 @@
 ---
 type: Guide
 title: "Spec: Slice 10, copy gaps"
-description: Close what slice 7 leaves. Import the rules of a bundle, with the endorsements, lookups, and templates that they need, into an existing scheme on dev, labs, or beta, with question names mapped by the person and matched rules skipped, added, or replaced. Create lookups above the request size limit through a file upload. Resolve the template cases that slice 7 blocks.
+description: Close what slice 7 leaves. Import the rules of a bundle into an existing scheme on dev, labs, or beta, with the endorsements, lookups, and templates that they need. The person maps the question names, and skips, adds, or replaces the matched rules. Create lookups above the request size limit through a file upload. Resolve the template cases that slice 7 blocks.
 tags: [spec, slice-10, import, scheme-copy, rules, lookups, templates, write]
 timestamp: 2026-12-03T00:00:00Z
 ---
@@ -9,7 +9,7 @@ timestamp: 2026-12-03T00:00:00Z
 # Spec: Slice 10, copy gaps
 
 Status: approved by Nic, 2026-12-03.
-Source: Nic's request of 2026-12-03 in session, and the slice 10 row of [Rewrite Brief](../../rewrite-brief.md#slice-order): rating lookups over the size limit, the template cases that slice 7 blocks, and import into an existing scheme.
+Source: Nic's request of 2026-12-03 in session, and the slice 10 row of [Rewrite Brief](../../rewrite-brief.md#slice-order). That row names rating lookups over the size limit, the template cases that slice 7 blocks, and import into an existing scheme.
 Core facts cite `../SchemeServe.Core` at commit `e4dafc793`.
 Depends on: [Slice 7](slice-7-scheme-export-import.md) for the bundle, the mapping review, the import plan, the import map, the steps, and the later-batch path. [Slice 3](../done/slice-3-rules-view.md) for the rules parser.
 
@@ -55,7 +55,7 @@ User stories, Part A:
 8. For a source rule with a similar target rule, I can pair the two and choose Replace. The proposal shows each value before and after.
    For each added rule, I can set its priority. The default is the source priority.
    For an endorsement that matches a target endorsement but has other text, I can choose Update. The proposal shows the text before and after.
-9. After one Confirm, Assist creates the endorsements, lookups, and templates that the rules need, then adds and replaces the rules. It reads back each write.
+9. After one `Confirm`, Assist creates the endorsements, lookups, and templates that the rules need, then adds and replaces the rules. It reads back each write.
 10. The import map records each target id, so a later batch adds to the same target scheme.
 
 User stories, Part B:
@@ -64,7 +64,7 @@ User stories, Part B:
 
 User stories, Part C:
 
-12. A template id on a document control that the bundle does not hold: I pick a template to use in its place, or leave out the units that need it.
+12. The bundle does not hold a template that a document control names by id. I pick a template to use in its place, or leave out the units that need it.
 13. A template of an insurer that is not on the source scheme: the bundle holds that insurer, so I can create it or map it.
 14. A template file that the template step would refuse: Assist tells me why. I can change the file type to the one of the file, or leave it out.
 15. A template file that holds a source id: Assist finds it and warns me, or maps it where it can.
@@ -88,7 +88,7 @@ User stories, for every import:
 | Risk groups | No change to the slice 7 mapping by name. In the call of 2026-12-03, the risk group ids that James saw were the source ids of a bundle. Nic saw no risk group problem in the 6 or 7 scheme copies for Ben in that week (Nic, 2026-12-03). |
 | Source ids in template files | Part C finds them, and warns or maps them (Nic, 2026-12-03, from James's call). |
 | Endorsement label | The mapping review and the proposal show the endorsement title next to its identifier (James's feedback, 2026-12-03). |
-| The AdmSuperUser check | At bundle load, not only in the proposal (James's feedback, 2026-12-03). See [Role check at load](#role-check-at-load). |
+| The AdmSuperUser role gate | At bundle load, not only in the proposal (James's feedback, 2026-12-03). See [Role check at load](#role-check-at-load). |
 | Target question set | The check uses the published set. When the saved set differs, the panel warns (Nic, 2026-12-03). |
 | Priority of an added rule | The person sets it for each rule. The default is the source priority (Nic, 2026-12-03). |
 | R2 | Nic raises R2 with the Core team at his next meeting (Nic, 2026-12-03). Replace stays limited to parameter values until R2 ships on the target environment. |
@@ -99,7 +99,7 @@ User stories, for every import:
 | Fact | Source |
 |---|---|
 | A rule has no name. Its row holds `SchemeId`, `InsurerId`, `Enabled`, `Priority`, `CaseRecordType`, and `CaseRecordStatus`, with conditions and actions. So code must match rules by content. | `RulesApi/Models/Rule.cs:21-41` |
-| `PATCH /rules/{id}` applies the patch, then writes only the existing conditions, actions, and parameters. It never writes the rule row. It cannot add or remove a condition or an action. The writes run in parallel, not in one transaction. | `RulesApi/BLL/RulesService.cs:71-76`, `RulesApi/DAL/RulesData.cs:67-78`, `:179-215`, [R2](../../core-issues/r2-rule-patch-skips-row.md) |
+| `PATCH /rules/{id}` applies the patch, then writes only the existing conditions, actions, and parameters. It never writes the rule row. It cannot add or delete a condition or an action. The writes run in parallel, not in one transaction. | `RulesApi/BLL/RulesService.cs:71-76`, `RulesApi/DAL/RulesData.cs:67-78`, `:179-215`, [R2](../../core-issues/r2-rule-patch-skips-row.md) |
 | `PATCH /endorsements/{id}` applies the patch to the endorsement and writes its row. `Title`, `Body`, and `Type` are required fields of the input. | `EndorsementsApi/Controllers/EndorsementsController.cs:14-15` (base `CrudController.Patch`), `EndorsementsApi/BLL/EndorsementLibsService.cs:62-68`, `EndorsementsApi/DAL/EndorsementLibsData.cs:67-71`, `EndorsementsApi/Models/EndorsementLibs.cs:39-57` |
 | `GET /rules?Schemes={id}` gives every rule of the scheme in one call, with conditions and actions. It does not mark a deleted condition or action ([R9](../../core-issues/r9-rules-list-deleted-children.md)). `GET /rules/{id}` does, so the slice 7 export reads each rule by id. | `RulesApi/Controllers/RulesController.cs:28-44`, `RulesApi/DAL/RulesData.cs:84-111`, `src/client/rules.ts:19-36` |
 | The scheme create gives each scheme setting the access group AdmSuperUsers. A reader outside that group reads back no setting, so the slice 7 import blocks a bundle with settings for such a user. The block applies only when the scheme step runs. | `SchemesApi/Models/Schemes/SchemeSetting.cs:14`, `src/domain/bundle/import-plan.ts:917-918` |
@@ -130,7 +130,7 @@ The one block is the refusal of a scheme that the import map records as `matched
 
 1. The import panel has a choice of target: "A new scheme" (slice 7) or "An existing scheme".
 2. For an existing scheme, the person picks a scheme of the target environment by name or id. Assist reads it, then writes the import map entry of the source scheme with `how: "matched"` and the new optional field `target: "existing"`.
-3. Assist reads the target rules with the list route, in one call. R9 means that the list can hold a deleted condition or action. So before the proposal is ready, Assist reads by id each target rule that a match or a pair names, and builds its signature again from that read.
+3. Assist reads the target rules with the list route, in one call. R9 means that the list can hold a deleted condition or action. So before the proposal is ready, Assist reads by id each target rule that a match or a pair names. Then it builds its signature again from that read.
 4. The plan accepts a `matched` scheme only with `target: "existing"`. A map of another bundle or environment is still refused.
 5. The plan never runs the scheme step, the question-set step, or Publish in this mode. Each question-set and page unit is left out with the reason "Import into an existing scheme does not change its question set."
 
@@ -172,7 +172,7 @@ The one block is the refusal of a scheme that the import map records as `matched
 
 ### Rule match
 
-After the mapping, code builds a signature of each source rule and each target rule: the insurer, the case record type and status, and each condition and action with its type and parameters, in order.
+After the mapping, code builds a signature of each source rule and each target rule. The signature holds the insurer, the case record type and status, and each condition and action with its type and parameters, in order.
 
 | Match | Default | Choices |
 |---|---|---|
@@ -212,7 +212,7 @@ The bundle and zip limits of slice 7 stay. A lookup part still splits by rows, a
 
 ## Part C: the template cases that slice 7 blocks
 
-1. **A template id that the bundle does not hold, on a document control or in a field with other text.** The mapping review lets the person pick a template in its place: a held template of the bundle for a new scheme, or a template of the target scheme in Part A. Leaving out the units that need it stays a choice.
+1. **A template id that the bundle does not hold.** The id is on a document control or in a field with other text. The mapping review lets the person pick a template in its place. For a new scheme, it is a held template of the bundle. In Part A, it is a template of the target scheme. Leaving out the units that need it stays a choice.
 2. **A template of an insurer that is not on the source scheme** (follow-up 1 of the slice 7 plan). The export holds the insurer record of each held template. The mapping review can then create the insurer or pick one. A new historic signal can still leave out such templates.
 3. **A template file that the template step would refuse.** The proposal says why. When the file is a PDF, DOC, or DOCX file under another type, the person can set the type to that of the file. Otherwise the person leaves it out.
 
@@ -287,8 +287,8 @@ As in slice 7: comments cite Core by file and line, or Nic's decision with its d
 - `question-map.test.ts`: an exact match, a case variant, no match, and a mapped name in a parameter that the rewrite does not change.
 - `import-plan.test.ts`: the existing-scheme mode, the left-out question-set units, a rule of an insurer that the scheme does not have, and a map with `target: "existing"`.
 - `endorsement-update.test.ts`: a text difference, a type difference, no difference, and a patch that never names `identifier`, `insurerId`, or `schemeId`.
-- `import-steps.test.ts`: the replace patch body, the endorsement update and its read-back, the priority that the person set, the read-back of a replace, "outcome unknown" after a failed send, the file route above the limit, and the retry on the "not finished" answer only.
-- `template-ids.test.ts`: a token in one text node, a token split across runs, an id with no mapping, and a DOC or PDF file that is not read.
+- `import-steps.test.ts`: the replace patch body, the endorsement update and its read-back, and the priority that the person set. Also the read-back of a replace, and "outcome unknown" after a failed send. Also the file route above the limit, and the retry on the "not finished" answer only.
+- `template-ids.test.ts`: a token in one text node, a token split across runs, and an id with no mapping. Also a DOC or PDF file that code does not read.
 - Role check: a session outside AdmSuperUsers sees the message at load for a new-scheme bundle with settings, and no message for an existing-scheme import.
 - The mapping review and the proposal show the endorsement title next to its identifier.
 - `allowlist.test.ts`: the three new routes on dev, labs, and beta, and their refusal on live and on an unknown base.
@@ -298,7 +298,7 @@ As in slice 7: comments cite Core by file and line, or Nic's decision with its d
 
 Always:
 
-- Show each mapping, each match, and each replace diff before Confirm.
+- Show each mapping, each match, and each replace diff before `Confirm`.
 - Read back each write and compare it with the bundle.
 - Record each target id in the import map.
 
@@ -319,7 +319,7 @@ Never:
 
 ## Success criteria
 
-1. On dev, Nic loads a rules-only bundle of a labs scheme and imports it into a similar dev scheme. He sees each unmapped question name and risk group, and Confirm stays blocked until each one is mapped or its rules are left out.
+1. On dev, Nic loads a rules-only bundle of a labs scheme and imports it into a similar dev scheme. He sees each unmapped question name and risk group, and `Confirm` stays blocked until each one is mapped or its rules are left out.
 2. The rules that equal a target rule are skipped by default. A paired rule with only parameter differences shows its diff, and Replace changes only those values. The read-back matches.
 3. Nic sets the priority of an added rule, and the read-back shows that priority. He updates a matched endorsement with other text, and the read-back matches the bundle.
 4. A second batch of the same bundle adds to the same target scheme.
