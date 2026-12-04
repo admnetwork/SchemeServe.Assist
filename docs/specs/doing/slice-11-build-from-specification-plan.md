@@ -434,6 +434,8 @@ Status: done. Merged to `main` on 2026-12-04.
 
 #### Task 20: The plan call
 
+Status: done. Merged to `main` on 2026-12-04. The plan call takes at most 300 sections for now, because the only proof of a strict enum on Workers AI is 9 to 86 ids. Task 23 sets the final value.
+
 **Description:** A Worker route and prompt. The model sees the section titles and the page titles of the reference set only. It returns pages, each with the sections it reads, through `response_format` with `strict: true` on GLM 5.3, at the model's default effort. Code checks that every section has a page or a reason. The route stores nothing and makes no SchemeServe call.
 
 **Acceptance criteria:**
@@ -474,6 +476,10 @@ Status: done. Merged to `main` on 2026-12-04.
 - [ ] Component tests with the fake AI.
 - [ ] Manual check: Nic builds a set from a synthetic specification on dev.
 
+**Notes from the Task 20 review:**
+- The plan call refuses a section title over 500 characters and a reference page title over 200 with a 400. A `#` heading has no length limit. Show that refusal clearly, or shorten the titles in the browser before the call.
+- A failed plan call gives 502 with the fixed text "The model call failed." and the Workers AI code. Show the code.
+
 **Dependencies:** Task 21, Task 15.
 **Files likely touched:** `src/ui/build/BuildPanel.tsx`, `src/ui/build/SpecPlan.tsx`, their tests.
 **Estimated scope:** M.
@@ -488,6 +494,8 @@ Status: done. Merged to `main` on 2026-12-04.
 
 **Verification:**
 - [ ] The results file and Nic's gate number.
+
+**Note from the Task 20 review:** run the plan call on the largest real specification. Record the section count, the size of the schema, and the call time. Set `MAX_PLAN_SECTIONS` from that result.
 
 **Dependencies:** Task 18, Task 21.
 **Files likely touched:** `docs/model-results.md`.
