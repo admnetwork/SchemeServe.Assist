@@ -78,7 +78,7 @@ Tasks 2, 3, 11, 12, and 13 do not depend on Part A, so they can run in any order
 
 #### Task 1: Dev probes of the three new write routes
 
-Status: done. Branch `docs/slice-10-t1-probes` at `d921c72`, merged to `main` on 2026-12-04. Nic's manual check is still open. Nic runs the probes on dev and records the results under "Found in the probes".
+Status: done. Branch `docs/slice-10-t1-probes` at `d921c72`, merged to `main` on 2026-12-04. Nic decided on 2026-12-04 not to run the probes. See "Found in the probes".
 
 **Description:** A probe sheet that Nic runs on dev, in Postman or the browser console. An agent writes the sheet and never sends a call. The sheet gives each request body and what each result proves. Nic records each result in this plan.
 
@@ -229,6 +229,8 @@ Status: done. Branch `feat/slice-10-t4-target-scheme` at `8208a92`, merged to `m
 
 #### Task 8: Replace a paired rule
 
+Status: blocked on Core R2 (Nic, 2026-12-04). The probes are not run. The Core source shows that probe 1 fails: on the read, the parameters of a condition are a lazy query and not a list, so a JSON Patch cannot step into `/conditions/{i}/parameters/{j}` (`RulesData.cs:257-265`), and the save enumerates the query again (`RulesData.cs:67-78`, `:197-212`). Replace waits for R2. Nic adds this case to the R2 request. Task 7 still gives skip and priority.
+
 **Description:** The person can pair a source rule with a target rule and choose Replace. Replace is on only when the two have the same conditions and actions, of the same types and in the same order, and equal row fields. Otherwise the reason names R2 or each differing field. The proposal shows each changed value, before from the target and after from the bundle. The step sends `PATCH /rules/{id}` with `replace` operations on the changed parameter values only, in the path form that probe 1 proved. It reads back the rule and compares every value. A failure after the send is "outcome unknown", with no retry.
 
 **Acceptance criteria:**
@@ -241,7 +243,7 @@ Status: done. Branch `feat/slice-10-t4-target-scheme` at `8208a92`, merged to `m
 - [ ] Tests: `rule-match.test.ts`, `allowlist.test.ts`, `import-steps.test.ts`.
 - [ ] Manual check: Nic replaces a dev rule whose test value differs from the bundle, and reads it in the rules view.
 
-**Dependencies:** Task 1, Task 7. Task 1 gives probe 1.
+**Dependencies:** Core R2, Task 7.
 **Files likely touched:** `src/client/rules.ts`, `src/client/allowlist.ts`, `src/domain/bundle/rule-match.ts`, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/RuleMatchReview.tsx`, tests.
 **Estimated scope:** M.
 
@@ -254,12 +256,14 @@ Status: done. Branch `feat/slice-10-t4-target-scheme` at `8208a92`, merged to `m
 - [ ] The patch never names `identifier`, `insurerId`, or `schemeId`. A test proves it.
 - [ ] The proposal shows the count of target rules that name the endorsement.
 - [ ] The read-back fails the step on any difference in the three fields.
+- [ ] A held endorsement whose identifier and insurer equal those of a target endorsement maps to that target endorsement (spec Part A, point 2). Without this, the endorsement step of an existing-scheme import stops. Task 4 did not build it. `TargetItem.title` comes from this target read (Task 2).
+- [ ] The step sends `Content-Type: application/json`. On a 400 or 415 that names the body or the media type, the step fails with Core's answer and names the content type. It sends nothing again.
 
 **Verification:**
 - [ ] Tests: `endorsement-update.test.ts`, `allowlist.test.ts`, `import-steps.test.ts`.
 - [ ] Manual check: Nic updates a dev endorsement whose body differs from the bundle.
 
-**Dependencies:** Task 1, Task 4. Task 1 gives probe 4.
+**Dependencies:** Task 4.
 **Files likely touched:** `src/domain/bundle/endorsement-update.ts` (new), `src/client/library.ts`, `src/client/allowlist.ts`, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/ImportProposal.tsx`, tests.
 **Estimated scope:** M.
 
@@ -278,12 +282,15 @@ Status: done. Branch `feat/slice-10-t4-target-scheme` at `8208a92`, merged to `m
 - [ ] A body at or under the limit uses `POST /datalookups`. A body over it uses the file route. A test covers each side of the limit.
 - [ ] The retry runs only on the "not finished" answer. Any other failure follows the slice 7 rules.
 - [ ] The upload body is the same create body that `POST /datalookups` would get, with every lookup id remapped.
+- [ ] The upload is a raw body with the file name in a `file-name` header and `Content-Type: application/octet-stream`, as `documents.ts` sends it (`FileUploadsController.cs:37-64`). It is not a multipart form.
+- [ ] The retry waits between tries. Core checks the status 10 times with no wait (`DataLookupService.cs:49-73`).
+- [ ] The read-back compares the row count with the bundle. Core drops a row that has fewer items than columns and says nothing (`DataLookupDb.cs:352-361`), so a short count fails the step and names the count.
 
 **Verification:**
 - [ ] Tests: `allowlist.test.ts`, `import-steps.test.ts`, the export panel test.
 - [ ] Manual check: Nic imports a lookup above 30 MB on dev.
 
-**Dependencies:** Task 1. Task 1 gives probe 3.
+**Dependencies:** None.
 **Files likely touched:** `src/client/data-lookups.ts`, `src/client/allowlist.ts`, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/ExportPanel.tsx`, tests.
 **Estimated scope:** M.
 
@@ -383,7 +390,14 @@ Status: done. Branch `feat/slice-10-t13-template-type` at `15fc6db`, merged to `
 
 ## Found in the probes
 
-Nic records the result of each probe of Task 1 here.
+Nic's decision of 2026-12-04: nobody runs the probes in Postman. ss-query sends GET requests only, so an agent cannot run them either.
+
+- Probe 1 (rule parameter PATCH): not run. The Core source shows that it fails. Task 8 is blocked on R2.
+- Probe 2 (`/enabled`): not run. It only confirms R2, which the source already shows.
+- Probe 3 (upload, then `fromfile`): replaced by Nic's first UI use of Task 10 on a dev test scheme. Task 10 builds the checks of the probe sheet into the step.
+- Probe 4 (endorsement PATCH): replaced by Nic's first UI use of Task 9 on a dev test scheme. Core writes the row (`EndorsementLibsData.cs:67-71`).
+
+The probe sheet stays in `slice-10-probes.md` as the record of what each route should do.
 
 ## Risks and mitigations
 
