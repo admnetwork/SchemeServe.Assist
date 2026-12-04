@@ -157,7 +157,8 @@ export const PERMITTED_MULTI_PAGE_CHILDREN: readonly ControlType[] = [
 
 // The column types that need more than a type change, so Assist refuses a column type change to them (slice 2a Task 4).
 // Source: ../SchemeServe.Core at 96789ef9a. QCT is QSA/Models/SchemeServeObjects/QuestionControlTypes.cs.
-// - Composite types: Core adds the name "<column>_<suffix>" for each part (QuestionSetsService.cs:446-456). DvlaLookup
+// - Composite types: Core reserves the name "<column>_<suffix>" for each part, and its save check refuses another name
+//   that is the same (QuestionSetsService.cs:446-456). DvlaLookup
 //   (QCT:163-186), EmployersReferenceNumber (QCT:188-197), and Address (QCT:199-211).
 // - Types that need a setting outside the question set. ePostcode_Address_Lookup (QCT:365) needs the address provider
 //   setting of the scheme or the site (SchemeServe.DataRequestsApi/BLL/Addresses/AddressesService.cs:125-157).

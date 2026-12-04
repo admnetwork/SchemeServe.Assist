@@ -1,4 +1,5 @@
 import type { ApplyProblem } from "../domain/change/apply";
+import { compositeSuffixes } from "../domain/question-set/control-types";
 
 // The reason in plain words for each problem that applyChange finds. The reason names identifiers from the parsed
 // change only, such as a form name, a page id, an option key, a risk group name, or an insurer name, because they help
@@ -128,6 +129,11 @@ export function problemText(problem: ApplyProblem): string {
       return `SchemeServe does not permit a ${shown(problem.controlType)} column in a ${shown(problem.parentType)} question, so the column ${columnName(problem)} cannot change to it.`;
     case "column-type-needs-setup":
       return `Assist cannot change the column ${columnName(problem)} to ${shown(problem.controlType)}. That type needs more than a type change: SchemeServe adds a name for each of its parts, or it needs a setting that Assist cannot make.`;
+    case "column-composite-type-change": {
+      const part = compositeSuffixes(problem.controlType)[0];
+      const example = part === undefined ? "" : `, such as ${columnName(problem)}_${part}`;
+      return `Assist cannot change the column ${columnName(problem)} from ${shown(problem.controlType)} to another type. SchemeServe reserves a name for each part of the column${example}, and triggers or rules may still use those names.`;
+    }
     case "column-text-no-form-name":
       return `A column of the question ${shown(problem.formName)} has no form name. SchemeServe takes the column text as its name, so a change of the text would rename the column.`;
     case "apply-failed":

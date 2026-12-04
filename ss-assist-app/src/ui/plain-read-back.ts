@@ -45,7 +45,8 @@ export function readBackFieldLabel(display: string, set: QuestionSet): string {
   out.push(question ? questionName(question, second) : second);
   const column = /^columns\[(.*)\](?: \/ (.+))?$/.exec(parts.slice(2).join(" / "));
   if (column) {
-    out.push(`Column ${column[1]}`);
+    // displayOf writes "null" for a column with no form name.
+    out.push(column[1] === "null" ? "Column with no form name" : `Column ${column[1]}`);
     const field = column[2];
     if (field !== undefined) out.push(field === "text" ? "Text" : (FIELD_LABELS[field] ?? "Another setting"));
     return out.join(" / ");

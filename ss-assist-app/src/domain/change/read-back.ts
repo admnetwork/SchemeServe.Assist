@@ -316,6 +316,11 @@ function readsAsFileLookup(sent: TableColumn): boolean {
   return typeof id === "string" && id !== "" && (/^[0-9]/.test(id) || id.includes(DATALOOKUP_PREFIX));
 }
 
+// The lookup id that the read gives a column that readsAsFileLookup: the sent id with the prefix removed (TP:428).
+function readLookupId(sent: TableColumn): string | undefined {
+  return typeof sent.fileLookup === "string" ? sent.fileLookup.replaceAll(DATALOOKUP_PREFIX, "") : undefined;
+}
+
 function columnFieldPasses(field: string, sent: TableColumn, back: TableColumn, index: number, before: unknown, after: unknown): boolean {
   switch (field) {
     case "formName":
@@ -326,9 +331,9 @@ function columnFieldPasses(field: string, sent: TableColumn, back: TableColumn, 
       return typeof before === "string" && after === htmlDecode(before);
     // Save: a YesNo column is written as Radio, and a YesNoDropDown column as DropDown, with the options Yes and No
     // (SER:1155-1169). Read: the same change (SER:744-758). So the read type passes only with exactly those options.
-    // A column lookup reads back as the type FileLookup. See readsAsFileLookup.
+    // A column lookup reads back as the type FileLookup, with the lookup id of the sent column. See readsAsFileLookup.
     case "controlType": {
-      if (readsAsFileLookup(sent) && after === "FileLookup") return true;
+      if (readsAsFileLookup(sent) && after === "FileLookup" && back.fileLookup === readLookupId(sent)) return true;
       const sentType = parseControlType(sent.controlType);
       return isYesNo(sentType) && sameJson(back.options, YES_NO) && after === readType(sentType);
     }
@@ -339,7 +344,7 @@ function columnFieldPasses(field: string, sent: TableColumn, back: TableColumn, 
       return isYesNo(parseControlType(sent.controlType)) && sameJson(after, YES_NO);
     // Read: the prefix is removed from the lookup id (TP:428).
     case "fileLookup":
-      return typeof before === "string" && before.includes(DATALOOKUP_PREFIX) && after === before.replaceAll(DATALOOKUP_PREFIX, "");
+      return typeof before === "string" && before.includes(DATALOOKUP_PREFIX) && after === readLookupId(sent);
     // Read: the empty list of upload types joins to "" (SER:770).
     case "uploadTypes":
       return (before === undefined || before === null) && after === "";
