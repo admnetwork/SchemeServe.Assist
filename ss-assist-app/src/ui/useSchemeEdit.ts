@@ -9,6 +9,7 @@ import type { Issue, Method, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 import { droppedText, holdDecision, ORDER_NOTE_ID, ORDER_TEXT, orderNote, runDecision, type RunDecision } from "./change-order";
+import { markChange, planChanges, type PlannedChanges } from "./planned-changes";
 import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
 import type { ConfirmRun, RunCleanup, StepFn } from "./useConfirm";
@@ -181,6 +182,8 @@ type Queue = {
   saving: boolean;
   // The coverage of the request kind, for each later proposal of the request.
   coverage?: RequestCoverage;
+  // The list of planned changes, with change n marked as the current change.
+  planned?: PlannedChanges;
 };
 
 // What one proposal of a scheme edit needs to be built and shown.
@@ -202,6 +205,9 @@ type Present = {
   // The coverage of the request kind. Code finds it once for each request, from the set that the request read and
   // every change of the reply. Absent when the request names no kind.
   coverage?: RequestCoverage;
+  // The list of all changes of the request (plan Task 6). Code works out the values once for each request, from the set
+  // that the request read. Each change before this one carries its state. Absent for a request with one change.
+  planned?: PlannedChanges;
 };
 
 type SchemeEditOptions = {
@@ -307,6 +313,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(input.coverage ? { coverage: input.coverage } : {}),
       });
       const { contextNotes, plain, newSet, coverage } = built;
+      // The list marks this change as current, with the values of this proposal.
+      const planned = input.planned ? markChange(input.planned, n, "current", plain?.change, change ?? undefined) : undefined;
       // A proposal outside the contract never shows as a proposal.
       const shape = validateProposal(built.proposal).find((issue) => issue.id === "validate:shape");
       if (shape) {
@@ -337,6 +345,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         contextNotes,
         plain,
         ...(coverage ? { coverage } : {}),
+        ...(planned ? { planned } : {}),
       });
       if (number === undefined) {
         stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);
@@ -352,7 +361,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         // The change needs no save, so the open base is still the saved set. The next change applies to it now.
         say("assist", ORDER_TEXT.noSave(n, of));
         const [next, ...after] = rest;
-        return { ...input, change: next ?? null, n: n + 1, rest: after, afterSave: false };
+        return {
+          ...input,
+          change: next ?? null,
+          n: n + 1,
+          rest: after,
+          afterSave: false,
+          ...(planned ? { planned: markChange(planned, n, "no-save") } : {}),
+        };
       }
       // The later changes wait for the Confirm of this proposal and a save that passes.
       queues.current.set(id, {
@@ -367,6 +383,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         base: used,
         saving: false,
         ...(input.coverage ? { coverage: input.coverage } : {}),
+        ...(planned ? { planned } : {}),
       });
       return undefined;
     },
@@ -472,6 +489,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // The view is built here, once, from the base that the request read, so later proposals show the same page names.
       const statement = planCoverage(base.set, text, changes);
       const coverage = statement ? requestCoverage(statement, base.set) : undefined;
+      // The list of planned changes is built here, once, from the same set. It is read-only.
+      const planned = planChanges(base, changes);
       // Proposal 1 holds change 1 on the open base. The other changes wait for its save.
       present({
         request: text,
@@ -487,6 +506,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         rest: changes.slice(1),
         afterSave: true,
         ...(coverage ? { coverage } : {}),
+        ...(planned ? { planned } : {}),
       });
     },
     [session, fetch, openBase, isOpenBase, begin, stop, say, setDraft, present],
@@ -628,6 +648,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         rest,
         afterSave: true,
         ...(queue.coverage ? { coverage: queue.coverage } : {}),
+        // The save of change n passed its read-back.
+        ...(queue.planned ? { planned: markChange(queue.planned, n, "saved") } : {}),
       });
     },
     [session, isOpenBase, baseReason, say, present],

@@ -1,5 +1,7 @@
 import type { Step, StepResult, StepState } from "../domain/proposal";
+import { useId } from "react";
 import type { PlainChange, PlainItem, PlainRow } from "./plain-change";
+import { PLANNED_STATE_LABEL, PLANNED_TEXT, plannedGroups, type PlannedChange, type PlannedChanges } from "./planned-changes";
 
 // The parts of a scheme-edit proposal in plain words, as design A02, A04, A09, A10, and B02 show them.
 // Proposal.tsx places them. Each text comes from the record or from code, never from model text, except the reason
@@ -162,5 +164,59 @@ export function AssistSays({ text }: { text: string }) {
       </span>
       <p className="assist-says__text">{text}</p>
     </div>
+  );
+}
+
+// One change of the list of planned changes: a row that opens to show its change cards. It has no control that writes.
+function PlannedRow({ change, of }: { change: PlannedChange; of: number }) {
+  const place = `Change ${change.n} of ${of}`;
+  return (
+    <li className={`planned-change planned-change--${change.state}`} aria-label={`${place}: ${change.summary}`}>
+      <details className="planned-change__details">
+        <summary className="planned-change__summary">
+          <span className="planned-change__n">{place}</span> <span className="planned-change__text">{change.summary}</span>{" "}
+          <span className={`state-label state-label--planned-${change.state}`}>{PLANNED_STATE_LABEL[change.state]}</span>
+        </summary>
+        {change.note !== undefined && <p className="plain-change__text">{change.note}</p>}
+        {change.items.length > 0 ? (
+          <ul className="plain-change__items">
+            {change.items.map((item, index) => (
+              <ChangeCard key={index} item={item} />
+            ))}
+          </ul>
+        ) : (
+          change.note === undefined && <p className="plain-change__text">{PLANNED_TEXT.noValues}</p>
+        )}
+      </details>
+    </li>
+  );
+}
+
+// The list of planned changes of a request with more than one change (slice 2a Task 6): every change, grouped by
+// page, with its state. It is read-only. Confirm in the Confirm box writes only the current change.
+export function PlannedChangesSection({ list }: { list: PlannedChanges }) {
+  const headingId = useId();
+  const groups = plannedGroups(list);
+  const anyPlanned = list.changes.some((change) => change.state === "planned");
+  return (
+    <section className="planned" aria-labelledby={headingId}>
+      <h3 id={headingId} className="planned__title">
+        {PLANNED_TEXT.title}
+      </h3>
+      <p className="proposal-part__text">{PLANNED_TEXT.intro(list.of)}</p>
+      {anyPlanned && <p className="proposal-part__text">{PLANNED_TEXT.planNote}</p>}
+      <ul className="planned__pages">
+        {groups.map((group, index) => (
+          <li key={index} className="planned__page">
+            <h4 className="planned__page-name">{group.page}</h4>
+            <ul className="planned__changes" aria-label={group.page}>
+              {group.changes.map((change) => (
+                <PlannedRow key={change.n} change={change} of={list.of} />
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

@@ -14,10 +14,12 @@ import { StepDiff, Value } from "./StepDiff";
 import { isStepIncluded, type PlainCoverage, type PlainCoverageGroup, type PlainEdit } from "./scheme-edit-proposal";
 import { insurerLabel } from "./plain-values";
 import { changeCount } from "./plain-change";
+import type { PlannedChanges } from "./planned-changes";
 import {
   AssistSays,
   ChangeTiles,
   PlainChangeList,
+  PlannedChangesSection,
   PUBLISH_AFTER_SAVE,
   PUBLISH_ORDER,
   publishText,
@@ -59,6 +61,9 @@ type ProposalViewProps = {
   plain?: PlainEdit;
   // The coverage of the request kind of a scheme edit. Absent when the request names no kind.
   coverage?: PlainCoverage;
+  // The list of planned changes of a scheme edit with more than one change. Part 3 shows it above the current change.
+  // It is read-only.
+  planned?: PlannedChanges;
   // The plain label of a read-back field. Only a scheme edit gives one.
   fieldLabel?: (field: string) => string;
   // What the write does, in the Confirm box. A status change gives it (artboards C04 and C05).
@@ -351,6 +356,7 @@ export function ProposalView({
   waitReason,
   plain,
   coverage,
+  planned,
   fieldLabel,
   confirmText,
   consequences,
@@ -481,6 +487,7 @@ export function ProposalView({
       </Part>
 
       <Part n={3} title="Change" subtitle={plain && result ? "what was signed off" : "the exact thing to sign off"}>
+        {planned && <PlannedChangesSection list={planned} />}
         {live ? (
           <LiveChange />
         ) : (

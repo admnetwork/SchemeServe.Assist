@@ -6,6 +6,7 @@ import type { Issue, Method, Proposal, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 import type { PlainCoverage, PlainEdit } from "./scheme-edit-proposal";
+import type { PlannedChanges } from "./planned-changes";
 
 // The echo loop of slice 0. The state lives in memory only. Nothing here writes to browser storage.
 // Workspace mounts the composer again when the width crosses 1100, so the draft lives here and not in the composer.
@@ -61,6 +62,8 @@ export type SessionProposal = {
   plain?: PlainEdit;
   // The coverage of the request kind of a scheme edit, in plain words. In memory only.
   coverage?: PlainCoverage;
+  // The list of planned changes of a scheme edit with more than one change. In memory only.
+  planned?: PlannedChanges;
 };
 
 // The open scheme of an open-scheme proposal, or of the open that a scheme edit used. insurerIds holds the insurers list of the scheme record
