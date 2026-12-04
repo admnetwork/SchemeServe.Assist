@@ -160,6 +160,23 @@ describe("ratingCsvItems", () => {
     ]);
   });
 
+  it("skips spaces and control characters at the start of an unquoted cell, as the engine does", () => {
+    const csv = ['SetRate, SetFeeFromLookup:Q_Key|Synth Fees,\t"AnswerLookup:Q_Key|Synth Answer"', "1,  Q_Fee|Fee, D"].join("\n");
+    expect(ratingCsvItems(csv)).toEqual([
+      { name: "SetRate", parameter: null, value: "1" },
+      { name: "SetFeeFromLookup", parameter: "Q_Key|Synth Fees", value: "Q_Fee|Fee" },
+      { name: "AnswerLookup", parameter: "Q_Key|Synth Answer", value: "D" },
+    ]);
+  });
+
+  it("drops a row whose first cell is empty, as the engine does", () => {
+    const csv = ['"SetRate","SetFeeFromLookup:Q_Key|Synth Fees"', '"","Q_Fee|Fee"', ',Q_Fee|Other', '"2","Q_Fee|Kept"'].join("\n");
+    expect(ratingCsvItems(csv)).toEqual([
+      { name: "SetRate", parameter: null, value: "2" },
+      { name: "SetFeeFromLookup", parameter: "Q_Key|Synth Fees", value: "Q_Fee|Kept" },
+    ]);
+  });
+
   it("gives no item for a table with a header and no rows", () => {
     expect(ratingCsvItems('"SetRateFromLookup:Q_Key|Synth Header Only"\n')).toEqual([]);
   });
