@@ -7,7 +7,7 @@ import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS } from "../../domain/bundle/import-plan";
 import { addEntry, emptyImportMap, entryOf, importMapFile, parseImportMap, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
-import { existingTargetEntry } from "../../domain/bundle/target-scheme";
+import { existingTargetEntry, TARGET_TEXT } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
 import { importRuns } from "./import-steps";
@@ -188,6 +188,19 @@ describe("importRuns: a rules-only bundle into an existing scheme", () => {
     expect(entryOf(done.map, mappingKey("rule", 49))?.how).toBe("created");
   });
 
+  // Review O-a: the plan blocks such a rule. The step refuses it again, in case a plan reaches the run without the block.
+  it("refuses a rule whose insurer is not on the scheme, with no create, even when the plan did not block it", async () => {
+    const core = fakeCore();
+    const built = setup([RULE_48], undefined);
+    expect(built.plan.later?.insurers).toEqual([7 + OFFSET]);
+    // The plan changed by hand: the scheme has insurer 1050 only, so insurer 1007 of rule 48 is not on it.
+    const plan = { ...built.plan, later: { ...built.plan.later!, insurers: [50 + OFFSET] } };
+    const { result } = await run(core, { ...built, plan }, emptyImportMap(MANIFEST_RULES.bundleId, "dev"));
+    expect(result.steps.map(({ state }) => state)).toEqual(["failed"]);
+    expect(result.steps[0].message).toContain(TARGET_TEXT.ruleInsurerOff("rule 48", 7 + OFFSET, TARGET_SCHEME_ID));
+    expect(core.posts.filter(({ path }) => path === "/rules/")).toEqual([]);
+  });
+
   it("refuses to run when the map names another scheme for the bundle", () => {
     const core = fakeCore();
     const plan = setup([RULE_48], undefined);
@@ -245,6 +258,7 @@ describe("importRuns: an endorsement under a new insurer, into an existing schem
     const insurerId = entryOf(map, key9)?.targetId;
     expect(core.posts.map(({ path }) => path)).toEqual(["/insurers/", "/endorsements/"]);
     expect(core.posts[1].body).toMatchObject({ schemeId: TARGET_SCHEME_ID, insurerId, identifier: "END2" });
+    for (const id of [9, 22, 501]) expect(numbersOf(core.posts[1].body)).not.toContain(String(id));
     expect(core.methods.every((method) => method === "GET" || method === "POST")).toBe(true);
     expect(core.schemes.get(TARGET_SCHEME_ID)?.insurers).toEqual([7 + OFFSET]);
   });
@@ -257,5 +271,6 @@ describe("importRuns: an endorsement under a new insurer, into an existing schem
     const { result } = await run(core, built, emptyImportMap(MANIFEST_END.bundleId, "dev"));
     expect(result.steps.map(({ state }) => state)).toEqual(["done"]);
     expect(core.posts[0].body).toMatchObject({ schemeId: TARGET_SCHEME_ID, insurerId: 50 + OFFSET });
+    for (const id of [9, 22, 501]) expect(numbersOf(core.posts[0].body)).not.toContain(String(id));
   });
 });
