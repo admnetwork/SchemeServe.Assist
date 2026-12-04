@@ -311,6 +311,9 @@ type MapProps = {
   choices: ReadonlyMap<string, MappingChoice>;
   onMap: () => void;
   onChoose: (key: string, choice: MappingChoice | undefined) => void;
+  // Slice 2a Task 13: the edits that browser storage kept for this bundle, and the keep of each new edit.
+  keptEdits?: ImportEdits;
+  onEdits?: (edits: ImportEdits) => void;
 };
 
 // Slice 10 Task 3: the role check at load. `count` is the number of scheme settings that need the person's choice.
@@ -505,14 +508,40 @@ export type ImportPanelProps = {
   target?: Pick<TargetChooser, "search" | "read" | "find" | "readScheme"> & Partial<Pick<TargetChooser, "ruleReads" | "readRules">>;
 } & MapProps;
 
-export function ImportPanel({ environment, state, onLoad, mapping, review: given, choices, onMap, onChoose, accountId = "", onBuilt, runner, settingsReadable = false, onLoadMap, target }: ImportPanelProps) {
+export function ImportPanel({
+  environment,
+  state,
+  onLoad,
+  mapping,
+  review: given,
+  choices,
+  onMap,
+  onChoose,
+  accountId = "",
+  onBuilt,
+  runner,
+  settingsReadable = false,
+  onLoadMap,
+  target,
+  keptEdits,
+  onEdits,
+}: ImportPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const [over, setOver] = useState(false);
-  // The import proposal: shown after "Build the proposal", with the edits of the person. A new map drops both.
+  // The import proposal: shown after "Build the proposal", with the edits of the person. A new map drops both, and takes
+  // the kept edits of the bundle (slice 2a Task 13). Each edit goes to onEdits, so that browser storage keeps it.
   const [built, setBuilt] = useState(false);
-  const [edits, setEdits] = useState<ImportEdits>(NO_EDITS);
+  const [edits, setEditsState] = useState<ImportEdits>(keptEdits ?? NO_EDITS);
+  const kept = useRef(keptEdits);
+  kept.current = keptEdits;
+  const editsOut = useRef(onEdits);
+  editsOut.current = onEdits;
+  const setEdits = (next: ImportEdits) => {
+    setEditsState(next);
+    editsOut.current?.(next);
+  };
   // The import map when the person built the proposal (Task 12). The plan keeps it, so that the saves of a run do not
   // change the steps that the run shows.
   const [planMap, setPlanMap] = useState<ImportMap | undefined>(undefined);
@@ -523,7 +552,7 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: given
   const mapped = mapping.status === "ready" ? mapping.mappings : undefined;
   useEffect(() => {
     setBuilt(false);
-    setEdits(NO_EDITS);
+    setEditsState(kept.current ?? NO_EDITS);
     setPlanMap(undefined);
   }, [mapped]);
   useEffect(() => setOnlyLoaded(false), [state]);

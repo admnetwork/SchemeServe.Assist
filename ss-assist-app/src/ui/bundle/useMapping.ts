@@ -5,6 +5,8 @@ import { listDataLookups, readDataLookupColumns } from "../../client/data-lookup
 import { listAccountInsurers } from "../../client/insurers";
 import { pacedReads, ReadStoppedError } from "../../client/retry";
 import { StaleSessionError, type Session } from "../../client/session";
+import { fitImportChoices, forgetImportChoices, loadImportChoices, saveImportChoices, type ChoiceStorage } from "../../domain/bundle/import-choices";
+import { NO_EDITS, type ImportEdits } from "../../domain/bundle/import-plan";
 import {
   buildMappings,
   bundleRecords,
@@ -25,8 +27,11 @@ import { failureReason } from "../text";
 // The mapping review of an import, slice 7 Task 7. "Map to <env>" reads the insurers and the lookups of the target
 // account, and the columns of each target lookup that has the name of a held or a reference-only lookup. Each read is a GET
 // through the read queue (retry.ts). The review sends no write.
-// The mappings and the person's choices hold ids and names only. They stay in React state, and never go to the Worker
-// or to browser storage.
+// The mappings and the person's choices hold ids and names only. They never go to the Worker.
+// Slice 2a Task 13: the choices, and the edits of the proposal that the panel gives with keepEdits, stay in browser
+// storage by environment and bundle id (import-choices.ts). A map of the same bundle takes them back, without each one
+// that no longer fits. clear drops the review and keeps the stored choices. forget drops both: the import closed.
+// forgetKept removes the stored choices only: the import completed, and the review stays on show.
 
 export type MappingRead =
   | { status: "idle" }
@@ -34,7 +39,16 @@ export type MappingRead =
   | { status: "failed"; reason: string }
   | { status: "ready"; mappings: Mapping[]; target: MappingTarget; sources: Source[]; notRead: string[] };
 
-type MappingOptions = { session: Session; fetch: FetchLike; onSessionEnded: () => void };
+type MappingOptions = {
+  session: Session;
+  fetch: FetchLike;
+  onSessionEnded: () => void;
+  // Browser storage for the kept choices. Without it, the choices stay in React state only.
+  storage?: ChoiceStorage | null;
+};
+
+// The bundle and the environment of the review whose choices go to storage.
+type KeptScope = { bundleId: string; environment: EnvironmentName };
 
 export const MAPPING_TEXT = {
   sessionEnded: "The session ended before Assist read the target. Assist mapped nothing.",
@@ -47,11 +61,14 @@ function ended(kind: ApiFailureKind | "incomplete" | "stopped" | "bad-id"): bool
 
 type Outcome = MappingRead | { status: "session-ended" } | { status: "dropped" };
 
-export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
+export function useMapping({ session, fetch, onSessionEnded, storage = null }: MappingOptions) {
   const sessionApi = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const queue = useMemo(() => pacedReads(sessionApi), [sessionApi]);
   const [read, setRead] = useState<MappingRead>({ status: "idle" });
   const [choices, setChoices] = useState<ReadonlyMap<string, MappingChoice>>(new Map());
+  // The edits of the proposal that the panel keeps. Undefined until a map takes kept edits back or the panel keeps one.
+  const [keptEdits, setKeptEdits] = useState<ImportEdits | undefined>(undefined);
+  const [scope, setScope] = useState<KeptScope | undefined>(undefined);
   const latest = useRef(0);
   // The column reads in progress, by map and lookup id.
   const reading = useRef(new Set<string>());
@@ -144,6 +161,8 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
       const identity = session.identity;
       const current = () => mounted.current && request === latest.current && session.current() === identity;
       setChoices(new Map());
+      setKeptEdits(undefined);
+      setScope(undefined);
       // A column read of an earlier map no longer counts.
       reading.current.clear();
       setRead({ status: "reading" });
@@ -164,10 +183,19 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
         return undefined;
       }
       if (outcome.status === "dropped" || !current()) return undefined;
+      if (outcome.status === "ready") {
+        const stored = loadImportChoices(storage, manifest.bundleId, environment);
+        if (stored) {
+          const fitted = fitImportChoices(stored, outcome.mappings, outcome.target);
+          setChoices(fitted.choices);
+          setKeptEdits(fitted.edits);
+        }
+        setScope({ bundleId: manifest.bundleId, environment });
+      }
       setRead(outcome);
       return outcome;
     },
-    [session, run],
+    [session, run, storage],
   );
 
   // Set or clear the choice of one mapping.
@@ -180,12 +208,35 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
     });
   }, []);
 
-  // Drop the review and any read in progress.
+  // Keep the edits of the proposal with the choices.
+  const keepEdits = useCallback((edits: ImportEdits) => setKeptEdits(edits), []);
+
+  // Drop the review and any read in progress. The stored choices stay.
   const clear = useCallback(() => {
     latest.current += 1;
     setRead((previous) => (previous.status === "idle" ? previous : { status: "idle" }));
     setChoices(new Map());
+    setKeptEdits(undefined);
+    setScope(undefined);
   }, []);
+
+  // Remove the stored choices of the review. No later choice of this review goes to storage.
+  const forgetKept = useCallback(() => {
+    if (scope) forgetImportChoices(storage, scope.bundleId, scope.environment);
+    setScope(undefined);
+  }, [scope, storage]);
+
+  // The import closed: drop the review and the stored choices.
+  const forget = useCallback(() => {
+    forgetKept();
+    clear();
+  }, [forgetKept, clear]);
+
+  // Each change of the choices or the edits of the review goes to storage at once.
+  useEffect(() => {
+    if (!scope) return;
+    saveImportChoices(storage, scope.bundleId, scope.environment, { choices, edits: keptEdits ?? NO_EDITS });
+  }, [scope, storage, choices, keptEdits]);
 
   const review: MappingReview | undefined = useMemo(() => (read.status === "ready" ? reviewMappings(read.mappings, choices, read.target) : undefined), [read, choices]);
 
@@ -232,7 +283,7 @@ export function useMapping({ session, fetch, onSessionEnded }: MappingOptions) {
     }
   }, [review, read.status, session, queue, setColumns]);
 
-  return { read, review, choices, map, choose, clear };
+  return { read, review, choices, keptEdits, map, choose, keepEdits, clear, forget, forgetKept };
 }
 
 export type Mapper = ReturnType<typeof useMapping>;

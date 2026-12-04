@@ -55,6 +55,7 @@ import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import { RuleTest } from "./rules/RuleTest";
 import { RulesColumn } from "./rules/RulesColumn";
+import { importComplete } from "../domain/bundle/import-choices";
 import { incompleteImports } from "../domain/bundle/import-map";
 import { useRules } from "./rules/useRules";
 import { testChoices } from "./rules/rules-request";
@@ -217,11 +218,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only on dev, labs, and
   // beta, with no scheme open.
   const importer = useImport();
-  // The mapping review of the loaded bundle (slice 7 Task 7). It reads the target with GET only. The mappings and the
-  // choices hold ids and names, in its React state only.
-  const mapper = useMapping({ session, fetch, onSessionEnded });
-  // The run of the import proposal (slice 7 Task 10). Only its Confirm writes. It keeps the import map in browser
-  // storage, ids and names only.
+  // Browser storage of the import: the import map, and the kept choices of the mapping review. Ids, names, and scheme
+  // configuration only.
   const mapStorage = useMemo(() => {
     if (storage !== undefined) return storage;
     try {
@@ -230,6 +228,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       return null;
     }
   }, [storage]);
+  // The mapping review of the loaded bundle (slice 7 Task 7). It reads the target with GET only. The mappings and the
+  // choices hold ids and names. Slice 2a Task 13: the choices and the edits stay in browser storage until the import
+  // closes or completes.
+  const mapper = useMapping({ session, fetch, onSessionEnded, storage: mapStorage });
+  // The run of the import proposal (slice 7 Task 10). Only its Confirm writes. It keeps the import map in browser
+  // storage, ids and names only.
   const importRun = useImportRun({ session, fetch, confirmer, storage: mapStorage });
   // Slice 2a Task 16: each import of the open scheme on this environment that did not finish, from the import maps in
   // browser storage. The scan runs again for each open of the scheme and after each change of the import map in this
@@ -269,6 +273,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       clearTarget();
     }
   }, [importShown, clearImport, clearMapping, clearRun, clearTarget]);
+  // Slice 2a Task 13: a run that completes the import removes the kept choices. Each run counts once, so that a later
+  // map of a bundle keeps its choices while the result of an earlier run is still on show.
+  const forgetKeptChoices = mapper.forgetKept;
+  const runState = importRun.state;
+  const runMap = importRun.map;
+  const handledRun = useRef<unknown>(undefined);
+  useEffect(() => {
+    if (runState.status !== "finished" || handledRun.current === runState.run) return;
+    handledRun.current = runState.run;
+    if (importComplete(runState.run, runMap)) forgetKeptChoices();
+  }, [runState, runMap, forgetKeptChoices]);
   // The Client name tab of the find panel. The client names and the search text stay in its React state.
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
   // The tab of the find panel. It stays when the find panel shows again.
@@ -832,6 +847,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           });
         }}
         onChoose={mapper.choose}
+        {...(mapper.keptEdits ? { keptEdits: mapper.keptEdits } : {})}
+        onEdits={mapper.keepEdits}
         accountId={session.identity.accountId}
         onBuilt={(built) => loop.say("assist", proposalReply(built, environment))}
         runner={importRun}

@@ -147,7 +147,7 @@ describe("useMapping, the kept choices of an import", () => {
   }
 
   it("brings the choices and the edits back after a reload with the same bundle", async () => {
-    readColumns.mockImplementation(columnsOf);
+    readColumns.mockImplementation((_api, id) => columnsOf(id));
     const storage = fakeStorage();
     const first = await mapped(storage);
     const key = flood(first.result).key;
@@ -162,7 +162,7 @@ describe("useMapping, the kept choices of an import", () => {
   });
 
   it("does not bring the choices to another environment", async () => {
-    readColumns.mockImplementation(columnsOf);
+    readColumns.mockImplementation((_api, id) => columnsOf(id));
     const storage = fakeStorage();
     const first = await mapped(storage);
     act(() => first.result.current.choose(flood(first.result).key, { kind: "use", target: { id: 1003, name: "Synth Postcodes" } }));
@@ -172,7 +172,7 @@ describe("useMapping, the kept choices of an import", () => {
   });
 
   it("drops a kept choice whose target is gone, and does not apply it", async () => {
-    readColumns.mockImplementation(columnsOf);
+    readColumns.mockImplementation((_api, id) => columnsOf(id));
     const storage = fakeStorage();
     const first = await mapped(storage);
     const key = flood(first.result).key;
@@ -190,7 +190,7 @@ describe("useMapping, the kept choices of an import", () => {
   });
 
   it("keeps the stored choices when the review clears, and forgets them when the import closes", async () => {
-    readColumns.mockImplementation(columnsOf);
+    readColumns.mockImplementation((_api, id) => columnsOf(id));
     const storage = fakeStorage();
     const first = await mapped(storage);
     const stored = importChoicesStorageKey(first.manifest.bundleId, "dev");
@@ -209,7 +209,7 @@ describe("useMapping, the kept choices of an import", () => {
   });
 
   it("forgets the stored choices when the import completes, and keeps the review", async () => {
-    readColumns.mockImplementation(columnsOf);
+    readColumns.mockImplementation((_api, id) => columnsOf(id));
     const storage = fakeStorage();
     const first = await mapped(storage);
     const stored = importChoicesStorageKey(first.manifest.bundleId, "dev");
@@ -223,7 +223,7 @@ describe("useMapping, the kept choices of an import", () => {
   });
 
   it("maps as before when the storage throws or holds bad JSON", async () => {
-    readColumns.mockImplementation(columnsOf);
+    readColumns.mockImplementation((_api, id) => columnsOf(id));
     const throwing = {
       getItem: () => {
         throw new Error("denied");
