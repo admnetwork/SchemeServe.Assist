@@ -61,6 +61,7 @@ function panel({ manifest = WITH_SETTINGS, settingsReadable = false, ready = fal
       review={ready ? reviewOf([...RESOLVING]) : undefined}
       onMap={() => {}}
       onChoose={() => {}}
+      choices={new Map()}
       accountId={4471}
       settingsReadable={settingsReadable}
       {...(onBuilt ? { onBuilt } : {})}

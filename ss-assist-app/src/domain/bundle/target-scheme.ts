@@ -63,7 +63,7 @@ export const TARGET_TEXT = {
     `Assist did not create ${label}: its insurer ${insurerId} is not an insurer of scheme ${schemeId}, and Part A adds no insurer to an existing scheme. Map the insurer to an insurer of the scheme, or leave out the rule. Assist created no later rule of this step.`,
   notInPublished: "The published question set of the target scheme has no question of this name. Leave out each rule that tests it.",
   riskGroupNotMapped: (name: string) =>
-    `Needs risk group ${name}. An import into an existing scheme does not change its question set, and Assist does not map risk groups to the target scheme yet. The import leaves out this unit.`,
+    `Needs risk group ${name}. Assist has not read the risk groups of the target scheme. The import leaves out this unit.`,
 } as const;
 
 const SCHEME_KIND = "scheme";
@@ -231,7 +231,7 @@ export type ExistingNeedsUnit = { kind: UnitKind | string; insurers: readonly st
 //   the input (EndorsementsApi/BLL/EndorsementLibsService.cs:21-24), and the template create checks
 //   Insurers_PermittedAsync only (DocumentTemplatesApi/BLL/DocumentTemplateService.cs:47-50).
 // - A question name that a rule tests and that the published set of the target does not have. Task 5 adds its mapping.
-// Task 6 adds the risk groups here.
+// A risk group is not here: the mapping review maps it to a risk group of the target scheme (Task 6, risk-group-map.ts).
 export function existingNeedsOf(unit: ExistingNeedsUnit, body: unknown, input: ExistingNeedsInput): NeededId[] {
   if (unit.kind !== "rule") return [];
   const list: NeededId[] = [];

@@ -407,8 +407,11 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const removedKeys = new Set(plan.removedInsurers.map(({ key }) => key));
   // Slice 10 Task 12: an insurer of held templates is never on the scheme, and only templates keep it in a later batch.
   const templateInsurers = templateInsurerKeys(manifest);
+  // Slice 10 Task 6: in existing mode a matched risk group joins the map too. Its target id comes from the risk groups of
+  // the target scheme that Assist read in this session (risk-group-map.ts).
+  const matchedKind = (idKind: IdKind) => idKind === "insurer" || idKind === "lookup" || (idKind === "risk-group" && plan.later?.existing === true);
   for (const mapping of review.mappings) {
-    if (mapping.state !== "matched" || !mapping.target || (mapping.idKind !== "insurer" && mapping.idKind !== "lookup")) continue;
+    if (mapping.state !== "matched" || !mapping.target || !matchedKind(mapping.idKind)) continue;
     if (mapping.idKind === "insurer" && mapping.sourceId === 0) continue;
     // Slice 10: in existing mode a matched insurer that is not on the scheme joins the map too. Only an endorsement or a
     // template can use it: the plan blocks each rule whose insurer is not on the scheme (existingNeedsOf). Task 12: an

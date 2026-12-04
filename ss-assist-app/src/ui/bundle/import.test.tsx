@@ -391,6 +391,7 @@ describe("ImportPanel: the target of the import (slice 10 Task 4)", () => {
       review={reviewOf([...RESOLVING])}
       onMap={() => {}}
       onChoose={() => {}}
+      choices={new Map()}
       accountId={4471}
       runner={runner(map, forget as never) as never}
       target={target}

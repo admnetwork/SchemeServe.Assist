@@ -737,6 +737,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         }}
         mapping={mapRead}
         review={mapper.review}
+        choices={mapper.choices}
         onMap={() => {
           if (importState.status !== "checked" || !importState.check.manifest || importState.check.problems.length > 0) return;
           void mapper.map(importState.check.manifest, importState.files, environment).then((done) => {

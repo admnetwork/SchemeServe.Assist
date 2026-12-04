@@ -853,7 +853,7 @@
  },
  "task:slice-10-copy-gaps-plan.md#6": {
   "cardId": "2d739f0eff1a96c321561be2",
-  "column": null,
+  "column": "doing",
   "deps": [
    "task:slice-10-copy-gaps-plan.md#4"
   ],
