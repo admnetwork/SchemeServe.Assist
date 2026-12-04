@@ -221,6 +221,7 @@ The bundle and zip limits of slice 7 stay. A lookup part still splits by rows, a
    2. A token whose source id has a target id in the mapping, and that is whole in one XML text node, is mapped. The proposal shows each change before and after. The template step uploads the changed file.
    3. Any other token gets a warning that names the template, the token, and the reason. The file goes as it is.
    4. Code does not read DOC and PDF files. The proposal says that it did not check them.
+   5. On the first import into a new scheme, the target risk groups do not exist yet when the template step runs. Publish creates them later. So each risk-group token gets a warning by item 3. Existing mode, and a later batch after Publish, map these tokens.
 
 ## For every import
 

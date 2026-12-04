@@ -364,6 +364,8 @@ Status: done. Branch `feat/slice-10-t13-template-type` at `15fc6db`, merged to `
 
 #### Task 14: Source ids in template files
 
+Status: done. Branch `feat/slice-10-t14-template-ids` at `1ec9cbb`, merged to `main` on 2026-12-04. Nic's manual check is still open. Limit: on the first import into a new scheme, the template step comes before Publish, which creates the risk groups. So each risk-group token gets a warning, and the file goes with no change. The step order cannot change, because a question set can name a template id. The token mapping works in existing mode, and in a later batch after Publish. Follow-up: a step after Publish that uploads each such file again.
+
 **Description:** Code reads the text of each held DOCX file (its XML parts, through `fflate`) and each QSD file. It finds the id tokens that the slot code reads, such as `RISKGROUP_ID_<id>` and `Commission_<id>`. A token whose id has a target id, and that is whole in one XML text node, is mapped: the proposal shows the change, and the template step uploads the changed file. Any other token gets a warning that names the template, the token, and the reason. DOC and PDF files are not read, and the proposal says so.
 
 **Acceptance criteria:**
@@ -374,9 +376,9 @@ Status: done. Branch `feat/slice-10-t13-template-type` at `15fc6db`, merged to `
 
 **Verification:**
 - [ ] Tests: `template-ids.test.ts` with synthetic DOCX and QSD fixtures, `import-steps.test.ts`.
-- [ ] Manual check: Nic imports a DOCX template that holds a risk-group id, and opens the generated document.
+- [ ] Manual check: Nic imports, into an existing scheme, a DOCX template that holds a risk-group id. Then he opens the generated document.
 
-**Dependencies:** Task 6, for risk-group ids in existing mode. It works with slice 7 ids for a new scheme.
+**Dependencies:** Task 6, for risk-group ids in existing mode. For a new scheme, it maps the lookup and template ids of slice 7. It does not map risk-group ids on the first import (see Status).
 **Files likely touched:** `src/domain/bundle/template-ids.ts` (new), `src/domain/bundle/import-plan.ts`, `src/ui/bundle/import-steps.ts`, tests and fixtures.
 **Estimated scope:** M.
 
