@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { BLOCKED_UNITS, COLUMNS, extraRule, MANIFEST, OFFSET, RECORDS, RESOLVING, SCHEME_10A, SCHEME_FIELDS_10A, SCHEME_SETTINGS_10A, TARGET, TEMPLATE_31_BODY, TEMPLATE_BYTES } from "../../../test/import-plan";
-import { createApiClient } from "../../client/api";
+import { createApiClient, type ApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { addEntry, emptyImportMap, entryOf, importMapFile, isBatchDone, parseImportMap, type ImportMap } from "../../domain/bundle/import-map";
@@ -238,7 +238,7 @@ function setup(
   return { review, plan, proposal, manifest, records, target };
 }
 
-type RunOptions = { onMapSaved?: (map: ImportMap) => boolean; only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
+type RunOptions = { writes?: ApiClient; onMapSaved?: (map: ImportMap) => boolean; only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
 
 async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map: ImportMap = emptyImportMap(MANIFEST.bundleId, "dev"), options: RunOptions = {}) {
   const saved: ImportMap[] = [];
@@ -593,6 +593,24 @@ describe("importRuns: no second copy after an unknown outcome (review R1)", () =
     expect(step?.message).toMatch(/MB/);
     // The empty lookup reads once before its create, and Synth Rates once before. No read after the 413.
     expect(calls()).toBe(2);
+  });
+
+  it("fails, not created, when the client refuses the create as an auth route before the send, with no read after it", async () => {
+    const core = fakeCore();
+    // The client refuses an auth route before the send (client/api.ts). The insurer create path never is one, so a
+    // client that answers "auth-route" for it stands in for that refusal.
+    const writes = {
+      ...core.api,
+      post: (path: string, body?: unknown, options?: object) => (path === "/insurers" ? Promise.resolve({ ok: false, kind: "auth-route" }) : core.api.post(path, body, options as never)),
+    } as ApiClient;
+    const reads = () => core.fake.calls.filter(({ url, init }) => (init.method ?? "GET") === "GET" && new URL(url).pathname === "/insurers/").length;
+    const { stateOf } = await run(core, setup(), undefined, { writes });
+    const step = stateOf("insurers");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/It was not created\./);
+    expect(core.posts.filter(({ path }) => path === "/insurers/")).toHaveLength(0);
+    // The read by name before the create, and none after it.
+    expect(reads()).toBe(1);
   });
 
   it("fails, not created, on a 400 that Core gives before the create, with no read after it", async () => {
