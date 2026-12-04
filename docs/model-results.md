@@ -350,6 +350,24 @@ Slice 2a Task 2 sends the columns of each TableControl and MultiPage question to
 
 Each case group scores 100%. The columns add about 19,000 input tokens over the 71 calls.
 
+## E1 with the update-column op: 2026-12-04
+
+Slice 2a Task 3 adds the op `update-column`, prompt rules 29 to 31, and the permitted column types of each parent type. The cases did not change. Task 5 adds the column cases.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Prompt hash | `134edcf28c6cc0728487ae0df7b17f4b7973626ddeacfc5597afa0eef403f386` |
+| Cases | 71, the same as the run with hash `23e6f77e`. |
+| Raw results | `inputs/eval-runs/2026-12-04-e1-134edcf2/` |
+| Pacing | No 429 and no error occurred. |
+
+| Configuration | Complete | Valid | Target | After value | Median | Mean | p95 | Max | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 71/71 | 71/71 | 71/71 | 1,372 ms | 1,841 ms | 4,661 ms | 12,366 ms | 592,534 | 17,684 |
+
+Each case group scores 100%. The new rules add about 62,000 input tokens over the 71 calls.
+
 ## E3 run 1, one call for each case: 2026-11-27
 
 E3 measures the mapping of a synthetic broker submission to the answers of a scheme, and Clef's option for each misfit and each implicit gate. The cases and the scoring rules are in `ss-assist-app/eval/e3/README.md`.
