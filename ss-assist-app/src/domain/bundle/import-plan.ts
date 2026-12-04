@@ -1,6 +1,7 @@
 import type { CheckResult, Finding } from "../checks/types";
 import { ENVIRONMENTS, type EnvironmentName } from "../environments";
 import type { Destination, Issue, Proposal, RecordValues, Source, Step } from "../proposal";
+import { endorsementLabel } from "./endorsement-label";
 import { entryOf, type ImportMap } from "./import-map";
 import { firstSaveOf } from "./import-set";
 import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
@@ -227,7 +228,7 @@ function unitLabel(record: BundleRecord): string {
     case "page":
       return `Page ${textOf(value.name) ?? String(unit.sourceId)}`;
     case "endorsement":
-      return `Endorsement ${textOf(value.identifier) ?? String(unit.sourceId)}`;
+      return `Endorsement ${endorsementLabel(textOf(value.identifier) ?? String(unit.sourceId), value.title)}`;
     case "lookup":
       return `Lookup ${textOf(value.displayName) ?? String(unit.sourceId)}`;
     case "template":

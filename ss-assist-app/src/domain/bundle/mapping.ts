@@ -1,5 +1,6 @@
 import type { EnvironmentName } from "../environments";
 import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../rules/document-actions";
+import { endorsementRecordTitle } from "./endorsement-label";
 import { ENDORSEMENT_ACTIONS } from "./rules";
 import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "./scheme";
 import { CORE_SET_IDS } from "./slots";
@@ -32,7 +33,8 @@ import {
 // becomes insurer 0. Insurer 0 means any insurer and stays 0.
 // The review holds ids and names only. It sends nothing and writes nothing to browser storage.
 
-export type TargetItem = { id: number; name: string };
+// title: the title of a target endorsement, from the target read, for its label (endorsement-label.ts).
+export type TargetItem = { id: number; name: string; title?: string };
 
 // The id kinds whose target id equals the source id, by a recorded rule. This is the exception of rule 4 of "Id
 // switching, for every task": "unless the import map says that the target id is equal".
@@ -77,6 +79,8 @@ export type Mapping = {
   // Null for an item that the bundle names by name only, and for the ids that Core sets.
   sourceId: SourceId | null;
   name: string;
+  // The title of a held endorsement, from its record, for its label (endorsement-label.ts).
+  title?: string;
   state: MappingState;
   // The target item of a match.
   target?: TargetItem;
@@ -426,6 +430,10 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
 
   const heldColumns = heldLookupColumns(records);
   const heldRows = heldLookupRows(records);
+  const titles = new Map(records.flatMap((record) => {
+    const title = endorsementRecordTitle(record);
+    return title === undefined ? [] : [[mappingKey("endorsement", record.unit.sourceId), title] as const];
+  }));
   // A template id that import clears on every question that names it needs no mapping (unheld-templates.ts). The
   // proposal of the question set names it.
   const cleared = new Set(records.flatMap(({ cleared: fields }) => (fields ?? []).map(({ sourceId }) => mappingKey("template", sourceId))));
@@ -443,6 +451,7 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
       held: item.held,
       uses: uses.get(item.sourceId === null ? mappingKey(item.idKind, null, item.name) : mappingKey(item.idKind, item.sourceId)) ?? [],
       ...(item.insurer ? { insurer: item.insurer } : {}),
+      ...(titles.has(key) ? { title: titles.get(key) } : {}),
       ...(item.reference?.lookup ? { referenceOnly: item.reference.lookup } : {}),
     };
     if (item.idKind === "lookup" && item.sourceId !== null) {

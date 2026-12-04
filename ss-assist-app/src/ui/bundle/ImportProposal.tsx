@@ -90,6 +90,25 @@ function stepDetail(step: ImportStep): string | undefined {
   return parts.length > 0 ? parts.join(", ") : undefined;
 }
 
+// The endorsements of an endorsement step, each as "<identifier>: <title>" from the record (slice 10 Task 2). A step can
+// hold more than 1,000, so the list is closed at first.
+function EndorsementNames({ step }: { step: ImportStep }) {
+  const names = step.after && Array.isArray(step.after.endorsements) ? step.after.endorsements.map(String) : [];
+  if (names.length === 0) return null;
+  return (
+    <details className="export-list__details">
+      <summary>{`Show the ${plural(names.length, "endorsement", "endorsements")}`}</summary>
+      <ul className="mapping-list" aria-label={`Endorsements of step ${step.n}`}>
+        {names.map((name, index) => (
+          <li key={index} className="compare__note">
+            {name}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function toggle(list: readonly string[], key: string, on: boolean): string[] {
   return on ? [...list.filter((item) => item !== key), key] : list.filter((item) => item !== key);
 }
@@ -143,6 +162,7 @@ function StepRow({ step, edits, onEdit, scheme }: { step: ImportStep; edits: Imp
         </ul>
       )}
       {scheme && <SchemeValues scheme={scheme} />}
+      {step.kind === "endorsements" && <EndorsementNames step={step} />}
       {step.open.length > 0 && <p className="error">{`Needs a mapping: ${step.open.map(needText).join(", ")}.`}</p>}
       <div className="export-row">
         <input
