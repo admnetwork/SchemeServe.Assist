@@ -19,8 +19,9 @@ export const ORDER_TEXT = {
   nextNow: "This change needs no save, so Assist shows the next change now.",
   noneLater: "Assist does not make a proposal for the later changes. The conversation says why.",
   last: "This is the last change of your request.",
-  // detail is savedDetail of the change. Assist says the line only after the read-back of the save matches.
-  saved: (n: number, of: number, detail: string) => `Saved change ${n} of ${of}: ${detail}.`,
+  // proposal is the number of the proposal in the "This session" strip. detail is savedDetail of the change. Assist
+  // says the line only after the read-back of the save matches.
+  saved: (n: number, of: number, proposal: number, detail: string) => `Saved change ${n} of ${of} (proposal ${proposal}): ${detail}.`,
   from: (n: number, of: number) => `Assist made this change from the set that the save of change ${n - 1} of ${of} returned.`,
   fromSame: (n: number, of: number) => `Assist made this change from the same question set as change ${n - 1} of ${of}.`,
   noSave: (n: number, of: number) => `Change ${n} of ${of} needs no save, so Assist made a proposal for change ${n + 1} of ${of} from the same question set.`,
@@ -172,7 +173,9 @@ function itemDetail(page: string, item: PlainItem, change: OneChange | null, set
     return question ? `${head} on ${page}` : head;
   }
   const subject = column ? columnName(column, set) : item.subject;
-  const head = question ? `${subject} on ${page}` : item.action.endsWith(item.subject) ? pastAction(item.action) : `${pastAction(item.action)} ${item.subject}`;
+  // "Change the question set" holds its subject "The question set", so the subject does not show twice.
+  const named = item.action.toLowerCase().endsWith(item.subject.toLowerCase());
+  const head = question ? `${subject} on ${page}` : named ? pastAction(item.action) : `${pastAction(item.action)} ${item.subject}`;
   const [first, ...more] = item.rows;
   if (first) {
     const prefix = column ? `Column ${column.column}: ` : "";
@@ -181,7 +184,10 @@ function itemDetail(page: string, item: PlainItem, change: OneChange | null, set
   }
   const detail = item.details[0];
   if (!detail) return head;
-  return `${head}, ${detail.charAt(0).toLowerCase()}${detail.slice(1).replace(/\.$/, "")}`;
+  // A detail line describes a change still to apply, such as "The order of the options changes.". The saved line
+  // uses the past tense.
+  const past = detail.replace(/\.$/, "").replace(/ changes$/, " changed");
+  return `${head}, ${past.charAt(0).toLowerCase()}${past.slice(1)}`;
 }
 
 // What the saved line says about the change: the question or column, its label, the page, and the field change.
@@ -190,7 +196,7 @@ function itemDetail(page: string, item: PlainItem, change: OneChange | null, set
 export function savedDetail(input: { plain?: PlainChange; change: OneChange | null; set?: QuestionSet }): string {
   const cards = (input.plain?.groups ?? []).flatMap((group) => group.items.map((item) => ({ page: group.page, item })));
   const [first, ...more] = cards;
-  if (!first) return input.change ? changeName(input.change) : "no change to the question set";
+  if (!first) return input.change ? pastAction(changeName(input.change)) : "no change to the question set";
   const head = itemDetail(first.page, first.item, input.change, input.set);
   return more.length === 0 ? head : `${head}, and ${more.length} more ${more.length === 1 ? "change" : "changes"}`;
 }

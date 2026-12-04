@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { EnvironmentName } from "../client/environments";
 import { Greeting } from "./EmptyPanels";
 import { MethodBadge } from "./parts/MethodBadge";
@@ -33,10 +33,12 @@ function rowsOf(messages: readonly Message[]): Row[] {
     .map((message) => ({ message, older: message.fold === undefined ? [] : (older.get(message.fold) ?? []) }));
 }
 
-function Bubble({ message }: { message: Message }) {
+// folded is the fold button and the older lines of a history line. It shows below the speaker label.
+function Bubble({ message, folded }: { message: Message; folded?: ReactNode }) {
   return (
     <>
       <div className="message-bubble__speaker">{message.speaker === "you" ? "You" : "Assist"}</div>
+      {folded}
       <p className="message-bubble__text">{message.text}</p>
       {message.quote !== undefined && (
         <blockquote className="message-bubble__model-words" aria-label="The model's words">
@@ -54,6 +56,7 @@ function Bubble({ message }: { message: Message }) {
 // The older history lines of a request fold above its latest line. The person opens them with the button.
 export function Conversation({ environment, messages }: ConversationProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const baseId = useId();
   const toggle = (fold: string) =>
     setOpen((current) => {
       const next = new Set(current);
@@ -69,25 +72,36 @@ export function Conversation({ environment, messages }: ConversationProps) {
       {rowsOf(messages).map(({ message, older }) => {
         const fold = message.fold;
         const expanded = fold !== undefined && open.has(fold);
+        // A fold row keeps its key when a new line of the request arrives, so the focus on its button stays.
+        const key = fold === undefined ? `message:${message.id}` : `fold:${fold}`;
+        const olderId = `${baseId}-older-${message.id}`;
+        const folded =
+          fold !== undefined && older.length > 0 ? (
+            <>
+              <button
+                type="button"
+                className="message-bubble__fold"
+                aria-expanded={expanded}
+                aria-controls={expanded ? olderId : undefined}
+                onClick={() => toggle(fold)}
+              >
+                {expanded ? FOLD_TEXT.hide(older.length) : FOLD_TEXT.show(older.length)}
+              </button>
+              {/* The live log said each older line when it arrived, so it does not say them again when they open. */}
+              {expanded && (
+                <ol id={olderId} className="message-bubble__older" aria-label="Earlier saved changes" aria-live="off">
+                  {older.map((line) => (
+                    <li key={line.id}>
+                      <p className="message-bubble__text">{line.text}</p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </>
+          ) : undefined;
         return (
-          <li key={message.id} className={message.speaker === "you" ? "message-bubble message-bubble--you" : "message-bubble"}>
-            {fold !== undefined && older.length > 0 && (
-              <>
-                <button type="button" className="message-bubble__fold" aria-expanded={expanded} onClick={() => toggle(fold)}>
-                  {expanded ? FOLD_TEXT.hide(older.length) : FOLD_TEXT.show(older.length)}
-                </button>
-                {expanded && (
-                  <ol className="message-bubble__older" aria-label="Earlier saved changes">
-                    {older.map((line) => (
-                      <li key={line.id}>
-                        <p className="message-bubble__text">{line.text}</p>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </>
-            )}
-            <Bubble message={message} />
+          <li key={key} className={message.speaker === "you" ? "message-bubble message-bubble--you" : "message-bubble"}>
+            <Bubble message={message} folded={folded} />
           </li>
         );
       })}

@@ -183,11 +183,14 @@ type Queue = {
   coverage?: RequestCoverage;
   // The list of planned changes, with change n marked as the current change.
   planned?: PlannedChanges;
-  // What the saved line says about change n, from the plain words of its proposal (plan Task 7).
-  savedDetail: string;
-  // The fold key of the history lines of the request.
-  fold: string;
+  // The saved line of change n, said after its save passes the read-back.
+  line: SavedLine;
 };
+
+// The saved line of a change of a request with more than one change (plan Task 7). proposal is the number of its
+// proposal in the "This session" strip. detail comes from the plain words of the proposal, never from model text.
+// fold is the fold key of the history lines of the request.
+type SavedLine = { n: number; of: number; proposal: number; detail: string; fold: string };
 
 // What one proposal of a scheme edit needs to be built and shown.
 type Present = {
@@ -255,6 +258,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   // The queue of the later changes of a request, keyed by the id of the proposal whose save they wait for. In memory
   // only. It holds the changes and the bases, never a token.
   const queues = useRef(new Map<string, Queue>());
+  // The saved line of the last change of a request, keyed by the id of its proposal. It has no queue, but it gets a
+  // saved line after its save passes the read-back too. In memory only.
+  const lastLines = useRef(new Map<string, SavedLine>());
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const { begin, stop, add, say, setDraft } = loop;
   // The handler of the render now. A request that started in an earlier render reads the open scheme of now.
@@ -359,7 +365,18 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         return undefined;
       }
       if (newSet && steps > 0) pending.current.set(id, { base: used, newSet, ...(built.insurerCheck ? { insurerCheck: built.insurerCheck } : {}) });
-      if (rest.length === 0) return undefined;
+      // The plain words come from the diff of the set that the save writes, never from model text.
+      const line: SavedLine = {
+        n,
+        of,
+        proposal: number,
+        detail: savedDetail({ ...(plain ? { plain: plain.change } : {}), change, ...(newSet ? { set: newSet } : {}) }),
+        fold: input.fold,
+      };
+      if (rest.length === 0) {
+        if (of > 1 && decision.kind === "hold") lastLines.current.set(id, line);
+        return undefined;
+      }
       if (decision.kind === "drop") {
         say("assist", droppedText(decision.reason, n, of));
         return undefined;
@@ -390,9 +407,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         saving: false,
         ...(input.coverage ? { coverage: input.coverage } : {}),
         ...(planned ? { planned } : {}),
-        // The plain words come from the diff of the set that the save writes, never from model text.
-        savedDetail: savedDetail({ ...(plain ? { plain: plain.change } : {}), change, ...(newSet ? { set: newSet } : {}) }),
-        fold: input.fold,
+        line,
       });
       return undefined;
     },
@@ -599,11 +614,18 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   // drops the later changes too (runDecision).
   const afterRun = useCallback(
     async (id: string, run: ConfirmRun) => {
+      const save = run.result.steps.find((result) => result.n === 1);
+      const sayLine = (line: SavedLine) => say("assist", ORDER_TEXT.saved(line.n, line.of, line.proposal, line.detail), undefined, undefined, undefined, line.fold);
       const queue = queues.current.get(id);
-      if (!queue) return;
+      if (!queue) {
+        // The last change of a request. Its saved line has the same gate as the others: a save that is "done".
+        const last = lastLines.current.get(id);
+        lastLines.current.delete(id);
+        if (last && save?.state === "done") sayLine(last);
+        return;
+      }
       queues.current.delete(id);
       const { n, of } = queue;
-      const save = run.result.steps.find((result) => result.n === 1);
       const publish = run.result.steps.find((result) => result.n === 2);
       const next = queue.next;
       // The decision reads the open base now, each time that it runs.
@@ -619,7 +641,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
           of,
           publish,
         });
-      const savedLine = () => say("assist", ORDER_TEXT.saved(n, of, queue.savedDetail), undefined, undefined, undefined, queue.fold);
+      const savedLine = () => sayLine(queue.line);
       const drop = (decision: RunDecision) => {
         if (decision.kind !== "drop") return;
         // A save that passed says so first, so the person knows that change n is saved.
@@ -658,7 +680,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         of,
         rest,
         afterSave: true,
-        fold: queue.fold,
+        fold: queue.line.fold,
         ...(queue.coverage ? { coverage: queue.coverage } : {}),
         // The save of change n passed its read-back.
         ...(queue.planned ? { planned: markChange(queue.planned, n, "saved") } : {}),
