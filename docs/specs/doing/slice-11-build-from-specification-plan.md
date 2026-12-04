@@ -169,7 +169,7 @@ Status: done. Merged to `main` on 2026-12-04. The step reads the library at `Con
 
 **Note from the Task 3 review:** read the library again at `Confirm`, as the lost-save guard does. The review data can be stale.
 
-**Note from the Task 4 review:** the run lock is `assist.endorsement-load.<env>.<schemeId>`. The bundle import uses `assist.import-run.<env>.<bundleId>`. So a load in one tab and an import into the same scheme in another tab do not stop each other. Inside one tab, one run goes at a time. Decide whether both need one lock for each scheme. The load copies the failure text and the not-sent rule of `import-steps.ts`. Move both into one shared module after slice 10 merges.
+**Note from the Task 4 review:** the run lock is `assist.endorsement-load.<env>.<schemeId>`. The bundle import uses `assist.import-run.<env>.<bundleId>`. So a load in one tab and an import into the same scheme in another tab do not stop each other. Inside one tab, one run goes at a time. Decide whether both need one lock for each scheme. The load copies the failure text and the not-sent rule of `import-steps.ts`. Move both into one shared module after slice 10 merges. Done on 2026-12-04: `src/ui/step-failure.ts` now holds the failure text and the not-sent rule of the three step runners. The lock question stays open.
 
 **Dependencies:** Task 3.
 **Files likely touched:** `src/ui/build/endorsement-steps.ts`, `src/ui/build/EndorsementLoad.tsx`, their tests.
