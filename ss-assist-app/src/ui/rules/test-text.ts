@@ -10,10 +10,12 @@ export function evaluatedCount(coverage: Coverage): number {
   return coverage.fired + coverage.didNotFire;
 }
 
-// "Coverage: 38 of 44 rules evaluated. 6 not evaluated." A run that stopped also counts the question and the rest.
+// "Coverage: 44 rules apply to the test: 38 evaluated, 6 not evaluated." A run that stopped also counts the question
+// and the rest. The count names the rules that apply to the test, so it differs from the rule count of the Rules tab.
 export function coverageLine(coverage: Coverage): string {
   if (coverage.rules === 0) return "Coverage: no rule at this status applies to the test.";
-  let text = `Coverage: ${evaluatedCount(coverage)} of ${plural(coverage.rules, "rule", "rules")} evaluated. ${coverage.notEvaluated} not evaluated.`;
+  const apply = coverage.rules === 1 ? "1 rule applies" : `${coverage.rules} rules apply`;
+  let text = `Coverage: ${apply} to the test: ${evaluatedCount(coverage)} evaluated, ${coverage.notEvaluated} not evaluated.`;
   if (coverage.questions > 0) text += ` ${coverage.questions} ${coverage.questions === 1 ? "needs" : "need"} an answer.`;
   if (coverage.notReached > 0) text += ` ${coverage.notReached} not reached.`;
   return text;

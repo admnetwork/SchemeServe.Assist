@@ -38,6 +38,17 @@
   color: var(--text-strong);
 }
 
+/* The warning count in the summary of the Rules tab. It opens the Warnings tab. */
+.rules-tab__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-hover);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .rules-tab__hidden,
 .rules-tab__note {
   margin: 0;

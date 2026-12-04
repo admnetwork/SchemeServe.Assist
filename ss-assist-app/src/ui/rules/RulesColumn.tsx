@@ -14,7 +14,7 @@ import type { RulesComparison } from "./request-text";
 import { RuleMarksProvider, warningsLabel } from "./rule-marks";
 import { ruleMatchesSearch, RulesView } from "./RulesView";
 import type { RulesData } from "./useRules";
-import { WarningsTab, type FocusCheck } from "./WarningsTab";
+import { WarningsTab, type FocusCheck, type RuleCounts } from "./WarningsTab";
 
 // The rules view, artboard R01. It takes the proposal column when no proposal is open.
 // It has no parts 2, 3, or 4, so nothing looks like a sign-off. Design note "rulesview" in canvas.json.
@@ -39,14 +39,40 @@ export type RulesAction =
   | { seq: number; kind: "test" }
   | { seq: number; kind: "warnings"; checkId?: RuleCheckId };
 
-export function summaryLine(data: RulesData, warnings: number): string {
+// Slice 2a Task 17: each count says what it counts. The first count is every rule on the scheme, as in the reply
+// "I read 14 rules". The summary then says how many Assist did not read, and how many of the rest are switched on.
+export function summaryLine(data: RulesData): string {
   const summary = summarizeRules(data.rules);
-  const text =
-    `${plural(summary.rules, "rule", "rules")}: ${plural(summary.insurerScopes, "insurer scope", "insurer scopes")}, ` +
-    `${plural(summary.recordTypes, "record type", "record types")}, ${plural(summary.statuses, "status", "statuses")}. ` +
-    `${summary.switchedOff} switched off. ${warningsLabel(warnings)}.`;
   const notRead = data.problems.length;
-  return notRead === 0 ? text : `${text} ${plural(notRead, "rule", "rules")} not read.`;
+  const onOff = `${summary.rules - summary.switchedOff} switched on, ${summary.switchedOff} switched off.`;
+  const counts =
+    notRead === 0
+      ? `${plural(data.total, "rule", "rules")} on the scheme: ${onOff}`
+      : `${plural(data.total, "rule", "rules")} on the scheme, ${notRead} not read. Of the ${plural(summary.rules, "rule", "rules")} read: ${onOff}`;
+  return (
+    `${counts} They use ${plural(summary.insurerScopes, "insurer scope", "insurer scopes")}, ` +
+    `${plural(summary.recordTypes, "record type", "record types")}, and ${plural(summary.statuses, "status", "statuses")}.`
+  );
+}
+
+// The counts of the rules that the rule checks read (reading RULE_CHECKS_READ_ON_RULES) and do not read.
+export function checkedRules(data: RulesData): RuleCounts {
+  const off = data.rules.filter((rule) => !rule.enabled).length;
+  return { on: data.rules.length - off, off, notRead: data.problems.length };
+}
+
+// "The checks read the 11 switched-on rules and give 1 warning." The warning count opens the Warnings tab.
+function WarningsSummary({ on, warnings, onOpen }: { on: number; warnings: number; onOpen: () => void }) {
+  const label = warningsLabel(warnings);
+  return (
+    <p className="rules-tab__summary">
+      The checks read the {plural(on, "switched-on rule", "switched-on rules")} and give{" "}
+      <button type="button" className="rules-tab__link" aria-label={`${label}: open the Warnings tab`} onClick={onOpen}>
+        {label}
+      </button>
+      .
+    </p>
+  );
 }
 
 // Slice 2a Task 16: the note when the import map of this environment shows that an import of the open scheme did not
@@ -80,9 +106,11 @@ function RulesTab({
   onStateChange,
   comparison,
   incompleteImports,
+  onOpenWarnings,
 }: {
   data: RulesData;
   warnings: number;
+  onOpenWarnings: () => void;
   state: RulesViewState;
   onStateChange: (state: RulesViewState) => void;
   comparison?: ReactNode;
@@ -92,7 +120,8 @@ function RulesTab({
   return (
     <div className="rules-tab">
       <ImportNote imports={incompleteImports} />
-      <p className="rules-tab__summary">{summaryLine(data, warnings)}</p>
+      <p className="rules-tab__summary">{summaryLine(data)}</p>
+      <WarningsSummary on={checkedRules(data).on} warnings={warnings} onOpen={onOpenWarnings} />
       {formulas !== null && <p className="rules-tab__summary">{formulas}</p>}
       {comparison}
       <RulesView data={data} state={state} onStateChange={onStateChange} />
@@ -252,6 +281,8 @@ export function RulesColumn({
             id={`${baseId}-${item.id}`}
             aria-selected={tab === item.id}
             aria-controls={`${baseId}-${item.id}-panel`}
+            // The visible "Warnings, 4" starts the accessible name, and the name says what the 4 counts.
+            aria-label={item.id === "warnings" ? `${item.label}, ${warningsLabel(warnings)}` : undefined}
             className="rules-tabs__tab"
             onClick={() => {
               // A click on a tab ends the selection, so the old rule does not open again or take the focus.
@@ -271,6 +302,11 @@ export function RulesColumn({
               key={rulesMount}
               data={data}
               warnings={warnings}
+              onOpenWarnings={() => {
+                setSelectedRuleId(null);
+                setFocusCheck(undefined);
+                setTab("warnings");
+              }}
               state={view}
               onStateChange={changeView}
               incompleteImports={incompleteImports}
@@ -282,7 +318,7 @@ export function RulesColumn({
           {tab === "warnings" && (
             <>
               <ImportNote imports={incompleteImports} />
-              <WarningsTab results={results} onOpenRule={openRule} focusCheck={focusCheck} />
+              <WarningsTab results={results} rules={checkedRules(data)} onOpenRule={openRule} focusCheck={focusCheck} />
             </>
           )}
           {tab === "test" && test}
