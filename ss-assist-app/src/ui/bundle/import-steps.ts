@@ -1301,6 +1301,10 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (!Array.isArray(read)) return tally.outcome(read);
       onScheme = read;
     }
+    // Slice 10 Task 7: the rule match of the plan gives the priority of each added rule. The person saw each rule of the
+    // target scheme before Confirm, so such a rule is not a lost create of an earlier run.
+    const matchRows = new Map((plan.ruleMatch?.rows ?? []).map((row) => [row.key, row]));
+    const seenBefore = new Set(plan.ruleMatch?.targetRuleIds ?? []);
     const differ: string[] = [];
     for (const [at, record] of list.entries()) {
       const label = `rule ${String(record.unit.sourceId)}`;
@@ -1324,7 +1328,9 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         progress(step, at + 1, list.length);
         continue;
       }
-      const lost = onScheme.find((item) => !mapped.has(item.id) && sameRule(body, item.rule));
+      const row = matchRows.get(planUnitKey(record.unit));
+      if (row) body.priority = row.priority;
+      const lost = onScheme.find((item) => !mapped.has(item.id) && !seenBefore.has(item.id) && sameRule(body, item.rule));
       if (lost) return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.lostRule(label, lost.id) });
       const refused = refusedBody(label, body, record);
       if (refused) return tally.outcome({ state: "failed", reason: refused });
@@ -1443,8 +1449,9 @@ function doneBatchWatch(plan: ImportPlan, manifest: Manifest, records: readonly 
   const unitBatch = new Map(manifest.units.map((unit) => [JSON.stringify([planUnitKey(unit), unit.part ?? null]), unit.batch]));
   const loaded = new Set(records.map((record) => unitBatch.get(JSON.stringify([planUnitKey(record.unit), record.unit.part ?? null]))));
   // A unit left out because an existing scheme keeps its question set (slice 10 Task 4) cannot move in a later run
-  // either, so it does not keep its batch from being done.
-  const leftOut = new Set(plan.leftOut.filter(({ by }) => by !== "broken" && by !== "target").map(({ key }) => key));
+  // either, so it does not keep its batch from being done. A rule that the target scheme has already (by "match",
+  // slice 10 Task 7) is on the target, so it does not keep its batch from being done either.
+  const leftOut = new Set(plan.leftOut.filter(({ by }) => by !== "broken" && by !== "target" && by !== "match").map(({ key }) => key));
   const byN = new Map(plan.steps.map((step) => [step.n, step]));
   const publish = plan.steps.find(({ kind, included }) => kind === "publish" && included);
   const pending: { file: string; sha256: string; needs: Set<number> }[] = [];

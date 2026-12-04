@@ -164,6 +164,8 @@ describe("importRuns: the rule match of an import into an existing scheme", () =
     // Rule 49 went. Rule 48 was skipped and is not in the map.
     expect(entryOf(map, mappingKey("rule", 49))?.how).toBe("created");
     expect(entryOf(map, mappingKey("rule", 48))).toBeUndefined();
+    // The skipped rule is on the target, so the batch is done.
+    expect((map.batches ?? []).map(({ file }) => file)).toEqual(["rules-1.json"]);
     const numbers = numbersOf(core.posts[0].body).filter((text) => text !== "4" && text !== "5");
     for (const id of SOURCE_IDS) expect(numbers).not.toContain(String(id));
   });

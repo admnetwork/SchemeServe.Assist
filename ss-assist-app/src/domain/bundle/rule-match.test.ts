@@ -47,15 +47,17 @@ describe("pairRules", () => {
   });
 
   it("gives no pair for another insurer, another type, or another order", () => {
-    const twoConditions = (first: number, second: number) => ({
+    // The equal check does not count the order (sameRule in import-rules.ts). The candidate check does, for Replace.
+    const twoConditions = (first: number, second: number, value: string) => ({
       conditions: [
-        { conditionTypeId: first, parameters: [] },
+        { conditionTypeId: first, parameters: [{ name: "Value", value }] },
         { conditionTypeId: second, parameters: [] },
       ],
     });
     expect(pairRules([source(1, { insurerId: 1050 })], [target(90001)]).get("rule-1")).toEqual({ match: "none" });
     expect(pairRules([source(1, { actions: [{ actionTypeId: 10, parameters: [] }] })], [target(90001)]).get("rule-1")).toEqual({ match: "none" });
-    expect(pairRules([source(1, twoConditions(4, 5))], [target(90001, twoConditions(5, 4))]).get("rule-1")).toEqual({ match: "none" });
+    expect(pairRules([source(1, twoConditions(4, 5, "A"))], [target(90001, twoConditions(5, 4, "B"))]).get("rule-1")).toEqual({ match: "none" });
+    expect(pairRules([source(1, twoConditions(4, 5, "A"))], [target(90001, twoConditions(4, 5, "B"))]).get("rule-1")).toMatchObject({ match: "similar" });
   });
 
   it("matches insurer 0 only with a target rule of insurer 0", () => {
