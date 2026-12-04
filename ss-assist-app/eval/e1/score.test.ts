@@ -575,31 +575,117 @@ describe("scoreCase with a list of changes", () => {
   });
 });
 
+// Slice 2a Task 5: the column cases. README.md, "Correct target", "Correct after value", and "A list of changes".
+describe("scoreCase: update-column", () => {
+  it("scores a correct column change as correct, with the control type in any case", () => {
+    expect(score("e1-column-01", correct(caseOf("e1-column-01")))).toMatchObject({ valid: true, target: true, afterValue: true });
+    const lower = expectedOf("e1-column-02");
+    lower.value = "text";
+    expect(score("e1-column-02", value(lower))).toMatchObject({ valid: true, target: true, afterValue: true });
+  });
+
+  it("scores another column, another question, or another field as a wrong target", () => {
+    const otherColumn = expectedOf("e1-column-01");
+    otherColumn.column = "ItemValue";
+    expect(score("e1-column-01", value(otherColumn))).toMatchObject({ valid: true, target: false, afterValue: false });
+    const asQuestion = { op: "update-question", formName: "HighValueItems", field: "controlType", value: "Text" };
+    expect(score("e1-column-01", value(asQuestion))).toMatchObject({ opMatches: false, target: false });
+    const otherField = expectedOf("e1-column-03");
+    otherField.field = "helpText";
+    expect(score("e1-column-03", value(otherField))).toMatchObject({ valid: true, target: false, afterValue: false });
+  });
+
+  it("scores another type or another text as a wrong after value", () => {
+    const otherType = expectedOf("e1-column-01");
+    otherType.value = "TextArea";
+    expect(score("e1-column-01", value(otherType))).toMatchObject({ valid: true, target: true, afterValue: false });
+    const otherText = expectedOf("e1-column-03");
+    otherText.value = "Item value in pounds";
+    expect(score("e1-column-03", value(otherText))).toMatchObject({ valid: true, target: true, afterValue: false });
+    const sameText = expectedOf("e1-column-03");
+    sameText.value = "  value OF the item. ";
+    expect(score("e1-column-03", value(sameText))).toMatchObject({ afterValue: true });
+  });
+
+  it("scores the refused column type as valid only when the reply gives the problem of the case", () => {
+    expect(score("e1-column-05", correct(caseOf("e1-column-05")))).toMatchObject({ valid: true, target: true, afterValue: true });
+    const permitted = expectedOf("e1-column-05");
+    permitted.value = "Text";
+    expect(score("e1-column-05", value(permitted))).toMatchObject({ valid: false, target: false });
+  });
+});
+
+describe("scoreCase: a list in any order", () => {
+  it("scores the expected list in another order as correct on every measure", () => {
+    const reversed = expectedListOf("e1-column-04").reverse();
+    expect(score("e1-column-04", list(...reversed))).toMatchObject({ valid: true, count: true, opMatches: true, target: true, afterValue: true, duplicateCheck: true });
+  });
+
+  it("still compares in order for a case that is not anyOrder", () => {
+    const reversed = expectedListOf("e1-order-02").reverse();
+    expect(score("e1-order-02", list(...reversed))).toMatchObject({ valid: true, target: false, afterValue: false });
+  });
+
+  it("scores a list that misses a column as a wrong count", () => {
+    const missing = expectedListOf("e1-column-04").filter((item) => item.column !== "OtherOccupied");
+    expect(score("e1-column-04", list(...missing))).toMatchObject({ valid: true, count: false, target: false, afterValue: false });
+  });
+
+  it("scores a list that changes one target twice and misses another as a wrong target", () => {
+    const changes = expectedListOf("e1-column-04");
+    const index = changes.findIndex((item) => item.column === "OtherOccupied");
+    changes[index] = { op: "update-question", formName: "FireAlarm", field: "helpText", value: "Fire alarm help" };
+    expect(score("e1-column-04", list(...changes))).toMatchObject({ valid: true, count: true, target: false, afterValue: false });
+  });
+
+  it("scores a list with one wrong type as a wrong after value", () => {
+    const changes = expectedListOf("e1-column-04");
+    const last = changes[changes.length - 1];
+    if (last) last.value = "TextArea";
+    expect(score("e1-column-04", list(...changes))).toMatchObject({ valid: true, target: true, afterValue: false });
+  });
+});
+
+// Slice 2a Task 5: coverage is an extra measure. It applies only to a case whose request names a kind of question.
+describe("scoreCase: coverage", () => {
+  it("gives the matches that the reply covers, for a request that names a kind", () => {
+    expect(score("e1-column-04", correct(caseOf("e1-column-04"))).coverage).toEqual({ covered: 11, of: 11 });
+    const questionsOnly = expectedListOf("e1-column-04").filter((item) => item.op === "update-question");
+    expect(score("e1-column-04", list(...questionsOnly)).coverage).toEqual({ covered: 9, of: 11 });
+    expect(score("e1-column-04", { error: "failed" }).coverage).toEqual({ covered: 0, of: 11 });
+  });
+
+  it("gives no coverage for a request that names no kind", () => {
+    expect(score("e1-column-01", correct(caseOf("e1-column-01")))).not.toHaveProperty("coverage");
+  });
+});
+
 describe("scoreRun", () => {
   it("scores the expected change of each case as correct on every measure", () => {
     const replies = new Map(cases.map((c) => [c.id, correct(c)] as const));
     const { totals, cases: scores } = scoreRun(cases, replies, set, nameIndex, lookups, insurers, accountInsurers);
-    expect(scores).toHaveLength(71);
-    const all = { count: 71, of: 71, rate: 1 };
+    expect(scores).toHaveLength(76);
+    const all = { count: 76, of: 76, rate: 1 };
     expect(totals).toEqual({
-      cases: 71,
+      cases: 76,
       valid: all,
       target: { whereOpMatches: all, overAll: all },
       afterValue: { whereOpMatches: all, overAll: all },
       duplicateCheck: {
         all: { whereParsed: all, overAll: all },
         duplicateCases: { whereParsed: { count: 4, of: 4, rate: 1 }, overAll: { count: 4, of: 4, rate: 1 } },
-        otherCases: { whereParsed: { count: 67, of: 67, rate: 1 }, overAll: { count: 67, of: 67, rate: 1 } },
+        otherCases: { whereParsed: { count: 72, of: 72, rate: 1 }, overAll: { count: 72, of: 72, rate: 1 } },
       },
       errors: {},
       groups: expect.any(Object),
+      coverage: { cases: 1, matches: { count: 11, of: 11, rate: 1 } },
     });
   });
 
   it("gives the valid rate, the target, and the after value for each case group", () => {
     const replies = new Map(cases.map((c) => [c.id, correct(c)] as const));
     const { totals } = scoreRun(cases, replies, set, nameIndex, lookups, insurers, accountInsurers);
-    const sizes = { "e1-add": 12, "e1-update": 8, "e1-option": 6, "e1-duplicate": 4, "e1-remove": 4, "e1-update-option": 4, "e1-info": 2, "e1-flag": 4, "e1-lookup": 4, "e1-page": 4, "e1-order": 3, "e1-insurer": 4, "e1-add-insurer": 3, "e1-no-insurer": 2, "e1-not-edit": 5, "e1-near": 2 };
+    const sizes = { "e1-add": 12, "e1-update": 8, "e1-option": 6, "e1-duplicate": 4, "e1-remove": 4, "e1-update-option": 4, "e1-info": 2, "e1-flag": 4, "e1-lookup": 4, "e1-page": 4, "e1-order": 3, "e1-insurer": 4, "e1-add-insurer": 3, "e1-no-insurer": 2, "e1-not-edit": 5, "e1-near": 2, "e1-column": 5 };
     expect(Object.keys(totals.groups).sort()).toEqual(Object.keys(sizes).sort());
     for (const [group, size] of Object.entries(sizes)) {
       const all = { count: size, of: size, rate: 1 };
@@ -637,7 +723,7 @@ describe("scoreRun", () => {
   });
 
   it("scores the expected change of each of the 48 cases before add-page as correct, as before", () => {
-    const old = cases.filter((c) => !/^e1-(page|order|insurer|add-insurer|no-insurer|not-edit|near)-/.test(c.id));
+    const old = cases.filter((c) => !/^e1-(page|order|insurer|add-insurer|no-insurer|not-edit|near|column)-/.test(c.id));
     expect(old).toHaveLength(48);
     const { totals } = scoreRun(old, new Map(old.map((c) => [c.id, correct(c)] as const)), set, nameIndex, lookups, insurers, accountInsurers);
     const all = { count: 48, of: 48, rate: 1 };
@@ -647,7 +733,7 @@ describe("scoreRun", () => {
   });
 
   it("scores the expected change of each of the 52 cases before changes in order as correct, with a reply of one change", () => {
-    const old = cases.filter((c) => !/^e1-(order|insurer|add-insurer|no-insurer|not-edit|near)-/.test(c.id));
+    const old = cases.filter((c) => !/^e1-(order|insurer|add-insurer|no-insurer|not-edit|near|column)-/.test(c.id));
     expect(old).toHaveLength(52);
     const replies = new Map(old.map((c) => [c.id, { value: { changes: [c.expected] } }] as const));
     const { totals } = scoreRun(old, replies, set, nameIndex, lookups, insurers, accountInsurers);
@@ -682,6 +768,7 @@ describe("scoreRun", () => {
       },
       errors: { "rate-limited": 1, "bad-reply": 1 },
       groups: expect.any(Object),
+      coverage: { cases: 0, matches: { count: 0, of: 0, rate: null } },
     });
   });
 
