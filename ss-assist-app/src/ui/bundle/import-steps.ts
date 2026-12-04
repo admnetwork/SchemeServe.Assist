@@ -24,6 +24,7 @@ import { joinLookupParts } from "../../domain/bundle/batch";
 import { IMPORT_OPERATION, PLAN_TEXT, planUnitKey, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
 import { isSchemeField, isSchemeSetting } from "../../domain/bundle/scheme-record";
 import { TARGET_TEXT, withExistingTarget } from "../../domain/bundle/target-scheme";
+import { runEndorsementUpdates } from "./endorsement-update-step";
 import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "../../domain/bundle/template-type";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
@@ -418,6 +419,13 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const found = entryOf(prepared, mapping.key);
     if (found && found.targetId !== mapping.target.id) return { ok: false, reason: STEP_TEXT.matchedChanged(`${mapping.idKind} ${mapping.name || String(mapping.sourceId)}`) };
     prepared = addEntry(prepared, { key: mapping.key, idKind: mapping.idKind, sourceId: mapping.sourceId, name: mapping.name, targetId: mapping.target.id, how: "matched" });
+  }
+  // Slice 10 Task 9: each held endorsement that maps to an endorsement of the existing scheme joins the map as matched,
+  // with the target id from the target read. Another target in the map for one of them stops.
+  for (const match of plan.endorsementMatches ?? []) {
+    const found = entryOf(prepared, match.mappingKey);
+    if (found && found.targetId !== match.target.id) return { ok: false, reason: STEP_TEXT.matchedChanged(`endorsement ${match.identifier}`) };
+    prepared = addEntry(prepared, { key: match.mappingKey, idKind: "endorsement", sourceId: match.sourceId, name: match.identifier, targetId: match.target.id, how: "matched" });
   }
   let preparedSaved = prepared === input.map;
   let map = prepared;
@@ -814,7 +822,9 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const endorsementsStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     const tally = new Tally();
-    const list = stepRecords(step, "endorsement").filter((record) => want(mappingKey("endorsement", record.unit.sourceId)));
+    // Slice 10 Task 9: a held endorsement that maps to an endorsement of the existing scheme is used, not created.
+    const used = new Set((plan.endorsementMatches ?? []).map(({ key }) => key));
+    const list = stepRecords(step, "endorsement").filter((record) => want(mappingKey("endorsement", record.unit.sourceId)) && !used.has(planUnitKey(record.unit)));
     if (list.length === 0 && only) return { state: "done", message: STEP_TEXT.onlyOther };
     progress(step, 0, list.length);
     const scheme = entryOf(map, schemeKey);
@@ -1374,6 +1384,21 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     return tally.outcome();
   };
 
+  // Slice 10 Task 9: the update of each matched endorsement that the person chose (endorsement-update-step.ts).
+  const endorsementUpdatesStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
+    save();
+    if (only) return { state: "done", message: STEP_TEXT.onlyOther };
+    const matches = (plan.endorsementMatches ?? []).filter(({ key, update }) => update && !leftOut.has(key) && (plan.unitSteps[key] ?? []).includes(step.n));
+    return runEndorsementUpdates({
+      matches,
+      writes,
+      reads,
+      write,
+      check: (label, values, sourceId) => refusedBody(label, values, records.find(({ unit }) => unit.kind === "endorsement" && unit.sourceId === sourceId)),
+      progress: (done, total) => progress(step, done, total),
+    });
+  };
+
   const laterTask = async (): Promise<StepOutcome> => ({ state: "not run", message: STEP_TEXT.laterTask });
 
   // Task 12: record each loaded batch as done when the run completed it. A run that creates one item again records none.
@@ -1394,6 +1419,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         return { operation, run: lookupsStep(step) };
       case "endorsements":
         return { operation, run: endorsementsStep(step) };
+      case "endorsement-updates":
+        return { operation, run: endorsementUpdatesStep(step) };
       case "templates":
         return { operation, run: templatesStep(step) };
       case "question-set":

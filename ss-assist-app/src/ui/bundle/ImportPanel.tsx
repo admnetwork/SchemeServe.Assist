@@ -12,6 +12,7 @@ import { and, buildImportPlan, importProposal, NO_EDITS, type ImportEdits, type 
 import { laterScheme } from "../../domain/bundle/later-batch";
 import { SETTINGS_ACCESS_TEXT, settingsChoiceNeeded } from "../../domain/bundle/settings-access";
 import { existingTargetOf, isExistingTarget } from "../../domain/bundle/target-scheme";
+import { withEndorsementMatches } from "../../domain/bundle/endorsement-update";
 import { TargetChoice, type TargetMode } from "./TargetChoice";
 import type { TargetChooser } from "./useTargetScheme";
 import { bundleRecords, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
@@ -488,7 +489,7 @@ export type ImportPanelProps = {
   target?: Pick<TargetChooser, "search" | "read" | "find" | "readScheme">;
 } & MapProps;
 
-export function ImportPanel({ environment, state, onLoad, mapping, review, onMap, onChoose, accountId = "", onBuilt, runner, settingsReadable = false, onLoadMap, target }: ImportPanelProps) {
+export function ImportPanel({ environment, state, onLoad, mapping, review: readReview, onMap, onChoose, accountId = "", onBuilt, runner, settingsReadable = false, onLoadMap, target }: ImportPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -555,6 +556,9 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
     if (fixedId !== undefined && readScheme && targetRead?.schemeId !== fixedId) void readScheme(fixedId);
   }, [fixedId, readScheme, targetRead?.schemeId]);
   const targetScheme = existingMode && targetRead?.status === "ready" && (fixedId === undefined || targetRead.schemeId === fixedId) ? targetRead.target : undefined;
+  // Slice 10 Task 9: in existing mode a held endorsement maps to the target endorsement of the same identifier and
+  // insurer. The mapping review shows it with the title from the target read. The plan makes the same match again.
+  const review = useMemo(() => (readReview && targetScheme ? withEndorsementMatches(readReview, records, targetScheme) : readReview), [readReview, records, targetScheme]);
   // In existing mode the mapping review offers only the insurers of the target scheme for an insurer (Part A).
   const reviewInsurers = mapping.status === "ready" ? (targetScheme ? mapping.target.insurers.filter(({ id }) => targetScheme.insurers.includes(id)) : mapping.target.insurers) : [];
   // Review R3: a later batch keeps the insurers of the scheme of the map, which the runner reads from the target. In

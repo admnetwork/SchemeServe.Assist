@@ -1,7 +1,7 @@
 import type { TemplateRead, UnreadTemplate } from "../domain/bundle/templates";
 import { TEMPLATE_FILE_ORIGINS, TEMPLATE_FILE_PATH, type EnvironmentName } from "../domain/environments";
 import type { DocumentTemplateItem, LibraryEndorsement } from "../domain/rules/library";
-import type { ApiClient, ApiResult } from "./api";
+import type { ApiClient, ApiResult, ErrorTextResult } from "./api";
 import type { FetchLike } from "./auth";
 import { readListPage, type ListPage } from "./paged-list";
 import { isId } from "./schemes";
@@ -335,6 +335,32 @@ export async function getEndorsement(api: ApiClient, id: number): Promise<ApiRes
   if (!result.ok) return result;
   if (!isObject(result.data) || result.data.endorsementLibId !== id) return { ok: false, kind: "bad-json", status: result.status };
   return { ok: true, status: result.status, data: result.data };
+}
+
+// The JSON Patch of an endorsement update, slice 10 Task 9: replace on title, body, or type only. It never names
+// identifier, insurerId, or schemeId (spec Part A, "Endorsement update", point 1).
+export type EndorsementPatchOp = { op: "replace"; path: "/title" | "/body" | "/type"; value: string };
+
+const ENDORSEMENT_PATCH_PATHS: ReadonlySet<string> = new Set(["/title", "/body", "/type"]);
+
+// PATCH /endorsements/{id}: the base CrudController.Patch with UpdateAuthorise (BaseApi/Controllers/CrudController.cs:
+// 188-212). Core reads the endorsement, applies the patch, and writes the row (EndorsementsApi/BLL/
+// EndorsementLibsService.cs:62-68, DAL/EndorsementLibsData.cs:67-71). The 200 body is the endorsement that Core reads
+// again. The client sends the body as application/json (api.ts). Core puts the JSON Patch input formatter first
+// (BaseApi/Startup.cs:116, :497-511). By the framework default that formatter takes application/json-patch+json only.
+// The Newtonsoft JSON formatter (:324) takes application/json, and the patch type is a JsonPatchDocument<T>
+// (BaseApi/Extensions/JsonPatchDocumentExtension.cs:17), so it should read the body. No probe proved it (slice 10
+// probe 4). Nic's first use on a dev test scheme is the proof. The call reads the error text, so that the step can show
+// Core's answer to the body or the media type.
+// A patch with another operation or path, an empty patch, or an id that is not an id sends nothing.
+export function patchEndorsement(api: ApiClient, id: number, ops: readonly EndorsementPatchOp[]): Promise<ErrorTextResult<unknown>> {
+  if (!isId(id) || ops.length === 0) return Promise.resolve({ ok: false, kind: "bad-path" });
+  for (const item of ops) {
+    if (!isObject(item) || item.op !== "replace" || !ENDORSEMENT_PATCH_PATHS.has(item.path) || typeof item.value !== "string" || Object.keys(item).length !== 3) {
+      return Promise.resolve({ ok: false, kind: "bad-path" });
+    }
+  }
+  return api.patch(`/endorsements/${id}`, ops.map(({ op, path, value }) => ({ op, path, value })), { errorText: true });
 }
 
 // The template writes of an import, slice 7 Task 14. Source: ../SchemeServe.Core at e4dafc793. DTA is

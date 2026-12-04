@@ -76,6 +76,7 @@ export type ApiClient = {
   post<T = unknown>(path: string, body: unknown, options: ErrorTextOptions): Promise<ErrorTextResult<T>>;
   post<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
   put<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
+  patch<T = unknown>(path: string, body: unknown, options: ErrorTextOptions): Promise<ErrorTextResult<T>>;
   patch<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
   delete<T = unknown>(path: string, options?: CallOptions): Promise<ApiResult<T>>;
 };
@@ -300,11 +301,21 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     return plain<T>("POST", path, body, callOptions);
   }
 
+  // Slice 10 Task 9: the endorsement update reads the error text, so that it can show Core's answer to its body.
+  function patch<T = unknown>(path: string, body: unknown, callOptions: ErrorTextOptions): Promise<ErrorTextResult<T>>;
+  function patch<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions & { errorText?: never }): Promise<ApiResult<T>>;
+  function patch<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions | ErrorTextOptions): Promise<ErrorTextResult<T>> {
+    if (callOptions !== undefined && "errorText" in callOptions && callOptions.errorText === true) {
+      return call<T>("PATCH", path, body, callOptions) as Promise<ErrorTextResult<T>>;
+    }
+    return plain<T>("PATCH", path, body, callOptions);
+  }
+
   return {
     get: (path, callOptions) => plain("GET", path, undefined, callOptions),
     post,
     put: (path, body, callOptions) => plain("PUT", path, body, callOptions),
-    patch: (path, body, callOptions) => plain("PATCH", path, body, callOptions),
+    patch,
     delete: (path, callOptions) => plain("DELETE", path, undefined, callOptions),
   };
 }
