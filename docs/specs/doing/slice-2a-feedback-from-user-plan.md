@@ -250,6 +250,8 @@ Status: done. Merged to `main` in `9b14259a` on 2026-12-04. E1 scored 71/71 with
 
 #### Task 11: Session warning
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `c0118aaa` before the rebase. The header change is in `src/ui/TopBar.tsx`, not `SubjectBar.tsx`. The review moved one item to Task 12: read the cookie at each check.
+
 **Description:** In cookie mode, read the `exp` claim of `ss_access` with `claimsOf`. Show the time left in the header. Warn 5 minutes before the end.
 
 **Acceptance criteria:**
