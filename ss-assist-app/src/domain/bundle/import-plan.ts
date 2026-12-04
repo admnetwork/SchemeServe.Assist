@@ -516,7 +516,15 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   // Review R2 of Task 12: a later batch whose units name a risk group that the map has no id for, while the map has the
   // saved question set. The plan adds a Publish step, which gives the ids, as in the pass of Task 11.
   const setSource = manifest.units.find(({ kind }) => kind === "question-set")?.sourceId;
-  const groupKeys = [...new Set([...units.values()].flatMap(({ needs }) => needs.filter((key) => (JSON.parse(key) as unknown[])[0] === "risk-group" && !inMap(key))))];
+  // Nic, 2026-12-04: only a unit that the person keeps counts, and only a risk group that the bundle holds. Publish gives
+  // no id to a risk group that the saved set does not have.
+  const groupKeys = [
+    ...new Set(
+      [...units.values()]
+        .filter(({ key }) => !edits.leftOutUnits.includes(key))
+        .flatMap(({ needs }) => needs.filter((key) => (JSON.parse(key) as unknown[])[0] === "risk-group" && !inMap(key) && byKey.get(key)?.held === true)),
+    ),
+  ];
   const laterPublish = later !== undefined && !existing && !questionSetUnit && setSource !== undefined && inMap(mappingKey("question-set", setSource)) !== undefined && groupKeys.length > 0;
   if (laterPublish) units.set("later-publish", { key: "later-publish", label: "Publish the saved question set", kind: "publish", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
 
