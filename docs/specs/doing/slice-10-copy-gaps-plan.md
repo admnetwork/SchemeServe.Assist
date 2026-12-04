@@ -169,6 +169,8 @@ Status: done. Branch `feat/slice-10-t4-target-scheme` at `8208a92`, merged to `m
 
 #### Task 5: Question-name mapping
 
+Status: done. Branch `feat/slice-10-t5-question-names` at `3ba6338`, merged to `main` on 2026-12-04. Nic's manual check is still open. The name map is the person's choice in the edits. It is not saved in the import map, so a later batch asks again (open question for Nic). The rules step lists each rename as a note.
+
 **Description:** A review lists each question name that a kept rule tests and that the published target set does not have. The person maps each one to a target question or leaves out the rules that test it. Code suggests only an exact name, then a case or whitespace variant. When a tested name is in one of the saved and published sets and not in the other, the review warns. On create, code rewrites each mapped name in the parameters that the question reader names. A mapped source name in any other text parameter gets a warning that names the parameter.
 
 **Acceptance criteria:**
@@ -186,6 +188,8 @@ Status: done. Branch `feat/slice-10-t4-target-scheme` at `8208a92`, merged to `m
 **Estimated scope:** M.
 
 #### Task 6: Risk-group mapping to the target scheme
+
+Status: done. Branch `feat/slice-10-t6-risk-groups` at `80ad031`, merged to `main` on 2026-12-04. Nic's manual check is still open. A risk group in the import map keeps the map's target id in a later batch. A matched name has no override picker, as in slice 7.
 
 **Description:** In existing mode, a risk group that a rule names by id maps by exact name to a risk group of the target scheme, from `GET /riskgroups/scheme/{id}`. A name with no match needs the person's choice: a target risk group, or leave out the rules that need it.
 
@@ -249,6 +253,8 @@ Status: blocked on Core R2 (Nic, 2026-12-04). The probes are not run. The Core s
 
 #### Task 9: Update a matched endorsement
 
+Status: done. Branch `feat/slice-10-t9-endorsement-update` at `75c57c7`, merged to `main` on 2026-12-04. Nic's manual check is still open. It also matches a held endorsement to the target endorsement of the same identifier and insurer. The Core source shows that `application/json` binds for the PATCH (`BaseApi/Startup.cs:116`, `:324`). Nic's first update on a dev test scheme replaces probe 4.
+
 **Description:** In existing mode, a matched endorsement with another title, body, or type is used as it is by default. The person can choose Update. The proposal shows each changed field and how many target rules name the endorsement. The step sends `PATCH /endorsements/{id}` with `replace` on `title`, `body`, and `type` only, then reads back the three fields. A failure after the send is "outcome unknown".
 
 **Acceptance criteria:**
@@ -274,6 +280,8 @@ Status: blocked on Core R2 (Nic, 2026-12-04). The probes are not run. The Core s
 ### Phase 4: Lookups through a file
 
 #### Task 10: Create a large lookup from an uploaded file
+
+Status: done. Branch `feat/slice-10-t10-lookup-file` at `5fb53b1`, merged to `main` on 2026-12-04. Nic's manual check is still open. The upload waits up to 10 minutes. A short row count fails the step after every lookup of the step is written. Nic's first import of a large lookup on a dev test scheme replaces probe 3.
 
 **Description:** A held lookup whose joined create body exceeds `LOOKUP_POST_MAX_BYTES` (25 MB) uses the file route: upload the JSON body through `POST /fileuploads/upload`, then `POST /datalookups/fromfile` with the upload ids. On a 400 with "File hasn't finished uploading yet", Assist waits and sends `fromfile` again, up to five times. The read-back compares the columns and the row count. The export panel no longer recommends "Reference only" for a lookup because of its size alone.
 
