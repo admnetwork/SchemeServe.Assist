@@ -197,6 +197,12 @@
   "sequentialId": 9403,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe/fbe63216c6211c36c3aba52f?card=Sch-9403"
  },
+ "slice:14": {
+  "cardId": "87faca76816fe9553b6f9cd1",
+  "parent": "Sch-9288",
+  "sequentialId": 9688,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9688"
+ },
  "slice:2": {
   "cardId": "ef922833226480bcb36870a5",
   "sequentialId": 9324,
@@ -333,6 +339,15 @@
   "path": "docs/specs/idea/slice-12-rating-generator.md",
   "sequentialId": 9402,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9402"
+ },
+ "spec:slice-14-usage-cost-logging.md": {
+  "cardId": "8e34e87a8e999603798e891e",
+  "column": "Doing",
+  "deps": [],
+  "hash": "dbfb21f0e23e2ff6",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging.md",
+  "sequentialId": 9689,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9689"
  },
  "spec:slice-2-scheme-edit.md": {
   "cardId": "bbdfba3a36472bd156e9dde4",
