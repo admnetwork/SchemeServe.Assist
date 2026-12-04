@@ -27,6 +27,7 @@ import { TARGET_TEXT, withExistingTarget } from "../../domain/bundle/target-sche
 import { runEndorsementUpdates } from "./endorsement-update-step";
 import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "../../domain/bundle/template-type";
+import { bundleRiskGroupIds, mapTemplateFile, templateIdNotes } from "../../domain/bundle/template-ids";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
 import { addDoneBatch, addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
@@ -34,7 +35,7 @@ import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSet
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
 import { rewriteQuestionNames } from "../../domain/bundle/question-map";
 import { templateInsurerKeys } from "../../domain/bundle/template-insurers";
-import { remapRecord, type RemapBlock } from "../../domain/bundle/remap";
+import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/remap";
 import { pickEntries, pickResolver, staleTemplateKeys } from "../../domain/bundle/template-pick";
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
 import type { QuestionSet } from "../../domain/question-set/types";
@@ -1010,6 +1011,13 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const differ: string[] = [];
     // Slice 10 Task 13: the templates whose type the person set to that of the file, as the plan offered.
     const typeSet = new Set((plan.templateTypes ?? []).filter(({ set }) => set).map(({ key }) => key));
+    // Slice 10 Task 14: the file to upload, with each source id token that has a target id in the import map changed.
+    // The held bytes go when no token changes. The notes name each change and warning, after the attach.
+    const riskGroupIds = bundleRiskGroupIds(manifest, records);
+    const fileToUpload = (name: string, file: { extension: string; bytes: Uint8Array }) => {
+      const mapped = mapTemplateFile(name, file.extension, file.bytes, riskGroupIds, mapResolver(map));
+      return { ...file, bytes: mapped.bytes, notes: templateIdNotes(mapped.result, "result") };
+    };
 
     // The upload of the file. The file goes as raw bytes, so the request is the size of the file.
     const upload = async (label: string, bytes: Uint8Array, extension: string, created: boolean): Promise<{ ok: true; ids: TemplateUploadIds } | { ok: false; stop: Stop }> => {
@@ -1076,10 +1084,12 @@ export function importRuns(input: ImportRunInput): ImportRuns {
             if (offer && read.data.record.type === offer.to) return tally.outcome({ state: "failed", reason: TEMPLATE_TYPE_TEXT.targetHas(name, known.targetId, offer) });
             return tally.outcome({ state: "failed", reason: file.reason });
           }
-          const sent = await upload(label, file.bytes, file.extension, true);
+          const changed = fileToUpload(name, file);
+          const sent = await upload(label, changed.bytes, file.extension, true);
           if (!sent.ok) return tally.outcome(sent.stop);
           const stop = await attachAndRead(label, name, known.targetId, sent.ids, body, file.extension);
           if (stop) return tally.outcome(stop);
+          tally.notes.push(...changed.notes);
           if (typeChange) tally.notes.push(TEMPLATE_TYPE_TEXT.result(name, typeChange));
         } else {
           differ.push(...compareTemplate(tally, name, body, read.data, typeof source.file === "object" && source.file !== null ? String((source.file as Json).fileExtension) : ""));
@@ -1094,7 +1104,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (refused) return tally.outcome({ state: "failed", reason: refused });
       const lost = onScheme.find((item) => item.name !== null && sameName(item.name, name) && item.insurerId === insurerId && !mapped.has(item.documentTemplateId));
       if (lost) return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.lostTemplate(name, lost.documentTemplateId) });
-      const sent = await upload(label, file.bytes, file.extension, false);
+      const changed = fileToUpload(name, file);
+      const sent = await upload(label, changed.bytes, file.extension, false);
       if (!sent.ok) return tally.outcome(sent.stop);
       const created = await write(() => createDocumentTemplate(writes, body as TemplateCreateBody));
       if (!created.ok) {
@@ -1121,6 +1132,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (typeChange) tally.notes.push(TEMPLATE_TYPE_TEXT.result(name, typeChange));
       const stop = await attachAndRead(label, name, created.data.id, sent.ids, body, file.extension);
       if (stop) return tally.outcome(stop);
+      tally.notes.push(...changed.notes);
       progress(step, at + 1, list.length);
     }
     if (differ.length > 0) return tally.outcome({ state: "failed", reason: STEP_TEXT.templateDiffers(differ) });

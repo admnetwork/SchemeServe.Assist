@@ -71,6 +71,13 @@ function endsWithId(match: string, sourceId: SourceId): boolean {
   return typeof sourceId === "number" ? Number(digits) === sourceId : digits === sourceId;
 }
 
+// The token with the target id in place of its last digits: "DATALOOKUP_ID_3" and 1003 give "DATALOOKUP_ID_1003". The
+// template files use it too (template-ids.ts), so that a file and a record get the same text.
+export function tokenWithTarget(match: string, target: number | string): string {
+  const digits = TRAILING_DIGITS.exec(match)?.[0] ?? "";
+  return `${match.slice(0, match.length - digits.length)}${target}`;
+}
+
 type TextEdit = { at: number; length: number; text: string };
 
 export function remapRecord(record: BundleRecord, resolve: Resolve): RemapResult {
@@ -110,9 +117,8 @@ export function remapRecord(record: BundleRecord, resolve: Resolve): RemapResult
       block(slot, "no-target");
       continue;
     }
-    const digits = TRAILING_DIGITS.exec(slot.match)?.[0] ?? "";
     const list = edits.get(slot.path) ?? [];
-    list.push({ at: slot.at, length: slot.match.length, text: `${slot.match.slice(0, slot.match.length - digits.length)}${target}` });
+    list.push({ at: slot.at, length: slot.match.length, text: tokenWithTarget(slot.match, target) });
     edits.set(slot.path, list);
   }
   // Two text slots on one path whose ranges overlap cannot both change (review O4). checkBundle refuses them too.

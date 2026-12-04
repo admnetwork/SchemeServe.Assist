@@ -17,6 +17,7 @@ import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuest
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
 import { templateFileOf } from "./templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-type";
+import { bundleRiskGroupIds, planTemplateIds, templateIdNotes, type TemplateIdResult } from "./template-ids";
 import { pickConflicts } from "./template-pick";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
@@ -171,6 +172,9 @@ export type ImportPlan = {
   // Slice 10 Task 13: each template whose file is a PDF, DOC, or DOCX file under another type. `set` is true when the
   // person sets the type to that of the file. The template step then sends that type.
   templateTypes?: TemplateTypeOffer[];
+  // Slice 10 Task 14: the source id tokens in the file of each kept held template, with each change and warning. A DOC
+  // or PDF template is listed as not checked.
+  templateIds?: TemplateIdResult[];
   // Slice 10 Task 7, in existing mode: the match of each rule against the rules of the target scheme (rule-match.ts).
   ruleMatch?: { rows: RuleMatchRow[]; unverified: number[]; targetRuleIds: number[]; priorities: Record<string, number>; setByYou: string[] };
   // Slice 10 Task 5, existing mode only: the question names that the published set does not have, and the usable map of
@@ -885,6 +889,16 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   const secondary = secondaryKey ? byKey.get(secondaryKey) : undefined;
   const scheme = planScheme(manifest, secondary?.state === "matched" ? secondary.target : undefined, environment, settingsReadable, edits.withoutSettings === true);
   const firstPart = (unit: PlanUnit, index: number) => unit.steps[0] === index;
+  // Slice 10 Task 14: the source ids in the files of the kept held templates (template-ids.ts).
+  const templateIds = planTemplateIds({
+    records,
+    unitKey: planUnitKey,
+    isLeft: (key) => left.has(key),
+    riskGroupIds: bundleRiskGroupIds(manifest, loaded),
+    typeSet,
+    mappingOf: (key) => byKey.get(key),
+    inMap: (key) => inMap(key)?.targetId,
+  });
   steps.forEach((step, index) => {
     const draft = drafts[index];
     const members = draft.units.map((key) => units.get(key)).filter((unit): unit is PlanUnit => unit !== undefined);
@@ -940,7 +954,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           // Only a kept template gets the change. A left-out step shows its members, so the check is on each unit.
           const keptKeys = new Set(members.filter(({ key }) => !left.has(key)).map(({ key }) => key));
           const typeNotes = templateTypes.filter(({ key, set }) => set && keptKeys.has(key)).map((offer) => TEMPLATE_TYPE_TEXT.plan(offer.name, offer));
-          if (typeNotes.length > 0) step.notes = typeNotes;
+          const idNotes = templateIds.filter(({ key }) => keptKeys.has(key)).flatMap(({ result }) => templateIdNotes(result, "plan"));
+          if (typeNotes.length + idNotes.length > 0) step.notes = [...typeNotes, ...idNotes];
         }
         break;
       case "question-set": {
@@ -1177,6 +1192,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     notLoaded,
     unitSteps: unitStepsOf(units),
     templateTypes,
+    templateIds: templateIds.map(({ result }) => result),
     ...(questions ? { questions: { rows: questions.rows, map: questionTargets } } : {}),
     ...(endorsementMatches.length > 0 ? { endorsementMatches: endorsementMatches.filter(({ key }) => !left.has(key)) } : {}),
     ...(ruleMatch ? { ruleMatch: { rows: ruleMatch.rows, unverified: ruleMatch.unverified, targetRuleIds: ruleMatch.targetRuleIds, priorities: ruleMatch.priorities, setByYou: ruleMatch.setByYou } } : {}),
