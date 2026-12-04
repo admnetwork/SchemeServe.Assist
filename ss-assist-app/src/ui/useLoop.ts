@@ -43,6 +43,9 @@ export type Message = {
   // Words of the model in a reply, such as the reason of a request that Assist did not run. The conversation shows them
   // in their own element, marked as the model's words, never inside the text of Assist.
   quote?: string;
+  // The history lines of one request share a fold key. The conversation shows the latest line of a key and folds the
+  // older lines (plan docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 7).
+  fold?: string;
 };
 
 // The sources are the summaries that the browser read. Part 1 shows them, not the copy in the Worker reply.
@@ -255,11 +258,12 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     };
   }, []);
 
-  const say = useCallback((speaker: Message["speaker"], text: string, proposalId?: string, method?: Method, quote?: string) => {
+  const say = useCallback((speaker: Message["speaker"], text: string, proposalId?: string, method?: Method, quote?: string, fold?: string) => {
     const id = nextMessage.current++;
     const message: Message = { id, speaker, text, proposalId };
     if (method) message.method = method;
     if (quote !== undefined) message.quote = quote;
+    if (fold !== undefined) message.fold = fold;
     setMessages((current) => [...current, message]);
   }, []);
 

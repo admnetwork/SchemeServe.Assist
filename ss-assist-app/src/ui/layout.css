@@ -299,6 +299,32 @@
   color: var(--text);
 }
 
+/* The older history lines of a request fold above its latest line (slice 2a, Task 7). */
+.message-bubble__fold {
+  margin-bottom: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.message-bubble__older {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.message-bubble__older .message-bubble__text {
+  color: var(--muted);
+}
+
 .composer {
   display: flex;
   flex-direction: column;

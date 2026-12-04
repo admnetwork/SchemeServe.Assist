@@ -1,4 +1,9 @@
+import { findColumn, type OneChange } from "../domain/change/one-change";
 import type { Issue, StepResult } from "../domain/proposal";
+import type { QuestionSet } from "../domain/question-set/types";
+import { changeName } from "./planned-changes";
+import type { PlainChange, PlainItem, PlainRow } from "./plain-change";
+import { questionName } from "./plain-values";
 import { RUNNER_TEXT } from "./useConfirm";
 
 // The plain words for changes in order. Spec: docs/specs/done/slice-2-scheme-edit.md, "Add a page, and changes in
@@ -14,7 +19,8 @@ export const ORDER_TEXT = {
   nextNow: "This change needs no save, so Assist shows the next change now.",
   noneLater: "Assist does not make a proposal for the later changes. The conversation says why.",
   last: "This is the last change of your request.",
-  saved: (n: number, of: number, proposal: number) => `SchemeServe saved change ${n} of ${of} (proposal ${proposal}), and the read-back matches.`,
+  // detail is savedDetail of the change. Assist says the line only after the read-back of the save matches.
+  saved: (n: number, of: number, detail: string) => `Saved change ${n} of ${of}: ${detail}.`,
   from: (n: number, of: number) => `Assist made this change from the set that the save of change ${n - 1} of ${of} returned.`,
   fromSame: (n: number, of: number) => `Assist made this change from the same question set as change ${n - 1} of ${of}.`,
   noSave: (n: number, of: number) => `Change ${n} of ${of} needs no save, so Assist made a proposal for change ${n + 1} of ${of} from the same question set.`,
@@ -134,4 +140,57 @@ export function runDecision(input: {
   if (input.next === "open") return { kind: "next" };
   if (input.next === "none" && input.baseOpen) return { kind: "drop", saved: true, reason: ORDER_TEXT.unreadable(n, of) };
   return { kind: "drop", saved: true, reason: input.baseReason() };
+}
+
+// The saved line of a change. Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 7.
+// Each part comes from the plain words of the proposal. They come from the diff of the set that the save wrote, never
+// from model text. The change gives only the names that the apply found in the record.
+
+// "Add page" gives "added page".
+function pastAction(action: string): string {
+  return action.replace(/^Add\b/, "added").replace(/^Remove\b/, "removed").replace(/^Change\b/, "changed");
+}
+
+function rowText(row: PlainRow, prefix: string): string {
+  const label = prefix !== "" && row.label.startsWith(prefix) ? row.label.slice(prefix.length) : row.label;
+  return `${label}: ${row.before} to ${row.after}`;
+}
+
+// The column of an update-column change, as `<question>_<column>` with the column text, from the saved set.
+function columnName(change: Extract<OneChange, { op: "update-column" }>, set: QuestionSet | undefined): string {
+  const name = `${change.formName}_${change.column}`;
+  const question = set?.questionPages.flatMap((page) => page.questions).find((item) => item.formName === change.formName);
+  const column = question ? findColumn(question, change.column) : undefined;
+  return questionName({ text: column?.text ?? null, formName: name }, name);
+}
+
+function itemDetail(page: string, item: PlainItem, change: OneChange | null, set: QuestionSet | undefined): string {
+  const column = change?.op === "update-column" ? change : undefined;
+  const question = item.action.endsWith("question");
+  if (item.kind !== "change") {
+    const head = `${pastAction(item.action)} ${item.subject}`;
+    return question ? `${head} on ${page}` : head;
+  }
+  const subject = column ? columnName(column, set) : item.subject;
+  const head = question ? `${subject} on ${page}` : item.action.endsWith(item.subject) ? pastAction(item.action) : `${pastAction(item.action)} ${item.subject}`;
+  const [first, ...more] = item.rows;
+  if (first) {
+    const prefix = column ? `Column ${column.column}: ` : "";
+    const rest = more.length === 0 ? "" : `, and ${more.length} more field ${more.length === 1 ? "change" : "changes"}`;
+    return `${head}, ${rowText(first, prefix)}${rest}`;
+  }
+  const detail = item.details[0];
+  if (!detail) return head;
+  return `${head}, ${detail.charAt(0).toLowerCase()}${detail.slice(1).replace(/\.$/, "")}`;
+}
+
+// What the saved line says about the change: the question or column, its label, the page, and the field change.
+// A change with more than one card names the first card and counts the others. set is the set that the save wrote. A
+// proposal with no plain words gives the name of the change from its op.
+export function savedDetail(input: { plain?: PlainChange; change: OneChange | null; set?: QuestionSet }): string {
+  const cards = (input.plain?.groups ?? []).flatMap((group) => group.items.map((item) => ({ page: group.page, item })));
+  const [first, ...more] = cards;
+  if (!first) return input.change ? changeName(input.change) : "no change to the question set";
+  const head = itemDetail(first.page, first.item, input.change, input.set);
+  return more.length === 0 ? head : `${head}, and ${more.length} more ${more.length === 1 ? "change" : "changes"}`;
 }

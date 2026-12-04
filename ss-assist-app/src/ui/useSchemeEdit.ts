@@ -8,7 +8,7 @@ import { notSchemeEditAlone, parseOneChange, type NotSchemeEditReason, type OneC
 import type { Issue, Method, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
-import { droppedText, holdDecision, ORDER_NOTE_ID, ORDER_TEXT, orderNote, runDecision, type RunDecision } from "./change-order";
+import { droppedText, holdDecision, ORDER_NOTE_ID, ORDER_TEXT, orderNote, runDecision, savedDetail, type RunDecision } from "./change-order";
 import { markChange, planChanges, type PlannedChanges } from "./planned-changes";
 import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
@@ -176,7 +176,6 @@ type Queue = {
   changes: OneChange[];
   n: number;
   of: number;
-  proposal: number;
   base: OpenBase;
   next?: OpenBase;
   saving: boolean;
@@ -184,6 +183,10 @@ type Queue = {
   coverage?: RequestCoverage;
   // The list of planned changes, with change n marked as the current change.
   planned?: PlannedChanges;
+  // What the saved line says about change n, from the plain words of its proposal (plan Task 7).
+  savedDetail: string;
+  // The fold key of the history lines of the request.
+  fold: string;
 };
 
 // What one proposal of a scheme edit needs to be built and shown.
@@ -208,6 +211,9 @@ type Present = {
   // The list of all changes of the request (plan Task 6). Code works out the values once for each request, from the set
   // that the request read. Each change before this one carries its state. Absent for a request with one change.
   planned?: PlannedChanges;
+  // The fold key of the history lines of the request. The conversation shows the latest saved line of a request and
+  // folds the older lines (plan Task 7).
+  fold: string;
 };
 
 type SchemeEditOptions = {
@@ -238,6 +244,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   const [savedSets, setSavedSets] = useState<ReadonlyMap<string, QuestionSet>>(() => new Map());
   const running = useRef(false);
   const nextId = useRef(1);
+  const nextRequest = useRef(1);
   const mounted = useRef(false);
   // The pending save of each scheme-edit proposal with steps. In memory only.
   const pending = useRef(new Map<string, PendingSave>());
@@ -379,11 +386,13 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         changes: rest,
         n,
         of,
-        proposal: number,
         base: used,
         saving: false,
         ...(input.coverage ? { coverage: input.coverage } : {}),
         ...(planned ? { planned } : {}),
+        // The plain words come from the diff of the set that the save writes, never from model text.
+        savedDetail: savedDetail({ ...(plain ? { plain: plain.change } : {}), change, ...(newSet ? { set: newSet } : {}) }),
+        fold: input.fold,
       });
       return undefined;
     },
@@ -505,6 +514,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         of: changes.length,
         rest: changes.slice(1),
         afterSave: true,
+        fold: `request-${identity.revision}-${nextRequest.current++}`,
         ...(coverage ? { coverage } : {}),
         ...(planned ? { planned } : {}),
       });
@@ -609,10 +619,11 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
           of,
           publish,
         });
+      const savedLine = () => say("assist", ORDER_TEXT.saved(n, of, queue.savedDetail), undefined, undefined, undefined, queue.fold);
       const drop = (decision: RunDecision) => {
         if (decision.kind !== "drop") return;
         // A save that passed says so first, so the person knows that change n is saved.
-        if (decision.saved) say("assist", ORDER_TEXT.saved(n, of, queue.proposal));
+        if (decision.saved) savedLine();
         say("assist", droppedText(decision.reason, n, of));
       };
       const first = decide();
@@ -632,7 +643,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const again = decide();
       if (again.kind === "drop") return drop(again);
       // The panel moves to the next proposal, so the conversation says that the save passed.
-      say("assist", ORDER_TEXT.saved(n, of, queue.proposal));
+      savedLine();
       const [change, ...rest] = queue.changes;
       present({
         request: queue.request,
@@ -647,6 +658,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         of,
         rest,
         afterSave: true,
+        fold: queue.fold,
         ...(queue.coverage ? { coverage: queue.coverage } : {}),
         // The save of change n passed its read-back.
         ...(queue.planned ? { planned: markChange(queue.planned, n, "saved") } : {}),
