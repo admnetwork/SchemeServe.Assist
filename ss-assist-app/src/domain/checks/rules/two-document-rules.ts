@@ -1,4 +1,5 @@
 import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME, isDocumentAction } from "../../rules/document-actions";
+import { conditionsExclude } from "../../rules/exclusive-conditions";
 import { scopesOverlap } from "../../rules/run-order";
 import type { Rule } from "../../rules/types";
 import { joinWords, parameterValue, ruleFailed, rulesThatRun, type RuleCheck, type RuleFinding } from "./types";
@@ -15,7 +16,9 @@ import { joinWords, parameterValue, ruleFailed, rulesThatRun, type RuleCheck, ty
 // The list of document action types is in rules/document-actions.ts. missing-reference reads the same list.
 // An action with no document name cannot be compared. The check never skips it in silence: the rule gets a finding
 // that says so, because a pass must not hide an action that the check did not read.
-// Assist does not compare the conditions of the rules, so the finding says "can both fire".
+// The check compares one form of condition (reading EXCLUSIVE_EQUAL_TESTS): two rules that test the same answer with
+// Equal_To for a different fixed value cannot both fire, so the pair passes. Assist does not compare other
+// conditions, so the finding says "can both fire".
 
 // The document actions of a rule, one for each action type and document name. An action with no name is left out.
 function documentKeys(rule: Rule): string[] {
@@ -51,7 +54,7 @@ function finding(subject: Rule, others: readonly Rule[], actionTypeName: string,
   return {
     target: String(subject.ruleId),
     ruleIds: [subject.ruleId, ...others.map((other) => other.ruleId)],
-    message: `${rules.charAt(0).toUpperCase()}${rules.slice(1)} ${fire} at ${subject.caseRecordStatus}, in overlapping scopes. Each has the action ${actionTypeName}, with document ${documentName}. Assist does not compare their conditions.`,
+    message: `${rules.charAt(0).toUpperCase()}${rules.slice(1)} ${fire} at ${subject.caseRecordStatus}, in overlapping scopes. Each has the action ${actionTypeName}, with document ${documentName}. No answer has an Equal_To test with a different fixed value in each rule. Assist does not compare other conditions.`,
   };
 }
 
@@ -77,7 +80,9 @@ export const twoDocumentRules: RuleCheck = {
       const [, actionTypeName, documentName] = JSON.parse(key) as [string, string, string];
       const ordered = [...group].sort((a, b) => a.ruleId - b.ruleId);
       for (const subject of ordered) {
-        const others = ordered.filter((other) => other !== subject && scopesOverlap(subject, other));
+        const others = ordered.filter(
+          (other) => other !== subject && scopesOverlap(subject, other) && !conditionsExclude(subject, other),
+        );
         if (others.length > 0) findings.push(finding(subject, others, actionTypeName, documentName));
       }
     }

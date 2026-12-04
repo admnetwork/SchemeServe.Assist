@@ -198,6 +198,17 @@ export const DOCUMENT_NAME_PARAMETER: Reading = {
     "Query D1 on dev, scheme 71616, shows DocumentName on Generate Document only. The scheme uses no Generate document and send to agent, to client, or to client and agent action. Query B gives the four type names. docs/core-contract-questions.md, queries B and D1.",
 };
 
+// Assumption. See rules/exclusive-conditions.ts, read by checks/rules/two-document-rules.ts.
+export const EXCLUSIVE_EQUAL_TESTS: Reading = {
+  id: "exclusive-equal-tests",
+  topic: "Rules that cannot both fire",
+  reading:
+    'Two rules cannot both fire when each has an Equal_To test of the same answer with a different fixed value. A test is a Get Answer condition with only QuestionName, or a Formula condition with Equal_To and the test value true whose formula is one "=" between [Name_Value] and a text or a number. The question names compare with exact case. Two values differ only when no reading makes them equal: an empty value, a date, case, or the spaces at the ends keep the doubt. Two numbers differ when their values differ. Any other condition keeps the doubt, and the check keeps its warning.',
+  basis: "assumption",
+  source:
+    "Reading ALL_CONDITIONS: a rule fires only when every condition is true. Reading CONDITION_OPERATORS for Equal_To. Query D1 gives QuestionName for Get Answer and FormulaOne for Formula (docs/core-contract-questions.md). Core has no source for the rule engine. Reading NO_DELETED_MARKER: a deleted condition can be in the list. docs/specs/doing/slice-2a-feedback-from-user.md, Phase C.",
+};
+
 // Source: the slice 3 spec. See compare.ts ruleKey.
 export const RULE_MATCH: Reading = {
   id: "rule-match",
@@ -652,6 +663,7 @@ export const READINGS: readonly Reading[] = [
   RULE_CHECKS_READ_ON_RULES,
   OVERLAPPING_SCOPES,
   DOCUMENT_NAME_PARAMETER,
+  EXCLUSIVE_EQUAL_TESTS,
   RULE_MATCH,
   RULE_PAIR,
   COMPARE_READS_ON_RULES,
