@@ -241,10 +241,32 @@ describe("review findings", () => {
     ["a javascript: URL", '<a href="javascript:alert(1)">Link</a>', "javascript:"],
     ["a javascript: URL with character references", '<a href="jav&#x61;script&#58;alert(1)">Link</a>', "javascript:"],
     ["a script in a comment", "<!--><script>alert(1)</script>-->", "script"],
+    ["an attribute right after a closing quote", '<img src="x"onerror=alert(1)>', "onerror"],
+    ["a quoted > before an attribute", '<img title="a>b" onerror=alert(1)>', "onerror"],
+    ["a single-quoted > before an attribute", "<img title='a>b' onerror=alert(1)>", "onerror"],
+    ["a tag with no closing >", "Text <img src=x onerror=alert(1) ", "no closing >"],
+    ["an end tag with no closing >", "Text </span", "no closing >"],
+    ["a comment with no end", "Text <!-- open", "no closing >"],
+    ["a meta element", '<meta http-equiv="refresh" content="0">', "meta"],
+    ["a base element", '<base href="https://example.invalid/">', "base"],
+    ["a link element", '<link rel="stylesheet" href="x.css">', "link"],
+    ["a form element", "<form><input></form>", "form"],
+    ["an svg element", "<svg><a>x</a></svg>", "svg"],
+    ["a math element", "<math><mi>x</mi></math>", "math"],
+    ["a data: URL", '<a href="data:text/html,x">Link</a>', "data:"],
+    ["a vbscript: URL", '<img src="vbscript:x">', "vbscript:"],
+    ["a data: URL with character references", '<a href="d&#97;ta&colon;text/html,x">Link</a>', "data:"],
   ])("fails a section whose wording holds %s", (_name, body, found) => {
     const [section] = roundTrip([{ identifier: "X1", title: "T", type: "Memorandum", insurerId: 0, body }]);
     expect(section.ok).toBe(false);
     if (!section.ok) expect(section.reason).toContain(found);
+  });
+
+  it("keeps http, https, mailto, and relative URLs, and the dir attribute", () => {
+    const body = '<a href="https://example.invalid">a</a><a href="http://example.invalid">b</a><a href="mailto:x@example.invalid">c</a><a href="/path">d</a><span dir="rtl" data-x="1">e</span>';
+    const [section] = roundTrip([{ identifier: "X1", title: "T", type: "Memorandum", insurerId: 0, body }]);
+    expect(section).toMatchObject({ ok: true });
+    if (section.ok) expect(section.unusualHtml).toEqual(["the tag a", "the attribute href", "the attribute data-x"]);
   });
 
   it("names the tags and attributes that the real bodies do not use", () => {

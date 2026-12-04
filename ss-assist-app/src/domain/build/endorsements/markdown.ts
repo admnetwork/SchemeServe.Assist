@@ -13,15 +13,14 @@
 // - A text line that starts with "#", "- ", or "1. " escapes that character, so that it is not a heading or a list.
 // Newlines in the HTML are whitespace. The writer changes each one to a space.
 
+import { nextTag, readTagAt, tagsOf, UNCLOSED, type Tag } from "./tag";
+
 type HtmlNode =
   | { kind: "text"; text: string }
   | { kind: "br" }
   | { kind: "raw"; html: string }
   | { kind: "element"; name: string; plain: boolean; html: string; children: HtmlNode[] };
 
-const TAG = /<!--[\s\S]*?-->|<\/?[a-zA-Z][^<>]*>/g;
-const TAG_AT = /<!--[\s\S]*?-->|<\/?[a-zA-Z][^<>]*>/y;
-const TAG_NAME = /^<\/?([a-zA-Z][a-zA-Z0-9]*)/;
 const PLAIN_BR = /^<br\s*\/?>$/;
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 // A pre block stays HTML. The writer changes its newlines to spaces, as it does in all HTML, so a pre loses its line
@@ -32,12 +31,9 @@ const ESCAPABLE = "\\*_#-.:";
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const LIST_LINE = /^(\d+\.|-)(?: (.*))?$/;
 
-function tagName(tag: string): string {
-  return (TAG_NAME.exec(tag)?.[1] ?? "").toLowerCase();
-}
-
-function isStartTag(tag: string): boolean {
-  return !tag.startsWith("<!--") && !tag.startsWith("</") && !tag.endsWith("/>") && !VOID.has(tagName(tag));
+// A start tag that has an end tag: not a void element, and not written as "<x />".
+function isStartTag(tag: Tag): boolean {
+  return tag.kind === "start" && !tag.selfClosing && !VOID.has(tag.name);
 }
 
 function isWordChar(char: string | undefined): boolean {
@@ -62,15 +58,15 @@ function parseHtml(html: string): HtmlNode[] {
     out().push({ kind: "raw", html: frame.startTag }, ...frame.children);
   };
   let last = 0;
-  for (const match of html.matchAll(TAG)) {
-    const tag = match[0];
-    const at = match.index;
+  for (const found of tagsOf(html)) {
+    const tag = html.slice(found.start, found.end);
+    const at = found.start;
     if (at > last) out().push({ kind: "text", text: html.slice(last, at) });
-    last = at + tag.length;
-    const name = tagName(tag);
-    if (tag.startsWith("<!--")) {
+    last = found.end;
+    const name = found.name;
+    if (found.kind === "comment") {
       out().push({ kind: "raw", html: tag });
-    } else if (tag.startsWith("</")) {
+    } else if (found.kind === "end") {
       const open = stack.map((frame) => frame.name).lastIndexOf(name);
       if (open < 0) {
         out().push({ kind: "raw", html: tag });
@@ -84,7 +80,7 @@ function parseHtml(html: string): HtmlNode[] {
       if (!frame) continue;
       const plain = frame.startTag === `<${name}>` && tag === `</${name}>`;
       out().push({ kind: "element", name, plain, html: html.slice(frame.start, last), children: frame.children });
-    } else if (!isStartTag(tag)) {
+    } else if (!isStartTag(found)) {
       out().push(name === "br" && PLAIN_BR.test(tag) ? { kind: "br" } : { kind: "raw", html: tag });
     } else {
       stack.push({ name, startTag: tag, start: at, children: [] });
@@ -305,14 +301,12 @@ type InlineFrame = { kind: "root" | "strong" | "b" | "em"; html: string };
 
 // The end of the HTML element that starts at `from`, or undefined when it is not closed.
 function rawElementEnd(text: string, from: number, name: string): number | undefined {
-  const tags = new RegExp(TAG.source, "g");
-  tags.lastIndex = from;
   let depth = 1;
-  for (let match = tags.exec(text); match; match = tags.exec(text)) {
-    if (tagName(match[0]) !== name || match[0].startsWith("<!--")) continue;
-    if (match[0].startsWith("</")) depth -= 1;
-    else if (isStartTag(match[0])) depth += 1;
-    if (depth === 0) return match.index + match[0].length;
+  for (const tag of tagsOf(text, from)) {
+    if (tag.name !== name) continue;
+    if (tag.kind === "end") depth -= 1;
+    else if (isStartTag(tag)) depth += 1;
+    if (depth === 0) return tag.end;
   }
   return undefined;
 }
@@ -375,15 +369,14 @@ function readInline(text: string): string {
         }
       }
     } else if (char === "<") {
-      TAG_AT.lastIndex = index;
-      const tag = TAG_AT.exec(text)?.[0];
-      if (tag === undefined) {
+      const tag = readTagAt(text, index);
+      if (tag === undefined || tag === UNCLOSED) {
         append("<");
         index += 1;
         continue;
       }
-      const end = isStartTag(tag) ? rawElementEnd(text, index + tag.length, tagName(tag)) : undefined;
-      const stop = end ?? index + tag.length;
+      const end = isStartTag(tag) ? rawElementEnd(text, tag.end, tag.name) : undefined;
+      const stop = end ?? tag.end;
       append(text.slice(index, stop));
       index = stop;
     } else {
@@ -443,10 +436,9 @@ function readFlow(text: string): string {
 
 function isRawBlock(block: string): boolean {
   if (!block.startsWith("<")) return false;
-  TAG_AT.lastIndex = 0;
-  const tag = TAG_AT.exec(block)?.[0];
-  if (tag === undefined || tag.startsWith("</")) return false;
-  const end = isStartTag(tag) ? rawElementEnd(block, tag.length, tagName(tag)) : tag.length;
+  const tag = readTagAt(block, 0);
+  if (tag === undefined || tag === UNCLOSED || tag.kind === "end") return false;
+  const end = isStartTag(tag) ? rawElementEnd(block, tag.end, tag.name) : tag.end;
   return end === block.length;
 }
 
@@ -460,13 +452,10 @@ function readBlock(block: string): string {
 // covers its start tag only.
 function rawRanges(text: string): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
-  const tags = new RegExp(TAG.source, "g");
-  for (let match = tags.exec(text); match; match = tags.exec(text)) {
-    if (!isStartTag(match[0])) continue;
-    const end = rawElementEnd(text, match.index + match[0].length, tagName(match[0]));
-    if (end === undefined) continue;
-    ranges.push([match.index, end]);
-    tags.lastIndex = end;
+  for (let tag = nextTag(text, 0); tag; ) {
+    const end = isStartTag(tag) ? rawElementEnd(text, tag.end, tag.name) : undefined;
+    if (end !== undefined) ranges.push([tag.start, end]);
+    tag = nextTag(text, end ?? tag.end);
   }
   return ranges;
 }
@@ -501,43 +490,59 @@ export function markdownToHtml(markdown: string): string {
 
 // ---- Checks of the HTML of a body ----
 
-// The tags and the attributes of the endorsement bodies of the labs bundles (plan, "Facts found while planning").
+// The tags and the attributes of the endorsement bodies of the labs bundles (plan, "Facts found while planning"), and
+// dir, which 2 of them use. data-* attributes stay unusual.
 export const USUAL_TAGS: ReadonlySet<string> = new Set(["p", "br", "strong", "b", "em", "ol", "ul", "li", "div", "span"]);
-export const USUAL_ATTRIBUTES: ReadonlySet<string> = new Set(["style", "type", "start", "value"]);
-const UNSAFE_ELEMENT = /<\s*\/?\s*(script|iframe|object|embed|style)\b/gi;
-const ANY_TAG = /<[a-zA-Z][^>]*>/g;
-// A value can be quoted with &quot;, as some real bodies hold it.
-const ATTRIBUTE = /[\s/]([^\s=/>"']+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|&quot;.*?&quot;|[^\s>]+))?/g;
+export const USUAL_ATTRIBUTES: ReadonlySet<string> = new Set(["style", "type", "start", "value", "dir"]);
+const UNSAFE_ELEMENTS: ReadonlySet<string> = new Set(["script", "iframe", "object", "embed", "style", "meta", "base", "link", "form", "svg", "math"]);
+// The attributes that hold a URL. A URL may use only these schemes. A URL with no scheme is relative, and stays.
+const URL_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "src", "action", "formaction", "xlink:href", "background", "poster", "cite"]);
+const SAFE_SCHEMES: ReadonlySet<string> = new Set(["http", "https", "mailto"]);
+const SCHEME = /^([a-z][a-z0-9+.-]*):/;
 
-// The text of a tag with its character references and the characters that a browser ignores in a URL taken out, so
-// that "jav&#x61;script:" and "java script:" are found.
-function decodedTag(tag: string): string {
-  return tag
+// An attribute value as a browser reads a URL: character references decoded, and spaces and control characters taken
+// out, so that "jav&#x61;script:" and "java script:" are found. Quotes at the start go, for a value quoted with &quot;.
+function decodedValue(value: string): string {
+  return value
     .replace(/&#x([0-9a-f]+);?/gi, (_all, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
     .replace(/&#(\d+);?/g, (_all, digits: string) => String.fromCodePoint(Number(digits)))
     .replace(/&colon;/gi, ":")
     .replace(/&(tab|newline);/gi, "")
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&amp;/gi, "&")
     .replace(/[\s\u0000-\u001f]/g, "")
+    .replace(/^["']+/, "")
     .toLowerCase();
 }
 
-// The HTML of a body that Assist does not save as it is: `unsafe` holds each script, iframe, object, embed, or style
-// element, each on* attribute, and each javascript: URL. `unusual` holds each tag and attribute that the real bodies do
-// not use, for the person to check. The checks read the whole body, comments too, so a comment cannot hide a tag.
+// The HTML of a body that Assist does not save as it is, and the HTML that a person should check. tag.ts reads the
+// tags as a browser does.
+// - `unsafe`: a script, iframe, object, embed, style, meta, base, link, form, svg, or math element, an on* attribute, a
+//   URL with a scheme other than http, https, or mailto, a javascript: URL in any attribute, and a "<" that starts a
+//   tag with no closing ">". This check reads a tag at each "<", in comments and attribute values too, so a comment
+//   or a quote cannot hide a tag from it.
+// - `unusual`: each tag and attribute that the real bodies do not use, from the tags in the order a browser reads them.
 export function checkBodyHtml(html: string): { unsafe: string[]; unusual: string[] } {
   const unsafe = new Set<string>();
   const unusual = new Set<string>();
-  for (const match of html.matchAll(UNSAFE_ELEMENT)) unsafe.add(`the element ${match[1].toLowerCase()}`);
-  for (const match of html.matchAll(ANY_TAG)) {
-    const tag = match[0];
-    const name = tagName(tag);
-    if (!USUAL_TAGS.has(name)) unusual.add(`the tag ${name}`);
-    for (const attribute of tag.slice(name.length + 1).matchAll(ATTRIBUTE)) {
-      const attributeName = attribute[1].toLowerCase();
-      if (/^on/.test(attributeName)) unsafe.add(`the attribute ${attributeName}`);
-      else if (!USUAL_ATTRIBUTES.has(attributeName)) unusual.add(`the attribute ${attributeName}`);
+  for (let at = html.indexOf("<"); at >= 0; at = html.indexOf("<", at + 1)) {
+    const tag = readTagAt(html, at);
+    if (tag === UNCLOSED) unsafe.add("a tag with no closing >");
+    if (tag === undefined || tag === UNCLOSED || tag.kind === "comment") continue;
+    if (UNSAFE_ELEMENTS.has(tag.name)) unsafe.add(`the element ${tag.name}`);
+    for (const { name, value } of tag.attributes) {
+      if (name.startsWith("on")) unsafe.add(`the attribute ${name}`);
+      const url = decodedValue(value);
+      if (url.includes("javascript:")) unsafe.add("a javascript: URL");
+      const scheme = SCHEME.exec(url)?.[1];
+      if (URL_ATTRIBUTES.has(name) && scheme !== undefined && !SAFE_SCHEMES.has(scheme)) unsafe.add(`a ${scheme}: URL`);
     }
-    if (decodedTag(tag).includes("javascript:")) unsafe.add("a javascript: URL");
+  }
+  for (const tag of tagsOf(html)) {
+    if (tag.kind === "comment") continue;
+    if (!USUAL_TAGS.has(tag.name)) unusual.add(`the tag ${tag.name}`);
+    for (const { name } of tag.attributes) if (!name.startsWith("on") && !USUAL_ATTRIBUTES.has(name)) unusual.add(`the attribute ${name}`);
   }
   return { unsafe: [...unsafe], unusual: [...unusual] };
 }
