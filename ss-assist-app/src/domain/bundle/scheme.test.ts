@@ -858,6 +858,40 @@ describe("buildSchemeBundle and templates", () => {
     for (const item of templateBatches.filter((entry) => entry.file !== "templates-2.json")) expect(item.bytes).toBeLessThanOrEqual(3500);
   });
 
+  // Slice 10 Task 12 (follow-up 1 of the slice 7 plan): the record of each insurer of a held template that is not on
+  // the source scheme, so that the mapping review can create it.
+  describe("the insurers of held templates (slice 10 Task 12)", () => {
+    const OTHER = input().scheme.insurers[1];
+    const SPARE = { sourceId: 9, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: "Synth regulator", tradeDeclaration: null };
+
+    it("holds the record of each insurer of a held template that is not on the scheme, and lists that insurer as held", async () => {
+      const { manifest, files } = await build(withTemplates({ ...ONE_INSURER, templateInsurers: [SPARE, OTHER] }));
+      expect(unitIds(manifest, "template")).toContain(8403);
+      // Insurer 9 has no held template, so the bundle does not hold it.
+      expect(manifest.scheme.templateInsurers).toEqual([OTHER]);
+      expect(manifest.scheme.insurers.map(({ sourceId }) => sourceId)).toEqual([5]);
+      expect(reference(manifest, "insurer", 6)).toEqual({ kind: "insurer", sourceId: 6, name: "Other Insurer", held: true });
+      expect((await checkBundle(files)).problems).toEqual([]);
+    });
+
+    it("holds no such insurer when the template is left out", async () => {
+      const { manifest } = await build(withTemplates({ ...ONE_INSURER, historic: DEFAULT_HISTORIC_CUT, templateInsurers: [OTHER] }));
+      expect(unitIds(manifest, "template")).not.toContain(8403);
+      expect(manifest.scheme).not.toHaveProperty("templateInsurers");
+    });
+
+    it("holds no copy of an insurer of the scheme", async () => {
+      const { manifest } = await build(withTemplates({ templateInsurers: [OTHER] }));
+      expect(manifest.scheme).not.toHaveProperty("templateInsurers");
+    });
+
+    it("lists the insurer as not held, with no name, when the export has no record of it, as before", async () => {
+      const { manifest } = await build(withTemplates(ONE_INSURER));
+      expect(manifest.scheme).not.toHaveProperty("templateInsurers");
+      expect(reference(manifest, "insurer", 6)).toEqual({ kind: "insurer", sourceId: 6, name: "", held: false });
+    });
+  });
+
   it("gives summary.md a line for an unmoved template", async () => {
     const { manifest } = await build(withTemplates({ templateReads: reads({ 8402: "file-unreadable" }) }));
     expect(bundleSummary(manifest)).toContain(TEMPLATE_UNMOVED_TEXT.fileUnreadable);

@@ -942,6 +942,32 @@ describe("importRuns: templates (Task 14)", () => {
     expect(rows.filter(({ matches }) => !matches)).toEqual([]);
   });
 
+  // Slice 10 Task 12: template 31 is under insurer 60, which is not on the source scheme. The bundle holds its record.
+  it("creates the insurer of a template that is not on the source scheme, keeps it off the new scheme, and creates the template under it", async () => {
+    const spare = { sourceId: 60, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null };
+    const records = templateRecord({ insurerId: 60 }).map((record) =>
+      record.unit.kind === "template" ? { ...record, sourceIds: record.sourceIds.map((slot) => (slot.path === "insurerId" ? { ...slot, sourceId: 60 } : slot)) } : record,
+    );
+    const manifest: Manifest = {
+      ...MANIFEST_6,
+      scheme: { ...MANIFEST_6.scheme, templateInsurers: [spare] },
+      references: [...MANIFEST_6.references, { kind: "insurer", sourceId: 60, name: "Spare Insurer", held: true }],
+    };
+    const core = fakeCore();
+    const { map, stateOf } = await run(core, setup({ leftOutUnits: WITH_TEMPLATES }, records, manifest, { choices: [[mappingKey("insurer", 60), { kind: "create" }]] }));
+    const insurerPosts = core.posts.filter(({ path }) => path === "/insurers/").map(({ body }) => (body as { name: string }).name);
+    expect(insurerPosts).toEqual(["Calder Re", "Spare Insurer"]);
+    const spareId = entryOf(map, mappingKey("insurer", 60))?.targetId;
+    expect(spareId).toBeDefined();
+    expect(spareId).not.toBe(60);
+    const scheme = core.posts.find(({ path }) => path === "/schemes/")?.body as { insurers: number[] };
+    expect(scheme.insurers).not.toContain(spareId);
+    const create = core.posts.find(({ path }) => path === "/documenttemplates/")?.body as { insurerId: number };
+    expect(create.insurerId).toBe(spareId);
+    expect(stateOf("insurers")?.state).toBe("done");
+    expect(stateOf("templates:templates-1.json")?.state).toBe("done");
+  });
+
   it("puts the source key and the new id of each template in the import map, at once, for Task 11", async () => {
     const core = fakeCore();
     const { map, saved } = await run(core, withTemplates());

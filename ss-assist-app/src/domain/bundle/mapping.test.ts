@@ -587,6 +587,40 @@ describe("reviewMappings", () => {
   });
 });
 
+// Slice 10 Task 12: the bundle holds the record of an insurer of a held template that is not on the source scheme, so
+// the review can create it. Insurer 12 is such an insurer here.
+describe("the insurers of held templates", () => {
+  const SPARE = { sourceId: 12, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: "Synth regulator", tradeDeclaration: null };
+  const manifest = manifestOf({ scheme: { ...manifestOf().scheme, templateInsurers: [SPARE] } });
+  const target = targetOf();
+  const mappings = buildMappings(manifest, RECORDS, target);
+
+  it("offers create from the source record for such an insurer", () => {
+    const item = find(mappings, "insurer", 12);
+    expect(item.insurer).toEqual(SPARE);
+    expect(item.name).toBe("Spare Insurer");
+    expect(item.state).toBe("unresolved");
+    expect(item.reason).toBe("No insurer with this name on dev. Create it from the source record, or pick an insurer of dev.");
+    const created = find(reviewMappings(mappings, new Map([[item.key, { kind: "create" }]]), target).mappings, "insurer", 12);
+    expect(created.state).toBe("create");
+    expect(created.create).toEqual({ kind: "insurer", fields: { name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: "Synth regulator", tradeDeclaration: null } });
+  });
+
+  it("lets the person pick a target insurer instead, never the source id", () => {
+    const item = find(mappings, "insurer", 12);
+    const picked = find(reviewMappings(mappings, new Map([[item.key, { kind: "use", target: { id: 50 + OFFSET, name: "Other Re" } }]]), target).mappings, "insurer", 12);
+    expect(picked.state).toBe("matched");
+    expect(picked.target?.id).toBe(50 + OFFSET);
+    const leaked = find(reviewMappings(mappings, new Map([[item.key, { kind: "use", target: { id: 12, name: "Spare Insurer" } }]]), target).mappings, "insurer", 12);
+    expect(leaked.state).toBe("unresolved");
+  });
+
+  it("matches such an insurer by name, as an insurer of the scheme", () => {
+    const named = buildMappings(manifestOf({ scheme: { ...manifestOf().scheme, templateInsurers: [{ ...SPARE, name: "Other Re" }] } }), RECORDS, target);
+    expect(find(named, "insurer", 12)).toMatchObject({ state: "matched", target: { id: 50 + OFFSET, name: "Other Re" } });
+  });
+});
+
 describe("SAME_ID_KINDS", () => {
   it("holds the primary and secondary categories and the condition and action types only (Nic, 2026-11-30)", () => {
     expect([...SAME_ID_KINDS].sort()).toEqual(["action-type", "condition-type", "primary-category", "secondary-category"]);

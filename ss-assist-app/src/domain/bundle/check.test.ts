@@ -532,3 +532,23 @@ describe("the scheme fields and settings", () => {
     expect(await checkBundle(await withScheme(scheme))).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
   });
 });
+
+// Slice 10 Task 12: the insurers of held templates that are not on the source scheme. The list is optional, so that a
+// version-1 bundle from before Task 12 still loads.
+describe("the insurers of held templates", () => {
+  const OTHER = { sourceId: 9, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null };
+  const withScheme = async (scheme: Record<string, unknown>) =>
+    withManifest(await wholeBundle(), (manifest) => ({ ...manifest, scheme: { ...manifest.scheme, ...scheme } }));
+
+  it("accepts a bundle with the list, and a bundle from before the list", async () => {
+    expect((await checkBundle(await withScheme({ templateInsurers: [OTHER] }))).problems).toEqual([]);
+    expect((await checkBundle(await wholeBundle())).manifest?.scheme).not.toHaveProperty("templateInsurers");
+  });
+
+  it.each([
+    ["an insurer with no prefix", { templateInsurers: [{ ...OTHER, prefix: undefined }] }],
+    ["a list that is not a list", { templateInsurers: OTHER }],
+  ])("refuses %s", async (_label, scheme) => {
+    expect(await checkBundle(await withScheme(scheme))).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
+  });
+});
