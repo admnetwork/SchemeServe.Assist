@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Rule } from "../../domain/rules/types";
-import { IMPORT_NOTE_TEXT, RulesColumn } from "./RulesColumn";
+import { importNoteText, RulesColumn } from "./RulesColumn";
 import type { RulesData } from "./useRules";
 
 // Slice 2a Task 16: the note when an import of the open scheme did not finish. Every value here is synthetic.
@@ -39,11 +39,11 @@ function data(): RulesData {
 
 afterEach(cleanup);
 
-const NOTE = IMPORT_NOTE_TEXT([{ bundleId: "b-1", done: 1, total: 3 }]);
+const NOTE = importNoteText([{ bundleId: "b-1", done: 1, total: 3 }]);
 
 describe("the rules view after an import that did not finish", () => {
   it("says in plain words what the note means", () => {
-    expect(NOTE).toBe("The import of this scheme did not finish: 1 of 3 batches done. Some rules may be missing, so the warnings may be incomplete.");
+    expect(NOTE).toBe("The import of this scheme did not finish: 1 of 3 batches done. Some rules may be missing. So some warnings may be missing, and some may be wrong.");
   });
 
   it("shows the note on the Rules tab and on the Warnings tab for a partial import", () => {

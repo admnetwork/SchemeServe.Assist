@@ -30,6 +30,11 @@ function hook(storage: Pick<Storage, "getItem" | "setItem">, handler: (url: stri
 }
 
 describe("useImportRun: the import map file and a later batch", () => {
+  // Slice 2a Task 16: a merge refuses two different batch totals, so the message names that cause too.
+  it("names another batch total as a cause of a conflict", () => {
+    expect(MAP_FILE_TEXT.conflict).toContain("or another batch total");
+  });
+
   it("gives the map of the page, not the older stored map, after browser storage refused the save (review O3)", async () => {
     const stored = addEntry(emptyImportMap("b-1", "dev"), entry("a", 1001));
     const storage = {
