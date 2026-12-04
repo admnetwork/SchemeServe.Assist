@@ -350,6 +350,8 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `4c9261f4` before
 
 #### Task 16: Import not complete
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `a1c25d49` before the merge.
+
 **Description:** The import map records the batch total of the bundle (optional `total`, format version 1). The rules view scans the maps of this environment for a scheme entry with the open scheme id. When the done batches are fewer than the total, the rules view and its warnings show a note.
 
 **Acceptance criteria:**
