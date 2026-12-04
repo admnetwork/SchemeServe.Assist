@@ -321,6 +321,8 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `c0118aaa` before
 
 #### Task 15: Two document rules compare conditions
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `4c9261f4` before the rebase. Nic's decisions (2026-12-04): a pass needs GET /rules/{id} to confirm that the deciding conditions are live, because the list holds deleted conditions. Rules run in order, so a pass also needs no rule in the scheme with an action that can change the answer (`src/domain/rules/answer-changers.ts`). A rule that does not parse stops a pass. Open: the action type of Ben's rule that clears and sets an answer, for the safe list.
+
 **Description:** Two rules cannot both fire when each has a Get Answer condition with `Equal_To` on the same question and a different fixed value. Mark such a pair as passed. A Formula condition that `parseFormula` reads as a plain equal test counts the same way. Any other pair keeps the warning.
 
 **Acceptance criteria:**
