@@ -156,6 +156,7 @@ describe("readEndorsementFile", () => {
     ["a title over 4,000 characters", `## T5: ${"t".repeat(4001)}\n\n- Type: Memorandum\n- Insurer: Any insurer\n\nText\n\n`, "4000"],
     ["a field given twice", "## T6: Twice\n\n- Type: Memorandum\n- Type: Conditions\n- Insurer: Any insurer\n\nText\n\n", "Type"],
     ["no wording", "## T7: No wording\n\n- Type: Memorandum\n- Insurer: Any insurer\n\n", "wording"],
+    ["wording of only U+0085", "## T9: Next line\n\n- Type: Memorandum\n- Insurer: Any insurer\n\n\u0085\n\n", "wording"],
     ["wording of only spaces", "## T8: Spaces\n\n- Type: Memorandum\n- Insurer: Any insurer\n\n   \n\n", "wording"],
   ])("gives a failed section for %s, and reads the other sections", (_name, bad, reason) => {
     const file = readEndorsementFile(`# Endorsements\n\n${GOOD}${bad}${GOOD.replace("OK1", "OK2")}`);
