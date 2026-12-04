@@ -87,6 +87,9 @@ export const EXPORT_TEXT = {
   noLookups:
     "No lookup is in the cut, because nothing that Assist read names a lookup. Tick Question set or Rules, give a rating file, or pick lookups of the account.",
   ratingFiles: "Assist keeps no copy of the files and sends them to no service.",
+  // SchemeServe lists the ratings of the schemes of the signed-in master account only (RatingsApi/DAL/RatingsDb.cs:92).
+  noRatings:
+    "Assist found no ratings for this scheme, so the bundle holds no rating lookups. If the scheme has ratings, check that the scheme belongs to the account that you signed in with. SchemeServe lists only the ratings of the schemes of that account.",
 } as const;
 
 // The failure text for an exception that Assist did not expect. For an Error, the text adds its name, such as
@@ -462,7 +465,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       if (kinds.includes("lookups")) {
         const ratings = await readRatingLookups(api, id, isCurrent, (done, total) => progress(`Assist read ${done} of ${total} ratings.`, { done, total }));
         if (ratings.kind !== "read") return ratings;
-        sources.push({ id: "export-ratings", name: "Ratings of the scheme, each read by id", environment, path: ratingsPath(id), readAt, size: { ratings: ratings.ratings }, ...(ratings.unread ? { note: EXPORT_TEXT.ratingsUnread } : {}) });
+        sources.push({ id: "export-ratings", name: "Ratings of the scheme, each read by id", environment, path: ratingsPath(id), readAt, size: { ratings: ratings.ratings }, ...(ratings.unread ? { note: EXPORT_TEXT.ratingsUnread } : ratings.ratings === 0 ? { note: EXPORT_TEXT.noRatings } : {}) });
         const files = extras.ratingFiles ?? [];
         if (files.length > 0) sources.push({ id: "export-rating-files", name: "Rating files that you gave", environment, path: "loaded file", readAt, size: { files: files.length }, note: EXPORT_TEXT.ratingFiles });
         const joined = exportLookups({
@@ -478,7 +481,10 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         lookupSources = joined.sources;
         lookupPlan.accountLookups = lookupList.data.map(({ dataLookupId, displayName }) => ({ id: dataLookupId, name: displayName }));
         lookupPlan.picked = [...(extras.picked ?? [])];
-        lookupPlan.lookupNotes = [...(ratings.unread ? [EXPORT_TEXT.ratingsUnread] : []), ...(ids.length === 0 ? [EXPORT_TEXT.noLookups] : [])];
+        lookupPlan.lookupNotes = [
+          ...(ratings.unread ? [EXPORT_TEXT.ratingsUnread] : ratings.ratings === 0 ? [EXPORT_TEXT.noRatings] : []),
+          ...(ids.length === 0 ? [EXPORT_TEXT.noLookups] : []),
+        ];
         for (const [index, lookupId] of ids.entries()) {
           if (!isCurrent()) return { kind: "dropped" };
           progress(`Assist read ${index} of ${ids.length} lookups.`, { done: index, total: ids.length });
