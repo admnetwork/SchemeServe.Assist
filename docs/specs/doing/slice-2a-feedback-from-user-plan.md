@@ -369,6 +369,8 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `a1c25d49` before
 
 #### Task 17: Tabs and counts
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `d1a3d1be` before the rebase. The Rules tab summary now counts the rules on the scheme, the same number as the reply "I read N rules". It also names the rules that Assist did not read.
+
 **Description:** The Rules tab summary names the Warnings count and links to the tab. The counts say what they count: rules, switched-on rules, and warnings.
 
 **Acceptance criteria:**
