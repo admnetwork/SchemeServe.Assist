@@ -83,6 +83,36 @@ describe("checkPlanCoverage", () => {
   });
 });
 
+describe("checkPlanCoverage, pages", () => {
+  it("gives no-pages for a plan with no page, even when notUsed holds every section", () => {
+    const plan: SpecPlan = { pages: [], notUsed: IDS.map((sectionId) => ({ sectionId, reason: "Notes." })) };
+    expect(checkPlanCoverage(plan, IDS)).toEqual([{ kind: "no-pages" }]);
+  });
+
+  it("gives duplicate-page for each page with the title of a page before it, with case and white space ignored, and no title", () => {
+    const plan: SpecPlan = {
+      pages: [
+        { title: "Risk  Details", sectionIds: ["section-1"] },
+        { title: "Cover", sectionIds: ["section-2"] },
+        { title: "risk details", sectionIds: ["section-3"] },
+        { title: " RISK\tDETAILS ", sectionIds: [] },
+      ],
+      notUsed: [],
+    };
+    const problems = checkPlanCoverage(plan, IDS);
+    expect(problems).toEqual([
+      { kind: "duplicate-page", index: 2 },
+      { kind: "duplicate-page", index: 3 },
+    ]);
+    expect(JSON.stringify(problems).toLowerCase()).not.toContain("risk");
+  });
+
+  it("finds no duplicate page for titles that differ", () => {
+    const plan: SpecPlan = { pages: [{ title: "Cover", sectionIds: ["section-1", "section-2"] }, { title: "Cover Extensions", sectionIds: ["section-3"] }], notUsed: [] };
+    expect(checkPlanCoverage(plan, IDS)).toEqual([]);
+  });
+});
+
 describe("planSchema", () => {
   it("lists the section ids in an enum, and allows no extra field", () => {
     const schema = planSchema(IDS) as { properties: Record<string, { items: { properties: Record<string, unknown>; additionalProperties: boolean } }>; additionalProperties: boolean; required: string[] };

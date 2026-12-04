@@ -72,6 +72,12 @@ describe("readBuildPlanInput", () => {
     expect(readBuildPlanInput({ ...body(), task: "build-plan" }, ["task"])).toEqual(INPUT);
   });
 
+  it("takes sections up to the provisional limit of 300, which E4 sets", () => {
+    expect(MAX_PLAN_SECTIONS).toBe(300);
+    const sections = Array.from({ length: MAX_PLAN_SECTIONS }, (_, index) => ({ id: `section-${index + 1}`, title: "A" }));
+    expect(readBuildPlanInput(body({ sections }), [])).toEqual({ sections, pageTitles: PAGES });
+  });
+
   it("takes a reference set with no page", () => {
     expect(readBuildPlanInput(body({ pageTitles: [] }), [])).toEqual({ sections: SECTIONS, pageTitles: [] });
   });

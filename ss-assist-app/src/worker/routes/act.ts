@@ -234,6 +234,18 @@ const UNREADABLE_PLAN: Issue = {
 
 // One issue for each kind of coverage problem, in the order of the problems of checkPlanCoverage.
 const PLAN_PROBLEM_ISSUES: Readonly<Record<PlanProblem["kind"], Issue>> = {
+  "no-pages": {
+    id: "act:plan-no-pages",
+    title: "The plan has no page",
+    reason: "A plan must have at least one page. No page is built. Make the plan again.",
+    blocking: true,
+  },
+  "duplicate-page": {
+    id: "act:plan-duplicate-page",
+    title: "The plan has two pages with the same title",
+    reason: "Each page of the plan must have its own title. No page is built. Make the plan again.",
+    blocking: true,
+  },
   unknown: {
     id: "act:plan-unknown-section",
     title: "The plan names a section that is not in the specification",

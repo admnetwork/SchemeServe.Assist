@@ -137,6 +137,27 @@ describe("POST /apps/assist/api/act, task build-plan", () => {
     expect(JSON.stringify(result)).not.toContain("Section 77");
   });
 
+  it("gives a failed plan for a plan with no page", async () => {
+    const { env } = makeEnv([reply({ pages: [], notUsed: SECTIONS.map((section) => ({ sectionId: section.id, reason: "Notes." })) })]);
+    const { status, result } = await plan(env);
+    expect(status).toBe(200);
+    expect(result.plan).toBeNull();
+    expect(result.problems).toEqual([{ kind: "no-pages" }]);
+    expect(result.issues).toEqual([{ id: "act:plan-no-pages", title: expect.any(String), reason: expect.any(String), blocking: true }]);
+  });
+
+  it("gives a failed plan for two pages with the same title, with case and white space ignored", async () => {
+    const pages = [
+      { title: "Cover", sectionIds: ["section-2"] },
+      { title: " cover ", sectionIds: ["section-3"] },
+    ];
+    const { env } = makeEnv([reply({ pages, notUsed: [PLAN.notUsed[0]] })]);
+    const { result } = await plan(env);
+    expect(result.plan).toBeNull();
+    expect(result.problems).toEqual([{ kind: "duplicate-page", index: 1 }]);
+    expect(result.issues).toEqual([{ id: "act:plan-duplicate-page", title: expect.any(String), reason: expect.any(String), blocking: true }]);
+  });
+
   it("gives one issue for each kind of problem", async () => {
     const { env } = makeEnv([reply({ pages: [{ title: "Cover", sectionIds: ["section-3", "section-3", "x"] }], notUsed: [] })]);
     const { result } = await plan(env);

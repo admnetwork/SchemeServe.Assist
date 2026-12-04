@@ -23,7 +23,12 @@ export type SpecPlan = { pages: PlanPage[]; notUsed: NotUsedSection[] };
 // - duplicate: the section is in more than one place: two pages, one page twice, or a page and notUsed.
 // - unknown: an id that is not a section id. place is "page" or "not-used", and index is the place of the page or the
 //   notUsed item in the reply, from 0.
+// - no-pages: the plan has no page.
+// - duplicate-page: the page at index, from 0, has the same title as a page before it. Case and runs of white space
+//   have no effect. The problem holds the place only, never the title of the model.
 export type PlanProblem =
+  | { kind: "no-pages" }
+  | { kind: "duplicate-page"; index: number }
   | { kind: "missing"; sectionId: string }
   | { kind: "duplicate"; sectionId: string }
   | { kind: "unknown"; place: "page" | "not-used"; index: number };
@@ -111,10 +116,23 @@ export function parsePlan(value: unknown): { ok: true; plan: SpecPlan } | { ok: 
   return { ok: true, plan: { pages: pages as PlanPage[], notUsed: notUsed as NotUsedSection[] } };
 }
 
-// The problems of a plan against the section ids of the request, in this order: unknown ids in reply order, then
-// duplicate sections, then missing sections, each in the order of sectionIds. An empty list means that each section is
-// in exactly one place. An unknown id gives one problem for each page or notUsed item that holds it.
+// The title of a page as the duplicate check compares it: trimmed, each run of white space made one space, lower case.
+function pageKey(title: string): string {
+  return title.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+// The problems of a plan against the section ids of the request, in this order: no-pages, duplicate pages in reply
+// order, unknown ids in reply order, then duplicate sections, then missing sections, each in the order of sectionIds.
+// An empty list means that the plan has at least one page, no two pages have the same title, and each section is in
+// exactly one place. An unknown id gives one problem for each page or notUsed item that holds it.
 export function checkPlanCoverage(plan: SpecPlan, sectionIds: readonly string[]): PlanProblem[] {
+  const pages: PlanProblem[] = plan.pages.length === 0 ? [{ kind: "no-pages" }] : [];
+  const titles = new Set<string>();
+  plan.pages.forEach((page, index) => {
+    const key = pageKey(page.title);
+    if (titles.has(key)) pages.push({ kind: "duplicate-page", index });
+    titles.add(key);
+  });
   const known = new Set(sectionIds);
   const counts = new Map<string, number>();
   const unknown: PlanProblem[] = [];
@@ -131,5 +149,5 @@ export function checkPlanCoverage(plan: SpecPlan, sectionIds: readonly string[])
   });
   const duplicate: PlanProblem[] = sectionIds.filter((id) => (counts.get(id) ?? 0) > 1).map((sectionId) => ({ kind: "duplicate", sectionId }));
   const missing: PlanProblem[] = sectionIds.filter((id) => !counts.has(id)).map((sectionId) => ({ kind: "missing", sectionId }));
-  return [...unknown, ...duplicate, ...missing];
+  return [...pages, ...unknown, ...duplicate, ...missing];
 }
