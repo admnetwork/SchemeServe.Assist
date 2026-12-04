@@ -41,31 +41,44 @@ Integrate the current branch into `trunk` following trunk-based development (see
    - each Markdown file under `docs/` that the branch adds or changes, at any depth. This includes `docs/specs/` and `docs/intent/`.
    - `CLAUDE.md`, if the branch changes it.
 
-   The step skips a file that the branch deletes, because no file remains to lint. It lints each listed file whole, not only the changed lines.
+   The step skips a file that the branch deletes, because no file remains to lint. It lints each listed file whole, but it blocks only on hard violations that the branch adds. A file that exists at the merge base gets a baseline: its hard count at the base. A new file, or a renamed file, gets a baseline of 0. So the first edit to an old doc does not have to clear the old findings, and a new doc must be clean.
 
-   List the files, then run the linter on all of them in one call:
+   List the files, then run the linter on each one with its baseline. The subshell keeps each `exit` out of your own shell:
    ```bash
-   base=$(git merge-base HEAD origin/trunk) && git diff --name-only --diff-filter=d "$base" HEAD -- 'docs/*.md' CLAUDE.md
+   (
+   base=$(git merge-base HEAD origin/trunk) || exit 128
    lint="${STE_LINT:-$HOME/.claude/skills/asd-ste100/scripts/ste-lint.py}"
-   test -f "$lint" && python3 "$lint" <each listed file>
+   test -f "$lint" || exit 2
+   status=0
+   for f in $(git diff --name-only --diff-filter=d "$base" HEAD -- 'docs/*.md' CLAUDE.md); do
+     old=0
+     if git cat-file -e "$base:$f" 2>/dev/null; then
+       old=$(git show "$base:$f" | python3 "$lint" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["hard_count"])') || exit 3
+     fi
+     echo "== $f (baseline $old)"
+     python3 "$lint" --baseline "$old" "$f" || status=$?
+   done
+   exit $status
+   )
    ```
+
    The `asd-ste100` skill (read `.agent/skills/asd-ste100/SKILL.md`) describes the linter and the `STE_LINT` override. Put the list of files in your report, so the reader sees what the step linted. Do not call the linter with no file, because it then reads stdin.
 
    | Result | Read it as | Do |
    |---|---|---|
    | the list is empty | no prose in scope | say so, name the two paths above, and continue to step 4 |
-   | `git merge-base` fails | the base was never produced | block, naming the base, as in step 2 |
-   | `test -f` fails | no linter at that path | block. Name the path and give the install command below |
-   | exit 0 | 0 hard violations | report the advisory count and continue to step 4 |
-   | exit 1, and the output ends with the `N violations (H hard, baseline 0)` summary | hard violations | rewrite the text, commit, and run this step again |
-   | any other result, such as a traceback | a fault in the linter run | block, naming it |
+   | exit 128: `git merge-base` fails | the base was never produced | block, naming the base, as in step 2 |
+   | exit 2: `test -f` fails | no linter at that path | block. Name the path and give the install command below |
+   | exit 0 | no file is over its baseline | report the advisory count and each baseline. Continue to step 4 |
+   | exit 1, and a summary shows `H hard, baseline B` with H more than B | the branch added hard violations | rewrite the text and commit. Then run this step again |
+   | exit 3, or another result, such as a traceback | a fault in the run | block, naming it |
 
    The install command comes from the linter's README:
    ```bash
    git clone https://github.com/danyuchn/asd-ste100-skill ~/.claude/skills/asd-ste100
    ```
 
-   To clear a hard violation, rewrite the sentence. Keep every fact, condition, and scope limit. Do not raise `--baseline` and do not use `--disable`. Advisory findings never block. Commit the rewrites as their own `docs:` commit before the rebase, so they appear in the PR diff. If a rewrite changes a doc's frontmatter `description`, update its `docs/index.md` bullet to match. Then run step 2 again. A missing linter is a block, never a silent pass.
+   To clear a hard violation, rewrite the sentence. Keep every fact, condition, and scope limit. Use only the baseline that the loop computes. Do not raise it and do not use `--disable`. To clear an old finding in a file that you edit is welcome, but not required. Advisory findings never block. Commit the rewrites as their own `docs:` commit before the rebase, so they appear in the PR diff. If a rewrite changes a doc's frontmatter `description`, update its `docs/index.md` bullet to match. Then run step 2 again. A missing linter is a block, never a silent pass.
 
 4. **Rebase onto the latest trunk.**
    ```bash

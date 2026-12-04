@@ -83,6 +83,7 @@ Before you save or commit a doc, spec, plan, or shared text:
 3. Run the linter again. Continue until it reports 0 hard violations.
 
 Do not raise `--baseline` and do not use `--disable` to make a text pass.
+The one exception is the `/ship` prose step. It sets the baseline of a file to its hard count at the merge base. So a branch blocks only on the violations that it adds.
 If the script is missing, stop and tell the user. Do not report a pass.
 Give the user the install command from the linter's README:
 
