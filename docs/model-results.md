@@ -368,6 +368,24 @@ Slice 2a Task 3 adds the op `update-column`, prompt rules 29 to 31, and the perm
 
 Each case group scores 100%. The new rules add about 62,000 input tokens over the 71 calls.
 
+## E1 with the column types that need setup: 2026-12-04
+
+Slice 2a Task 4 removes from prompt rule 30 and the schema the column types that need more than a type change: DvlaLookup, EmployersReferenceNumber, Address, ePostcode_Address_Lookup, ApiCallback, and PostcodePerilsData. The cases did not change.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Prompt hash | `ae93e914a41729be33884e9851460a5e0d824b067a2e4d4bea270a1df1e3bcfc` |
+| Cases | 71, the same as the run with hash `134edcf2`. |
+| Raw results | `inputs/eval-runs/2026-12-04-e1-ae93e914/` |
+| Pacing | No 429 and no error occurred. |
+
+| Configuration | Complete | Valid | Target | After value | Median | Mean | p95 | Max | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 71/71 | 71/71 | 71/71 | 1,270 ms | 1,612 ms | 3,401 ms | 8,560 ms | 587,706 | 15,120 |
+
+Each case group scores 100%.
+
 ## E3 run 1, one call for each case: 2026-11-27
 
 E3 measures the mapping of a synthetic broker submission to the answers of a scheme, and Clef's option for each misfit and each implicit gate. The cases and the scoring rules are in `ss-assist-app/eval/e3/README.md`.

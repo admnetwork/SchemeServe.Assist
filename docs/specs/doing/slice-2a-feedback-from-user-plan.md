@@ -126,6 +126,8 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `20e219f6` before
 
 #### Task 4: Column diff and read-back
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `3ffccb93` before the rebase. E1 scored 71/71 with hash `ae93e914`. Assist also refuses a column change to a type that needs setup, and a change from a composite type.
+
 **Description:** Add a column level to the diff, so each changed column field is its own entry. The read-back compares the changed column, with the existing allowances, and an allowance for a column lookup that reads back as FileLookup. Delete the "Slice 2 does not change columns" notes.
 
 **Acceptance criteria:**
