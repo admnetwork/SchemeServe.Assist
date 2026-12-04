@@ -207,6 +207,7 @@ insurers (create only for an endorsement or template that needs one), lookups, e
 3. When `fromfile` answers 400 with the text "File hasn't finished uploading yet", Assist waits and sends it again, up to five times. Core created nothing in that case. Any other failure follows the slice 7 rules.
 4. The read-back compares the columns and the row count, as for a lookup created by `POST /datalookups`.
 5. The export panel stops the recommendation of "Reference only" for a lookup only because of its size. The person can still choose it.
+6. The export also holds each lookup that a rating of the scheme names (plan Task 17). A rating names a lookup by its name (`displayName`). The bundle does not hold ratings, so before Task 17 such a lookup did not move.
 
 The bundle and zip limits of slice 7 stay. A lookup part still splits by rows, and import joins the parts before the upload.
 

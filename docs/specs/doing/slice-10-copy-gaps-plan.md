@@ -421,6 +421,39 @@ Status: done. Branch `feat/slice-10-t16-question-names` at `a71e24a`, merged to 
 **Files likely touched:** `src/domain/bundle/question-map.ts`, the import map module, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/ImportPanel.tsx`, tests.
 **Estimated scope:** S.
 
+#### Task 17: Lookups that a rating names
+
+Status: in progress.
+
+**Description:** Nic found this on 2026-12-04. Two imports did not hold a lookup that only a rating uses. Quoting on the target then failed, because the lookup did not exist. The export reads only the lookups that the question set or the rules name (`lookupIdsToRead`). A rating names a lookup by its name (`displayName`), and the bundle does not hold ratings (slice 12 adds them). This task adds four sources of lookups to the export:
+
+1. With the Lookups kind, the export reads the ratings of the scheme and each rating by id. A pure module finds each lookup name that a condition or an action reads.
+2. The person can drop a rating CSV file on the Export screen. The browser reads it and gives it to the same module. Assist does not keep the file and does not send it.
+3. The person can pick lookups of the account by hand.
+4. Code resolves each name against the lookup list of the account. A resolved lookup goes in the bundle as a normal lookup unit.
+
+A name with no match, or with more than one match, goes in `unmoved` with the reason. A failed read of the ratings does not stop the export. The plan and the bundle say that the bundle can miss rating lookups.
+
+**Acceptance criteria:**
+- [ ] A lookup that only a rating names is a held lookup unit of the bundle.
+- [ ] A lookup that the set, a rule, and a rating name is one unit.
+- [ ] A name that no lookup of the account has, or that more than one lookup has, is in `unmoved` with the reason.
+- [ ] A failed read of the ratings shows on the plan, and the bundle says that it can miss rating lookups.
+- [ ] A dropped rating CSV file adds the lookups that it names.
+- [ ] A lookup that the person picks is in the bundle.
+- [ ] The lookups card names the source of each lookup: set, rule, rating, or picked.
+- [ ] `summary.md` says which lookups came from a rating or a pick.
+- [ ] An export with the Lookups kind and no lookup says why the count is 0.
+- [ ] Import matches or creates a lookup that no unit of the bundle names.
+
+**Verification:**
+- [ ] Tests: `rating-lookups.test.ts`, the client test of the ratings reads, and the export tests.
+- [ ] Manual check: Nic exports scheme 10790 on labs with Lookups. "Agent Commissions" is in the bundle.
+
+**Dependencies:** None.
+**Files likely touched:** `src/domain/bundle/rating-lookups.ts` (new), `src/client/ratings.ts` (new), `src/domain/bundle/scheme.ts`, `src/domain/bundle/summary.ts`, `src/ui/bundle/useExport.ts`, `src/ui/bundle/ExportPanel.tsx`, tests.
+**Estimated scope:** M.
+
 ### Checkpoint: Complete
 - [ ] Every success criterion of the spec is met.
 - [ ] Tests pass offline. No test calls SchemeServe.
