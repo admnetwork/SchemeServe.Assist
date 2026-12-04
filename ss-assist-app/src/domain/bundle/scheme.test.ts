@@ -3,8 +3,9 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { DEFAULT_BATCH_LIMITS } from "./batch";
 import { DEFAULT_HISTORIC_CUT, HISTORIC_TEXT } from "./historic";
 import { checkBundle } from "./check";
+import { buildMappings, bundleRecords, type MappingTarget } from "./mapping";
 import { QUESTION_SET_BATCH } from "./question-set";
-import { bundleSummary } from "./summary";
+import { bundleSummary, SUMMARY_TEXT } from "./summary";
 import {
   buildSchemeBundle,
   ENDORSEMENTS_BATCH,
@@ -921,5 +922,131 @@ describe("reason codes", () => {
     for (const code of REASON_CODES) expect(reasonCodeOf(REASON_TEXT[code])).toBe(code);
     expect(reasonCodeOf(REFERENCE_REASON.otherInsurer)).toBe("endorsement:other-insurer");
     expect(reasonCodeOf("Some other text.")).toBeUndefined();
+  });
+});
+
+// Slice 10 Task 17: the lookups that a rating names, or that the person picked. No unit of the bundle names them.
+describe("lookups from ratings and picks", () => {
+  const ratingInput = (fields: Partial<SchemeBundleInput> = {}) =>
+    input({
+      kinds: ["lookups"],
+      rules: [],
+      lookups: new Map<number, LookupRead | null | UnreadLookup>([
+        [3310, lookup(3310, "Synth Commission Rates")],
+        [3311, lookup(3311, "Synth Picked")],
+      ]),
+      lookupNames: new Map([
+        [3310, "Synth Commission Rates"],
+        [3311, "Synth Picked"],
+      ]),
+      lookupSources: {
+        ratings: "read",
+        lookups: new Map([
+          [3310, ["rating", "rating-file"]],
+          [3311, ["picked"]],
+        ]),
+        unresolved: [
+          { name: "Synth Absent", why: "missing" },
+          { name: "Synth Twin", why: "ambiguous" },
+        ],
+      },
+      ...fields,
+    });
+
+  it("holds each such lookup as a lookup unit, lists it as a held reference, and records where it came from", async () => {
+    const { manifest, files } = await build(ratingInput());
+    expect(unitIds(manifest, "lookup")).toEqual([3310, 3311]);
+    expect(reference(manifest, "lookup", 3310)).toEqual({ kind: "lookup", sourceId: 3310, name: "Synth Commission Rates", held: true });
+    expect(manifest.lookupSources).toEqual({
+      ratings: "read",
+      lookups: [
+        { sourceId: 3310, from: ["rating", "rating-file"] },
+        { sourceId: 3311, from: ["picked"] },
+      ],
+    });
+    expect(manifest.unmoved.filter((item) => item.reason === LOOKUP_UNMOVED_TEXT.notNamed)).toEqual([]);
+    expect((await checkBundle(files)).problems).toEqual([]);
+  });
+
+  it("holds a lookup that the set and a rating both name once", async () => {
+    const { manifest } = await build({
+      lookupSources: { ratings: "read", lookups: new Map([[3301, ["rating"]]]), unresolved: [] },
+    });
+    expect(unitIds(manifest, "lookup")).toEqual([3301, 3302]);
+    expect(manifest.lookupSources?.lookups).toEqual([{ sourceId: 3301, from: ["rating"] }]);
+  });
+
+  it("lists a name that the account does not have, or has more than once, in unmoved with the reason", async () => {
+    const { manifest } = await build(ratingInput());
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: "Synth Absent", reason: LOOKUP_UNMOVED_TEXT.ratingMissing, code: "lookup:rating-missing" });
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: "Synth Twin", reason: LOOKUP_UNMOVED_TEXT.ratingAmbiguous, code: "lookup:rating-ambiguous" });
+  });
+
+  it("makes a cleared rating lookup a reference only, with its columns", async () => {
+    const { manifest } = await build(ratingInput({ excluded: [{ kind: "lookup", sourceId: 3310 }] }));
+    expect(unitIds(manifest, "lookup")).toEqual([3311]);
+    expect(reference(manifest, "lookup", 3310)).toMatchObject({ held: false, code: "lookup:reference-only", lookup: { rowCount: 1 } });
+  });
+
+  it("lists a rating lookup that SchemeServe did not find in unmoved", async () => {
+    const { manifest } = await build(ratingInput({ lookups: new Map<number, LookupRead | null | UnreadLookup>([[3310, null], [3311, lookup(3311, "Synth Picked")]]) }));
+    expect(unitIds(manifest, "lookup")).toEqual([3311]);
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3310, reason: LOOKUP_UNMOVED_TEXT.notFound, code: "lookup:not-found" });
+  });
+
+  it("records a failed read of the ratings, and summary.md warns that the bundle can miss rating lookups", async () => {
+    const { manifest } = await build(ratingInput({ lookupSources: { ratings: "unread", lookups: new Map(), unresolved: [] } }));
+    expect(manifest.lookupSources).toEqual({ ratings: "unread", lookups: [] });
+    expect(bundleSummary(manifest)).toContain(SUMMARY_TEXT.ratingsUnread);
+  });
+
+  it("says in summary.md which lookups came from a rating, a rating file, or a pick", async () => {
+    const summary = bundleSummary((await build(ratingInput())).manifest);
+    expect(summary).toContain("- Lookup 3310 (Synth Commission Rates): a rating of the scheme names it, and a rating file names it.");
+    expect(summary).toContain("- Lookup 3311 (Synth Picked): the person picked it.");
+    expect(summary).toContain(`- Lookup Synth Absent: ${LOOKUP_UNMOVED_TEXT.ratingMissing}`);
+  });
+
+  it("gives no lookup sources without the Lookups kind", async () => {
+    const { manifest } = await build(ratingInput({ kinds: ["question-set"] }));
+    expect(manifest.lookupSources).toBeUndefined();
+    expect(unitIds(manifest, "lookup")).toEqual([]);
+  });
+});
+
+// Slice 10 Task 17: import matches or creates a lookup that only a rating names, by its exact name.
+describe("import of a lookup that only a rating names", () => {
+  async function ratingBundle() {
+    const result = await buildSchemeBundle(
+      input({
+        kinds: ["lookups"],
+        rules: [],
+        lookups: new Map<number, LookupRead | null | UnreadLookup>([[3310, lookup(3310, "Synth Commission Rates")]]),
+        lookupNames: new Map([[3310, "Synth Commission Rates"]]),
+        lookupSources: { ratings: "read", lookups: new Map([[3310, ["rating"]]]), unresolved: [] },
+      }),
+    );
+    if (!result.ok) throw new Error("expected a bundle");
+    return { manifest: result.manifest, records: bundleRecords(result.files, result.manifest) };
+  }
+
+  const target = (lookups: { id: number; name: string }[]): MappingTarget => ({
+    environment: "dev",
+    insurers: [],
+    lookups,
+    lookupColumns: new Map(lookups.map(({ id }) => [id, [{ position: 0, name: "Code", dataType: "NVarChar" }]])),
+    types: undefined,
+  });
+
+  it("creates the lookup when the target has no lookup with its name", async () => {
+    const { manifest, records } = await ratingBundle();
+    const mapping = buildMappings(manifest, records, target([])).find((item) => item.idKind === "lookup" && item.sourceId === 3310);
+    expect(mapping).toMatchObject({ state: "create", held: true, name: "Synth Commission Rates" });
+  });
+
+  it("uses the target lookup with the exact name and the same columns", async () => {
+    const { manifest, records } = await ratingBundle();
+    const mapping = buildMappings(manifest, records, target([{ id: 9310, name: "Synth Commission Rates" }])).find((item) => item.idKind === "lookup" && item.sourceId === 3310);
+    expect(mapping).toMatchObject({ state: "matched", target: { id: 9310, name: "Synth Commission Rates" } });
   });
 });

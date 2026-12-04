@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT, type HistoricItem } from "../../domain/bundle/historic";
 import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, historicOrder, itemLabel, MANY_BATCHES, uniqueLabels } from "./ExportPanel";
-import type { ExportState } from "./useExport";
+import { EXPORT_TEXT, type ExportState } from "./useExport";
 import type { ExportPlan } from "./useExport";
 
 // Slice 7 Task 5: the panel warns when the plan gives many batch files. Synthetic data only.
@@ -39,6 +39,9 @@ function plan(batches: number): ExportPlan {
     unmoved: 0,
     recommended: "zip",
     sources: [],
+    accountLookups: [],
+    picked: [],
+    lookupNotes: [],
   };
 }
 
@@ -312,5 +315,44 @@ describe("ExportPanel settings warning", () => {
   it("gives no warning for an AdmSuperUser", () => {
     readCard(false);
     expect(screen.queryByText(EXPORT_PANEL_TEXT.settingsLimited)).toBeNull();
+  });
+});
+
+// Slice 10 Task 17: a rating file, a pick of lookups of the account, and the notes about lookups. Synthetic data only.
+describe("ExportPanel rating lookups", () => {
+  it("offers a rating file with the Lookups kind, and gives its text to Read", async () => {
+    const onRead = vi.fn();
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />);
+    expect(screen.queryByLabelText(EXPORT_PANEL_TEXT.ratingFile)).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    const text = '"SetFeeFromLookup:Q_Key|Synth Fees"\r\n"Q_Fee|Fee"';
+    fireEvent.change(screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile), { target: { files: [new File([text], "synth-rating.csv", { type: "text/csv" })] } });
+    await screen.findByText("1 rating file read.");
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups"], { ratingFiles: [text], picked: [] });
+  });
+
+  it("lets the person pick lookups of the account, and reads again with the picks", () => {
+    const onRead = vi.fn();
+    const ready: ExportPlan = {
+      ...plan(1),
+      kinds: ["question-set", "lookups"],
+      accountLookups: [
+        { id: 3311, name: "Synth Picked" },
+        { id: 3312, name: "Synth Other" },
+      ],
+    };
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Synth Picked" }));
+    fireEvent.click(screen.getByRole("button", { name: EXPORT_PANEL_TEXT.readPicks }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups"], { ratingFiles: [], picked: [3311] });
+  });
+
+  it("shows each note about the lookups of the plan", () => {
+    const ready: ExportPlan = { ...plan(1), kinds: ["question-set", "lookups"], lookupNotes: [EXPORT_TEXT.noLookups] };
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={() => {}} onChoose={() => {}} onDownload={() => {}} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    screen.getByText(EXPORT_TEXT.noLookups);
   });
 });
