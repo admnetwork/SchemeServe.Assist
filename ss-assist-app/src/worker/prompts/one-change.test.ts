@@ -58,6 +58,19 @@ describe("the rules for update-column", () => {
     expect(rules()).toMatch(/every match, the columns included/i);
   });
 
+  // Review R2 of Task 3.
+  it("asks for a separate change for each column and each field, and names the types that each parent permits", () => {
+    expect(rules()).toContain("Each update-column changes one field of one column. Give a separate change for each column and for each field.");
+    expect(rules()).not.toContain("any listed type");
+    expect(rules()).toMatch(/A column of a TableControl can change its control type only to one of: DatePicker, .*EmployersReferenceNumber\./);
+    expect(rules()).toMatch(/A column of a MultiPage can change its control type only to one of: .*CheckBox, Radio/);
+  });
+
+  it("says what a Yes/No question or column is, and limits the matches to the scope of the request", () => {
+    expect(rules()).toContain("A Yes/No question or column is a YesNo or YesNoDropDown, or a Radio or DropDown with exactly the options Yes and No.");
+    expect(rules()).toMatch(/change every match in the scope of the request/);
+  });
+
   it("keeps the line that a column is not a question", () => {
     expect(oneChangeFixedPart()).toMatch(/a column is not a question/i);
   });

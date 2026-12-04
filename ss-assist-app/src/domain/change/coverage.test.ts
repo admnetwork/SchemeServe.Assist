@@ -90,6 +90,12 @@ describe("requestKinds", () => {
     ["Add help text to all Yes/No questions", undefined],
     ["Set the help text of all Yes/No questions to Fire cover", undefined],
     ["Change all Yes/No to Text, and all DropDown questions to Radio", undefined],
+    // Review O1 of Task 3: two words join first, and a type word in lower case needs a noun or the end after it.
+    ["Change all Yes/No to Text Area", { kind: "control-type", controlType: "TextArea" }],
+    ["Change all Yes/No questions to Text Capitalized questions", { kind: "control-type", controlType: "TextCapitalized" }],
+    ["Change all Yes/No questions to text questions", { kind: "control-type", controlType: "Text" }],
+    ["Set the help text of all Yes/No questions to number only", undefined],
+    ["Set the help text of all yes/no questions to text that says Fire", undefined],
   ])("reads the target type of %s", (request, target) => {
     expect(requestTarget(request)).toEqual(target);
   });

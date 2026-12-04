@@ -111,7 +111,40 @@ describe("applyChange: update-column", () => {
   });
 });
 
-// Nic, 2026-12-04: a change to Text clears the options, for questions and columns.
+// Nic, 2026-12-04, replacing review point O3: a change to a type that does not use options clears the options, for
+// questions and columns. A change between option types keeps them.
+describe("applyChange: the options on a control type change", () => {
+  it.each(["Number", "Money", "TextArea", "DatePicker", "Hidden"])("clears the options of a question and a column that change to %s", (value) => {
+    const target = setWithPages([
+      { ...question("HasAlarm", "Radio"), options: YES_NO },
+      question("Rows", "MultiPage", [yesNoColumn("Sprinklers")]),
+    ]);
+    const asked = applyChange(target, { op: "update-question", formName: "HasAlarm", field: "controlType", value });
+    if (!asked.ok) throw new Error("The question change does not apply.");
+    expect(asked.set.questionPages[0].questions[0].options).toEqual([]);
+    const after = applied({ op: "update-column", formName: "Rows", column: "Sprinklers", field: "controlType", value }, target);
+    expect(after.questionPages[0].questions[1].columns[0].options).toEqual([]);
+  });
+
+  it.each(["DropDown", "CheckBox", "YesNo", "YesNoDropDown"])("keeps the options of a question and a column that change from Radio to %s", (value) => {
+    const target = setWithPages([
+      { ...question("HasAlarm", "Radio"), options: YES_NO },
+      question("Rows", "MultiPage", [yesNoColumn("Sprinklers")]),
+    ]);
+    const asked = applyChange(target, { op: "update-question", formName: "HasAlarm", field: "controlType", value });
+    if (!asked.ok) throw new Error("The question change does not apply.");
+    expect(asked.set.questionPages[0].questions[0].options).toEqual(YES_NO);
+    const after = applied({ op: "update-column", formName: "Rows", column: "Sprinklers", field: "controlType", value }, target);
+    expect(after.questionPages[0].questions[1].columns[0].options).toEqual(YES_NO);
+  });
+
+  it("keeps the options of a column that changes from DropDown to Radio", () => {
+    const target = setWithPages([question("Rows", "MultiPage", [{ ...yesNoColumn("Choice"), controlType: "DropDown" }])]);
+    const after = applied({ op: "update-column", formName: "Rows", column: "Choice", field: "controlType", value: "Radio" }, target);
+    expect(after.questionPages[0].questions[0].columns[0]).toMatchObject({ controlType: "Radio", options: YES_NO });
+  });
+});
+
 describe("applyChange: update-question to Text", () => {
   it("clears the options of a question that changes to Text", () => {
     const target = setWithPages([{ ...question("HasAlarm", "Radio"), options: YES_NO }]);

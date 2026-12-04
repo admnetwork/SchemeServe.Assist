@@ -611,6 +611,35 @@ describe("update-column", () => {
     ]);
   });
 
+  // Review R1 of Task 3: Core's lists PermittedTableChildren and PermittedMultiPageChildren
+  // (QSA/Models/SchemeServeObjects/QuestionControlTypes.cs:465-515).
+  it.each<[string, string, string]>([
+    ["CheckBox", "Stock", "Item"],
+    ["Address", "Stock", "Item"],
+    ["Spacer", "Stock", "Item"],
+    ["Radio", "Stock", "Item"],
+    ["FileUpload", "Premises", "Address"],
+    ["Total", "Premises", "Address"],
+  ])("finds a column type change to %s, which the parent type does not permit", (value, formName, name) => {
+    const parentType = formName === "Stock" ? "TableControl" : "MultiPage";
+    expect(columnProblems({ op: "update-column", formName, column: name, field: "controlType", value })).toEqual([
+      { kind: "column-type-not-permitted", formName, column: name, controlType: value, parentType },
+    ]);
+  });
+
+  it.each(["CheckBox", "Address", "Spacer", "TextCapitalized", "YesNo", "DropDown"])("finds no problem in a MultiPage column change to %s", (value) => {
+    const target = setWithPages([question("Premises", "MultiPage", [{ ...column("Choice", "Radio"), options: YES_NO }])]);
+    expect(problems({ op: "update-column", formName: "Premises", column: "Choice", field: "controlType", value }, target)).toEqual([]);
+  });
+
+  it("allows a change of a TableControl column to its own current type, which the list does not hold", () => {
+    // Core saves a YesNo column as Radio (QuestionSetSerializerService.cs:1155-1169), also in a TableControl.
+    const target = setWithPages([question("Stock", "TableControl", [{ ...column("Insured", "Radio"), options: YES_NO }])]);
+    expect(problems({ op: "update-column", formName: "Stock", column: "Insured", field: "controlType", value: "radio" }, target)).toEqual([]);
+    expect(problems({ op: "update-column", formName: "Stock", column: "Insured", field: "controlType", value: "Text" }, target)).toEqual([]);
+    expect(problems({ op: "update-column", formName: "Stock", column: "Insured", field: "controlType", value: "YesNoDropDown" }, target)).toEqual([]);
+  });
+
   it("finds a text change to a column with no form name", () => {
     expect(columnProblems({ op: "update-column", formName: "Premises", column: " ", field: "text", value: "New" })).toEqual([
       { kind: "column-text-no-form-name", formName: "Premises", column: " " },

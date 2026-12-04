@@ -34,6 +34,12 @@ describe("problemText: update-column", () => {
     );
   });
 
+  it("names the column, the type, and the parent type of a type that the parent does not permit", () => {
+    expect(problemText({ kind: "column-type-not-permitted", formName: "Stock", column: "Item", controlType: "CheckBox", parentType: "TableControl" })).toBe(
+      "SchemeServe does not permit a CheckBox column in a TableControl question, so the column Stock_Item cannot change to it.",
+    );
+  });
+
   it("cuts a long identifier", () => {
     const long = "A".repeat(100);
     expect(problemText({ kind: "column-not-found", formName: long, column: "B" })).toBe(`The question ${"A".repeat(80)}… has no column with the form name B.`);
