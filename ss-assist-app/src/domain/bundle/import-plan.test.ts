@@ -8,6 +8,7 @@ import { RECORDS, SCHEME_10A, TARGET } from "../../../test/import-plan";
 import { buildImportPlan, NO_EDITS, type ImportEdits } from "./import-plan";
 import { buildMappings, reviewMappings } from "./mapping";
 import { SETTINGS_ACCESS_TEXT, WITHOUT_SETTINGS_CODE } from "./settings-access";
+import { TEMPLATE_IDS_TEXT } from "./template-ids";
 
 // Slice 7 Task 8: the import proposal. The fixture is in test/import-plan.ts.
 
@@ -284,7 +285,8 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(built.templateTypes).toEqual([{ key: TEMPLATE_KEY, name: "Schedule", from: "DOCX", to: "PDF", set: true }]);
     const templates = step(built, "templates:templates-1.json");
     expect(templates.included).toBe(true);
-    expect(templates.notes).toEqual(["Import sets the type of template Schedule from DOCX to PDF, the type of its file."]);
+    // Slice 10 Task 14: the PDF file is listed as not checked for source ids.
+    expect(templates.notes).toEqual(["Import sets the type of template Schedule from DOCX to PDF, the type of its file.", TEMPLATE_IDS_TEXT.notChecked("Schedule", TEMPLATE_IDS_TEXT.notRead("pdf"))]);
     expect(validateProposal(proposalOf(built))).toEqual([]);
   });
 
@@ -299,10 +301,11 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(built.blocked.find(({ label }) => label === "Template Schedule")?.open[0].reason).not.toMatch(/set the type/);
   });
 
-  it("offers no type change and has no note for a template whose file matches its type", () => {
+  it("offers no type change and has no type note for a template whose file matches its type", () => {
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, templateTypes: [TEMPLATE_KEY] });
     expect(built.templateTypes).toEqual([]);
-    expect(step(built, "templates:templates-1.json").notes).toBeUndefined();
+    // Slice 10 Task 14: the only note lists the PDF file as not checked for source ids.
+    expect(step(built, "templates:templates-1.json").notes).toEqual([TEMPLATE_IDS_TEXT.notChecked("Schedule", TEMPLATE_IDS_TEXT.notRead("pdf"))]);
   });
 
   it("titles the template step with its count and batch, and lists the template names", () => {

@@ -4,7 +4,7 @@ import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { OFFSET, TARGET, TEMPLATE_31_BODY } from "../../../test/import-plan";
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
-import { addEntry, emptyImportMap, type ImportMap } from "../../domain/bundle/import-map";
+import { addDoneBatch, addEntry, emptyImportMap, type ImportMap } from "../../domain/bundle/import-map";
 import { buildImportPlan, importProposal, NO_EDITS } from "../../domain/bundle/import-plan";
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
 import { TEMPLATE_IDS_TEXT } from "../../domain/bundle/template-ids";
@@ -50,22 +50,32 @@ const MANIFEST_T: Manifest = {
     insurers: [{ sourceId: 7, name: "Synth Insurer", prefix: "SYN", policyRefPrefix: "SYNP", fullname: "Synth Insurer Limited", regulator: null, tradeDeclaration: null }],
   },
   cut: { kinds: ["templates"], riskGroups: [], insurers: [] },
-  units: [{ kind: "template", sourceId: 31, batch: "templates-2.json" }],
-  batches: [{ file: "templates-2.json", kinds: [], unitCount: 1, bytes: 1, sha256: "a".repeat(64), dependsOn: [] }],
+  units: [
+    { kind: "template", sourceId: 30, batch: "templates-1.json" },
+    { kind: "template", sourceId: 31, batch: "templates-2.json" },
+  ],
+  batches: [
+    { file: "templates-1.json", kinds: [], unitCount: 1, bytes: 1, sha256: "b".repeat(64), dependsOn: [] },
+    { file: "templates-2.json", kinds: [], unitCount: 1, bytes: 1, sha256: "a".repeat(64), dependsOn: [] },
+  ],
   references: [
     { kind: "insurer", sourceId: 7, name: "Synth Insurer", held: true },
+    { kind: "template", sourceId: 30, name: "Cover", held: true },
     { kind: "template", sourceId: 31, name: "Schedule", held: true },
   ],
   unmoved: [],
 };
 
-// The map of the earlier run: the new scheme, insurer 7, lookup 3, and risk group 11.
+// The map of the earlier run: the new scheme, template 30 in the done batch templates-1.json, insurer 7, lookup 3, and
+// risk group 11.
 function earlierMap(): ImportMap {
   let map = emptyImportMap(MANIFEST_T.bundleId, "dev");
   map = addEntry(map, { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: NEW_SCHEME_ID, how: "created" });
   map = addEntry(map, { key: mappingKey("insurer", 7), idKind: "insurer", sourceId: 7, name: "Synth Insurer", targetId: 7 + OFFSET, how: "matched" });
   map = addEntry(map, { key: mappingKey("lookup", 3), idKind: "lookup", sourceId: 3, name: "Synth Postcodes", targetId: 3 + OFFSET, how: "matched" });
-  return addEntry(map, { key: mappingKey("risk-group", 11), idKind: "risk-group", sourceId: 11, name: "Buildings", targetId: 11 + OFFSET, how: "created" });
+  map = addEntry(map, { key: mappingKey("template", 30), idKind: "template", sourceId: 30, name: "Cover", targetId: 30 + OFFSET, how: "created" });
+  map = addEntry(map, { key: mappingKey("risk-group", 11), idKind: "risk-group", sourceId: 11, name: "Buildings", targetId: 11 + OFFSET, how: "created" });
+  return addDoneBatch(map, { file: "templates-1.json", sha256: "b".repeat(64) });
 }
 
 function fakeCore() {
