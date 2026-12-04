@@ -117,10 +117,18 @@ export type FieldProblem = { field: InsurerField; text: string };
 // - create: create the insurer from its source record, with the fields as the person changed them, or create a
 //   reference-only lookup empty, with its columns. With empty, create a held lookup empty, with its columns and none of
 //   its rows (Nic, 2026-11-30: a lookup too large for one request to Core).
-export type MappingChoice = { kind: "use"; target: TargetItem } | { kind: "create"; insurer?: InsurerFields; empty?: boolean };
+// - held (slice 10 Task 11): use this held template of the bundle, by its mapping key, in place of a template id that
+//   the bundle does not hold. template-pick.ts checks it.
+export type MappingChoice = { kind: "use"; target: TargetItem } | { kind: "create"; insurer?: InsurerFields; empty?: boolean } | { kind: "held"; key: string };
 
 // What a later task creates for a mapping.
-export type MappingCreate = { kind: "insurer"; fields: InsurerFields } | { kind: "lookup" } | { kind: "empty-lookup"; columns: unknown[] };
+// held-template (slice 10 Task 11): the template step creates the held template `key`, and its target id is used in
+// place of the id of the mapping (template-pick.ts).
+export type MappingCreate =
+  | { kind: "insurer"; fields: InsurerFields }
+  | { kind: "lookup" }
+  | { kind: "empty-lookup"; columns: unknown[] }
+  | { kind: "held-template"; key: string; sourceId: SourceId; name: string };
 
 export type ReviewedMapping = Mapping & {
   // The state from the names, before the choice of the person.
@@ -717,6 +725,10 @@ export function reviewMapping(mapping: Mapping, choice: MappingChoice | undefine
     ...(mapping.state === "create" && mapping.idKind === "lookup" ? { create: { kind: "lookup" } } : {}),
   };
   if (!choice) return plain;
+  // Slice 10 Task 11: a template pick stays on the mapping. withTemplatePicks (template-pick.ts) checks it against the
+  // templates that the mode allows.
+  if (mapping.idKind === "template") return mapping.sourceId !== null && !mapping.held && mapping.state === "unresolved" && choice.kind !== "create" ? { ...plain, choice } : plain;
+  if (choice.kind === "held") return plain;
   if (choice.kind === "use") {
     const used = usedTarget(mapping, choice.target, target);
     if (!used) return plain;

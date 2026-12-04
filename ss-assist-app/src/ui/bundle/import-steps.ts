@@ -32,7 +32,8 @@ import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem }
 import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
 import { templateInsurerKeys } from "../../domain/bundle/template-insurers";
-import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/remap";
+import { remapRecord, type RemapBlock } from "../../domain/bundle/remap";
+import { pickResolver } from "../../domain/bundle/template-pick";
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { checkWriteBody, sourceIdIndex, type SourceIdIndex, type WriteRefusal } from "../../domain/bundle/write-check";
@@ -408,7 +409,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // Slice 10 Task 12: an insurer of held templates is never on the scheme, and only templates keep it in a later batch.
   const templateInsurers = templateInsurerKeys(manifest);
   for (const mapping of review.mappings) {
-    if (mapping.state !== "matched" || !mapping.target || (mapping.idKind !== "insurer" && mapping.idKind !== "lookup")) continue;
+    // Slice 10 Task 11: a template of the target scheme that the person picked joins the map too.
+    if (mapping.state !== "matched" || !mapping.target || (mapping.idKind !== "insurer" && mapping.idKind !== "lookup" && mapping.idKind !== "template")) continue;
     if (mapping.idKind === "insurer" && mapping.sourceId === 0) continue;
     // Slice 10: in existing mode a matched insurer that is not on the scheme joins the map too. Only an endorsement or a
     // template can use it: the plan blocks each rule whose insurer is not on the scheme (existingNeedsOf). Task 12: an
@@ -1064,7 +1066,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   };
 
   // The save body of the set with the ids of the import map now.
-  const saveBodyOf = (settings: BundleRecord, pages: readonly BundleRecord[]) => questionSetSaveBody(settings, pages, mapResolver(map));
+  const saveBodyOf = (settings: BundleRecord, pages: readonly BundleRecord[]) => questionSetSaveBody(settings, pages, pickResolver(map, review.mappings));
 
   // The risk group records of the new scheme after a publish (GET /riskgroups/scheme/{id},
   // RiskGroupsApi/Controllers/RiskGroupsController.cs:43-46). Each risk group of the set joins the import map with the
@@ -1124,7 +1126,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         const first = firstSaveOf(settings, pages);
         if (!first.ok) return { state: "failed", reason: first.reason };
         if (first.leftOut.length > 0) tally.notes.push(FIRST_SAVE_TEXT.leftOut(first.leftOut));
-        const built = questionSetSaveBody(first.settings, first.pages, mapResolver(map));
+        const built = questionSetSaveBody(first.settings, first.pages, pickResolver(map, review.mappings));
         if (!built.ok) return { state: "failed", reason: STEP_TEXT.setBlocked(built.blocked) };
         const sent = await sendSave(tally, schemeId, built);
         if ("stop" in sent) return sent.stop;
@@ -1306,7 +1308,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       const label = `rule ${String(record.unit.sourceId)}`;
       const shown = `Rule ${String(record.unit.sourceId)}`;
       const key = mappingKey("rule", record.unit.sourceId);
-      const remapped = remapRecord(record, mapResolver(map));
+      const remapped = remapRecord(record, pickResolver(map, review.mappings));
       if (!remapped.ok) return tally.outcome({ state: "failed", reason: STEP_TEXT.ruleBlocked(label, remapped.blocked) });
       // The rule belongs to the new scheme. The export keeps schemeId with a slot, so remap gave the same id.
       const body: Json = { ...(isObject(remapped.body) ? remapped.body : {}), schemeId: scheme.targetId };

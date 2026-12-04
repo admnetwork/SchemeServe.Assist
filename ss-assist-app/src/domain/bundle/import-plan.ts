@@ -535,6 +535,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
       case "endorsement":
         return mapping.sourceId === null ? undefined : planUnitKey({ kind: "endorsement", sourceId: mapping.sourceId });
       case "template":
+        // Slice 10 Task 11: a picked held template creates the item of the mapping (template-pick.ts).
+        if (mapping.create?.kind === "held-template") return planUnitKey({ kind: "template", sourceId: mapping.create.sourceId });
         return mapping.sourceId === null ? undefined : planUnitKey({ kind: "template", sourceId: mapping.sourceId });
       case "risk-group":
         // The risk group comes from the saved set, which Publish turns into a record with an id. With no question-set
@@ -608,7 +610,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
           if (!mapping || removed.has(key)) return [];
           const creator = creatorOf(mapping);
           // An item that no unit of this plan creates and that the import map has comes from an earlier run (Task 12).
-          if (creator !== undefined && !units.has(creator) && inMap(key)) return [];
+          if (creator !== undefined && !units.has(creator) && inMap(mapping.create?.kind === "held-template" ? mapping.create.key : key)) return [];
           // In existing mode nothing creates a risk group. The reason names it (Task 6 maps it by name).
           const reason = existing && mapping.idKind === "risk-group" ? { reason: TARGET_TEXT.riskGroupNotMapped(mapping.name || String(mapping.sourceId)) } : {};
           return creator !== undefined && creator !== unit.key ? [{ key: creator, label: units.get(creator)?.label ?? mappingLabel(mapping), ...reason }] : [];

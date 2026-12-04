@@ -12,6 +12,7 @@ import {
   type ReviewedMapping,
   type TargetItem,
 } from "../../domain/bundle/mapping";
+import { needsTemplatePick, pickValue, TEMPLATE_PICK_TEXT, type TemplatePickItem } from "../../domain/bundle/template-pick";
 import type { IdKind } from "../../domain/bundle/types";
 import type { EnvironmentName } from "../../domain/environments";
 import { plural } from "../text";
@@ -60,7 +61,7 @@ export const BROKEN_GROUP_NOTE =
 const GROUPS: readonly Group[] = [
   { title: "Insurers", kinds: ["insurer"], note: "An insurer that is not resolved never becomes any insurer. Insurer 0, any insurer, stays 0." },
   { title: "Lookups", kinds: ["lookup"], note: "Lookups belong to the account. A lookup with the exact name and the same columns is used again, not created again." },
-  { title: "Templates", kinds: ["template"], note: "The import creates each template that the bundle holds on the new scheme, with its file. A template that the bundle does not hold cannot be mapped to a template of the target yet." },
+  { title: "Templates", kinds: ["template"], note: "The import creates each template that the bundle holds on the new scheme, with its file. For a template id that the bundle does not hold, pick a template to use in its place, or leave out each unit that needs it." },
   { title: "Endorsements", kinds: ["endorsement"] },
   { title: "Condition and action types", kinds: ["condition-type", "action-type"], note: "The type ids are the same on every environment. Assist checks the name where it knows the type table. It cannot create a type." },
   { title: "Primary category", kinds: ["primary-category"], note: "The category keeps its id. Give another id only to change the scheme type." },
@@ -117,6 +118,9 @@ export type MappingReviewProps = {
   review: Review;
   insurers: readonly TargetItem[];
   lookups: readonly TargetItem[];
+  // Slice 10 Task 11: the templates that the person can pick in place of a template id that the bundle does not hold
+  // (template-pick.ts).
+  templates?: readonly TemplatePickItem[];
   onChoose: (key: string, choice: MappingChoice | undefined) => void;
   // Builds the import proposal. Without it, "Build the proposal" is off.
   onBuild?: () => void;
@@ -153,6 +157,37 @@ function TargetPicker({
         </option>
       ))}
     </select>
+  );
+}
+
+// Slice 10 Task 11: the pick of a template in place of a template id that the bundle does not hold.
+function TemplatePicker({ mapping, items, environment, onChoose }: { mapping: ReviewedMapping; items: readonly TemplatePickItem[]; environment: EnvironmentName; onChoose: MappingReviewProps["onChoose"] }) {
+  if (items.length === 0) return <p className="compare__note">{TEMPLATE_PICK_TEXT.none}</p>;
+  return (
+    <>
+      {mapping.chosen && mapping.reason && <p className="compare__note">{mapping.reason}</p>}
+      <div className="export-row">
+      <select
+        className="mapping-row__picker"
+        name={fieldName("template", mapping.key)}
+        aria-label={`Template on ${environment} in place of template ${String(mapping.sourceId)}`}
+        value={pickValue(mapping.choice)}
+        onChange={(event) => onChoose(mapping.key, items.find(({ value }) => value === event.target.value)?.choice)}
+      >
+        <option value="">{TEMPLATE_PICK_TEXT.pick}</option>
+        {items.map((item) => (
+          <option key={item.value} value={item.value}>
+            {item.label}
+          </option>
+        ))}
+      </select>
+      {mapping.choice && (
+        <button type="button" className="small-button" onClick={() => onChoose(mapping.key, undefined)}>
+          Undo
+        </button>
+      )}
+      </div>
+    </>
   );
 }
 
@@ -319,6 +354,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
           )}
         </div>
       )}
+      {needsTemplatePick(mapping) && <TemplatePicker mapping={mapping} items={props.templates ?? []} environment={environment} onChoose={onChoose} />}
       {(mapping.idKind === "primary-category" || mapping.idKind === "secondary-category") && (
         <div className="export-row">
           <CategoryInput mapping={mapping} environment={environment} onChoose={onChoose} />
