@@ -72,7 +72,7 @@ export const MAP_FILE_TEXT = {
   other: (bundleId: string, environment: string) =>
     `This import map is of another bundle or another environment. Load the import map of bundle ${bundleId} on ${environment}.`,
   conflict:
-    "For one or more items, this import map names a target that differs from the import map in this browser, or a batch file with another hash. Assist kept the map in this browser. Check both maps.",
+    "For one or more items, this import map names a target that differs from the import map in this browser, or a batch file with another hash, or another batch total. Assist kept the map in this browser. Check both maps.",
   busy: "A run is going. Load the import map after it finishes.",
   loaded: (items: number, batches: number) =>
     `Assist loaded the import map: ${items === 1 ? "1 item" : `${items} items`}, ${batches === 1 ? "1 batch" : `${batches} batches`} done. It is in this browser now.`,

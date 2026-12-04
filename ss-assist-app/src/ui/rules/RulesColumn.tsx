@@ -51,17 +51,18 @@ export function summaryLine(data: RulesData, warnings: number): string {
 
 // Slice 2a Task 16: the note when the import map of this environment shows that an import of the open scheme did not
 // finish. The rules view counts the rules that are on the scheme, so rules of a batch that did not run are not in it.
-export function IMPORT_NOTE_TEXT(imports: readonly IncompleteImport[]): string {
+// A missing rule or item can also make a check give a wrong warning, for example a missing reference.
+export function importNoteText(imports: readonly IncompleteImport[]): string {
   const counts = imports.map(({ done, total }) => `${done} of ${plural(total, "batch", "batches")} done`).join(", ");
   const lead = imports.length === 1 ? "The import of this scheme did not finish" : `${imports.length} imports of this scheme did not finish`;
-  return `${lead}: ${counts}. Some rules may be missing, so the warnings may be incomplete.`;
+  return `${lead}: ${counts}. Some rules may be missing. So some warnings may be missing, and some may be wrong.`;
 }
 
 function ImportNote({ imports }: { imports?: readonly IncompleteImport[] }) {
   if (!imports || imports.length === 0) return null;
   return (
     <p className="rules-tab__summary rules-import-note" role="note">
-      {IMPORT_NOTE_TEXT(imports)}
+      {importNoteText(imports)}
     </p>
   );
 }

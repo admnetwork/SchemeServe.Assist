@@ -231,7 +231,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   }, [storage]);
   const importRun = useImportRun({ session, fetch, confirmer, storage: mapStorage });
   // Slice 2a Task 16: each import of the open scheme on this environment that did not finish, from the import maps in
-  // browser storage. The scan runs again for each open of the scheme and after each change of the import map.
+  // browser storage. The scan runs again for each open of the scheme and after each change of the import map in this
+  // tab. A change of a map in another tab shows after the scheme opens again.
   const rulesSchemeId = rules.data?.scheme.schemeId;
   const rulesOpenId = rules.data?.scheme.openId;
   const incomplete = useMemo(
