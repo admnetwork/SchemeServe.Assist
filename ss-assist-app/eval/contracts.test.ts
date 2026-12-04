@@ -41,8 +41,9 @@ describe("E1 fixture and the act route", () => {
   // The context size of the E1 set, in bytes of the act body, measured on 2026-11-26. Each page has its post-quote mark.
   // Since plan Task 15, the context also holds the risk group names with their insurer names, and the E1 insurer names.
   // Since plan Task 25, it also holds the E1 account insurer names. Since slice 2a Task 2, the one TableControl holds
-  // its 3 columns. No other question has the columns key (13,039 bytes before).
-  const E1_BODY_BYTES = 13_861;
+  // its 3 columns. No other question has the columns key (13,039 bytes before). Since slice 2a Task 5, the set also
+  // has the MultiPage question OtherPremises with 4 columns (13,861 bytes before).
+  const E1_BODY_BYTES = 15_270;
 
   it("records the size of the act body for the E1 set, which is far below the limit", () => {
     const parsed = parseQuestionSet(e1SetJson);

@@ -1070,5 +1070,130 @@
         "required": false
       }
     }
+  },
+  {
+    "id": "e1-column-01",
+    "kind": "update-column",
+    "request": "Change the ItemCategory column of HighValueItems to Text.",
+    "expected": {
+      "op": "update-column",
+      "formName": "HighValueItems",
+      "column": "ItemCategory",
+      "field": "controlType",
+      "value": "Text"
+    }
+  },
+  {
+    "id": "e1-column-02",
+    "kind": "update-column",
+    "request": "Change column OtherAlarmFitted of the OtherPremises question to Text.",
+    "expected": {
+      "op": "update-column",
+      "formName": "OtherPremises",
+      "column": "OtherAlarmFitted",
+      "field": "controlType",
+      "value": "Text"
+    }
+  },
+  {
+    "id": "e1-column-03",
+    "kind": "update-column",
+    "request": "In HighValueItems, change the text of the ItemValue column to \"Value of the item\".",
+    "expected": {
+      "op": "update-column",
+      "formName": "HighValueItems",
+      "column": "ItemValue",
+      "field": "text",
+      "value": "Value of the item"
+    }
+  },
+  {
+    "id": "e1-column-04",
+    "kind": "in-order",
+    "request": "Change all Yes/No questions and columns to Text.",
+    "expected": [
+      {
+        "op": "update-question",
+        "formName": "ListedBuilding",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "FireAlarm",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-column",
+        "formName": "OtherPremises",
+        "column": "OtherOccupied",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-column",
+        "formName": "OtherPremises",
+        "column": "OtherAlarmFitted",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "NearWater",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "BusinessInterruption",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "EmployersLiabilityCover",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "PreviousClaims",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "InsuranceRefused",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "CriminalConvictions",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "CountyCourtJudgements",
+        "field": "controlType",
+        "value": "Text"
+      }
+    ],
+    "anyOrder": true
+  },
+  {
+    "id": "e1-column-05",
+    "kind": "update-column",
+    "request": "Change the ItemCategory column of HighValueItems to Radio.",
+    "expected": {
+      "op": "update-column",
+      "formName": "HighValueItems",
+      "column": "ItemCategory",
+      "field": "controlType",
+      "value": "Radio"
+    },
+    "blocked": "column-type-not-permitted"
   }
 ]

@@ -386,6 +386,24 @@ Slice 2a Task 4 changes prompt rule 30 and the schema. It removes the column typ
 
 Each case group scores 100%.
 
+## E1 with the column cases: 2026-12-04
+
+Slice 2a Task 5 adds 5 column cases to E1, and the MultiPage question `OtherPremises` with 4 columns to the E1 set. It also adds a sentence to prompt rule 30. When a request asks for a column type that its parent does not permit, the model gives `update-column` with that type. Assist then shows a blocking issue. The case `e1-column-04` asks for all Yes/No questions and columns, and the scorer accepts its 11 changes in any order.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Prompt hash | `d44b722a3e568effc7f99bd2df38d33153234f4f180b249bc89332ab3b552256` |
+| Cases | 76: the 71 cases of the run with hash `ae93e914`, and 5 cases in the group `e1-column`. |
+| Raw results | `inputs/eval-runs/2026-12-04-e1-d44b722a/` |
+| Pacing | No 429 and no error occurred. |
+
+| Configuration | Complete | Valid | Target | After value | Median | Mean | p95 | Max | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 76/76 | 76/76 | 76/76 | 1,354 ms | 1,883 ms | 5,714 ms | 8,947 ms | 660,720 | 18,388 |
+
+Each case group scores 100%. Coverage, which is not part of the score, is 11 of 11 matches for the one case whose request names a kind.
+
 ## E3 run 1, one call for each case: 2026-11-27
 
 E3 measures the mapping of a synthetic broker submission to the answers of a scheme, and Clef's option for each misfit and each implicit gate. The cases and the scoring rules are in `ss-assist-app/eval/e3/README.md`.
