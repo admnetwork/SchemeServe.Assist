@@ -315,6 +315,8 @@ describe("review findings", () => {
     expect(checkTitle("Title")).toBeUndefined();
     expect(checkTitle("t".repeat(4001))).toContain("4000");
     expect(checkTitle("")).toBe(READ_TEXT.noTitle);
+    expect(checkTitle("\u0085")).toBe(READ_TEXT.noTitle);
+    expect(checkIdentifier("\u0085")).toBe(READ_TEXT.noIdentifier);
     expect(parseType("memorandum")).toBe("Memorandum");
     expect(parseType("Memo")).toBeUndefined();
   });

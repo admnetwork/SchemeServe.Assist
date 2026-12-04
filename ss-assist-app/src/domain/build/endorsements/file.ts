@@ -1,3 +1,4 @@
+import { isBlank as isDotNetBlank } from "../../question-set/blank";
 import { checkBodyHtml, htmlToMarkdown, markdownToHtml } from "./markdown";
 
 // The endorsement file: the endorsements of a scheme as Markdown that a person can read and edit.
@@ -223,14 +224,14 @@ function readHeader(chunk: Chunk, header: EndorsementFileHeader, problems: strin
 
 // The reason when an identifier cannot be saved, or undefined.
 export function checkIdentifier(identifier: string): string | undefined {
-  if (identifier.trim() === "") return READ_TEXT.noIdentifier;
+  if (isDotNetBlank(identifier)) return READ_TEXT.noIdentifier;
   if (identifier.length > IDENTIFIER_MAX_LENGTH) return READ_TEXT.identifierLength(identifier.length);
   return undefined;
 }
 
 // The reason when a title cannot be saved, or undefined.
 export function checkTitle(title: string): string | undefined {
-  if (title.trim() === "") return READ_TEXT.noTitle;
+  if (isDotNetBlank(title)) return READ_TEXT.noTitle;
   if (title.length > TITLE_MAX_LENGTH) return READ_TEXT.titleLength(title.length);
   return undefined;
 }
@@ -296,8 +297,8 @@ function readSection(chunk: Chunk): ReadSection {
 
   const body = markdownToHtml(lines.slice(index).join("\n"));
   // Core refuses a create with an empty body or a body of only white space ([Required],
-  // EndorsementsApi/Models/EndorsementLibs.cs:49-50). .NET also counts U+0085 as white space, and JS trim() does not.
-  if (/^[\s\u0085]*$/.test(body)) return failed(READ_TEXT.noWording);
+  // EndorsementsApi/Models/EndorsementLibs.cs:49-50). isDotNetBlank applies the .NET rule.
+  if (isDotNetBlank(body)) return failed(READ_TEXT.noWording);
   const html = checkBodyHtml(body);
   if (html.unsafe.length > 0) return failed(READ_TEXT.unsafe(html.unsafe));
   return { ok: true, line, identifier, title, type, insurerName, body, unusualHtml: html.unusual };
