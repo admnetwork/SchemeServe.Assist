@@ -105,6 +105,8 @@ Status: done. Merged to `main` in `9b14259a` on 2026-12-04. E1 scored 71/71 with
 
 #### Task 3: The `update-column` operation
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `20e219f6` before the rebase. E1 scored 71/71 with hash `134edcf2`. Nic decided that a change to any type that does not use options clears them (2026-12-04). The column types follow Core's permitted lists for each parent. Moved to Task 4: refuse composite and configured column types (Address, DvlaLookup, ApiCallback, and the like).
+
 **Description:** Add the op to the parse, the schema, the prompt rules, the problem kinds and texts, the apply, and the plain text. `findColumn` resolves the question and the column by form name. Coverage (Task 1) counts a column as covered when the plan changes it.
 
 **Acceptance criteria:**
