@@ -1,17 +1,37 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { readEndorsementFile } from "../../domain/build/endorsements/file";
 import { App } from "../App";
 import { ENDORSEMENT_EXPORT_TEXT } from "./EndorsementExport";
 
-// The reads go through the paced queue (retry.ts). These tests read with no pause.
+// The reads go through the paced queue (retry.ts). These tests read with no pause. Each GET records the number of the
+// queue that sent it, so a test can show that two panels share one queue.
+const queued = vi.hoisted(() => ({ made: 0, gets: [] as { queue: number; path: string }[] }));
 vi.mock("../../client/retry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../client/retry")>();
-  return { ...actual, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
+  return {
+    ...actual,
+    pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => {
+      const queue = actual.pacedReads(api, { pauseMs: 0 });
+      const number = ++queued.made;
+      return {
+        reads: (run: Parameters<typeof queue.reads>[0]) => {
+          const client = queue.reads(run);
+          return {
+            ...client,
+            get: ((path: string, options?: unknown) => {
+              queued.gets.push({ queue: number, path });
+              return client.get(path, options as never);
+            }) as typeof client.get,
+          };
+        },
+      };
+    },
+  };
 });
 
 // Slice 11 Task 2: export the endorsements of the open scheme as the endorsement file. The export only reads, so it
@@ -78,6 +98,7 @@ beforeEach(() => {
   window.sessionStorage.clear();
   downloads = [];
   lastBlob = undefined;
+  queued.gets = [];
   URL.createObjectURL = vi.fn((blob: Blob) => {
     lastBlob = blob;
     return "blob:assist/1";
@@ -177,6 +198,35 @@ describe("Export endorsements", () => {
     await start(LIVE, routes(LIVE, { [`${LIVE.base}/insurers/`]: () => json(403, { error: "synthetic" }) }));
     await readEndorsements();
     await panel().findByText(`${ENDORSEMENT_EXPORT_TEXT.insurersUnreadable} SchemeServe returned status 403.`);
+    expect(panel().queryByRole("button", { name: ENDORSEMENT_EXPORT_TEXT.download })).toBeNull();
+    expect(downloads).toEqual([]);
+  });
+
+  it("reads through the queue of the bundle export, and Read is off while a bundle read runs", async () => {
+    const held = deferred<Response>();
+    // The open reads the saved set. The bundle read below reads the published set, which waits until the test sends it.
+    await start(LIVE, routes(LIVE, { [`${LIVE.base}/questionsets/scheme/${SCHEME_ID}/published`]: () => held.promise }));
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    const read = await panel().findByRole("button", { name: ENDORSEMENT_EXPORT_TEXT.read });
+    fireEvent.click(screen.getByRole("radio", { name: "Published" }));
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    await waitFor(() => expect(read).toHaveProperty("disabled", true));
+    held.resolve(json(200, { ...(JSON.parse(validRaw) as Json), schemeId: SCHEME_ID }));
+    await waitFor(() => expect(read).toHaveProperty("disabled", false));
+    fireEvent.click(read);
+    await panel().findByRole("button", { name: ENDORSEMENT_EXPORT_TEXT.download });
+
+    const bundleQueue = queued.gets.find((get) => get.path.startsWith(`/questionsets/scheme/${SCHEME_ID}/`))?.queue;
+    const endorsementQueues = new Set(queued.gets.filter((get) => get.path.startsWith("/endorsements")).map((get) => get.queue));
+    expect(bundleQueue).toBeDefined();
+    expect([...endorsementQueues]).toEqual([bundleQueue]);
+  });
+
+  it("shows the reason and gives no file when the insurers come in parts that do not agree", async () => {
+    // SchemeServe reports 3 insurers and sends 2.
+    await start(LIVE, routes(LIVE, { [`${LIVE.base}/insurers/`]: () => json(200, page(INSURERS, 100, 3)) }));
+    await readEndorsements();
+    await panel().findByText(ENDORSEMENT_EXPORT_TEXT.insurersIncomplete);
     expect(panel().queryByRole("button", { name: ENDORSEMENT_EXPORT_TEXT.download })).toBeNull();
     expect(downloads).toEqual([]);
   });

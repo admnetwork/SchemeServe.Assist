@@ -1,9 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
-import type { FetchLike } from "../../client/auth";
+import type { ApiClient, ApiFailureKind } from "../../client/api";
 import { listSchemeInsurers } from "../../client/insurers";
 import { getEndorsementRecords } from "../../client/library";
-import { pacedReads, ReadStoppedError } from "../../client/retry";
+import { ReadStoppedError, type ReadQueue } from "../../client/retry";
 import { StaleSessionError, type Session } from "../../client/session";
 import type { SchemeInsurer } from "../../domain/change/insurers";
 import { endorsementOf, writeEndorsementFile, type Endorsement } from "../../domain/build/endorsements/file";
@@ -27,7 +26,7 @@ export const ENDORSEMENT_EXPORT_TEXT = {
   reading: "Assist is reading the endorsements and the insurers of the scheme.",
   insurer: "Insurer",
   all: "All insurers",
-  insurerNote: "One insurer gives the endorsements of that insurer and the endorsements for any insurer.",
+  insurerNote: 'One insurer gives the endorsements of that insurer and the endorsements for "Any insurer".',
   download: "Download endorsements",
   insurersUnreadable: "Assist could not read the insurers of the scheme from SchemeServe. Assist made no file.",
   insurersIncomplete:
@@ -39,7 +38,7 @@ export const ENDORSEMENT_EXPORT_TEXT = {
   sessionEnded: "The session ended before the read was complete. Assist made no file.",
   unexpected: "Assist stopped because of an unexpected error. Assist made no file.",
   unnamed: (identifiers: readonly string[]) =>
-    `${plural(identifiers.length, "endorsement has", "endorsements have")} an insurer that is not an insurer of this scheme: ${identifiers.join(", ")}. The file gives no insurer for ${identifiers.length === 1 ? "it" : "them"}. Write the insurer name in the file before you load it.`,
+    `${plural(identifiers.length, "endorsement has", "endorsements have")} an insurer that Assist cannot name: ${identifiers.join(", ")}. The file gives no insurer for ${identifiers.length === 1 ? "it" : "them"}. Write the insurer name in the file before you load it.`,
   readComplete: (endorsements: number, insurers: number) =>
     `Read complete: ${plural(endorsements, "endorsement", "endorsements")}, ${plural(insurers, "insurer", "insurers")}.`,
   done: (name: string, count: number) => `Assist gave ${name} with ${plural(count, "endorsement", "endorsements")}.`,
@@ -54,7 +53,7 @@ type Library = { endorsements: Endorsement[]; insurers: SchemeInsurer[] };
 
 type Outcome = { kind: "done"; library: Library } | { kind: "failed"; reason: string } | { kind: "session-ended" } | { kind: "dropped" };
 
-function ended(kind: ApiFailureKind | "incomplete" | "stopped" | "dropped"): boolean {
+function ended(kind: ApiFailureKind): boolean {
   return kind === "session-ended" || kind === "signed-out";
 }
 
@@ -96,7 +95,9 @@ type State =
 
 export type EndorsementExportProps = {
   session: Session;
-  fetch: FetchLike;
+  // The read queue of the session, which the bundle export uses too (useExport). The slice 7 plan keeps one queue
+  // for each session API, so the pause and the wait after a 429 stay, and the queue sends one GET at a time.
+  queue: ReadQueue;
   onSessionEnded: () => void;
   schemeId: number;
   schemeName: string;
@@ -106,11 +107,9 @@ export type EndorsementExportProps = {
   download?: (name: string, bytes: Uint8Array, type: string) => void;
 };
 
-export function EndorsementExport({ session, fetch, onSessionEnded, schemeId, schemeName, off = false, download = downloadFile }: EndorsementExportProps) {
+export function EndorsementExport({ session, queue, onSessionEnded, schemeId, schemeName, off = false, download = downloadFile }: EndorsementExportProps) {
   const titleId = useId();
   const insurerId = useId();
-  // One read queue for this panel. The export sends no write.
-  const queue = useMemo(() => pacedReads(createApiClient(session, { fetch })), [session, fetch]);
   const [state, setState] = useState<State>({ status: "idle" });
   const [choice, setChoice] = useState<InsurerChoice>("all");
   const latest = useRef(0);

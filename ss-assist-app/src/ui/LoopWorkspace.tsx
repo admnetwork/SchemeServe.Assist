@@ -682,19 +682,28 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       );
     proposal = (
       <>
-      <ExportPanel
-        key={exportSubject.schemeId}
-        name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
-        version={exportSubject.version}
-        state={exportState}
-        off={compareOff}
-        settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
-        onRead={(version, kinds) => void exporter.read(exportSubject.schemeId, version, kinds)}
-        onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
-        onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
-      />
-      {/* Slice 11 Task 2: the endorsement file of the open scheme. It only reads, so it shows on every environment. */}
-      <EndorsementExport key={`endorsements-${exportSubject.schemeId}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} schemeId={exportSubject.schemeId} schemeName={exportSubject.name} off={compareOff} />
+        <ExportPanel
+          key={exportSubject.schemeId}
+          name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
+          version={exportSubject.version}
+          state={exportState}
+          off={compareOff}
+          settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
+          onRead={(version, kinds) => void exporter.read(exportSubject.schemeId, version, kinds)}
+          onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
+          onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
+        />
+        {/* Slice 11 Task 2: the endorsement file of the open scheme. It only reads, so it shows on every environment. It reads
+            through the queue of the bundle export, and Read is off while a bundle read runs. */}
+        <EndorsementExport
+          key={`endorsements-${exportSubject.schemeId}`}
+          session={session}
+          queue={exporter.queue}
+          onSessionEnded={onSessionEnded}
+          schemeId={exportSubject.schemeId}
+          schemeName={exportSubject.name}
+          off={compareOff || exportReads}
+        />
       </>
     );
   } else if (view.kind === "import" && canImport) {
