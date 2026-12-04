@@ -99,7 +99,16 @@ describe("findMatches", () => {
 
   it("gives each column its question and column form names", () => {
     const sprinklers = findMatches(set(), [{ kind: "yes-no" }])[2];
-    expect(sprinklers).toEqual({ level: "column", name: "Premises_Sprinklers", question: "Premises", column: "Sprinklers", pageId: "Page2", pageIndex: 1 });
+    expect(sprinklers).toEqual({
+      level: "column",
+      name: "Premises_Sprinklers",
+      question: "Premises",
+      column: "Sprinklers",
+      pageId: "Page2",
+      pageIndex: 1,
+      questionIndex: 0,
+      columnIndex: 0,
+    });
   });
 
   it("finds a control type by name, the case ignored, in questions and columns", () => {
@@ -118,6 +127,17 @@ describe("findMatches", () => {
   it("does not list the columns of a question that is not multi-row", () => {
     const odd = question("Odd", "Text", [yesNoColumn("Hidden")]);
     expect(findMatches(setWithPages([odd]), [{ kind: "yes-no" }])).toEqual([]);
+  });
+
+  it("lists a question and a column with no form name, with no name", () => {
+    const table = question(null, "MultiPage", [yesNoColumn(null), yesNoColumn("Named")]);
+    const matches = findMatches(setWithPages([yesNoQuestion("Alpha"), { ...yesNoQuestion("x"), formName: null }], [table]), [{ kind: "yes-no" }]);
+    expect(matches.map((match) => [match.level, match.name, match.question, match.column, match.questionIndex, match.columnIndex])).toEqual([
+      ["question", "Alpha", "Alpha", null, 0, null],
+      ["question", null, null, null, 1, null],
+      ["column", null, null, null, 0, 0],
+      ["column", null, null, "Named", 0, 1],
+    ]);
   });
 
   it("lists a match once when two kinds match it", () => {
@@ -148,7 +168,7 @@ describe("planCoverage", () => {
       { op: "update-question", formName: "ShopType", field: "required", value: true },
     ]);
     expect(statement?.entries).toEqual([
-      { level: "question", name: "ShopType", question: "ShopType", column: null, pageId: "Page1", pageIndex: 0, covered: true },
+      { level: "question", name: "ShopType", question: "ShopType", column: null, pageId: "Page1", pageIndex: 0, questionIndex: 4, columnIndex: null, covered: true },
     ]);
   });
 
@@ -170,6 +190,17 @@ describe("planCoverage", () => {
     const statement = planCoverage(set(), "Change all Yes/No to Text", []);
     expect(statement?.entries.map((entry) => entry.name)).toEqual(["HasAlarm", "HasSafe", "Premises_Sprinklers", "Stock_Insured"]);
     expect(statement?.entries.every((entry) => !entry.covered)).toBe(true);
+  });
+
+  it("lists a match with no form name as not covered, with its own reason", () => {
+    const table = question("Premises", "MultiPage", [yesNoColumn(null)]);
+    const statement = planCoverage(setWithPages([{ ...yesNoQuestion("x"), formName: null }], [table]), "all Yes/No", []);
+    expect(statement?.entries.map((entry) => [entry.covered, entry.reason])).toEqual([
+      [false, COVERAGE_REASON.questionNoFormName],
+      [false, COVERAGE_REASON.columnNoFormName],
+    ]);
+    expect(COVERAGE_REASON.questionNoFormName).toBe("This question has no form name.");
+    expect(COVERAGE_REASON.columnNoFormName).toBe("This column has no form name.");
   });
 
   it("gives a statement with no entries when nothing in the set matches", () => {

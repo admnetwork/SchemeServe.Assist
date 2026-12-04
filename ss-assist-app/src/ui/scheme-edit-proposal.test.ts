@@ -9,7 +9,7 @@ import { DUPLICATE_ISSUE_ID, validateProposal } from "../domain/validate-proposa
 import type { DiffEntry } from "../domain/change/diff";
 import { COVERAGE_REASON, type CoverageStatement } from "../domain/change/coverage";
 import { problemText } from "./change-problems";
-import { buildSchemeEditProposal, diffValues, PUBLISH_COMMENT, type ChangeReply, type EditBase } from "./scheme-edit-proposal";
+import { buildSchemeEditProposal, diffValues, PUBLISH_COMMENT, requestCoverage, type ChangeReply, type EditBase } from "./scheme-edit-proposal";
 
 // The proposal of a scheme edit, built in the browser from the base set and the change in the act reply.
 // Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop" and "Contracts". All names and values are synthetic.
@@ -490,13 +490,23 @@ describe("buildSchemeEditProposal: coverage", () => {
   const STATEMENT: CoverageStatement = {
     kinds: [{ kind: "yes-no" }],
     entries: [
-      { level: "question", name: "ShopName", question: "ShopName", column: null, pageId: "Page1", pageIndex: 0, covered: true },
-      { level: "column", name: "StockItems_Description", question: "StockItems", column: "Description", pageId: "Page1", pageIndex: 0, covered: false, reason: COVERAGE_REASON.column },
+      { level: "question", name: "ShopName", question: "ShopName", column: null, pageId: "Page1", pageIndex: 0, questionIndex: 0, columnIndex: null, covered: true },
+      {
+        level: "column",
+        name: "StockItems_Description",
+        question: "StockItems",
+        column: "Description",
+        pageId: "Page1",
+        pageIndex: 0,
+        questionIndex: 2,
+        columnIndex: 0,
+        covered: false,
+        reason: COVERAGE_REASON.column,
+      },
     ],
   };
 
-  function withCoverage(coverage: CoverageStatement | undefined) {
-    const editBase = base();
+  function withCoverage(coverage: CoverageStatement | undefined, editBase = base()) {
     return buildSchemeEditProposal({
       id: "scheme-edit-1",
       identity: { environment: "dev", accountId: 7 },
@@ -504,7 +514,8 @@ describe("buildSchemeEditProposal: coverage", () => {
       base: editBase,
       context: curatedContext(editBase.set, editBase.lookups ?? [], "Change all Yes/No to Text"),
       reply: reply(UPDATE_REQUIRED),
-      ...(coverage ? { coverage } : {}),
+      // The view comes from the set that the request read: here the fixture.
+      ...(coverage ? { coverage: requestCoverage(coverage, validSet()) } : {}),
     });
   }
 
@@ -520,11 +531,43 @@ describe("buildSchemeEditProposal: coverage", () => {
     const { coverage } = withCoverage(STATEMENT);
     expect(coverage).toEqual({
       summary: "Yes/No: 1 question and 1 column match. The planned changes cover 1 of 2.",
-      covered: [{ page: "Shop details", items: [{ name: "ShopName", text: "Question Shop name (ShopName)" }] }],
-      notCovered: [
-        { page: "Shop details", items: [{ name: "StockItems_Description", text: "Column Description of StockItems (StockItems_Description)", reason: COVERAGE_REASON.column }] },
-      ],
+      covered: [{ page: "Shop details", items: [{ text: "Question Shop name (ShopName)" }] }],
+      notCovered: [{ page: "Shop details", items: [{ text: "Column Description of StockItems (StockItems_Description)", reason: COVERAGE_REASON.column }] }],
     });
+  });
+
+  it("keeps the page names of the set that the request read when a later base has a new first page", () => {
+    const read = validSet();
+    const later = { ...read, questionPages: [{ ...read.questionPages[0], questionPageId: "PageNew", pageTitle: "New first page", questions: [] }, ...read.questionPages] };
+    const { coverage, proposal } = withCoverage(STATEMENT, base({ set: later }));
+    expect(coverage?.covered[0]?.page).toBe("Shop details");
+    expect(proposal.action.coverage.map((unit) => unit.unit)).toEqual(["Shop details: ShopName", "Shop details: StockItems_Description"]);
+  });
+
+  it.each<[number, number, string]>([
+    [2, 0, "Yes/No: 2 questions match. The planned changes cover 0 of 2."],
+    [0, 1, "Yes/No: 1 column matches. The planned changes cover 0 of 1."],
+    [1, 2, "Yes/No: 1 question and 2 columns match. The planned changes cover 0 of 3."],
+  ])("leaves out a zero count in the summary: %i questions and %i columns", (questions, columns, summary) => {
+    const entries = [
+      ...Array.from({ length: questions }, () => ({ ...STATEMENT.entries[0], covered: false })),
+      ...Array.from({ length: columns }, () => STATEMENT.entries[1]),
+    ];
+    expect(requestCoverage({ kinds: STATEMENT.kinds, entries }, validSet()).plain.summary).toBe(summary);
+  });
+
+  it("names a question and a column with no form name by their text", () => {
+    const set = validSet();
+    const entries: CoverageStatement["entries"] = [
+      { ...STATEMENT.entries[0], name: null, question: null, covered: false, reason: COVERAGE_REASON.questionNoFormName },
+      { ...STATEMENT.entries[1], name: null, column: null, covered: false, reason: COVERAGE_REASON.columnNoFormName },
+    ];
+    const { plain, units } = requestCoverage({ kinds: STATEMENT.kinds, entries }, set);
+    expect(plain.notCovered[0]?.items).toEqual([
+      { text: "Question Shop name", reason: COVERAGE_REASON.questionNoFormName },
+      { text: "Column Description of StockItems", reason: COVERAGE_REASON.columnNoFormName },
+    ]);
+    expect(units.map((unit) => unit.unit)).toEqual(["Shop details: Question Shop name", "Shop details: Column Description of StockItems"]);
   });
 
   it("says that nothing matches when the statement has no entries", () => {

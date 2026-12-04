@@ -646,7 +646,8 @@ describe("the coverage of a request kind", () => {
     { key: "No", value: "No" },
   ];
 
-  // The fixture with two Yes/No questions on page 1 and a Yes/No column in the TableControl StockItems.
+  // The fixture with two Yes/No questions on page 1, a Yes/No column in the TableControl StockItems, and a MultiPage
+  // Premises with a Yes/No column Sprinklers.
   function yesNoSet(): Record<string, unknown> {
     const raw = validSet() as { questionPages: { questions: Record<string, unknown>[] }[] };
     const questions = raw.questionPages[0].questions;
@@ -655,6 +656,13 @@ describe("the coverage of a request kind", () => {
     questions.splice(2, 0, { ...shopName, formName: "HasSafe", text: "Has safe", controlType: "Radio", options: YES_NO });
     const stock = questions.find((item) => item.formName === "StockItems") as { columns: Record<string, unknown>[] };
     stock.columns[0] = { ...stock.columns[0], controlType: "Radio", options: YES_NO };
+    questions.push({
+      ...stock,
+      formName: "Premises",
+      text: "Premises",
+      controlType: "MultiPage",
+      columns: [{ ...stock.columns[0], formName: "Sprinklers", text: "Sprinklers", controlType: "YesNo", options: [] }],
+    });
     return raw;
   }
 
@@ -676,10 +684,12 @@ describe("the coverage of a request kind", () => {
     await proposal2(YES_NO_REQUEST);
 
     const coverage = within(part("Action").getByRole("region", { name: "Coverage" }));
-    expect(coverage.getByText("Yes/No: 2 questions and 1 column match. The planned changes cover 2 of 3.")).toBeTruthy();
+    expect(coverage.getByText("Yes/No: 2 questions and 2 columns match. The planned changes cover 2 of 4.")).toBeTruthy();
     const notCovered = within(coverage.getByRole("list", { name: "Not covered" }));
     expect(notCovered.getByText("Shop details")).toBeTruthy();
     expect(notCovered.getByText(/StockItems_Description/).textContent).toContain("Assist cannot change a column yet.");
+    // A column of a MultiPage is a match too.
+    expect(notCovered.getByText(/Premises_Sprinklers/).textContent).toBe("Column Sprinklers of Premises (Premises_Sprinklers): Assist cannot change a column yet.");
     const covered = within(coverage.getByRole("list", { name: "Covered" }));
     expect(covered.getByText(/HasAlarm/)).toBeTruthy();
     expect(covered.getByText(/HasSafe/)).toBeTruthy();
@@ -693,7 +703,7 @@ describe("the coverage of a request kind", () => {
     await proposal2(YES_NO_REQUEST);
 
     const coverage = within(part("Action").getByRole("region", { name: "Coverage" }));
-    expect(coverage.getByText("Yes/No: 2 questions and 1 column match. The planned changes cover 0 of 3.")).toBeTruthy();
+    expect(coverage.getByText("Yes/No: 2 questions and 2 columns match. The planned changes cover 0 of 4.")).toBeTruthy();
     const notCovered = within(coverage.getByRole("list", { name: "Not covered" }));
     expect(notCovered.getByText(/HasAlarm/).textContent).toContain("The planned changes do not change this question.");
     expect(coverage.queryByRole("list", { name: "Covered" })).toBeNull();

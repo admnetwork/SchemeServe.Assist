@@ -114,9 +114,9 @@ function acts(...replies: OneChange[][]): FetchHandler {
 // A small SchemeServe double. The saved set is state: a save replaces it, unless a test gives its own handler.
 // Publish writes a new template row with a new id. After it, the saved read gives the published template, because
 // its row is newer than the saved file (QSA/DAL/QuestionSetsData.cs:213-217).
-function server(extra: Record<string, FetchHandler> = {}, base = DEV, environment: "dev" | "live" = "dev") {
-  let saved: Record<string, unknown> = validSet();
-  let published: Record<string, unknown> = validSet();
+function server(extra: Record<string, FetchHandler> = {}, base = DEV, environment: "dev" | "live" = "dev", initial: () => QuestionSetJson = validSet) {
+  let saved: Record<string, unknown> = initial();
+  let published: Record<string, unknown> = initial();
   let nextId = 3002;
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
@@ -575,5 +575,48 @@ describe("changes in order", () => {
     await proposal(2);
     expect(part("Action").getByText(TEXT.skipNote)).toBeTruthy();
     expect(part("Action").queryByText(TEXT.next)).toBeNull();
+  });
+});
+
+// Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 1. The coverage comes from the set that the request
+// read, so each proposal of one request shows the same coverage, also after a save adds a page at the start.
+describe("the coverage of a request kind, in changes in order", () => {
+  const YES_NO_REQUEST = "Change all Yes/No to Text";
+  const YES_NO = [
+    { key: "Yes", value: "Yes" },
+    { key: "No", value: "No" },
+  ];
+  const FIRST_PAGE: OneChange = { ...ADD_PAGE, after: null } as OneChange;
+  const TO_TEXT: OneChange = { op: "update-question", formName: "HasAlarm", field: "controlType", value: "Text" };
+
+  // The fixture with a Yes/No question on page 1 and a Yes/No column in the TableControl StockItems.
+  function yesNoSet(): QuestionSetJson {
+    const raw = validSet();
+    const questions = raw.questionPages[0].questions;
+    questions.splice(1, 0, { ...questions[0], formName: "HasAlarm", text: "Has alarm", controlType: "Radio", options: YES_NO });
+    const stock = questions.find((item) => item.formName === "StockItems") as { columns: Record<string, unknown>[] };
+    stock.columns[0] = { ...stock.columns[0], controlType: "Radio", options: YES_NO };
+    return raw;
+  }
+
+  function coverageText(): string[] {
+    const coverage = within(part("Action").getByRole("region", { name: "Coverage" }));
+    return coverage.getAllByRole("listitem").map((item) => item.textContent ?? "");
+  }
+
+  it("shows the same coverage on proposal 3, after the save of a new first page, as on proposal 2", async () => {
+    await start(server({ [ACT_URL]: acts([FIRST_PAGE, TO_TEXT]) }, DEV, "dev", yesNoSet));
+    request(YES_NO_REQUEST);
+    await proposal(2, YES_NO_REQUEST);
+    const summary = "Yes/No: 1 question and 1 column match. The planned changes cover 1 of 2.";
+    expect(within(part("Action").getByRole("region", { name: "Coverage" })).getByText(summary)).toBeTruthy();
+    const first = coverageText();
+    expect(first.join("\n")).toContain("Shop details");
+    expect(first.join("\n")).not.toContain("Claims");
+
+    fireEvent.click(confirmButton());
+    await proposal(3, `${YES_NO_REQUEST} (change 2 of 2)`);
+    expect(within(part("Action").getByRole("region", { name: "Coverage" })).getByText(summary)).toBeTruthy();
+    expect(coverageText()).toEqual(first);
   });
 });
