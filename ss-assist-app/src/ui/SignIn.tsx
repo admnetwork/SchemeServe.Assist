@@ -70,7 +70,7 @@ export function SignIn({ fetch, notice, onSignedIn }: SignInProps) {
 
   return (
     <div className="sign-in">
-      <form className="card sign-in__panel" onSubmit={submit}>
+      <form className="card sign-in__panel" onSubmit={submit} data-clarity-mask="true">
         <h1 className="sign-in__title">Sign in</h1>
         {notice && <p className="notice">{notice}</p>}
         <div className="field">

@@ -115,7 +115,7 @@ export function SubjectBar(props: SubjectBarProps) {
           </button>
         )}
         {openCase !== undefined && (
-          <div role="group" aria-label="Open case" className="subject-chip">
+          <div role="group" aria-label="Open case" className="subject-chip" data-clarity-mask="true">
             <button
               type="button"
               className="subject-chip__show"

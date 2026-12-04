@@ -192,7 +192,7 @@ export function TopBar({
             <code className="mono">acct {identity.accountId}</code>
           </span>
           {userName !== undefined && (
-            <span className="top-bar__user">
+            <span className="top-bar__user" data-clarity-mask="true">
               <span className="avatar" aria-hidden="true">
                 {initials(userName)}
               </span>
