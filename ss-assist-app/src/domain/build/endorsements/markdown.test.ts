@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { htmlToMarkdown, markdownToHtml, normaliseHtml } from "./markdown";
+import { checkBodyHtml, htmlToMarkdown, markdownToHtml, normaliseHtml } from "./markdown";
 
 // The conversion of an endorsement body between HTML and Markdown. Plan: docs/specs/doing/slice-11-build-from-specification-plan.md,
 // Task 1. Synthetic bodies only. They copy the tag shapes of the real bodies: text at the top with <br />, strong with a
@@ -52,6 +52,15 @@ describe("markdownToHtml", () => {
     expect(markdownToHtml("Only **this**")).toBe("Only <strong>this</strong>");
   });
 
+  it("reads _ inside a word as text", () => {
+    expect(markdownToHtml("snake_case_name and _em_")).toBe("snake_case_name and <em>em</em>");
+  });
+
+  it("keeps an HTML element whole across a blank line", () => {
+    expect(markdownToHtml("<div>a\n\nb</div>\n\nNext")).toBe("<div>a\n\nb</div><p>Next</p>");
+    expect(markdownToHtml("Text <span>a\n\nb</span> end")).toBe("Text <span>a\n\nb</span> end");
+  });
+
   it("keeps an emphasis marker that is not closed as text", () => {
     expect(markdownToHtml("A **open")).toBe("A **open");
   });
@@ -78,6 +87,8 @@ describe("round trip", () => {
     ["two lists in a row", "<ol><li>a</li></ol><ul><li>b</li></ul>"],
     ["an empty strong", "A<strong></strong>B"],
     ["a list after text in an item", "<ol><li>x<ul><li>y<br />z</li></ul>w</li></ol>"],
+    ["emphasis inside a word", "un<em>usual</em>ly and a<b>b</b>c and <em>x</em>y and z<em>w</em>"],
+    ["a list item that starts like a field", "<ul><li>Type: Property</li><li>insurer: ABC</li></ul>"],
     ["an ol with ten items", `<ol>${Array.from({ length: 11 }, (_, i) => `<li>Item ${i + 1}<br />more</li>`).join("")}</ol>`],
   ])("keeps %s", (_name, html) => {
     expect(roundTrip(html)).toBe(html);
@@ -105,6 +116,12 @@ describe("round trip", () => {
     const html = "Intro<ol>\n  <li>One</li>\n  <li>Two</li>\n</ol> After<br>End<br/>";
     expect(roundTrip(html)).not.toBe(html);
     expect(normaliseHtml(roundTrip(html))).toBe(normaliseHtml(html));
+  });
+});
+
+describe("checkBodyHtml", () => {
+  it("finds nothing in the tags and attributes of the real bodies", () => {
+    expect(checkBodyHtml('<p style=&quot;font-size:10pt;&quot;>a</p><ol type="a" start="2"><li value="3"><strong>b</strong></li></ol><br />')).toEqual({ unsafe: [], unusual: [] });
   });
 });
 

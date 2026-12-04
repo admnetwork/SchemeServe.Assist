@@ -1,4 +1,4 @@
-import { htmlToMarkdown, markdownToHtml } from "./markdown";
+import { checkBodyHtml, htmlToMarkdown, markdownToHtml } from "./markdown";
 
 // The endorsement file: the endorsements of a scheme as Markdown that a person can read and edit.
 // Spec: docs/specs/doing/slice-11-build-from-specification.md, "The endorsement file". Plan: Task 1.
@@ -63,6 +63,11 @@ function oneLine(text: string): string {
   return text.replace(/\r\n|\r|\n/g, " ");
 }
 
+// The heading splits at the first colon that is not escaped, so the identifier escapes its colons and backslashes.
+function escapeIdentifier(identifier: string): string {
+  return identifier.replace(/[\\:]/g, "\\$&");
+}
+
 export function writeEndorsementFile(
   endorsements: readonly Endorsement[],
   insurerNames: ReadonlyMap<number, string>,
@@ -76,7 +81,7 @@ export function writeEndorsementFile(
   for (const endorsement of endorsements) {
     const name = endorsement.insurerId === 0 ? ANY_INSURER : insurerNames.get(endorsement.insurerId);
     if (name === undefined) unnamedInsurer.push(endorsement.identifier);
-    lines.push(`## ${oneLine(endorsement.identifier)}: ${oneLine(endorsement.title)}`, "");
+    lines.push(`## ${escapeIdentifier(oneLine(endorsement.identifier))}: ${oneLine(endorsement.title)}`, "");
     lines.push(`- Type: ${oneLine(endorsement.type)}`, name === undefined ? "- Insurer:" : `- Insurer: ${oneLine(name)}`, "");
     const wording = htmlToMarkdown(endorsement.body);
     if (wording !== "") lines.push(wording, "");
@@ -89,9 +94,19 @@ export function writeEndorsementFile(
 export type EndorsementFileHeader = { format?: string; version?: string; schemeName?: string; environment?: string };
 
 // One section of the file. `line` is the line of its heading, or of its first line when it has no heading, from 1.
-// A failed section keeps the identifier and the title when its heading gave them.
+// A failed section keeps the identifier and the title when its heading gave them. `unusualHtml` names each tag and
+// attribute of the body that the real bodies do not use (checkBodyHtml), for the person to check.
 export type ReadSection =
-  | { ok: true; line: number; identifier: string; title: string; type: EndorsementType; insurerName: string | null; body: string }
+  | {
+      ok: true;
+      line: number;
+      identifier: string;
+      title: string;
+      type: EndorsementType;
+      insurerName: string | null;
+      body: string;
+      unusualHtml: string[];
+    }
   | { ok: false; line: number; identifier?: string; title?: string; reason: string };
 
 // `problems` holds the problems of the header. They do not stop the read of the sections.
@@ -99,6 +114,9 @@ export type ReadEndorsementFile = { header: EndorsementFileHeader; problems: str
 
 export const READ_TEXT = {
   noHeading: 'This text has no heading. Each section starts with a heading "## <identifier>: <title>".',
+  badHeading: 'This heading is not correct. Write the heading as "## <identifier>: <title>".',
+  cut: "A section with no heading starts inside the wording of this section. Check where this section ends, then add the missing heading.",
+  unsafe: (items: string[]) => `The wording holds HTML that Assist does not save: ${items.join(", ")}.`,
   noIdentifier: 'The heading has no identifier. Write the heading as "## <identifier>: <title>".',
   noTitle: "The heading has no title.",
   identifierLength: (length: number) => `The identifier has ${length} characters. The limit is ${IDENTIFIER_MAX_LENGTH}.`,
@@ -112,6 +130,7 @@ export const READ_TEXT = {
 } as const;
 
 const HEADING = /^##(?:[ \t](.*))?$/;
+const TITLE_LINE = /^# /;
 const SECTION_FIELD = /^- (type|insurer):(.*)$/i;
 const HEADER_FIELD = /^- (format|version|scheme|environment):(.*)$/i;
 
@@ -121,7 +140,9 @@ function isBlank(line: string): boolean {
 
 // A run of lines of the file: the header, a section with a heading, or a section with no heading. `start` is the index
 // of the heading line, or of the first line when there is no heading. `first` is the index of `lines[0]`.
-type Chunk = { start: number; first: number; heading?: string; lines: string[] };
+// `badHeading` marks a line that starts with "#" but is not a section heading. `cut` marks a section whose wording a
+// section with no heading follows.
+type Chunk = { start: number; first: number; heading?: string; badHeading?: boolean; cut?: boolean; lines: string[] };
 
 // The end of the field lines that start at `from`, or `from` when there are none.
 function fieldsEnd(lines: string[], from: number): number {
@@ -149,7 +170,8 @@ function splitHeadless(chunk: Chunk): Chunk[] {
   for (let index = from; index < lines.length; index += 1) {
     if (!isHeadlessStart(lines, index)) continue;
     const first = chunk.first + index;
-    return [{ ...chunk, lines: lines.slice(0, index) }, ...splitHeadless({ start: first, first, lines: lines.slice(index) })];
+    const head = { ...chunk, lines: lines.slice(0, index), cut: chunk.heading !== undefined || chunk.badHeading === true };
+    return [head, ...splitHeadless({ start: first, first, lines: lines.slice(index) })];
   }
   return [chunk];
 }
@@ -158,13 +180,19 @@ function chunksOf(lines: string[]): Chunk[] {
   const chunks: Chunk[] = [];
   let current: Chunk = { start: 0, first: 0, lines: [] };
   lines.forEach((line, index) => {
-    const heading = HEADING.exec(line);
-    if (!heading) {
+    // The writer escapes "#" at the start of a wording line. So a line that starts with "#" is a heading: the title of
+    // the file in the header, or the start of a section. A heading with a typo starts a failed section, so that it never
+    // joins the wording of the section above it.
+    const inHeader = chunks.length === 0 && current.heading === undefined && !current.badHeading;
+    if (!line.startsWith("#") || (inHeader && TITLE_LINE.test(line))) {
       current.lines.push(line);
       return;
     }
     chunks.push(current);
-    current = { start: index, first: index + 1, heading: heading[1] ?? "", lines: [] };
+    const heading = HEADING.exec(line);
+    current = heading
+      ? { start: index, first: index + 1, heading: heading[1] ?? "", lines: [] }
+      : { start: index, first: index + 1, badHeading: true, lines: [] };
   });
   chunks.push(current);
   return chunks.flatMap(splitHeadless);
@@ -191,21 +219,58 @@ function readHeader(chunk: Chunk, header: EndorsementFileHeader, problems: strin
   return stray.length === 0 ? [] : [{ ok: false, line: chunk.first + stray[0] + 1, reason: READ_TEXT.noHeading }];
 }
 
+// The reason when an identifier cannot be saved, or undefined.
+export function checkIdentifier(identifier: string): string | undefined {
+  if (identifier.trim() === "") return READ_TEXT.noIdentifier;
+  if (identifier.length > IDENTIFIER_MAX_LENGTH) return READ_TEXT.identifierLength(identifier.length);
+  return undefined;
+}
+
+// The reason when a title cannot be saved, or undefined.
+export function checkTitle(title: string): string | undefined {
+  if (title.trim() === "") return READ_TEXT.noTitle;
+  if (title.length > TITLE_MAX_LENGTH) return READ_TEXT.titleLength(title.length);
+  return undefined;
+}
+
+// The type of an endorsement, in any case, or undefined when it is not Conditions or Memorandum.
+export function parseType(text: string): EndorsementType | undefined {
+  return ENDORSEMENT_TYPES.find((value) => value.toLowerCase() === text.trim().toLowerCase());
+}
+
+// The identifier and the title of a heading. The identifier ends at the first colon that is not escaped, and its escapes
+// are removed. The title is the rest after one space. The title is not trimmed: some titles in Core start or end with
+// a space (9 of the labs bundles), and the round trip keeps them as they are.
+function splitHeading(heading: string): { identifier: string; title: string } | undefined {
+  let identifier = "";
+  for (let index = 0; index < heading.length; index += 1) {
+    const char = heading[index];
+    if (char === "\\" && (heading[index + 1] === "\\" || heading[index + 1] === ":")) {
+      identifier += heading[index + 1];
+      index += 1;
+    } else if (char === ":") {
+      return { identifier: identifier.trim(), title: heading.slice(index + 1).replace(/^ /, "") };
+    } else {
+      identifier += char;
+    }
+  }
+  return undefined;
+}
+
 function readSection(chunk: Chunk): ReadSection {
   const line = chunk.start + 1;
+  if (chunk.badHeading) return { ok: false, line, reason: READ_TEXT.badHeading };
   if (chunk.heading === undefined) {
     const first = chunk.lines.findIndex((text) => !isBlank(text));
     return { ok: false, line: chunk.first + Math.max(first, 0) + 1, reason: READ_TEXT.noHeading };
   }
-  const heading = chunk.heading;
-  const colon = heading.indexOf(":");
-  const identifier = colon < 0 ? "" : heading.slice(0, colon).trim();
-  if (identifier === "") return { ok: false, line, reason: READ_TEXT.noIdentifier };
-  const title = heading.slice(colon + 1).replace(/^ /, "");
+  const parts = splitHeading(chunk.heading);
+  if (parts === undefined || parts.identifier === "") return { ok: false, line, reason: READ_TEXT.noIdentifier };
+  const { identifier, title } = parts;
   const failed = (reason: string): ReadSection => ({ ok: false, line, identifier, title, reason });
-  if (title.trim() === "") return failed(READ_TEXT.noTitle);
-  if (identifier.length > IDENTIFIER_MAX_LENGTH) return failed(READ_TEXT.identifierLength(identifier.length));
-  if (title.length > TITLE_MAX_LENGTH) return failed(READ_TEXT.titleLength(title.length));
+  const headingProblem = checkTitle(title) ?? checkIdentifier(identifier);
+  if (headingProblem !== undefined) return failed(headingProblem);
+  if (chunk.cut) return failed(READ_TEXT.cut);
 
   const { lines } = chunk;
   let index = 0;
@@ -221,14 +286,16 @@ function readSection(chunk: Chunk): ReadSection {
 
   const typeText = fields.get("type");
   if (typeText === undefined || typeText === "") return failed(READ_TEXT.noType);
-  const type = ENDORSEMENT_TYPES.find((value) => value.toLowerCase() === typeText.toLowerCase());
+  const type = parseType(typeText);
   if (type === undefined) return failed(READ_TEXT.badType(typeText));
   const insurer = fields.get("insurer");
   if (insurer === undefined || insurer === "") return failed(READ_TEXT.noInsurer);
   const insurerName = insurer.toLowerCase() === ANY_INSURER.toLowerCase() ? null : insurer;
 
   const body = markdownToHtml(lines.slice(index).join("\n"));
-  return { ok: true, line, identifier, title, type, insurerName, body };
+  const html = checkBodyHtml(body);
+  if (html.unsafe.length > 0) return failed(READ_TEXT.unsafe(html.unsafe));
+  return { ok: true, line, identifier, title, type, insurerName, body, unusualHtml: html.unusual };
 }
 
 // Reads a file into sections. A section that cannot be read is a failed section with the reason. The read goes on with

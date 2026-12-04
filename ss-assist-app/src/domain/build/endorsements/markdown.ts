@@ -24,9 +24,12 @@ const TAG_AT = /<!--[\s\S]*?-->|<\/?[a-zA-Z][^<>]*>/y;
 const TAG_NAME = /^<\/?([a-zA-Z][a-zA-Z0-9]*)/;
 const PLAIN_BR = /^<br\s*\/?>$/;
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+// A pre block stays HTML. The writer changes its newlines to spaces, as it does in all HTML, so a pre loses its line
+// layout. No body of the labs bundles holds a pre (plan, "Facts found while planning").
 const BLOCK = new Set(["p", "ol", "ul", "div", "table", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6"]);
 const DELIMITER: Readonly<Record<string, string>> = { strong: "**", b: "__", em: "_" };
-const ESCAPABLE = "\\*_#-.";
+const ESCAPABLE = "\\*_#-.:";
+const WORD_CHAR = /[\p{L}\p{N}]/u;
 const LIST_LINE = /^(\d+\.|-)(?: (.*))?$/;
 
 function tagName(tag: string): string {
@@ -35,6 +38,10 @@ function tagName(tag: string): string {
 
 function isStartTag(tag: string): boolean {
   return !tag.startsWith("<!--") && !tag.startsWith("</") && !tag.endsWith("/>") && !VOID.has(tagName(tag));
+}
+
+function isWordChar(char: string | undefined): boolean {
+  return char !== undefined && WORD_CHAR.test(char);
 }
 
 function oneLine(text: string): string {
@@ -97,10 +104,21 @@ function isBlankText(node: HtmlNode): boolean {
 
 // ---- Tree to Markdown ----
 
+// The elements that stay HTML in the next write, and the ones that this write finds inside a word.
+type WriteContext = { raw: Set<HtmlNode>; intraword: Set<HtmlNode> };
+
 class MarkdownWriter {
   private text = "";
   private newlinePending = false;
   private lineStart = true;
+  // The place of each _ delimiter, with the element that it opens or closes.
+  private readonly underscores: Array<{ at: number; node: HtmlNode }> = [];
+
+  readonly context: WriteContext;
+
+  constructor(context: WriteContext) {
+    this.context = context;
+  }
 
   private flush(): void {
     if (this.newlinePending) this.text += "\n";
@@ -119,7 +137,9 @@ class MarkdownWriter {
       escaped = escaped
         .replace(/^#/, "\\#")
         .replace(/^-( |$)/, "\\-$1")
-        .replace(/^(\d+)\.( |$)/, "$1\\.$2");
+        .replace(/^(\d+)\.( |$)/, "$1\\.$2")
+        // A list item "- Type: x" or "- Insurer: x" would read as the field line of a section.
+        .replace(/^(type|insurer):/i, "$1\\:");
     }
     this.text += escaped;
     this.lineStart = false;
@@ -129,6 +149,13 @@ class MarkdownWriter {
     if (value === "") return;
     this.flush();
     this.text += oneLine(value);
+    this.lineStart = false;
+  }
+
+  addDelimiter(value: string, node: HtmlNode): void {
+    this.flush();
+    if (value.startsWith("_")) this.underscores.push({ at: this.text.length, node });
+    this.text += value;
     this.lineStart = false;
   }
 
@@ -152,7 +179,16 @@ class MarkdownWriter {
 
   // The Markdown, with no line that holds only whitespace. A blank line separates paragraphs, so a body with no p
   // must have none. Such a line holds only whitespace from the HTML, so it can go.
+  // It also adds to the context each element whose _ delimiter is in a run with a word character on both sides, because
+  // markdownToHtml reads such a run as text. A run can join the delimiters of more than one element.
   finish(): string {
+    for (const { at, node } of this.underscores) {
+      let start = at;
+      while (this.text[start - 1] === "_" && this.text[start - 2] !== "\\") start -= 1;
+      let end = at;
+      while (this.text[end] === "_") end += 1;
+      if (isWordChar(this.text[start - 1]) && isWordChar(this.text[end])) this.context.intraword.add(node);
+    }
     return this.text
       .split("\n")
       .filter((line) => line.trim() !== "")
@@ -179,10 +215,10 @@ function writeInline(node: HtmlNode, writer: MarkdownWriter, open: readonly stri
     node.children.length > 0 &&
     !open.includes(node.name) &&
     !(node.name === "b" && open[open.length - 1] === "em");
-  if (!convert) return writer.addSyntax(node.html);
-  writer.addSyntax(delimiter);
+  if (!convert || writer.context.raw.has(node)) return writer.addSyntax(node.html);
+  writer.addDelimiter(delimiter, node);
   for (const child of node.children) writeInline(child, writer, [...open, node.name]);
-  writer.addSyntax(delimiter);
+  writer.addDelimiter(delimiter, node);
 }
 
 function writeList(list: Extract<HtmlNode, { kind: "element" }>, writer: MarkdownWriter): void {
@@ -191,7 +227,7 @@ function writeList(list: Extract<HtmlNode, { kind: "element" }>, writer: Markdow
   const lines: string[] = [];
   items.forEach((item, index) => {
     const marker = list.name === "ol" ? `${index + 1}. ` : "- ";
-    const inner = new MarkdownWriter();
+    const inner = new MarkdownWriter(writer.context);
     writeFlow(item.children, inner);
     const [first = "", ...rest] = inner.finish().split("\n");
     lines.push(marker + first, ...rest.map((line) => " ".repeat(marker.length) + line));
@@ -204,15 +240,15 @@ function writeList(list: Extract<HtmlNode, { kind: "element" }>, writer: Markdow
 // A list right after another list would join it, so the second list stays HTML.
 function writeFlow(nodes: HtmlNode[], writer: MarkdownWriter): void {
   let afterList = false;
-  for (const node of nodes) {
+  nodes.forEach((node) => {
     if (node.kind === "element" && isListElement(node) && !afterList) {
       writeList(node, writer);
       afterList = true;
-      continue;
+      return;
     }
     writeInline(node, writer, []);
     if (!isBlankText(node)) afterList = isListElement(node);
-  }
+  });
 }
 
 function isParagraph(node: HtmlNode): boolean {
@@ -228,8 +264,8 @@ function isParagraph(node: HtmlNode): boolean {
   return true;
 }
 
-function writeBlock(node: HtmlNode): string {
-  const writer = new MarkdownWriter();
+function writeBlock(node: HtmlNode, context: WriteContext): string {
+  const writer = new MarkdownWriter(context);
   if (node.kind === "raw") {
     writer.addSyntax(node.html);
   } else if (node.kind === "element") {
@@ -245,10 +281,22 @@ export function htmlToMarkdown(html: string): string {
   const blocks = nodes.filter((node) => !isBlankText(node));
   const paragraphForm =
     blocks.length >= 2 && blocks.every((node) => node.kind === "element" && BLOCK.has(node.name)) && blocks.some(isParagraph);
-  if (paragraphForm) return blocks.map(writeBlock).join("\n\n");
-  const writer = new MarkdownWriter();
-  writeFlow(nodes, writer);
-  return writer.finish();
+  // A _ delimiter inside a word reads as text. Each such element stays HTML, and the write runs again. Each pass adds
+  // at least one element to `raw`, so the loop ends.
+  const raw = new Set<HtmlNode>();
+  for (;;) {
+    const context: WriteContext = { raw, intraword: new Set() };
+    let markdown: string;
+    if (paragraphForm) {
+      markdown = blocks.map((block) => writeBlock(block, context)).join("\n\n");
+    } else {
+      const writer = new MarkdownWriter(context);
+      writeFlow(nodes, writer);
+      markdown = writer.finish();
+    }
+    if (context.intraword.size === 0) return markdown;
+    for (const node of context.intraword) raw.add(node);
+  }
 }
 
 // ---- Markdown to HTML ----
@@ -300,6 +348,12 @@ function readInline(text: string): string {
     } else if (char === "*" || char === "_") {
       let run = 0;
       while (text[index + run] === char) run += 1;
+      // A run of _ inside a word, such as snake_case, is text.
+      if (char === "_" && isWordChar(text[index - 1]) && isWordChar(text[index + run])) {
+        append(char.repeat(run));
+        index += run;
+        continue;
+      }
       index += run;
       while (run > 0) {
         const kind = top().kind;
@@ -402,23 +456,90 @@ function readBlock(block: string): string {
   return `<p>${readInline(block)}</p>`;
 }
 
+// The ranges of the text that an HTML element covers, from its start tag to its end tag. An element that is not closed
+// covers its start tag only.
+function rawRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const tags = new RegExp(TAG.source, "g");
+  for (let match = tags.exec(text); match; match = tags.exec(text)) {
+    if (!isStartTag(match[0])) continue;
+    const end = rawElementEnd(text, match.index + match[0].length, tagName(match[0]));
+    if (end === undefined) continue;
+    ranges.push([match.index, end]);
+    tags.lastIndex = end;
+  }
+  return ranges;
+}
+
 export function markdownToHtml(markdown: string): string {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const isBlank = (line: string): boolean => line.trim() === "";
   while (lines.length > 0 && isBlank(lines[0])) lines.shift();
   while (lines.length > 0 && isBlank(lines[lines.length - 1])) lines.pop();
-  if (!lines.some(isBlank)) return readFlow(lines.join("\n"));
+  // A blank line inside an HTML element does not separate paragraphs, so that the element stays whole.
+  const ranges = rawRanges(lines.join("\n"));
+  let offset = 0;
+  const separators = lines.map((line) => {
+    const at = offset;
+    offset += line.length + 1;
+    return isBlank(line) && !ranges.some(([start, end]) => start < at && at < end);
+  });
+  if (!separators.includes(true)) return readFlow(lines.join("\n"));
   const blocks: string[] = [];
   let current: string[] = [];
-  for (const line of [...lines, ""]) {
-    if (!isBlank(line)) {
+  lines.forEach((line, index) => {
+    if (!separators[index]) {
       current.push(line);
     } else if (current.length > 0) {
       blocks.push(current.join("\n"));
       current = [];
     }
-  }
+  });
+  if (current.length > 0) blocks.push(current.join("\n"));
   return blocks.map(readBlock).join("");
+}
+
+// ---- Checks of the HTML of a body ----
+
+// The tags and the attributes of the endorsement bodies of the labs bundles (plan, "Facts found while planning").
+export const USUAL_TAGS: ReadonlySet<string> = new Set(["p", "br", "strong", "b", "em", "ol", "ul", "li", "div", "span"]);
+export const USUAL_ATTRIBUTES: ReadonlySet<string> = new Set(["style", "type", "start", "value"]);
+const UNSAFE_ELEMENT = /<\s*\/?\s*(script|iframe|object|embed|style)\b/gi;
+const ANY_TAG = /<[a-zA-Z][^>]*>/g;
+// A value can be quoted with &quot;, as some real bodies hold it.
+const ATTRIBUTE = /[\s/]([^\s=/>"']+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|&quot;.*?&quot;|[^\s>]+))?/g;
+
+// The text of a tag with its character references and the characters that a browser ignores in a URL taken out, so
+// that "jav&#x61;script:" and "java script:" are found.
+function decodedTag(tag: string): string {
+  return tag
+    .replace(/&#x([0-9a-f]+);?/gi, (_all, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);?/g, (_all, digits: string) => String.fromCodePoint(Number(digits)))
+    .replace(/&colon;/gi, ":")
+    .replace(/&(tab|newline);/gi, "")
+    .replace(/[\s\u0000-\u001f]/g, "")
+    .toLowerCase();
+}
+
+// The HTML of a body that Assist does not save as it is: `unsafe` holds each script, iframe, object, embed, or style
+// element, each on* attribute, and each javascript: URL. `unusual` holds each tag and attribute that the real bodies do
+// not use, for the person to check. The checks read the whole body, comments too, so a comment cannot hide a tag.
+export function checkBodyHtml(html: string): { unsafe: string[]; unusual: string[] } {
+  const unsafe = new Set<string>();
+  const unusual = new Set<string>();
+  for (const match of html.matchAll(UNSAFE_ELEMENT)) unsafe.add(`the element ${match[1].toLowerCase()}`);
+  for (const match of html.matchAll(ANY_TAG)) {
+    const tag = match[0];
+    const name = tagName(tag);
+    if (!USUAL_TAGS.has(name)) unusual.add(`the tag ${name}`);
+    for (const attribute of tag.slice(name.length + 1).matchAll(ATTRIBUTE)) {
+      const attributeName = attribute[1].toLowerCase();
+      if (/^on/.test(attributeName)) unsafe.add(`the attribute ${attributeName}`);
+      else if (!USUAL_ATTRIBUTES.has(attributeName)) unusual.add(`the attribute ${attributeName}`);
+    }
+    if (decodedTag(tag).includes("javascript:")) unsafe.add("a javascript: URL");
+  }
+  return { unsafe: [...unsafe], unusual: [...unusual] };
 }
 
 // HTML with the whitespace that does not change what a person sees taken out: each run of whitespace is one space,
