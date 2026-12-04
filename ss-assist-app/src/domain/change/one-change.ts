@@ -4,7 +4,8 @@ import { isMultiRow, loadOrDiscountType, parseControlType, type ControlType } fr
 import type { NameIndex } from "../question-set/names";
 import type { ParseIssue } from "../question-set/parse";
 import { isReservedName } from "../question-set/reserved-names";
-import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../question-set/types";
+import { isBlank } from "../question-set/blank";
+import type { Question, QuestionOption, QuestionPage, QuestionSet, TableColumn } from "../question-set/types";
 import { hasWhiteSpace } from "../question-set/whitespace";
 import { sameJson } from "./diff";
 import { insurerById, resolveInsurer, type InsurerList } from "./insurers";
@@ -63,6 +64,24 @@ export type AddQuestion = {
 export type UpdateQuestion = {
   [F in UpdateField]: { op: "update-question"; formName: string; field: F; value: FieldValues[F] } & (F extends "controlType" ? { fileLookup?: string } : unknown);
 }[UpdateField];
+
+// The fields that update-column may change, each with the type of its value. Plan:
+// docs/specs/doing/slice-2a-feedback-from-user-plan.md, "Architecture decisions" and Task 3. A column change sets no
+// lookup, so it has no fileLookup field.
+export type ColumnFieldValues = {
+  text: string;
+  helpText: string;
+  infoText: string;
+  required: boolean;
+  controlType: string;
+} & Record<QuoteTypeFlag, boolean>;
+export type ColumnField = keyof ColumnFieldValues;
+
+// Change one field of one column of a multi-row question. formName is the form name of the question, and column is
+// the form name of the column.
+export type UpdateColumn = {
+  [F in ColumnField]: { op: "update-column"; formName: string; column: string; field: F; value: ColumnFieldValues[F] };
+}[ColumnField];
 
 export type RemoveQuestion = { op: "remove-question"; formName: string };
 
@@ -133,6 +152,7 @@ export type OneChange =
   | RemoveQuestion
   | AddOption
   | UpdateOption
+  | UpdateColumn
   | Duplicate
   | AddPage
   | SetInsurer
@@ -146,6 +166,7 @@ export const OPS = [
   "remove-question",
   "add-option",
   "update-option",
+  "update-column",
   "duplicate",
   "add-page",
   "risk-group.set-insurer",
@@ -154,6 +175,7 @@ export const OPS = [
   "not-scheme-edit",
 ] as const;
 export const UPDATE_FIELDS: readonly UpdateField[] = ["text", "helpText", "infoText", "required", "controlType", ...QUOTE_TYPE_FLAGS, "fileLookup"];
+export const COLUMN_FIELDS: readonly ColumnField[] = ["text", "helpText", "infoText", "required", "controlType", ...QUOTE_TYPE_FLAGS];
 
 export type ParseOneChangeResult = { ok: true; change: OneChange } | { ok: false; issues: ParseIssue[] };
 
@@ -274,6 +296,28 @@ class Reader {
     }
   }
 
+  updateColumn(fields: Fields): UpdateColumn | null {
+    const formName = this.string(fields.formName, "$.formName", true);
+    const column = this.string(fields.column, "$.column", true);
+    const field = COLUMN_FIELDS.find((name) => name === fields.field);
+    if (field === undefined) {
+      this.issue("$.field", `expected one of: ${COLUMN_FIELDS.join(", ")}`);
+      return null;
+    }
+    const value = fields.value;
+    switch (field) {
+      case "required":
+      case "showOnFirstPremiumQuote":
+      case "showOnMtaQuote":
+      case "showOnRenewalQuote":
+        return { op: "update-column", formName, column, field, value: this.boolean(value, "$.value") };
+      case "controlType":
+        return { op: "update-column", formName, column, field, value: this.string(value, "$.value", true) };
+      default:
+        return { op: "update-column", formName, column, field, value: this.string(value, "$.value") };
+    }
+  }
+
   change(json: unknown): OneChange | null {
     if (!isRecord(json)) {
       this.issue("$", "expected an object");
@@ -314,6 +358,10 @@ class Reader {
         const formName = this.string(fields.formName, "$.formName", true);
         // The key is read as the key of add-option is read.
         return { op, formName, key: this.string(fields.key, "$.key"), value: this.string(fields.value, "$.value") };
+      }
+      case "update-column": {
+        const fields = this.object(json, "$", ["op", "formName", "column", "field", "value"]);
+        return fields === null ? null : this.updateColumn(fields);
       }
       case "duplicate": {
         const fields = this.object(json, "$", ["op", "formName", "reason"]);
@@ -470,7 +518,14 @@ export type ChangeProblem =
   | { kind: "insurer-not-in-account"; insurerName: string }
   | { kind: "account-insurer-name-repeated"; insurerName: string }
   | { kind: "insurer-already-on-scheme"; insurerName: string }
-  | { kind: "insurer-name-on-scheme"; insurerName: string };
+  | { kind: "insurer-name-on-scheme"; insurerName: string }
+  // update-column. formName is the question form name and column the column form name of the change. See
+  // checkUpdateColumn.
+  | { kind: "column-not-found"; formName: string; column: string }
+  | { kind: "column-control-type-change-not-allowed"; formName: string; column: string; controlType: string }
+  | { kind: "column-no-options-for-type"; formName: string; column: string; controlType: string }
+  | { kind: "column-lookup-type-not-allowed"; formName: string; column: string; controlType: string }
+  | { kind: "column-text-no-form-name"; formName: string; column: string };
 
 // The types whose options a person chooses from. The read turns YesNo and YesNoDropDown into Radio and DropDown
 // (QSA/BLL/QuestionSetSerializerService.cs:589-603), so a read set holds only these two.
@@ -494,6 +549,14 @@ function findQuestion(set: QuestionSet, formName: string): { question: Question;
     if (question) return { question, page };
   }
   return undefined;
+}
+
+// The column with the form name, in a multi-row question. The match is exact, as for a form name. Core reads the
+// columns of a question only for a multi-row type (QuestionSetsService.cs:415, as control-types.ts cites), so a
+// column of another type is not found. The apply uses the same lookup.
+export function findColumn(question: Question, column: string): TableColumn | undefined {
+  if (!isMultiRow(question.controlType)) return undefined;
+  return question.columns.find((item) => item.formName === column);
 }
 
 // The ids of the loaded data lookups, from lookupIds in lookups.ts. Undefined when Assist could not read the list.
@@ -724,9 +787,38 @@ export function checkOneChange(
       if (others.some((item) => normalizeText(item.value) === normalizeText(change.value))) return [{ kind: "option-value-exists", formName }];
       return [];
     }
+    case "update-column":
+      return checkUpdateColumn(change, question);
     case "duplicate":
       return [];
   }
+}
+
+// The problems of a column update. Source: ../SchemeServe.Core at 247c7db46. SER is
+// QSA/BLL/QuestionSetSerializerService.cs. TP is QSA/Models/SchemeServeObjects/TemplateParser.cs.
+// - The control type: not to or from a multi-row, load, or discount type, as for a question. A column change sets no
+//   lookup, so a lookup type is refused. A select type needs options, as for a question.
+// - The text: the save writes the column text as its Name and QuestionName (SER:1149-1153). The read takes the
+//   FormName attribute when it exists, and the Name only when it does not (TP:392-399, :464-467). The apply keeps the
+//   form name, so a text change never renames a column with a form name. A column with no form name would take the
+//   new text as its name, and its triggers and rules would break. So a text change of such a column is refused.
+function checkUpdateColumn(change: UpdateColumn, question: Question): ChangeProblem[] {
+  const { formName, column: name } = change;
+  const column = findColumn(question, name);
+  if (column === undefined) return [{ kind: "column-not-found", formName, column: name }];
+  if (change.field === "text" && isBlank(column.formName)) return [{ kind: "column-text-no-form-name", formName, column: name }];
+  if (change.field !== "controlType") return [];
+  const value = change.value;
+  const type = parseControlType(value);
+  if (type === null) return [{ kind: "unknown-control-type", controlType: value }];
+  // The same type in another case is not a change. A column with an unknown type (null) always differs.
+  const changes = parseControlType(column.controlType) !== type;
+  if (changes && (isRowOrLoadType(column.controlType) || isRowOrLoadType(value))) {
+    return [{ kind: "column-control-type-change-not-allowed", formName, column: name, controlType: value }];
+  }
+  if (changes && isLookupType(value)) return [{ kind: "column-lookup-type-not-allowed", formName, column: name, controlType: value }];
+  if (isSelect(value) && column.options.length === 0) return [{ kind: "column-no-options-for-type", formName, column: name, controlType: value }];
+  return [];
 }
 
 // The problems of a control type update.

@@ -577,7 +577,8 @@ describe("update-column", () => {
     ]);
   });
 
-  it.each(["TableControl", "MultiPage", "TotalLoad", "TotalDiscount", "TableLoad", "TableDiscount"])(
+  // TableLoad and TableDiscount are not in Core's list All, so a change to them is an unknown type.
+  it.each(["TableControl", "MultiPage", "TotalLoad", "TotalDiscount"])(
     "finds a column type change to a multi-row, load, or discount type: %s",
     (value) => {
       expect(columnProblems({ op: "update-column", formName: "Stock", column: "Item", field: "controlType", value })).toEqual([

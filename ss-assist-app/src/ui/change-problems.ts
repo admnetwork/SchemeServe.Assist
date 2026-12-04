@@ -15,6 +15,11 @@ function shown(identifier: string | null): string {
   return text.length <= MAX_IDENTIFIER_CHARS ? text : `${text.slice(0, MAX_IDENTIFIER_CHARS)}…`;
 }
 
+// "<question>_<column>", cut as one identifier.
+function columnName(problem: { formName: string; column: string }): string {
+  return shown(`${problem.formName}_${problem.column}`);
+}
+
 const TABLE_LOAD_DISCOUNT = "A table, load, or discount question needs more than one change.";
 
 export function problemText(problem: ApplyProblem): string {
@@ -109,6 +114,18 @@ export function problemText(problem: ApplyProblem): string {
       return `This scheme has another insurer with the name ${shown(problem.insurerName)}. After the add, Assist could not tell the two apart.`;
     case "risk-group-other-change":
       return `The change of the risk group ${shown(problem.riskGroup)} changes more than its insurer. Assist does not save it.`;
+    // Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 3. A column shows as "<question>_<column>", the
+    // name of the name index (src/domain/question-set/names.ts).
+    case "column-not-found":
+      return `The question ${shown(problem.formName)} has no column with the form name ${shown(problem.column)}.`;
+    case "column-control-type-change-not-allowed":
+      return `Assist cannot change the column ${columnName(problem)} to or from a table, load, or discount type. ${TABLE_LOAD_DISCOUNT}`;
+    case "column-no-options-for-type":
+      return `The column ${columnName(problem)} has no options, so it cannot change to ${shown(problem.controlType)}.`;
+    case "column-lookup-type-not-allowed":
+      return `Assist cannot change the column ${columnName(problem)} to the lookup type ${shown(problem.controlType)}, because it cannot set the lookup of a column.`;
+    case "column-text-no-form-name":
+      return `A column of the question ${shown(problem.formName)} has no form name. SchemeServe takes the column text as its name, so a change of the text would rename the column.`;
     case "apply-failed":
       return "Assist stopped while it applied the change. Nothing changes.";
   }

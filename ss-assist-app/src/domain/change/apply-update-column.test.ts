@@ -3,6 +3,8 @@ import { column, question, setWithPages } from "../../../test/question-set-build
 import { parseQuestionSet } from "../question-set/parse";
 import type { QuestionSet, TableColumn } from "../question-set/types";
 import { applyChange } from "./apply";
+import { diffSets } from "./diff";
+import { compareReadBack } from "./read-back";
 import type { UpdateColumn } from "./one-change";
 
 // The update-column op. Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 3. All names and values are
@@ -91,6 +93,14 @@ describe("applyChange: update-column", () => {
   it("gives a set that parses after a JSON round trip", () => {
     const after = applied({ op: "update-column", formName: "Premises", column: "Sprinklers", field: "controlType", value: "Text" });
     expect(parseQuestionSet(JSON.parse(JSON.stringify(after)))).toEqual({ ok: true, set: after });
+  });
+
+  // Task 4 adds a column level to the diff and the read-back. Until then, both must take a column change.
+  it("gives one diff entry for the columns, and a read-back of the same set passes", () => {
+    const before = set();
+    const after = applied({ op: "update-column", formName: "Premises", column: "Sprinklers", field: "controlType", value: "Text" }, before);
+    expect(diffSets(before, after).map((entry) => [entry.kind, entry.path.formName, entry.path.field])).toEqual([["changed", "Premises", "columns"]]);
+    expect(compareReadBack(after, JSON.parse(JSON.stringify(after)))).toMatchObject({ matches: true, rows: [] });
   });
 
   it("returns the problems and no set for a column that does not exist", () => {

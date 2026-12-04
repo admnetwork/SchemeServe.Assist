@@ -102,6 +102,9 @@ function sameTarget(reply: OneChange, expected: OneChange): boolean {
     case "update-option":
       // The key names the option, so it is part of the target.
       return reply.op === "update-option" && reply.formName === expected.formName && reply.key === expected.key;
+    case "update-column":
+      // The question, the column, and the field, as for update-question.
+      return reply.op === "update-column" && reply.formName === expected.formName && reply.column === expected.column && reply.field === expected.field;
     case "add-page":
       // The place of the new page. after: null means the start of the set.
       return reply.op === "add-page" && reply.after === expected.after;
@@ -181,6 +184,13 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
       }
       // A lookup id is an identifier, so its match is exact.
       if (expected.field === "fileLookup") return reply.value === expected.value;
+      return typeof reply.value === "string" && normalizeText(reply.value) === normalizeText(expected.value);
+    }
+    case "update-column": {
+      if (reply.op !== "update-column" || reply.formName !== expected.formName || reply.column !== expected.column || reply.field !== expected.field) return false;
+      // required and the quote-type flags hold true or false.
+      if (typeof expected.value === "boolean") return reply.value === expected.value;
+      if (expected.field === "controlType") return typeof reply.value === "string" && sameControlType(reply.value, expected.value, rules);
       return typeof reply.value === "string" && normalizeText(reply.value) === normalizeText(expected.value);
     }
     case "add-option":

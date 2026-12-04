@@ -34,18 +34,23 @@ export type CoverageMatch = {
 // A match with its coverage. reason is present only for a match that the plan does not cover.
 export type CoverageEntry = CoverageMatch & { covered: boolean; reason?: string };
 
-// The coverage statement of one request: the kinds that it names and every match, in the order of the set. It holds
-// names of scheme configuration only, so a later record of the previous proposal can keep it.
-export type CoverageStatement = { kinds: RequestKind[]; entries: CoverageEntry[] };
+// The coverage statement of one request: the kinds that it names, the target type when the request names one, and
+// every match, in the order of the set. It holds names of scheme configuration only, so a later record of the previous
+// proposal can keep it.
+export type CoverageStatement = { kinds: RequestKind[]; target?: RequestKind; entries: CoverageEntry[] };
 
 export const COVERAGE_REASON = {
-  // The one-change shape has no column operation yet (src/domain/change/one-change.ts).
-  column: "Assist cannot change a column yet.",
+  column: "The planned changes do not change this column.",
   question: "The planned changes do not change this question.",
+  // The request names a target type, and the changes that name the match do not set its control type to it. Review
+  // finding O1 of Task 1: a help text change must not hide a miss.
+  typeNotChanged: "A planned change names it, but does not change its control type as the request asks.",
   // No change can name a question or a column with no form name. Core refuses a missing form name
   // (QSA/Models/QuestionSets/Question.cs:107-108, QSA/Models/QuestionSets/TableColumn.cs:24-25).
   questionNoFormName: "This question has no form name.",
   columnNoFormName: "This column has no form name.",
+  // update-column names the question by its form name, so a column of a question with no form name cannot be named.
+  columnQuestionNoFormName: "Its question has no form name.",
 } as const;
 
 // The phrases that name the Yes/No kind: "Yes/No", "Yes-No", "Yes No", and "YesNo", the case ignored.
@@ -86,6 +91,20 @@ export function requestKinds(request: string): RequestKind[] {
   const kinds: RequestKind[] = [];
   for (const { kind } of found) if (!kinds.some((other) => sameKind(other, kind))) kinds.push(kind);
   return kinds;
+}
+
+// "to Text", "to a Radio", "to Yes/No". A phrase whose word is not a control type, such as "to all", names no target.
+const TARGET_PHRASE = new RegExp(String.raw`\bto\s+(?:an?\s+)?(${YES_NO}|${TYPE_NAME})\b`, "gi");
+
+// The type that the request asks the matches to change to, or undefined. A request that names two different targets
+// names none, so the coverage keeps the rule for a request with no target.
+export function requestTarget(request: string): RequestKind | undefined {
+  const targets: RequestKind[] = [];
+  for (const match of request.matchAll(TARGET_PHRASE)) {
+    const kind = kindOf(match[1] ?? "");
+    if (kind && !targets.some((other) => sameKind(other, kind))) targets.push(kind);
+  }
+  return targets.length === 1 ? targets[0] : undefined;
 }
 
 // The name of a kind in plain words.
@@ -134,33 +153,51 @@ export function findMatches(set: QuestionSet, kinds: readonly RequestKind[]): Co
   return matches;
 }
 
-// The reason why the plan does not cover the match.
+// The reason why the plan does not cover a match with a name, or a match with no name.
 function notCoveredReason(match: CoverageMatch): string {
   if (match.level === "question") return match.name === null ? COVERAGE_REASON.questionNoFormName : COVERAGE_REASON.question;
-  return match.column === null ? COVERAGE_REASON.columnNoFormName : match.name === null ? COVERAGE_REASON.questionNoFormName : COVERAGE_REASON.column;
+  if (match.column === null) return COVERAGE_REASON.columnNoFormName;
+  return match.question === null ? COVERAGE_REASON.columnQuestionNoFormName : COVERAGE_REASON.column;
 }
 
-// The names that the plan changes. A change to a question or its options changes the question. A duplicate changes
-// nothing. A column name ("<question>_<column>") joins this list when the plan can change a column.
-function changedNames(changes: readonly OneChange[]): Set<string> {
-  const names = new Set<string>();
+// One name that a change of the plan changes: a question form name, or "<question>_<column>" for a column.
+type ChangedName = { level: CoverageMatch["level"]; name: string; change: OneChange };
+
+// The names that the plan changes. A change to a question or its options changes the question. update-column changes
+// its column. A duplicate changes nothing.
+function changedNames(changes: readonly OneChange[]): ChangedName[] {
+  const names: ChangedName[] = [];
   for (const change of changes) {
     if (change.op === "update-question" || change.op === "remove-question" || change.op === "add-option" || change.op === "update-option") {
-      names.add(change.formName);
+      names.push({ level: "question", name: change.formName, change });
+    } else if (change.op === "update-column") {
+      names.push({ level: "column", name: `${change.formName}_${change.column}`, change });
     }
   }
   return names;
 }
 
+// True when the change sets the control type to the target. A Yes/No target takes YesNo or YesNoDropDown.
+function setsTarget(change: OneChange, target: RequestKind): boolean {
+  if ((change.op !== "update-question" && change.op !== "update-column") || change.field !== "controlType") return false;
+  const type = parseControlType(change.value);
+  if (target.kind === "control-type") return type === target.controlType;
+  return type === "YesNo" || type === "YesNoDropDown";
+}
+
 // The coverage of a request: every match of its kinds in the set, each with covered true when the plan changes it.
+// When the request names a target type, a match is covered only when a change sets its control type to that type.
 // Undefined when the request names no kind. set is the set that the request read, before any change.
 export function planCoverage(set: QuestionSet, request: string, changes: readonly OneChange[]): CoverageStatement | undefined {
   const kinds = requestKinds(request);
   if (kinds.length === 0) return undefined;
+  const target = requestTarget(request);
   const changed = changedNames(changes);
   const entries = findMatches(set, kinds).map((match): CoverageEntry => {
-    if (match.name !== null && changed.has(match.name)) return { ...match, covered: true };
-    return { ...match, covered: false, reason: notCoveredReason(match) };
+    const named = match.name === null ? [] : changed.filter((item) => item.level === match.level && item.name === match.name);
+    if (named.length === 0) return { ...match, covered: false, reason: notCoveredReason(match) };
+    if (target === undefined || named.some((item) => setsTarget(item.change, target))) return { ...match, covered: true };
+    return { ...match, covered: false, reason: COVERAGE_REASON.typeNotChanged };
   });
-  return { kinds, entries };
+  return target === undefined ? { kinds, entries } : { kinds, target, entries };
 }

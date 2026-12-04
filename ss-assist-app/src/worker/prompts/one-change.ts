@@ -56,9 +56,12 @@ const RULES = [
   '24. "scheme.add-insurer" adds one insurer of the account to the scheme. Use it only when the request asks to add an insurer to the scheme. "insurerName" is the name of the insurer as the request gives it. Assist cannot create an insurer.',
   '25. If the request asks to add an insurer to the scheme and to make it the insurer of a risk group, give two changes in this order: "scheme.add-insurer", then "risk-group.set-insurer" with the same insurer name.',
   '26. If the request asks to set or add an insurer but names no insurer, give "risk-group.set-insurer" or "scheme.add-insurer" with "insurerName": "". Assist then shows a blocking issue.',
-  "27. Use only the form names, page ids, option keys, lookup ids, risk group names, and control types that the set, the risk groups, the lookups, the schema, and the earlier changes in the list give.",
+  "27. Use only the form names, column form names, page ids, option keys, lookup ids, risk group names, and control types that the set, the risk groups, the lookups, the schema, and the earlier changes in the list give.",
   '28. If the request is not a change to the question set, the risk groups, or the insurers of the scheme, give one change with op "not-scheme-edit" as the only change in the list. Give "reason": "submission" for a request to add, attach, map, or quote from a broker submission. Give "quote" for a new business quote, an adjustment, or a renewal with no submission. Give "case" to find a case, open a case, or change the status of a case. Give "other" for any other request. Never add a page or a question for such a request.',
-  "29. Reply with the JSON object only. Do not add text before or after it.",
+  '29. "update-column" changes one field of one column: text, helpText, infoText, required, controlType, or one quote-type flag. "formName" is the formName of the TableControl or MultiPage question. "column" is the formName of the column in its "columns". Never use "update-question" for a column.',
+  "30. A column can change its control type to any listed type, but never to a lookup type, a TableControl, a MultiPage, or a load or discount type. Give one change for each column.",
+  "31. When the request asks to change all questions of a kind, change every match, the columns included: give an \"update-question\" for each question and an \"update-column\" for each column that matches.",
+  "32. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.

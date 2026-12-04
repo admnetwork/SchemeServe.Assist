@@ -13,7 +13,8 @@ import { NOT_SCHEME_EDIT_REASONS } from "./one-change";
 // - Each string that parseOneChange needs to be not empty has minLength 1. An option key also has it.
 // - A control type is one of Core's types. A lookup type and only a lookup type carries fileLookup, so a new
 //   question and a control type update each have one variant for the lookup types and one for the other types.
-// The root is an object with one variant for each op. update-question has one variant for each type of value.
+// The root is an object with one variant for each op. update-question and update-column have one variant for each
+// type of value.
 // The keywords are only those of the strict E1 run of 2026-11-26 (docs/model-results.md).
 
 const text = { type: "string" } as const;
@@ -100,6 +101,24 @@ export const ONE_CHANGE_SCHEMA = {
     object(
       { op: op("update-option"), formName: name, key: name, value: text },
       "Change the value of the option with this key. The key does not change.",
+    ),
+    // Slice 2a Task 3. formName is the form name of the multi-row question, and column the form name of its column.
+    // A column change sets no lookup, so its control type is never a lookup type.
+    object(
+      { op: op("update-column"), formName: name, column: name, field: field("text", "helpText", "infoText"), value: text },
+      "Change the text, the help text, or the info text of one column of a TableControl or MultiPage question.",
+    ),
+    object(
+      { op: op("update-column"), formName: name, column: name, field: field("required"), value: boolean },
+      "Make one column of a TableControl or MultiPage question required or optional.",
+    ),
+    object(
+      { op: op("update-column"), formName: name, column: name, field: field("showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote"), value: boolean },
+      "Show or skip one column of a TableControl or MultiPage question on one quote type.",
+    ),
+    object(
+      { op: op("update-column"), formName: name, column: name, field: field("controlType"), value: plainControlType },
+      "Change the control type of one column of a TableControl or MultiPage question to a type that is not a lookup type.",
     ),
     object({ op: op("duplicate"), formName: name, reason: text }, "The request asks for a question that exists. Name it and make no change."),
     object(

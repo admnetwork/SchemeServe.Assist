@@ -48,7 +48,7 @@ After an add of an insurer applies, the scorer adds that account insurer to the 
 
 The prompt hash also covers the risk groups and the insurer names. A change to `insurers.json`, to `account-insurers.json`, or to the risk groups of the set changes the hash.
 
-The current prompt hash is `23e6f77ee0acf4ce614a591110a1e2b8a373608ea94c7f971c020d4281a7d9db`. It adds the columns of each multi-row question (TableControl, MultiPage) to the curated context, with the key only on such a question, and a line in the task that says where the columns are (slice 2a Task 2). E1 scored 71/71 with it on 2026-12-04 (see `docs/model-results.md`). The hash before it, `10c094bf…8170`, added the op `not-scheme-edit` with its closed list of reasons, and prompt rule 28 (slice 5 Task T3b). E1 scored 71/71 with that hash on 2026-11-27 (see `docs/model-results.md`). The hash before that, `6cc499ea…cc52`, added the ops `scheme.add-insurer` and `risk-group.clear-insurer`, prompt rules 23 to 26, and the account insurer names. E1 did not run with that hash. The next hash back, `236cac2e…ea1d`, added the op `risk-group.set-insurer`, prompt rules 22 and 23, the risk groups, and the insurer names. E1 scored 59/59 with that hash on 2026-11-26 (see `docs/model-results.md`). `eval/prompt.test.ts` checks the current hash.
+The current prompt hash is `4a81c8bafdea629ff4fb62daba8f6ef03d67d4dc6372600ac153455c975d8f64`. It adds the op `update-column`, prompt rules 29 to 31, and the column form names in rule 27 (slice 2a Task 3). The rule that asks for a JSON reply only is now rule 32. E1 has not run with this hash yet. The hash before it, `23e6f77e…d9db`, added the columns of each multi-row question (TableControl, MultiPage) to the curated context, with the key only on such a question, and a line in the task that says where the columns are (slice 2a Task 2). E1 scored 71/71 with that hash on 2026-12-04 (see `docs/model-results.md`). The hash before that, `10c094bf…8170`, added the op `not-scheme-edit` with its closed list of reasons, and prompt rule 28 (slice 5 Task T3b). E1 scored 71/71 with that hash on 2026-11-27 (see `docs/model-results.md`). The next hash back, `6cc499ea…cc52`, added the ops `scheme.add-insurer` and `risk-group.clear-insurer`, prompt rules 23 to 26, and the account insurer names. E1 did not run with that hash. The next hash back, `236cac2e…ea1d`, added the op `risk-group.set-insurer`, prompt rules 22 and 23, the risk groups, and the insurer names. E1 scored 59/59 with that hash on 2026-11-26 (see `docs/model-results.md`). `eval/prompt.test.ts` checks the current hash.
 
 ## The case shape
 
@@ -82,6 +82,7 @@ For a case with `blocked`, the reply is valid when it gives problems, and each p
 - update-question, remove-question, add-option, update-option, and duplicate: the form name matches exactly, with case.
 - update-question: `field` must also match. So `helpText` in place of `infoText`, or one quote-type flag in place of another, is a wrong target.
 - update-option: `key` must also match exactly, because the key names the option.
+- update-column: the question form name, the `column` form name, and `field` match exactly, with case (slice 2a Task 3).
 - add-page: `after` matches exactly. `after: null` means the start of the question set.
 - risk-group.set-insurer and risk-group.clear-insurer: `riskGroup` matches exactly, with case, because Publish matches a risk group by its exact name.
 - scheme.add-insurer: the target is the open scheme, so the op alone is the target.
@@ -115,6 +116,7 @@ Compare these fields of the operation. Do not compare a field that is in `free`.
   - An update of `fileLookup` compares the value exactly.
 - remove-question: the after value is op `remove-question` with the same form name.
 - update-option: the form name and the key exactly, and the value as text.
+- update-column: the target, then the value as for update-question. A control type uses `parseControlType` and `accept.controlType`. A column change has no `fileLookup`.
 - duplicate: the after value is op `duplicate` with the same form name. The `reason` is not compared.
 - The after value of update-question, remove-question, add-option, and update-option also needs the target. So for these ops, after-value accuracy is never higher than target accuracy.
 - The after value of add-question does not compare `page` and `after`.

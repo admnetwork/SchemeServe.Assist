@@ -5,6 +5,7 @@ import { resolveInsurer, type InsurerList } from "./insurers";
 import { isLookupType } from "./lookups";
 import {
   checkOneChange,
+  findColumn,
   checkRiskGroupEdit,
   type SetInsurer,
   type AddOption,
@@ -17,6 +18,7 @@ import {
   type OneChange,
   type RemoveQuestion,
   type UpdateOption,
+  type UpdateColumn,
   type UpdateQuestion,
 } from "./one-change";
 
@@ -47,6 +49,13 @@ function controlTypeName(value: string): string {
 // The group that Core's read gives a question in the group All. TemplateParser.cs:310-318.
 function readGroup(controlType: string): string {
   return loadOrDiscountType(controlType) !== null || parseControlType(controlType) === "Total" ? "Calculation" : "Standard";
+}
+
+// True for the type Text. Nic decided on 2026-12-04: a change to Text clears the options, for questions and columns.
+// Core writes the options of a column for any type (SER:1206-1218), and the options of a question with no lookup
+// (SER:1061-1086), so the options of a Text question or column would stay in the saved set.
+function clearsOptions(controlType: string): boolean {
+  return parseControlType(controlType) === "Text";
 }
 
 // A new question with Core's defaults. The change gives formName, controlType, text, required, and options.
@@ -116,6 +125,7 @@ function updateQuestion(set: QuestionSet, change: UpdateQuestion): QuestionSet {
   switch (change.field) {
     case "controlType":
       question.controlType = controlTypeName(change.value);
+      if (clearsOptions(question.controlType)) question.options = [];
       if (!isLookupType(question.controlType)) {
         // Core clears the lookup of a type that is not a lookup type at save and at read (SER:1043-1046, :676-679).
         // The read then has no fileLookup field, so the apply removes the field.
@@ -140,6 +150,35 @@ function updateQuestion(set: QuestionSet, change: UpdateQuestion): QuestionSet {
       break;
     default:
       question[change.field] = change.value;
+  }
+  return set;
+}
+
+// Change one field of one column. checkOneChange finds the question and the column first. The column keeps its form
+// name for each field, so a text change never renames it. The save writes the form name as the FormName attribute
+// (SER:1108-1146, FormName is not in IGNORED_TABLECOLUMN_PROPERTIES at SER:68-105), and the text as the Name
+// (SER:1149-1153). The read takes the FormName attribute before the Name
+// (QSA/Models/SchemeServeObjects/TemplateParser.cs:392-399, :464-467).
+function updateColumn(set: QuestionSet, change: UpdateColumn): QuestionSet {
+  const { question } = findQuestion(set, change.formName);
+  const column = findColumn(question, change.column);
+  // checkOneChange returns a problem for a column that is not found, so the apply does not get here.
+  if (column === undefined) throw new Error("The column is not in the question.");
+  switch (change.field) {
+    case "controlType":
+      column.controlType = controlTypeName(change.value);
+      if (clearsOptions(column.controlType)) column.options = [];
+      // checkOneChange refuses a change to a lookup type. A column that leaves a lookup type keeps no lookup id.
+      if (!isLookupType(column.controlType)) delete column.fileLookup;
+      break;
+    case "required":
+    case "showOnFirstPremiumQuote":
+    case "showOnMtaQuote":
+    case "showOnRenewalQuote":
+      column[change.field] = change.value;
+      break;
+    default:
+      column[change.field] = change.value;
   }
   return set;
 }
@@ -232,6 +271,8 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
       return addOption(set, change);
     case "update-option":
       return updateOption(set, change);
+    case "update-column":
+      return updateColumn(set, change);
     case "duplicate":
     case "not-scheme-edit":
       return set;

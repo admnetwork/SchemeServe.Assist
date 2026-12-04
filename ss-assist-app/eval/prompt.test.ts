@@ -164,8 +164,9 @@ describe("e1PromptHash", () => {
     // and the E1 account insurer names: hash 6cc499ea…cc52. Task T3b adds the op not-scheme-edit with its closed list of
     // reasons, and rule 28: hash 10c094bf…8170, E1 71/71. Slice 2a Task 2 adds the columns of each multi-row question
     // to the curated context (the key only on a multi-row question), and a line in the task that says where the
-    // columns are. E1 has not run with this hash yet.
-    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("23e6f77ee0acf4ce614a591110a1e2b8a373608ea94c7f971c020d4281a7d9db");
+    // columns are: hash 23e6f77e…d9db, E1 71/71. Slice 2a Task 3 adds the op update-column, rules 29 to 31, and column
+    // form names in rule 27. E1 has not run with this hash yet.
+    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("4a81c8bafdea629ff4fb62daba8f6ef03d67d4dc6372600ac153455c975d8f64");
   });
 
   it("changes when the insurer list changes", async () => {

@@ -289,6 +289,10 @@ describe("planCoverage", () => {
   });
 
   it("gives a statement with no entries when nothing in the set matches", () => {
-    expect(planCoverage(set(), "Change all Money questions to Number", [])).toEqual({ kinds: [{ kind: "control-type", controlType: "Money" }], entries: [] });
+    expect(planCoverage(set(), "Change all Money questions to Number", [])).toEqual({
+      kinds: [{ kind: "control-type", controlType: "Money" }],
+      target: { kind: "control-type", controlType: "Number" },
+      entries: [],
+    });
   });
 });

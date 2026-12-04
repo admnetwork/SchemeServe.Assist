@@ -687,9 +687,9 @@ describe("the coverage of a request kind", () => {
     expect(coverage.getByText("Yes/No: 2 questions and 2 columns match. The planned changes cover 2 of 4.")).toBeTruthy();
     const notCovered = within(coverage.getByRole("list", { name: "Not covered" }));
     expect(notCovered.getByText("Shop details")).toBeTruthy();
-    expect(notCovered.getByText(/StockItems_Description/).textContent).toContain("Assist cannot change a column yet.");
+    expect(notCovered.getByText(/StockItems_Description/).textContent).toContain("The planned changes do not change this column.");
     // A column of a MultiPage is a match too.
-    expect(notCovered.getByText(/Premises_Sprinklers/).textContent).toBe("Column Sprinklers of Premises (Premises_Sprinklers): Assist cannot change a column yet.");
+    expect(notCovered.getByText(/Premises_Sprinklers/).textContent).toBe("Column Sprinklers of Premises (Premises_Sprinklers): The planned changes do not change this column.");
     const covered = within(coverage.getByRole("list", { name: "Covered" }));
     expect(covered.getByText(/HasAlarm/)).toBeTruthy();
     expect(covered.getByText(/HasSafe/)).toBeTruthy();
