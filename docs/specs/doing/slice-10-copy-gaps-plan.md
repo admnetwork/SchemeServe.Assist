@@ -400,6 +400,27 @@ Status: done. Branch `docs/slice-10-t15-docs`, merged to `main` on 2026-12-04. T
 **Files likely touched:** `docs/rewrite-brief.md`, `docs/index.md`, `docs/favro-map.json`.
 **Estimated scope:** XS.
 
+#### Task 16: Save the question-name choices in the import map
+
+Status: done. Branch `feat/slice-10-t16-question-names` at `a71e24a`, merged to `main` on 2026-12-04. Nic's manual check is still open. A "Not mapped" choice removes the saved entry at the next run. When a loaded map file and the stored map hold different choices for one name, the stored choice wins with no note. The review shows it, and the person can change it.
+
+**Description:** Nic's decision of 2026-12-04. The import map records each question name that the person mapped, with its target name and the target scheme. A later batch or a resumed run into the same target scheme uses the saved name as the choice. The review shows it as a saved choice, and the person can change it. Before code uses a saved name, it checks that the published target set still has that name. When the target set does not have it, the review asks again and says why. A question name is scheme configuration, not case or client data.
+
+**Acceptance criteria:**
+- [ ] After a run, the import map holds each mapped question name and its target name.
+- [ ] A later batch into the same target scheme starts with the saved choices, and does not block on them.
+- [ ] A saved target name that the published target set does not have gives no choice, and the review says why.
+- [ ] A changed choice replaces the saved one after the next run.
+- [ ] The map of another target scheme gives no saved choice.
+
+**Verification:**
+- [ ] Tests: `question-map.test.ts` and the import map tests.
+- [ ] Manual check: Nic imports two batches into a dev scheme, and the second batch does not ask for the names again.
+
+**Dependencies:** Task 5.
+**Files likely touched:** `src/domain/bundle/question-map.ts`, the import map module, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/ImportPanel.tsx`, tests.
+**Estimated scope:** S.
+
 ### Checkpoint: Complete
 - [ ] Every success criterion of the spec is met.
 - [ ] Tests pass offline. No test calls SchemeServe.
@@ -427,8 +448,8 @@ The probe sheet stays in `slice-10-probes.md` as the record of what each route s
 
 ## Known limits after the build
 
-- **Question-name choices are not saved.** The import map does not record the names that the person mapped. A later batch or a resumed run asks again.
-- **A rule that differs only in priority is "similar".** The default for it is Add, not Skip.
+- **Question-name choices on a map-file merge.** The stored choice wins with no note (Task 16).
+- **A rule that differs only in priority is "similar".** The default for it is Add, not Skip. Nic keeps this on 2026-12-04.
 - **Risk-group tokens on the first import into a new scheme.** The template step comes before Publish, which creates the risk groups. So each such token gets a warning, and the file goes with no change (Task 14).
 - **An insurer for a left-out unit.** Assist can create an insurer for an endorsement or template that a dependency leaves out. The proposal shows it (Tasks 4 and 12).
 - **Test coverage.** No panel test covers template picks, risk-group choices, and endorsement matches in one import.
@@ -436,5 +457,7 @@ The probe sheet stays in `slice-10-probes.md` as the record of what each route s
 
 ## Open questions
 
-1. Must the import map save the question-name choices, so that a later batch does not ask again?
-2. Must a rule that differs from a target rule only in priority be equal, and so skipped by default?
+None. Nic answered both on 2026-12-04:
+
+1. The import map saves the question-name choices, so that a later batch does not ask again. See Task 16.
+2. A rule that differs from a target rule only in priority stays "similar", with Add as the default.

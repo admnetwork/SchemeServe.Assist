@@ -34,7 +34,12 @@ export type ImportMapTarget = "existing";
 // A batch that a run completed (Task 12): the file name and the SHA-256 of its manifest entry. A later session skips it.
 export type DoneBatch = { file: string; sha256: string };
 
-// `batches` is optional, so that a map of version 1 from before Task 12 still loads. The format stays version 1.
+// Slice 10 Task 16: a question name that the person mapped to a question of the published set of an existing target
+// scheme, with that scheme. A question name is scheme configuration, not case or client data (question-name-choices.ts).
+export type SavedQuestionName = { schemeId: number; name: string; target: string };
+
+// `batches` is optional, so that a map of version 1 from before Task 12 still loads. `questionNames` is optional for the
+// same reason (slice 10 Task 16). The format stays version 1.
 // `total` is the number of batch files in the manifest of the bundle (slice 2a Task 16). It is optional, so that a map
 // from before slice 2a still loads. A map with no total never says that an import did not finish.
 export type ImportMap = {
@@ -44,6 +49,7 @@ export type ImportMap = {
   entries: ImportMapEntry[];
   batches?: DoneBatch[];
   total?: number;
+  questionNames?: SavedQuestionName[];
 };
 
 // The part of Storage that the map uses. Each call can throw, for example in a private window.
@@ -105,6 +111,9 @@ export function mergeImportMaps(stored: ImportMap, loaded: ImportMap): ImportMap
   } catch {
     return undefined;
   }
+  // Slice 10 Task 16: the stored choice of a question name stays. The person can change it in the review.
+  const added = (loaded.questionNames ?? []).filter((item) => !(map.questionNames ?? []).some(({ schemeId, name }) => schemeId === item.schemeId && name === item.name));
+  if (added.length > 0) map = { ...map, questionNames: [...(map.questionNames ?? []), ...added] };
   return map;
 }
 
@@ -167,6 +176,20 @@ function toBatches(value: unknown): DoneBatch[] | undefined {
   return list;
 }
 
+function toQuestionNames(value: unknown): SavedQuestionName[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const list: SavedQuestionName[] = [];
+  for (const item of value) {
+    if (!isObject(item) || !hasOnly(item, ["schemeId", "name", "target"])) return undefined;
+    const { schemeId, name, target } = item;
+    if (typeof schemeId !== "number" || !Number.isInteger(schemeId) || schemeId < 1 || schemeId > MAX_ID) return undefined;
+    if (!isText(name) || name === "" || !isText(target) || target === "") return undefined;
+    if (list.some((saved) => saved.schemeId === schemeId && saved.name === name)) return undefined;
+    list.push({ schemeId, name, target });
+  }
+  return list;
+}
+
 function isText(value: unknown): value is string {
   return typeof value === "string" && value.length <= MAX_TEXT;
 }
@@ -196,11 +219,13 @@ export function parseImportMap(text: string): ImportMap | undefined {
   } catch {
     return undefined;
   }
-  if (!isObject(value) || !hasOnly(value, ["format", "bundleId", "environment", "entries"], ["batches", "total"])) return undefined;
+  if (!isObject(value) || !hasOnly(value, ["format", "bundleId", "environment", "entries"], ["batches", "total", "questionNames"])) return undefined;
   const { format, bundleId, environment, entries, total } = value;
   if (total !== undefined && !(typeof total === "number" && Number.isInteger(total) && total >= 1 && total <= MAX_ID)) return undefined;
   const batches = value.batches === undefined ? undefined : toBatches(value.batches);
   if (value.batches !== undefined && !batches) return undefined;
+  const questionNames = value.questionNames === undefined ? undefined : toQuestionNames(value.questionNames);
+  if (value.questionNames !== undefined && !questionNames) return undefined;
   if (!isObject(format) || format.name !== IMPORT_MAP_FORMAT.name || format.version !== IMPORT_MAP_FORMAT.version) return undefined;
   if (!isText(bundleId) || bundleId === "" || !isEnvironmentName(environment) || !Array.isArray(entries)) return undefined;
   const list: ImportMapEntry[] = [];
@@ -211,7 +236,7 @@ export function parseImportMap(text: string): ImportMap | undefined {
     keys.add(entry.key);
     list.push(entry);
   }
-  return { format: IMPORT_MAP_FORMAT, bundleId, environment, entries: list, ...(batches ? { batches } : {}), ...(total !== undefined ? { total } : {}) };
+  return { format: IMPORT_MAP_FORMAT, bundleId, environment, entries: list, ...(batches ? { batches } : {}), ...(total !== undefined ? { total } : {}), ...(questionNames ? { questionNames } : {}) };
 }
 
 // An import of the open scheme that did not finish (slice 2a Task 16): its bundle, its done batches, and its total.

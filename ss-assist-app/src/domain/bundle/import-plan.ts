@@ -13,6 +13,7 @@ import { mapResolver } from "./remap";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
+import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
 import { templateFileOf } from "./templates";
@@ -179,7 +180,8 @@ export type ImportPlan = {
   ruleMatch?: { rows: RuleMatchRow[]; unverified: number[]; targetRuleIds: number[]; priorities: Record<string, number>; setByYou: string[] };
   // Slice 10 Task 5, existing mode only: the question names that the published set does not have, and the usable map of
   // the person. The rules step rewrites the names of `map` in the QuestionName parameters only.
-  questions?: { rows: QuestionNameRow[]; map: Record<string, string> };
+  // Slice 10 Task 16: `cleared` holds each name that the person set to "Not mapped". The run removes its saved choice.
+  questions?: { rows: QuestionNameRow[]; map: Record<string, string>; cleared?: string[] };
   // Slice 10 Task 9: each kept held endorsement that maps to an endorsement of the existing target scheme.
   endorsementMatches?: EndorsementMatch[];
 };
@@ -607,7 +609,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   // Slice 10 Task 7: in existing mode, each rule against the rules of the target scheme (rule-match.ts). The target ids
   // come from the import map, then from a matched mapping of the review. A target id never comes from the bundle.
   // Slice 10 Task 5: the usable map of the question names. The rule match and the rules step rewrite these names.
-  const questionTargets = existing?.read && targetScheme ? questionTargetsOf(edits.questionNames, targetScheme.published) : {};
+  // Slice 10 Task 16: the choices that the import map saved for this scheme apply, unless the person changed them.
+  const earlierQuestions = existing?.read ? savedQuestionNames(ownMap, existing.schemeId) : {};
+  const questionTargets = existing?.read && targetScheme ? questionTargetsOf(chosenQuestionNames(edits.questionNames, earlierQuestions), targetScheme.published) : {};
   const ruleMatch =
     existing?.read && targetScheme
       ? planRuleMatch({
@@ -1124,6 +1128,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
         published: targetScheme.published,
         saved: targetScheme.saved,
         targets: questionTargets,
+        earlier: earlierQuestions,
       })
     : undefined;
   if (questions) {
@@ -1193,7 +1198,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     unitSteps: unitStepsOf(units),
     templateTypes,
     templateIds: templateIds.map(({ result }) => result),
-    ...(questions ? { questions: { rows: questions.rows, map: questionTargets } } : {}),
+    ...(questions ? { questions: { rows: questions.rows, map: questionTargets, cleared: clearedQuestionNames(edits.questionNames) } } : {}),
     ...(endorsementMatches.length > 0 ? { endorsementMatches: endorsementMatches.filter(({ key }) => !left.has(key)) } : {}),
     ...(ruleMatch ? { ruleMatch: { rows: ruleMatch.rows, unverified: ruleMatch.unverified, targetRuleIds: ruleMatch.targetRuleIds, priorities: ruleMatch.priorities, setByYou: ruleMatch.setByYou } } : {}),
   };
