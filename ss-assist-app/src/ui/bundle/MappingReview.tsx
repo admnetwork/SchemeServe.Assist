@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { endorsementLabel } from "../../domain/bundle/endorsement-label";
 import { fieldName } from "./field-name";
 import {
   heldCreateText,
@@ -73,9 +74,14 @@ const GROUPS: readonly Group[] = [
 // The most labels of uses that a row shows.
 const USES_SHOWN = 10;
 
+// The name of an item as the review shows it. An endorsement shows its identifier and its title (slice 10 Task 2).
+function itemName(idKind: IdKind, item: { name: string; title?: string }): string {
+  return idKind === "endorsement" && item.name !== "" ? endorsementLabel(item.name, item.title) : item.name;
+}
+
 function rowLabel(mapping: ReviewedMapping): string {
   if (mapping.count !== undefined) return `${KIND_LABEL[mapping.idKind]} ids`;
-  const name = mapping.name !== "" ? mapping.name : mapping.sourceId === null ? "with no name" : String(mapping.sourceId);
+  const name = mapping.name !== "" ? itemName(mapping.idKind, mapping) : mapping.sourceId === null ? "with no name" : String(mapping.sourceId);
   return `${KIND_LABEL[mapping.idKind]} ${name}`;
 }
 
@@ -210,17 +216,19 @@ function CategoryInput({ mapping, environment, onChoose }: { mapping: ReviewedMa
 function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: MappingReviewProps }) {
   const { environment, sourceEnvironment, insurers, lookups, onChoose } = props;
   const label = rowLabel(mapping);
+  const name = itemName(mapping.idKind, mapping);
+  const targetName = mapping.target ? itemName(mapping.idKind, mapping.target) : "";
   const createInsurer = mapping.create?.kind === "insurer" ? mapping.create.fields : undefined;
   const emptyLookup = mapping.create?.kind === "empty-lookup";
   const anyInsurer = mapping.idKind === "insurer" && mapping.sourceId === 0;
   return (
     <li className={`mapping-row mapping-row--${mapping.state}`} aria-label={label}>
       <div className="mapping-row__head">
-        <span className="mapping-row__name">{mapping.count !== undefined ? `${KIND_LABEL[mapping.idKind]} ids` : mapping.name || label}</span>
+        <span className="mapping-row__name">{mapping.count !== undefined ? `${KIND_LABEL[mapping.idKind]} ids` : name || label}</span>
         {mapping.sourceId !== null && mapping.count === undefined && <span className="mono mapping-row__source">{`source ${sourceEnvironment} ${String(mapping.sourceId)}`}</span>}
         {mapping.count !== undefined && <span className="mono mapping-row__source">{plural(mapping.count, "source id", "source ids")}</span>}
         {mapping.target && <span className="mono mapping-row__target">{`${environment} ${mapping.target.id}`}</span>}
-        {mapping.target && mapping.target.name !== "" && mapping.target.name !== mapping.name && <span className="mapping-row__target-name">{mapping.target.name}</span>}
+        {mapping.target && targetName !== "" && targetName !== name && <span className="mapping-row__target-name">{targetName}</span>}
         <span className={`mapping-pill mapping-pill--${mapping.state}`}>{STATE_TEXT[mapping.state]}</span>
       </div>
       {mapping.chosen && mapping.state === "matched" && (
@@ -249,7 +257,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
         <div className="export-row">
           {mapping.candidates.map((item) => (
             <button key={item.id} type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "use", target: item })}>
-              {mapping.idKind === "condition-type" || mapping.idKind === "action-type" ? `Confirm the same id (${environment} ${item.id})` : `Use ${item.name} (${environment} ${item.id})`}
+              {mapping.idKind === "condition-type" || mapping.idKind === "action-type" ? `Confirm the same id (${environment} ${item.id})` : `Use ${itemName(mapping.idKind, item)} (${environment} ${item.id})`}
             </button>
           ))}
         </div>
@@ -327,9 +335,10 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
   );
 }
 
-// The endorsements that the import creates, in one row: a real scheme can have more than 1,000.
+// The endorsements that the import creates, in one row: a real scheme can have more than 1,000. Each shows its identifier
+// and its title, one on each line, because a title can hold a comma.
 function CreatedEndorsements({ mappings }: { mappings: readonly ReviewedMapping[] }) {
-  const names = mappings.map(({ name, sourceId }) => name || String(sourceId));
+  const names = mappings.map((mapping) => itemName("endorsement", mapping) || String(mapping.sourceId));
   const shown = names.slice(0, 20);
   return (
     <li className="mapping-row mapping-row--create" aria-label="Endorsements to create">
@@ -337,7 +346,12 @@ function CreatedEndorsements({ mappings }: { mappings: readonly ReviewedMapping[
         <span className="mapping-row__name">{plural(mappings.length, "endorsement", "endorsements")}</span>
         <span className="mapping-pill mapping-pill--create">{STATE_TEXT.create}</span>
       </div>
-      <p className="compare__note mono">{`${shown.join(", ")}${names.length > shown.length ? `, and ${names.length - shown.length} more` : ""}`}</p>
+      <ul className="compare__note" aria-label="Endorsements the import creates">
+        {shown.map((text, index) => (
+          <li key={index}>{text}</li>
+        ))}
+      </ul>
+      {names.length > shown.length && <p className="compare__note">{`And ${names.length - shown.length} more.`}</p>}
       <p className="compare__note">{mappings[0]?.reason}</p>
     </li>
   );
