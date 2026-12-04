@@ -1306,6 +1306,11 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (lost) return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.lostRule(label, lost.id) });
       const refused = refusedBody(label, body, record);
       if (refused) return tally.outcome({ state: "failed", reason: refused });
+      // Slice 10 review O-a: in existing mode the plan blocks a rule whose insurer is not on the scheme. The step checks
+      // it again before the create, so that no such rule reaches Core.
+      if (plan.later?.existing && body.insurerId !== 0 && !(plan.later.insurers ?? []).includes(body.insurerId as number)) {
+        return tally.outcome({ state: "failed", reason: TARGET_TEXT.ruleInsurerOff(label, Number(body.insurerId), plan.later.schemeId) });
+      }
       const result = await write(() => createRule(writes, body as RuleCreateBody));
       if (!result.ok) {
         if (result.kind === "invalid" && refusesAnyInsurer(body, result.issues)) {

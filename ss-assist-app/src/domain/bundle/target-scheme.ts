@@ -59,6 +59,8 @@ export const TARGET_TEXT = {
   mapChanged:
     "The import map names another scheme as the target of this bundle. Assist did not start and wrote nothing. Build the proposal again with the import map in this browser, or start a new import map.",
   notSchemeInsurer: (id: number) => `This insurer is not an insurer of scheme ${id}. Map it to an insurer of the scheme, or leave out each unit that needs it.`,
+  ruleInsurerOff: (label: string, insurerId: number, schemeId: number) =>
+    `Assist did not create ${label}: its insurer ${insurerId} is not an insurer of scheme ${schemeId}, and Part A adds no insurer to an existing scheme. Map the insurer to an insurer of the scheme, or leave out the rule. Assist created no later rule of this step.`,
   notInPublished: "The published question set of the target scheme has no question of this name. Leave out each rule that tests it.",
   riskGroupNotMapped: (name: string) =>
     `Needs risk group ${name}. An import into an existing scheme does not change its question set, and Assist does not map risk groups to the target scheme yet. The import leaves out this unit.`,
