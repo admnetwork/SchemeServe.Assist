@@ -599,6 +599,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   };
   // Slice 10 Task 7: in existing mode, each rule against the rules of the target scheme (rule-match.ts). The target ids
   // come from the import map, then from a matched mapping of the review. A target id never comes from the bundle.
+  // Slice 10 Task 5: the usable map of the question names. The rule match and the rules step rewrite these names.
+  const questionTargets = existing?.read && targetScheme ? questionTargetsOf(edits.questionNames, targetScheme.published) : {};
   const ruleMatch =
     existing?.read && targetScheme
       ? planRuleMatch({
@@ -614,6 +616,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
             return mapping?.state === "matched" ? mapping.target?.id : undefined;
           },
           schemeId: existing.schemeId,
+          questions: questionTargets,
           targets: targetScheme.rules,
           reads: ruleReads ?? new Map(),
           mapped: new Set((ownMap?.entries ?? []).filter(({ idKind }) => idKind === "rule").map(({ targetId }) => targetId)),
@@ -751,7 +754,6 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   // Slice 10 Task 4, in existing mode: the needs of existingNeedsOf (target-scheme.ts). Each blocks the unit until the
   // person maps it or leaves out the unit.
   const ruleBodies = new Map(records.filter(({ unit }) => unit.kind === "rule").map((record) => [planUnitKey(record.unit), record.body]));
-  const questionTargets = existing?.read && targetScheme ? questionTargetsOf(edits.questionNames, targetScheme.published) : {};
   const existingNeeds = (unit: PlanUnit): NeededId[] =>
     existing?.read && targetScheme
       ? existingNeedsOf(unit, ruleBodies.get(unit.key), {

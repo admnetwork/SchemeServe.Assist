@@ -1,4 +1,5 @@
 import { live, ruleShape, sameRule } from "./import-rules";
+import { rewriteQuestionNames, type QuestionTargets } from "./question-map";
 import { remapRecord, type Resolve } from "./remap";
 import type { BundleRecord } from "./types";
 
@@ -267,8 +268,9 @@ export function ruleMatchPlan({ sources, targets, reads, mapped, choices = {}, p
 
 // The rule match of the plan of an import into an existing scheme. Each kept rule of the bundle that the import map does
 // not hold is remapped as the rules step remaps it (remap.ts), with the target ids that the plan knows: the import map,
-// then a matched mapping of the review. The scheme is the target scheme. A rule with an id that has no target id yet
-// gets no pair. Task 5 rewrites a mapped question name in the same body when it lands.
+// then a matched mapping of the review, a risk group of Task 6 too. Each mapped question name changes in the
+// QuestionName parameters only, as the rules step changes it (Task 5, question-map.ts). The scheme is the target scheme.
+// A rule with an id that has no target id yet gets no pair.
 export function planRuleMatch({
   records,
   keyOf,
@@ -277,6 +279,7 @@ export function planRuleMatch({
   leftOut,
   resolve,
   schemeId,
+  questions = {},
   targets,
   reads,
   mapped,
@@ -292,6 +295,8 @@ export function planRuleMatch({
   leftOut: (key: string) => boolean;
   resolve: Resolve;
   schemeId: number;
+  // The usable map of the question names (questionTargetsOf), which the rules step uses too.
+  questions?: QuestionTargets;
   targets: readonly MatchTarget[];
   reads: ReadonlyMap<number, unknown>;
   mapped: ReadonlySet<number>;
@@ -307,12 +312,13 @@ export function planRuleMatch({
       continue;
     }
     const remapped = remapRecord(record, resolve);
+    const renamed = remapped.ok ? rewriteQuestionNames(remapped.body, questions) : undefined;
     const insurer = isObject(record.body) ? record.body.insurerId : undefined;
     const insurerId = typeof insurer === "number" ? resolve("insurer", insurer) : undefined;
     sources.push({
       key: keyOf(record),
       label: labelOf(record),
-      body: remapped.ok && isObject(remapped.body) ? { ...remapped.body, schemeId } : undefined,
+      body: isObject(renamed) ? { ...renamed, schemeId } : undefined,
       ...(insurerId !== undefined ? { insurerId } : {}),
       priority: priorityOf(record.body),
     });
