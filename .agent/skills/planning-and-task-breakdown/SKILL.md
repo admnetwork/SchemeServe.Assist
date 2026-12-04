@@ -124,9 +124,11 @@ Add explicit checkpoints:
 
 ### Step 6: Push tasks to the ticket tracker
 
-After the human has reviewed and approved the task list, invoke the `create-task-cards` skill to create one ticket per task and link the dependency graph (no-op under the `none` adapter — the plan document itself is the record).
+Wait until the human reviews and approves the task list. Then run the ASD-STE100 linter on the plan document. Fix each hard violation and run the linter again until it reports 0. The `asd-ste100` skill (read `.agent/skills/asd-ste100/SKILL.md`) gives the command, the `STE_LINT` override, and what to do when the script is missing. Do not push a plan that has hard violations.
 
-**The tickets (or plan document, under the `none` adapter) are the plan of record.** The plan document written during this skill is the review artifact; once tickets exist, execution reads from the tracker. Report the spec ticket's ID to the human at the end of planning — it is the handle `/build` uses to fetch the task list (`/build <ticketId>` or `/build auto <ticketId>`).
+Next, invoke the `create-task-cards` skill. It creates one ticket per task and links the dependency graph. Under the `none` adapter it does nothing, because the plan document itself is the record.
+
+**The tickets (or plan document, under the `none` adapter) are the plan of record.** The plan document written during this skill is the review artifact. Once tickets exist, execution reads from the tracker. Report the spec ticket's ID to the human at the end of planning. `/build` uses that ID to load the task list (`/build <ticketId>` or `/build auto <ticketId>`).
 
 Tickets are created in the tracker's default column (typically "To Do" or "Backlog"). During `incremental-implementation`, `update-ticket-status` moves each ticket through the status lifecycle: "In Progress" when work starts, "In Review" when the task's PR is opened.
 
@@ -221,7 +223,7 @@ When multiple agents or sessions are available:
 
 ## Verification
 
-Before starting implementation, confirm:
+Before starting implementation, verify:
 
 - [ ] Every task has acceptance criteria
 - [ ] Every task has a verification step
@@ -229,5 +231,6 @@ Before starting implementation, confirm:
 - [ ] No task touches more than ~5 files
 - [ ] Checkpoints exist between major phases
 - [ ] The human has reviewed and approved the plan
-- [ ] `create-task-cards` skill invoked and tickets confirmed by the human
+- [ ] The plan document has 0 hard violations from the ASD-STE100 linter
+- [ ] `create-task-cards` skill invoked and the human accepted the tickets
 

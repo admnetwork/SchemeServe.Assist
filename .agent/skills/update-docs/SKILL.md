@@ -47,7 +47,7 @@ Types are free-form strings. Use these four for consistency unless a genuinely d
 
 ### Tags
 
-Use lowercase, hyphenated tags. Starter list — extend as this project's docs grow, keeping tags consistent rather than inventing a near-duplicate (check `docs/documentation-system.md`'s "Common tags" section for the current list, and add to it there when you introduce a genuinely new one):
+Use lowercase, hyphenated tags. Extend the starter list below as this project's docs grow. Keep tags consistent rather than inventing a near-duplicate. The current list is in the "Common tags" section of `docs/documentation-system.md`. Add a genuinely new tag there when you introduce it:
 
 `architecture`, `api`, `adr`, `auth`, `cli`, `guide`, `patterns`, `permissions`, `reference`, `stack`, `standards`, `state`, `validation`
 
@@ -61,7 +61,7 @@ Read `docs/index.md` to understand what already exists. Check whether the concep
 
 - One doc = one concept. Do not combine unrelated topics in one file.
 - Use a descriptive kebab-case filename (e.g. `request-batching.md`).
-- Concept docs live flat in `docs/`. The only subdirectories are `docs/specs/` (feature spec snapshots) and `docs/intent/` (confirmed intent docs from `interview-me`) — neither holds OKF concept files and neither is listed in `index.md`.
+- Concept docs live flat in `docs/`. The only subdirectories are `docs/specs/` (feature spec snapshots) and `docs/intent/` (intent docs from `interview-me`, after the user approves them). Neither holds OKF concept files and neither is listed in `index.md`.
 
 ### Step 3: Write the frontmatter
 
@@ -96,11 +96,17 @@ Add a ToC immediately after the `# Title` heading when the doc has **four or mor
 - [Section four](#section-four)
 ```
 
-Anchors are lowercase, spaces replaced with hyphens, punctuation stripped. Do not add a ToC to short docs — if a reader can scan the whole thing in under 30 seconds, the ToC adds noise without value.
+Anchors are lowercase, spaces replaced with hyphens, punctuation stripped. Do not add a ToC to short docs. If a reader can scan the whole doc in under 30 seconds, the ToC adds noise without value.
+
+### Step 4c: Run the ASD-STE100 linter
+
+Run the linter on the doc before you save it as final. Fix each hard violation and run the linter again until it reports 0.
+The `asd-ste100` skill (read `.agent/skills/asd-ste100/SKILL.md`) gives the command, the `STE_LINT` override, and what to do when the script is missing.
+Do not commit a doc that has hard violations. `/ship` runs the same check on each changed doc under `docs/`.
 
 ### Step 5: Update index.md
 
-`docs/index.md` is a bullet-list directory per OKF §6. When adding a new doc, insert it under the correct section heading in the format:
+`docs/index.md` is a bullet-list directory per OKF §6. When adding a new doc, insert it under the matching section heading in the format:
 
 ```markdown
 * [Title](filename.md) - description from frontmatter
@@ -123,6 +129,7 @@ docs: remove deprecated patch-requests page
 ## Checklist
 
 - [ ] Frontmatter is present and has a non-empty `type`
+- [ ] The ASD-STE100 linter reports 0 hard violations on the doc
 - [ ] `description` is a single sentence (used verbatim in index.md)
 - [ ] `timestamp` reflects today's date
 - [ ] `index.md` bullet updated (added, changed, or removed)

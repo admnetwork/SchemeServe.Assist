@@ -7,7 +7,7 @@ description: Creates specs before coding. Use when starting a new project, featu
 
 ## Overview
 
-Write a structured specification before writing any code. The spec is the shared source of truth between you and the human engineer — it defines what we're building, why, and how we'll know it's done. Code without a spec is guessing.
+Write a structured specification before writing any code. The spec is the shared source of truth between you and the human engineer. It defines what we're building, why, and how we'll know it's done. Code without a spec is guessing.
 
 ## When to Use
 
@@ -31,7 +31,7 @@ SPECIFY ──→ PLAN ──→ TASKS ──→ IMPLEMENT
  reviews    reviews  reviews    reviews
 ```
 
-### Phase 0: Check for an existing spec and load API context
+### Phase 0: Look for an existing spec and load API context
 
 Before writing anything, ask two questions:
 
@@ -136,15 +136,22 @@ This lets you loop, retry, and problem-solve toward a clear goal rather than gue
 
 ### Phase 2: Plan
 
-With the validated spec, follow the `planning-and-task-breakdown` skill (read `.agent/skills/planning-and-task-breakdown/SKILL.md`): map the dependency graph, slice vertically, and produce a reviewable plan the human can approve or redirect.
+With the validated spec, follow the `planning-and-task-breakdown` skill (read `.agent/skills/planning-and-task-breakdown/SKILL.md`). Map the dependency graph, slice vertically, and produce a reviewable plan. The human can approve or redirect it.
 
 ### Phase 3: Tasks
 
-Task breakdown is Steps 4–6 of `planning-and-task-breakdown`: small tasks (~5 files max) with explicit acceptance criteria and verification steps, ordered by dependency, with checkpoints between phases. The phase ends with human approval and `create-task-cards` pushing one card per task to the configured ticket tracker (or writing the plan to a local file under the `none` adapter) — this becomes the plan of record that `/build` executes.
+Task breakdown is Steps 4–6 of `planning-and-task-breakdown`. It makes small tasks (~5 files max) with explicit acceptance criteria and verification steps. It orders them by dependency, with checkpoints between phases. The phase ends with human approval, a linter run on the plan, and `create-task-cards`. That skill pushes one card per task to the configured ticket tracker. Under the `none` adapter, it writes the plan to a local file. The result is the plan of record that `/build` executes.
 
 ### Phase 4: Implement
 
-Execute tasks with `/build` (read `.agent/commands/build.md`), which owns the full loop: you act as **manager**; each task gets its own branch off trunk and a fresh implementation sub-agent (query-docs/query-graphify → RED commit → GREEN → REFACTOR → regression suite → build); a separate review sub-agent with fresh context gates the diff per `code-review-and-quality`; and the task ships as its own PR to trunk via `.agent/commands/ship.md`. Do not restate or improvise that loop here — `build.md` is the single source for it. Use `context-engineering` (read `.agent/skills/context-engineering/SKILL.md`) to give each sub-agent only the spec sections it needs.
+Execute tasks with `/build` (read `.agent/commands/build.md`), which owns the full loop:
+
+- You act as **manager**.
+- Each task gets its own branch off trunk. A fresh implementation sub-agent runs it (query-docs/query-graphify → RED commit → GREEN → REFACTOR → regression suite → build).
+- A separate review sub-agent with fresh context gates the diff per `code-review-and-quality`.
+- The task ships as its own PR to trunk via `.agent/commands/ship.md`.
+
+Do not restate or improvise that loop here — `build.md` is the single source for it. Use `context-engineering` (read `.agent/skills/context-engineering/SKILL.md`) to give each sub-agent only the spec sections it needs.
 
 ## Keeping the Spec Alive
 
@@ -152,7 +159,8 @@ The spec is a living document, not a one-time artifact:
 
 - **Update when decisions change** — If you discover the data model needs to change, update the spec first, then implement.
 - **Update when scope changes** — Features added or cut should be reflected in the spec.
-- **Push the spec** — the ticket (or saved spec file, under the `none` adapter) is the spec of record; re-run `create-ticket` to update it whenever the spec changes.
+- **Push the spec** — the ticket (or saved spec file, under the `none` adapter) is the spec of record. Re-run `create-ticket` to update it whenever the spec changes.
+- **Lint the spec before each push** — run the ASD-STE100 linter on the spec until it reports 0 hard violations. The `asd-ste100` skill (read `.agent/skills/asd-ste100/SKILL.md`) gives the command and what to do when the script is missing.
 - **Reference the spec in PRs** — link the spec ticket in each PR's Ticket field.
 
 ## Common Rationalizations
@@ -175,11 +183,12 @@ The spec is a living document, not a one-time artifact:
 
 ## Verification
 
-Before proceeding to implementation, confirm:
+Before proceeding to implementation, validate:
 
 - [ ] The spec covers all seven core areas
 - [ ] The human has reviewed and approved the spec
 - [ ] Success criteria are specific and testable
 - [ ] Boundaries (Always/Ask First/Never) are defined
+- [ ] The spec has 0 hard violations from the ASD-STE100 linter
 - [ ] The spec has been pushed via `create-ticket`
 
