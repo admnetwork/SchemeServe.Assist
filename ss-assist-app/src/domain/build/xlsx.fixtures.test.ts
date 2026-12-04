@@ -6,8 +6,11 @@ import { readWorkbook, sheetByName, type Workbook } from "./xlsx";
 // Each sheet count includes the header row: Risk capture has 190 question rows in Property Owners and 338 in
 // Commercial Combined. The answer sheets have 3,402 and 29,199 rows.
 
-function load(file: string): Workbook {
-  const bytes = new Uint8Array(readFileSync(new URL(`../../../test/fixtures/acturis/${file}`, import.meta.url)));
+const PROPERTY_OWNERS = new URL("../../../test/fixtures/acturis/Property Owners.xlsx", import.meta.url);
+const COMMERCIAL_COMBINED = new URL("../../../test/fixtures/acturis/Commercial Combined Package.xlsx", import.meta.url);
+
+function load(file: URL): Workbook {
+  const bytes = new Uint8Array(readFileSync(file));
   const result = readWorkbook(bytes);
   if (!result.ok) throw new Error(`refused: ${result.refusal} ${result.reason}`);
   return result.workbook;
@@ -21,7 +24,7 @@ const HEADER = ["PART_MIN_INSTANCES", "PART_MAX_INSTANCES", "PART", "QUESTION", 
 
 describe("Acturis fixtures", () => {
   it("reads every sheet of Property Owners", () => {
-    const workbook = load("Property Owners.xlsx");
+    const workbook = load(PROPERTY_OWNERS);
     expect(counts(workbook)).toEqual([
       ["Cover", 13],
       ["Risk capture", 191],
@@ -32,7 +35,7 @@ describe("Acturis fixtures", () => {
   });
 
   it("reads every sheet of Commercial Combined", () => {
-    const workbook = load("Commercial Combined Package.xlsx");
+    const workbook = load(COMMERCIAL_COMBINED);
     expect(counts(workbook)).toEqual([
       ["Cover", 13],
       ["Risk capture", 339],
@@ -43,7 +46,7 @@ describe("Acturis fixtures", () => {
   });
 
   it("keeps the leading spaces that give the nesting", () => {
-    const rows = sheetByName(load("Property Owners.xlsx"), "Risk capture")!.rows.slice(1);
+    const rows = sheetByName(load(PROPERTY_OWNERS), "Risk capture")!.rows.slice(1);
     const indents = new Set(
       rows.flatMap((row) => [row.cells[2] ?? "", row.cells[3] ?? ""]).map((text) => text.length - text.trimStart().length),
     );
