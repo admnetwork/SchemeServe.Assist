@@ -192,6 +192,10 @@ function templateIdText(templateId: number): string {
   return `The read stopped at template ${templateId}.`;
 }
 
+function insurerIdText(insurerId: number): string {
+  return `The read stopped at insurer ${insurerId}.`;
+}
+
 function ended(kind: ApiFailureKind | "incomplete" | "stopped"): boolean {
   return kind === "session-ended" || kind === "signed-out";
 }
@@ -471,18 +475,21 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       if (!isCurrent()) return { kind: "dropped" };
 
       // Slice 10 Task 12: the record of each insurer of a template that is not on the scheme, so that import can create
-      // it. An insurer that SchemeServe did not find or refused, or that is not in the form that Assist expects, goes
-      // with no record. Its templates still go, and the mapping review offers only a pick for it.
+      // it. Only the templates that Assist read with their file: no cut can hold another one. The cut can change after
+      // the read with no new read (a historic template put back), so the read is not limited to the first cut.
+      // An insurer that SchemeServe did not find or refused, or that is not in the form that Assist expects, goes with no
+      // record. Its templates still go, and the mapping review offers only a pick for it.
       const templateInsurers: BundleInsurer[] = [];
       if (kinds.includes("templates") && templates !== undefined) {
-        const ids = templateInsurerIds(templates, insurers.data.map(({ insurerId }) => insurerId));
+        const readable = templates.filter(({ documentTemplateId }) => typeof templateReads.get(documentTemplateId) === "object");
+        const ids = templateInsurerIds(readable, insurers.data.map(({ insurerId }) => insurerId));
         for (const insurerId of ids) {
           if (!isCurrent()) return { kind: "dropped" };
           const result = await readInsurerRecord(api, insurerId);
           if (result.ok) templateInsurers.push(toBundleInsurer(result.data));
           else if (result.kind === "bad-path" || result.kind === "bad-json" || (result.kind === "http" && (result.status === 403 || result.status === 404))) continue;
           else if (ended(result.kind)) return { kind: "session-ended" };
-          else return { kind: "failed", reason: failureReason(EXPORT_TEXT.templateInsurerUnreadable, result.kind, result.status) };
+          else return { kind: "failed", reason: failureReason(`${EXPORT_TEXT.templateInsurerUnreadable} ${insurerIdText(insurerId)}`, result.kind, result.status) };
         }
         if (ids.length > 0) {
           const records = templateInsurers.map(({ sourceId, name }) => ({ id: Number(sourceId), name }));
