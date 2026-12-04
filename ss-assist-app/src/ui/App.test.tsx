@@ -234,6 +234,78 @@ describe("cookie session time", () => {
     expect(screen.getByText(WARNING).getAttribute("role")).toBe("alert");
   });
 
+  // A page with a cookie that a test can change, as another SchemeServe tab does.
+  function changingPage(cookie: string) {
+    const jar = { cookie };
+    return {
+      jar,
+      page: {
+        get cookie() {
+          return jar.cookie;
+        },
+        hostname: "acme.dev.schemeserve.com",
+      },
+    };
+  }
+
+  it("swaps in a new token from the cookie at a check, and shows its time left", async () => {
+    const first = fakeAccessToken({ exp: Math.floor(START / 1000) + 6 * 60 });
+    const second = fakeAccessToken({ exp: Math.floor(START / 1000) + 30 * 60 });
+    const { jar, page } = changingPage(`ss_access=${first}`);
+    render(<App fetch={api().fetch} page={page} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    const header = screen.getByRole("banner");
+    expect(within(header).getByText("Session: 6 min left")).toBeTruthy();
+
+    await act(async () => {
+      vi.advanceTimersByTime(60 * 1000);
+    });
+    expect(screen.getByText(WARNING)).toBeTruthy();
+
+    jar.cookie = `theme=dark; ss_access=${second}`;
+    await act(async () => {
+      vi.advanceTimersByTime(30 * 1000);
+    });
+    expect(within(header).getByText("Session: 30 min left")).toBeTruthy();
+    expect(screen.queryByText(/To keep the session/)).toBeNull();
+  });
+
+  it("keeps the checks after the end, and a new token after the end shows the new time left", async () => {
+    const first = fakeAccessToken({ exp: Math.floor(START / 1000) + 60 });
+    const { jar, page } = changingPage(`ss_access=${first}`);
+    render(<App fetch={api().fetch} page={page} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    const header = screen.getByRole("banner");
+
+    await act(async () => {
+      vi.advanceTimersByTime(2 * 60 * 1000);
+    });
+    expect(within(header).getByText("Session: ended")).toBeTruthy();
+
+    jar.cookie = `ss_access=${fakeAccessToken({ exp: Math.floor(Date.now() / 1000) + 20 * 60 })}`;
+    await act(async () => {
+      vi.advanceTimersByTime(30 * 1000);
+    });
+    expect(within(header).getByText("Session: 20 min left")).toBeTruthy();
+    expect(screen.queryByText(SESSION_ENDED_MESSAGE)).toBeNull();
+  });
+
+  it.each([
+    ["another user", { UserId: "43" }],
+    ["another account", { MasterAccountId: "8" }],
+  ])("ends the session when the cookie holds a token of %s", async (_name, claims) => {
+    const { jar, page } = changingPage(`ss_access=${fakeAccessToken({ exp: Math.floor(START / 1000) + 30 * 60 })}`);
+    render(<App fetch={api().fetch} page={page} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+
+    jar.cookie = `ss_access=${fakeAccessToken({ exp: Math.floor(START / 1000) + 60 * 60, ...claims })}`;
+    await act(async () => {
+      vi.advanceTimersByTime(30 * 1000);
+    });
+    expect(screen.getByText(SESSION_ENDED_MESSAGE)).toBeTruthy();
+    expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  });
+
   it("shows no time left and no warning when the token has no exp claim", async () => {
     render(<App fetch={api().fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
     expect(await screen.findByText("Ada Lovelace")).toBeTruthy();

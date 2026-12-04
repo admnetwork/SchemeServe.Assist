@@ -338,6 +338,49 @@ describe("createApiClient", () => {
   });
 });
 
+describe("401 and a new cookie", () => {
+  // A hand-made session that reads a new token from the cookie on a 401, as cookie mode does.
+  function rereadSession(next: string | undefined) {
+    const token = { value: "t-1" as string | undefined };
+    const session = handSession({}, token);
+    const used: (string | undefined)[] = [];
+    session.readCookieAgain = (seen) => {
+      used.push(seen);
+      if (next === undefined || next === seen) return false;
+      token.value = next;
+      return true;
+    };
+    return { session, used };
+  }
+
+  it("sends a GET once more with the new token", async () => {
+    const fake = fakeFetch((_url, init) => (header(init, "authorization") === "Bearer t-1" ? json(401, {}) : json(200, { a: 1 })));
+    const { session, used } = rereadSession("t-2");
+    const api = createApiClient(session, { fetch: fake.fetch });
+    expect(await api.get("/users/self")).toEqual({ ok: true, status: 200, data: { a: 1 } });
+    expect(used).toEqual(["t-1"]);
+    expect(fake.calls.map((call) => header(call.init, "authorization"))).toEqual(["Bearer t-1", "Bearer t-2"]);
+  });
+
+  it("never sends a write again", async () => {
+    const fake = fakeFetch(() => json(401, {}));
+    const { session } = rereadSession("t-2");
+    const api = createApiClient(session, { fetch: fake.fetch });
+    expect(await api.post("/schemes/9/questions", { a: 1 })).toEqual({ ok: false, kind: "unauthorized-after-send", status: 401 });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("ends the session when the cookie has no new token", async () => {
+    const fake = fakeFetch(() => json(401, {}));
+    const { session } = rereadSession(undefined);
+    const signOut = vi.spyOn(session, "signOut");
+    const api = createApiClient(session, { fetch: fake.fetch });
+    expect(await api.get("/users/self")).toEqual({ ok: false, kind: "session-ended", status: 401 });
+    expect(signOut).toHaveBeenCalledOnce();
+    expect(fake.calls).toHaveLength(1);
+  });
+});
+
 describe("401 and refresh", () => {
   it("refreshes once for parallel calls and retries each call once", async () => {
     const first = fakeAccessToken({ n: 1 });

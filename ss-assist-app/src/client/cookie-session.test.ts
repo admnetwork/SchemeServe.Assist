@@ -146,7 +146,7 @@ describe("cookie session calls", () => {
   });
 
   it("has one message for the ended session", () => {
-    expect(SESSION_ENDED_MESSAGE).toBe("Your SchemeServe session has ended. Sign in to SchemeServe again.");
+    expect(SESSION_ENDED_MESSAGE).toBe("Your SchemeServe session has ended. Sign in to SchemeServe, then reload Assist.");
   });
 });
 
@@ -251,5 +251,188 @@ describe("session expiry", () => {
       "Your SchemeServe session ends in 1 min. To keep the session, use SchemeServe in the other tab.",
     );
     expect(sessionWarningText({ minutes: 0, warn: true })).toBe(SESSION_ENDED_MESSAGE);
+  });
+});
+
+describe("read the cookie again", () => {
+  const START = Date.UTC(2026, 11, 4, 9, 0, 0);
+  const exp = (secondsFromStart: number) => Math.floor(START / 1000) + secondsFromStart;
+
+  // A page with a cookie that a test can change, as another SchemeServe tab does.
+  function page(cookie: string) {
+    const jar = { cookie };
+    return {
+      jar,
+      page: {
+        get cookie() {
+          return jar.cookie;
+        },
+        hostname: HOST,
+      },
+    };
+  }
+
+  function openedOn(p: ReturnType<typeof page>["page"]): CookieSession {
+    const result = openCookieSession(p);
+    if (!result.ok) throw new Error(`no session: ${result.kind}`);
+    return result.session;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe("at a check", () => {
+    it("swaps in a new valid token for the same user, with its expiry", () => {
+      const first = fakeAccessToken({ exp: exp(60) });
+      const second = fakeAccessToken({ exp: exp(1800) });
+      const { jar, page: p } = page(`ss_access=${first}`);
+      const session = openedOn(p);
+      expect(session.checkCookie()).toBe("kept");
+      jar.cookie = `theme=dark; ss_access=${second}`;
+      expect(session.checkCookie()).toBe("changed");
+      expect(tokenOf(session)).toBe(second);
+      expect(session.expiresAt()).toBe(START + 1800 * 1000);
+      expect(session.current()).toBe(session.identity);
+    });
+
+    it("keeps the token when the cookie holds the same token", () => {
+      const token = fakeAccessToken({ exp: exp(60) });
+      const session = openedOn(page(`ss_access=${token}`).page);
+      expect(session.checkCookie()).toBe("kept");
+      expect(tokenOf(session)).toBe(token);
+    });
+
+    it.each([
+      ["no ss_access entry", () => "theme=dark"],
+      ["two ss_access entries", () => `ss_access=${fakeAccessToken({ exp: exp(1800) })}; ss_access=${fakeAccessToken({ exp: exp(1900) })}`],
+      ["a token with no exp claim", () => `ss_access=${fakeAccessToken()}`],
+      ["a token with a text exp claim", () => `ss_access=${fakeAccessToken({ exp: String(exp(1800)) })}`],
+      ["an expired token", () => `ss_access=${fakeAccessToken({ exp: exp(-1) })}`],
+      ["a token with no UserId", () => `ss_access=${rawToken({ MasterAccountId: "7", exp: exp(1800) })}`],
+      ["a value that does not decode", () => "ss_access=abc.def"],
+    ])("keeps the token and its expiry for %s", (_name, cookie) => {
+      const token = fakeAccessToken({ exp: exp(60) });
+      const { jar, page: p } = page(`ss_access=${token}`);
+      const session = openedOn(p);
+      jar.cookie = cookie();
+      expect(session.checkCookie()).toBe("kept");
+      expect(tokenOf(session)).toBe(token);
+      expect(session.expiresAt()).toBe(START + 60 * 1000);
+      expect(session.current()).toBe(session.identity);
+    });
+
+    it.each([
+      ["another user", { UserId: "43" }],
+      ["another account", { MasterAccountId: "8" }],
+    ])("ends the session for a valid token of %s", (_name, claims) => {
+      const { jar, page: p } = page(`ss_access=${fakeAccessToken({ exp: exp(60) })}`);
+      const session = openedOn(p);
+      jar.cookie = `ss_access=${fakeAccessToken({ exp: exp(1800), ...claims })}`;
+      expect(session.checkCookie()).toBe("ended");
+      expect(session.current()).toBeUndefined();
+      expect(tokenOf(session)).toBeUndefined();
+    });
+
+    it("gives ended after sign-out and reads no new token", () => {
+      const { jar, page: p } = page(`ss_access=${fakeAccessToken({ exp: exp(60) })}`);
+      const session = openedOn(p);
+      session.signOut();
+      jar.cookie = `ss_access=${fakeAccessToken({ exp: exp(1800) })}`;
+      expect(session.checkCookie()).toBe("ended");
+      expect(tokenOf(session)).toBeUndefined();
+    });
+  });
+
+  describe("on a 401", () => {
+    it("sends a GET once more with a new token for the same user", async () => {
+      const first = fakeAccessToken({ exp: exp(60) });
+      const second = fakeAccessToken({ exp: exp(1800) });
+      const { jar, page: p } = page(`ss_access=${first}`);
+      const session = openedOn(p);
+      const fake = fakeFetch((_url, init) => {
+        if (header(init, "authorization") === `Bearer ${first}`) {
+          jar.cookie = `ss_access=${second}`;
+          return json(401, {});
+        }
+        return json(200, { Username: "nic" });
+      });
+      const api = createApiClient(session, { fetch: fake.fetch });
+      expect(await api.get("/users/self")).toEqual({ ok: true, status: 200, data: { Username: "nic" } });
+      expect(fake.calls).toHaveLength(2);
+      expect(header(fake.calls[1].init, "authorization")).toBe(`Bearer ${second}`);
+      expect(session.expiresAt()).toBe(START + 1800 * 1000);
+      expect(session.current()).toBe(session.identity);
+    });
+
+    it("sends the GET only once more when the second answer is also 401", async () => {
+      const { jar, page: p } = page(`ss_access=${fakeAccessToken({ exp: exp(60) })}`);
+      const session = openedOn(p);
+      const fake = fakeFetch(() => {
+        jar.cookie = `ss_access=${fakeAccessToken({ exp: exp(1800 + fake.calls.length) })}`;
+        return json(401, {});
+      });
+      const api = createApiClient(session, { fetch: fake.fetch });
+      const result = await api.get("/users/self");
+      expect(result.ok).toBe(false);
+      expect(fake.calls).toHaveLength(2);
+    });
+
+    it.each([
+      ["POST", (api: ReturnType<typeof createApiClient>) => api.post("/schemes/9/questions", { a: 1 })],
+      ["PUT", (api: ReturnType<typeof createApiClient>) => api.put("/schemes/9", { a: 1 })],
+      ["PATCH", (api: ReturnType<typeof createApiClient>) => api.patch("/schemes/9", { a: 1 })],
+      ["DELETE", (api: ReturnType<typeof createApiClient>) => api.delete("/schemes/9")],
+    ])("never sends a %s again, and keeps the new token for later calls", async (_method, write) => {
+      const first = fakeAccessToken({ exp: exp(60) });
+      const second = fakeAccessToken({ exp: exp(1800) });
+      const { jar, page: p } = page(`ss_access=${first}`);
+      const session = openedOn(p);
+      const fake = fakeFetch(() => {
+        jar.cookie = `ss_access=${second}`;
+        return json(401, {});
+      });
+      const api = createApiClient(session, { fetch: fake.fetch });
+      expect(await write(api)).toEqual({ ok: false, kind: "unauthorized-after-send", status: 401 });
+      expect(fake.calls).toHaveLength(1);
+      expect(tokenOf(session)).toBe(second);
+      expect(session.current()).toBe(session.identity);
+    });
+
+    it("ends the session on a write 401 when the cookie holds no new token, and sends it once", async () => {
+      const session = openedOn(page(`ss_access=${fakeAccessToken({ exp: exp(60) })}`).page);
+      const fake = fakeFetch(() => json(401, {}));
+      const api = createApiClient(session, { fetch: fake.fetch });
+      expect(await api.post("/schemes/9/questions", { a: 1 })).toEqual({ ok: false, kind: "session-ended", status: 401 });
+      expect(fake.calls).toHaveLength(1);
+      expect(session.current()).toBeUndefined();
+    });
+
+    it.each([
+      ["the same token", (token: string) => `ss_access=${token}`],
+      ["no ss_access entry", () => "theme=dark"],
+      ["an expired token", () => `ss_access=${fakeAccessToken({ exp: exp(-1) })}`],
+      ["a token with no exp claim", () => `ss_access=${fakeAccessToken()}`],
+      ["a token of another user", () => `ss_access=${fakeAccessToken({ exp: exp(1800), UserId: "43" })}`],
+      ["a token of another account", () => `ss_access=${fakeAccessToken({ exp: exp(1800), MasterAccountId: "8" })}`],
+    ])("ends the session and sends the GET once for %s", async (_name, cookie) => {
+      const token = fakeAccessToken({ exp: exp(60) });
+      const { jar, page: p } = page(`ss_access=${token}`);
+      const session = openedOn(p);
+      const fake = fakeFetch(() => {
+        jar.cookie = cookie(token);
+        return json(401, {});
+      });
+      const api = createApiClient(session, { fetch: fake.fetch });
+      expect(await api.get("/users/self")).toEqual({ ok: false, kind: "session-ended", status: 401 });
+      expect(fake.calls).toHaveLength(1);
+      expect(session.current()).toBeUndefined();
+      expect(tokenOf(session)).toBeUndefined();
+    });
   });
 });
