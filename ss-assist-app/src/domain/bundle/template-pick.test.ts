@@ -7,7 +7,7 @@ import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type Rev
 import { remapRecord } from "./remap";
 import { REFERENCE_REASON } from "./scheme";
 import type { TargetScheme } from "./target-scheme";
-import { pickResolver, templatePickItems, withTemplatePicks, type TemplatePickMode } from "./template-pick";
+import { pickEntries, pickResolver, templatePickItems, withTemplatePicks, type TemplatePickMode } from "./template-pick";
 import type { BundleRecord, Manifest } from "./types";
 
 // Slice 10 Task 11: a template id that the bundle does not hold, on a document control or in a field with other text,
@@ -63,7 +63,7 @@ const SCHEME_TEMPLATES: TargetScheme = {
   ],
 };
 const NEW: TemplatePickMode = { kind: "new" };
-const EXISTING: TemplatePickMode = { kind: "existing", templates: SCHEME_TEMPLATES.templates };
+const EXISTING: TemplatePickMode = { kind: "existing", templates: SCHEME_TEMPLATES.templates, insurers: TARGET.insurers };
 
 const P5 = planUnitKey({ kind: "page", sourceId: "p-5" });
 const R47 = planUnitKey({ kind: "rule", sourceId: 47 });
@@ -111,6 +111,14 @@ describe("templatePickItems", () => {
       { kind: "use", target: { id: 777 + OFFSET, name: "Synth wording" } },
       { kind: "use", target: { id: 888 + OFFSET, name: `Template ${888 + OFFSET}` } },
     ]);
+  });
+
+  it("names the insurer of each template of the target scheme, because the list holds every insurer", () => {
+    const labels = templatePickItems(reviewed([], EXISTING).mappings, EXISTING).map(({ label }) => label);
+    expect(labels).toEqual([`Synth wording (${777 + OFFSET}), insurer Synth Insurer (${7 + OFFSET})`, `Template ${888 + OFFSET} (${888 + OFFSET}), any insurer`]);
+    // An insurer that the target list does not name shows its id.
+    const other = templatePickItems([], { kind: "existing", templates: [{ id: 999 + OFFSET, name: "Other", insurerId: 60 + OFFSET }] });
+    expect(other[0].label).toBe(`Other (${999 + OFFSET}), insurer ${60 + OFFSET}`);
   });
 
   it("lists nothing in existing mode before Assist reads the target scheme", () => {
@@ -168,6 +176,35 @@ describe("withTemplatePicks", () => {
     const before = reviewed([], undefined);
     const after = withTemplatePicks(before, NEW);
     expect(after.mappings.filter(({ key }) => key !== KEY_777)).toEqual(before.mappings.filter(({ key }) => key !== KEY_777));
+  });
+});
+
+describe("the reason of a template id that the bundle does not hold", () => {
+  it("names the pick as a choice", () => {
+    expect(mappingOf(reviewed([], NEW), KEY_777)?.reason).toMatch(/or pick a template to use in its place/);
+    const plain = buildMappings({ ...MANIFEST_T, references: MANIFEST_T.references.filter(({ kind, sourceId }) => !(kind === "template" && sourceId === UNHELD)) }, RECORDS_T, TARGET);
+    expect(plain.find(({ key }) => key === KEY_777)?.reason).toMatch(/or pick a template to use in its place/);
+  });
+});
+
+describe("pickEntries", () => {
+  const empty = emptyImportMap(MANIFEST_T.bundleId, "dev");
+  const held31 = { key: KEY_31, idKind: "template" as const, sourceId: 31, name: "Schedule", targetId: 5031, how: "created" as const };
+  const picked = reviewed([[KEY_777, { kind: "held", key: KEY_31 }]], NEW).mappings;
+
+  it("gives a matched entry for the picked id once the map has the held template", () => {
+    expect(pickEntries(empty, picked)).toEqual({ entries: [] });
+    expect(pickEntries(addEntry(empty, held31), picked)).toEqual({
+      entries: [{ key: KEY_777, idKind: "template", sourceId: UNHELD, name: "", targetId: 5031, how: "matched" }],
+    });
+  });
+
+  it("gives nothing again when the map has the same target, and names a pick with another target", () => {
+    const same = addEntry(addEntry(empty, held31), { key: KEY_777, idKind: "template", sourceId: UNHELD, name: "", targetId: 5031, how: "matched" });
+    expect(pickEntries(same, picked)).toEqual({ entries: [] });
+    const other = addEntry(empty, { key: KEY_777, idKind: "template", sourceId: UNHELD, name: "", targetId: 5032, how: "matched" });
+    expect(pickEntries(other, picked).changed?.key).toBe(KEY_777);
+    expect(pickEntries(addEntry(other, held31), picked).changed?.key).toBe(KEY_777);
   });
 });
 

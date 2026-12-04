@@ -12,7 +12,7 @@ import type { TargetScheme } from "../../domain/bundle/target-scheme";
 import { withTemplatePicks, type TemplatePickMode } from "../../domain/bundle/template-pick";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
-import { importRuns } from "./import-steps";
+import { importRuns, STEP_TEXT } from "./import-steps";
 
 // Slice 10 Task 11: the rules step remaps a template id that the bundle does not hold to the template that the person
 // picked. In existing mode it is a template of the target scheme. For a new scheme it is a held template of the bundle,
@@ -24,20 +24,24 @@ type Row = Record<string, unknown>;
 const TOKEN = "DOCUMENTTEMPLATE_ID_777";
 const KEY_777 = mappingKey("template", 777);
 const KEY_31 = mappingKey("template", 31);
+const KEY_32 = mappingKey("template", 32);
 const SOURCE_IDS = ["7", "31", "48", "501", "777"];
 const NEW_SCHEME_ID = 70001;
 const TEMPLATE_31_ID = 70031;
+const TEMPLATE_32_ID = 70032;
 
-// Rule 48 under insurer 7 names template 777 in the text of an action parameter.
-const RULE_48: BundleRecord = {
-  unit: { kind: "rule", sourceId: 48 },
+// Rules 48 and 49 under insurer 7 name template 777 in the text of an action parameter.
+const ruleRecord = (id: number): BundleRecord => ({
+  unit: { kind: "rule", sourceId: id },
   sourceIds: [
-    { path: "ruleId", idKind: "rule", sourceId: 48 },
+    { path: "ruleId", idKind: "rule", sourceId: id },
     { path: "insurerId", idKind: "insurer", sourceId: 7 },
     { path: "actions.0.parameters.0.value", idKind: "template", sourceId: 777, match: TOKEN, at: 5 },
   ],
   body: { insurerId: 7, priority: 5, conditions: [], actions: [{ actionTypeId: 30, parameters: [{ name: "Template", value: `Send ${TOKEN} now` }] }] },
-};
+});
+const RULE_48 = ruleRecord(48);
+const RULE_49 = ruleRecord(49);
 
 const MANIFEST_T: Manifest = {
   format: { name: "schemeserve-assist-bundle", version: 1 },
@@ -50,15 +54,19 @@ const MANIFEST_T: Manifest = {
   cut: { kinds: ["rules", "templates"], riskGroups: [], insurers: [] },
   units: [
     { kind: "template", sourceId: 31, batch: "templates-1.json" },
+    { kind: "template", sourceId: 32, batch: "templates-1.json" },
     { kind: "rule", sourceId: 48, batch: "rules-1.json" },
+    { kind: "rule", sourceId: 49, batch: "rules-2.json" },
   ],
   batches: [
     { file: "templates-1.json", kinds: [], unitCount: 1, bytes: 1, sha256: "a".repeat(64), dependsOn: [] },
     { file: "rules-1.json", kinds: [], unitCount: 1, bytes: 1, sha256: "b".repeat(64), dependsOn: [] },
+    { file: "rules-2.json", kinds: [], unitCount: 1, bytes: 1, sha256: "c".repeat(64), dependsOn: [] },
   ],
   references: [
     { kind: "insurer", sourceId: 7, name: "Synth Insurer", held: true },
     { kind: "template", sourceId: 31, name: "Schedule", held: true },
+    { kind: "template", sourceId: 32, name: "Wording", held: true },
     { kind: "template", sourceId: 777, name: "", held: false, reason: REFERENCE_REASON.noTemplateId, code: "template:no-template-id" },
   ],
   unmoved: [],
@@ -96,8 +104,7 @@ function fakeCore() {
   return { api: createApiClient(opened.session, { fetch: fake.fetch }), posts };
 }
 
-function setup(mode: TemplatePickMode, choices: [string, MappingChoice][], map: ImportMap | undefined, targetScheme?: TargetScheme) {
-  const records = [RULE_48];
+function setup(mode: TemplatePickMode, choices: [string, MappingChoice][], map: ImportMap | undefined, targetScheme?: TargetScheme, records: BundleRecord[] = [RULE_48]) {
   const review = withTemplatePicks(reviewMappings(buildMappings(MANIFEST_T, records, TARGET), new Map(choices), TARGET), mode);
   const plan = buildImportPlan({
     manifest: MANIFEST_T,
@@ -136,6 +143,16 @@ async function run(core: ReturnType<typeof fakeCore>, built: ReturnType<typeof s
   return { result, map: saved };
 }
 
+// The map of a new scheme that an earlier run created, with held templates 31 and 32 created and insurer 7 matched.
+function newSchemeMap(): ImportMap {
+  let map = emptyImportMap(MANIFEST_T.bundleId, "dev");
+  map = addEntry(map, { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: NEW_SCHEME_ID, how: "created" });
+  map = addEntry(map, { key: KEY_31, idKind: "template", sourceId: 31, name: "Schedule", targetId: TEMPLATE_31_ID, how: "created" });
+  map = addEntry(map, { key: KEY_32, idKind: "template", sourceId: 32, name: "Wording", targetId: TEMPLATE_32_ID, how: "created" });
+  map = addEntry(map, { key: mappingKey("insurer", 7), idKind: "insurer", sourceId: 7, name: "Synth Insurer", targetId: 7 + OFFSET, how: "matched" });
+  return addDoneBatch(map, { file: "templates-1.json", sha256: "a".repeat(64) });
+}
+
 // Each number in a body, as text, and each number inside a token.
 function numbersOf(value: unknown, into: string[] = []): string[] {
   if (typeof value === "number") into.push(String(value));
@@ -164,11 +181,7 @@ describe("importRuns: a picked template in place of one that the bundle does not
 
   it("for a new scheme, writes the target id of the picked held template that an earlier batch created", async () => {
     const core = fakeCore();
-    let map = emptyImportMap(MANIFEST_T.bundleId, "dev");
-    map = addEntry(map, { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: NEW_SCHEME_ID, how: "created" });
-    map = addEntry(map, { key: KEY_31, idKind: "template", sourceId: 31, name: "Schedule", targetId: TEMPLATE_31_ID, how: "created" });
-    map = addEntry(map, { key: mappingKey("insurer", 7), idKind: "insurer", sourceId: 7, name: "Synth Insurer", targetId: 7 + OFFSET, how: "matched" });
-    map = addDoneBatch(map, { file: "templates-1.json", sha256: "a".repeat(64) });
+    const map = newSchemeMap();
     const built = setup({ kind: "new" }, [[KEY_777, { kind: "held", key: KEY_31 }]], map);
     expect(built.plan.ready).toBe(true);
     const { result, map: after } = await run(core, built, map);
@@ -178,8 +191,36 @@ describe("importRuns: a picked template in place of one that the bundle does not
     expect((body.actions as Row[])[0].parameters).toEqual([{ name: "Template", value: `Send DOCUMENTTEMPLATE_ID_${TEMPLATE_31_ID} now` }]);
     const numbers = numbersOf(body).filter((text) => text !== "30");
     for (const id of SOURCE_IDS) expect(numbers).not.toContain(id);
-    // The pick is not a record of the map: a later batch asks again.
-    expect(entryOf(after, KEY_777)).toBeUndefined();
+    // The map records the pick, so that a later batch uses the same target.
+    expect(entryOf(after, KEY_777)).toMatchObject({ how: "matched", targetId: TEMPLATE_31_ID });
+  });
+
+  it("keeps one target for the id across batches: a later batch uses it with no pick, and another pick stops the run", async () => {
+    const core = fakeCore();
+    const first = await run(core, setup({ kind: "new" }, [[KEY_777, { kind: "held", key: KEY_31 }]], newSchemeMap()), newSchemeMap());
+    expect(entryOf(first.map, KEY_777)?.targetId).toBe(TEMPLATE_31_ID);
+    // Batch 2 with a pick of the other held template: Assist does not start and writes nothing.
+    const other = setup({ kind: "new" }, [[KEY_777, { kind: "held", key: KEY_32 }]], first.map, undefined, [RULE_49]);
+    const refused = importRuns({
+      writes: core.api,
+      reads: core.api,
+      plan: other.plan,
+      manifest: MANIFEST_T,
+      records: other.records,
+      review: other.review,
+      target: { insurers: TARGET.insurers, lookups: TARGET.lookups },
+      map: first.map,
+      onMap: () => true,
+      settingsReadable: false,
+    });
+    expect(refused).toEqual({ ok: false, reason: STEP_TEXT.matchedChanged("template 777") });
+    expect(core.posts).toHaveLength(1);
+    // Batch 2 with no pick uses the target of the map.
+    const second = setup({ kind: "new" }, [], first.map, undefined, [RULE_49]);
+    expect(second.plan.ready).toBe(true);
+    const done = await run(core, second, first.map);
+    expect(done.result.steps.map(({ state }) => state)).toEqual(["done"]);
+    expect((core.posts[1].body.actions as Row[])[0].parameters).toEqual([{ name: "Template", value: `Send DOCUMENTTEMPLATE_ID_${TEMPLATE_31_ID} now` }]);
   });
 
   it("blocks the rule with no pick, and writes nothing", () => {

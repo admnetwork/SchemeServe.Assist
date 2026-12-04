@@ -31,7 +31,7 @@ const UNHELD: ReviewedMapping = {
 const HELD_ITEM: TemplatePickItem = { value: `held:${KEY_31}`, label: "Schedule (bundle template 31)", choice: { kind: "held", key: KEY_31 } };
 const SCHEME_ITEM: TemplatePickItem = { value: `id:${777 + OFFSET}`, label: `Synth wording (dev ${777 + OFFSET})`, choice: { kind: "use", target: { id: 777 + OFFSET, name: "Synth wording" } } };
 
-function renderRow(mapping: ReviewedMapping, templates: readonly TemplatePickItem[], onChoose: (key: string, choice: MappingChoice | undefined) => void = () => {}) {
+function renderRow(mapping: ReviewedMapping, templates: readonly TemplatePickItem[] | undefined, onChoose: (key: string, choice: MappingChoice | undefined) => void = () => {}) {
   const counts = { matched: 0, choice: 0, create: 0, unresolved: 0, broken: 0 };
   counts[mapping.state] += 1;
   render(
@@ -42,7 +42,7 @@ function renderRow(mapping: ReviewedMapping, templates: readonly TemplatePickIte
       review={{ mappings: [mapping], counts }}
       insurers={TARGET.insurers}
       lookups={TARGET.lookups}
-      templates={templates}
+      {...(templates ? { templates } : {})}
       onChoose={onChoose}
     />,
   );
@@ -73,6 +73,12 @@ describe("The mapping review: a template in place of one that the bundle does no
     renderRow(UNHELD, []);
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByText(TEMPLATE_PICK_TEXT.none)).toBeTruthy();
+  });
+
+  it("shows no picker and no note while the list is not known, such as while the target read runs in existing mode", () => {
+    renderRow(UNHELD, undefined);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByText(TEMPLATE_PICK_TEXT.none)).toBeNull();
   });
 
   it("offers no picker for a held template", () => {
