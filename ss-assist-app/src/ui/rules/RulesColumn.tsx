@@ -44,6 +44,10 @@ export type RulesAction =
 export function summaryLine(data: RulesData): string {
   const summary = summarizeRules(data.rules);
   const notRead = data.problems.length;
+  // No rule read: the counts of the rules read are all 0, so the summary says only what the scheme has.
+  if (summary.rules === 0) {
+    return notRead === 0 ? `${plural(data.total, "rule", "rules")} on the scheme.` : `${plural(data.total, "rule", "rules")} on the scheme, ${notRead} not read.`;
+  }
   const onOff = `${summary.rules - summary.switchedOff} switched on, ${summary.switchedOff} switched off.`;
   const counts =
     notRead === 0
@@ -62,7 +66,9 @@ export function checkedRules(data: RulesData): RuleCounts {
 }
 
 // "The checks read the 11 switched-on rules and give 1 warning." The warning count opens the Warnings tab.
-function WarningsSummary({ on, warnings, onOpen }: { on: number; warnings: number; onOpen: () => void }) {
+// When Assist read no rule, the line says that no check ran, and has no link.
+function WarningsSummary({ read, on, warnings, onOpen }: { read: number; on: number; warnings: number; onOpen: () => void }) {
+  if (read === 0) return <p className="rules-tab__summary">No check ran, because no switched-on rule was read.</p>;
   const label = warningsLabel(warnings);
   return (
     <p className="rules-tab__summary">
@@ -121,7 +127,7 @@ function RulesTab({
     <div className="rules-tab">
       <ImportNote imports={incompleteImports} />
       <p className="rules-tab__summary">{summaryLine(data)}</p>
-      <WarningsSummary on={checkedRules(data).on} warnings={warnings} onOpen={onOpenWarnings} />
+      <WarningsSummary read={data.rules.length} on={checkedRules(data).on} warnings={warnings} onOpen={onOpenWarnings} />
       {formulas !== null && <p className="rules-tab__summary">{formulas}</p>}
       {comparison}
       <RulesView data={data} state={state} onStateChange={onStateChange} />
@@ -181,6 +187,13 @@ export function RulesColumn({
   incompleteImports?: readonly IncompleteImport[];
 }) {
   const [tab, setTab] = useState<TabId>("rules");
+  // The warnings link of the Rules tab goes when the tab changes. Then the focus moves to the Warnings tab, once.
+  // A tab click and a request in words do not set it.
+  const warningsTabRef = useRef<HTMLButtonElement>(null);
+  const [focusWarningsTab, setFocusWarningsTab] = useState(0);
+  useEffect(() => {
+    if (focusWarningsTab > 0) warningsTabRef.current?.focus();
+  }, [focusWarningsTab]);
   const { debug } = useDebug();
   // One plain object for the search, the grouping, the filters, and the raw form. React state only.
   const [view, setView] = useState<RulesViewState>(DEFAULT_RULES_VIEW_STATE);
@@ -278,6 +291,7 @@ export function RulesColumn({
             key={item.id}
             type="button"
             role="tab"
+            ref={item.id === "warnings" ? warningsTabRef : undefined}
             id={`${baseId}-${item.id}`}
             aria-selected={tab === item.id}
             aria-controls={`${baseId}-${item.id}-panel`}
@@ -306,6 +320,7 @@ export function RulesColumn({
                 setSelectedRuleId(null);
                 setFocusCheck(undefined);
                 setTab("warnings");
+                setFocusWarningsTab((count) => count + 1);
               }}
               state={view}
               onStateChange={changeView}

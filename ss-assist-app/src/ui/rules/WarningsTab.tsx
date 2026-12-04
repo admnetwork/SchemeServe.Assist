@@ -20,7 +20,8 @@ export type RuleCounts = { on: number; off: number; notRead: number };
 
 function checkedRulesText({ on, off, notRead }: RuleCounts): string {
   let text = `The checks read the ${plural(on, "switched-on rule", "switched-on rules")}`;
-  text += off === 0 ? "." : `, not the ${plural(off, "switched-off rule", "switched-off rules")}, because a switched-off rule does not run.`;
+  if (on === 0 && off === 0) text = "No check read a rule, because no rule was read.";
+  else text += off === 0 ? "." : `, not the ${plural(off, "switched-off rule", "switched-off rules")}, because a switched-off rule does not run.`;
   if (notRead > 0) text += ` Assist did not read ${plural(notRead, "rule", "rules")}, so no check reads ${notRead === 1 ? "it" : "them"}.`;
   return text;
 }
