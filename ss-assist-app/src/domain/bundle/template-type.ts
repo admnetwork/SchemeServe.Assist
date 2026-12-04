@@ -35,4 +35,7 @@ export const TEMPLATE_TYPE_TEXT = {
   offer: (to: string) => `You can set the type to ${to}, the type of the file.`,
   plan: (name: string, { from, to }: TemplateTypeChange) => `Import sets the type of template ${name} from ${from} to ${to}, the type of its file.`,
   result: (name: string, { from, to }: TemplateTypeChange) => `Import set the type of template ${name} from ${from} to ${to}, the type of its file.`,
+  // An earlier run created the template with the type of its file, and the person then removed the type change.
+  targetHas: (name: string, id: number, { from, to }: TemplateTypeChange) =>
+    `Template ${name} (id ${id}) on the target already has the type ${to}, the type of its file, from an earlier run of this import. The bundle has the type ${from}. Set the type of ${name} to ${to} again in the proposal, so that Assist attaches the file.`,
 } as const;

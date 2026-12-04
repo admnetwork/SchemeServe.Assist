@@ -966,11 +966,17 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         if (!read.data.fileStored) {
           // An earlier run created the template, and its file did not reach it. Upload and attach the file again.
           const file = templateFileOf(source, label);
-          if (!file.ok) return tally.outcome({ state: "failed", reason: file.reason });
+          if (!file.ok) {
+            // Review of Task 13: an earlier run set the type to that of the file, and the person removed the change.
+            const offer = typeChange ? undefined : fileTypeChange(held);
+            if (offer && read.data.record.type === offer.to) return tally.outcome({ state: "failed", reason: TEMPLATE_TYPE_TEXT.targetHas(name, known.targetId, offer) });
+            return tally.outcome({ state: "failed", reason: file.reason });
+          }
           const sent = await upload(label, file.bytes, file.extension, true);
           if (!sent.ok) return tally.outcome(sent.stop);
           const stop = await attachAndRead(label, name, known.targetId, sent.ids, body, file.extension);
           if (stop) return tally.outcome(stop);
+          if (typeChange) tally.notes.push(TEMPLATE_TYPE_TEXT.result(name, typeChange));
         } else {
           differ.push(...compareTemplate(tally, name, body, read.data, typeof source.file === "object" && source.file !== null ? String((source.file as Json).fileExtension) : ""));
         }

@@ -1005,6 +1005,53 @@ describe("importRuns: templates (Task 14)", () => {
     expect(stateOf("templates:templates-1.json")?.state).toBe("failed");
   });
 
+  // Review of Task 13: the step runs the offer again on the body. A change in the plan that code did not offer goes in
+  // no write.
+  it("refuses before the upload a type change in the plan for a body that has no offer", async () => {
+    const core = fakeCore();
+    const records = templateRecord({ type: "DOCX", file: { ...TEMPLATE_31_BODY.file, fileExtension: "qsd" } });
+    const base = withTemplates({}, records);
+    const forged = { ...base, plan: { ...base.plan, templateTypes: [{ key: TEMPLATE_31, name: "Schedule", from: "DOCX", to: "QSD", set: true }] } };
+    const { stateOf } = await run(core, forged);
+    expect(templatePosts(core)).toEqual([]);
+    expect(stateOf("templates:templates-1.json")?.state).toBe("failed");
+  });
+
+  it("keeps the type of the bundle when the plan has a change for a body whose file matches its type", async () => {
+    const core = fakeCore();
+    const base = withTemplates();
+    const forged = { ...base, plan: { ...base.plan, templateTypes: [{ key: TEMPLATE_31, name: "Schedule", from: "PDF", to: "DOC", set: true }] } };
+    const { stateOf } = await run(core, forged);
+    expect(core.posts.find(({ path }) => path === "/documenttemplates/")?.body.type).toBe("PDF");
+    expect(stateOf("templates:templates-1.json")?.message ?? "").not.toMatch(/set the type/);
+  });
+
+  it("names the type change when a second run attaches the file to a template that an earlier run created with the type of the file", async () => {
+    let attaches = 0;
+    const core = fakeCore((method, path) => (method === "POST" && path.endsWith(":uploaddocument") && ++attaches === 1 ? json(500, {}) : undefined));
+    const records = templateRecord({ type: "DOCX" });
+    const first = await run(core, withTemplates({ templateTypes: [TEMPLATE_31] }, records));
+    expect(first.stateOf("templates:templates-1.json")?.state).toBe("outcome unknown");
+    const second = await run(core, withTemplates({ templateTypes: [TEMPLATE_31] }, records), first.map);
+    const step = second.stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("done");
+    expect(step?.message).toMatch(/set the type of template Schedule from DOCX to PDF, the type of its file/);
+  });
+
+  it("says that the target template already has the type of the file when the person removed the type change between runs", async () => {
+    let attaches = 0;
+    const core = fakeCore((method, path) => (method === "POST" && path.endsWith(":uploaddocument") && ++attaches === 1 ? json(500, {}) : undefined));
+    const records = templateRecord({ type: "DOCX" });
+    const first = await run(core, withTemplates({ templateTypes: [TEMPLATE_31] }, records));
+    const before = core.posts.length;
+    const second = await run(core, withTemplates({}, records), first.map);
+    expect(core.posts.slice(before).filter(({ path }) => path.startsWith("/documenttemplates") || path === "/fileuploads/upload")).toEqual([]);
+    const step = second.stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/already has the type PDF, the type of its file/);
+    expect(step?.message).not.toMatch(/needs the file extension/);
+  });
+
   it("refuses before the upload a file whose bytes do not match its size", async () => {
     const core = fakeCore();
     const { stateOf } = await run(core, withTemplates({}, templateRecord({ file: { ...TEMPLATE_31_BODY.file, size: 99 } })));

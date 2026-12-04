@@ -209,10 +209,12 @@ function BlockedGroups({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan"
   );
 }
 
-// Slice 10 Task 13: each template whose type the person set to that of its file, with a button that keeps the type of
-// the bundle. The template is then blocked again until the person leaves it out or sets the type.
+// Slice 10 Task 13: each kept template whose type the person set to that of its file, with a button that keeps the type
+// of the bundle. The template is then blocked again until the person leaves it out or sets the type.
 function TemplateTypes({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan" | "edits" | "onEdit">) {
-  const set = (plan.templateTypes ?? []).filter((offer) => offer.set);
+  // A template that is left out gets no write, so its change does not show (review of Task 13).
+  const leftOut = new Set(plan.leftOut.map(({ key }) => key));
+  const set = (plan.templateTypes ?? []).filter((offer) => offer.set && !leftOut.has(offer.key));
   if (set.length === 0) return null;
   return (
     <>

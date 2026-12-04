@@ -774,8 +774,9 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
         step.title = `Create ${plural(step.count, "template", "templates")}${from}`;
         step.after = { templates: names };
         {
-          const shownKeys = new Set(shown.map(({ key }) => key));
-          const typeNotes = templateTypes.filter(({ key, set }) => set && shownKeys.has(key)).map((offer) => TEMPLATE_TYPE_TEXT.plan(offer.name, offer));
+          // Only a kept template gets the change. A left-out step shows its members, so the check is on each unit.
+          const keptKeys = new Set(members.filter(({ key }) => !left.has(key)).map(({ key }) => key));
+          const typeNotes = templateTypes.filter(({ key, set }) => set && keptKeys.has(key)).map((offer) => TEMPLATE_TYPE_TEXT.plan(offer.name, offer));
           if (typeNotes.length > 0) step.notes = typeNotes;
         }
         break;

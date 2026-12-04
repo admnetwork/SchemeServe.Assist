@@ -114,6 +114,19 @@ describe("The import proposal", () => {
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ templateTypes: [] }));
   });
 
+  it("lists no type change for a template that the person left out", () => {
+    const edits = { ...NO_EDITS, leftOutUnits: [...BLOCKED_UNITS, TEMPLATE_KEY], templateTypes: [TEMPLATE_KEY] };
+    renderProposal(variantPlan({ records: docxTemplate }, () => RESOLVING, () => edits), edits);
+    expect(screen.queryByRole("list", { name: "Template types changed" })).toBeNull();
+    expect(screen.queryByText(/Import sets the type of template Schedule/)).toBeNull();
+  });
+
+  it("lists no type change when the person left out the template step", () => {
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, leftOutSteps: ["templates:templates-1.json"], templateTypes: [TEMPLATE_KEY] };
+    renderProposal(variantPlan({ records: docxTemplate }, () => RESOLVING, () => edits), edits);
+    expect(screen.queryByRole("list", { name: "Template types changed" })).toBeNull();
+  });
+
   it("shows a ready proposal, and says that Confirm writes nothing yet", () => {
     renderProposal(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS });
     expect(screen.getByText(/^Ready/)).toBeTruthy();
