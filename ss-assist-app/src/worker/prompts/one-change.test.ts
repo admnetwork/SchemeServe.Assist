@@ -71,6 +71,15 @@ describe("the rules for update-column", () => {
     }
   });
 
+  // Slice 2a Task 5, review R1: a request for a type that the parent does not permit still gets its change, so that
+  // Assist shows the blocking issue, as rules 23 and 26 do for an insurer.
+  it("asks for the update-column with a type that the parent does not permit, so that Assist shows a blocking issue", () => {
+    const rule30 = rules().split("\n").find((line) => line.startsWith("30. ")) ?? "";
+    expect(rule30).toContain(
+      'If the request asks for a column type that its parent does not permit, give "update-column" with that type. Assist then shows a blocking issue.',
+    );
+  });
+
   it("says what a Yes/No question or column is, and limits the matches to the scope of the request", () => {
     expect(rules()).toContain("A Yes/No question or column is a YesNo or YesNoDropDown, or a Radio or DropDown with exactly the options Yes and No.");
     expect(rules()).toMatch(/change every match in the scope of the request/);

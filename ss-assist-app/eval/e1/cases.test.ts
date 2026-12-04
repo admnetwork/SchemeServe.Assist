@@ -439,6 +439,18 @@ describe("the E1 cases", () => {
     }
   });
 
+  // Review O1: the any-order match pairs changes by target only. It does not rename free names or reorder duplicates.
+  // So an anyOrder list holds no two changes with one target, no free field, and no duplicate op.
+  it("gives each anyOrder case unique targets, no free field, and no duplicate op", () => {
+    for (const c of cases.filter((item) => item.anyOrder === true)) {
+      expect(c.free, c.id).toBeUndefined();
+      const changes = changesOf(c);
+      expect(changes.some((item) => item.op === "duplicate" || item.op === "add-question" || item.op === "add-page"), c.id).toBe(false);
+      const targets = changes.map((item) => JSON.stringify([item.op, "formName" in item ? item.formName : null, "column" in item ? item.column : null, "field" in item ? item.field : null]));
+      expect(new Set(targets).size, c.id).toBe(targets.length);
+    }
+  });
+
   // Task T3b: requests that are not a scheme edit, one case for each reason and two for a broker submission.
   it("has not-scheme-edit cases for each reason of the closed list", () => {
     const reasons = cases.filter((c) => c.kind === "not-scheme-edit").map((c) => (c.expected as { reason: string }).reason);
