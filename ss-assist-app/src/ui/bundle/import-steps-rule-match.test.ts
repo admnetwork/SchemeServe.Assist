@@ -5,7 +5,7 @@ import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
-import { addEntry, emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
+import { addDoneBatch, addEntry, emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
 import { existingTargetEntry, type TargetScheme } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
@@ -100,22 +100,22 @@ function fakeCore({ priorityOnCreate, more = [] }: { priorityOnCreate?: number; 
   return { api: createApiClient(opened.session, { fetch: fake.fetch }), posts };
 }
 
-function setup(edits: Partial<ImportEdits> = {}, map?: ImportMap) {
-  const review = reviewMappings(buildMappings(MANIFEST_RULES, RULES, TARGET), new Map(), TARGET);
+// `newScheme`: a later batch of slice 7, into the scheme that an earlier run created. The plan has no rule match.
+function setup(edits: Partial<ImportEdits> = {}, map?: ImportMap, newScheme = false, manifest: Manifest = MANIFEST_RULES) {
+  const review = reviewMappings(buildMappings(manifest, RULES, TARGET), new Map(), TARGET);
   const plan = buildImportPlan({
-    manifest: MANIFEST_RULES,
+    manifest,
     records: RULES,
     review,
     environment: "dev",
     targetInsurers: TARGET.insurers,
     settingsReadable: false,
     edits: { ...NO_EDITS, ...edits },
-    targetScheme: SCHEME,
-    ruleReads: new Map([[90048, EQUAL_ON_TARGET]]),
+    ...(newScheme ? { schemeInsurers: [7 + OFFSET] } : { targetScheme: SCHEME, ruleReads: new Map([[90048, EQUAL_ON_TARGET]]) }),
     ...(map ? { map } : {}),
   });
-  const proposal = importProposal(plan, { manifest: MANIFEST_RULES, accountId: 4471, sources: [], notRead: [] });
-  return { plan, proposal, review };
+  const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
+  return { plan, proposal, review, manifest };
 }
 
 async function run(core: ReturnType<typeof fakeCore>, built: ReturnType<typeof setup>, start?: ImportMap) {
@@ -124,7 +124,7 @@ async function run(core: ReturnType<typeof fakeCore>, built: ReturnType<typeof s
     writes: core.api,
     reads: core.api,
     plan: built.plan,
-    manifest: MANIFEST_RULES,
+    manifest: built.manifest,
     records: RULES,
     review: built.review,
     target: { insurers: TARGET.insurers, lookups: TARGET.lookups },
@@ -242,5 +242,38 @@ describe("importRuns: a rule of the import map with a priority that the person s
     const { result } = await run(core, setup({}, map), map);
     expect(result.steps.map(({ state }) => state)).toEqual(["failed"]);
     expect(result.steps[0].message).toContain(STEP_TEXT.ruleDiffers(["Rule 49 (id 70500)"]));
+  });
+
+  // Re-review: the priority-only pass applies only when the plan has a rule match and the person set no priority.
+  it("fails when Core did not keep the priority that the person set in this session", async () => {
+    const core = fakeCore({ more: [held()] });
+    const map = startMap();
+    const built = setup({ rulePriorities: { [key(49)]: 9 } }, map);
+    expect(built.plan.ruleMatch?.setByYou).toEqual([key(49)]);
+    const { result } = await run(core, built, map);
+    expect(result.steps.map(({ state }) => state)).toEqual(["failed"]);
+    expect(result.steps[0].message).toContain(STEP_TEXT.ruleDiffers(["Rule 49 (id 70500)"]));
+    expect(result.steps[0].message ?? "").not.toContain("is in the import map with priority");
+  });
+
+  it("does not change the new-scheme path: another priority on a rule of the import map fails", async () => {
+    const core = fakeCore({ more: [held()] });
+    // A later batch of slice 7: an earlier run created the scheme and finished rules-0.json.
+    const manifest: Manifest = {
+      ...MANIFEST_RULES,
+      units: [{ kind: "rule", sourceId: 47, batch: "rules-0.json" }, ...MANIFEST_RULES.units],
+      batches: [{ file: "rules-0.json", kinds: [], unitCount: 1, bytes: 1, sha256: "c".repeat(64), dependsOn: [] }, ...MANIFEST_RULES.batches],
+    };
+    let map = addEntry(emptyImportMap(MANIFEST_RULES.bundleId, "dev"), { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: TARGET_SCHEME_ID, how: "created" });
+    map = addEntry(map, { key: mappingKey("rule", 49), idKind: "rule", sourceId: 49, name: "Rule 49", targetId: 70500, how: "created" });
+    map = addDoneBatch(map, { file: "rules-0.json", sha256: "c".repeat(64) });
+    // Rule 48 is left out: the fake target has a rule of its content, which a new-scheme run takes as a lost create.
+    const built = setup({ leftOutUnits: [key(48)] }, map, true, manifest);
+    expect(built.plan.ruleMatch).toBeUndefined();
+    expect(built.plan.later?.existing).toBeUndefined();
+    const { result } = await run(core, built, map);
+    expect(result.steps.map(({ state }) => state)).toEqual(["failed"]);
+    expect(result.steps[0].message).toContain(STEP_TEXT.ruleDiffers(["Rule 49 (id 70500)"]));
+    expect(result.steps[0].message ?? "").not.toContain("is in the import map with priority");
   });
 });
