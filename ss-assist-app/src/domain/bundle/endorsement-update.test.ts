@@ -3,6 +3,7 @@ import { MANIFEST, OFFSET, RECORDS, TARGET } from "../../../test/import-plan";
 import { TARGET_SCHEME } from "../../../test/target-scheme";
 import {
   ENDORSEMENT_UPDATE_TEXT,
+  emptyAfterFields,
   endorsementChanges,
   endorsementMatchesOf,
   endorsementOpenOf,
@@ -248,5 +249,15 @@ describe("importMapTarget", () => {
     expect(importMapTarget(map, "other", "dev")(mappingKey("insurer", 9))).toBeUndefined();
     expect(importMapTarget(map, MANIFEST.bundleId, "labs")(mappingKey("insurer", 9))).toBeUndefined();
     expect(importMapTarget(undefined, MANIFEST.bundleId, "dev")(mappingKey("insurer", 9))).toBeUndefined();
+  });
+});
+
+// The .NET white space rule of [Required] (question-set/blank.ts): an update to a body of only U+0085 is empty too.
+describe("emptyAfterFields: the .NET white space rule", () => {
+  it("names a field whose new value is only .NET white space", () => {
+    expect(emptyAfterFields({ changes: [{ field: "body", before: "Old", after: "\u0085" }] })).toEqual(["body"]);
+    expect(emptyAfterFields({ changes: [{ field: "title", before: "Old", after: "  " }] })).toEqual(["title"]);
+    expect(emptyAfterFields({ changes: [{ field: "body", before: "Old", after: "﻿" }] })).toEqual([]);
+    expect(emptyAfterFields({ changes: [{ field: "body", before: "Old", after: null }] })).toEqual(["body"]);
   });
 });
