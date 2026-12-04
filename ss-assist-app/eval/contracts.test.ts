@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { curatedContext } from "../src/domain/change/context";
+import { curatedContext, previousProposal } from "../src/domain/change/context";
+import { parseOneChange, type OneChange } from "../src/domain/change/one-change";
+import type { E1Case } from "./e1/score";
+import e1CasesJson from "./e1/cases.json";
 import type { DataLookup } from "../src/domain/change/lookups";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import { RULES_REQUEST_CONTEXT_KEYS, readRulesRequestContext } from "../src/domain/rules/request-context";
@@ -52,6 +55,30 @@ describe("E1 fixture and the act route", () => {
     const context = curatedContext(parsed.set, e1LookupsJson as DataLookup[], request, { status: "loaded", list: e1InsurersJson }, { status: "loaded", list: e1AccountInsurersJson });
     const bytes = new TextEncoder().encode(JSON.stringify({ task: "scheme-edit", request, context })).length;
     expect(bytes).toBe(E1_BODY_BYTES);
+    expect(bytes).toBeLessThan(MAX_BODY_BYTES / 100);
+  });
+});
+
+describe("E1 follow-up case and the act route", () => {
+  // The size of the act body of the follow-up case e1-followup-01, with the record of the previous proposal (slice 2a
+  // Task 9). The record adds the previous request, the changed names, and the coverage list.
+  const E1_FOLLOW_UP_BODY_BYTES = 0;
+
+  it("records the size of the act body with the record of the previous proposal, which is far below the limit", () => {
+    const parsed = parseQuestionSet(e1SetJson);
+    if (!parsed.ok) throw new Error("The E1 question set does not parse.");
+    const followUp = (e1CasesJson as E1Case[]).find((c) => c.previous !== undefined);
+    if (followUp?.previous === undefined) throw new Error("The E1 cases have no follow-up case.");
+    const changes = followUp.previous.changes.map((item): OneChange => {
+      const change = parseOneChange(item);
+      if (!change.ok) throw new Error("A previous change does not parse.");
+      return change.change;
+    });
+    const previous = previousProposal(parsed.set, followUp.previous.request, changes);
+    const request = followUp.request;
+    const context = curatedContext(parsed.set, e1LookupsJson as DataLookup[], request, { status: "loaded", list: e1InsurersJson }, { status: "loaded", list: e1AccountInsurersJson });
+    const bytes = new TextEncoder().encode(JSON.stringify({ task: "scheme-edit", request, context, previous })).length;
+    expect(bytes).toBe(E1_FOLLOW_UP_BODY_BYTES);
     expect(bytes).toBeLessThan(MAX_BODY_BYTES / 100);
   });
 });

@@ -2,14 +2,14 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeAi, choicesReply, clefChoiceReply, platformError, responseReply, type FakeAiStep } from "../../../test/fake-ai";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { validSet } from "../../../test/question-set-builder";
-import { curatedContext, type CuratedContext } from "../../domain/change/context";
+import { curatedContext, PREVIOUS_LIMITS, type CuratedContext, type PreviousProposal } from "../../domain/change/context";
 import type { DataLookup } from "../../domain/change/lookups";
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import type { Proposal } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
 import { validateProposal } from "../../domain/validate-proposal";
 import worker, { type Env } from "../index";
-import { oneChangeFixedPart } from "../prompts/one-change";
+import { oneChangeFixedPart, oneChangeMessages } from "../prompts/one-change";
 import { rulesRequestFixedPart } from "../prompts/rules-request";
 import { NOT_UNDERSTOOD_REASON_MAX } from "../../domain/rules/view-request";
 import { VIEW_REQUEST_SCHEMA } from "../../domain/rules/view-request-schema";
@@ -636,6 +636,72 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     const response = await worker.fetch(post(DEV, { raw: editBody({ context }) }), env);
     expect(response.status).toBe(200);
     expect(ai.calls).toHaveLength(1);
+  });
+});
+
+// The record of the previous proposal (slice 2a Task 9). It holds names only. The Worker reads it strictly: it refuses
+// an unknown key and a value above a limit, and never cuts a value. All names are synthetic.
+describe("POST /apps/assist/api/act, task scheme-edit with the previous proposal", () => {
+  const PREVIOUS: PreviousProposal = {
+    request: "Change all Yes/No to Text",
+    changed: ["HasAlarm"],
+    coverage: [
+      { level: "question", question: "HasAlarm", column: null, pageId: "Page1", covered: true },
+      { level: "column", question: "Premises", column: "Sprinklers", pageId: "Page1", covered: false },
+    ],
+  };
+  const FOLLOW_UP = "You missed the ones on page Page1.";
+
+  it("sends the previous proposal to the model before the request", async () => {
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
+    const response = await worker.fetch(post(DEV, { raw: editBody({ request: FOLLOW_UP, previous: PREVIOUS }) }), env);
+    expect(response.status).toBe(200);
+    const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
+    expect(messages).toEqual(oneChangeMessages(editContext(), FOLLOW_UP, PREVIOUS));
+    expect(messages[1]!.content).toContain(`${JSON.stringify(PREVIOUS)}\n\nThe request:\n${FOLLOW_UP}`);
+  });
+
+  it("sends no previous proposal text when the body has none", async () => {
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
+    await worker.fetch(post(DEV, { raw: editBody() }), env);
+    const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
+    expect(messages).toEqual(oneChangeMessages(editContext(), EDIT_REQUEST));
+    expect(messages[1]!.content).not.toContain("previous proposal");
+  });
+
+  it("takes a previous request of 20,000 characters, the limit of the request itself, whole", async () => {
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
+    const previous = { ...PREVIOUS, request: "r".repeat(20_000) };
+    const response = await worker.fetch(post(DEV, { raw: editBody({ previous }) }), env);
+    expect(response.status).toBe(200);
+    expect((ai.calls[0]!.inputs.messages as { content: string }[])[1]!.content).toContain(JSON.stringify(previous));
+  });
+
+  const entry = PREVIOUS.coverage[0]!;
+  it.each<[string, unknown]>([
+    ["a previous proposal that is not an object", "HasAlarm"],
+    ["a previous proposal that is null", null],
+    ["answers in the previous proposal", { ...PREVIOUS, answers: { HasAlarm: "Yes" } }],
+    ["a case id in the previous proposal", { ...PREVIOUS, caseId: 991 }],
+    ["a client in a coverage entry", { ...PREVIOUS, coverage: [{ ...entry, client: "Synthetic client" }] }],
+    ["a changed name that is an object", { ...PREVIOUS, changed: [{ formName: "HasAlarm" }] }],
+    ["a previous request longer than 20,000 characters", { ...PREVIOUS, request: "r".repeat(20_001) }],
+    ["a changed name longer than the limit", { ...PREVIOUS, changed: ["N".repeat(PREVIOUS_LIMITS.nameChars + 1)] }],
+    ["more changed names than the limit", { ...PREVIOUS, changed: Array.from({ length: PREVIOUS_LIMITS.names + 1 }, () => "HasAlarm") }],
+    ["more coverage entries than the limit", { ...PREVIOUS, coverage: Array.from({ length: PREVIOUS_LIMITS.coverage + 1 }, () => entry) }],
+  ])("gives 400 with a message for %s, and calls no model", async (_name, previous) => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw: editBody({ previous }) }), env);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: string; message: string };
+    expect(body).toEqual({ error: "bad_request", message: expect.stringMatching(/^previous/) });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("names previous in the message for an unknown top-level key", async () => {
+    const { env } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw: editBody({ extra: 1 }) }), env);
+    expect(await response.json()).toEqual({ error: "bad_request", message: "The scheme-edit body can hold only task, request, context, and previous." });
   });
 });
 

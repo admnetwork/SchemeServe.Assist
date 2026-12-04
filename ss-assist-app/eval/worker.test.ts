@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { contextLookups } from "../src/domain/change/context";
+import { contextLookups, previousProposal, type PreviousProposal } from "../src/domain/change/context";
+import { parseOneChange, type OneChange } from "../src/domain/change/one-change";
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups";
 import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
@@ -154,6 +155,49 @@ describe("eval worker, POST /e1", () => {
     const { env, ai } = makeEnv([]);
     expect((await worker.fetch(new Request(`${BASE}/e1`), env)).status).toBe(405);
     expect((await worker.fetch(post({ caseId: first.id, method: "json" }, "/act"), env)).status).toBe(404);
+    expect(ai.calls).toHaveLength(0);
+  });
+});
+
+// Slice 2a Task 9: a follow-up case needs the record of the previous proposal in the body, read as the act route reads
+// it. Another case must not have one.
+describe("eval worker, POST /e1 with a follow-up case", () => {
+  const followUp = cases.find((c) => c.previous !== undefined) as E1Case;
+  function previous(): PreviousProposal {
+    const changes = followUp.previous!.changes.map((item): OneChange => {
+      const parsed = parseOneChange(item);
+      if (!parsed.ok) throw new Error("A previous change does not parse.");
+      return parsed.change;
+    });
+    return previousProposal(parsedSet(), followUp.previous!.request, changes);
+  }
+
+  it("sends the record of the previous proposal before the request, with the messages of the act route", async () => {
+    const { env, ai } = makeEnv([{ reply: choicesReply(JSON.stringify({ changes: followUp.expected })) }]);
+    const { status } = await call(env, post({ caseId: followUp.id, method: "json", previous: previous() }));
+    expect(status).toBe(200);
+    const messages = ai.calls[0]?.inputs.messages as { role: string; content: string }[];
+    expect(messages).toEqual(e1Messages(parsedSet(), lookupsJson as DataLookup[], followUp.request, insurers, accountInsurers, previous()));
+    expect(messages[1]?.content).toContain(JSON.stringify(previous()));
+  });
+
+  it.each<[string, () => Record<string, unknown>]>([
+    ["a follow-up case with no previous proposal", () => ({ caseId: followUp.id, method: "json" })],
+    ["a previous proposal on a case that is not a follow-up", () => ({ caseId: first.id, method: "json", previous: previous() })],
+    ["a previous proposal with an extra key", () => ({ caseId: followUp.id, method: "json", previous: { ...previous(), answers: {} } })],
+    ["a previous proposal that is not an object", () => ({ caseId: followUp.id, method: "json", previous: "FireAlarm" })],
+  ])("answers 400 for %s and calls no model", async (_name, body) => {
+    const { env, ai } = makeEnv([]);
+    const result = await call(env, post(body()));
+    expect(result.status).toBe(400);
+    expect(ai.calls).toHaveLength(0);
+  });
+
+  it("refuses a previous proposal on /e5", async () => {
+    const { env, ai } = makeEnv([]);
+    const e5 = (e5CasesJson as E5Case[])[0]!;
+    const result = await call(env, post({ caseId: e5.id, method: "json", previous: previous() }, "/e5"));
+    expect(result.status).toBe(400);
     expect(ai.calls).toHaveLength(0);
   });
 });

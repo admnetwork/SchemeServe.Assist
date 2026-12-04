@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { previousProposal } from "../src/domain/change/context";
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
+import { parseOneChange, type OneChange } from "../src/domain/change/one-change";
 import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
 import { buildNameIndex } from "../src/domain/question-set/names";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
@@ -141,6 +143,27 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     expect(strictOn).toMatchObject({ method: "tools", strict: true });
     expect(lines.find((line) => line.configuration === "response_format:strict-off")).toMatchObject({ method: "response_format", strict: false });
     expect(lines.find((line) => line.configuration === "json")).toMatchObject({ method: "json", strict: null });
+  });
+
+  // Slice 2a Task 9: the runner sends the record of the previous proposal for a follow-up case, as the browser does.
+  it("sends the record of the previous proposal for a follow-up case, built from the case, and none for another case", async () => {
+    const followUp = cases.find((c) => c.previous !== undefined) as E1Case;
+    const other = cases[0] as E1Case;
+    const json = configuration("json");
+    const run = harness(correctSteps([json], [followUp, other]));
+    const options = run.options({ configurations: [json], cases: [followUp, other] });
+    const bodies: unknown[] = [];
+    await runE1({ ...options, fetch: (url, init) => (bodies.push(JSON.parse(String(init.body))), options.fetch(url, init)) });
+    const changes = followUp.previous!.changes.map((item): OneChange => {
+      const parsed = parseOneChange(item);
+      if (!parsed.ok) throw new Error("A previous change does not parse.");
+      return parsed.change;
+    });
+    expect(bodies).toEqual([
+      { caseId: followUp.id, method: "json", previous: previousProposal(set, followUp.previous!.request, changes) },
+      { caseId: other.id, method: "json" },
+    ]);
+    expect(run.ai.calls).toHaveLength(2);
   });
 
   it("sends the strict setting of each configuration to the model", async () => {

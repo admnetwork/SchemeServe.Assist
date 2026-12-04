@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contextInsurance, contextLookups, curatedContext } from "../src/domain/change/context";
+import { contextInsurance, contextLookups, curatedContext, type PreviousProposal } from "../src/domain/change/context";
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups";
 import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
@@ -106,6 +106,15 @@ describe("e1Messages", () => {
     const request = "Change the text of YearBuilt.";
     expect(shortlistLookups(lookups, request).sent).toBe(0);
     expect(e1Messages(set, lookups, request, insurers, accountInsurers)[1]?.content).toContain("\n[]\n");
+  });
+
+  // Slice 2a Task 9: a follow-up case sends the record of the previous proposal, as the act route does.
+  it("sends the record of the previous proposal of a follow-up case with the messages of the act route", () => {
+    const request = "You missed the ones on page PagePremises.";
+    const previous: PreviousProposal = { request: "Change all Yes/No questions to Text.", changed: ["FireAlarm"], coverage: [] };
+    expect(e1Messages(set, lookups, request, insurers, accountInsurers, previous)).toEqual(
+      oneChangeMessages(curatedContext(set, lookups, request, insurers, accountInsurers), request, previous),
+    );
   });
 
   it("keeps the same prefix for each request, so cached input applies", () => {

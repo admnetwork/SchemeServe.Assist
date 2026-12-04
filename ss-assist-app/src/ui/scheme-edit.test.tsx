@@ -709,6 +709,43 @@ describe("the coverage of a request kind", () => {
     expect(coverage.queryByRole("list", { name: "Covered" })).toBeNull();
   });
 
+  // Slice 2a Task 9: the next request on the same scheme carries the record of the previous proposal, names only. It
+  // stays in memory: nothing goes to browser storage.
+  it("sends the record of the previous proposal with the next request on the same scheme, names only", async () => {
+    const api = await start(coverageRoutes([toText("HasAlarm"), toText("HasSafe")]));
+    await openScheme();
+    await request(YES_NO_REQUEST);
+    await proposal2(YES_NO_REQUEST);
+    const followUp = "You missed the ones on page Page1.";
+    await request(followUp);
+    await waitFor(() => expect(actCalls(api)).toHaveLength(2));
+
+    const [one, two] = actCalls(api).map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+    expect(Object.keys(one!).sort()).toEqual(["context", "request", "task"]);
+    expect(Object.keys(two!).sort()).toEqual(["context", "previous", "request", "task"]);
+    expect(two!.request).toBe(followUp);
+    expect(two!.previous).toEqual({
+      request: YES_NO_REQUEST,
+      changed: ["HasAlarm", "HasSafe"],
+      coverage: [
+        { level: "question", question: "HasAlarm", column: null, pageId: "Page1", covered: true },
+        { level: "question", question: "HasSafe", column: null, pageId: "Page1", covered: true },
+        { level: "column", question: "StockItems", column: "Description", pageId: "Page1", covered: false },
+        { level: "column", question: "Premises", column: "Sprinklers", pageId: "Page1", covered: false },
+      ],
+    });
+    expect(storedValues().join("\n")).not.toContain("HasAlarm");
+    expect(setItem.mock.calls.flat().join("\n")).not.toContain(YES_NO_REQUEST);
+  });
+
+  it("sends no previous proposal with the first request on a scheme", async () => {
+    const api = await start(coverageRoutes([toText("HasAlarm")]));
+    await openScheme();
+    await request();
+    await proposal2();
+    expect(Object.keys(JSON.parse(String(actCalls(api)[0]!.init.body)) as object).sort()).toEqual(["context", "request", "task"]);
+  });
+
   it("gives no coverage section for a request with no kind", async () => {
     await start(coverageRoutes([toText("HasAlarm")]));
     await openScheme();

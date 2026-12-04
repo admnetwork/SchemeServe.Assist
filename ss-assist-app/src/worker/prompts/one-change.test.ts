@@ -253,3 +253,47 @@ describe("the rule for a request that is not a scheme edit", () => {
     expect(rules()).toMatch(/only change in the list/i);
   });
 });
+
+// Slice 2a Task 9: the record of the previous proposal on the same scheme. A follow-up request, such as "you missed the
+// ones on page MP", refers to the previous request. The model proposes only the changes that are still missing.
+describe("the previous proposal", () => {
+  const rule = () => {
+    const fixed = oneChangeFixedPart();
+    return fixed.split("\n").find((line) => line.startsWith("32. ")) ?? "";
+  };
+  const PREVIOUS = {
+    request: "Change all Yes/No to Text",
+    changed: ["HasAlarm"],
+    coverage: [
+      { level: "question" as const, question: "HasAlarm", column: null, pageId: "Page1", covered: true },
+      { level: "column" as const, question: "StockItems", column: "Description", pageId: "Page1", covered: false },
+    ],
+  };
+
+  it("has a rule that says how to use the previous proposal for a follow-up request", () => {
+    expect(rule()).toContain("previous proposal");
+    expect(rule()).toContain('"you missed the ones on page');
+    expect(rule()).toMatch(/refers to the previous request/);
+    expect(rule()).toMatch(/only the changes that are still missing/);
+    expect(rule()).toMatch(/"covered": false/);
+    expect(rule()).toMatch(/Never repeat a change/);
+    expect(rule()).toMatch(/does not refer to the previous proposal, ignore it/);
+  });
+
+  it("keeps the rule for a JSON reply only as the last rule", () => {
+    const lines = oneChangeFixedPart().split("\n").filter((line) => /^\d+\. /.test(line));
+    expect(lines.at(-1)).toBe("33. Reply with the JSON object only. Do not add text before or after it.");
+  });
+
+  it("puts the previous proposal after the shortlist and before the request, and keeps the prefix of the set", () => {
+    const request = "You missed the ones on page Page1.";
+    const context = curatedContext(validSet(), LOOKUPS, request, INSURERS, ACCOUNT);
+    const without = oneChangeMessages(context, request);
+    const withPrevious = oneChangeMessages(context, request, PREVIOUS);
+    expect(withPrevious[0]).toEqual(without[0]);
+    const before = (without[1]?.content ?? "").slice(0, (without[1]?.content ?? "").lastIndexOf("The request:\n"));
+    expect(withPrevious[1]?.content).toBe(
+      `${before}The previous proposal on this scheme, as names only (rule 32):\n${JSON.stringify(PREVIOUS)}\n\nThe request:\n${request}`,
+    );
+  });
+});
