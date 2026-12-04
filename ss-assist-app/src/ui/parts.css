@@ -188,6 +188,42 @@ button.session-chip:focus-visible {
   color: var(--muted);
 }
 
+/* Coverage of a request kind */
+.coverage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.coverage__title,
+.coverage__label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.coverage__list,
+.coverage__items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coverage__page-name {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.coverage__items {
+  padding-left: 12px;
+  overflow-wrap: anywhere;
+}
+
 /* Evidence */
 .evidence-list,
 .issue-list,

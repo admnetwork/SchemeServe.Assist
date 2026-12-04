@@ -3,6 +3,7 @@ import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { curatedContext, type CuratedContext } from "../domain/change/context";
+import { planCoverage, type CoverageStatement } from "../domain/change/coverage";
 import { notSchemeEditAlone, parseOneChange, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
 import type { Issue, Method, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
@@ -178,6 +179,8 @@ type Queue = {
   base: OpenBase;
   next?: OpenBase;
   saving: boolean;
+  // The coverage of the request kind, for each later proposal of the request.
+  coverage?: CoverageStatement;
 };
 
 // What one proposal of a scheme edit needs to be built and shown.
@@ -196,6 +199,9 @@ type Present = {
   rest: OneChange[];
   // False when the change before this one needed no save, so this change uses the same set.
   afterSave: boolean;
+  // The coverage of the request kind. Code finds it once for each request, from the set that the request read and
+  // every change of the reply. Absent when the request names no kind.
+  coverage?: CoverageStatement;
 };
 
 type SchemeEditOptions = {
@@ -290,8 +296,17 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const id = `scheme-edit-${identity.revision}-${nextId.current++}`;
       const reply = { change, model: input.model, durationMs: input.durationMs, issues: input.issues };
       const order = of > 1 ? { n, of, afterSave: input.afterSave } : undefined;
-      const built = buildSchemeEditProposal({ id, identity, request: input.request, base, context: input.context, reply, order });
-      const { contextNotes, plain, newSet } = built;
+      const built = buildSchemeEditProposal({
+        id,
+        identity,
+        request: input.request,
+        base,
+        context: input.context,
+        reply,
+        order,
+        ...(input.coverage ? { coverage: input.coverage } : {}),
+      });
+      const { contextNotes, plain, newSet, coverage } = built;
       // A proposal outside the contract never shows as a proposal.
       const shape = validateProposal(built.proposal).find((issue) => issue.id === "validate:shape");
       if (shape) {
@@ -321,6 +336,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         scheme: used.scheme,
         contextNotes,
         plain,
+        ...(coverage ? { coverage } : {}),
       });
       if (number === undefined) {
         stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);
@@ -350,6 +366,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         proposal: number,
         base: used,
         saving: false,
+        ...(input.coverage ? { coverage: input.coverage } : {}),
       });
       return undefined;
     },
@@ -450,6 +467,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         base = withLookups(openBase, read, identity.environment, reads.insurers, reads.accountInsurers);
       }
 
+      // Code finds the matches of the request kind in the set that the request read, and compares them with every
+      // change of the reply. The model text never sets the match list.
+      const coverage = planCoverage(base.set, text, changes);
       // Proposal 1 holds change 1 on the open base. The other changes wait for its save.
       present({
         request: text,
@@ -464,6 +484,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         of: changes.length,
         rest: changes.slice(1),
         afterSave: true,
+        ...(coverage ? { coverage } : {}),
       });
     },
     [session, fetch, openBase, isOpenBase, begin, stop, say, setDraft, present],
@@ -604,6 +625,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         of,
         rest,
         afterSave: true,
+        ...(queue.coverage ? { coverage: queue.coverage } : {}),
       });
     },
     [session, isOpenBase, baseReason, say, present],

@@ -1,6 +1,7 @@
 import type { SessionIdentity } from "../client/session";
 import { applyChange } from "../domain/change/apply";
 import type { CuratedContext } from "../domain/change/context";
+import { kindLabel, type CoverageEntry, type CoverageStatement } from "../domain/change/coverage";
 import { diffSets, type DiffEntry } from "../domain/change/diff";
 import { addedInsurer, type InsurerList, type SchemeInsurer } from "../domain/change/insurers";
 import { lookupIds, type DataLookup } from "../domain/change/lookups";
@@ -9,7 +10,7 @@ import { pageLabel } from "../domain/checks/plain-words";
 import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks";
 import type { CheckResult } from "../domain/checks/types";
 import { ENVIRONMENTS } from "../domain/environments";
-import type { Destination, Evidence, Issue, Proposal, RecordValues, Source, Step } from "../domain/proposal";
+import type { Coverage, Destination, Evidence, Issue, Proposal, RecordValues, Source, Step } from "../domain/proposal";
 import type { InsurerCheck } from "./save-step";
 import { buildNameIndex, formNames } from "../domain/question-set/names";
 import type { QuestionSet } from "../domain/question-set/types";
@@ -18,7 +19,7 @@ import { removeEffects } from "../domain/change/remove-effects";
 import { orderNote } from "./change-order";
 import { problemText } from "./change-problems";
 import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
-import { NO_INSURER } from "./plain-values";
+import { NO_INSURER, pageName, questionName } from "./plain-values";
 import type { OpenSchemeRef } from "./useLoop";
 
 // The proposal of a scheme edit. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop" and "Contracts".
@@ -194,6 +195,9 @@ export type SchemeEditInput = {
   // follow, or that this is the last one. A later proposal also names its place in its title. afterSave is false when
   // the change before it needed no save. Absent for a reply with one change.
   order?: { n: number; of: number; afterSave?: boolean };
+  // The coverage of the request kind, from planCoverage on the set that the request read and every change of the
+  // reply. Absent when the request names no kind. Each proposal of one request gets the same statement.
+  coverage?: CoverageStatement;
 };
 
 // The plain words of the proposal for the view with Debug off. The proposal contract has no field for them.
@@ -206,7 +210,15 @@ export type PlainEdit = { change: PlainChange; modelReason?: string; publishRequ
 // The proposal, the plain lines for part 1, and the plain words for parts 2 and 3. The proposal contract has no field
 // for them. newSet is the set that step 1 saves. It is present only when the proposal has steps. It stays in memory only.
 // insurerCheck is the record check after Publish, for a risk group insurer change with steps.
-export type SchemeEdit = { proposal: Proposal; contextNotes: string[]; plain?: PlainEdit; newSet?: QuestionSet; insurerCheck?: InsurerCheck };
+// coverage is the coverage of the request kind in plain words, present only when the request names a kind.
+export type SchemeEdit = { proposal: Proposal; contextNotes: string[]; plain?: PlainEdit; newSet?: QuestionSet; insurerCheck?: InsurerCheck; coverage?: PlainCoverage };
+
+// One match of the coverage in plain words. name is the question form name or the "<question>_<column>" name.
+export type PlainCoverageItem = { name: string; text: string; reason?: string };
+export type PlainCoverageGroup = { page: string; items: PlainCoverageItem[] };
+// The coverage of the request kind for the view: a summary line, then the covered matches and the matches that are
+// not covered, each by page, in the order of the set.
+export type PlainCoverage = { summary: string; covered: PlainCoverageGroup[]; notCovered: PlainCoverageGroup[] };
 
 // True when the step runs at Confirm: it is included, and the person did not leave it out. A publish step that the
 // change requires stays included, whatever the include control holds.
@@ -418,6 +430,46 @@ function act(input: SchemeEditInput): Act {
   return { evidence, issues, checks, steps: steps(input, applied.set, values, checks), plain, newSet: applied.set, ...(insurerCheck ? { insurerCheck } : {}) };
 }
 
+function countOf(value: number, one: string, many: string): string {
+  return `${value} ${value === 1 ? one : many}`;
+}
+
+// "Yes/No: 2 questions and 1 column match. The planned changes cover 2 of 3." The page names come from the set that
+// the request read.
+function coverageView(statement: CoverageStatement, set: QuestionSet): { plain: PlainCoverage; units: Coverage[] } {
+  const label = statement.kinds.map(kindLabel).join(", ");
+  const { entries } = statement;
+  const pageOf = (entry: CoverageEntry) => pageName(set.questionPages[entry.pageIndex], set.questionPages);
+  const textOf = (entry: CoverageEntry): string => {
+    const question = set.questionPages[entry.pageIndex]?.questions.find((item) => item.formName === entry.question);
+    if (entry.level === "question") return `Question ${questionName(question, entry.question)}`;
+    const column = question?.columns.find((item) => item.formName === entry.column);
+    const shown = column?.text?.trim() ? column.text.trim() : entry.column;
+    return `Column ${shown} of ${entry.question} (${entry.name})`;
+  };
+  const groups = (covered: boolean): PlainCoverageGroup[] => {
+    const byPage = new Map<number, PlainCoverageGroup>();
+    for (const entry of entries.filter((item) => item.covered === covered)) {
+      let group = byPage.get(entry.pageIndex);
+      if (!group) {
+        group = { page: pageOf(entry), items: [] };
+        byPage.set(entry.pageIndex, group);
+      }
+      group.items.push({ name: entry.name, text: textOf(entry), ...(entry.reason === undefined ? {} : { reason: entry.reason }) });
+    }
+    return [...byPage.values()];
+  };
+  const questions = entries.filter((entry) => entry.level === "question").length;
+  const columns = entries.length - questions;
+  const covered = entries.filter((entry) => entry.covered).length;
+  const summary =
+    entries.length === 0
+      ? `${label}: no question or column in the set matches.`
+      : `${label}: ${countOf(questions, "question", "questions")} and ${countOf(columns, "column", "columns")} match. The planned changes cover ${covered} of ${entries.length}.`;
+  const units = entries.map((entry): Coverage => ({ unit: `${pageOf(entry)}: ${entry.name}`, covered: entry.covered, ...(entry.reason === undefined ? {} : { reason: entry.reason }) }));
+  return { plain: { summary, covered: groups(true), notCovered: groups(false) }, units };
+}
+
 // Build the proposal of one scheme edit. It never calls the network. The caller validates the proposal.
 export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
   const { base, reply, identity, context } = input;
@@ -426,6 +478,8 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
   const note = order ? orderNote(order.n, order.of, order.afterSave) : undefined;
   const suffix = order && order.n > 1 ? ` (change ${order.n} of ${order.of})` : "";
   const issues = note ? [...result.issues, note] : result.issues;
+  // The coverage comes from code only: the set that the request read and the changes of the reply. No model text.
+  const coverage = input.coverage ? coverageView(input.coverage, base.set) : undefined;
   const proposal: Proposal = {
     id: input.id,
     title: titleOf(input.request, suffix),
@@ -434,7 +488,7 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
     context: { sources: base.sources, notRead: base.notRead },
     action: {
       method: { kind: "model", model: reply.model, task: "scheme-edit", durationMs: reply.durationMs },
-      coverage: [],
+      coverage: coverage?.units ?? [],
       evidence: result.evidence,
       questions: [],
       issues,
@@ -451,5 +505,6 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
     ...(result.plain ? { plain: result.plain } : {}),
     ...(result.newSet ? { newSet: result.newSet } : {}),
     ...(result.insurerCheck ? { insurerCheck: result.insurerCheck } : {}),
+    ...(coverage ? { coverage: coverage.plain } : {}),
   };
 }

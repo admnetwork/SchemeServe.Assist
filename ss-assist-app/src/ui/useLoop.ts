@@ -5,7 +5,7 @@ import { StaleSessionError, type Session } from "../client/session";
 import type { Issue, Method, Proposal, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
-import type { PlainEdit } from "./scheme-edit-proposal";
+import type { PlainCoverage, PlainEdit } from "./scheme-edit-proposal";
 
 // The echo loop of slice 0. The state lives in memory only. Nothing here writes to browser storage.
 // Workspace mounts the composer again when the width crosses 1100, so the draft lives here and not in the composer.
@@ -59,6 +59,8 @@ export type SessionProposal = {
   contextNotes?: string[];
   // The plain words of a scheme edit for parts 2 to 4. In memory only.
   plain?: PlainEdit;
+  // The coverage of the request kind of a scheme edit, in plain words. In memory only.
+  coverage?: PlainCoverage;
 };
 
 // The open scheme of an open-scheme proposal, or of the open that a scheme edit used. insurerIds holds the insurers list of the scheme record

@@ -887,6 +887,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         onReadPublished={onReadPublished}
         waitReason={waitReason}
         plain={shown.plain}
+        coverage={shown.coverage}
         fieldLabel={fieldLabel}
       />
     );

@@ -11,7 +11,7 @@ import { ConfirmBox, type ConfirmState, type PublishInBox } from "./parts/Confir
 import { IssueRow } from "./parts/IssueRow";
 import { MethodBadge } from "./parts/MethodBadge";
 import { StepDiff, Value } from "./StepDiff";
-import { isStepIncluded, type PlainEdit } from "./scheme-edit-proposal";
+import { isStepIncluded, type PlainCoverage, type PlainCoverageGroup, type PlainEdit } from "./scheme-edit-proposal";
 import { insurerLabel } from "./plain-values";
 import { changeCount } from "./plain-change";
 import {
@@ -57,6 +57,8 @@ type ProposalViewProps = {
   // The plain words of a scheme edit. With them and Debug off, the view shows the change in plain words, as design
   // A02 does, and keeps the model reply, the raw diff, and the targets for Debug.
   plain?: PlainEdit;
+  // The coverage of the request kind of a scheme edit. Absent when the request names no kind.
+  coverage?: PlainCoverage;
   // The plain label of a read-back field. Only a scheme edit gives one.
   fieldLabel?: (field: string) => string;
   // What the write does, in the Confirm box. A status change gives it (artboards C04 and C05).
@@ -348,6 +350,7 @@ export function ProposalView({
   onReadPublished,
   waitReason,
   plain,
+  coverage,
   fieldLabel,
   confirmText,
   consequences,
@@ -461,6 +464,7 @@ export function ProposalView({
       <Part n={2} title="Action" subtitle="how the change was produced">
         <MethodBadge method={proposal.action.method} detail={checks ? checkSummary(checks) : undefined} />
         {checks && <CheckList results={checks} notes={proposal.action.checkNotes} />}
+        {coverage && <CoverageSection coverage={coverage} />}
         {plain?.modelReason !== undefined && <AssistSays text={plain.modelReason} />}
         {evidence.length > 0 && (
           <ul className="evidence-list" aria-label="Evidence">
@@ -572,6 +576,43 @@ export function ProposalView({
         )}
       </Part>
     </article>
+  );
+}
+
+// The matches of one coverage list, by page. Each match that is not covered shows its reason.
+function CoverageList({ label, groups }: { label: string; groups: PlainCoverageGroup[] }) {
+  return (
+    <>
+      <p className="coverage__label">{label}</p>
+      <ul className="coverage__list" aria-label={label}>
+        {groups.map((group, index) => (
+          <li key={index} className="coverage__page">
+            <span className="coverage__page-name">{group.page}</span>
+            <ul className="coverage__items">
+              {group.items.map((item) => (
+                <li key={item.name}>{item.reason === undefined ? item.text : `${item.text}: ${item.reason}`}</li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+// The coverage of the request kind (slice 2a Task 1): a summary, then the matches that are not covered and the
+// matches that the planned changes cover. Code finds the matches. The model text never sets them.
+function CoverageSection({ coverage }: { coverage: PlainCoverage }) {
+  const headingId = useId();
+  return (
+    <section className="coverage" aria-labelledby={headingId}>
+      <h3 id={headingId} className="coverage__title">
+        Coverage
+      </h3>
+      <p className="proposal-part__text">{coverage.summary}</p>
+      {coverage.notCovered.length > 0 && <CoverageList label="Not covered" groups={coverage.notCovered} />}
+      {coverage.covered.length > 0 && <CoverageList label="Covered" groups={coverage.covered} />}
+    </section>
   );
 }
 
