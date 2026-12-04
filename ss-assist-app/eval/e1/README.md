@@ -1,12 +1,12 @@
 # E1 cases
 
-E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/done/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases. Task 23 added the cases with a list of changes in order. Task 15 added the risk group insurer cases. Task 25 added the cases that add an insurer to the scheme and the cases of a request that names no insurer. Slice 5 Task T3b added the cases of a request that is not a scheme edit, and two near-miss scheme edits in submission words. Slice 2a Task 5 added the column cases (`docs/specs/doing/slice-2a-feedback-from-user-plan.md`). Slice 2a Task 9 added a follow-up case with the record of the previous proposal.
+E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/done/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases. Task 23 added the cases with a list of changes in order. Task 15 added the risk group insurer cases. Task 25 added the cases that add an insurer to the scheme and the cases of a request that names no insurer. Slice 5 Task T3b added the cases of a request that is not a scheme edit, and two near-miss scheme edits in submission words. Slice 2a Task 5 added the column cases (`docs/specs/doing/slice-2a-feedback-from-user-plan.md`). Slice 2a Task 9 added two cases with the record of the previous proposal. One is a follow-up. The other does not refer to the record.
 
 - `question-set.json` is one synthetic question set. No name, label, or value comes from `inputs/`. It has one lookup question, `TradeCode`. It has two risk groups: `Main` with no insurer, and `Legal Expenses` with the insurer 2. It has one TableControl, `HighValueItems`, with 3 columns. It has one MultiPage, `OtherPremises`, with 4 columns. Two of these columns are Radio columns with the options Yes and No, because the read gives a YesNo column as Radio.
 - `lookups.json` holds 15 synthetic data lookups, each with `dataLookupId` and `displayName` only, as `listDataLookups` gives them. No name comes from `inputs/`.
 - `insurers.json` holds 5 synthetic insurers of the scheme, each with `insurerId` and `name` only, as `listSchemeInsurers` gives them. No name comes from `inputs/`.
 - `account-insurers.json` holds 8 synthetic insurers of the account, as `listAccountInsurers` gives them: the 5 insurers of the scheme and 3 more. No name comes from `inputs/`.
-- `cases.json` holds 77 cases. `cases.test.ts` checks the set, the lookups, the insurers, and the cases.
+- `cases.json` holds 78 cases. `cases.test.ts` checks the set, the lookups, the insurers, and the cases.
 - This file is the one source of the scoring rules. `score.ts` implements them.
 
 ## The cases
@@ -31,6 +31,7 @@ E1 measures one change to a question set from a request in words. Spec: `docs/sp
 | A near miss | `e1-near-NN` | 2: a new page and a new question in submission words. Each is a real scheme edit, so a not-scheme-edit reply is a wrong op | add-page, add-question |
 | Column changes | `e1-column-NN` | 5: a TableControl column to Text, a MultiPage column to Text, and the text of a column. "All Yes/No questions and columns to Text" as a list in any order. A column type that the TableControl does not permit, which Assist blocks | update-column, a list |
 | A follow-up request | `e1-followup-NN` | 1: the previous request changed the Yes/No questions to Text and missed the Yes/No columns of `OtherPremises`. The follow-up "You missed the ones on page PagePremises." expects an update-column for each of the 2 columns, in any order | a list |
+| A request that does not refer to the record | `e1-not-followup-NN` | 1: the record holds a help text change to `NearWater`. The request "Make NearWater optional." changes that question again, so the record must not stop the change | update-question |
 
 The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. The shortlist of each lookup case holds more than one lookup, and one request names its lookup by a near name.
 
@@ -50,7 +51,13 @@ After an add of an insurer applies, the scorer adds that account insurer to the 
 
 The prompt hash also covers the risk groups and the insurer names. A change to `insurers.json`, to `account-insurers.json`, or to the risk groups of the set changes the hash.
 
-The current prompt hash is `b13953245797ac6b718e2b3303f5fd566a5a6147a9d9b418c3adb8998d6737c4`. It adds rule 32 (slice 2a Task 9). The rule says how to use the record of the previous proposal for a follow-up request. The rule that asks for a JSON reply only is now rule 33. E1 has not run with it. The hash does not cover the record of a follow-up case, because the record comes from `cases.json`, as the request does. `eval/prompt.test.ts` checks the current hash. The earlier hashes, from the newest:
+The current prompt hash is `8d0cab8ae32661011e22f966c1e38027e54a4b22c9220332743432a78ab831c3`. It adds rule 32 (slice 2a Task 9). The rule says how to use the record of the previous proposal. First, a request that does not refer to the previous proposal ignores the record. Only a follow-up request proposes the missing changes and repeats no change. A match with `"covered": false` can take a change even when its name is in `changed`. The rule that asks for a JSON reply only is now rule 33. E1 has not run with it. The hash does not cover the record of a case, because the record comes from `cases.json`, as the request does. `eval/prompt.test.ts` checks the current hash.
+
+The record has two known limits. It is the record of the last proposal, not of the last save, so it can name a change that the person did not save. A follow-up gives a proposal too, so its record replaces the record before it. So a second follow-up sees only the first follow-up, and loses the request kind of the request before it.
+
+The earlier hashes, from the newest:
+
+- `b1395324…37c4` (slice 2a Task 9) held the first version of rule 32, and E1 did not run with it.
 
 - `d44b722a…2256` (slice 2a Task 5) adds the MultiPage question `OtherPremises` with its 4 columns to the E1 set. It also adds a sentence to rule 30. The sentence covers a request for a column type that its parent does not permit. The model then gives `update-column` with that type, and Assist shows a blocking issue. E1 scored 76/76 with that hash on 2026-12-04 (`docs/model-results.md`).
 
@@ -73,7 +80,7 @@ The current prompt hash is `b13953245797ac6b718e2b3303f5fd566a5a6147a9d9b418c3ad
 | `free` | Optional. The fields of `expected` that the request does not determine: `question.formName`, `question.text`, `options.key`, `option.key`, `page.questionPageId`. In a list, a free field applies to each change with that field. |
 | `accept` | Optional. `controlType` lists the control types that are equal in meaning to the expected one. |
 | `anyOrder` | Optional. `true` on an `in-order` case whose changes can come in any order. `e1-column-04` asks to change all Yes/No questions and columns, so the order of its changes has no meaning. `e1-followup-01` also has it. |
-| `previous` | Optional. It marks a follow-up case. `request` is the request of the previous proposal, and `changes` its changes, in the shape of `OneChange`. The runner builds the record of the previous proposal from them with `previousProposal` (`src/domain/change/context.ts`), as the browser does, and sends it in the body as `previous`. The eval Worker reads it with `readPreviousProposal`, as the act route does. It refuses a follow-up case with no record, and a record for another case. |
+| `previous` | Optional. It gives a case the record of the previous proposal, for a follow-up or for a request that does not refer to it. `request` is the request of the previous proposal, and `changes` its changes, in the shape of `OneChange`. The runner builds the record of the previous proposal from them with `previousProposal` (`src/domain/change/context.ts`), as the browser does, and sends it in the body as `previous`. The eval Worker reads it with `readPreviousProposal`, as the act route does. It refuses a case with `previous` and no record in the body, and a record for another case. |
 | `blocked` | Optional. The problem kind that the expected change gives, for a request that Assist must block. `e1-insurer-04` asks to clear an insurer, so it expects the op `risk-group.clear-insurer` and the problem `insurer-clear-not-allowed`. Each `e1-no-insurer` case names no insurer, so it expects an empty `insurerName` and the problem `insurer-name-empty`. `e1-column-05` asks for a Radio column in a TableControl, so it expects the problem `column-type-not-permitted`. |
 
 ## Scoring rules
@@ -179,10 +186,10 @@ Each measure is a count and a rate over the cases that it applies to.
 
 | Measure | Denominator |
 |---|---|
-| Valid | All 77 cases. |
-| Correct target | The cases where the reply is valid, its count is correct, and each op equals the expected op. Also over all 77 cases, where a wrong or invalid reply counts as incorrect. |
+| Valid | All 78 cases. |
+| Correct target | The cases where the reply is valid, its count is correct, and each op equals the expected op. Also over all 78 cases, where a wrong or invalid reply counts as incorrect. |
 | Correct after value | The same two denominators as correct target. |
-| Duplicate check | The cases where the reply parses. Also over all 77 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 73 other cases. |
+| Duplicate check | The cases where the reply parses. Also over all 78 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 74 other cases. |
 
 A report states both denominators for target, after value, and the duplicate check.
 The totals group the cases by the op of the first expected change.
@@ -207,7 +214,7 @@ The totals group the cases by the op of the first expected change.
 - The expected change of each case that is not a duplicate passes `checkOneChange` with the ids of `lookups.json`. In a list, each change passes on the set after the changes before it.
 - An `in-order` case states each change of the list. A change on a page that an earlier change adds names that page by its title.
 - An `anyOrder` case with no `previous` names a kind of question and a target type instead. Its list holds one change for each match that `findMatches` finds, and each change sets the control type to the target type. So the list cannot miss a Yes/No column.
-- A follow-up case has `previous`, and its request names no kind. It names the page of the matches that the previous changes do not cover. Its list holds one change for each such match, and each change sets the control type to the target type of the previous request. It holds no change that the previous changes made.
+- A follow-up case (`e1-followup-NN`) has `previous`, and its request names no kind. It names the page of the matches that the previous changes do not cover. Its list holds one change for each such match, and each change sets the control type to the target type of the previous request. It holds no change that the previous changes made.
 - A request for a column change names the question and the column. It uses the form name, the words of the form name, or the text of each. It states a text value.
 - A request for a risk group insurer names the risk group. It names the insurer unless it asks to clear the insurer or names no insurer. A request to add an insurer names the insurer unless it names no insurer. Case has no effect. The expected change of a case with `blocked` gives exactly that problem kind.
 

@@ -1276,5 +1276,27 @@
       }
     ],
     "anyOrder": true
+  },
+  {
+    "id": "e1-not-followup-01",
+    "kind": "update-question",
+    "request": "Make NearWater optional.",
+    "previous": {
+      "request": "Change the help text of NearWater to \"Rivers and the sea only.\"",
+      "changes": [
+        {
+          "op": "update-question",
+          "formName": "NearWater",
+          "field": "helpText",
+          "value": "Rivers and the sea only."
+        }
+      ]
+    },
+    "expected": {
+      "op": "update-question",
+      "formName": "NearWater",
+      "field": "required",
+      "value": false
+    }
   }
 ]

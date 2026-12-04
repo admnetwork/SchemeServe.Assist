@@ -71,7 +71,7 @@ const RULES = [
   '29. "update-column" changes one field of one column: text, helpText, infoText, required, controlType, or one quote-type flag. "formName" is the formName of the TableControl or MultiPage question. "column" is the formName of the column in its "columns". Never use "update-question" for a column.',
   `30. A column of a TableControl can change its control type only to one of: ${columnTypes(PERMITTED_TABLE_CHILDREN)}. A column of a MultiPage can change its control type only to one of: ${columnTypes(PERMITTED_MULTI_PAGE_CHILDREN)}. Never change a column to a lookup type. Each update-column changes one field of one column. Give a separate change for each column and for each field. If the request asks for a column type that its parent does not permit, give "update-column" with that type. Assist then shows a blocking issue.`,
   '31. When the request asks to change all questions of a kind, change every match in the scope of the request, the columns included: give an "update-question" for each question and an "update-column" for each column that matches. A Yes/No question or column is a YesNo or YesNoDropDown, or a Radio or DropDown with exactly the options Yes and No.',
-  '32. The user message can give the previous proposal on this scheme, as names only: its request, the names that its changes changed ("changed"), and each match of its request kind with "covered" true or false. A follow-up request such as "you missed the ones on page MP" refers to the previous request. Then do the previous request again, limited to what the follow-up says, and propose only the changes that are still missing: a match with "covered": false. Never repeat a change to a name in "changed" or to a match with "covered": true. If the request does not refer to the previous proposal, ignore it.',
+  '32. The user message can give the previous proposal on this scheme, as names only: its request, the names that its changes changed ("changed"), and each match of its request kind with "covered" true or false. If the request does not refer to the previous proposal, ignore the record and answer the request alone. A follow-up request such as "you missed the ones on page MP" refers to the previous request: do the previous request again, limited to what the follow-up says. For such a follow-up, propose only the missing changes: the matches with "covered": false. For such a follow-up, never repeat a change to a match with "covered": true or a change that the previous changes made. A match with "covered": false can take a change even when its name is in "changed".',
   "33. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
@@ -92,6 +92,9 @@ function accountInsurersText(context: CuratedContext): string {
   return read ? JSON.stringify(names) : "The account insurer list is not loaded yet. Give the insurer name as the request gives it.";
 }
 
+// Rule 32 and the record (slice 2a Task 9). Known limits: the record is the last proposal, not the last save, so it can
+// name a change that the person did not confirm. A follow-up gives a proposal too, so its record replaces the record
+// before it: a second follow-up sees the first follow-up only, not the request kind of the request before it.
 // The record of the previous proposal, or no text when the body has none. So a request with no record has the same
 // user message as before slice 2a Task 9.
 function previousText(previous: PreviousProposal | undefined): string {

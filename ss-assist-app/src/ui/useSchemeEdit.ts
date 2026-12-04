@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
-import { curatedContext, previousProposal, type CuratedContext, type PreviousProposal } from "../domain/change/context";
+import { curatedContext, previousProposal, readPreviousProposal, type CuratedContext, type PreviousProposal } from "../domain/change/context";
 import { planCoverage } from "../domain/change/coverage";
 import { notSchemeEditAlone, parseOneChange, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
 import type { Issue, Method, Source } from "../domain/proposal";
@@ -61,9 +61,16 @@ function sentence(...parts: string[]): string {
   return parts.filter((part) => part !== "").join(" ");
 }
 
+// status is the status of a reply from the act route that is not 200, when there is one.
 type Outcome =
   | { kind: "reply"; reply: SchemeEditReply }
-  | { kind: "failed"; reason: string };
+  | { kind: "failed"; reason: string; status?: number };
+
+// The key of the subject of a record of the previous proposal: the environment, the session revision, and the scheme
+// (slice 2a Task 9). Only a Saved set takes a scheme edit, so the scheme also names the version.
+export function previousSubject(identity: { environment: string; revision: number }, schemeId: number): string {
+  return `${identity.environment}:${identity.revision}:${schemeId}`;
+}
 
 // The value of a promise that is already settled, or undefined while it waits. It does not wait. The insurer read of
 // an open starts beside the lookup read, so it has usually finished when the person sends a request.
@@ -173,7 +180,7 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext,
   } catch {
     return { kind: "failed", reason: TEXT.unreachable };
   }
-  if (response.status !== 200) return { kind: "failed", reason: await failureReason(response, Date.now() - started) };
+  if (response.status !== 200) return { kind: "failed", reason: await failureReason(response, Date.now() - started), status: response.status };
   let body: unknown;
   try {
     body = JSON.parse(await response.text());
@@ -291,9 +298,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   // The base that the save of each proposal gave, keyed by the id of the proposal. After the last save of a request,
   // Assist reads the Saved set again for it (plan Task 8 of slice 2a). In memory only.
   const savedBases = useRef(new Map<string, OpenBase>());
-  // The record of the last proposal, with the key of its subject: the session and the scheme (slice 2a Task 9). Only a
-  // Saved set takes a scheme edit, so the scheme names the version too. The next request on the same subject sends it.
-  // In memory only. It holds names only.
+  // The record of the last proposal, with the key of its subject (previousSubject, slice 2a Task 9). The next request on
+  // the same subject sends it. It is the record of the last proposal, not of the last save. A follow-up gives a proposal
+  // too, so its record replaces the record before it. In memory only. It holds names only.
   const previous = useRef<{ subject: string; record: PreviousProposal } | undefined>(undefined);
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const { begin, stop, add, say, setDraft } = loop;
@@ -527,7 +534,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // insurer names, and the lookup shortlist. No other part of the set goes out.
       const context = curatedContext(base.set, base.lookups ?? [], text, base.insurers, base.accountInsurers);
       // The record of the previous proposal goes out only for the same session and scheme (slice 2a Task 9).
-      const subject = `${identity.environment}:${identity.revision}:${used.schemeId}`;
+      const subject = previousSubject(identity, used.schemeId);
       const prior = previous.current?.subject === subject ? previous.current.record : undefined;
       let outcome: Outcome;
       try {
@@ -542,7 +549,11 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       setBusy(false);
       if (!current()) return;
       if (!isOpenBase(used)) return drop();
-      if (outcome.kind === "failed") return stop("Act", loopIssue("Act", outcome.reason), base.sources);
+      if (outcome.kind === "failed") {
+        // A 400 can come from a record that the Worker refuses. Drop the record, so that it never blocks the next request.
+        if (outcome.status === 400) previous.current = undefined;
+        return stop("Act", loopIssue("Act", outcome.reason), base.sources);
+      }
 
       const { changes, model, durationMs, issues } = outcome.reply;
       // A request that is not a scheme edit gives no proposal. parseChanges allows this item only as the one item.
@@ -576,7 +587,12 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const coverage = statement ? requestCoverage(statement, base.set) : undefined;
       // This proposal is the previous proposal of the next request on the same subject. A reply with no change, or a
       // request that is not a scheme edit, keeps the record of the proposal before it.
-      if (changes.length > 0) previous.current = { subject, record: previousProposal(base.set, text, changes) };
+      // The browser reads the record with the reader of the Worker, and keeps it only when it reads. A record above a limit
+      // is not cut: Assist keeps no record, and the next request goes without one.
+      if (changes.length > 0) {
+        const read = readPreviousProposal(previousProposal(base.set, text, changes));
+        previous.current = read.ok ? { subject, record: read.previous } : undefined;
+      }
       // The list of planned changes is built here, once, from the same set. It is read-only.
       const planned = planChanges(base, changes);
       // Proposal 1 holds change 1 on the open base. The other changes wait for its save.

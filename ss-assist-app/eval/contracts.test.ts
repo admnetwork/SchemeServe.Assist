@@ -62,7 +62,7 @@ describe("E1 fixture and the act route", () => {
 describe("E1 cases with a record of the previous proposal and the act route", () => {
   // The size of the act body of each case with the record of the previous proposal (slice 2a Task 9). The record adds
   // the previous request, the changed names, and the coverage list. Measured on 2026-12-04.
-  const BODY_BYTES: Readonly<Record<string, number>> = { "e1-followup-01": 16_612, "e1-not-followup-01": 0 };
+  const BODY_BYTES: Readonly<Record<string, number>> = { "e1-followup-01": 16_612, "e1-not-followup-01": 15_349 };
 
   it("records the size of each act body with the record of the previous proposal, which is far below the limit", () => {
     const parsed = parseQuestionSet(e1SetJson);
