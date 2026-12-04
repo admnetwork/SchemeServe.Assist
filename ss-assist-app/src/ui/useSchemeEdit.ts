@@ -14,6 +14,7 @@ import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } fr
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
 import type { ConfirmRun, RunCleanup, StepFn } from "./useConfirm";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
+import type { ReadAgain } from "./useOpenScheme";
 
 // The scheme-edit loop. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Load and Act.
 // Load is the open of the Saved set. Act sends the request and the curated context to the Worker, which returns one
@@ -41,7 +42,17 @@ const TEXT = {
   repeatedId: "The proposal has the id of an earlier proposal in this session.",
   unexpected: "Assist stopped because of an unexpected error.",
   otherOpen: "You opened another scheme or version. Send the request again.",
+  // Plan Task 8 of slice 2a: the read of the Saved set again.
+  readAgainFailed: "Assist could not read the question set again after the save.",
+  showsSaved: "The context shows the set that the save returned.",
+  loadAgainFailed: "Assist could not read the question set again from SchemeServe.",
+  notSent: "Assist did not send the request. Send it again.",
 } as const;
+
+// The parts of a sentence, with no empty part.
+function sentence(...parts: string[]): string {
+  return parts.filter((part) => part !== "").join(" ");
+}
 
 type Outcome =
   | { kind: "reply"; reply: SchemeEditReply }
@@ -235,13 +246,15 @@ type SchemeEditOptions = {
   // Retires the base after a save with an unknown outcome. Then no proposal from it can save.
   retireBase: (used: OpenBase) => void;
   isRetired: (base: OpenBase) => boolean;
+  // The base with a read of the Saved set from Core. A base that a save made gets a new read (plan Task 8 of slice 2a).
+  freshBase: (base: OpenBase) => Promise<ReadAgain>;
   // Task T3b. The reply says that the request is not a scheme edit. Assist makes no proposal. token is the view token
   // of the run, from begin. The handler ends the run view: it opens the drop, or it shows the view from before the run
   // with a fixed reply.
   onNotSchemeEdit: (reason: NotSchemeEditReason, run: { token: number; sources: Source[]; method: Method }) => void;
 };
 
-export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBase, isOpenBase, replaceBase, retireBase, isRetired, onNotSchemeEdit }: SchemeEditOptions) {
+export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBase, isOpenBase, replaceBase, retireBase, isRetired, freshBase, onNotSchemeEdit }: SchemeEditOptions) {
   const [busy, setBusy] = useState(false);
   // The set that each proposal saved, for the tree. In memory only.
   const [savedSets, setSavedSets] = useState<ReadonlyMap<string, QuestionSet>>(() => new Map());
@@ -261,6 +274,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   // The saved line of the last change of a request, keyed by the id of its proposal. It has no queue, but it gets a
   // saved line after its save passes the read-back too. In memory only.
   const lastLines = useRef(new Map<string, SavedLine>());
+  // The base that the save of each proposal gave, keyed by the id of the proposal. After the last save of a request,
+  // Assist reads the Saved set again for it (plan Task 8 of slice 2a). In memory only.
+  const savedBases = useRef(new Map<string, OpenBase>());
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const { begin, stop, add, say, setDraft } = loop;
   // The handler of the render now. A request that started in an earlier render reads the open scheme of now.
@@ -458,12 +474,28 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         }
         return drop();
       }
-      let base = withLookups(openBase, read, identity.environment, insurersNow, accountInsurersNow);
       if (!current()) {
         running.current = false;
         return setBusy(false);
       }
       if (!isOpenBase(openBase)) return drop();
+      // After a save, the base holds the save response. The request starts from a read of the Saved set from Core, so the
+      // context never comes from an older set (plan Task 8 of slice 2a). A failed read stops the request and says so.
+      const again = await freshBase(openBase);
+      if (!mounted.current) return;
+      if (!current()) {
+        running.current = false;
+        return setBusy(false);
+      }
+      if (again.kind === "changed") return drop();
+      if (again.kind === "failed") {
+        running.current = false;
+        setBusy(false);
+        return stop("Load", loopIssue("Load", sentence(TEXT.loadAgainFailed, again.detail, TEXT.notSent)), openBase.sources);
+      }
+      const used = again.base;
+      if (!isOpenBase(used)) return drop();
+      let base = withLookups(used, read, identity.environment, insurersNow, accountInsurersNow);
 
       // The context holds the fields that the spec decision table lists, the risk group and insurer names, the account
       // insurer names, and the lookup shortlist. No other part of the set goes out.
@@ -480,7 +512,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       if (!mounted.current) return;
       setBusy(false);
       if (!current()) return;
-      if (!isOpenBase(openBase)) return drop();
+      if (!isOpenBase(used)) return drop();
       if (outcome.kind === "failed") return stop("Act", loopIssue("Act", outcome.reason), base.sources);
 
       const { changes, model, durationMs, issues } = outcome.reply;
@@ -498,14 +530,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         const stopped = new Promise<"changed">((resolve) => {
           stopWait.current = () => resolve("changed");
         });
-        const reads = await insurerReads(openBase, first, stopped);
+        const reads = await insurerReads(used, first, stopped);
         stopWait.current = undefined;
         running.current = false;
         if (!mounted.current) return;
         setBusy(false);
         if (!current()) return;
-        if (reads === "changed" || !isOpenBase(openBase)) return drop();
-        base = withLookups(openBase, read, identity.environment, reads.insurers, reads.accountInsurers);
+        if (reads === "changed" || !isOpenBase(used)) return drop();
+        base = withLookups(used, read, identity.environment, reads.insurers, reads.accountInsurers);
       }
 
       // Code finds the matches of the request kind in the set that the request read, and compares them with every
@@ -519,7 +551,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       present({
         request: text,
         base,
-        openBase,
+        openBase: used,
         context,
         model,
         durationMs,
@@ -534,7 +566,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(planned ? { planned } : {}),
       });
     },
-    [session, fetch, openBase, isOpenBase, begin, stop, say, setDraft, present],
+    [session, fetch, openBase, isOpenBase, freshBase, begin, stop, say, setDraft, present],
   );
 
   // True when the proposal has a save that Confirm can run. Live is read-only, and a read-only session never writes.
@@ -562,6 +594,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         savedSet = set;
         const next = replaceBase(save.base, set, raw);
         savedBase = next;
+        if (next) savedBases.current.set(id, next);
         // The next change of the queue applies to this base only.
         const queue = queues.current.get(id);
         if (queue && next) queue.next = next;
@@ -574,6 +607,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const onPublished = (set: QuestionSet, raw: unknown) => {
         if (!savedBase) return;
         const next = replaceBase(savedBase, set, raw);
+        if (next) savedBases.current.set(id, next);
         const queue = queues.current.get(id);
         if (queue && next) queue.next = next;
       };
@@ -607,6 +641,19 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     [api, session, canConfirm, replaceBase, isOpenBase, retireBase],
   );
 
+  // After the last save of a request, read the Saved set from Core again (plan Task 8 of slice 2a). The context pane of
+  // the proposal and the next request use the read. A failed read says so in the conversation. The next request then
+  // reads again before it sends anything. A base that is no longer open gets no read.
+  const readAfterSave = useCallback(
+    async (id: string, after: OpenBase) => {
+      const again = await freshBase(after);
+      if (!mounted.current) return;
+      if (again.kind === "read") setSavedSets((current) => new Map(current).set(id, again.base.set));
+      else if (again.kind === "failed") say("assist", sentence(TEXT.readAgainFailed, again.detail, TEXT.showsSaved));
+    },
+    [freshBase, say],
+  );
+
   // After the Confirm run of a proposal: show the next change of its queue, or drop the queue and say why. The next
   // change applies only when step 1 is "done", so its read-back matches, and the returned set is still the open base.
   // It makes no model call. The run ends after step 2 too, whatever its result. So the next proposal never shows while
@@ -617,11 +664,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const save = run.result.steps.find((result) => result.n === 1);
       const sayLine = (line: SavedLine) => say("assist", ORDER_TEXT.saved(line.n, line.of, line.proposal, line.detail), undefined, undefined, undefined, line.fold);
       const queue = queues.current.get(id);
+      const after = savedBases.current.get(id);
+      savedBases.current.delete(id);
       if (!queue) {
         // The last change of a request. Its saved line has the same gate as the others: a save that is "done".
         const last = lastLines.current.get(id);
         lastLines.current.delete(id);
         if (last && save?.state === "done") sayLine(last);
+        if (save?.state === "done" && after) await readAfterSave(id, after);
         return;
       }
       queues.current.delete(id);
@@ -686,7 +736,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(queue.planned ? { planned: markChange(queue.planned, n, "saved") } : {}),
       });
     },
-    [session, isOpenBase, baseReason, say, present],
+    [session, isOpenBase, baseReason, say, present, readAfterSave],
   );
 
   // True when an unclear save retired the base of the proposal.

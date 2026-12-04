@@ -266,14 +266,18 @@ describe("changes in order", () => {
     await confirmAndWait();
     // The saved set changed with the publish of proposal 2. The check of the saved set still passes, because the base
     // is the published set that Assist read back.
-    expect(api.calls.slice(before).filter((call) => call.url.startsWith(DEV)).map((call) => `${call.init.method ?? "GET"} ${call.url}`)).toEqual([
-      `POST ${TAKE_URL}`,
-      `GET ${SAVED_URL}`,
-      `POST ${SAVE_URL}`,
-      `POST ${PUBLISH_URL}`,
-      `GET ${PUBLISHED_URL}`,
-      `POST ${RELEASE_URL}`,
-    ]);
+    await waitFor(() =>
+      expect(api.calls.slice(before).filter((call) => call.url.startsWith(DEV)).map((call) => `${call.init.method ?? "GET"} ${call.url}`)).toEqual([
+        `POST ${TAKE_URL}`,
+        `GET ${SAVED_URL}`,
+        `POST ${SAVE_URL}`,
+        `POST ${PUBLISH_URL}`,
+        `GET ${PUBLISHED_URL}`,
+        `POST ${RELEASE_URL}`,
+        // After the last save of the request, Assist reads the saved set again (plan Task 8 of slice 2a).
+        `GET ${SAVED_URL}`,
+      ]),
+    );
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText("done")).toBeTruthy();
     const second = sentSet(posts(api)[1]);
@@ -878,7 +882,7 @@ describe("context after a save", () => {
     expect(savedReads(api, from).length).toBeGreaterThan(1);
     request(NEXT);
     // The request reads the set again first. That read fails too, so no act request goes out.
-    expect(await screen.findByText(TEXT_8.loadFailed)).toBeTruthy();
+    expect((await screen.findAllByText(TEXT_8.loadFailed)).length).toBeGreaterThan(0);
     expect(actCalls(api)).toHaveLength(1);
   });
 });

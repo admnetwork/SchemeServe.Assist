@@ -127,6 +127,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     replaceBase: scheme.replaceBase,
     retireBase: scheme.retireBase,
     isRetired: scheme.isRetired,
+    freshBase: scheme.freshBase,
     // Task T3b. A typed request that is not a scheme edit gives no proposal. A request for a submission opens the drop,
     // as the "Add a submission" button does. Each other reason gives a fixed reply, and the view from before the request
     // shows again. Both replies carry the model badge.

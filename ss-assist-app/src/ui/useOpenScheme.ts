@@ -7,6 +7,7 @@ import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../cli
 import { StaleSessionError, type Session, type SessionIdentity } from "../client/session";
 import { ALL_CHECKS, checkIssues, checksForVersion, runChecks } from "../domain/checks/run-checks";
 import type { Check, CheckResult } from "../domain/checks/types";
+import { sameJson } from "../domain/change/diff";
 import type { Issue, Proposal, Source } from "../domain/proposal";
 import { buildNameIndex, formNames } from "../domain/question-set/names";
 import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
@@ -34,6 +35,7 @@ const TEXT = {
   unexpected: "Assist stopped because of an unexpected error.",
   parseTitle: "Assist cannot read this question set",
   parseReason: "SchemeServe sent the question set in a form that Assist does not expect. Assist runs no checks on it.",
+  readAgainParse: "SchemeServe sent the question set in a form that Assist does not expect.",
   riskGroupsNotRead: "Risk groups: Core returns them only to a user of the owning account",
   repeatedId: "The proposal has the id of an earlier proposal in this session.",
 } as const;
@@ -99,6 +101,12 @@ export const QUESTION_SET_SOURCE_ID = "question-set";
 
 // The state of the last open. The chip shows "Not opened" after a failure.
 export type OpenStatus = "opening" | "opened" | "failed";
+
+// The result of a read of the Saved set again for a base (plan Task 8 of slice 2a).
+// - "read": base is the base that holds the read. It is the same base when the read equals the set of the base.
+// - "failed": detail says why in plain words, such as "SchemeServe returned status 500.". It can be empty.
+// - "changed": another open, a new session, or an unmount replaced the base. Nothing uses the read.
+export type ReadAgain = { kind: "read"; base: OpenBase } | { kind: "failed"; detail: string } | { kind: "changed" };
 
 // The question set of the last open. Another part, such as the answers of a case, uses it so that it does not read
 // the same set again.
@@ -297,6 +305,10 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // The bases that a save with an unknown outcome retired. A save from such a base could race the unclear save.
   // A new open gives a new base. The state is a count, so a retire renders the workspace again.
   const retired = useRef(new WeakSet<OpenBase>());
+  // The bases that hold a read of the Saved set from Core: the base of an open, and the base of a read again. A base
+  // that a save made holds the save response, so it is not in this set. The read of each base in progress is in reads.
+  const fresh = useRef(new WeakSet<OpenBase>());
+  const reads = useRef(new WeakMap<OpenBase, Promise<ReadAgain>>());
   const [, setRetiredCount] = useState(0);
   const changeBase = useCallback((base: OpenBase | undefined) => {
     editBaseRef.current = base;
@@ -370,7 +382,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
           void accountInsurers.then((result) => {
             if (result === "session-ended" && mounted.current) endedRef.current();
           });
-          changeBase({
+          const base: OpenBase = {
             schemeId: choice.schemeId,
             name: schemeTitle(choice),
             set: opened.questionSet,
@@ -383,7 +395,10 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
             insurers: insurers.then((result): InsurersRead => (result === "session-ended" ? { status: "failed" } : result)),
             accountInsurers: accountInsurers.then((result): InsurersRead => (result === "session-ended" ? { status: "failed" } : result)),
             scheme: opened.scheme,
-          });
+          };
+          // The open read the set from Core, so a request from this base needs no read again.
+          fresh.current.add(base);
+          changeBase(base);
         }
         setOpenedSet({ schemeId: choice.schemeId, version: choice.version, set: opened.questionSet ?? null });
         setStatus("opened");
@@ -441,6 +456,52 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     [changeBase],
   );
 
+  // A base that holds a read of the Saved set from Core (plan Task 8 of slice 2a). For a base from the open or from an
+  // earlier read, it gives that base and sends nothing. For a base that a save made, it reads the Saved set again with a
+  // GET. When the read equals the set of the base, the base stays, so a queue of later changes stays too. Otherwise
+  // the read becomes the base. A failed read never gives the old base: the caller must say so. A second call for the
+  // same base while the read runs gets the same read.
+  const freshBase = useCallback(
+    (used: OpenBase): Promise<ReadAgain> => {
+      if (fresh.current.has(used)) return Promise.resolve({ kind: "read", base: used });
+      const running = reads.current.get(used);
+      if (running) return running;
+      const identity = session.identity;
+      const isCurrent = () => mounted.current && session.current() === identity && editBaseRef.current === used;
+      const read = (async (): Promise<ReadAgain> => {
+        let result: Awaited<ReturnType<typeof getQuestionSet>>;
+        try {
+          result = await getQuestionSet(api, used.schemeId, "saved");
+        } catch (error) {
+          return error instanceof StaleSessionError ? { kind: "changed" } : { kind: "failed", detail: "" };
+        }
+        if (!result.ok && ended(result.kind)) {
+          if (mounted.current) endedRef.current();
+          return { kind: "changed" };
+        }
+        if (!isCurrent()) return { kind: "changed" };
+        if (!result.ok) return { kind: "failed", detail: failureReason("", result.kind, result.status).trim() };
+        const parsed = parseQuestionSet(result.data);
+        if (!parsed.ok) return { kind: "failed", detail: TEXT.readAgainParse };
+        if (sameJson(result.data, used.raw)) {
+          fresh.current.add(used);
+          return { kind: "read", base: used };
+        }
+        const next = replaceBase(used, parsed.set, result.data);
+        if (!next) return { kind: "changed" };
+        fresh.current.add(next);
+        return { kind: "read", base: next };
+      })();
+      reads.current.set(used, read);
+      // A read that did not give a base can run again on the next call.
+      void read.then((outcome) => {
+        if (outcome.kind !== "read") reads.current.delete(used);
+      });
+      return read;
+    },
+    [api, session, replaceBase],
+  );
+
   // "Start" in the subject bar: no scheme is open after it. A later reply of an earlier open is dropped.
   // A retired base stays retired.
   const clear = useCallback(() => {
@@ -451,5 +512,5 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     changeBase(undefined);
   }, [changeBase]);
 
-  return { subject, status, openedSet, editBase, currentBase, isOpenBase, isRetired, retireBase, replaceBase, open, changeVersion, clear };
+  return { subject, status, openedSet, editBase, currentBase, isOpenBase, isRetired, retireBase, replaceBase, freshBase, open, changeVersion, clear };
 }

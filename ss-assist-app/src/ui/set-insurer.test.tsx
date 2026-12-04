@@ -201,7 +201,7 @@ describe("the risk group insurer change", () => {
 
     const before = api.calls.length;
     await confirmAndWait();
-    expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `GET ${RISK_GROUPS_URL}`, `POST ${RELEASE_URL}`]);
+    await waitFor(() => expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `GET ${RISK_GROUPS_URL}`, `POST ${RELEASE_URL}`, `GET ${SAVED_URL}`]));
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText(/The risk group record has the new insurer\./)).toBeTruthy();

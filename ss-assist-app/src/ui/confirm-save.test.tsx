@@ -29,6 +29,8 @@ const PUBLISHED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/published`;
 const { take: TAKE_URL, release: RELEASE_URL } = lockUrls(DEV);
 // Step 1 and step 2 after a Confirm with step 2 included.
 const FULL_RUN = [`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `POST ${RELEASE_URL}`];
+// After the last save of a request, Assist reads the saved set again (plan Task 8 of slice 2a).
+const RUN_AND_READ = [...FULL_RUN, `GET ${SAVED_URL}`];
 
 const TEXT = {
   changed: "The saved set changed after the load.",
@@ -193,7 +195,7 @@ describe("Confirm and save", () => {
 
     await confirmAndWait();
 
-    expect(callsAfter(api, before)).toEqual(FULL_RUN);
+    await waitFor(() => expect(callsAfter(api, before)).toEqual(RUN_AND_READ));
     const sent = JSON.parse(String(posts(api)[0].init.body)) as QuestionSetJson;
     const expected = validSet();
     questionIn(expected, "ShopName").required = false;
@@ -401,7 +403,7 @@ describe("Confirm and save", () => {
     });
     await part("Result").findByRole("list", { name: "Results" });
 
-    expect(callsAfter(api, before)).toEqual(FULL_RUN);
+    await waitFor(() => expect(callsAfter(api, before)).toEqual(RUN_AND_READ));
   });
 
   it("keeps the proposal in the proposal column when Open or find is pressed during a Confirm", async () => {
@@ -511,7 +513,7 @@ describe("Confirm and save", () => {
 
     const before = api.calls.length;
     await confirmAndWait();
-    expect(callsAfter(api, before)).toEqual(FULL_RUN);
+    await waitFor(() => expect(callsAfter(api, before)).toEqual(RUN_AND_READ));
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toHaveLength(1);
   });

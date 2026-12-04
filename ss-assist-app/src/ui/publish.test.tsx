@@ -196,7 +196,7 @@ describe("Publish as step 2", () => {
 
     await confirmAndWait();
 
-    expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `POST ${RELEASE_URL}`]);
+    await waitFor(() => expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `POST ${RELEASE_URL}`, `GET ${SAVED_URL}`]));
     const [publish] = writes(api, PUBLISH_URL);
     expect(publish.init.body).toBeUndefined();
     expect(new Headers(publish.init.headers).get("authorization")).toMatch(/^Bearer /);
@@ -218,7 +218,7 @@ describe("Publish as step 2", () => {
 
     await confirmAndWait();
 
-    expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${RELEASE_URL}`]);
+    await waitFor(() => expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${RELEASE_URL}`, `GET ${SAVED_URL}`]));
     expect(stepResult(2).getByText("not run")).toBeTruthy();
     expect(stepResult(2).getByText(TEXT.leftOut)).toBeTruthy();
   });
@@ -273,7 +273,7 @@ describe("Publish as step 2", () => {
     await confirmAndWait();
     await act(async () => {});
 
-    expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `POST ${RELEASE_URL}`]);
+    await waitFor(() => expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `POST ${RELEASE_URL}`, `GET ${SAVED_URL}`]));
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText("outcome unknown")).toBeTruthy();
     expect(stepResult(2).getByText(text)).toBeTruthy();
@@ -392,7 +392,7 @@ describe("Publish as step 2", () => {
     const before = api.calls.length;
     await confirmAndWait();
 
-    expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `POST ${RELEASE_URL}`]);
+    await waitFor(() => expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `POST ${RELEASE_URL}`, `GET ${SAVED_URL}`]));
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText("done")).toBeTruthy();
   });

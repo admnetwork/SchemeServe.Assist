@@ -29,6 +29,8 @@ const TAKE_URL = `${DEV}/interfaceaccess/access`;
 const ACCESS_ID = "cXVlc3Rpb24tc2V0LWVkaXRvcl81NV80Mg==";
 const RELEASE_URL = `${DEV}/interfaceaccess/access/${ACCESS_ID}:release`;
 const FULL_RUN = [`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `POST ${RELEASE_URL}`];
+// After the last save of a request, Assist reads the saved set again (plan Task 8 of slice 2a).
+const RUN_AND_READ = [...FULL_RUN, `GET ${SAVED_URL}`];
 
 const TEXT = {
   held: "Another user has this scheme open in the SchemeServe question set editor, or had it open recently. Try again later.",
@@ -196,7 +198,7 @@ describe("the edit lock in the Confirm run", () => {
 
     await confirmAndWait();
 
-    await waitFor(() => expect(callsAfter(api, before)).toEqual(FULL_RUN));
+    await waitFor(() => expect(callsAfter(api, before)).toEqual(RUN_AND_READ));
     expect(JSON.parse(String(sent(api, TAKE_URL)[0].init.body))).toEqual({ interfaceName: "question-set-editor", objectId: SCHEME_ID });
     expect(sent(api, RELEASE_URL)[0].init.body).toBeUndefined();
     expect(stepResult(1).getByText("done")).toBeTruthy();
@@ -254,7 +256,7 @@ describe("the edit lock in the Confirm run", () => {
 
     await confirmAndWait();
 
-    expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`]);
+    await waitFor(() => expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `GET ${SAVED_URL}`]));
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(part("Result").queryByText(/no lock applied/)).toBeNull();
 
@@ -312,7 +314,7 @@ describe("the edit lock in the Confirm run", () => {
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText("outcome unknown")).toBeTruthy();
     await waitFor(() =>
-      expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `POST ${RELEASE_URL}`]),
+      expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `POST ${RELEASE_URL}`, `GET ${SAVED_URL}`]),
     );
   });
 
@@ -357,7 +359,7 @@ describe("the edit lock in the Confirm run", () => {
 
     const second = api.calls.length;
     await confirmAndWait();
-    await waitFor(() => expect(callsAfter(api, second)).toEqual(FULL_RUN));
+    await waitFor(() => expect(callsAfter(api, second)).toEqual(RUN_AND_READ));
     expect(sent(api, TAKE_URL)).toHaveLength(2);
     expect(sent(api, RELEASE_URL)).toHaveLength(2);
   });
