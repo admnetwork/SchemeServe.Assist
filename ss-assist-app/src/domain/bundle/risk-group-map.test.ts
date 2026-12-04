@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { keyOf, MAPPINGS, OFFSET, TARGET } from "../../../test/import-plan";
+import { keyOf, MANIFEST, MAPPINGS, OFFSET, TARGET } from "../../../test/import-plan";
 import { TARGET_SCHEME } from "../../../test/target-scheme";
 import { reviewMappings, type MappingChoice, type MappingTarget } from "./mapping";
-import { RISK_GROUP_TEXT, riskGroupItems } from "./risk-group-map";
+import { addEntry, emptyImportMap } from "./import-map";
+import { mappedRiskGroups, RISK_GROUP_TEXT, riskGroupItems } from "./risk-group-map";
 
 // Slice 10 Task 6: in existing mode, a risk group of the bundle maps by exact name to a risk group of the target scheme,
 // from GET /riskgroups/scheme/{id} in this session. Every value is synthetic. Every target id differs from its source id
@@ -64,6 +65,26 @@ describe("risk-group mapping to the target scheme", () => {
       expect(mapping.state).toBe("choice");
       expect(mapping.target).toBeUndefined();
     }
+  });
+
+  // Review point 1: an earlier run recorded the risk group in the import map. The map wins over a name match, as in the
+  // plan, so that a later batch does not stop with another target id and no way out.
+  it("uses the import map entry of an earlier run over an exact name match, and refuses a pick", () => {
+    const map = addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: GROUP, idKind: "risk-group", sourceId: 11, name: "Buildings", targetId: 77 + OFFSET, how: "matched" });
+    const mapped = mappedRiskGroups(map, MANIFEST.bundleId, "dev");
+    expect(mapped.get(GROUP)).toEqual({ id: 77 + OFFSET, name: "Buildings" });
+    const target = { ...withGroups([{ id: 11 + OFFSET, name: "Buildings" }, { id: 77 + OFFSET, name: "Contents" }]), mappedRiskGroups: mapped };
+    expect(riskGroup(target)).toMatchObject({ state: "matched", target: { id: 77 + OFFSET }, reason: RISK_GROUP_TEXT.inMap });
+    const picked = riskGroup(target, [[GROUP, { kind: "use", target: { id: 11 + OFFSET, name: "Buildings" } }]]);
+    expect(picked).toMatchObject({ state: "matched", target: { id: 77 + OFFSET } });
+    expect(picked.chosen).toBeUndefined();
+  });
+
+  it("reads no risk group from the import map of another bundle or environment", () => {
+    const map = addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: GROUP, idKind: "risk-group", sourceId: 11, name: "Buildings", targetId: 77 + OFFSET, how: "matched" });
+    expect(mappedRiskGroups(map, "other-bundle", "dev").size).toBe(0);
+    expect(mappedRiskGroups(map, MANIFEST.bundleId, "labs").size).toBe(0);
+    expect(mappedRiskGroups(undefined, MANIFEST.bundleId, "dev").size).toBe(0);
   });
 
   it("refuses a pick of a risk group for a new scheme", () => {

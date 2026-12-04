@@ -6,9 +6,9 @@ import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { addEntry, emptyImportMap } from "../../domain/bundle/import-map";
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import type { MappingChoice } from "../../domain/bundle/mapping";
-import { existingTargetEntry, type TargetScheme } from "../../domain/bundle/target-scheme";
+import { existingTargetEntry, TARGET_TEXT, type TargetScheme } from "../../domain/bundle/target-scheme";
 import { unitKeyText } from "../../domain/bundle/types";
-import { ImportPanel } from "./ImportPanel";
+import { IMPORT_TEXT, ImportPanel, mappingReply } from "./ImportPanel";
 import type { TargetRead } from "./useTargetScheme";
 
 // Slice 10 Task 6: in existing mode the mapping review maps each risk group of the bundle to a risk group of the target
@@ -80,5 +80,22 @@ describe("ImportPanel: risk groups of an existing scheme (slice 10 Task 6)", () 
     expect(within(row()).getByText(`dev ${77 + OFFSET}`)).toBeTruthy();
     fireEvent.click(within(row()).getByRole("button", { name: "Undo" }));
     expect(onChoose).toHaveBeenLastCalledWith(key, undefined);
+  });
+});
+
+// Review point 2: the line after Map to counts the first mapping, which has no risk group of a target scheme yet.
+describe("The conversation line after Map to, with risk groups", () => {
+  it("says that the risk-group counts change after Assist reads an existing scheme", () => {
+    expect(mappingReply(reviewOf(), "dev")).toContain(IMPORT_TEXT.riskGroupCounts);
+    const noGroups = reviewOf();
+    const without = { ...noGroups, mappings: noGroups.mappings.filter(({ idKind }) => idKind !== "risk-group") };
+    expect(mappingReply(without, "dev")).not.toContain(IMPORT_TEXT.riskGroupCounts);
+  });
+});
+
+// Review point 3: the reason when a review has no risk group of the target scheme.
+describe("The reason of a risk group with no read of the target scheme", () => {
+  it("says that Assist has not read the risk groups", () => {
+    expect(TARGET_TEXT.riskGroupNotMapped("Buildings")).toBe("Needs risk group Buildings. Assist has not read the risk groups of the target scheme. The import leaves out this unit.");
   });
 });

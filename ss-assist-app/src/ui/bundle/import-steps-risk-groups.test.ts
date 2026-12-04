@@ -7,7 +7,7 @@ import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS } from "../../domain/bundle/import-plan";
 import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
-import { riskGroupItems } from "../../domain/bundle/risk-group-map";
+import { mappedRiskGroups, riskGroupItems } from "../../domain/bundle/risk-group-map";
 import type { TargetScheme } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
@@ -97,8 +97,8 @@ function fakeCore() {
 const BUILDINGS: TargetScheme = { ...TARGET_SCHEME, riskGroups: [{ id: GROUP + OFFSET, name: "Buildings" }, { id: 77 + OFFSET, name: "Contents" }] };
 const CONTENTS: TargetScheme = { ...TARGET_SCHEME, riskGroups: [{ id: 77 + OFFSET, name: "Contents" }] };
 
-function setup(scheme: TargetScheme, choices: [string, MappingChoice][] = []) {
-  const target = { ...TARGET, riskGroups: riskGroupItems(scheme) };
+function setup(scheme: TargetScheme, choices: [string, MappingChoice][] = [], map?: ImportMap) {
+  const target = { ...TARGET, riskGroups: riskGroupItems(scheme), mappedRiskGroups: mappedRiskGroups(map, MANIFEST.bundleId, "dev") };
   const review = reviewMappings(buildMappings(MANIFEST, [RULE_48], target), new Map(choices), target);
   const plan = buildImportPlan({
     manifest: MANIFEST,
@@ -109,13 +109,14 @@ function setup(scheme: TargetScheme, choices: [string, MappingChoice][] = []) {
     settingsReadable: false,
     edits: NO_EDITS,
     targetScheme: scheme,
+    ...(map ? { map } : {}),
   });
   const proposal = importProposal(plan, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] });
   return { plan, proposal, review };
 }
 
-async function run(core: ReturnType<typeof fakeCore>, built: ReturnType<typeof setup>) {
-  let saved: ImportMap = emptyImportMap(MANIFEST.bundleId, "dev");
+async function run(core: ReturnType<typeof fakeCore>, built: ReturnType<typeof setup>, start?: ImportMap) {
+  let saved: ImportMap = start ?? emptyImportMap(MANIFEST.bundleId, "dev");
   const runs = importRuns({
     writes: core.api,
     reads: core.api,
@@ -172,5 +173,21 @@ describe("importRuns: risk groups into an existing scheme", () => {
     expect(result.steps.map(({ state }) => state)).toEqual(["done"]);
     expect(groupValues(core.posts[0])).toEqual({ testValue: `RISKGROUP_ID_${77 + OFFSET}_MinCommission`, formula: `Commission_${77 + OFFSET} > 1`, riskGroup: String(77 + OFFSET) });
     expect(entryOf(map, key)).toMatchObject({ targetId: 77 + OFFSET, how: "matched" });
+  });
+
+  // Review point 1: an earlier batch picked Contents for Buildings. The target scheme now has a risk group named
+  // Buildings too. A later batch keeps the id of the import map and does not stop.
+  it("keeps the risk group of the import map in a later batch, when a name match now gives another id", async () => {
+    const key = mappingKey("risk-group", GROUP);
+    const first = await run(fakeCore(), setup(CONTENTS, [[key, { kind: "use", target: { id: 77 + OFFSET, name: "Contents" } }]]));
+    expect(entryOf(first.map, key)?.targetId).toBe(77 + OFFSET);
+    // The later batch: the same map with the scheme and the risk group, and no rule yet, on a scheme with no rule.
+    const later: ImportMap = { ...first.map, entries: first.map.entries.filter((entry) => entry.idKind !== "rule") };
+    const core = fakeCore();
+    const built = setup(BUILDINGS, [], later);
+    expect(built.plan.ready).toBe(true);
+    const { result } = await run(core, built, later);
+    expect(result.steps.map(({ state }) => state)).toEqual(["done"]);
+    expect(groupValues(core.posts[0]).riskGroup).toBe(String(77 + OFFSET));
   });
 });
