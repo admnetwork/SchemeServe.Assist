@@ -1,4 +1,4 @@
-import { unzipSync, zipSync } from "fflate";
+import { unzipSync, zipSync, type Zippable } from "fflate";
 import { mappingKey, type ReviewedMapping } from "./mapping";
 import { tokenSlots } from "./question-set";
 import { tokenWithTarget, type Resolve } from "./remap";
@@ -21,7 +21,9 @@ import type { BundleRecord, IdKind, Manifest, SourceId, UnitKey } from "./types"
 // - DOC and PDF: code does not read them. The proposal lists each one as not checked.
 // A token changes only when the import has a target id for it. Never the source id, and never a guess. Any other token
 // gets a warning that names the template, the token, and the reason, and the file keeps the source id.
-// The changed file keeps every part of the zip in the same order. Only the bytes of a changed part differ.
+// The changed file keeps every part of the zip in the same order, and the content of each unchanged part is the same.
+// The zip is written again: each part gets a fixed time, and a part under word/media/ is stored with no compression,
+// because an image does not compress again. fflate does not give the time of a source part.
 
 // Where the target of a token comes from:
 // - id: the target id, from the import map or the mapping review.
@@ -84,9 +86,9 @@ function decode(bytes: Uint8Array): string | undefined {
   }
 }
 
-// The text nodes and the paragraph limits of WordprocessingML. A self-closed paragraph, an open tag, and a close tag
-// each end the text of the paragraph before.
-const WORD_TEXT = /<w:p(?:\s[^>]*)?\/>|<w:p(?:\s[^>]*)?>|<\/w:p>|<(w:t|w:instrText)(?:\s[^>]*)?>([^<]*)<\/\1>/g;
+// The text nodes and the limits of a text in WordprocessingML. A self-closed paragraph, an open tag, a close tag, a tab,
+// and a line break each end the text before, so that text on the two sides of a tab does not join into one token.
+const WORD_TEXT = /<w:p(?:\s[^>]*)?\/>|<w:p(?:\s[^>]*)?>|<\/w:p>|<w:(?:tab|br|cr)(?:\s[^>]*)?\/>|<(w:t|w:instrText)(?:\s[^>]*)?>([^<]*)<\/\1>/g;
 
 type TextNode = { start: number; text: string };
 
@@ -135,6 +137,9 @@ function scanPart(part: string, text: string, riskGroupIds: ReadonlySet<SourceId
 }
 
 const XML_PART = /\.(?:xml|rels)$/i;
+
+// The time of each part of a changed zip, fixed so that the same file gives the same bytes.
+const ZIP_TIME = new Date(2000, 0, 1);
 
 // The scan of a template file by its file extension. riskGroupIds holds the risk-group ids of the source, for the
 // commission names (bundleRiskGroupIds).
@@ -232,8 +237,10 @@ export function mapTemplateFile(
   };
   const encoder = new TextEncoder();
   if (!scan.entries) return { bytes: encoder.encode(changedText("")), changed: true, result };
-  const entries: Record<string, Uint8Array> = {};
-  for (const [part, data] of Object.entries(scan.entries)) entries[part] = edits.has(part) ? encoder.encode(changedText(part)) : data;
+  const entries: Zippable = {};
+  for (const [part, data] of Object.entries(scan.entries)) {
+    entries[part] = [edits.has(part) ? encoder.encode(changedText(part)) : data, { mtime: ZIP_TIME, level: part.startsWith("word/media/") ? 0 : 6 }];
+  }
   return { bytes: zipSync(entries), changed: true, result };
 }
 

@@ -133,6 +133,53 @@ describe("mapTemplateFile: the changed DOCX file", () => {
   });
 });
 
+// The compression method of a part in the local file header of a zip: 0 is stored, 8 is deflated.
+function methodOf(zip: Uint8Array, part: string): number | undefined {
+  const name = strToU8(part);
+  for (let at = 0; at + 30 < zip.length; at += 1) {
+    if (zip[at] !== 0x50 || zip[at + 1] !== 0x4b || zip[at + 2] !== 3 || zip[at + 3] !== 4) continue;
+    const length = zip[at + 26] | (zip[at + 27] << 8);
+    if (length === name.length && name.every((byte, n) => zip[at + 30 + n] === byte)) return zip[at + 8] | (zip[at + 9] << 8);
+  }
+  return undefined;
+}
+
+describe("mapTemplateFile: review fixes", () => {
+  it("writes the same zip for the same file, and does not compress a media part again", () => {
+    const held = docx(p("Group RISKGROUP_ID_11 applies."));
+    const first = mapTemplateFile("Schedule", "docx", held, RISK_GROUPS, resolve);
+    const second = mapTemplateFile("Schedule", "docx", held, RISK_GROUPS, resolve);
+    expect(first.changed).toBe(true);
+    expect(second.bytes).toEqual(first.bytes);
+    expect(methodOf(first.bytes, "word/media/logo.png")).toBe(0);
+    expect(methodOf(first.bytes, "word/document.xml")).toBe(8);
+  });
+
+  it("does not map a longer id that only starts with a mapped id (O1)", () => {
+    const only12: Resolve = (idKind, sourceId) => (idKind === "risk-group" && sourceId === 12 ? 12 + OFFSET : undefined);
+    const held = docx(p("Group RISKGROUP_ID_123 applies."));
+    const mapped = mapTemplateFile("Schedule", "docx", held, new Set<SourceId>([12]), only12);
+    expect(mapped.changed).toBe(false);
+    expect(mapped.bytes).toBe(held);
+    expect(mapped.result.warnings).toEqual([{ template: "Schedule", token: "RISKGROUP_ID_123", reason: TEMPLATE_IDS_TEXT.noTarget("risk-group", 123) }]);
+  });
+
+  it.each(["<w:tab/>", "<w:br/>"])("does not join text across %s into one token (O2)", (mark) => {
+    const body = `<w:p><w:r><w:t>RISKGROUP_ID_11</w:t>${mark}<w:t>2024</w:t></w:r></w:p>`;
+    const result = checkTemplateIds("Schedule", scanTemplateFile("docx", docx(body), RISK_GROUPS), target);
+    expect(result.warnings).toEqual([]);
+    expect(result.changes).toEqual([{ template: "Schedule", token: "RISKGROUP_ID_11", from: "11", to: String(11 + OFFSET), count: 1 }]);
+  });
+
+  it("reads no text node from a self-closed w:t, and makes no edit (N1)", () => {
+    const held = docx(`<w:p><w:r><w:t xml:space="preserve"/></w:r></w:p>`);
+    const mapped = mapTemplateFile("Schedule", "docx", held, RISK_GROUPS, resolve);
+    expect(mapped.result).toEqual({ template: "Schedule", changes: [], warnings: [] });
+    expect(mapped.changed).toBe(false);
+    expect(mapped.bytes).toBe(held);
+  });
+});
+
 describe("a QSD file", () => {
   it("maps each token in the text of the file", () => {
     const held = strToU8(`<div>RISKGROUP_ID_11 and DATALOOKUP_ID_3, then DATALOOKUP_ID_77</div>`);
