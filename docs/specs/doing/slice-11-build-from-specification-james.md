@@ -1,18 +1,20 @@
 ---
 type: Guide
-title: "Slice 11 for James: build a scheme from a workbook or a specification, and load endorsements"
-description: A plain-language version of the slice 11 spec for James, the underwriter who builds schemes and the intended user. What Assist will do with an Acturis workbook, a written specification, or an endorsement file, what stays in the underwriter's control, and the questions that only James can answer.
-tags: [spec, slice-11, build, acturis, underwriter]
+title: "Assist for James: build a scheme, load endorsements, copy rules, and the fixes from your session"
+description: A plain-language page for James, the underwriter who builds schemes and the intended user. What Assist will do with an Acturis workbook, a written specification, or an endorsement file, how it copies rules into a scheme that exists, the fixes from his dev session of 3 December, what stays in his control, and the questions that only he can answer. It covers slices 2a, 10, and 11.
+tags: [spec, slice-2a, slice-10, slice-11, build, acturis, rules, underwriter]
 timestamp: 2026-12-03T00:00:00Z
 ---
 
-# Slice 11 for James: build a scheme from a workbook or a specification, and load endorsements
+# Assist for James: build a scheme, load endorsements, copy rules, and the fixes from your session
 
 Status: draft, 2026-12-03. Nic reviews it first. Then James signs it off, as he agreed on 3 December.
-The full spec for the build team is [Slice 11, build from specification](slice-11-build-from-specification.md). This page tells the same plan in plain words.
+This page tells you, in plain words, all the work that comes from your sessions of 23 November and 3 December. The build team works from three specs: [Slice 11, build from specification](slice-11-build-from-specification.md), [Slice 10, copy gaps](slice-10-copy-gaps.md), and [Slice 2a, feedback from user](slice-2a-feedback-from-user.md).
 
 - [What it is for](#what-it-is-for)
 - [How you will use it](#how-you-will-use-it)
+- [Copy rules into a scheme that exists](#copy-rules-into-a-scheme-that-exists)
+- [Fixes from your session on 3 December](#fixes-from-your-session-on-3-december)
 - [What stays in your control](#what-stays-in-your-control)
 - [What it will not do](#what-it-will-not-do)
 - [How we will know it works](#how-we-will-know-it-works)
@@ -29,7 +31,7 @@ In the review session on 3 December, you said that rules and endorsements take t
 A client can bring about 100 endorsements, and the load by hand takes 2 to 3 days.
 You also confirmed that you want Assist to build a new scheme from nothing.
 
-Slice 11 lets Assist build the first version of the question set for you, and load a client's endorsements in one go. You check the result, change it, and confirm it.
+Assist will build the first version of the question set for you, load a client's endorsements in one go, and copy rules from another scheme into a scheme that exists. You check the result, change it, and confirm it.
 
 It works from three kinds of source:
 
@@ -76,16 +78,59 @@ To load endorsements:
 5. Change a title, a type, or the insurer, or leave an endorsement out with a reason.
 6. Click Confirm. Assist creates each endorsement, reads the library back, and shows what it wrote and what failed.
 
+## Copy rules into a scheme that exists
+
+Assist will copy rules from an export of another scheme into a scheme that already has its question set:
+
+1. Open the import on dev, labs, or beta, and drop the export. An export of the rules only is enough.
+2. Choose "Into an existing scheme", and pick the scheme by name or id.
+3. Assist reads the scheme: its insurers, its question set, its risk groups, its rules, its endorsements, and its templates.
+4. Assist lists each question and each risk group that a rule needs and the scheme does not have. You map each one to a question or a risk group of the scheme, or you leave out the rules that need it.
+5. Assist maps each insurer of a rule to an insurer of the scheme.
+6. Assist compares each rule with the rules of the scheme. A rule that is the same is skipped. You can add it again.
+7. For a rule that is like a rule of the scheme, you can choose Replace. You see each value before and after.
+8. You set the priority of each added rule. The default is the priority in the export.
+9. The endorsements, lookups, and templates that the rules need come too. If an endorsement has other wording on the scheme, you can update it. You see the wording before and after.
+10. Click Confirm. Assist writes each item, reads it back, and shows you what it wrote.
+
+The question set of the scheme does not change.
+
+The same work also fixes these import gaps:
+
+- A lookup that is too large for one request now imports.
+- A template that the export does not hold, a template of an insurer that is not on the scheme, a file of the wrong type, and a file that holds an id of another scheme: Assist tells you, and you choose what to do.
+- Each endorsement shows its title next to its code.
+- When you drop an export, Assist tells you at once if a step needs a role that you do not have.
+
+## Fixes from your session on 3 December
+
+You used Assist on dev on 3 December and found gaps. These fixes come first:
+
+1. When you ask for a change to many questions, Assist lists what matches and what it cannot change. "All Yes/No to Text" now finds the columns of multi-page questions too. Nothing is missed without a mark.
+2. You can change a column of a multi-page question, as you change a question.
+3. When a request gives many changes, you see the list of all of them, by page, before the first Confirm. Each change still has its own Confirm.
+4. Each line of the history names the question and the page that changed.
+5. After a save, Assist reads the scheme again, so the page and question counts are correct.
+6. When you say "you missed these", Assist knows what its previous proposal did.
+7. While the AI works, you see the time that it uses. At the time limit, the message says so and says what to do.
+8. The rules check does not warn about two document rules that cannot both fire.
+9. The rules view tells you when an import of the scheme is not complete.
+10. A long import page has a link to each section, a fixed place for the import map, and "Close this import".
+11. Assist warns you 5 minutes before your SchemeServe session ends. Your mapping choices stay when it ends.
+12. The workspace fills the window, and you can see the pane divider.
+
 ## What stays in your control
 
 - Nothing is written until you click Confirm. Typing "yes" does not confirm.
 - Every write uses your own sign-in.
-- Assist builds a new scheme only. It does not change an existing scheme in this slice.
+- A build from a workbook or a specification makes a new scheme. It does not change a scheme that exists.
+- Rules, endorsements, lookups, and templates can go into a scheme that exists. Its question set does not change.
 - Each rule that Assist uses to turn the workbook into questions has a named source, such as you, an underwriting convention, or a finished scheme. You can see the list.
 
 ## What it will not do
 
-- It does not build rules, rates, or documents in this slice. That work is in progress in slice 10.
+- It does not build rates yet. That work is not specified yet.
+- It cannot make every change to a rule that exists. Assist can add a rule and change the values in a rule. Until a SchemeServe fix is in, it cannot switch off, delete, or reorder a rule, or add a condition or an action to a rule that exists. Nic will raise the fix with the Core team.
 - It does not set up the Acturis mapping between Acturis questions and SchemeServe answers. We need to understand that step first (question 7 below).
 - It does not compare against a scheme on another environment directly. It compares against an export file. This keeps you signed in to one environment at a time.
 
@@ -108,7 +153,9 @@ The AI build from a written specification must also beat the old experiment. The
 | 4 | Compare a build with an export of a finished scheme. |
 | 5 | Build from a written specification, one page at a time. |
 
-The endorsement load comes first. You named endorsements as one of the two largest costs in a new build. It does not need the workbook steps, and it uses no AI, so it can be ready for you on dev soonest.
+The fixes from your session and the copy of rules are in progress now, beside step 1.
+
+The endorsement load comes first in the build. You named endorsements as one of the two largest costs in a new build. It does not need the workbook steps, and it uses no AI, so it can be ready for you on dev soonest.
 
 ## What we need from you
 
