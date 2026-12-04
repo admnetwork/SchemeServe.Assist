@@ -170,6 +170,12 @@ describe("reviewLoad", () => {
     expect(failed.rows[0].reasons).toEqual([READ_TEXT.identifierLength(26), READ_TEXT.noTitle, READ_TEXT.badType("Other")]);
   });
 
+  it("fails a section with no wording, because Core requires a body, and leaves it out of the creates", () => {
+    const result = review(file(section("NEW01", "One", "Conditions", "Synth Mutual", ""), section("NEW02", "Two", "Conditions", "Synth Mutual")));
+    expect(result.rows[0]).toMatchObject({ state: "failed", reasons: [READ_TEXT.noWording] });
+    expect(result.toCreate.map(({ identifier }) => identifier)).toEqual(["NEW02"]);
+  });
+
   it("checks an identifier edit against the scheme and the file", () => {
     const edits = new Map<string, RowEdit>([["section-2", { identifier: "NEW01" }]]);
     const result = review(file(section("NEW01", "One", "Conditions", "Synth Mutual"), section("NEW02", "Two", "Conditions", "Synth Mutual")), TARGET, edits);
