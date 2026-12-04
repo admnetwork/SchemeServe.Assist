@@ -494,7 +494,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const insurersStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     const tally = new Tally();
-    const creates = plan.insurers.filter((insurer) => insurer.create && !leftOut.has(`insurer:${insurer.key}`) && want(insurer.key));
+    // Slice 10 Task 12: the insurers of held templates too. The scheme step does not add them to the new scheme.
+    const creates = [...plan.insurers, ...(plan.templateInsurers ?? [])].filter((insurer) => insurer.create && !leftOut.has(`insurer:${insurer.key}`) && want(insurer.key));
     progress(step, 0, creates.length);
     for (const [at, insurer] of creates.entries()) {
       const mapping = byKey.get(insurer.key);

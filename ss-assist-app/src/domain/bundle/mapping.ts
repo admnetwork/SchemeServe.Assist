@@ -378,6 +378,8 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
 
   // The insurers of the source scheme, with their records.
   for (const insurer of manifest.scheme.insurers) add({ idKind: "insurer", sourceId: insurer.sourceId, name: insurer.name, insurer, held: true });
+  // Slice 10 Task 12: the insurers of held templates that are not on the source scheme, with their records.
+  for (const insurer of manifest.scheme.templateInsurers ?? []) add({ idKind: "insurer", sourceId: insurer.sourceId, name: insurer.name, insurer, held: true });
   // The references of the manifest.
   for (const reference of manifest.references) {
     add({ idKind: reference.kind, sourceId: reference.sourceId, name: reference.name, reference, held: reference.held });

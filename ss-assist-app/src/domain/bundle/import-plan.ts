@@ -7,6 +7,7 @@ import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
 import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
+import { templateInsurerCreates, templateInsurerNote } from "./template-insurers";
 import { templateFileOf } from "./templates";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
@@ -119,6 +120,8 @@ export type ImportPlan = {
   insurers: SchemeInsurer[];
   // The insurers of the source scheme that the person removed, so that the panel can put them back.
   removedInsurers: { key: string; name: string; target?: TargetItem }[];
+  // Slice 10 Task 12: the insurers of held templates that the import creates. The new scheme does not get them.
+  templateInsurers?: SchemeInsurer[];
   steps: ImportStep[];
   leftOut: LeftOutUnit[];
   blocked: BlockedUnit[];
@@ -395,6 +398,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     });
     if (create && !later) units.set(`insurer:${key}`, { key: `insurer:${key}`, label: `Insurer ${name}`, kind: "insurer", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
   }
+  const templateInsurers = templateInsurerCreates(manifest, byKey, later !== undefined);
+  for (const { key, name } of templateInsurers) units.set(`insurer:${key}`, { key: `insurer:${key}`, label: `Insurer ${name}`, kind: "insurer", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
   const targetIds = new Set(insurers.flatMap(({ target }) => (target ? [target.id] : [])));
   // An added insurer must be an insurer that Assist read from the target. Any other id is refused, so that no source
   // id can join the scheme this way.
@@ -726,6 +731,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
       case "insurers":
         step.title = `Create ${plural(step.count, "insurer", "insurers")}`;
         step.after = { insurers: names };
+        if (templateInsurers.length > 0) step.notes = [templateInsurerNote(templateInsurers.map(({ name }) => name))];
         break;
       case "scheme":
         step.title = "Create the scheme";
@@ -927,6 +933,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     scheme,
     insurers,
     removedInsurers,
+    ...(templateInsurers.length > 0 ? { templateInsurers } : {}),
     steps,
     leftOut,
     blocked,

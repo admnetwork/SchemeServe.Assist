@@ -190,10 +190,11 @@ function copyLeftOut(items: readonly SchemeLeftOut[]): SchemeLeftOut[] {
 
 // Task 10a: copy the secondary category, the fields, the settings, and the left-out items by name. A field that the
 // create of a scheme does not take, or whose value has the wrong type, never reaches the manifest.
-function copyScheme({ primaryCategory, insurers, secondaryCategory, fields, settings, leftOut }: BundleScheme): BundleScheme {
+function copyScheme({ primaryCategory, insurers, templateInsurers, secondaryCategory, fields, settings, leftOut }: BundleScheme): BundleScheme {
   return {
     primaryCategory: copyNamed(primaryCategory),
     insurers: insurers.map(copyInsurer),
+    ...(templateInsurers === undefined || templateInsurers.length === 0 ? {} : { templateInsurers: templateInsurers.map(copyInsurer) }),
     ...(secondaryCategory === undefined ? {} : { secondaryCategory: copyNamed(secondaryCategory) }),
     ...(fields === undefined ? {} : { fields: copyFields(fields) }),
     ...(settings === undefined ? {} : { settings: copySettings(settings) }),

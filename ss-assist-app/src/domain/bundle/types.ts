@@ -121,9 +121,13 @@ export type BundleInsurer = {
 // Task 10a adds the base fields and the settings of the scheme, as GET /schemes/{id} gives them, filtered to what
 // POST /schemes/ takes (schemeRecord in scheme-record.ts). Each is optional, so that a bundle from before Task 10a
 // still loads. The secondary category is a source id, so it stays in its own field, apart from `fields`.
+// Slice 10 Task 12: `templateInsurers` holds the record of each insurer of a held template that is not an insurer of the
+// source scheme, so that the mapping review can create it. The new scheme does not get these insurers. The list is
+// optional, so that a bundle from before Task 12 still loads.
 export type BundleScheme = {
   primaryCategory: NamedSourceId;
   insurers: BundleInsurer[];
+  templateInsurers?: BundleInsurer[];
   secondaryCategory?: NamedSourceId;
   fields?: SchemeField[];
   settings?: SchemeSetting[];

@@ -116,6 +116,7 @@ function isScheme(value: unknown): boolean {
     isObject(value) &&
     isCutItem(value.primaryCategory) &&
     isArrayOf(value.insurers, isInsurer) &&
+    (value.templateInsurers === undefined || isArrayOf(value.templateInsurers, isInsurer)) &&
     (value.secondaryCategory === undefined || isCutItem(value.secondaryCategory)) &&
     (value.fields === undefined || isSchemeFields(value.fields)) &&
     (value.settings === undefined || isSchemeSettings(value.settings)) &&

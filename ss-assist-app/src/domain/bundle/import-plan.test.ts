@@ -105,6 +105,8 @@ describe("buildImportPlan: the steps", () => {
       expect(step(built, "insurers").count).toBe(2);
       expect(built.templateInsurers).toEqual([{ key: insurerKey, name: "Spare Insurer", create: true, open: false }]);
       expect(built.insurers.map(({ key }) => key)).not.toContain(insurerKey);
+      expect(step(built, "insurers").after).toEqual({ insurers: ["Calder Re", "Spare Insurer"] });
+      expect(step(built, "insurers").notes).toEqual(["The new scheme does not get Spare Insurer. It is not an insurer of the source scheme. Only templates of the bundle use it."]);
       expect(step(built, "scheme").needs.some(({ key }) => key === insurerKey)).toBe(false);
       expect(built.leftOut.some(({ key }) => key === template32Key)).toBe(false);
       expect(step(built, "templates:templates-1.json").count).toBe(2);
