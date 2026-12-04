@@ -15,7 +15,8 @@ import { ENDORSEMENT_LOAD_TEXT, type EndorsementLoadState } from "./EndorsementL
 // the bundle export owns (useExport), so that one queue paces every read of the open scheme. The file, the identifiers, and the insurers stay in React state only. Nothing goes to
 // browser storage or to the Worker. The load sends no write.
 
-type Options = { session: Session; queue: ReadQueue; onSessionEnded: () => void };
+// schemeId is the id of the open scheme. A change of it drops the load of the last scheme (review O5).
+type Options = { session: Session; queue: ReadQueue; onSessionEnded: () => void; schemeId: number | undefined };
 
 // The largest file that the load reads. An export of a large library is far below this size.
 export const ENDORSEMENT_FILE_MAX_BYTES = 5 * 1024 * 1024;
@@ -31,7 +32,7 @@ async function textOf(file: File): Promise<string> {
 
 type Outcome = EndorsementLoadState | { status: "session-ended" } | { status: "dropped" };
 
-export function useEndorsementLoad({ session, queue, onSessionEnded }: Options) {
+export function useEndorsementLoad({ session, queue, onSessionEnded, schemeId: openSchemeId }: Options) {
   // The state belongs to one scheme. A state of another scheme does not show.
   const [state, setState] = useState<{ schemeId: number; value: EndorsementLoadState } | undefined>(undefined);
   const latest = useRef(0);
@@ -127,6 +128,11 @@ export function useEndorsementLoad({ session, queue, onSessionEnded }: Options) 
     latest.current += 1;
     setState(undefined);
   }, []);
+
+  // A change of the open scheme drops the load, and stops its reads.
+  useEffect(() => {
+    clear();
+  }, [openSchemeId, clear]);
 
   const stateFor = useCallback((schemeId: number): EndorsementLoadState => (state && state.schemeId === schemeId ? state.value : { status: "idle" }), [state]);
 

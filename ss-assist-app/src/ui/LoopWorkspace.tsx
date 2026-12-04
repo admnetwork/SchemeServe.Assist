@@ -240,17 +240,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The endorsement load of the open scheme (slice 11 Task 3). It reads with GET only. The file and the reads stay in
   // its React state, and go when the person leaves the view.
   // Its reads go through the read queue of the bundle export, so one queue paces every read of the open scheme.
-  const endorsementLoader = useEndorsementLoad({ session, queue: exporter.queue, onSessionEnded });
+  const endorsementLoader = useEndorsementLoad({ session, queue: exporter.queue, onSessionEnded, schemeId: scheme.subject?.schemeId });
   const clearEndorsementLoad = endorsementLoader.clear;
   const endorsementLoadShown = loop.view.kind === "endorsement-load";
-  const endorsementSchemeId = scheme.subject?.schemeId;
   useEffect(() => {
     if (!endorsementLoadShown) clearEndorsementLoad();
   }, [endorsementLoadShown, clearEndorsementLoad]);
-  // A change of the open scheme drops the load of the last scheme.
-  useEffect(() => {
-    clearEndorsementLoad();
-  }, [endorsementSchemeId, clearEndorsementLoad]);
   useEffect(() => {
     if (!importShown) {
       clearImport();
