@@ -74,7 +74,7 @@ Cost is not computed here. The run used about 86,000 tokens in and 5,500 tokens 
 
 ### Findings
 
-1. **Three methods are correct on every case.** `json`, and `response_format` with strict on or off, give 30 of 30 on each measure.
+1. **Three methods are right on every case.** `json`, and `response_format` with strict on or off, give 30 of 30 on each measure.
 2. **`tools` with strict off sends the wrong shape.** The model chooses the right change. But it sends each nested object as JSON text, for example an `option` value of `"{\"key\": ...}"`, and each boolean as the text `"true"` or `"false"`. So every add and every add-option reply fails the parse. Only the flat replies pass: the text updates and the duplicates. The `tools` method also sends about 50% more input tokens, because the schema goes in the tool definition as well.
 3. **`tools` with strict on does not finish.** 6 of 12 calls stopped at the provider limit of about 235 s with `unavailable`. They stopped on different cases, in two separate runs. The other configurations ran in the same period with no error. So the platform was available, and the hang comes from this configuration. The run was stopped after 12 calls to save time and cost. It can resume from case 6.
 4. **E1 does not separate the good methods.** The three complete methods all score 100%, so E1 is saturated for GLM 5.3. A harder set is needed to measure accuracy between methods. Examples: requests in looser words, larger sets, and near-duplicates that are not duplicates.
@@ -119,7 +119,7 @@ The three complete methods score 100% in each case group. The groups are add 12,
 ### Findings
 
 1. **The larger strict schema works.** `response_format` with strict on scores 48 of 48. Its p95 rose from 3,459 ms to 3,645 ms, a small change. No call hung, and no call was refused.
-2. **The new operations and fields are correct on every case.** This includes the lookup case that names its lookup by a near name. It also includes the cases that must choose between two similar lookups.
+2. **The new operations and fields are right on every case.** This includes the lookup case that names its lookup by a near name. It also includes the cases that must choose between two similar lookups.
 3. **`tools` with strict off still sends the wrong shape.** The failures are the same kind as in the first run. They are nested values and booleans as text.
 4. **E1 is still saturated.** Three methods score 100%. E1 shows that GLM 5.3 handles each kind of change. It does not measure the accuracy gap between methods, or the effect of harder requests. A harder set stays a separate piece of work.
 
@@ -207,7 +207,7 @@ The prompt hash covers the rules, the schema, the context, and the lookups. It d
 
 ## E5, requests in words on the rules view: 2026-11-26
 
-E5 measures one view action from a request in words on the rules view (slice 3, Task 19). The reply is one `ViewRequest`. The cases and the scoring rules are in `ss-assist-app/eval/e5/README.md`. "Fields" counts a reply with the kind and every field correct, over all 48 cases. "Wrong action" counts a reply that is valid but would set the view in a way the person did not ask for.
+E5 measures one view action from a request in words on the rules view (slice 3, Task 19). The reply is one `ViewRequest`. The cases and the scoring rules are in `ss-assist-app/eval/e5/README.md`. "Fields" counts a reply with the kind and every field right, over all 48 cases. "Wrong action" counts a reply that is valid but would set the view in a way the person did not ask for.
 
 | Item | Value |
 |---|---|
@@ -238,7 +238,7 @@ Fields by group, for `response_format` with strict on: search 5/5, filter 6/9, o
 2. **`e5-filter-03` fails in all three methods that return JSON.** "Show all" is open to two readings. Either the case or the prompt must change. `json` also fails `e5-test-05`, so that rule of the prompt is weak.
 3. **No reply changes the scheme.** Each reply only sets the view, and each control stays editable. So a wrong reply costs the person one more step. It never writes.
 4. **`tools` with strict off fails as in E1.** It is valid for search, filter, open-warnings, and refuse only.
-5. The method of the act route stays `response_format` with strict on. `json` has one more correct reply and the same valid count, but a higher p95.
+5. The method of the act route stays `response_format` with strict on. `json` has one more right reply and the same valid count, but a higher p95.
 
 ## E5 with the prompt fix: 2026-11-26
 
@@ -306,7 +306,7 @@ The model score before the check is the same as the checked score in each GLM 5.
 
 ### Findings
 
-1. **`response_format` with strict on is correct on every case.** It scores 30 of 30 on the whole request, and 12 of 12 on the status.
+1. **`response_format` with strict on is right on every case.** It scores 30 of 30 on the whole request, and 12 of 12 on the status.
 2. **Strict off and `json` each miss `e6-search-01`.** The request asks for the cases of a client by name. Both replies give `none`, with the reason that Assist cannot list cases by client name. The expected reply is a client search. A `none` reply is not a wrong action, so it writes nothing and runs no find.
 3. **`tools` with strict off sends lists and case ids as text.** For example, a `statuses` value of `"[\"Quotation\"]"`. So 16 of the 30 replies do not parse. It scores 0 of 3 in the open group, and 5 of 12 on the status. This is the same kind of failure as in E1 and E5.
 4. **Clef gives the right status on all 12 status cases**, in about 0.15 s for each call. GLM 5.3 with the chosen method also gives 12 of 12, and gives the rest of the request in the same call.
@@ -448,16 +448,16 @@ The mapping is not scored. The GLM 5.3 configuration is not complete, because 7 
 
 ### Clef
 
-| Model | Results | Correct | Misfits | Gates | Mean | p95 | Tokens in |
+| Model | Results | Right | Misfits | Gates | Mean | p95 | Tokens in |
 |---|---|---|---|---|---|---|---|
 | Clef | 29 | 23/30 | 11/18 | 12/12 | 182 ms | 374 ms | 10,781 |
 | Clef-flash | 29 | 20/30 | 9/18 | 11/12 | 103 ms | 256 ms | 10,781 |
 
-The item with no call counts as not correct. No Clef call failed.
+The item with no call counts as not right. No Clef call failed.
 
 Clef at each threshold, over 30 items:
 
-| Threshold | Preselected | Correct when preselected | Wrong and preselected | Asked |
+| Threshold | Preselected | Right when preselected | Wrong and preselected | Asked |
 |---|---|---|---|---|
 | 0.50 | 23 | 19/23 | 4 | 7 |
 | 0.60 | 21 | 19/21 | 2 | 9 |
@@ -469,7 +469,7 @@ Clef at each threshold, over 30 items:
 
 Clef-flash at each threshold, over 30 items:
 
-| Threshold | Preselected | Correct when preselected | Wrong and preselected | Asked |
+| Threshold | Preselected | Right when preselected | Wrong and preselected | Asked |
 |---|---|---|---|---|
 | 0.50 | 25 | 18/25 | 7 | 5 |
 | 0.60 | 17 | 13/17 | 4 | 13 |
@@ -629,7 +629,7 @@ Task 18c sends a PDF page that the browser transcript cannot read to `@cf/meta/l
 | Duration | median 5.6 s, shortest 3.7 s, longest 18.3 s |
 | Tokens | 2,663 in, 122 to 138 out |
 
-The platform accepted the request form in each run. The model gave each of the 9 boxes with the correct word and state, in order, including both "None" options. The spike of 2026-11-27 dropped "None" from both lists. That spike used another prompt and no option words.
+The platform accepted the request form in each run. The model gave each of the 9 boxes with the right word and state, in order, including both "None" options. The spike of 2026-11-27 dropped "None" from both lists. That spike used another prompt and no option words.
 
 Runs 13 to 15 took 15 to 18 s, against 4 to 9 s before, with the same request. The cause is not known.
 
@@ -673,7 +673,7 @@ One run at the effort high on branch `feat/slice-5-task-9n` (prompt hash `8ada4f
 | Run 12 (9n) | 345 / 349 | 344 | 17 / 18 | 4 / 5 | 3 / 3 | 0 |
 
 - Cases s1 to s7 alone: 333 / 337 destinations, against 330 in run 11.
-- s8 scored all 12 facts, including the condition answers (flat roof No from a pitched roof, trees No from 20 m, one business No). It left the 3 negative questions open (flooding and adjoining premises from a High Street location, state of repair from the year built).
+- s8 scored all 12 facts, including the condition answers (flat roof No from a pitched roof, trees No from 20 m, one business No). It left the 3 negative questions open (flooding and adjoining premises from a High Street location, `state of repair` from the year built).
 - The gate guessed is s1 `MP_LISTEDPREMISES`, as in runs 10 and 11. The misfit guessed is s5 `MP_PROPERTYTYPE`.
 
 ## E3 after Task 9p: 2026-11-30
@@ -685,7 +685,7 @@ One run at the effort high on `main` after the merge of Task 9p (`fccbcf3`, prom
 | Run 12 (9n) | 345 / 349 | 344 | 17 / 18 | 4 / 5 | 3 / 3 | 0 |
 | Run 13 (9p) | 340 / 349 | 339 | 15 / 18 | 4 / 5 | 3 / 3 | 0 |
 
-- "Statement of fact" was missed in s1, s2, s3, s5 and s6 (s3 only in run 12, s3 and s5 in run 11). The extracted fact is the same in both runs ("… special terms | Confirmed"). The map model gave "needs clarification" in place of Yes to the statement-of-fact question. This item is unstable across runs 10 to 13, so it is variance at the edge of rule 22, not an effect of Task 9p. The person answers it in one click.
+- "Statement of fact" was missed in s1, s2, s3, s5 and s6 (s3 only in run 12, s3 and s5 in run 11). The extracted fact is the same in both runs (`… special terms | Confirmed`). The map model gave "needs clarification" in place of Yes to the statement-of-fact question. This item is unstable across runs 10 to 13, so it is variance at the edge of rule 22, not an effect of Task 9p. The person answers it in one click.
 - s2 lost the contact email at the extract step again (as in run 8).
 - Misfits guessed: s4 `MP_CONSTRUCTIONWALLS`, s5 `MP_PROPERTYTYPE`, s6 `MP_PREMISESHEATED`.
 - No quote was dropped (499 checked), and s8 scored all its facts and open questions.
@@ -720,7 +720,7 @@ No client data is recorded here.
 | Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | The score was 30/30 in the first run, and 48/48 with the slice 2 operations and the larger schema. It was 48/48 with the production context, 52/52 with `add-page`, 55/55 with changes in order, and 59/59 with the risk group insurer. The platform enforces the schema. `json` is the fallback, with the same score. |
 | Slice 3, one view action from a request in words | GLM 5.3 with `response_format` and `strict: true`. | E5: 44/48 fields in the first run, 50/52 with the prompt fix. Every reply valid, with the right kind. Nic accepted E5 on 2026-11-26. |
 | Slice 4, one case request from words | GLM 5.3 with `response_format` and `strict: true`. Clef is not called. | E6: 30/30 on the whole request, checked, and 12/12 on the status. Clef also gives 12/12 on the status, but GLM 5.3 gives the status in the same call. Nic chose this method. |
-| Slice 5, the option for a misfit or an implicit gate | Clef, with the threshold 0.80. | E3 run 2: 23/30 correct, 12/12 gates. At 0.80, 17 preselected, 16 correct. Clef-flash was worse on accuracy, and preselects fewer items at each threshold from 0.60. Nic chose 0.80 on 2026-11-27. |
+| Slice 5, the option for a misfit or an implicit gate | Clef, with the threshold 0.80. | E3 run 2: 23/30 right, 12/12 gates. At 0.80, 17 preselected, 16 right. Clef-flash was worse on accuracy, and preselects fewer items at each threshold from 0.60. Nic chose 0.80 on 2026-11-27. |
 | Slice 5, extract facts and map a unit | GLM 5.3 with `response_format` and `strict: true`, at the effort `high`. | E3 run 2: 7 of 24 units hit the time limit at the effort `max`. E3 high run 3: 301/322 destinations, 100% of the values right, 455/456 quotes, no time-out, p95 114 s. Derived against the cases of 2026-11-27: 305/326 and 8/8 gates. Nic chose `high` on 2026-11-27 (T9d). |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text, and in E6 lists and case ids as text. Strict on hangs to the time limit. |
 
