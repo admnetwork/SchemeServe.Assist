@@ -383,12 +383,11 @@ describe("read the cookie again", () => {
       expect(fake.calls).toHaveLength(2);
     });
 
+    // The allowlist lets only these POST routes through on dev (allowlist.ts). PUT, PATCH, and DELETE send nothing.
     it.each([
-      ["POST", (api: ReturnType<typeof createApiClient>) => api.post("/schemes/9/questions", { a: 1 })],
-      ["PUT", (api: ReturnType<typeof createApiClient>) => api.put("/schemes/9", { a: 1 })],
-      ["PATCH", (api: ReturnType<typeof createApiClient>) => api.patch("/schemes/9", { a: 1 })],
-      ["DELETE", (api: ReturnType<typeof createApiClient>) => api.delete("/schemes/9")],
-    ])("never sends a %s again, and keeps the new token for later calls", async (_method, write) => {
+      ["a save", (api: ReturnType<typeof createApiClient>) => api.post("/questionsets/scheme/1/", { a: 1 }, { errorBody: true })],
+      ["a status write", (api: ReturnType<typeof createApiClient>) => api.post("/quote/900003:setstatus", { status: "Draft" }, { errorText: true })],
+    ])("never sends %s again, and keeps the new token for later calls", async (_name, write) => {
       const first = fakeAccessToken({ exp: exp(60) });
       const second = fakeAccessToken({ exp: exp(1800) });
       const { jar, page: p } = page(`ss_access=${first}`);
@@ -408,7 +407,7 @@ describe("read the cookie again", () => {
       const session = openedOn(page(`ss_access=${fakeAccessToken({ exp: exp(60) })}`).page);
       const fake = fakeFetch(() => json(401, {}));
       const api = createApiClient(session, { fetch: fake.fetch });
-      expect(await api.post("/schemes/9/questions", { a: 1 })).toEqual({ ok: false, kind: "session-ended", status: 401 });
+      expect(await api.post("/questionsets/scheme/1/", { a: 1 })).toEqual({ ok: false, kind: "session-ended", status: 401 });
       expect(fake.calls).toHaveLength(1);
       expect(session.current()).toBeUndefined();
     });

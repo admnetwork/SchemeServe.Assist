@@ -1,14 +1,20 @@
 import { claimsOf, identityClaims } from "./claims";
 import { environmentFromHostname } from "./environments";
-import { openSession, type Session } from "./session";
+import { openSession, type CookieCheck, type Session } from "./session";
 import { bindToken } from "./token-access";
 
 // The UI shows this text when the API answers 401 in cookie mode.
-export const SESSION_ENDED_MESSAGE = "Your SchemeServe session has ended. Sign in to SchemeServe again.";
+export const SESSION_ENDED_MESSAGE = "Your SchemeServe session has ended. Sign in to SchemeServe, then reload Assist.";
 
 // A cookie session has no refresh. Assist does not refresh the SchemeServe token.
-// On a 401, createApiClient ends the session and gives the kind "session-ended".
-export type CookieSession = Session & { refresh?: never; expiresAt(): number | undefined };
+// SchemeServe can set a new token in the cookie from another tab. Assist reads the cookie again at each check of the
+// time left and on a 401. On a 401 with no new token, createApiClient ends the session and gives "session-ended".
+export type CookieSession = Session & {
+  refresh?: never;
+  expiresAt(): number | undefined;
+  readCookieAgain(used: string | undefined): boolean;
+  checkCookie(): CookieCheck;
+};
 
 export type CookieSessionFailure =
   // The hostname is not a SchemeServe host. Assist sends no API call.
@@ -37,7 +43,21 @@ export function cookieToken(cookie: string): string | undefined {
   return value === "" ? undefined : value;
 }
 
+// A token from a later read of the cookie: the same checks as the first read, and also an exp claim in the future.
+type CookieToken = { value: string; userId: number; accountId: number; expiry: number };
+
+function validCookieToken(cookie: string, now: number): CookieToken | undefined {
+  const value = cookieToken(cookie);
+  if (value === undefined) return undefined;
+  const ids = identityClaims(value);
+  if (ids === undefined) return undefined;
+  const expiry = expiryOf(value);
+  if (expiry === undefined || expiry <= now) return undefined;
+  return { value, userId: ids.userId, accountId: ids.accountId, expiry };
+}
+
 // Open a session from the ss_access cookie. The environment comes from the hostname.
+// Assist reads page.cookie again at each check and on a 401. Give a getter to read the live cookie.
 // The browser only decodes the token to read the ids. It does not verify the signature.
 // The Worker verifies the token before it serves the page, and Core verifies it on each call.
 export function openCookieSession(page: { cookie: string; hostname: string }): CookieSessionResult {
@@ -58,12 +78,41 @@ export function openCookieSession(page: { cookie: string; hostname: string }): C
     current: state.current,
     assertCurrent: state.assertCurrent,
     expiresAt: () => expiry,
+    readCookieAgain(used) {
+      const next = token === undefined ? undefined : validCookieToken(page.cookie, Date.now());
+      if (next === undefined || !sameUser(next) || next.value === used) {
+        session.signOut();
+        return false;
+      }
+      use(next);
+      return true;
+    },
+    checkCookie() {
+      if (token === undefined) return "ended";
+      const next = validCookieToken(page.cookie, Date.now());
+      // No valid token in the cookie: keep the token. Core decides on the next call, and a 401 reads the cookie again.
+      if (next === undefined || next.value === token) return "kept";
+      // Never change the user or the account of a session.
+      if (!sameUser(next)) {
+        session.signOut();
+        return "ended";
+      }
+      use(next);
+      return "changed";
+    },
     signOut() {
       token = undefined;
       expiry = undefined;
       state.end();
     },
   };
+  function sameUser(next: CookieToken): boolean {
+    return next.userId === state.identity.userId && next.accountId === state.identity.accountId;
+  }
+  function use(next: CookieToken): void {
+    token = next.value;
+    expiry = next.expiry;
+  }
   bindToken(session, () => token);
   return { ok: true, session };
 }
@@ -110,5 +159,10 @@ export function sessionWarningText(time: SessionTime): string {
 
 // Read the cookie and the hostname of the current page.
 export function openCookieSessionFromPage(): CookieSessionResult {
-  return openCookieSession({ cookie: document.cookie, hostname: location.hostname });
+  return openCookieSession({
+    get cookie() {
+      return document.cookie;
+    },
+    hostname: location.hostname,
+  });
 }

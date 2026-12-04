@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import {
+  CHECK_INTERVAL_MS,
   nextSessionCheck,
   openCookieSession,
   openCookieSessionFromPage,
@@ -113,9 +114,11 @@ export function displayName(record: unknown): string | undefined {
   return text(fields.username ?? fields.Username) || undefined;
 }
 
-// The time left of a cookie session. It reads session.expiresAt() at each check, so a new expiry from a later read
-// of the cookie shows at the next check. Own mode and a token with no valid exp claim give undefined.
-function useSessionTime(session: Session | undefined): SessionTime | undefined {
+// The time left of a cookie session. Each check reads the cookie again first, so a new token from another
+// SchemeServe tab gives its expiry at that check. The checks continue after the end, because a new token can come
+// later. A token of another user or account ends the session. Own mode and a token with no valid exp claim give
+// undefined.
+function useSessionTime(session: Session | undefined, onEnded: (session: Session) => void): SessionTime | undefined {
   const [time, setTime] = useState<SessionTime | undefined>(undefined);
   useEffect(() => {
     if (!session?.expiresAt) {
@@ -125,14 +128,14 @@ function useSessionTime(session: Session | undefined): SessionTime | undefined {
     const expiresAt = () => session.expiresAt?.();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = () => {
+      if (session.checkCookie?.() === "ended") return onEnded(session);
       const now = Date.now();
       setTime(sessionTime(expiresAt(), now));
-      const delay = nextSessionCheck(expiresAt(), now);
-      timer = delay === undefined ? undefined : setTimeout(check, delay);
+      timer = setTimeout(check, nextSessionCheck(expiresAt(), now) ?? CHECK_INTERVAL_MS);
     };
     check();
     return () => clearTimeout(timer);
-  }, [session]);
+  }, [session, onEnded]);
   return time;
 }
 
@@ -184,7 +187,7 @@ export function App({ fetch, page }: AppProps = {}) {
   }, []);
 
   const session = view.kind === "workspace" ? view.session : undefined;
-  const time = useSessionTime(session);
+  const time = useSessionTime(session, sessionEnded);
 
   // After a session opens, read the user record for the name in the top bar.
   useEffect(() => {

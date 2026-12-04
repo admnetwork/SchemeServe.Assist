@@ -366,7 +366,7 @@ describe("401 and a new cookie", () => {
     const fake = fakeFetch(() => json(401, {}));
     const { session } = rereadSession("t-2");
     const api = createApiClient(session, { fetch: fake.fetch });
-    expect(await api.post("/schemes/9/questions", { a: 1 })).toEqual({ ok: false, kind: "unauthorized-after-send", status: 401 });
+    expect(await api.post("/questionsets/scheme/1/", { a: 1 })).toEqual({ ok: false, kind: "unauthorized-after-send", status: 401 });
     expect(fake.calls).toHaveLength(1);
   });
 

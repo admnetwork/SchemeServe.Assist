@@ -23,6 +23,8 @@ export class StaleSessionError extends Error {
   }
 }
 
+export type CookieCheck = "changed" | "kept" | "ended";
+
 // What the API client needs from a session. Own mode (auth.ts) gives refresh.
 // Cookie mode (cookie-session.ts) gives no refresh, so a 401 ends that session.
 // The session object holds no token. Each mode binds its token with bindToken in token-access.ts.
@@ -36,6 +38,14 @@ export interface Session {
   // Cookie mode only: the expiry of the token in milliseconds since 1970, or undefined when the token has no valid
   // exp claim or the session ended. Own mode does not give it.
   expiresAt?(): number | undefined;
+  // Cookie mode only: read the cookie again after a 401. `used` is the token that got the 401. Return true when the
+  // cookie holds a new valid token for the same user and account, and the session now uses it. Otherwise end the
+  // session and return false.
+  readCookieAgain?(used: string | undefined): boolean;
+  // Cookie mode only: read the cookie again at a check of the time left. "changed": the session now uses a new valid
+  // token for the same user and account. "kept": the session keeps its token. "ended": the cookie holds a valid token
+  // of another user or account, so the session ended, or the session ended before.
+  checkCookie?(): CookieCheck;
   signOut(): void;
 }
 

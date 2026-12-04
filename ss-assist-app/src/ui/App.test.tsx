@@ -266,7 +266,7 @@ describe("cookie session time", () => {
     await act(async () => {
       vi.advanceTimersByTime(30 * 1000);
     });
-    expect(within(header).getByText("Session: 30 min left")).toBeTruthy();
+    expect(within(header).getByText("Session: 29 min left")).toBeTruthy();
     expect(screen.queryByText(/To keep the session/)).toBeNull();
   });
 

@@ -13,7 +13,7 @@ export type ApiFailureKind =
   | "no-token"
   | "network"
   | "unauthorized"
-  // A call other than GET got 401, and the refresh passed. The client did not send it again, because the write may
+  // A call other than GET got 401, and the refresh passed, or cookie mode read a new token from the cookie. The client did not send it again, because the write may
   // have landed.
   | "unauthorized-after-send"
   // A call other than GET did not end within WRITE_TIMEOUT_MS. The write may have landed.
@@ -185,10 +185,17 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     const errorBody: ErrorRead = callOptions.errorText === true ? "any" : callOptions.errorBody === true ? "bad-request" : "none";
     const first = await attempt<T>(identity, method, url, body, errorBody);
     if (first.kind !== "unauthorized") return first.result;
-    // A session without refresh, such as cookie mode, cannot get a new token. A 401 ends it.
+    // A session without refresh, such as cookie mode, cannot get a new token from Core. Cookie mode reads the cookie
+    // again: SchemeServe can set a new token from another tab. With no new token, the 401 ends the session.
     if (!session.refresh) {
-      session.signOut();
-      return { ok: false, kind: "session-ended", status: 401 };
+      if (!session.readCookieAgain?.(first.token)) {
+        session.signOut();
+        return { ok: false, kind: "session-ended", status: 401 };
+      }
+      session.assertCurrent(identity);
+      // A write is never sent twice, for the reason below. Later calls use the new token.
+      if (method !== "GET") return { ok: false, kind: "unauthorized-after-send", status: 401 };
+      return (await attempt<T>(identity, method, url, body, errorBody)).result;
     }
     // A failed refresh ends the session. Report that before the identity check.
     if (!(await session.refresh(first.token))) return { ok: false, kind: "session-ended" };
