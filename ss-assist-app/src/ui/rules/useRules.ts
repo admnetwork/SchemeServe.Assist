@@ -9,15 +9,17 @@ import {
   type IsCurrent,
   type PagedResult,
 } from "../../client/library";
-import { getInsurer, getRules, insurerName, rulesPath } from "../../client/rules";
+import { getInsurer, getRule, getRules, insurerName, rulesPath } from "../../client/rules";
 import { getQuestionSet } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
+import { rulesToConfirm } from "../../domain/checks/rules/two-document-rules";
 import type { RuleCheckInput } from "../../domain/checks/rules/types";
 import type { Issue, Source } from "../../domain/proposal";
 import { buildNameIndex, type NameIndex } from "../../domain/question-set/names";
 import { parseQuestionSet } from "../../domain/question-set/parse";
 import { summarizeQuestionSet } from "../../domain/question-set/summary";
 import type { DocumentTemplateItem, LibraryEndorsement } from "../../domain/rules/library";
+import { liveRule } from "../../domain/rules/live-rule";
 import { parseRules, type RuleProblem } from "../../domain/rules/parse";
 import { questionTextIndex } from "../../domain/rules/question-text";
 import type { QuestionTexts } from "../../domain/rules/words";
@@ -60,6 +62,7 @@ export const INSURERS_SOURCE_ID = "insurers";
 export const PUBLISHED_SET_SOURCE_ID = "published-set";
 export const ENDORSEMENT_LIBRARY_SOURCE_ID = "endorsement-library";
 export const DOCUMENT_TEMPLATES_SOURCE_ID = "document-templates";
+export const RULES_BY_ID_SOURCE_ID = "rules-by-id";
 
 // The sources of the rule checks. A source that Assist did not read, or did not read in full, is null.
 export type RuleCheckSources = Omit<RuleCheckInput, "rules">;
@@ -138,6 +141,12 @@ export function insurerIdsToRead(schemeIds: readonly number[] | null, rules: rea
     .filter((id) => id !== 0 && !fromScheme.includes(id))
     .sort((a, b) => a - b);
   return [...new Set(fromScheme), ...fromRules];
+}
+
+function ruleByIdNotRead(id: number, kind: ApiFailureKind | "not-rule", status: number | undefined): string {
+  const keeps = "The two document rules check keeps its warning for this rule.";
+  if (kind === "not-rule") return `Rule ${id} not read by id. SchemeServe sent a body that is not this rule. ${keeps}`;
+  return `${failureReason(`Rule ${id} not read by id.`, kind, status)} ${keeps}`;
 }
 
 function publishedNotRead(reason: string): string {
@@ -287,6 +296,11 @@ export async function loadRules(
   const templatesRead = readList(api, identity, scheme.schemeId, TEMPLATES_SOURCE, documentTemplatesPath(scheme.schemeId), isCurrent);
   libraryRead.catch(() => undefined);
   templatesRead.catch(() => undefined);
+  // The rules of each candidate pair of the two document rules check, read by id to confirm their live conditions
+  // (reading EXCLUSIVE_EQUAL_TESTS). Each id once.
+  const confirmIds = rulesToConfirm(parsed.rules);
+  const byIdRead = Promise.all(confirmIds.map(async (id) => ({ id, result: await getRule(api, id) })));
+  byIdRead.catch(() => undefined);
   if (scheme.insurerIds !== null || ids.length > 0) {
     const reads = await Promise.all(ids.map(async (id) => ({ id, result: await getInsurer(api, id) })));
     if (reads.some(({ result }) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
@@ -343,11 +357,33 @@ export async function loadRules(
     if (read.notRead !== null) notRead.push(read.notRead);
     return read.items;
   };
+  const byId = await byIdRead;
+  if (byId.some(({ result }) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
+  if (!isCurrent()) return { kind: "dropped" };
+  let liveRules: Map<number, Rule> | null = null;
+  if (confirmIds.length > 0) {
+    liveRules = new Map();
+    for (const { id, result } of byId) {
+      const rule = result.ok ? liveRule(result.data, id) : null;
+      if (rule !== null) liveRules.set(id, rule);
+      else notRead.push(ruleByIdNotRead(id, result.ok ? "not-rule" : result.kind, result.ok ? undefined : result.status));
+    }
+    sources.push({
+      id: RULES_BY_ID_SOURCE_ID,
+      name: "Rules read by id",
+      environment: identity.environment,
+      path: "/rules/{id}",
+      readAt: new Date().toISOString(),
+      size: { rules: liveRules.size },
+      note: "Read to confirm the live conditions for the two document rules check.",
+    });
+  }
   const checkSources: RuleCheckSources = {
     library: listItems(libraryList),
     templates: listItems(templatesList),
     insurerIds: scheme.insurerIds,
     nameIndex,
+    liveRules,
   };
 
   return {

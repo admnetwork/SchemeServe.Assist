@@ -77,20 +77,28 @@ export function fixedEqualTest(condition: RuleCondition): FixedEqualTest | null 
 const NUMBER = /^-?\d+(\.\d+)?$/;
 // A value that a date reading can make equal to another text, such as 2026-01-01 and 2026-1-1.
 const DATE_LIKE = /^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}/;
+// A month name, in full or in short form. A date reading can make such a value equal to another text.
+const MONTH = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b/i;
 
 // True when no answer can equal both values under any reading that Assist knows. An empty value, a date, case, and
 // the spaces at the ends can make two texts equal. Two numbers differ when their values differ
 // (reading FORMULA_TEXT_AS_NUMBER). A number and a text with a digit, such as 1 and 1,0, keep the doubt.
+// Two texts that Date.parse accepts both, or a text with a month name, keep the doubt: a date reading can make them
+// equal. Two texts differ only when their lower case and their upper case both differ after NFC, so that a case rule
+// such as the upper case of "ß" ("SS") cannot make them equal.
 export function valuesDiffer(a: string, b: string): boolean {
-  const x = a.trim();
-  const y = b.trim();
+  const x = a.trim().normalize("NFC");
+  const y = b.trim().normalize("NFC");
   if (x === "" || y === "") return false;
   if (DATE_LIKE.test(x) || DATE_LIKE.test(y)) return false;
   const xNumber = NUMBER.test(x);
   const yNumber = NUMBER.test(y);
   if (xNumber && yNumber) return Number(x) !== Number(y);
   if (xNumber !== yNumber && /\d/.test(xNumber ? y : x)) return false;
-  return x.toLowerCase() !== y.toLowerCase();
+  // The numbers come first, because Date.parse also accepts a plain number such as 1.
+  if (!Number.isNaN(Date.parse(x)) && !Number.isNaN(Date.parse(y))) return false;
+  if (MONTH.test(x) || MONTH.test(y)) return false;
+  return x.toLowerCase() !== y.toLowerCase() && x.toUpperCase() !== y.toUpperCase();
 }
 
 // Reading ALL_CONDITIONS: a rule fires only when every condition is true. So two rules cannot both fire when each
