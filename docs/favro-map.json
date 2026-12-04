@@ -986,7 +986,7 @@
  },
  "task:slice-11-build-from-specification-plan.md#19": {
   "cardId": "9f0c6e3a0dc5f138f54fe92b",
-  "column": null,
+  "column": "done",
   "deps": [],
   "hash": "cf19a3a847783302",
   "path": "docs/specs/doing/slice-11-build-from-specification-plan.md",
@@ -1083,7 +1083,7 @@
  },
  "task:slice-11-build-from-specification-plan.md#5": {
   "cardId": "9bd2ff252eedd263f6734f92",
-  "column": null,
+  "column": "done",
   "deps": [],
   "hash": "a5b332032d31adea",
   "path": "docs/specs/doing/slice-11-build-from-specification-plan.md",

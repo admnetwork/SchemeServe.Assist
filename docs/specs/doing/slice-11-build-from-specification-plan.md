@@ -167,6 +167,8 @@ Phase 1 and phase 2 do not depend on each other. Task 16 needs only Task 9, so i
 
 #### Task 5: The sheet reader
 
+Status: done. Merged to `main` on 2026-12-04.
+
 **Description:** Pure code in `src/domain/build/xlsx.ts`. It unzips the workbook with `fflate`, reads `workbook.xml` for the sheet names, `sharedStrings.xml` for the strings, and each sheet XML for the rows and cells. It handles shared strings, inline strings, numbers, and empty cells, and keeps leading spaces. Copy the two approved workbooks into `test/fixtures/acturis/`.
 
 **Acceptance criteria:**
@@ -414,6 +416,8 @@ Phase 1 and phase 2 do not depend on each other. Task 16 needs only Task 9, so i
 **Estimated scope:** M.
 
 #### Task 19: The specification read
+
+Status: done. Merged to `main` on 2026-12-04.
 
 **Description:** The browser turns a specification into text: plain text as is, DOCX through the slice 5 convert route, and PDF through the slice 5 pdf.js reader. Code splits the text into sections by heading. Each section is a source unit. A part with no heading becomes one section, "Start".
 
