@@ -7,6 +7,7 @@ import {
   importChoicesStorageKey,
   importComplete,
   loadImportChoices,
+  questionNamesFit,
   saveImportChoices,
   type KeptChoices,
 } from "./import-choices";
@@ -76,6 +77,23 @@ describe("the kept choices of an import", () => {
     expect(loadImportChoices(storage, "b-1", "dev")).toBeUndefined();
     storage.setItem(key, JSON.stringify({ ...good, bundleId: "b-2" }));
     expect(loadImportChoices(storage, "b-1", "dev")).toBeUndefined();
+  });
+
+  // Review O1: Core allows a TradeDeclaration of 8000 characters (mapping.ts INSURER_FIELDS).
+  it("keeps an insurer create with a long trade declaration, and the edits with a long scheme name", () => {
+    const storage = fakeStorage();
+    const insurer = { name: "Calder Re", prefix: "CR", policyRefPrefix: "CRP", fullname: "Calder Re Ltd", regulator: null, tradeDeclaration: "T".repeat(5000) };
+    const given = kept([[INSURER_9, { kind: "create", insurer }]], { ...NO_EDITS, schemeName: "S".repeat(5000) });
+    saveImportChoices(storage, "b-1", "dev", given);
+    expect(loadImportChoices(storage, "b-1", "dev")).toEqual(given);
+  });
+
+  // Review N1: the question names map to questions of one target scheme.
+  it("keeps the target scheme id of the question names", () => {
+    const storage = fakeStorage();
+    const given = kept([], { ...NO_EDITS, questionNames: { Roof: "Town" }, questionNamesScheme: 1501 });
+    saveImportChoices(storage, "b-1", "dev", given);
+    expect(loadImportChoices(storage, "b-1", "dev")).toEqual(given);
   });
 
   it("does not throw when the storage throws or is absent", () => {
@@ -159,7 +177,6 @@ describe("the end of an import", () => {
   const done = { result: { steps: [{ n: 1, state: "done" as const }, { n: 2, state: "not run" as const }], readBack: [], sideEffects: [] }, loadAgain: false };
 
   it("is complete when no step failed and every batch is done", () => {
-    expect(importComplete(done, undefined)).toBe(true);
     const map = withTotal(addDoneBatch(emptyImportMap("b-1", "dev"), { file: "a.json", sha256: "1" }), 1);
     expect(importComplete(done, map)).toBe(true);
   });
@@ -170,5 +187,33 @@ describe("the end of an import", () => {
     }
     const map = withTotal(addDoneBatch(emptyImportMap("b-1", "dev"), { file: "a.json", sha256: "1" }), 2);
     expect(importComplete(done, map)).toBe(false);
+  });
+
+  // Review O2: with no batch total, Assist cannot say that every batch is done. The choices stay.
+  it("is not complete when the import map has no batch total, or there is no map", () => {
+    expect(importComplete(done, undefined)).toBe(false);
+    expect(importComplete(done, addDoneBatch(emptyImportMap("b-1", "dev"), { file: "a.json", sha256: "1" }))).toBe(false);
+  });
+});
+
+// Review N1: kept question names hold for the target scheme that the person mapped them to only.
+describe("the fit of kept question names to the target scheme", () => {
+  const edits = { ...NO_EDITS, questionNames: { Roof: "Town" }, questionNamesScheme: 1501 };
+
+  it("keeps the question names for the same target scheme", () => {
+    expect(questionNamesFit(edits, 1501)).toBe(edits);
+  });
+
+  it("drops the question names for another target scheme", () => {
+    const fitted = questionNamesFit(edits, 1502);
+    expect(fitted.questionNames).toBeUndefined();
+    expect(fitted.questionNamesScheme).toBeUndefined();
+    expect(fitted.publish).toBe(false);
+  });
+
+  it("drops kept question names that name no target scheme", () => {
+    const { questionNamesScheme: _scheme, ...rest } = edits;
+    expect(fitImportChoices(kept([], rest), MAPPINGS, TARGET).edits.questionNames).toBeUndefined();
+    expect(fitImportChoices(kept([], edits), MAPPINGS, TARGET).edits.questionNames).toEqual({ Roof: "Town" });
   });
 });

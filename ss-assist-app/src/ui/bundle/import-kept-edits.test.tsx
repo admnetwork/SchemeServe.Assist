@@ -5,7 +5,9 @@ import { MANIFEST, MAPPINGS, RECORDS, RESOLVING, reviewOf, TARGET } from "../../
 import { NO_EDITS, type ImportEdits } from "../../domain/bundle/import-plan";
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { unitKeyText } from "../../domain/bundle/types";
+import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { ImportPanel } from "./ImportPanel";
+import { TARGET_CHOICE_TEXT } from "./TargetChoice";
 
 // Slice 2a Task 13: the edits of the import proposal come back from browser storage after a reload, and each edit goes
 // to storage. Synthetic data only.
@@ -56,5 +58,49 @@ describe("The kept edits of an import (slice 2a Task 13)", () => {
     renderPanel(undefined, vi.fn());
     fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
     expect((screen.getByLabelText("Name of the new scheme") as HTMLInputElement).value).toBe(MANIFEST.source.schemeName);
+  });
+});
+
+// Review N1: kept question names hold for the target scheme that the person mapped them to only.
+describe("The kept question names of an import into an existing scheme (slice 2a Task 13)", () => {
+  function chooser() {
+    return { search: { status: "idle" as const }, read: { status: "ready" as const, schemeId: TARGET_SCHEME_ID, target: TARGET_SCHEME }, find: async () => {}, readScheme: async () => {} };
+  }
+
+  function renderExisting(keptEdits: ImportEdits, onEdits: (edits: ImportEdits) => void) {
+    const state = { status: "checked" as const, files: files(), check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-12-04T10:00:00Z" };
+    render(
+      <ImportPanel
+        environment="dev"
+        state={state as never}
+        onLoad={() => {}}
+        mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
+        review={reviewOf([...RESOLVING])}
+        onMap={() => {}}
+        onChoose={() => {}}
+        choices={new Map(RESOLVING)}
+        accountId={4471}
+        settingsReadable
+        keptEdits={keptEdits}
+        onEdits={onEdits}
+        target={chooser()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: TARGET_CHOICE_TEXT.existingScheme }));
+  }
+
+  it("drops kept question names of another target scheme", () => {
+    const onEdits = vi.fn();
+    renderExisting({ ...NO_EDITS, questionNames: { Roof: "Town" }, questionNamesScheme: TARGET_SCHEME_ID + 1 }, onEdits);
+    expect(onEdits).toHaveBeenCalled();
+    const last = onEdits.mock.lastCall?.[0] as ImportEdits;
+    expect(last.questionNames).toBeUndefined();
+    expect(last.questionNamesScheme).toBeUndefined();
+  });
+
+  it("keeps kept question names of the same target scheme", () => {
+    const onEdits = vi.fn();
+    renderExisting({ ...NO_EDITS, questionNames: { Roof: "Town" }, questionNamesScheme: TARGET_SCHEME_ID }, onEdits);
+    expect(onEdits).not.toHaveBeenCalled();
   });
 });
