@@ -22,7 +22,7 @@ The full spec for the build team is [Slice 11, build from specification](slice-1
 ## What it is for
 
 In the session on 23 November, you said that the next Acturis build is Property Owners: "there'll be a new question set, and a new mapping to do".
-Today you build that question set by hand in the admin screens, from the Acturis workbook.
+Today you build that question set from the Acturis workbook. You build it in the admin screens, or you edit a question set export and import the JSON file.
 The Property Owners workbook has 190 questions in 24 parts. The Commercial Combined workbook has 338.
 
 In the review session on 3 December, you said that rules and endorsements take the most time in a new build.
@@ -80,13 +80,12 @@ To load endorsements:
 
 - Nothing is written until you click Confirm. Typing "yes" does not confirm.
 - Every write uses your own sign-in.
-- Live is read-only. A build goes to a new scheme on dev, labs, or beta. You move it to live by the usual route.
 - Assist builds a new scheme only. It does not change an existing scheme in this slice.
-- Each rule that Assist uses to turn the workbook into questions has a named source, such as you, Ben, or a finished scheme. You can see the list.
+- Each rule that Assist uses to turn the workbook into questions has a named source, such as you, an underwriting convention, or a finished scheme. You can see the list.
 
 ## What it will not do
 
-- It does not build rules, rates, or documents.
+- It does not build rules, rates, or documents in this slice. That work is in progress in slice 10.
 - It does not set up the Acturis mapping between Acturis questions and SchemeServe answers. We need to understand that step first (question 7 below).
 - It does not compare against a scheme on another environment directly. It compares against an export file. This keeps you signed in to one environment at a time.
 
@@ -116,10 +115,10 @@ The endorsement load comes first. You named endorsements as one of the two large
 These answers decide how Assist turns a workbook into questions. Your answers become the named rules.
 Nic has given a first answer to some of them. Please confirm or change each one.
 
-1. **Reference scheme.** Which finished Acturis scheme is the best example of how you build one? We have a Newsagents set from the Shops and Salons framework. *Nic's answer, for you to confirm: the Newsagents scheme.*
-2. **Follow-on questions.** The workbook says when a question follows an answer, such as "Status of entity = Charity". Should Assist add those as triggers? Or does Acturis decide which questions it sends, so the set shows them all?
-3. **Long lists.** Some answers are very long lists. Commercial Combined has about 15,500 trade answers. Should a long list be a text box that keeps the answer Acturis sends, a drop-down, or a lookup? *Nic's answer, for you to confirm: a lookup, with a drop-down on it.*
-4. **Repeated parts.** The workbook allows up to 280 premises, each with up to 20 commercial occupants. How do you hold a repeated part: as a table with one column for each question, or as numbered copies? *Nic's answer, for you to confirm: a table, with one column for each question.*
+1. **Reference scheme.** Which finished Acturis scheme is the best example of how you build one? We have a question set export of a Newsagents scheme from the Shops and Salons framework. *Nic's answer, for you to confirm: the Newsagents scheme.*
+2. **Follow-on questions.** The workbook says when a question follows an answer, such as "Status of entity = Charity". Should Assist add those as triggers? Or does Acturis decide which questions it sends, so the set shows them all? *What the Newsagents set shows: it has no question triggers, and its only page triggers hide fixed pages. That suggests Acturis decides.*
+3. **Long lists.** Some answers are very long lists. Commercial Combined has about 15,500 trade answers. Should a long list be a text box that keeps the answer Acturis sends, a drop-down, or a lookup? *Nic's view, for you to decide: the Newsagents set holds Trade and Occupancy as two text boxes each, the description and the Acturis value. It has no lookup. Nic thinks the reason is that Acturis is the master of these lists, so a lookup in SchemeServe needs upkeep. Assist can now update the rows of a lookup. A lookup linked to the Acturis lists could then serve the whole integration. Which do you want?*
+4. **Repeated parts.** The workbook allows up to 280 premises, each with up to 20 commercial occupants. How do you hold a repeated part: as a table with one column for each question, or as numbered copies? *Nic's answer, for you to confirm: a table, with one column for each question. The Newsagents set holds its premises this way, with up to 10 rows.*
 5. **What the workbook leaves out.** Which pages and questions does every Acturis scheme have that the workbook does not show? For example, the underwriting pages, the commercial adjustments, and the Acturis reference. Should Assist copy them from the reference scheme? *Nic's answer, for you to confirm: copy them from the reference scheme.*
 6. **Yes/No answers.** Acturis can send a Yes/No answer as 1 or 0, not as Yes or No. That is why some Acturis sets hold Yes/No questions as text boxes. Must a Yes/No row of the workbook become a text question? *Nic's answer, for you to confirm: a text question.*
 7. **The mapping.** After a new question set, you said there is "a new mapping to do". What is that step, and would you want Assist to help with it? *Nic's view: this is the Acturis integration mapping, and it is not part of this work. Tell us if it is something else.*

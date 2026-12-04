@@ -36,7 +36,7 @@ Depends on: [Slice 1](../done/slice-1-domain-library.md) for the question-set pa
 
 ## Objective
 
-The underwriters build a new scheme's question set by hand in the admin screens.
+The underwriters build a new scheme's question set by hand, in the admin screens or in a question set JSON file that they import.
 For a scheme that takes quotes from Acturis, the source is the Acturis "Product risk data capture specification" workbook.
 James said on 2026-11-23 that the next Acturis build is Property Owners, "so there'll be a new question set, and a new mapping to do".
 For other schemes, the source is a written specification.
@@ -374,11 +374,11 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
 
 ## Open questions
 
-For James, also in [his version](slice-11-build-from-specification-james.md#what-we-need-from-you). Nic gave provisional answers on 2026-12-03. James confirms or changes each one at sign-off. Question 2 waits for James.
+For James, also in [his version](slice-11-build-from-specification-james.md#what-we-need-from-you). Nic gave provisional answers on 2026-12-03, and the Newsagents set gave evidence on 2026-12-04. James confirms or changes each one at sign-off. Questions 2 and 3 wait for James.
 
 1. Which finished Acturis-fed scheme is the best reference for the conventions and the compare? The inputs hold a Newsagents set built on the Shops and Salons framework. Provisional (Nic, 2026-12-03): the Newsagents scheme on the Shops and Salons framework. Nic exports it with slice 7 as the reference bundle.
-2. Should a `FOLLOWS` trigger become a SchemeServe trigger, or does Acturis decide which questions it sends?
-3. How should a Power List be held: as text that stores the answer Acturis sends, as a drop-down, or as a lookup? Provisional (Nic, 2026-12-03): a lookup. The build writes the list as a lookup in the bundle, and the slice 7 import creates it. The question is a drop-down on that lookup.
+2. Should a `FOLLOWS` trigger become a SchemeServe trigger, or does Acturis decide which questions it sends? Evidence (2026-12-04): the Newsagents set has no question triggers, and its five page triggers only hide fixed pages. That suggests Acturis decides.
+3. How should a Power List be held: as text that stores the answer Acturis sends, as a drop-down, or as a lookup? Provisional (Nic, 2026-12-03): a lookup. The build writes the list as a lookup in the bundle, and the slice 7 import creates it. The question is a drop-down on that lookup. Reopened (Nic, 2026-12-04): the Newsagents set holds Trade and Occupancy as two Text columns each, the description and the Acturis value, with no lookup. The probable reason is that Acturis is the master of these lists. A lookup linked to the Acturis lists, kept up to date by Assist, is a candidate for the whole integration. James decides. Task 12 of the plan waits for his answer.
 4. How should a repeated part be held: a MultiPage with a column for each question, or numbered repeats? Provisional (Nic, 2026-12-03): a MultiPage, with one column for each question. A nested part flattens into columns.
 5. Which pages and questions does every Acturis scheme have that the workbook does not, such as the underwriting pages and the Acturis reference? Should the build copy them from the reference scheme? Provisional (Nic, 2026-12-03): copy them from the reference bundle. Each copied page names the reference as its source.
 6. What is the "new mapping to do" after a new question set? Is it in scope for Assist? Provisional (Nic, 2026-12-03): it is the Acturis integration mapping, and it is out of scope for slice 11.
