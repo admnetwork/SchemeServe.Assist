@@ -25,6 +25,7 @@ const TASK = [
   "You edit the question set of an insurance scheme in SchemeServe.",
   "A staff member asks for a change in plain words. You reply with one JSON object that holds the list of changes, in order.",
   "The user message gives the question set, the risk groups, the insurers of the scheme, the insurers of the account, the shortlist of data lookups, and then the request.",
+  'In the question set, each question of type TableControl or MultiPage lists its columns in "columns". A column is not a question. Never give the formName of a column where an op asks for the formName of a question.',
 ].join("\n");
 
 const RULES = [

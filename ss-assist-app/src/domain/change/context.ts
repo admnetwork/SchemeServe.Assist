@@ -1,4 +1,5 @@
-import type { QuestionSet } from "../question-set/types";
+import { MULTI_ROW_TYPES } from "../question-set/control-types";
+import type { QuestionSet, TableColumn } from "../question-set/types";
 import { insurerById, type InsurerList } from "./insurers";
 import { shortlistLookups, type DataLookup } from "./lookups";
 
@@ -6,7 +7,9 @@ import { shortlistLookups, type DataLookup } from "./lookups";
 // Spec: docs/specs/done/slice-2-scheme-edit.md, "Decisions for this slice" (context sent to the Worker) and
 // "Lookup questions (decided)", point 2.
 //
-// It holds page ids, titles, and post-quote marks, and for each question only the fields below. For each risk group,
+// It holds page ids, titles, and post-quote marks, and for each question only the fields below. A question of a
+// multi-row type (TableControl, MultiPage) also holds its columns, each with the same fields as a question (slice 2a
+// Task 2). A question of another type holds an empty list of columns. For each risk group,
 // it holds the name and the name of its insurer only (plan Task 15, Nic's decision of 2026-11-26). It holds no other
 // risk group field, and no modifier, trigger, validator, rate, or other field of the set. For the insurers, it holds
 // the names of the scheme's insurers and of the account's insurers, and no id (plan Task 25). For the lookups, it holds the shortlist for the request, with ids and
@@ -14,6 +17,22 @@ import { shortlistLookups, type DataLookup } from "./lookups";
 // Each field is always present. A text that the set does not hold is null.
 
 export type ContextOption = { key: string | null; value: string | null };
+
+// One column of a multi-row question. It has the same fields as a question, with no columns. controlType is null when
+// the template has an unknown type name (src/domain/question-set/types.ts, TableColumn).
+export type ContextColumn = {
+  formName: string | null;
+  controlType: string | null;
+  text: string | null;
+  helpText: string | null;
+  infoText: string | null;
+  required: boolean;
+  showOnFirstPremiumQuote: boolean;
+  showOnMtaQuote: boolean;
+  showOnRenewalQuote: boolean;
+  fileLookup: string | null;
+  options: ContextOption[];
+};
 
 export type ContextQuestion = {
   formName: string | null;
@@ -27,6 +46,7 @@ export type ContextQuestion = {
   showOnRenewalQuote: boolean;
   fileLookup: string | null;
   options: ContextOption[];
+  columns: ContextColumn[];
 };
 
 // postQuote marks a page that shows after the quote. The model needs it to place a new page before those pages
@@ -81,6 +101,29 @@ export function contextInsurance(
   };
 }
 
+// The curated fields of one column.
+function contextColumn(column: TableColumn): ContextColumn {
+  return {
+    formName: column.formName,
+    controlType: column.controlType,
+    text: column.text ?? null,
+    helpText: column.helpText ?? null,
+    infoText: column.infoText ?? null,
+    required: column.required,
+    showOnFirstPremiumQuote: column.showOnFirstPremiumQuote,
+    showOnMtaQuote: column.showOnMtaQuote,
+    showOnRenewalQuote: column.showOnRenewalQuote,
+    fileLookup: column.fileLookup ?? null,
+    options: column.options.map((option) => ({ key: option.key, value: option.value })),
+  };
+}
+
+// Core uses the columns of a question only when its type is multi-row (QuestionSetsService.cs:415, as
+// control-types.ts cites). So the columns of a question of another type do not go to the model.
+function isMultiRow(controlType: string): boolean {
+  return (MULTI_ROW_TYPES as readonly string[]).includes(controlType);
+}
+
 // Build the curated context of a set for one request. lookups is the full loaded list. Only its shortlist for the
 // request goes into the context. insurers is the scheme's insurer list, and accountInsurers the account's insurer list.
 // Each is undefined when its read did not finish.
@@ -103,6 +146,7 @@ export function curatedContext(set: QuestionSet, lookups: readonly DataLookup[],
         showOnRenewalQuote: question.showOnRenewalQuote,
         fileLookup: question.fileLookup ?? null,
         options: (question.options ?? []).map((option) => ({ key: option.key, value: option.value })),
+        columns: isMultiRow(question.controlType) ? question.columns.map(contextColumn) : [],
       })),
     })),
     ...contextInsurance(set, insurers, accountInsurers),
@@ -176,10 +220,36 @@ const QUESTION_KEYS = [
   "showOnRenewalQuote",
   "fileLookup",
   "options",
+  "columns",
 ] as const;
+const COLUMN_KEYS = QUESTION_KEYS.filter((key) => key !== "columns");
 const OPTION_KEYS = ["key", "value"] as const;
 const LOOKUPS_KEYS = ["shortlist", "sent", "total"] as const;
 const LOOKUP_KEYS = ["id", "name"] as const;
+
+function readOptions(value: unknown, at: string): ContextOption[] {
+  return list(value, `${at} options`).map((option, index) => {
+    const item = exact(option, OPTION_KEYS, `${at} option ${index + 1}`);
+    return { key: textOrNull(item.key, `${at} option ${index + 1} key`), value: textOrNull(item.value, `${at} option ${index + 1} value`) };
+  });
+}
+
+function readColumn(value: unknown, at: string): ContextColumn {
+  const fields = exact(value, COLUMN_KEYS, at);
+  return {
+    formName: textOrNull(fields.formName, `${at} formName`),
+    controlType: textOrNull(fields.controlType, `${at} controlType`),
+    text: textOrNull(fields.text, `${at} text`),
+    helpText: textOrNull(fields.helpText, `${at} helpText`),
+    infoText: textOrNull(fields.infoText, `${at} infoText`),
+    required: flag(fields.required, `${at} required`),
+    showOnFirstPremiumQuote: flag(fields.showOnFirstPremiumQuote, `${at} showOnFirstPremiumQuote`),
+    showOnMtaQuote: flag(fields.showOnMtaQuote, `${at} showOnMtaQuote`),
+    showOnRenewalQuote: flag(fields.showOnRenewalQuote, `${at} showOnRenewalQuote`),
+    fileLookup: textOrNull(fields.fileLookup, `${at} fileLookup`),
+    options: readOptions(fields.options, at),
+  };
+}
 
 function readQuestion(value: unknown, at: string): ContextQuestion {
   const fields = exact(value, QUESTION_KEYS, at);
@@ -194,10 +264,8 @@ function readQuestion(value: unknown, at: string): ContextQuestion {
     showOnMtaQuote: flag(fields.showOnMtaQuote, `${at} showOnMtaQuote`),
     showOnRenewalQuote: flag(fields.showOnRenewalQuote, `${at} showOnRenewalQuote`),
     fileLookup: textOrNull(fields.fileLookup, `${at} fileLookup`),
-    options: list(fields.options, `${at} options`).map((option, index) => {
-      const item = exact(option, OPTION_KEYS, `${at} option ${index + 1}`);
-      return { key: textOrNull(item.key, `${at} option ${index + 1} key`), value: textOrNull(item.value, `${at} option ${index + 1} value`) };
-    }),
+    options: readOptions(fields.options, at),
+    columns: list(fields.columns, `${at} columns`).map((column, index) => readColumn(column, `${at} column ${index + 1}`)),
   };
 }
 

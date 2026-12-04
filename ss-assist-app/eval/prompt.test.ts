@@ -51,12 +51,13 @@ describe("e1Messages sends the production prompt", () => {
     },
   );
 
-  it("sends the help text, the info text, the quote-type flags, and the lookup of each question", () => {
+  // Slice 2a Task 2 adds the columns of each multi-row question. The E1 set has one TableControl.
+  it("sends the help text, the info text, the quote-type flags, the lookup, and the columns of each question", () => {
     const user = e1Messages(set, lookups, "Any request.", insurers, accountInsurers)[1]?.content ?? "";
-    for (const key of ["helpText", "infoText", "showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote", "fileLookup"]) {
+    for (const key of ["helpText", "infoText", "showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote", "fileLookup", "columns"]) {
       expect(user, key).toContain(`"${key}"`);
     }
-    for (const key of ["group", "cancellationCalculation", "columns", "schemeId", "defaultInsurer", "insurerId", "modifiers"]) expect(user, key).not.toContain(`"${key}"`);
+    for (const key of ["group", "cancellationCalculation", "width", "sum", "schemeId", "defaultInsurer", "insurerId", "modifiers"]) expect(user, key).not.toContain(`"${key}"`);
   });
 
   // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15. The model needs the names to set an insurer.
@@ -161,8 +162,9 @@ describe("e1PromptHash", () => {
     // risk-group.set-insurer, its rules, the risk group names with their insurer names, and the E1 insurers: hash
     // 236cac2e…ea1d, E1 59/59. Task 25 adds the ops scheme.add-insurer and risk-group.clear-insurer, rules 23 to 26,
     // and the E1 account insurer names: hash 6cc499ea…cc52. Task T3b adds the op not-scheme-edit with its closed list of
-    // reasons, and rule 28. E1 has not run with this hash yet.
-    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("10c094bfbcb3148026381d12c4c49f7068ae920d44329725ad7070e25fac8170");
+    // reasons, and rule 28: hash 10c094bf…8170, E1 71/71. Slice 2a Task 2 adds the columns of each multi-row question to the
+    // curated context, and a line in the task that says where the columns are. E1 has not run with this hash yet.
+    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("61eeb42ab1b04a7789f879737a3137c9242634ae813dd186816387174e144c00");
   });
 
   it("changes when the insurer list changes", async () => {

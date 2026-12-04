@@ -121,6 +121,7 @@ describe("curatedContext", () => {
         { key: "Retail", value: "Retail" },
         { key: "Wholesale", value: "Wholesale" },
       ],
+      columns: [],
     });
     expect(context.pages[0]!.questions[0]).toMatchObject({ formName: "ShopName", helpText: null, infoText: null, fileLookup: null, options: [] });
   });
@@ -255,7 +256,7 @@ describe("curatedContext columns", () => {
     multi.columns[0] = { ...multi.columns[0]!, width: "MarkerWidth", defaultValue: "MarkerDefault", defaultRate: "MarkerRate", key: true, sum: true };
     const text = JSON.stringify(curatedContext(set, [], "Any request."));
     expect(text).not.toContain("Marker");
-    for (const key of ["width", "sum", "key", "defaultValue", "defaultRate", "group", "reOrdered", "defaultTime"]) expect(text).not.toContain(`"${key}"`);
+    for (const key of ["width", "sum", "defaultValue", "defaultRate", "group", "reOrdered", "defaultTime"]) expect(text).not.toContain(`"${key}"`);
   });
 });
 
