@@ -37,6 +37,7 @@ import { useImportRun } from "./bundle/useImportRun";
 import { useTargetScheme } from "./bundle/useTargetScheme";
 import { EndorsementLoad, endorsementLoadEntry } from "./build/EndorsementLoad";
 import { useEndorsementLoad } from "./build/useEndorsementLoad";
+import { useEndorsementWrite } from "./build/useEndorsementWrite";
 import { IngestColumn } from "./ingest/IngestColumn";
 import { adjustmentOffer } from "./ingest/adjustment-offer";
 import { renewalOffer } from "./ingest/renewal-offer";
@@ -253,6 +254,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // Its reads go through the read queue of the bundle export, so one queue paces every read of the open scheme.
   const endorsementLoader = useEndorsementLoad({ session, queue: exporter.queue, onSessionEnded, schemeId: scheme.subject?.schemeId });
   const clearEndorsementLoad = endorsementLoader.clear;
+  // The write of the load (slice 11 Task 4). Only the Confirm of the load panel starts it. It runs with the one step
+  // runner of the workspace, and its reads go through the same read queue.
+  const endorsementWriter = useEndorsementWrite({ session, fetch, confirmer, queue: exporter.queue, storage: mapStorage });
   const endorsementLoadShown = loop.view.kind === "endorsement-load";
   useEffect(() => {
     if (!endorsementLoadShown) clearEndorsementLoad();
@@ -559,7 +563,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // It is off while any run is in progress. With no scheme, the open status stays "opening", so compareOff is no guide.
   const canImport = !readOnly && environment !== "live";
   // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
-  const importOff = loop.busy || edit.busy || confirmer.running || importRun.running || view.kind === "running";
+  // An endorsement load waits for the lock of the browser too (endorsementWriter.running).
+  const importOff = loop.busy || edit.busy || confirmer.running || importRun.running || endorsementWriter.running || view.kind === "running";
   const onImport =
     canImport && !scheme.subject
       ? () => {
@@ -764,6 +769,25 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         environment={environment}
         state={loadState}
         onLoad={(file) => void endorsementLoader.load(file, loadSubject.schemeId, environment)}
+        run={
+          loadState.status === "ready"
+            ? {
+                state: endorsementWriter.stateFor(loadSubject.schemeId, loadState.loadId),
+                off: endorsementLoadOff,
+                onConfirm: (review) =>
+                  void endorsementWriter.confirm({
+                    schemeId: loadSubject.schemeId,
+                    schemeName: loadSubject.name || `scheme ${loadSubject.schemeId}`,
+                    environment,
+                    accountId: session.identity.accountId,
+                    loadId: loadState.loadId,
+                    sources: loadState.sources,
+                    review,
+                    insurers: loadState.target.insurers,
+                  }),
+              }
+            : undefined
+        }
       />
     );
   } else if (view.kind === "import" && canImport) {

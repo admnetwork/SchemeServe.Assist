@@ -1,18 +1,33 @@
 import { createElement, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { ANY_INSURER, ENDORSEMENT_TYPES, type ReadEndorsementFile } from "../../domain/build/endorsements/file";
-import { reviewLoad, type LoadRow, type LoadTarget, type RowEdit, type RowMark, type TargetInsurer } from "../../domain/build/endorsements/load";
+import { reviewLoad, type LoadReview, type LoadRow, type LoadTarget, type RowEdit, type RowMark, type TargetInsurer } from "../../domain/build/endorsements/load";
 import { wordingNodes, type WordingNode } from "../../domain/build/endorsements/wording";
 import type { Coverage } from "../../domain/build/coverage";
 import type { EnvironmentName } from "../../domain/environments";
-import type { Source } from "../../domain/proposal";
+import type { Source, StepState } from "../../domain/proposal";
+import { STATE_TEXT } from "../bundle/import-result";
+import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
+import { stepTitle, type EndorsementField, type EndorsementLoadReport, type EndorsementReadBack } from "./endorsement-steps";
 
 // The endorsement load review, slice 11 Task 3. Spec: docs/specs/doing/slice-11-build-from-specification.md, "Load".
 // The person drops an endorsement file. Each section shows as one row: the identifier and the title side by side, then
 // the type and the insurer, and the mark. The person opens the wording, edits a row, or leaves it out with a reason.
-// A coverage line counts each state. The view writes nothing. The write and the Confirm come in Task 4.
+// A coverage line counts each state.
+// Task 4: with a run, the proposal shows one step, "Create N endorsements", with each identifier and title. Only the
+// Confirm button starts the write (useEndorsementWrite.ts). The result lists each created id, the failure, each
+// endorsement not yet sent, and the read-back of each field as same or different.
 // The wording never renders as HTML: wording.ts gives a tree of the allowed tags and text only, and the exact HTML that
 // the write saves shows as text.
+
+// The run of the load, Task 4.
+export type EndorsementLoadRunState =
+  | { status: "idle" }
+  | { status: "running"; done?: number; total?: number }
+  | { status: "finished"; state: StepState; message?: string; report: EndorsementLoadReport }
+  | { status: "refused"; reason: string };
+
+export type EndorsementLoadRunView = { state: EndorsementLoadRunState; off: boolean; onConfirm: (review: LoadReview) => void };
 
 export type EndorsementLoadState =
   | { status: "idle" }
@@ -48,10 +63,26 @@ export const ENDORSEMENT_LOAD_TEXT = {
   coverage: (coverage: Coverage) =>
     `${plural(coverage.total, "section", "sections")}: ${coverage.counts.built} to create, ${coverage.counts["not-built"]} not built, ${coverage.counts.failed} failed.`,
   blocked: (failed: number) => `${plural(failed, "row failed", "rows failed")}. Fix each failed row or leave it out. Until then, the load cannot go on.`,
-  ready: (count: number) => `${plural(count, "endorsement is", "endorsements are")} ready to create. This view writes nothing.`,
+  ready: (count: number) => `${plural(count, "endorsement is", "endorsements are")} ready to create.`,
   nothing: "The file has no endorsement to create.",
   noInsurer: "Choose an insurer",
+  confirm: (count: number, environment: string) => `Confirm: create ${plural(count, "endorsement", "endorsements")} on ${environment}`,
+  writes: (environment: string) =>
+    `Confirm reads the endorsement library again, then creates each endorsement on ${environment} in this order. Each create waits 1 second after the one before. A failure stops the load. Assist never sends a create again by itself. Then Assist reads the library back.`,
+  confirmOff: "Confirm is off until no row fails and at least one endorsement is ready to create.",
+  running: (done: number | undefined, total: number | undefined) =>
+    done === undefined || total === undefined ? "Assist is starting the load." : `Assist created ${done} of ${total} endorsements.`,
+  created: (identifier: string, id: number) => `${identifier}: created, id ${id}.`,
+  foundAfter: (identifier: string, id: number) => `${identifier}: found on the scheme after a create with no answer, id ${id}.`,
+  failed: (identifier: string | undefined, reason: string) => (identifier ? `${identifier}: ${reason}` : reason),
+  notSent: "Not sent",
+  again: "To load the rest, load the file again. Each endorsement that this run created then shows as exists.",
+  same: "Same",
+  different: "Different",
+  notFound: (identifier: string, id: number) => `The read-back has no endorsement ${identifier} with id ${id}.`,
 } as const;
+
+const FIELD_LABEL: Record<EndorsementField, string> = { identifier: "Identifier", title: "Title", type: "Type", body: "Wording", insurer: "Insurer" };
 
 // Where "Load endorsements" shows: an open scheme on dev, labs, or beta, never on live or on a read-only session.
 // While another run is in progress it shows, but it is off.
@@ -103,9 +134,9 @@ function pillClass(row: LoadRow): string {
   return "mapping-pill";
 }
 
-type RowProps = { number: number; row: LoadRow; insurers: readonly TargetInsurer[]; edit: RowEdit; onEdit: (edit: RowEdit) => void };
+type RowProps = { number: number; row: LoadRow; insurers: readonly TargetInsurer[]; edit: RowEdit; onEdit: (edit: RowEdit) => void; locked?: boolean };
 
-function EditForm({ row, insurers, edit, onEdit, onClose }: Omit<RowProps, "number"> & { onClose: () => void }) {
+function EditForm({ row, insurers, edit, onEdit, onClose }: Omit<RowProps, "number" | "locked"> & { onClose: () => void }) {
   const id = useId();
   const [identifier, setIdentifier] = useState(row.identifier ?? "");
   const [title, setTitle] = useState(row.title ?? "");
@@ -193,7 +224,7 @@ function LeaveForm({ edit, onEdit, onClose }: { edit: RowEdit; onEdit: (edit: Ro
   );
 }
 
-function Row({ number, row, insurers, edit, onEdit }: RowProps) {
+function Row({ number, row, insurers, edit, onEdit, locked = false }: RowProps) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"none" | "edit" | "leave">("none");
   const label = `Section ${number}, ${row.identifier ?? "no identifier"}`;
@@ -226,12 +257,12 @@ function Row({ number, row, insurers, edit, onEdit }: RowProps) {
             {open ? "Close wording" : "Open wording"}
           </button>
         )}
-        {row.mark !== "unreadable" && row.mark !== "left-out" && (
+        {!locked && row.mark !== "unreadable" && row.mark !== "left-out" && (
           <button type="button" className="small-button" onClick={() => setMode("edit")}>
             Edit
           </button>
         )}
-        {row.mark === "left-out" ? (
+        {locked ? null : row.mark === "left-out" ? (
           <button
             type="button"
             className="small-button"
@@ -248,14 +279,163 @@ function Row({ number, row, insurers, edit, onEdit }: RowProps) {
           </button>
         )}
       </div>
-      {mode === "edit" && <EditForm row={row} insurers={insurers} edit={edit} onEdit={onEdit} onClose={() => setMode("none")} />}
-      {mode === "leave" && <LeaveForm edit={edit} onEdit={onEdit} onClose={() => setMode("none")} />}
+      {!locked && mode === "edit" && <EditForm row={row} insurers={insurers} edit={edit} onEdit={onEdit} onClose={() => setMode("none")} />}
+      {!locked && mode === "leave" && <LeaveForm edit={edit} onEdit={onEdit} onClose={() => setMode("none")} />}
       {open && row.body !== undefined && <Wording identifier={row.identifier ?? `line ${row.line}`} body={row.body} />}
     </li>
   );
 }
 
-function Review({ read, target }: { read: ReadEndorsementFile; target: LoadTarget }) {
+function insurerLabel(insurerId: unknown, insurers: readonly TargetInsurer[]): string {
+  if (insurerId === 0) return ANY_INSURER;
+  const found = insurers.find((item) => item.id === insurerId);
+  return found ? found.name : String(insurerId ?? "");
+}
+
+function valueText(field: EndorsementField, value: unknown, insurers: readonly TargetInsurer[]): string {
+  if (value === undefined || value === null) return "";
+  if (field === "insurer") return insurerLabel(value, insurers);
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+function ReadBackTable({ item, insurers }: { item: EndorsementReadBack; insurers: readonly TargetInsurer[] }) {
+  return (
+    <div className="step-diff__scroll">
+      <table className="step-diff" aria-label={`Read-back of ${item.identifier}`}>
+      <thead>
+        <tr>
+          <th scope="col">Field</th>
+          <th scope="col">In the file</th>
+          <th scope="col">Read back</th>
+          <th scope="col">Result</th>
+        </tr>
+      </thead>
+      <tbody>
+        {item.fields.map(({ field, intended, readBack, same }) => (
+          <tr key={field}>
+            <th scope="row">{FIELD_LABEL[field]}</th>
+            <td className={field === "body" ? "mono" : undefined}>{valueText(field, intended, insurers)}</td>
+            <td className={field === "body" ? "mono" : undefined}>{valueText(field, readBack, insurers)}</td>
+            <td>{same ? ENDORSEMENT_LOAD_TEXT.same : ENDORSEMENT_LOAD_TEXT.different}</td>
+          </tr>
+        ))}
+      </tbody>
+      </table>
+    </div>
+  );
+}
+
+function RunResult({ state, insurers }: { state: Extract<EndorsementLoadRunState, { status: "finished" }>; insurers: readonly TargetInsurer[] }) {
+  const { report } = state;
+  return (
+    <section className="export-card" aria-label="Result of the load">
+      <h3 className="export-card__label">Result</h3>
+      <p className="compare__note">{`Step 1: ${STATE_TEXT[state.state]}.`}</p>
+      {state.message && <p className="compare__note">{state.message}</p>}
+      {report.created.length > 0 && (
+        <ul className="mapping-list" aria-label="Created">
+          {report.created.map((item) => (
+            <li key={item.id} className="mapping-row mapping-row--matched">
+              {item.unknownOutcome ? ENDORSEMENT_LOAD_TEXT.foundAfter(item.identifier, item.id) : ENDORSEMENT_LOAD_TEXT.created(item.identifier, item.id)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {report.failure && (
+        <p className="error" role="alert">
+          {ENDORSEMENT_LOAD_TEXT.failed(report.failure.identifier, report.failure.reason)}
+        </p>
+      )}
+      {report.notSent.length > 0 && (
+        <>
+          <h4 className="export-card__label">{ENDORSEMENT_LOAD_TEXT.notSent}</h4>
+          <ul className="mapping-list" aria-label={ENDORSEMENT_LOAD_TEXT.notSent}>
+            {report.notSent.map((item) => (
+              <li key={`${item.identifier}:${item.insurerId}`} className="mapping-row mapping-row--left-out">
+                <span className="mapping-row__name">{item.identifier}</span>
+                <span className="mapping-row__target-name">{item.title}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {report.others.map((text, index) => (
+        <p key={index} className="export-panel__flag export-panel__flag--warning">
+          {text}
+        </p>
+      ))}
+      {report.readBack.map((item) =>
+        item.found ? (
+          <ReadBackTable key={item.id} item={item} insurers={insurers} />
+        ) : (
+          <p key={item.id} className="export-panel__flag export-panel__flag--warning">
+            {ENDORSEMENT_LOAD_TEXT.notFound(item.identifier, item.id)}
+          </p>
+        ),
+      )}
+      {(report.failure !== undefined || report.notSent.length > 0) && <p className="compare__note">{ENDORSEMENT_LOAD_TEXT.again}</p>}
+    </section>
+  );
+}
+
+function LoadProposal({ review, environment, insurers, run }: { review: LoadReview; environment: EnvironmentName; insurers: readonly TargetInsurer[]; run: EndorsementLoadRunView }) {
+  const noteId = useId();
+  const { state } = run;
+  const count = review.toCreate.length;
+  const title = `Step 1: ${stepTitle(count)}`;
+  return (
+    <>
+      {count > 0 && (
+        <section className="export-card" aria-label={title}>
+          <h3 className="export-card__label">{title}</h3>
+          <ul className="mapping-list" aria-label="Endorsements to create">
+            {review.toCreate.map((item) => (
+              <li key={item.unitId} className="mapping-row">
+                <div className="mapping-row__head">
+                  <span className="mapping-row__name">{item.identifier}</span>
+                  <span className="mapping-row__target-name">{item.title}</span>
+                </div>
+                <div className="mapping-row__head">
+                  <span className="mapping-row__source">{item.type}</span>
+                  <span className="mapping-row__source">{insurerLabel(item.insurerId, insurers)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {state.status !== "finished" && (
+        <>
+          <div className="export-row">
+            <button
+              type="button"
+              className="small-button"
+              disabled={!review.ready || run.off || state.status === "running"}
+              aria-describedby={noteId}
+              onClick={() => {
+                if (review.ready && !run.off && state.status !== "running") run.onConfirm(review);
+              }}
+            >
+              {ENDORSEMENT_LOAD_TEXT.confirm(count, environment)}
+            </button>
+          </div>
+          <p id={noteId} className="compare__note">
+            {review.ready ? ENDORSEMENT_LOAD_TEXT.writes(environment) : `${ENDORSEMENT_LOAD_TEXT.confirmOff} ${ENDORSEMENT_LOAD_TEXT.writes(environment)}`}
+          </p>
+        </>
+      )}
+      {state.status === "running" && <WorkingLine text={ENDORSEMENT_LOAD_TEXT.running(state.done, state.total)} className="compare__note" />}
+      {state.status === "refused" && (
+        <p className="error" role="alert">
+          {state.reason}
+        </p>
+      )}
+      {state.status === "finished" && <RunResult state={state} insurers={insurers} />}
+    </>
+  );
+}
+
+function Review({ read, target, environment, run }: { read: ReadEndorsementFile; target: LoadTarget; environment: EnvironmentName; run?: EndorsementLoadRunView }) {
   // The edits stay in React state only. A new file drops them, because the parent gives each load its own key.
   const [edits, setEdits] = useState<ReadonlyMap<string, RowEdit>>(new Map());
   const review = useMemo(() => reviewLoad(read, target, edits), [read, target, edits]);
@@ -267,6 +447,8 @@ function Review({ read, target }: { read: ReadEndorsementFile; target: LoadTarge
       return next;
     });
   const { coverage } = review;
+  // A run fixes the review: the edits no longer change what Confirm sent.
+  const locked = run !== undefined && run.state.status !== "idle" && run.state.status !== "refused";
   return (
     <section className="export-card" aria-label="Endorsements of the file">
       {review.problems.map((problem, index) => (
@@ -284,20 +466,21 @@ function Review({ read, target }: { read: ReadEndorsementFile; target: LoadTarge
       )}
       <ul className="mapping-list" aria-label="Sections of the file">
         {review.rows.map((row, index) => (
-          <Row key={row.unitId} number={index + 1} row={row} insurers={target.insurers} edit={edits.get(row.unitId) ?? {}} onEdit={onEdit(row.unitId)} />
+          <Row key={row.unitId} number={index + 1} row={row} insurers={target.insurers} edit={edits.get(row.unitId) ?? {}} onEdit={onEdit(row.unitId)} locked={locked} />
         ))}
       </ul>
+      {run && <LoadProposal review={review} environment={environment} insurers={target.insurers} run={run} />}
     </section>
   );
 }
 
-type Props = { schemeName: string; environment: EnvironmentName; state: EndorsementLoadState; onLoad: (file: File) => void };
+type Props = { schemeName: string; environment: EnvironmentName; state: EndorsementLoadState; onLoad: (file: File) => void; run?: EndorsementLoadRunView };
 
-export function EndorsementLoad({ schemeName, state, onLoad }: Props) {
+export function EndorsementLoad({ schemeName, environment, state, onLoad, run }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const [over, setOver] = useState(false);
-  const reading = state.status === "reading";
+  const reading = state.status === "reading" || run?.state.status === "running";
   function take(files: FileList | null) {
     const file = files?.[0];
     if (!file || reading) return;
@@ -317,9 +500,9 @@ export function EndorsementLoad({ schemeName, state, onLoad }: Props) {
         </h1>
       </header>
       <p className="compare__lead">{ENDORSEMENT_LOAD_TEXT.lead}</p>
-      <p className="export-panel__flag">{ENDORSEMENT_LOAD_TEXT.noWrite}</p>
-      {state.status === "ready" && <Review key={state.loadId} read={state.read} target={state.target} />}
-      {reading && <p className="export-panel__pending">{ENDORSEMENT_LOAD_TEXT.reading(state.fileName)}</p>}
+      {!run && <p className="export-panel__flag">{ENDORSEMENT_LOAD_TEXT.noWrite}</p>}
+      {state.status === "ready" && <Review key={state.loadId} read={state.read} target={state.target} environment={environment} run={run} />}
+      {state.status === "reading" && <p className="export-panel__pending">{ENDORSEMENT_LOAD_TEXT.reading(state.fileName)}</p>}
       {state.status === "failed" && (
         <p className="error" role="alert">
           {state.reason}

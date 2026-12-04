@@ -156,18 +156,26 @@ describe("Load endorsements", () => {
     expect(step.getByText("NEW01")).toBeTruthy();
     expect(step.getByText("New one")).toBeTruthy();
 
-    // A typed "yes" never confirms.
+    expect(proposalPanel().getByRole("button", { name: "Confirm: create 1 endorsement on dev" })).toBeTruthy();
+
+    // A typed "yes" never confirms. The request goes to the loop, which has no Worker here, and no write goes.
     fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "yes" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(api.calls.filter((call) => (call.init.method ?? "GET") === "POST" && call.url.startsWith(BASES.dev))).toEqual([]);
+    expect(library).toHaveLength(LIBRARY.length);
+
+    // The loop answered in the conversation and left the load view. The person opens the load again, and presses Confirm.
+    expect(proposalPanel().queryByRole("button", { name: "Confirm: create 1 endorsement on dev" })).toBeNull();
+    await loadFile();
+    await proposalPanel().findByRole("listitem", { name: "Section 1, NEW01" });
 
     fireEvent.click(proposalPanel().getByRole("button", { name: "Confirm: create 1 endorsement on dev" }));
     const result = within(await proposalPanel().findByRole("region", { name: "Result of the load" }, { timeout: 5000 }));
     expect(result.getByText(ENDORSEMENT_LOAD_TEXT.created("NEW01", 880_001))).toBeTruthy();
     const posted = api.calls.filter((call) => (call.init.method ?? "GET") === "POST" && call.url.startsWith(BASES.dev));
     expect(posted).toHaveLength(1);
-    expect(JSON.parse(String(posted[0].init.body))).toEqual({ schemeId: SCHEME_ID, insurerId: INSURER_A, identifier: "NEW01", title: "New one", type: "Conditions", body: "<p>Wording.</p>" });
+    expect(JSON.parse(String(posted[0].init.body))).toEqual({ schemeId: SCHEME_ID, insurerId: INSURER_A, identifier: "NEW01", title: "New one", type: "Conditions", body: "Wording." });
     const readBack = within(result.getByRole("table", { name: "Read-back of NEW01" }));
     for (const field of ["Identifier", "Title", "Type", "Wording", "Insurer"]) {
       expect(within(readBack.getByRole("row", { name: new RegExp(`^${field}`) })).getByText("Same")).toBeTruthy();

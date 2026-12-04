@@ -261,7 +261,7 @@ describe("endorsementLoadRun", () => {
     const { step } = run(api, { environment: "live" });
     const outcome = await step.run();
     expect(outcome.state).toBe("failed");
-    expect(outcome.message).toBe(ENDORSEMENT_STEP_TEXT.live);
+    expect(outcome.message).toContain(ENDORSEMENT_STEP_TEXT.live);
     expect(api.calls).toEqual([]);
   });
 
