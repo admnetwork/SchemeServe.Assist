@@ -33,7 +33,7 @@ import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSet
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
 import { templateInsurerKeys } from "../../domain/bundle/template-insurers";
 import { remapRecord, type RemapBlock } from "../../domain/bundle/remap";
-import { pickResolver } from "../../domain/bundle/template-pick";
+import { pickEntries, pickKeysOf, pickResolver } from "../../domain/bundle/template-pick";
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { checkWriteBody, sourceIdIndex, type SourceIdIndex, type WriteRefusal } from "../../domain/bundle/write-check";
@@ -394,7 +394,9 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   }
 
   // The items to create again leave the map first, so that their create goes through every check of a create.
-  let prepared: ImportMap = only ? { ...input.map, entries: input.map.entries.filter(({ key }) => !only.has(key)) } : input.map;
+  // Slice 10 Task 11: the entry of a template id picked in place of such an item leaves too.
+  const again = only ? new Set([...only, ...pickKeysOf(review.mappings, only)]) : undefined;
+  let prepared: ImportMap = again ? { ...input.map, entries: input.map.entries.filter(({ key }) => !again.has(key)) } : input.map;
   // Slice 10 Task 4: the existing scheme that the person picked joins the map before step 1, as matched with target
   // "existing". A map that names another scheme for the bundle stops the run before any write.
   if (plan.later?.existing) {
@@ -421,12 +423,19 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     if (found && found.targetId !== mapping.target.id) return { ok: false, reason: STEP_TEXT.matchedChanged(`${mapping.idKind} ${mapping.name || String(mapping.sourceId)}`) };
     prepared = addEntry(prepared, { key: mapping.key, idKind: mapping.idKind, sourceId: mapping.sourceId, name: mapping.name, targetId: mapping.target.id, how: "matched" });
   }
+  // Slice 10 Task 11: a template id picked in place of a held template joins the map as matched to the target id of
+  // that template, here when the map has it, else when the template step creates it (keep). Another target in the map
+  // stops.
+  const picks = pickEntries(prepared, review.mappings);
+  if (picks.changed) return { ok: false, reason: STEP_TEXT.matchedChanged(`template ${picks.changed.name || String(picks.changed.sourceId)}`) };
+  for (const entry of picks.entries) prepared = addEntry(prepared, entry);
   let preparedSaved = prepared === input.map;
   let map = prepared;
 
   // Gives false when the caller could not save the map.
   const keep = (entry: ImportMapEntry): boolean => {
     map = addEntry(map, entry);
+    for (const picked of pickEntries(map, review.mappings).entries) map = addEntry(map, picked);
     return onMap(map) !== false;
   };
   const save = () => {

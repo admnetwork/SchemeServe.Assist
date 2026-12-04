@@ -643,7 +643,15 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
     case "template":
       return base.held
         ? { ...base, state: "create", reason: "The import creates it on the new scheme." }
-        : { ...base, state: "unresolved", reason: reason ?? "The bundle does not hold this template. Leave out each unit that needs it, or export the bundle again with the template." };
+        : {
+            ...base,
+            state: "unresolved",
+            // Slice 10 Task 11: a template id can get a template in its place (template-pick.ts).
+            reason:
+              item.sourceId === null
+                ? (reason ?? "The bundle does not hold this template. Leave out each unit that needs it, or export the bundle again with the template.")
+                : `${reason === undefined ? "The bundle does not hold this template." : reason} Leave out each unit that needs it, export the bundle again with the template, or pick a template to use in its place.`,
+          };
     default:
       return { ...base, state: "unresolved", reason: reason ?? "Assist cannot map this id." };
   }

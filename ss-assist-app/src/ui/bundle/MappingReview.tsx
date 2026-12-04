@@ -119,7 +119,8 @@ export type MappingReviewProps = {
   insurers: readonly TargetItem[];
   lookups: readonly TargetItem[];
   // Slice 10 Task 11: the templates that the person can pick in place of a template id that the bundle does not hold
-  // (template-pick.ts).
+  // (template-pick.ts). Undefined while the list is not known, such as while the target read runs in existing mode: the
+  // row then shows no picker.
   templates?: readonly TemplatePickItem[];
   onChoose: (key: string, choice: MappingChoice | undefined) => void;
   // Builds the import proposal. Without it, "Build the proposal" is off.
@@ -167,25 +168,25 @@ function TemplatePicker({ mapping, items, environment, onChoose }: { mapping: Re
     <>
       {mapping.chosen && mapping.reason && <p className="compare__note">{mapping.reason}</p>}
       <div className="export-row">
-      <select
-        className="mapping-row__picker"
-        name={fieldName("template", mapping.key)}
-        aria-label={`Template on ${environment} in place of template ${String(mapping.sourceId)}`}
-        value={pickValue(mapping.choice)}
-        onChange={(event) => onChoose(mapping.key, items.find(({ value }) => value === event.target.value)?.choice)}
-      >
-        <option value="">{TEMPLATE_PICK_TEXT.pick}</option>
-        {items.map((item) => (
-          <option key={item.value} value={item.value}>
-            {item.label}
-          </option>
-        ))}
-      </select>
-      {mapping.choice && (
-        <button type="button" className="small-button" onClick={() => onChoose(mapping.key, undefined)}>
-          Undo
-        </button>
-      )}
+        <select
+          className="mapping-row__picker"
+          name={fieldName("template", mapping.key)}
+          aria-label={`Template on ${environment} in place of template ${String(mapping.sourceId)}`}
+          value={pickValue(mapping.choice)}
+          onChange={(event) => onChoose(mapping.key, items.find(({ value }) => value === event.target.value)?.choice)}
+        >
+          <option value="">{TEMPLATE_PICK_TEXT.pick}</option>
+          {items.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+        {mapping.choice && (
+          <button type="button" className="small-button" onClick={() => onChoose(mapping.key, undefined)}>
+            Undo
+          </button>
+        )}
       </div>
     </>
   );
@@ -354,7 +355,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
           )}
         </div>
       )}
-      {needsTemplatePick(mapping) && <TemplatePicker mapping={mapping} items={props.templates ?? []} environment={environment} onChoose={onChoose} />}
+      {needsTemplatePick(mapping) && props.templates && <TemplatePicker mapping={mapping} items={props.templates} environment={environment} onChoose={onChoose} />}
       {(mapping.idKind === "primary-category" || mapping.idKind === "secondary-category") && (
         <div className="export-row">
           <CategoryInput mapping={mapping} environment={environment} onChoose={onChoose} />

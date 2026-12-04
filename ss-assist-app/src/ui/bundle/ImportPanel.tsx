@@ -558,8 +558,13 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: mappe
   const targetScheme = existingMode && targetRead?.status === "ready" && (fixedId === undefined || targetRead.schemeId === fixedId) ? targetRead.target : undefined;
   // Slice 10 Task 11: a template in place of a template id that the bundle does not hold. For a new scheme, a held
   // template of the bundle. In existing mode, a template of the target scheme, once Assist has read it.
+  // Each template of the target scheme shows its insurer, from the insurers that Assist read from the target.
   const pickTemplates = existingMode ? targetScheme?.templates : undefined;
-  const pickMode = useMemo<TemplatePickMode | undefined>(() => (!existingMode ? { kind: "new" } : pickTemplates ? { kind: "existing", templates: pickTemplates } : undefined), [existingMode, pickTemplates]);
+  const pickInsurers = mapping.status === "ready" ? mapping.target.insurers : undefined;
+  const pickMode = useMemo<TemplatePickMode | undefined>(
+    () => (!existingMode ? { kind: "new" } : pickTemplates ? { kind: "existing", templates: pickTemplates, ...(pickInsurers ? { insurers: pickInsurers } : {}) } : undefined),
+    [existingMode, pickTemplates, pickInsurers],
+  );
   const review = useMemo(() => mappedReview && withTemplatePicks(mappedReview, pickMode), [mappedReview, pickMode]);
   const templateItems = useMemo(() => (review ? templatePickItems(review.mappings, pickMode) : []), [review, pickMode]);
   // In existing mode the mapping review offers only the insurers of the target scheme for an insurer (Part A).
@@ -700,7 +705,7 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: mappe
           review={reviewed}
           insurers={reviewInsurers}
           lookups={mapping.target.lookups}
-          templates={templateItems}
+          {...(pickMode ? { templates: templateItems } : {})}
           onChoose={onChoose}
           {...((notLoaded.length > 0 && !onlyLoaded) || (existingMode && !targetScheme)
             ? {}
