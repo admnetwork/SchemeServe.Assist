@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT } from "../domain/bundle/historic";
 import type { Manifest } from "../domain/bundle/types";
@@ -44,6 +44,23 @@ describe("the working line in each in-progress state", () => {
     expect(container.querySelector("article")?.getAttribute("aria-busy")).toBe("true");
     // The panel had no live region, and it gets none.
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("LoopProgress: counts from startedAt, so the time does not reset when the panel mounts again", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-04T10:00:00Z"));
+      const startedAt = Date.now();
+      vi.setSystemTime(startedAt + 75_000);
+      const first = render(<LoopProgress stage="Act" startedAt={startedAt} />);
+      expect(first.container.querySelector(".working-line__time")?.textContent).toBe("1 min 15 s");
+      first.unmount();
+      vi.setSystemTime(startedAt + 80_000);
+      const again = render(<LoopProgress stage="Act" startedAt={startedAt} />);
+      expect(again.container.querySelector(".working-line__time")?.textContent).toBe("1 min 20 s");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("QuoteResultPart: while the quote write runs", () => {
