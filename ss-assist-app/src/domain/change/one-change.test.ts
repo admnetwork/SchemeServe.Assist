@@ -651,6 +651,18 @@ describe("update-column", () => {
     ]);
   });
 
+  // Task 4 review: Core reserved the part names "<column>_<suffix>" of a composite column, and triggers or rules may use them.
+  it.each<[string, string]>([
+    ["DvlaLookup", "TableControl"],
+    ["EmployersReferenceNumber", "TableControl"],
+    ["Address", "MultiPage"],
+  ])("finds a column type change from the composite type %s in a %s", (current, parentType) => {
+    const target = setWithPages([question("Premises", parentType, [column("Where", current)])]);
+    expect(problems({ op: "update-column", formName: "Premises", column: "Where", field: "controlType", value: "Text" }, target)).toEqual([
+      { kind: "column-composite-type-change", formName: "Premises", column: "Where", controlType: current },
+    ]);
+  });
+
   it("allows a change of a column to its own current composite type", () => {
     const target = setWithPages([question("Premises", "MultiPage", [column("Where", "Address")])]);
     expect(problems({ op: "update-column", formName: "Premises", column: "Where", field: "controlType", value: "address" }, target)).toEqual([]);

@@ -961,6 +961,28 @@ describe("compareReadBack: update-column", () => {
     expect(result.rows).toEqual([{ field: "Page1 / StockItems / columns[Value] / controlType", intended: "Text", readBack: "Number", matches: false }]);
   });
 
+  // Task 4 review: the FileLookup allowance needs the prefix in the Type that Core writes.
+  it.each<[string | null]>([[null], ["FileLookup"]])("fails when a lookup id with no digit first and no prefix reads back as the type %s", (type) => {
+    const sent = validSet();
+    Object.assign(questionIn(sent, "StockItems").columns[0], { controlType: "DataLookupCascade", fileLookup: "abc", options: [] });
+    const returned = structuredClone(sent);
+    questionIn(returned, "StockItems").columns[0].controlType = type;
+
+    expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["Page1 / StockItems / columns[Description] / controlType"]);
+  });
+
+  it("fails the type FileLookup when the read gives another lookup id", () => {
+    const sent = validSet();
+    Object.assign(questionIn(sent, "StockItems").columns[0], { controlType: "DataLookupCascade", fileLookup: "12", options: [] });
+    const returned = structuredClone(sent);
+    Object.assign(questionIn(returned, "StockItems").columns[0], { controlType: "FileLookup", fileLookup: "99" });
+
+    expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual([
+      "Page1 / StockItems / columns[Description] / controlType",
+      "Page1 / StockItems / columns[Description] / fileLookup",
+    ]);
+  });
+
   it("fails after a text change when the column form name changed", () => {
     const sent = applied({ op: "update-column", formName: "StockItems", column: "Value", field: "text", value: "Item value" });
     const returned = structuredClone(sent);

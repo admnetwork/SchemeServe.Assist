@@ -29,6 +29,7 @@ describe("readBackFieldLabel", () => {
     expect(readBackFieldLabel("Page1 / StockItems / columns[Description] / controlType", validSet())).toBe("Shop details / Stock items (StockItems) / Column Description / Type");
     expect(readBackFieldLabel("Page1 / StockItems / columns[Item value] / text", validSet())).toBe("Shop details / Stock items (StockItems) / Column Item value / Text");
     expect(readBackFieldLabel("Page1 / StockItems / columns[Value]", validSet())).toBe("Shop details / Stock items (StockItems) / Column Value");
+    expect(readBackFieldLabel("Page1 / StockItems / columns[null] / text", validSet())).toBe("Shop details / Stock items (StockItems) / Column with no form name / Text");
     expect(readBackFieldLabel("Page1 / StockItems / columnOrder", validSet())).toBe("Shop details / Stock items (StockItems) / The order of the columns");
   });
 

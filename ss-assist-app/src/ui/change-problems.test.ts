@@ -46,6 +46,12 @@ describe("problemText: update-column", () => {
     );
   });
 
+  it("says why a change from a composite type is refused, and names a part name", () => {
+    expect(problemText({ kind: "column-composite-type-change", formName: "Premises", column: "Where", controlType: "Address" })).toBe(
+      "Assist cannot change the column Premises_Where from Address to another type. SchemeServe reserves a name for each part of the column, such as Premises_Where_AddressLine1, and triggers or rules may still use those names.",
+    );
+  });
+
   it("cuts a long identifier", () => {
     const long = "A".repeat(100);
     expect(problemText({ kind: "column-not-found", formName: long, column: "B" })).toBe(`The question ${"A".repeat(80)}… has no column with the form name B.`);
