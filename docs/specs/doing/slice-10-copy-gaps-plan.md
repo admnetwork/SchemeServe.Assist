@@ -429,9 +429,10 @@ Status: built, not merged. Branch `feat/slice-10-t17-rating-lookups`. Nic's manu
 - **The rules of a rating.** They come from the engine research (sections 2, 3, and 6). Assist matches the names of the conditions and the actions with no regard to case. The engine compares the condition names with case, so Assist can take in a lookup that the engine does not read. An extra lookup does no harm.
 - **The rating file.** The reader follows Core's writer, and it keeps a comma in a quoted cell, as the engine does (`BLL/RatingsService.cs:220-420`).
 - **Failure.** A failed ratings read does not stop the export. The plan and the source card show a warning, and the manifest records `lookupSources.ratings: "unread"`. `summary.md` says that the bundle can miss rating lookups. The person can then give a rating file or pick the lookup. A stop would block every export of a scheme whose ratings Assist cannot read, and the other kinds do not need them.
-- **Name match.** The exact name wins. With no exact match, a name that differs only in case matches. A name with no match, or with more than one match, goes in `unmoved`. Its source id is the name, because no lookup id exists.
+- **Name match.** Assist compares names as SQL Server `=` does. It ignores trailing spaces and case, but not leading spaces. One match is found. A name with no match goes in `unmoved`. A name with more than one match also goes in `unmoved`, also when one match is exact, because the engine reads any one of them. Its source id is the name, because no lookup id exists.
 - **Import.** A rating or picked lookup is a normal held lookup unit, and the manifest lists it as a held reference. The mapping review matches it by exact name, or creates it. A test proves both.
 - **Records.** The manifest field `lookupSources` lists each such lookup with its origin. Two reason codes are new: `lookup:rating-missing` and `lookup:rating-ambiguous`.
+- **Review fixes.** A change of the cut or a download keeps the picks of the read. The rating file reader skips spaces at the start of a cell and drops a row with an empty first cell, as the engine does. With no ratings, the plan says that Assist found none, and that SchemeServe lists only the ratings of the schemes of the signed-in account. Only the newest choice of rating files counts, and a clear of Lookups drops the files.
 - **Limits.** Assist reads only the live ratings. It does not read the drafts, or the ratings that Core marks with `DeletedById`. Each origin shows after the name of a lookup on the lookups card.
 
 **Description:** Nic found this on 2026-12-04. Two imports did not hold a lookup that only a rating uses. Quoting on the target then failed, because the lookup did not exist. The export reads only the lookups that the question set or the rules name (`lookupIdsToRead`). A rating names a lookup by its name (`displayName`), and the bundle does not hold ratings (slice 12 adds them). This task adds four sources of lookups to the export:
@@ -501,6 +502,7 @@ The probe sheet stays in `slice-10-probes.md` as the record of what each route s
 - **An insurer for a left-out unit.** Assist can create an insurer for an endorsement or template that a dependency leaves out. The proposal shows it (Tasks 4 and 12).
 - **Test coverage.** No panel test covers template picks, risk-group choices, and endorsement matches in one import.
 - **Replace.** Task 8 waits for Core R2.
+- **A rating that names a lookup by its id.** After import, the rating still holds the source id of the lookup. Slice 12 must change that id to the target id when it copies the ratings (Task 17).
 
 ## Open questions
 
