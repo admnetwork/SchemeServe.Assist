@@ -309,7 +309,7 @@ describe("read the cookie again", () => {
     });
 
     it.each([
-      ["no ss_access entry", () => "theme=dark"],
+      ["an empty ss_access value", () => "ss_access=; theme=dark"],
       ["two ss_access entries", () => `ss_access=${fakeAccessToken({ exp: exp(1800) })}; ss_access=${fakeAccessToken({ exp: exp(1900) })}`],
       ["a token with no exp claim", () => `ss_access=${fakeAccessToken()}`],
       ["a token with a text exp claim", () => `ss_access=${fakeAccessToken({ exp: String(exp(1800)) })}`],
@@ -330,10 +330,22 @@ describe("read the cookie again", () => {
     it.each([
       ["another user", { UserId: "43" }],
       ["another account", { MasterAccountId: "8" }],
+      ["no Assist group", { AccessGroup: "Underwriters" }],
+      ["another access group", { AccessGroup: "AdmSuperUsers" }],
+      ["no access group", { AccessGroup: undefined }],
     ])("ends the session for a valid token of %s", (_name, claims) => {
       const { jar, page: p } = page(`ss_access=${fakeAccessToken({ exp: exp(60) })}`);
       const session = openedOn(p);
       jar.cookie = `ss_access=${fakeAccessToken({ exp: exp(1800), ...claims })}`;
+      expect(session.checkCookie()).toBe("ended");
+      expect(session.current()).toBeUndefined();
+      expect(tokenOf(session)).toBeUndefined();
+    });
+
+    it.each(["", "theme=dark", "xss_access=abc"])("ends the session when the cookie %j has no ss_access entry", (cookie) => {
+      const { jar, page: p } = page(`ss_access=${fakeAccessToken({ exp: exp(60) })}`);
+      const session = openedOn(p);
+      jar.cookie = cookie;
       expect(session.checkCookie()).toBe("ended");
       expect(session.current()).toBeUndefined();
       expect(tokenOf(session)).toBeUndefined();
@@ -378,9 +390,26 @@ describe("read the cookie again", () => {
         return json(401, {});
       });
       const api = createApiClient(session, { fetch: fake.fetch });
-      const result = await api.get("/users/self");
-      expect(result.ok).toBe(false);
+      expect(await api.get("/users/self")).toEqual({ ok: false, kind: "session-ended", status: 401 });
       expect(fake.calls).toHaveLength(2);
+      expect(session.current()).toBeUndefined();
+      expect(tokenOf(session)).toBeUndefined();
+    });
+
+    it("sends the GET once more with the new token when a check swaps it in before the 401 comes back", async () => {
+      const first = fakeAccessToken({ exp: exp(60) });
+      const second = fakeAccessToken({ exp: exp(1800) });
+      const { jar, page: p } = page(`ss_access=${first}`);
+      const session = openedOn(p);
+      const fake = fakeFetch((_url, init) => {
+        if (header(init, "authorization") !== `Bearer ${first}`) return json(200, { Username: "nic" });
+        jar.cookie = `ss_access=${second}`;
+        expect(session.checkCookie()).toBe("changed");
+        return json(401, {});
+      });
+      const api = createApiClient(session, { fetch: fake.fetch });
+      expect(await api.get("/users/self")).toEqual({ ok: true, status: 200, data: { Username: "nic" } });
+      expect(fake.calls.map((call) => header(call.init, "authorization"))).toEqual([`Bearer ${first}`, `Bearer ${second}`]);
     });
 
     // The allowlist lets only these POST routes through on dev (allowlist.ts). PUT, PATCH, and DELETE send nothing.
@@ -419,6 +448,8 @@ describe("read the cookie again", () => {
       ["a token with no exp claim", () => `ss_access=${fakeAccessToken()}`],
       ["a token of another user", () => `ss_access=${fakeAccessToken({ exp: exp(1800), UserId: "43" })}`],
       ["a token of another account", () => `ss_access=${fakeAccessToken({ exp: exp(1800), MasterAccountId: "8" })}`],
+      ["a token with no Assist group", () => `ss_access=${fakeAccessToken({ exp: exp(1800), AccessGroup: "Underwriters" })}`],
+      ["a token of another access group", () => `ss_access=${fakeAccessToken({ exp: exp(1800), AccessGroup: "AdmSuperUsers" })}`],
     ])("ends the session and sends the GET once for %s", async (_name, cookie) => {
       const token = fakeAccessToken({ exp: exp(60) });
       const { jar, page: p } = page(`ss_access=${token}`);
