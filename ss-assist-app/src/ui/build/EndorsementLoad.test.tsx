@@ -221,6 +221,14 @@ describe("EndorsementLoad Confirm (Task 4)", () => {
     expect((screen.getByRole("button", { name: "Confirm: create 2 endorsements on dev" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("after an unexpected error, keeps the rows locked, hides the Confirm, and shows the reason", () => {
+    showRun(ready(CLEAN), { state: { status: "error", reason: "Assist stopped because of an unexpected error." } });
+    expect(screen.queryByRole("button", { name: /^Confirm: create/ })).toBeNull();
+    expect(row("Section 1, NEW01").queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(row("Section 1, NEW01").queryByRole("button", { name: "Leave out" })).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe("Assist stopped because of an unexpected error.");
+  });
+
   it("shows the failure and each endorsement not yet sent", () => {
     showRun(ready(CLEAN), {
       state: {

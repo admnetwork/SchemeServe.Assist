@@ -36,7 +36,8 @@ type PostReply = "create" | ((body: Json) => Response | Promise<Response>);
 
 // A fake SchemeServe: the endorsement library of the scheme, and a reply for each POST in order. A created endorsement
 // joins the library. onRead can change the library before each library read.
-function server(options: { library?: Json[]; posts?: PostReply[]; onRead?: (library: Json[], count: number) => void; mangle?: (record: Json) => Json } = {}) {
+// short(count) true makes a library read report one endorsement more than it sends.
+function server(options: { library?: Json[]; posts?: PostReply[]; onRead?: (library: Json[], count: number) => void; mangle?: (record: Json) => Json; short?: (count: number) => boolean } = {}) {
   const library: Json[] = [...(options.library ?? [])];
   let nextId = 880_001;
   let reads = 0;
@@ -51,8 +52,9 @@ function server(options: { library?: Json[]; posts?: PostReply[]; onRead?: (libr
     const method = init.method ?? "GET";
     if (path === "/endorsements/" && method === "GET") {
       options.onRead?.(library, reads);
+      const short = options.short?.(reads) ?? false;
       reads += 1;
-      return json(200, page(library));
+      return json(200, short ? { ...page(library), totalItemCount: library.length + 1 } : page(library));
     }
     if (path === "/endorsements/" && method === "POST") {
       const body = JSON.parse(String(init.body)) as Json;
@@ -263,6 +265,47 @@ describe("endorsementLoadRun", () => {
     expect(outcome.state).toBe("failed");
     expect(outcome.message).toContain(ENDORSEMENT_STEP_TEXT.live);
     expect(api.calls).toEqual([]);
+  });
+
+  it("lists the current endorsement as not sent when the client did not send its create", async () => {
+    const { api } = server();
+    const writes = createApiClient(session(), { fetch: api.fetch });
+    let sends = 0;
+    const refusing = { ...writes, post: (async (...args: Parameters<typeof writes.post>) => (sends++ === 0 ? writes.post(...args) : { ok: false, kind: "read-only" })) as typeof writes.post };
+    const { step, report } = endorsementLoadRun({ writes: refusing, reads: writes, environment: "dev", schemeId: SCHEME_ID, toCreate: ITEMS, insurerIds: [INSURER_A] });
+    const outcome = await step.run();
+    expect(outcome.state).toBe("failed");
+    const result = report();
+    expect(result.created.map(({ identifier }) => identifier)).toEqual(["NEW01"]);
+    expect(result.failure?.identifier).toBe("NEW02");
+    expect(result.notSent.map(({ identifier }) => identifier)).toEqual(["NEW02", "NEW03"]);
+  });
+
+  it("reports a short read after an unknown outcome as incomplete, and keeps nothing from it", async () => {
+    const holder: { create?: (body: Json) => Json } = {};
+    const lost = (body: Json) => {
+      holder.create?.(body);
+      throw new TypeError("Failed to fetch");
+    };
+    const made = server({ posts: [lost], short: (count) => count === 1 });
+    holder.create = made.create;
+    const { step, report } = run(made.api);
+    const outcome = await step.run();
+    expect(outcome.state).toBe("outcome unknown");
+    const result = report();
+    expect(result.created).toEqual([]);
+    expect(result.failure?.reason).toContain(ENDORSEMENT_STEP_TEXT.incomplete);
+    expect(result.failure?.reason).toContain(ENDORSEMENT_STEP_TEXT.rereadFailed("NEW01"));
+  });
+
+  it("reports a short read-back as incomplete, with no compare", async () => {
+    const { api } = server({ short: (count) => count === 1 });
+    const { step, report } = run(api);
+    const outcome = await step.run();
+    expect(outcome.state).toBe("outcome unknown");
+    expect(outcome.message).toContain(ENDORSEMENT_STEP_TEXT.readBackFailed(ENDORSEMENT_STEP_TEXT.incomplete));
+    expect(report().readBack).toEqual([]);
+    expect(report().created).toHaveLength(3);
   });
 
   it("stops with no write when the library read fails", async () => {
