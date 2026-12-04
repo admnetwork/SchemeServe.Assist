@@ -1904,6 +1904,90 @@ describe("importRuns: a later batch (Task 12)", () => {
     const kept = laterSetup([LATER, RULE_49], map, {}, await insurersOf(core, map)).plan;
     expect(kept.leftOut.some(({ key }) => key === planUnitKey({ kind: "rule", sourceId: 49 }))).toBe(false);
   });
+
+  // Slice 10 Task 12, review: template 32 is in templates-2.json, under insurer 60. Insurer 60 is not on the source
+  // scheme, so it is never on the scheme of the map. Its target id comes from the import map, a pick, or a create in this
+  // run, never from the bundle.
+  describe("a template of an insurer that is not on the source scheme", () => {
+    const SPARE = { sourceId: 60, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null };
+    const TEMPLATE_32: BundleRecord = {
+      unit: { kind: "template", sourceId: 32 },
+      sourceIds: [
+        { path: "documentTemplateId", idKind: "template", sourceId: 32 },
+        { path: "schemeId", idKind: "scheme", sourceId: 501 },
+        { path: "insurerId", idKind: "insurer", sourceId: 60 },
+      ],
+      body: { ...TEMPLATE_31_BODY, name: "Old schedule", insurerId: 60 },
+    };
+    const MANIFEST_T: Manifest = {
+      ...LATER_MANIFEST,
+      scheme: { ...LATER_MANIFEST.scheme, templateInsurers: [SPARE] },
+      units: [...LATER_MANIFEST.units, { kind: "template", sourceId: 32, batch: "templates-2.json" }],
+      batches: [...LATER_MANIFEST.batches, { file: "templates-2.json", kinds: [], unitCount: 1, bytes: 1, sha256: "d".repeat(64), dependsOn: [] }],
+      references: [...LATER_MANIFEST.references, { kind: "template", sourceId: 32, name: "Old schedule", held: true }, { kind: "insurer", sourceId: 60, name: "Spare Insurer", held: true }],
+    };
+    const spareKey = mappingKey("insurer", 60);
+
+    function templateSetup(map: ImportMap, schemeInsurers: readonly number[], choices: [string, MappingChoice][] = []) {
+      const records = [TEMPLATE_32];
+      const review = reviewMappings(buildMappings(MANIFEST_T, records, TARGET), new Map([...RESOLVING, ...choices]), TARGET);
+      const plan = buildImportPlan({ manifest: MANIFEST_T, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, onlyLoaded: true }, map, schemeInsurers });
+      const proposal = importProposal(plan, { manifest: MANIFEST_T, accountId: 4471, sources: [], notRead: [] });
+      return { review, plan, proposal, manifest: MANIFEST_T, records, target: TARGET };
+    }
+
+    async function laterRun(choices: [string, MappingChoice][], change: (map: ImportMap) => ImportMap = (map) => map) {
+      const core = fakeCore();
+      const first = await firstSession(core);
+      const map = change(newSession(first.map));
+      const setupResult = templateSetup(map, await insurersOf(core, map), choices);
+      const before = core.posts.length;
+      const ran = await run(core, setupResult, map);
+      return { core, setupResult, ran, posts: core.posts.slice(before), map };
+    }
+
+    const templateCreate = (posts: { path: string; body: Row }[]) => posts.find(({ path }) => path === "/documenttemplates/")?.body;
+
+    it("uses the insurer that an earlier batch created, by the import map", async () => {
+      const { setupResult, ran, posts } = await laterRun([], (map) => addEntry(map, { key: spareKey, idKind: "insurer", sourceId: 60, name: "Spare Insurer", targetId: 80060, how: "created" }));
+      expect(setupResult.plan.leftOut.some(({ key }) => key === planUnitKey({ kind: "template", sourceId: 32 }))).toBe(false);
+      expect(setupResult.plan.ready).toBe(true);
+      expect(posts.map(({ path }) => path.replace(/\d+/, "{id}"))).not.toContain("/insurers/");
+      expect(templateCreate(posts)?.insurerId).toBe(80060);
+      expect(ran.stateOf("templates:templates-2.json")?.state).toBe("done");
+    });
+
+    it("uses the insurer that the person picks from the target", async () => {
+      const { setupResult, ran, posts, map } = await laterRun([[spareKey, { kind: "use", target: { id: 50 + OFFSET, name: "Other Re" } }]]);
+      expect(setupResult.plan.ready).toBe(true);
+      expect(templateCreate(posts)?.insurerId).toBe(50 + OFFSET);
+      expect(templateCreate(posts)?.schemeId).toBe(entryOf(map, mappingKey("scheme", 501))?.targetId);
+      expect(ran.stateOf("templates:templates-2.json")?.state).toBe("done");
+    });
+
+    it("creates the insurer in the later batch, and adds it to no scheme", async () => {
+      const { setupResult, ran, posts } = await laterRun([[spareKey, { kind: "create" }]]);
+      expect(setupResult.plan.ready).toBe(true);
+      expect(setupResult.plan.steps.map(({ key }) => key)).toEqual(["insurers", "templates:templates-2.json"]);
+      expect(posts.map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/insurers/", "/fileuploads/upload", "/documenttemplates/", "/documenttemplates/{id}:uploaddocument"]);
+      const created = entryOf(ran.map, spareKey)?.targetId;
+      expect(created).toBeDefined();
+      expect(created).not.toBe(60);
+      expect(templateCreate(posts)?.insurerId).toBe(created);
+    });
+
+    it("still leaves out a later rule under that insurer, because the rule needs the insurer on the scheme", async () => {
+      const core = fakeCore();
+      const first = await firstSession(core);
+      const map = addEntry(newSession(first.map), { key: spareKey, idKind: "insurer", sourceId: 60, name: "Spare Insurer", targetId: 80060, how: "created" });
+      const rule = { ...RULE_48, sourceIds: RULE_48.sourceIds.map((slot) => (slot.idKind === "insurer" ? { ...slot, sourceId: 60 } : slot)), body: { insurerId: 60, conditions: [], actions: [] } };
+      const records = [TEMPLATE_32, rule];
+      const review = reviewMappings(buildMappings(MANIFEST_T, records, TARGET), new Map(RESOLVING), TARGET);
+      const plan = buildImportPlan({ manifest: MANIFEST_T, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, onlyLoaded: true }, map, schemeInsurers: await insurersOf(core, map) });
+      expect(plan.leftOut.find(({ key }) => key === planUnitKey({ kind: "rule", sourceId: 48 }))?.by).toBe("insurer");
+      expect(plan.leftOut.some(({ key }) => key === planUnitKey({ kind: "template", sourceId: 32 }))).toBe(false);
+    });
+  });
 });
 
 // A scheme that the import map names can be gone from the target, for example after a person deleted it. The read

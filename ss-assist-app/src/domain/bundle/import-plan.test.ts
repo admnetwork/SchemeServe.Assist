@@ -113,6 +113,26 @@ describe("buildImportPlan: the steps", () => {
       expect(built.ready).toBe(true);
     });
 
+    it("creates no insurer that no kept unit needs", () => {
+      const built = variantPlan(
+        {
+          records: (records) => [...records, template32],
+          references: [
+            { kind: "template", sourceId: 32, name: "Old schedule", held: true },
+            { kind: "insurer", sourceId: 60, name: "Spare Insurer", held: true },
+          ],
+          units: [{ kind: "template", sourceId: 32, batch: "templates-1.json" }],
+          scheme: { templateInsurers: [SPARE] },
+        },
+        (key) => [...RESOLVING, [key("insurer", 60), { kind: "create" }]],
+        () => ({ leftOutUnits: [...BLOCKED_UNITS, template32Key] }),
+      );
+      expect(built.templateInsurers ?? []).toEqual([]);
+      expect(step(built, "insurers").count).toBe(1);
+      expect(step(built, "insurers").notes).toBeUndefined();
+      expect(built.ready).toBe(true);
+    });
+
     it("blocks the template until the person creates or picks the insurer", () => {
       const built = variant(false);
       expect(built.templateInsurers ?? []).toEqual([]);
