@@ -190,6 +190,8 @@ Status: done. Merged to `main` on 2026-12-04.
 
 #### Task 6: Source units
 
+Status: done. Merged to `main` on 2026-12-04. A unit id is `<sheet>:<row>`, such as `risk-capture:12`. A row with no question and no type is a part-header unit, not a failed unit.
+
 **Description:** `readActurisWorkbook` turns the sheets into source units. The cover gives the category, the policy type, and the product target. "Risk capture" gives the order of the questions. "Risk capture with answers" gives the answers and the `FOLLOWS` triggers. Each unit is one question row with its part path, depth (six spaces for each step), repeat limits, answer type, answers, and triggers. A row that the read cannot use becomes a failed unit with the reason.
 
 **Acceptance criteria:**
@@ -272,6 +274,8 @@ Status: done. Merged to `main` on 2026-12-04.
 
 **Verification:**
 - [ ] Unit tests for each convention. A fixture test of Property Owners.
+
+**Note from the Task 6 review, also for Tasks 11 and 14:** the workbooks repeat whole blocks with the same part and question text. Examples are the partner-name block of Property Owners and the Money part of Commercial Combined. Key every built item on the unit id. Never merge units by part and question text.
 
 **Dependencies:** Task 8, Task 9.
 **Files likely touched:** `src/domain/build/acturis-build.ts`, `src/domain/build/names.ts`, their tests.
