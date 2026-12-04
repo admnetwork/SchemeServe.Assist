@@ -269,6 +269,8 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `c0118aaa` before
 
 #### Task 12: Read the cookie again on a 401
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `63bc5592` before the rebase. Scope added from the Task 11 review: Assist also reads the cookie at each 30 s check. A new token is adopted only with the same UserId, MasterAccountId and AccessGroup, and an Assist group. A cookie with no `ss_access` entry, or a second 401 after the retry, ends the session.
+
 **Description:** On a 401 to a GET, read `document.cookie` again. When it holds a new valid token, use it and send the GET once more. Otherwise end the session. The message says to sign in to SchemeServe, then reload Assist. A write keeps "unauthorized-after-send".
 
 **Acceptance criteria:**

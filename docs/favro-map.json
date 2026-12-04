@@ -1413,7 +1413,7 @@
  },
  "task:slice-2a-feedback-from-user-plan.md#12": {
   "cardId": "5975aab5a5704eccae9e5268",
-  "column": null,
+  "column": "done",
   "deps": [
    "task:slice-2a-feedback-from-user-plan.md#11"
   ],
