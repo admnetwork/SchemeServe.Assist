@@ -403,6 +403,16 @@ function editContext(): CuratedContext {
   return curatedContext(validSet(), EDIT_LOOKUPS, EDIT_REQUEST);
 }
 
+// The edit context, with an extra key on the first column of the TableControl question StockItems (slice 2a Task 2).
+function contextWithColumnKey(): CuratedContext {
+  const context = editContext();
+  const table = context.pages[0]!.questions.find((item) => item.formName === "StockItems");
+  const first = table?.columns?.[0];
+  if (first === undefined) throw new Error("The fixture has no table column.");
+  table!.columns![0] = { ...first, width: "200" } as typeof first;
+  return context;
+}
+
 function editBody(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({ task: "scheme-edit", request: EDIT_REQUEST, context: editContext(), ...overrides });
 }
@@ -565,6 +575,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
       "a question with a risk group",
       editBody({ context: { ...editContext(), pages: [{ ...editContext().pages[0], questions: [{ ...editContext().pages[0]!.questions[0], riskGroup: "Main" }] }] } }),
     ],
+    ["a column with an extra key", editBody({ context: contextWithColumnKey() })],
     ["sources beside the context", editBody({ sources: [SOURCE] })],
     ["a message beside the request", editBody({ message: "hi" })],
     ["an environment", editBody({ environment: "dev" })],

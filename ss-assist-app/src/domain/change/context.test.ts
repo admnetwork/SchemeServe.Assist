@@ -23,7 +23,6 @@ const COLUMN_KEYS = [
 ];
 
 const QUESTION_KEYS = [
-  "columns",
   "controlType",
   "fileLookup",
   "formName",
@@ -121,7 +120,6 @@ describe("curatedContext", () => {
         { key: "Retail", value: "Retail" },
         { key: "Wholesale", value: "Wholesale" },
       ],
-      columns: [],
     });
     expect(context.pages[0]!.questions[0]).toMatchObject({ formName: "ShopName", helpText: null, infoText: null, fileLookup: null, options: [] });
   });
@@ -142,9 +140,11 @@ describe("curatedContext", () => {
     for (const page of context.pages) {
       expect(Object.keys(page).sort()).toEqual(["id", "postQuote", "questions", "title"]);
       for (const item of page.questions) {
-        expect(Object.keys(item).sort()).toEqual(QUESTION_KEYS);
+        // Only a question of a multi-row type has the columns key.
+        const multiRow = item.controlType === "TableControl" || item.controlType === "MultiPage";
+        expect(Object.keys(item).sort()).toEqual(multiRow ? [...QUESTION_KEYS, "columns"].sort() : QUESTION_KEYS);
         for (const option of item.options) expect(Object.keys(option).sort()).toEqual(["key", "value"]);
-        for (const entry of item.columns) expect(Object.keys(entry).sort()).toEqual(COLUMN_KEYS);
+        for (const entry of item.columns ?? []) expect(Object.keys(entry).sort()).toEqual(COLUMN_KEYS);
       }
     }
   });
@@ -238,16 +238,17 @@ describe("curatedContext columns", () => {
   it("gives the columns of a TableControl question", () => {
     const context = curatedContext(validSet(), [], "Any request.");
     const table = context.pages[0]!.questions.find((item) => item.formName === "StockItems")!;
-    expect(table.columns.map((entry) => [entry.formName, entry.controlType, entry.text])).toEqual([
+    expect(table.columns!.map((entry) => [entry.formName, entry.controlType, entry.text])).toEqual([
       ["Description", "Text", "Description"],
       ["Value", "Money", "Value"],
     ]);
   });
 
-  it("gives an empty list of columns for a question that is not of a multi-row type, even when the record holds columns", () => {
+  it("leaves out the columns key for a question that is not of a multi-row type, even when the record holds columns", () => {
     const set = setWithPages([question("Plain"), question("Stale", "Text", [column("Leftover")])]);
     const context = curatedContext(set, [], "Any request.");
-    expect(context.pages[0]!.questions.map((item) => item.columns)).toEqual([[], []]);
+    for (const item of context.pages[0]!.questions) expect(Object.hasOwn(item, "columns")).toBe(false);
+    expect(JSON.stringify(context)).not.toContain("Leftover");
   });
 
   it("holds no column field other than the curated fields", () => {
@@ -281,7 +282,8 @@ function edit(value: Record<string, unknown>, path: (string | number)[], next: u
 const Q0 = ["pages", 0, "questions", 0];
 const Q1 = ["pages", 0, "questions", 1];
 // The first column of the TableControl question StockItems of the valid fixture.
-const C0 = ["pages", 0, "questions", 2, "columns", 0];
+const Q2 = ["pages", 0, "questions", 2];
+const C0 = [...Q2, "columns", 0];
 
 describe("readCuratedContext", () => {
   it("accepts the context that curatedContext gives, after a JSON round trip", () => {
@@ -325,8 +327,10 @@ describe("readCuratedContext", () => {
     ["options that are not a list", [...Q1, "options"], "Retail"],
     ["an option with an extra key", [...Q1, "options", 0, "rate"], 1],
     ["an option key that is a number", [...Q1, "options", 0, "key"], 1],
-    ["a question with no columns", [...Q0, "columns"], DELETE],
-    ["columns that are not a list", [...Q0, "columns"], {}],
+    ["a TableControl question with no columns", [...Q2, "columns"], DELETE],
+    ["a question of another type with a columns key", [...Q0, "columns"], []],
+    ["columns that are not a list", [...Q2, "columns"], {}],
+    ["a TableControl question changed to Text with its columns kept", [...Q2, "controlType"], "Text"],
     ["a column with an extra key", [...C0, "width"], "200"],
     ["a column with nested columns", [...C0, "columns"], []],
     ["a column with no helpText", [...C0, "helpText"], DELETE],

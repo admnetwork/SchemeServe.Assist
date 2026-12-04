@@ -9,12 +9,13 @@ import { shortlistLookups, type DataLookup } from "./lookups";
 //
 // It holds page ids, titles, and post-quote marks, and for each question only the fields below. A question of a
 // multi-row type (TableControl, MultiPage) also holds its columns, each with the same fields as a question (slice 2a
-// Task 2). A question of another type holds an empty list of columns. For each risk group,
+// Task 2). A question of another type has no columns key. For each risk group,
 // it holds the name and the name of its insurer only (plan Task 15, Nic's decision of 2026-11-26). It holds no other
 // risk group field, and no modifier, trigger, validator, rate, or other field of the set. For the insurers, it holds
 // the names of the scheme's insurers and of the account's insurers, and no id (plan Task 25). For the lookups, it holds the shortlist for the request, with ids and
 // names only, and the counts for part 1. The browser builds it. The Worker reads it with readCuratedContext.
-// Each field is always present. A text that the set does not hold is null.
+// Each field is always present, except columns, which only a multi-row question has. A text that the set does not
+// hold is null.
 
 export type ContextOption = { key: string | null; value: string | null };
 
@@ -46,7 +47,8 @@ export type ContextQuestion = {
   showOnRenewalQuote: boolean;
   fileLookup: string | null;
   options: ContextOption[];
-  columns: ContextColumn[];
+  // Present only for a question of a multi-row type.
+  columns?: ContextColumn[];
 };
 
 // postQuote marks a page that shows after the quote. The model needs it to place a new page before those pages
@@ -146,7 +148,7 @@ export function curatedContext(set: QuestionSet, lookups: readonly DataLookup[],
         showOnRenewalQuote: question.showOnRenewalQuote,
         fileLookup: question.fileLookup ?? null,
         options: (question.options ?? []).map((option) => ({ key: option.key, value: option.value })),
-        columns: isMultiRow(question.controlType) ? question.columns.map(contextColumn) : [],
+        ...(isMultiRow(question.controlType) ? { columns: question.columns.map(contextColumn) } : {}),
       })),
     })),
     ...contextInsurance(set, insurers, accountInsurers),
@@ -220,9 +222,9 @@ const QUESTION_KEYS = [
   "showOnRenewalQuote",
   "fileLookup",
   "options",
-  "columns",
 ] as const;
-const COLUMN_KEYS = QUESTION_KEYS.filter((key) => key !== "columns");
+const MULTI_ROW_QUESTION_KEYS = [...QUESTION_KEYS, "columns"] as const;
+const COLUMN_KEYS = QUESTION_KEYS;
 const OPTION_KEYS = ["key", "value"] as const;
 const LOOKUPS_KEYS = ["shortlist", "sent", "total"] as const;
 const LOOKUP_KEYS = ["id", "name"] as const;
@@ -251,11 +253,15 @@ function readColumn(value: unknown, at: string): ContextColumn {
   };
 }
 
+// A question of a multi-row type must hold columns. A question of another type must not hold the key.
 function readQuestion(value: unknown, at: string): ContextQuestion {
-  const fields = exact(value, QUESTION_KEYS, at);
+  if (!isRecord(value)) throw new Refusal(`${at} must be an object.`);
+  const controlType = text(value.controlType, `${at} controlType`);
+  const multiRow = isMultiRow(controlType);
+  const fields = exact(value, multiRow ? MULTI_ROW_QUESTION_KEYS : QUESTION_KEYS, at);
   return {
     formName: textOrNull(fields.formName, `${at} formName`),
-    controlType: text(fields.controlType, `${at} controlType`),
+    controlType,
     text: textOrNull(fields.text, `${at} text`),
     helpText: textOrNull(fields.helpText, `${at} helpText`),
     infoText: textOrNull(fields.infoText, `${at} infoText`),
@@ -265,7 +271,7 @@ function readQuestion(value: unknown, at: string): ContextQuestion {
     showOnRenewalQuote: flag(fields.showOnRenewalQuote, `${at} showOnRenewalQuote`),
     fileLookup: textOrNull(fields.fileLookup, `${at} fileLookup`),
     options: readOptions(fields.options, at),
-    columns: list(fields.columns, `${at} columns`).map((column, index) => readColumn(column, `${at} column ${index + 1}`)),
+    ...(multiRow ? { columns: list(fields.columns, `${at} columns`).map((column, index) => readColumn(column, `${at} column ${index + 1}`)) } : {}),
   };
 }
 
