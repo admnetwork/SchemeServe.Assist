@@ -16,7 +16,7 @@ function yesNoQuestion(formName: string): Question {
   return { ...question(formName, "Radio"), options: YES_NO_OPTIONS };
 }
 
-function yesNoColumn(formName: string): TableColumn {
+function yesNoColumn(formName: string | null): TableColumn {
   return { ...column(formName, "Radio"), options: YES_NO_OPTIONS };
 }
 

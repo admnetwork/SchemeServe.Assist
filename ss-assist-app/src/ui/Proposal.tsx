@@ -589,8 +589,8 @@ function CoverageList({ label, groups }: { label: string; groups: PlainCoverageG
           <li key={index} className="coverage__page">
             <span className="coverage__page-name">{group.page}</span>
             <ul className="coverage__items">
-              {group.items.map((item) => (
-                <li key={item.name}>{item.reason === undefined ? item.text : `${item.text}: ${item.reason}`}</li>
+              {group.items.map((item, itemIndex) => (
+                <li key={itemIndex}>{item.reason === undefined ? item.text : `${item.text}: ${item.reason}`}</li>
               ))}
             </ul>
           </li>

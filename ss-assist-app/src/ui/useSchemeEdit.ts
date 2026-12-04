@@ -3,14 +3,14 @@ import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { curatedContext, type CuratedContext } from "../domain/change/context";
-import { planCoverage, type CoverageStatement } from "../domain/change/coverage";
+import { planCoverage } from "../domain/change/coverage";
 import { notSchemeEditAlone, parseOneChange, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
 import type { Issue, Method, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 import { droppedText, holdDecision, ORDER_NOTE_ID, ORDER_TEXT, orderNote, runDecision, type RunDecision } from "./change-order";
 import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
-import { buildSchemeEditProposal, withLookups, type EditBase, type InsurersRead, type OpenBase, type SchemeEditReply } from "./scheme-edit-proposal";
+import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
 import type { ConfirmRun, RunCleanup, StepFn } from "./useConfirm";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
 
@@ -180,7 +180,7 @@ type Queue = {
   next?: OpenBase;
   saving: boolean;
   // The coverage of the request kind, for each later proposal of the request.
-  coverage?: CoverageStatement;
+  coverage?: RequestCoverage;
 };
 
 // What one proposal of a scheme edit needs to be built and shown.
@@ -201,7 +201,7 @@ type Present = {
   afterSave: boolean;
   // The coverage of the request kind. Code finds it once for each request, from the set that the request read and
   // every change of the reply. Absent when the request names no kind.
-  coverage?: CoverageStatement;
+  coverage?: RequestCoverage;
 };
 
 type SchemeEditOptions = {
@@ -469,7 +469,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
 
       // Code finds the matches of the request kind in the set that the request read, and compares them with every
       // change of the reply. The model text never sets the match list.
-      const coverage = planCoverage(base.set, text, changes);
+      // The view is built here, once, from the base that the request read, so later proposals show the same page names.
+      const statement = planCoverage(base.set, text, changes);
+      const coverage = statement ? requestCoverage(statement, base.set) : undefined;
       // Proposal 1 holds change 1 on the open base. The other changes wait for its save.
       present({
         request: text,

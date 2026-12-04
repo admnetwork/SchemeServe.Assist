@@ -195,9 +195,9 @@ export type SchemeEditInput = {
   // follow, or that this is the last one. A later proposal also names its place in its title. afterSave is false when
   // the change before it needed no save. Absent for a reply with one change.
   order?: { n: number; of: number; afterSave?: boolean };
-  // The coverage of the request kind, from planCoverage on the set that the request read and every change of the
+  // The coverage of the request kind, built once by requestCoverage from the set that the request read and every change of the
   // reply. Absent when the request names no kind. Each proposal of one request gets the same statement.
-  coverage?: CoverageStatement;
+  coverage?: RequestCoverage;
 };
 
 // The plain words of the proposal for the view with Debug off. The proposal contract has no field for them.
@@ -213,12 +213,16 @@ export type PlainEdit = { change: PlainChange; modelReason?: string; publishRequ
 // coverage is the coverage of the request kind in plain words, present only when the request names a kind.
 export type SchemeEdit = { proposal: Proposal; contextNotes: string[]; plain?: PlainEdit; newSet?: QuestionSet; insurerCheck?: InsurerCheck; coverage?: PlainCoverage };
 
-// One match of the coverage in plain words. name is the question form name or the "<question>_<column>" name.
-export type PlainCoverageItem = { name: string; text: string; reason?: string };
+// One match of the coverage in plain words. reason is present only for a match that is not covered.
+export type PlainCoverageItem = { text: string; reason?: string };
 export type PlainCoverageGroup = { page: string; items: PlainCoverageItem[] };
 // The coverage of the request kind for the view: a summary line, then the covered matches and the matches that are
 // not covered, each by page, in the order of the set.
 export type PlainCoverage = { summary: string; covered: PlainCoverageGroup[]; notCovered: PlainCoverageGroup[] };
+
+// The coverage of one request: the statement of names, its plain view, and the units of the proposal coverage. The
+// page names and the texts come from the set that the request read, so each proposal of the request shows the same.
+export type RequestCoverage = { statement: CoverageStatement; plain: PlainCoverage; units: Coverage[] };
 
 // True when the step runs at Confirm: it is included, and the person did not leave it out. A publish step that the
 // change requires stays included, whatever the include control holds.
@@ -434,18 +438,25 @@ function countOf(value: number, one: string, many: string): string {
   return `${value} ${value === 1 ? one : many}`;
 }
 
-// "Yes/No: 2 questions and 1 column match. The planned changes cover 2 of 3." The page names come from the set that
-// the request read.
-function coverageView(statement: CoverageStatement, set: QuestionSet): { plain: PlainCoverage; units: Coverage[] } {
+// "2 questions and 1 column match", "2 questions match", or "1 column matches". A zero count is left out.
+function matchText(questions: number, columns: number): string {
+  const parts = [...(questions > 0 ? [countOf(questions, "question", "questions")] : []), ...(columns > 0 ? [countOf(columns, "column", "columns")] : [])];
+  return `${parts.join(" and ")} ${questions + columns === 1 ? "matches" : "match"}`;
+}
+
+// The view of the coverage. set must be the set that the request read: each entry names its page and its question by
+// their positions in that set. The caller builds it once for each request, before any change of the request saves.
+export function requestCoverage(statement: CoverageStatement, set: QuestionSet): RequestCoverage {
   const label = statement.kinds.map(kindLabel).join(", ");
   const { entries } = statement;
   const pageOf = (entry: CoverageEntry) => pageName(set.questionPages[entry.pageIndex], set.questionPages);
   const textOf = (entry: CoverageEntry): string => {
-    const question = set.questionPages[entry.pageIndex]?.questions.find((item) => item.formName === entry.question);
+    const question = set.questionPages[entry.pageIndex]?.questions[entry.questionIndex];
     if (entry.level === "question") return `Question ${questionName(question, entry.question)}`;
-    const column = question?.columns.find((item) => item.formName === entry.column);
-    const shown = column?.text?.trim() ? column.text.trim() : entry.column;
-    return `Column ${shown} of ${entry.question} (${entry.name})`;
+    const column = entry.columnIndex === null ? undefined : question?.columns[entry.columnIndex];
+    const shown = column?.text?.trim() ? column.text.trim() : (entry.column ?? "with no text");
+    const owner = entry.question ?? questionName(question, null);
+    return entry.name === null ? `Column ${shown} of ${owner}` : `Column ${shown} of ${owner} (${entry.name})`;
   };
   const groups = (covered: boolean): PlainCoverageGroup[] => {
     const byPage = new Map<number, PlainCoverageGroup>();
@@ -455,19 +466,20 @@ function coverageView(statement: CoverageStatement, set: QuestionSet): { plain: 
         group = { page: pageOf(entry), items: [] };
         byPage.set(entry.pageIndex, group);
       }
-      group.items.push({ name: entry.name, text: textOf(entry), ...(entry.reason === undefined ? {} : { reason: entry.reason }) });
+      group.items.push({ text: textOf(entry), ...(entry.reason === undefined ? {} : { reason: entry.reason }) });
     }
     return [...byPage.values()];
   };
   const questions = entries.filter((entry) => entry.level === "question").length;
-  const columns = entries.length - questions;
   const covered = entries.filter((entry) => entry.covered).length;
   const summary =
     entries.length === 0
       ? `${label}: no question or column in the set matches.`
-      : `${label}: ${countOf(questions, "question", "questions")} and ${countOf(columns, "column", "columns")} match. The planned changes cover ${covered} of ${entries.length}.`;
-  const units = entries.map((entry): Coverage => ({ unit: `${pageOf(entry)}: ${entry.name}`, covered: entry.covered, ...(entry.reason === undefined ? {} : { reason: entry.reason }) }));
-  return { plain: { summary, covered: groups(true), notCovered: groups(false) }, units };
+      : `${label}: ${matchText(questions, entries.length - questions)}. The planned changes cover ${covered} of ${entries.length}.`;
+  const units = entries.map(
+    (entry): Coverage => ({ unit: `${pageOf(entry)}: ${entry.name ?? textOf(entry)}`, covered: entry.covered, ...(entry.reason === undefined ? {} : { reason: entry.reason }) }),
+  );
+  return { statement, plain: { summary, covered: groups(true), notCovered: groups(false) }, units };
 }
 
 // Build the proposal of one scheme edit. It never calls the network. The caller validates the proposal.
@@ -479,7 +491,8 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
   const suffix = order && order.n > 1 ? ` (change ${order.n} of ${order.of})` : "";
   const issues = note ? [...result.issues, note] : result.issues;
   // The coverage comes from code only: the set that the request read and the changes of the reply. No model text.
-  const coverage = input.coverage ? coverageView(input.coverage, base.set) : undefined;
+  // It does not use base.set, which is the set after the earlier saves for a later proposal of the request.
+  const { coverage } = input;
   const proposal: Proposal = {
     id: input.id,
     title: titleOf(input.request, suffix),
