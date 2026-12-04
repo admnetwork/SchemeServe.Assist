@@ -1306,6 +1306,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     // Slice 10 Task 7: the rule match of the plan gives the priority of each kept rule. The person saw each rule of the
     // target scheme before Confirm, so such a rule is not a lost create of an earlier run.
     const planned = plan.ruleMatch?.priorities ?? {};
+    const setByYou = new Set(plan.ruleMatch?.setByYou ?? []);
     const seenBefore = new Set(plan.ruleMatch?.targetRuleIds ?? []);
     const differ: string[] = [];
     for (const [at, record] of list.entries()) {
@@ -1328,9 +1329,12 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         const read = await getRule(reads, known.targetId);
         if (!read.ok) return tally.outcome(read.kind === "http" && read.status === 404 ? missing(step, key, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, read.status)}` });
         // Review R1: the priority of the edits is gone in a new session. A rule of the import map may have the priority
-        // that the person set in the earlier run. Only a difference in the priority is kept, with a note.
+        // that the person set in the earlier run. Only a difference in the priority is kept, with a note. This applies
+        // only with a rule match (existing mode) and with no priority that the person set in this session. A new-scheme
+        // run and a priority that Core did not keep still fail.
         const back = ruleShape(read.data).priority;
-        if (!sameRule(body, read.data) && sameRule({ ...body, priority: back }, read.data)) {
+        const relaxed = plan.ruleMatch !== undefined && !setByYou.has(planUnitKey(record.unit));
+        if (relaxed && !sameRule(body, read.data) && sameRule({ ...body, priority: back }, read.data)) {
           tally.row(shown, ruleShape(body), ruleShape(read.data), true);
           tally.notes.push(STEP_TEXT.heldPriority(shown, known.targetId, Number(back), Number(body.priority ?? 0)));
         } else compare(known.targetId, read.data);

@@ -161,7 +161,7 @@ export type ImportPlan = {
   // person sets the type to that of the file. The template step then sends that type.
   templateTypes?: TemplateTypeOffer[];
   // Slice 10 Task 7, in existing mode: the match of each rule against the rules of the target scheme (rule-match.ts).
-  ruleMatch?: { rows: RuleMatchRow[]; unverified: number[]; targetRuleIds: number[]; priorities: Record<string, number> };
+  ruleMatch?: { rows: RuleMatchRow[]; unverified: number[]; targetRuleIds: number[]; priorities: Record<string, number>; setByYou: string[] };
 };
 
 export type TemplateTypeOffer = { key: string; name: string; from: string; to: string; set: boolean };
@@ -1090,7 +1090,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     notLoaded,
     unitSteps: unitStepsOf(units),
     templateTypes,
-    ...(ruleMatch ? { ruleMatch: { rows: ruleMatch.rows, unverified: ruleMatch.unverified, targetRuleIds: ruleMatch.targetRuleIds, priorities: ruleMatch.priorities } } : {}),
+    ...(ruleMatch ? { ruleMatch: { rows: ruleMatch.rows, unverified: ruleMatch.unverified, targetRuleIds: ruleMatch.targetRuleIds, priorities: ruleMatch.priorities, setByYou: ruleMatch.setByYou } } : {}),
   };
 }
 

@@ -66,6 +66,9 @@ export type RuleMatchPlan = {
   // Review R1: the planned priority of each kept rule, the rules of the import map too: the person's, else the source
   // priority. The rules step sends it, and reads back a rule of the import map with it.
   priorities: Record<string, number>;
+  // The keys of the kept rules whose priority the person set in this session. The rules step compares such a rule with
+  // that priority and never accepts another one.
+  setByYou: string[];
 };
 
 // Fixed text from code. No text comes from a record or a model.
@@ -258,7 +261,8 @@ export function ruleMatchPlan({ sources, targets, reads, mapped, choices = {}, p
     planned[item.key] = isPriority(set) ? set : item.priority;
   }
   for (const row of rows) planned[row.key] = row.priority;
-  return { rows, skipped, unverified: [...unverified].sort((a, b) => a - b), targetRuleIds: targets.map(({ id }) => id), priorities: planned };
+  const setByYou = Object.keys(planned).filter((key) => priorities[key] !== undefined);
+  return { rows, skipped, unverified: [...unverified].sort((a, b) => a - b), targetRuleIds: targets.map(({ id }) => id), priorities: planned, setByYou };
 }
 
 // The rule match of the plan of an import into an existing scheme. Each kept rule of the bundle that the import map does
