@@ -389,7 +389,7 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `d1a3d1be` before
 
 #### Task 18: The import page
 
-Status: done. Merged to `main` on 2026-12-04, last code commit `ef1bbbfc` before the rebase. The close button reads "Yes, close this import", because Confirm is the word for a write. Close removes the kept choices and keeps the import map of the batches that are done. The map section shows only the map of the loaded bundle.
+Status: done. Merged to `main` on 2026-12-04, last code commit `ef1bbbfc` before the rebase. The close button reads "Yes, close this import", because `Confirm` is the word for a write. Close deletes the kept choices and keeps the import map of the batches that are done. The map section shows only the map of the loaded bundle.
 
 **Description:** Add a section list at the top of the import page with a link to each part. The import map gets a fixed section. Before the first build, it says when the map appears. Add "Close this import". It asks first when the person made choices, then clears the import and the stored choices.
 
