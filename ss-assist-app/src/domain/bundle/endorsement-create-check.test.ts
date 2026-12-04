@@ -28,6 +28,12 @@ describe("endorsementCreateFields", () => {
     expect(endorsementCreateFields({ title: "T", body: "B" })).toEqual(["identifier"]);
   });
 
+  it("uses the white space rule of .NET: U+0085 is blank, and U+FEFF is not", () => {
+    expect(endorsementCreateFields({ title: "T", body: "\u0085", identifier: "SY1" })).toEqual(["body"]);
+    expect(endorsementCreateFields({ title: "\u2028 ", body: "B", identifier: "SY1" })).toEqual(["title"]);
+    expect(endorsementCreateFields({ title: "T", body: "\uFEFF", identifier: "SY1" })).toEqual([]);
+  });
+
   it("names a title over 4000 characters and an identifier over 25", () => {
     expect(endorsementCreateFields({ title: "x".repeat(4001), body: "B", identifier: "y".repeat(26) })).toEqual(["title", "identifier"]);
     expect(endorsementCreateFields({ title: "x".repeat(4000), body: "B", identifier: "y".repeat(25) })).toEqual([]);
