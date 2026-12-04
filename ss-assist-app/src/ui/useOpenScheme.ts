@@ -104,9 +104,11 @@ export type OpenStatus = "opening" | "opened" | "failed";
 
 // The result of a read of the Saved set again for a base (plan Task 8 of slice 2a).
 // - "read": base is the base that holds the read. It is the same base when the read equals the set of the base.
+//   source is the read as a question-set source, with its time and its counts. It is absent for the base of an open,
+//   because the sources of that base already hold its read.
 // - "failed": detail says why in plain words, such as "SchemeServe returned status 500.". It can be empty.
-// - "changed": another open, a new session, or an unmount replaced the base. Nothing uses the read.
-export type ReadAgain = { kind: "read"; base: OpenBase } | { kind: "failed"; detail: string } | { kind: "changed" };
+// - "changed": another open, a save, a new session, or an unmount replaced the base. Nothing uses the read.
+export type ReadAgain = { kind: "read"; base: OpenBase; source?: Source } | { kind: "failed"; detail: string } | { kind: "changed" };
 
 // The question set of the last open. Another part, such as the answers of a case, uses it so that it does not read
 // the same set again.
@@ -307,12 +309,17 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   const retired = useRef(new WeakSet<OpenBase>());
   // The bases that hold a read of the Saved set from Core: the base of an open, and the base of a read again. A base
   // that a save made holds the save response, so it is not in this set. The read of each base in progress is in reads.
-  const fresh = useRef(new WeakSet<OpenBase>());
+  // The value is the source of the read again, or null for the base of an open.
+  const fresh = useRef(new WeakMap<OpenBase, Source | null>());
   const reads = useRef(new WeakMap<OpenBase, Promise<ReadAgain>>());
+  // Each read again in progress watches the base. A change of the base, other than by the read itself, ends the wait
+  // at once, also when the GET never answers.
+  const watchers = useRef(new Set<() => void>());
   const [, setRetiredCount] = useState(0);
   const changeBase = useCallback((base: OpenBase | undefined) => {
     editBaseRef.current = base;
     setEditBase(base);
+    for (const watcher of [...watchers.current]) watcher();
   }, []);
   // Only the last open counts. A result of an earlier open, or of an earlier version, is dropped.
   const latest = useRef(0);
@@ -327,6 +334,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     return () => {
       mounted.current = false;
       latest.current += 1;
+      for (const watcher of [...watchers.current]) watcher();
     };
   }, []);
 
@@ -397,7 +405,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
             scheme: opened.scheme,
           };
           // The open read the set from Core, so a request from this base needs no read again.
-          fresh.current.add(base);
+          fresh.current.set(base, null);
           changeBase(base);
         }
         setOpenedSet({ schemeId: choice.schemeId, version: choice.version, set: opened.questionSet ?? null });
@@ -463,17 +471,30 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // same base while the read runs gets the same read.
   const freshBase = useCallback(
     (used: OpenBase): Promise<ReadAgain> => {
-      if (fresh.current.has(used)) return Promise.resolve({ kind: "read", base: used });
+      // A base that is no longer the open base gets no read.
+      if (editBaseRef.current !== used) return Promise.resolve({ kind: "changed" });
+      const known = fresh.current.get(used);
+      if (known !== undefined) return Promise.resolve(known === null ? { kind: "read", base: used } : { kind: "read", base: used, source: known });
       const running = reads.current.get(used);
       if (running) return running;
       const identity = session.identity;
       const isCurrent = () => mounted.current && session.current() === identity && editBaseRef.current === used;
+      // True while the read makes its own result the base, so its own change of the base does not end it.
+      let replacing = false;
+      let watcher = () => {};
+      const changed = new Promise<ReadAgain>((resolve) => {
+        watcher = () => {
+          if (!replacing) resolve({ kind: "changed" });
+        };
+      });
+      watchers.current.add(watcher);
       const read = (async (): Promise<ReadAgain> => {
         let result: Awaited<ReturnType<typeof getQuestionSet>>;
         try {
           result = await getQuestionSet(api, used.schemeId, "saved");
         } catch (error) {
-          return error instanceof StaleSessionError ? { kind: "changed" } : { kind: "failed", detail: "" };
+          if (error instanceof StaleSessionError || !isCurrent()) return { kind: "changed" };
+          return { kind: "failed", detail: "" };
         }
         if (!result.ok && ended(result.kind)) {
           if (mounted.current) endedRef.current();
@@ -483,21 +504,36 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
         if (!result.ok) return { kind: "failed", detail: failureReason("", result.kind, result.status).trim() };
         const parsed = parseQuestionSet(result.data);
         if (!parsed.ok) return { kind: "failed", detail: TEXT.readAgainParse };
+        const readAt = new Date().toISOString();
+        const old = used.sources.find((item) => item.id === QUESTION_SET_SOURCE_ID);
+        const source: Source = {
+          id: QUESTION_SET_SOURCE_ID,
+          name: old?.name ?? `Question set, ${VERSION_LABEL.saved}`,
+          environment: identity.environment,
+          path: `/questionsets/scheme/${used.schemeId}/saved`,
+          readAt,
+          size: setSize(parsed.set),
+          fields: isObject(result.data) ? fieldNames(result.data) : [],
+        };
         if (sameJson(result.data, used.raw)) {
-          fresh.current.add(used);
-          return { kind: "read", base: used };
+          fresh.current.set(used, source);
+          return { kind: "read", base: used, source };
         }
+        replacing = true;
         const next = replaceBase(used, parsed.set, result.data);
+        replacing = false;
         if (!next) return { kind: "changed" };
-        fresh.current.add(next);
-        return { kind: "read", base: next };
+        fresh.current.set(next, source);
+        return { kind: "read", base: next, source };
       })();
-      reads.current.set(used, read);
-      // A read that did not give a base can run again on the next call.
-      void read.then((outcome) => {
-        if (outcome.kind !== "read") reads.current.delete(used);
+      const outcome = Promise.race([read, changed]);
+      reads.current.set(used, outcome);
+      void outcome.then((value) => {
+        watchers.current.delete(watcher);
+        // A read that did not give a base can run again on the next call.
+        if (value.kind !== "read") reads.current.delete(used);
       });
-      return read;
+      return outcome;
     },
     [api, session, replaceBase],
   );

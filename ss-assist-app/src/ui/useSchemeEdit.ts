@@ -49,6 +49,11 @@ const TEXT = {
   notSent: "Assist did not send the request. Send it again.",
 } as const;
 
+// The read of the Saved set after the last save of a request, as the context pane lists it. Its id differs from the id of
+// the question-set source of the proposal, which is the read that the proposal used.
+const READ_AGAIN_SOURCE_ID = "question-set-read-again";
+const READ_AGAIN_NAME = "Question set, saved, read after the save";
+
 // The parts of a sentence, with no empty part.
 function sentence(...parts: string[]): string {
   return parts.filter((part) => part !== "").join(" ");
@@ -258,6 +263,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   const [busy, setBusy] = useState(false);
   // The set that each proposal saved, for the tree. In memory only.
   const [savedSets, setSavedSets] = useState<ReadonlyMap<string, QuestionSet>>(() => new Map());
+  // The read of the Saved set after the last save of a request, keyed by the id of its proposal, as a source with its
+  // time and its counts (plan Task 8 of slice 2a). The context pane lists it as the last read. In memory only.
+  const [savedReads, setSavedReads] = useState<ReadonlyMap<string, Source>>(() => new Map());
   const running = useRef(false);
   const nextId = useRef(1);
   const nextRequest = useRef(1);
@@ -495,7 +503,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       }
       const used = again.base;
       if (!isOpenBase(used)) return drop();
-      let base = withLookups(used, read, identity.environment, insurersNow, accountInsurersNow);
+      // The read again shows as the question-set source of the request, with its time and its counts.
+      const fromRead = (edit: EditBase): EditBase =>
+        again.source ? { ...edit, sources: edit.sources.map((item) => (item.id === again.source?.id ? again.source : item)) } : edit;
+      let base = fromRead(withLookups(used, read, identity.environment, insurersNow, accountInsurersNow));
 
       // The context holds the fields that the spec decision table lists, the risk group and insurer names, the account
       // insurer names, and the lookup shortlist. No other part of the set goes out.
@@ -537,7 +548,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         setBusy(false);
         if (!current()) return;
         if (reads === "changed" || !isOpenBase(used)) return drop();
-        base = withLookups(used, read, identity.environment, reads.insurers, reads.accountInsurers);
+        base = fromRead(withLookups(used, read, identity.environment, reads.insurers, reads.accountInsurers));
       }
 
       // Code finds the matches of the request kind in the set that the request read, and compares them with every
@@ -648,10 +659,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     async (id: string, after: OpenBase) => {
       const again = await freshBase(after);
       if (!mounted.current) return;
-      if (again.kind === "read") setSavedSets((current) => new Map(current).set(id, again.base.set));
+      if (again.kind === "read") {
+        setSavedSets((current) => new Map(current).set(id, again.base.set));
+        const { source } = again;
+        if (source) setSavedReads((current) => new Map(current).set(id, { ...source, id: READ_AGAIN_SOURCE_ID, name: READ_AGAIN_NAME }));
+      }
       else if (again.kind === "failed") say("assist", sentence(TEXT.readAgainFailed, again.detail, TEXT.showsSaved));
     },
-    [freshBase, say],
+    [freshBase, say, setSavedReads],
   );
 
   // After the Confirm run of a proposal: show the next change of its queue, or drop the queue and say why. The next
@@ -757,5 +772,5 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     [isOpenBase],
   );
 
-  return { busy, send, canConfirm, isCurrent, isRetired: isRetiredProposal, stepRuns, afterRun, savedSets };
+  return { busy, send, canConfirm, isCurrent, isRetired: isRetiredProposal, stepRuns, afterRun, savedSets, savedReads };
 }

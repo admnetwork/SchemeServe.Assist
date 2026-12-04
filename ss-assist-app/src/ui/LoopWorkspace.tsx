@@ -937,11 +937,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       />
     );
   } else if (shown) {
+    // After the last save of a request, the read of the Saved set again is the last read, so the time and the counts of
+    // the scheme row come from the same read (plan Task 8 of slice 2a).
+    const readAfterSave = edit.savedReads.get(shown.proposal.id);
+    const shownSources = readAfterSave ? [...shown.sources, readAfterSave] : shown.sources;
     // The key gives each proposal its own open state, so a page open on one proposal is not open on the next.
     context = (
       <ContextPart
         key={shown.proposal.id}
-        context={{ sources: shown.sources, notRead: shown.proposal.context.notRead }}
+        context={{ sources: shownSources, notRead: shown.proposal.context.notRead }}
         scheme={schemeSource}
         notes={shown.contextNotes}
       />

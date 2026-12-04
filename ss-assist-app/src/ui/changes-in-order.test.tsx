@@ -815,7 +815,7 @@ describe("context after a save", () => {
 
   // The server double of the describe above, with a read of the saved set that changes after the fourth save.
   // afterLast gives the reply to each read of the saved set after the fourth save.
-  function queueServer(afterLast: (saved: Record<string, unknown>) => Response) {
+  function queueServer(afterLast: (saved: Record<string, unknown>) => Response | Promise<Response>) {
     let saved: Record<string, unknown> = validSet();
     let saves = 0;
     return server({
