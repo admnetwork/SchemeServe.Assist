@@ -149,6 +149,26 @@ describe("the rules that the two document rules check confirms by id", () => {
     expect(fake.calls.filter((path) => /^\/rules\/\d+$/.test(path)).length).toBeLessThanOrEqual(4);
   });
 
+  it("gives the checks the count of rules not parsed, and sends no read by id then", async () => {
+    const { data, calls } = await load({ "/rules": () => ok([...list, { ruleId: "bad" }]) });
+    expect(data.checkSources.rulesNotRead).toBe(1);
+    expect(calls.some((path) => /^\/rules\/\d+$/.test(path))).toBe(false);
+  });
+
+  it("starts no new read by id after a read ends the session", async () => {
+    const many = Array.from({ length: 10 }, (_value, index) => documentRule(21 + index, String(index + 1)));
+    const fake = routes({ "/rules": () => ok(many) });
+    const get = fake.api.get;
+    fake.api.get = async <T,>(path: string, options?: Parameters<typeof get>[1]) => {
+      if (!/^\/rules\/\d+$/.test(path)) return get<T>(path, options);
+      fake.calls.push(path);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { ok: false, kind: "session-ended", status: 401 } as ApiResult<T>;
+    };
+    expect((await loadRules(fake.api, IDENTITY, SCHEME, () => true)).kind).toBe("session-ended");
+    expect(fake.calls.filter((path) => /^\/rules\/\d+$/.test(path))).toHaveLength(4);
+  });
+
   it("sends no read by id when no pair needs it", async () => {
     const { calls } = await load();
     expect(calls.some((path) => /^\/rules\/\d+$/.test(path))).toBe(false);

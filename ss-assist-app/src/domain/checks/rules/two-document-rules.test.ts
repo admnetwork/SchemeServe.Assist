@@ -367,5 +367,32 @@ describe("two-document-rules", () => {
       const other = rule(7, { conditions: [], actions: [setAnswer("SYN_DocVersion", "")] });
       expect(rulesToConfirm([...versions(), other])).toEqual([]);
     });
+
+    it("keeps the warning, and reads no rule by id, when a rule of the scheme was not read", () => {
+      const rules = versions();
+      const outcome = twoDocumentRules.run({ rules, liveRules: confirmed(rules), rulesNotRead: 2 });
+      expect(outcome.findings[0].message).toBe(
+        `${head} 2 rules of the scheme were not read, so Assist cannot rule out an action that changes SYN_DocVersion. Assist does not compare other conditions.`,
+      );
+      expect(twoDocumentRules.run({ rules, liveRules: confirmed(rules), rulesNotRead: 1 }).findings[0].message).toContain(
+        "1 rule of the scheme was not read, so Assist cannot rule out an action that changes SYN_DocVersion.",
+      );
+      expect(rulesToConfirm(rules, 1)).toEqual([]);
+      expect(rulesToConfirm(rules, 0)).toEqual([1, 2]);
+    });
+
+    it("keeps the warning for Set Rate, Set Excess, and the email types, because no D1 row shows their parameters", () => {
+      for (const actionTypeName of ["Set Rate", "Set Excess", "Send Email", "Send Email (Even if Referred)", "Send Email Template (Even if Referred)"]) {
+        const other = rule(7, { conditions: [], actions: [{ actionId: 1, actionTypeId: 10, actionTypeName, parameters: [] }] });
+        expect(run([...versions(), other]).findings[0]?.message).toBe(changed("Rule 7 has"));
+      }
+    });
+
+    it("keeps the warning when an action names the parent of a row cell question", () => {
+      const cell = (ruleId: number, version: string) => onCover(ruleId, [getAnswer("SYN_Table_Version", version)]);
+      const other = rule(7, { conditions: [], actions: [setAnswer("SYN_Table", "")] });
+      expect(run([cell(1, "1"), cell(2, "2"), other]).findings[0]?.message).toContain("Rule 7 has an action that can change SYN_Table_Version");
+      expect(run([cell(1, "1"), cell(2, "2"), rule(7, { conditions: [], actions: [setAnswer("SYN_Tab", "")] })]).state).toBe("passed");
+    });
   });
 });
