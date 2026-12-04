@@ -1,4 +1,5 @@
 import { parseRules } from "../rules/parse";
+import { isBlank } from "../question-set/blank";
 import { titleOf } from "./endorsement-label";
 import type { EnvironmentName } from "../environments";
 import { entryOf, type ImportMap } from "./import-map";
@@ -181,9 +182,9 @@ export function endorsementPatch(changes: readonly EndorsementChange[]): Endorse
   });
 }
 
-// The fields that an update would send empty. Core requires each of them.
+// The fields that an update would send empty or with only .NET white space (question-set/blank.ts). Core requires each.
 export function emptyAfterFields(match: Pick<EndorsementMatch, "changes">): EndorsementUpdateField[] {
-  return match.changes.filter(({ after }) => after === null).map(({ field }) => field);
+  return match.changes.filter(({ after }) => isBlank(after)).map(({ field }) => field);
 }
 
 // The target rules that name the identifier within the insurer: the rule is under any insurer, the endorsement is under

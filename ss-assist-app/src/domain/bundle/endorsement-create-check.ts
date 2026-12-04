@@ -1,9 +1,10 @@
+import { hasText, isBlank } from "../question-set/blank";
 import type { NeededId } from "./import-plan";
 import { mappingKey, type MappingReview } from "./mapping";
 import type { BundleRecord, UnitKey } from "./types";
 
 // The check of a held endorsement that the import creates (Nic, 2026-12-04). Core refuses POST /endorsements/ when
-// title, body, or identifier is empty, null, or only spaces ([Required]), when the title has more than 4000 characters,
+// title, body, or identifier is empty, null, or only .NET white space ([Required], question-set/blank.ts), when the title has more than 4000 characters,
 // or when the identifier has more than 25 (EndorsementsApi/Models/EndorsementLibs.cs:45-57). Such an endorsement is open
 // on its own unit, so the proposal is not ready until the person leaves it out. The rules that need it are then left out
 // too.
@@ -21,7 +22,7 @@ export const ENDORSEMENT_CREATE_TEXT = {
 export function endorsementCreateFields(body: Record<string, unknown>): EndorsementCreateField[] {
   return (Object.keys(LIMITS) as EndorsementCreateField[]).filter((field) => {
     const value = body[field];
-    if (typeof value !== "string" || value.trim() === "") return true;
+    if (typeof value !== "string" || isBlank(value)) return true;
     const limit = LIMITS[field];
     return limit !== undefined && value.length > limit;
   });
@@ -38,7 +39,7 @@ export function endorsementCreateOpen(records: readonly BundleRecord[], review: 
     const body = typeof record.body === "object" && record.body !== null ? (record.body as Record<string, unknown>) : {};
     const fields = endorsementCreateFields(body);
     if (fields.length === 0) continue;
-    const identifier = typeof body.identifier === "string" && body.identifier.trim() !== "" ? body.identifier : String(record.unit.sourceId);
+    const identifier = typeof body.identifier === "string" && hasText(body.identifier) ? body.identifier : String(record.unit.sourceId);
     open.set(unitKey(record.unit), { key: `endorsement-create:${key}`, idKind: "endorsement", sourceId: record.unit.sourceId, name: identifier, state: "unresolved", open: true, reason: ENDORSEMENT_CREATE_TEXT.empty(identifier, fields) });
   }
   return open;
