@@ -13,6 +13,7 @@ import { laterScheme } from "../../domain/bundle/later-batch";
 import { SETTINGS_ACCESS_TEXT, settingsChoiceNeeded } from "../../domain/bundle/settings-access";
 import { existingTargetOf, isExistingTarget } from "../../domain/bundle/target-scheme";
 import { mappedTemplateIds, templatePickItems, withTemplatePicks, type TemplatePickMode } from "../../domain/bundle/template-pick";
+import { RuleMatchReview } from "./RuleMatchReview";
 import { withQuestionName } from "../../domain/bundle/question-map";
 import { importMapTarget, withEndorsementMatches } from "../../domain/bundle/endorsement-update";
 import { TargetChoice, type TargetMode } from "./TargetChoice";
@@ -501,7 +502,7 @@ export type ImportPanelProps = {
   // Load the import map file of an earlier session (Task 12).
   onLoadMap?: (file: File) => void;
   // The choice and the read of an existing target scheme (slice 10 Task 4). Without it, the import creates a new scheme.
-  target?: Pick<TargetChooser, "search" | "read" | "find" | "readScheme">;
+  target?: Pick<TargetChooser, "search" | "read" | "find" | "readScheme"> & Partial<Pick<TargetChooser, "ruleReads" | "readRules">>;
 } & MapProps;
 
 export function ImportPanel({ environment, state, onLoad, mapping, review: given, choices, onMap, onChoose, accountId = "", onBuilt, runner, settingsReadable = false, onLoadMap, target }: ImportPanelProps) {
@@ -571,6 +572,9 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: given
     if (fixedId !== undefined && readScheme && targetRead?.schemeId !== fixedId) void readScheme(fixedId);
   }, [fixedId, readScheme, targetRead?.schemeId]);
   const targetScheme = existingMode && targetRead?.status === "ready" && (fixedId === undefined || targetRead.schemeId === fixedId) ? targetRead.target : undefined;
+  // Slice 10 Task 7: the target rules that Assist read by id for the rule match.
+  const ruleReads = targetScheme && target?.ruleReads?.schemeId === targetScheme.schemeId ? target.ruleReads : undefined;
+  const readRules = target?.readRules;
   // Slice 10 Task 6: in existing mode each risk group maps by exact name to a risk group of the target scheme, or to
   // the person's pick (risk-group-map.ts).
   const riskReview = useMemo(
@@ -633,12 +637,21 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: given
           ...(map ? { map } : {}),
           ...(schemeInsurers ? { schemeInsurers } : {}),
           ...(targetScheme ? { targetScheme } : {}),
+          ...(ruleReads ? { ruleReads: ruleReads.read } : {}),
         })
       : undefined;
   const plan = useMemo(
     () => (built ? planFor(edits, planMap) : undefined),
-    [built, edits, whole, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, settingsChosen, schemeInsurers, existingMode, targetScheme],
+    [built, edits, whole, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, settingsChosen, schemeInsurers, existingMode, targetScheme, ruleReads],
   );
+  // Slice 10 Task 7: read by id each target rule that the rule match names, before the proposal is ready (R9).
+  const unverified = plan?.ruleMatch?.unverified;
+  const unverifiedKey = unverified?.join(",") ?? "";
+  const targetSchemeId = targetScheme?.schemeId;
+  useEffect(() => {
+    if (unverified && unverified.length > 0 && readRules && targetSchemeId !== undefined) void readRules(targetSchemeId, unverified);
+    // unverifiedKey stands for the list, so that a new plan with the same ids does not read again.
+  }, [unverifiedKey, readRules, targetSchemeId]);
   const proposal = useMemo(() => (plan && whole ? importProposal(plan, { manifest: whole, accountId, sources: [], notRead: [] }) : undefined), [plan, whole, accountId]);
   const issues = useMemo(() => (proposal ? validateProposal(proposal) : []), [proposal]);
   // The import map of an earlier run of this bundle on this environment, so that the proposal can say so.
@@ -802,6 +815,15 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: given
             </button>
           )}
         </div>
+      )}
+      {plan?.ruleMatch && (
+        <RuleMatchReview
+          match={plan.ruleMatch}
+          edits={edits}
+          onEdit={setEdits}
+          reads={ruleReads}
+          {...(readRules && targetSchemeId !== undefined ? { onReadAgain: (ids: readonly number[]) => void readRules(targetSchemeId, ids, true) } : {})}
+        />
       )}
       {plan?.questions && targetScheme && (
         <QuestionMapReview

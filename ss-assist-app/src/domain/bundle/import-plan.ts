@@ -3,12 +3,14 @@ import { ENVIRONMENTS, type EnvironmentName } from "../environments";
 import type { Destination, Issue, Proposal, RecordValues, Source, Step } from "../proposal";
 import { endorsementLabel } from "./endorsement-label";
 import { endorsementMatchesOf, endorsementOpenOf, importMapTarget, withEndorsementMatches, type EndorsementMatch } from "./endorsement-update";
-import { entryOf, type ImportMap } from "./import-map";
+import { emptyImportMap, entryOf, type ImportMap } from "./import-map";
 import { firstSaveOf } from "./import-set";
 import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
 import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
+import { mapResolver } from "./remap";
+import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
@@ -55,6 +57,10 @@ export type ImportEdits = {
   // Slice 10 Task 3: true when the person chose "Create the scheme without its settings" at load. The scheme step then
   // sends no setting, and the plan lists each one as left out (settings-access.ts).
   withoutSettings?: boolean;
+  // Slice 10 Task 7, in existing mode: the person's Add or Skip for a rule (planUnitKey), over the default of the rule
+  // match, and the priority of an added rule. Without an entry, a rule takes the default and the source priority.
+  ruleChoices?: Readonly<Record<string, RuleChoice>>;
+  rulePriorities?: Readonly<Record<string, number>>;
   // Slice 10 Task 5: the person's map of a question name that the published set of the existing target does not have,
   // to a question of that set (question-map.ts).
   questionNames?: Readonly<Record<string, string>>;
@@ -89,7 +95,8 @@ export type NeededId = {
 // - insurer: the person removed the insurer of the unit from the new scheme.
 // - broken: the unit needs an id that is broken on the source too. A source id is never sent.
 // - target: an import into an existing scheme does not change its question set (slice 10 Task 4, Nic, 2026-12-03).
-export type LeftOutBy = "you" | "dependency" | "insurer" | "broken" | "target";
+// - match: the rule equals a rule of the existing target scheme, and the person did not choose Add (slice 10 Task 7).
+export type LeftOutBy = "you" | "dependency" | "insurer" | "broken" | "target" | "match";
 
 export type LeftOutUnit = { key: string; label: string; by: LeftOutBy; reason: string };
 
@@ -164,6 +171,8 @@ export type ImportPlan = {
   // Slice 10 Task 13: each template whose file is a PDF, DOC, or DOCX file under another type. `set` is true when the
   // person sets the type to that of the file. The template step then sends that type.
   templateTypes?: TemplateTypeOffer[];
+  // Slice 10 Task 7, in existing mode: the match of each rule against the rules of the target scheme (rule-match.ts).
+  ruleMatch?: { rows: RuleMatchRow[]; unverified: number[]; targetRuleIds: number[]; priorities: Record<string, number>; setByYou: string[] };
   // Slice 10 Task 5, existing mode only: the question names that the published set does not have, and the usable map of
   // the person. The rules step rewrites the names of `map` in the QuestionName parameters only.
   questions?: { rows: QuestionNameRow[]; map: Record<string, string> };
@@ -192,6 +201,8 @@ export type ImportPlanInput = {
   // Slice 10 Task 4: the existing scheme of the target that the person picked, as Assist read it in this session. Its
   // insurers are the insurers of the scheme, and its published set gives the question names that a rule may test.
   targetScheme?: TargetScheme;
+  // Slice 10 Task 7: the rules of the target scheme that Assist read by id in this session (R9).
+  ruleReads?: ReadonlyMap<number, unknown>;
 };
 
 // One key for each unit, without the part, so that the parts of a split lookup are one unit.
@@ -318,7 +329,7 @@ type Draft = { key: string; kind: ImportStepKind; batch: string | null; units: s
 
 type LeftState = { by: LeftOutBy; reason: string; causes: number[] };
 
-export function buildImportPlan({ manifest, records: loaded, review: readReview, environment, targetInsurers, edits, settingsReadable, map, schemeInsurers: laterInsurers, targetScheme }: ImportPlanInput): ImportPlan {
+export function buildImportPlan({ manifest, records: loaded, review: readReview, environment, targetInsurers, edits, settingsReadable, map, schemeInsurers: laterInsurers, targetScheme, ruleReads }: ImportPlanInput): ImportPlan {
   // Task 12: the map counts only when it is of this bundle and environment. The target scheme must be one that an
   // earlier run created, or (slice 10 Task 4) an existing scheme that the person picked.
   const mapOfBundle = map && map.bundleId === manifest.bundleId && map.environment === environment ? map : undefined;
@@ -589,6 +600,33 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     const mapping = byKey.get(key);
     return inMap(key)?.targetId ?? (mapping?.state === "matched" ? mapping.target?.id : undefined);
   };
+  // Slice 10 Task 7: in existing mode, each rule against the rules of the target scheme (rule-match.ts). The target ids
+  // come from the import map, then from a matched mapping of the review. A target id never comes from the bundle.
+  // Slice 10 Task 5: the usable map of the question names. The rule match and the rules step rewrite these names.
+  const questionTargets = existing?.read && targetScheme ? questionTargetsOf(edits.questionNames, targetScheme.published) : {};
+  const ruleMatch =
+    existing?.read && targetScheme
+      ? planRuleMatch({
+          records,
+          keyOf: (record) => planUnitKey(record.unit),
+          labelOf: unitLabel,
+          inMap: (record) => inMap(mappingKey("rule", record.unit.sourceId)) !== undefined,
+          leftOut: (key) => leftUnits.has(key),
+          resolve: (idKind, sourceId) => {
+            const found = mapResolver(ownMap ?? emptyImportMap(manifest.bundleId, environment))(idKind, sourceId);
+            if (found !== undefined) return found;
+            const mapping = byKey.get(mappingKey(idKind, sourceId));
+            return mapping?.state === "matched" ? mapping.target?.id : undefined;
+          },
+          schemeId: existing.schemeId,
+          questions: questionTargets,
+          targets: targetScheme.rules,
+          reads: ruleReads ?? new Map(),
+          mapped: new Set((ownMap?.entries ?? []).filter(({ idKind }) => idKind === "rule").map(({ targetId }) => targetId)),
+          ...(edits.ruleChoices ? { choices: edits.ruleChoices } : {}),
+          ...(edits.rulePriorities ? { priorities: edits.rulePriorities } : {}),
+        })
+      : undefined;
   for (const unit of units.values()) {
     if (existing && (unit.kind === "question-set" || unit.kind === "page")) {
       left.set(unit.key, { by: "target", reason: PLAN_TEXT.existingSet, causes: [] });
@@ -600,6 +638,11 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       if (step !== undefined) left.set(unit.key, { by: "you", reason: PLAN_TEXT.youStep(step + 1), causes: [step + 1] });
     }
     if (left.has(unit.key)) continue;
+    const skipped = ruleMatch?.skipped.get(unit.key);
+    if (skipped) {
+      left.set(unit.key, { ...skipped, causes: [] });
+      continue;
+    }
     const gone = unit.insurers.find((key) => removed.has(key));
     if (gone !== undefined) {
       const mapping = byKey.get(gone);
@@ -714,7 +757,6 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   // Slice 10 Task 4, in existing mode: the needs of existingNeedsOf (target-scheme.ts). Each blocks the unit until the
   // person maps it or leaves out the unit.
   const ruleBodies = new Map(records.filter(({ unit }) => unit.kind === "rule").map((record) => [planUnitKey(record.unit), record.body]));
-  const questionTargets = existing?.read && targetScheme ? questionTargetsOf(edits.questionNames, targetScheme.published) : {};
   const existingNeeds = (unit: PlanUnit): NeededId[] =>
     existing?.read && targetScheme
       ? existingNeedsOf(unit, ruleBodies.get(unit.key), {
@@ -919,6 +961,14 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       case "rules":
         step.title = `Create ${plural(step.count, "rule", "rules")}${from}`;
         step.after = { rules: step.count };
+        {
+          // Slice 10 Task 7: each kept rule whose priority the person changed.
+          const keptKeys = new Set(shown.map(({ key }) => key));
+          const notes = (ruleMatch?.rows ?? [])
+            .filter((row) => keptKeys.has(row.key) && row.priority !== row.sourcePriority)
+            .map((row) => RULE_MATCH_TEXT.priorityNote(row.label, row.priority, row.sourcePriority));
+          if (notes.length > 0) step.notes = notes;
+        }
         break;
     }
   });
@@ -1102,6 +1152,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   if (!settingsReadable && scheme.settings.length > 0 && steps.some(({ included, kind }) => included && kind === "scheme")) {
     issues.push({ id: "import:settings-access", title: "Scheme settings need an AdmSuperUser", reason: PLAN_TEXT.settingsAccess, blocking: true });
   }
+  if (ruleMatch && ruleMatch.unverified.length > 0) issues.push({ id: "import:rule-reread", title: "The target rules of the rule match", reason: RULE_MATCH_TEXT.reread(ruleMatch.unverified.length), blocking: true });
+  const badPriorities = (ruleMatch?.rows ?? []).filter((row) => row.choice === "add" && !row.priorityValid && !left.has(row.key)).map(({ label }) => label);
+  if (badPriorities.length > 0) issues.push({ id: "import:rule-priority", title: "The priority of an added rule", reason: RULE_MATCH_TEXT.badPriority(badPriorities), blocking: true });
   if (!steps.some(({ included, kind }) => included && kind !== "publish")) issues.push({ id: "import:nothing", title: "Nothing to import", reason: PLAN_TEXT.nothing, blocking: true });
   const ready = issues.length === 0 && checks.every(({ level, state }) => level !== "fail" || state === "passed");
   return {
@@ -1126,6 +1179,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     templateTypes,
     ...(questions ? { questions: { rows: questions.rows, map: questionTargets } } : {}),
     ...(endorsementMatches.length > 0 ? { endorsementMatches: endorsementMatches.filter(({ key }) => !left.has(key)) } : {}),
+    ...(ruleMatch ? { ruleMatch: { rows: ruleMatch.rows, unverified: ruleMatch.unverified, targetRuleIds: ruleMatch.targetRuleIds, priorities: ruleMatch.priorities, setByYou: ruleMatch.setByYou } } : {}),
   };
 }
 
