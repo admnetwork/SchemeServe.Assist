@@ -800,7 +800,7 @@
  },
  "task:slice-10-copy-gaps-plan.md#2": {
   "cardId": "b417b7ef8eddaa0e7abee360",
-  "column": null,
+  "column": "doing",
   "deps": [],
   "hash": "0ac194d490583057",
   "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
