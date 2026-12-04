@@ -373,3 +373,46 @@ describe("ExportPanel pick list after a change of the cut", () => {
     expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups"], { ratingFiles: [], picked: [3311] });
   });
 });
+
+// Review fix 5: the rating files of the panel.
+describe("ExportPanel rating files", () => {
+  function idle(onRead = vi.fn()) {
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />);
+    return onRead;
+  }
+
+  // A file whose text the test gives later.
+  function slowFile() {
+    let give: (text: string) => void = () => {};
+    const text = new Promise<string>((resolve) => {
+      give = resolve;
+    });
+    return { file: { name: "synth-old.csv", text: () => text }, give };
+  }
+
+  it("keeps the newer choice when the text of an older choice comes later", async () => {
+    const onRead = idle();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    const input = screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile);
+    const old = slowFile();
+    fireEvent.change(input, { target: { files: [old.file] } });
+    fireEvent.change(input, { target: { files: [new File(["synth new"], "synth-new.csv", { type: "text/csv" })] } });
+    await screen.findByText("1 rating file read.");
+    old.give("synth old");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups"], { ratingFiles: ["synth new"], picked: [] });
+  });
+
+  it("clears the rating files when the person clears Lookups", async () => {
+    const onRead = idle();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    fireEvent.change(screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile), { target: { files: [new File(["synth file"], "synth.csv", { type: "text/csv" })] } });
+    await screen.findByText("1 rating file read.");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    expect(screen.queryByText("1 rating file read.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups"], { ratingFiles: [], picked: [] });
+  });
+});
