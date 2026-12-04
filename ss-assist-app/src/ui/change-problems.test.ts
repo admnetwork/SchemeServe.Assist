@@ -40,6 +40,12 @@ describe("problemText: update-column", () => {
     );
   });
 
+  it("says why a change to a composite type or a type that needs a setting is refused", () => {
+    expect(problemText({ kind: "column-type-needs-setup", formName: "Premises", column: "Where", controlType: "Address" })).toBe(
+      "Assist cannot change the column Premises_Where to Address. That type needs more than a type change: SchemeServe adds a name for each of its parts, or it needs a setting that Assist cannot make.",
+    );
+  });
+
   it("cuts a long identifier", () => {
     const long = "A".repeat(100);
     expect(problemText({ kind: "column-not-found", formName: long, column: "B" })).toBe(`The question ${"A".repeat(80)}… has no column with the form name B.`);

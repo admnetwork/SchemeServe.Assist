@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONTROL_TYPES, PERMITTED_MULTI_PAGE_CHILDREN, PERMITTED_TABLE_CHILDREN } from "../question-set/control-types";
+import { COLUMN_TYPES_NEED_SETUP, CONTROL_TYPES, PERMITTED_MULTI_PAGE_CHILDREN, PERMITTED_TABLE_CHILDREN } from "../question-set/control-types";
 import { LOOKUP_TYPES } from "./lookups";
 import { CHANGES_SCHEMA, ONE_CHANGE_SCHEMA } from "./one-change-schema";
 import { COLUMN_FIELDS, NOT_SCHEME_EDIT_REASONS, OPS, QUOTE_TYPE_FLAGS, UPDATE_FIELDS, parseChanges, parseOneChange } from "./one-change";
@@ -212,10 +212,12 @@ describe("ONE_CHANGE_SCHEMA", () => {
     }
     const columnOf = (field: string) => columnVariants.find((variant) => (props(variant).field?.enum as string[]).includes(field)) ?? {};
     // A column change sets no lookup, so its control type is never a lookup type. The types are those that Core permits
-    // in a MultiPage, which holds each type that it permits in a TableControl (review R1).
-    const lookupTypes: readonly string[] = LOOKUP_TYPES;
+    // in a MultiPage, which holds each type that it permits in a TableControl (review R1). A type that needs more than a
+    // type change is not in the list (slice 2a Task 4).
+    const refused: readonly string[] = [...LOOKUP_TYPES, ...COLUMN_TYPES_NEED_SETUP];
     expect(PERMITTED_TABLE_CHILDREN.every((type) => PERMITTED_MULTI_PAGE_CHILDREN.includes(type))).toBe(true);
-    expect(props(columnOf("controlType")).value?.enum).toEqual(PERMITTED_MULTI_PAGE_CHILDREN.filter((type) => !lookupTypes.includes(type)));
+    expect(props(columnOf("controlType")).value?.enum).toEqual(PERMITTED_MULTI_PAGE_CHILDREN.filter((type) => !refused.includes(type)));
+    expect(COLUMN_TYPES_NEED_SETUP).toEqual(["DvlaLookup", "EmployersReferenceNumber", "Address", "ePostcode_Address_Lookup", "ApiCallback", "PostcodePerilsData"]);
     for (const field of ["required", ...QUOTE_TYPE_FLAGS]) expect(props(columnOf(field)).value?.type, field).toBe("boolean");
     expect(props(columnOf("text")).value).toEqual({ type: "string" });
   });

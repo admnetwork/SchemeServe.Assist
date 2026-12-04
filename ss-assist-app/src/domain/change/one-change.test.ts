@@ -628,9 +628,32 @@ describe("update-column", () => {
     ]);
   });
 
-  it.each(["CheckBox", "Address", "Spacer", "TextCapitalized", "YesNo", "DropDown"])("finds no problem in a MultiPage column change to %s", (value) => {
+  it.each(["CheckBox", "Spacer", "TextCapitalized", "YesNo", "DropDown"])("finds no problem in a MultiPage column change to %s", (value) => {
     const target = setWithPages([question("Premises", "MultiPage", [{ ...column("Choice", "Radio"), options: YES_NO }])]);
     expect(problems({ op: "update-column", formName: "Premises", column: "Choice", field: "controlType", value }, target)).toEqual([]);
+  });
+
+  // Slice 2a Task 4: a composite type (Core adds a name for each part) or a type that needs a setting is refused.
+  it.each<[string, string]>([
+    ["DvlaLookup", "MultiPage"],
+    ["EmployersReferenceNumber", "MultiPage"],
+    ["Address", "MultiPage"],
+    ["ePostcode_Address_Lookup", "MultiPage"],
+    ["ApiCallback", "MultiPage"],
+    ["PostcodePerilsData", "MultiPage"],
+    ["DvlaLookup", "TableControl"],
+    ["EmployersReferenceNumber", "TableControl"],
+    ["ApiCallback", "TableControl"],
+  ])("finds a column type change to %s in a %s, which needs more than a type change", (value, parentType) => {
+    const target = setWithPages([question("Premises", parentType, [column("Notes", "Text")])]);
+    expect(problems({ op: "update-column", formName: "Premises", column: "Notes", field: "controlType", value }, target)).toEqual([
+      { kind: "column-type-needs-setup", formName: "Premises", column: "Notes", controlType: value },
+    ]);
+  });
+
+  it("allows a change of a column to its own current composite type", () => {
+    const target = setWithPages([question("Premises", "MultiPage", [column("Where", "Address")])]);
+    expect(problems({ op: "update-column", formName: "Premises", column: "Where", field: "controlType", value: "address" }, target)).toEqual([]);
   });
 
   it("allows a change of a TableControl column to its own current type, which the list does not hold", () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { question, validSet } from "../../../test/question-set-builder";
 import { CALCULATION_PAGE_ID, CALCULATION_PAGE_NAMES } from "../question-set/calculation-page";
 import type { Question, QuestionOption, QuestionPage, QuestionSet, Rule } from "../question-set/types";
+import { applyChange } from "./apply";
 import { compareReadBack } from "./read-back";
 
 // The read-back compare. Spec: docs/specs/done/slice-2-scheme-edit.md, "domain/change".
@@ -479,6 +480,24 @@ const ALLOWANCES: Allowance[] = [
     },
   },
   {
+    name: "a column lookup reads back as the type FileLookup with no options",
+    sent: (set) => {
+      Object.assign(questionIn(set, "StockItems").columns[0], { controlType: "DataLookupCascade", fileLookup: "12", options: [{ key: "A", value: "A" }] });
+    },
+    core: (set) => {
+      Object.assign(questionIn(set, "StockItems").columns[0], { controlType: "FileLookup", options: [] });
+    },
+  },
+  {
+    name: "a column lookup id with the prefix reads back without it",
+    sent: (set) => {
+      Object.assign(questionIn(set, "StockItems").columns[0], { controlType: "FileLookup", fileLookup: "DATALOOKUP_ID_12", options: [] });
+    },
+    core: (set) => {
+      questionIn(set, "StockItems").columns[0].fileLookup = "12";
+    },
+  },
+  {
     name: "the position of a risk group reads back as its place in the list",
     sent: (set) => {
       set.riskGroups[1].position = 7;
@@ -596,7 +615,7 @@ describe("compareReadBack", () => {
       const returned = structuredClone(sent);
       questionIn(returned, "StockItems").columns[0].controlType = "DropDown";
 
-      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["Page1 / StockItems / columns"]);
+      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["Page1 / StockItems / columns[Description] / controlType"]);
     });
 
     it("does not accept a swap of two options of a contact name question", () => {
@@ -740,7 +759,10 @@ describe("compareReadBack", () => {
       const returned = structuredClone(sent);
       questionIn(returned, "StockItems").columns[0].formName = "Text0-TEMPID9f3a6b2c";
 
-      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["Page1 / StockItems / columns"]);
+      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual([
+        "Page1 / StockItems / columns[Description]",
+        "Page1 / StockItems / columns[Text0-TEMPID9f3a6b2c]",
+      ]);
     });
 
     it("pairs two risk groups with the same name by their order, so the allowances still apply to each", () => {
@@ -905,5 +927,48 @@ describe("compareReadBack after a publish", () => {
       rows: [{ field: "Page1 / ShopName / text", intended: "Shop name", readBack: "Business name", matches: false }],
       allowed: 1,
     });
+  });
+});
+
+// Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 4. The read-back of an update-column change.
+describe("compareReadBack: update-column", () => {
+  function applied(change: Parameters<typeof applyChange>[1]): QuestionSet {
+    const result = applyChange(validSet(), change);
+    if (!result.ok) throw new Error("The change does not apply.");
+    return result.set;
+  }
+
+  it("passes a column type change to YesNo that Core stores as Radio with the options Yes and No", () => {
+    const sent = applied({ op: "update-column", formName: "StockItems", column: "Description", field: "controlType", value: "YesNo" });
+    const returned = structuredClone(sent);
+    Object.assign(questionIn(returned, "StockItems").columns[0], { controlType: "Radio", options: YES_NO });
+
+    const result = compareReadBack(sent, asJson(returned));
+
+    expect(result.rows).toEqual([]);
+    expect(result.matches).toBe(true);
+    expect(result.allowed).toBe(2);
+  });
+
+  it("fails on a difference, and names the column and the field", () => {
+    const sent = applied({ op: "update-column", formName: "StockItems", column: "Value", field: "controlType", value: "Text" });
+    const returned = structuredClone(sent);
+    questionIn(returned, "StockItems").columns[1].controlType = "Number";
+
+    const result = compareReadBack(sent, asJson(returned));
+
+    expect(result.matches).toBe(false);
+    expect(result.rows).toEqual([{ field: "Page1 / StockItems / columns[Value] / controlType", intended: "Text", readBack: "Number", matches: false }]);
+  });
+
+  it("fails after a text change when the column form name changed", () => {
+    const sent = applied({ op: "update-column", formName: "StockItems", column: "Value", field: "text", value: "Item value" });
+    const returned = structuredClone(sent);
+    questionIn(returned, "StockItems").columns[1].formName = "Item value";
+
+    const result = compareReadBack(sent, asJson(returned));
+
+    expect(result.matches).toBe(false);
+    expect(result.rows.map((row) => row.field)).toEqual(["Page1 / StockItems / columns[Value]", "Page1 / StockItems / columns[Item value]"]);
   });
 });
