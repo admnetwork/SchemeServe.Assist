@@ -302,9 +302,11 @@ function planOf(read: ExportRead): ExportPlan {
     unmoved: manifest.unmoved.length,
     recommended: recommendShape(bytes),
     sources: read.sources,
+    // The same arrays for each plan of one read. The panel resets its pick list only when the picks are a new array,
+    // so a change of the cut or a download keeps the ticks that the person made after the read.
     accountLookups: read.lookups.accountLookups,
-    picked: [...read.lookups.picked],
-    lookupNotes: [...read.lookups.lookupNotes],
+    picked: read.lookups.picked,
+    lookupNotes: read.lookups.lookupNotes,
   };
 }
 

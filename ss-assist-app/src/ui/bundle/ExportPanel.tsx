@@ -326,7 +326,8 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
     setBadLimits(false);
   }, [planRules, planBytes]);
 
-  // The picks of each new plan are the picks of its read.
+  // The picks of each new read. useExport gives the same array for each plan of one read, so a change of the cut or a
+  // download does not reset the ticks.
   const planPicked = plan?.plan.picked;
   useEffect(() => {
     if (planPicked !== undefined) setPicked(planPicked);
