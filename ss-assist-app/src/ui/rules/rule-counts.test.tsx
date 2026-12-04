@@ -38,14 +38,20 @@ function rule(ruleId: number, fields: Partial<Rule> = {}): Rule {
   };
 }
 
-// 6 rules on the scheme: rules 1 to 4 are on, rule 5 is off, and Assist did not read rule 6.
-function data(): RulesData {
-  const rules = [rule(1), rule(2), rule(3), rule(4, { actions: [INCLUDE] }), rule(5, { enabled: false })];
+function problem(ruleId: number) {
+  return { index: ruleId - 1, ruleId, issues: [{ path: "priority", message: "Expected number" }] };
+}
+
+// With no argument: 6 rules on the scheme. Rules 1 to 4 are on, rule 5 is off, and Assist did not read rule 6.
+function data(
+  rules: Rule[] = [rule(1), rule(2), rule(3), rule(4, { actions: [INCLUDE] }), rule(5, { enabled: false })],
+  problems = [problem(6)],
+): RulesData {
   return {
     scheme: { schemeId: 88002, name: "Synthetic counted scheme", insurerIds: [], openId: "open-1" },
-    total: 6,
+    total: rules.length + problems.length,
     rules,
-    problems: [{ index: 5, ruleId: 6, issues: [{ path: "priority", message: "Expected number" }] }],
+    problems,
     insurerNames: new Map(),
     questionTexts: new Map(),
     checkSources: { insurerIds: [] },
@@ -78,5 +84,24 @@ describe("the rule counts of the rules view", () => {
         /^1 warning\. 6 checks: .*\. The checks read the 4 switched-on rules, not the 1 switched-off rule, because a switched-off rule does not run\. Assist did not read 1 rule, so no check reads it\. A warning never blocks anything\.$/,
       ),
     ).toBeTruthy();
+  });
+
+  it("says only that the scheme has no rules, and that no check ran, for an empty scheme", () => {
+    render(<RulesColumn data={data([], [])} />);
+    const panel = within(screen.getByRole("tabpanel"));
+    expect(panel.getByText("0 rules on the scheme.")).toBeTruthy();
+    expect(panel.getByText("No check ran, because no switched-on rule was read.")).toBeTruthy();
+    expect(panel.queryByText(/switched on, 0 switched off/)).toBeNull();
+    expect(panel.queryByText(/They use/)).toBeNull();
+    expect(panel.queryByRole("button", { name: /open the Warnings tab$/ })).toBeNull();
+  });
+
+  it("says only how many rules Assist did not read, and that no check ran, when Assist read no rule", () => {
+    render(<RulesColumn data={data([], [problem(1), problem(2)])} />);
+    const panel = within(screen.getByRole("tabpanel"));
+    expect(panel.getByText("2 rules on the scheme, 2 not read.")).toBeTruthy();
+    expect(panel.getByText("No check ran, because no switched-on rule was read.")).toBeTruthy();
+    expect(panel.queryByText(/Of the 0 rules read/)).toBeNull();
+    expect(panel.queryByText(/They use/)).toBeNull();
   });
 });

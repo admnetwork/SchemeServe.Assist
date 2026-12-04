@@ -110,7 +110,10 @@ describe("the warnings of the rules view", () => {
     const link = screen.getByRole("button", { name: "4 warnings: open the Warnings tab" });
     expect(link.textContent).toBe("4 warnings");
     fireEvent.click(link);
-    expect(screen.getByRole("tab", { name: "Warnings, 4 warnings" }).getAttribute("aria-selected")).toBe("true");
+    const tab = screen.getByRole("tab", { name: "Warnings, 4 warnings" });
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    // The link goes with the Rules tab, so the focus moves to the Warnings tab, not to the page body.
+    expect(document.activeElement).toBe(tab);
     expect(within(screen.getByRole("tabpanel")).getByText(/^4 warnings\. 6 checks:/)).toBeTruthy();
   });
 
