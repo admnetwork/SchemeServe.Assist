@@ -1026,6 +1026,15 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
       })
     : undefined;
   if (questions) {
+    // The exact change of each mapped name, on the rules step of each kept rule that tests it, for the Confirm view.
+    for (const step of steps) {
+      if (step.kind !== "rules") continue;
+      const renamed = questions.rows.flatMap(({ name, target, rules }) => {
+        const inStep = rules.filter(({ key }) => units.get(key)?.steps.includes(step.n - 1));
+        return target !== undefined && inStep.length > 0 ? [QUESTION_MAP_TEXT.renamed(name, target, inStep.map(({ label }) => label))] : [];
+      });
+      if (renamed.length > 0) step.notes = [...(step.notes ?? []), ...renamed];
+    }
     checks.push({
       id: "import:question-sets",
       level: "warn",

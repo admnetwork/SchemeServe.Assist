@@ -42,6 +42,7 @@ export const QUESTION_MAP_TEXT = {
   notMapped: "Not mapped. The rules that test this name block Confirm.",
   mapped: (target: string) => `Mapped to ${target}.`,
   testedBy: (labels: readonly string[]) => `Tested by ${labels.join(", ")}.`,
+  renamed: (name: string, target: string, rules: readonly string[]) => `Question ${name} becomes ${target} in ${rules.join(", ")}.`,
   setDiffers: (name: string, where: "published" | "saved", rules: readonly string[]) =>
     `Question ${name} is in the ${where} question set of the target scheme and not in the ${where === "published" ? "saved" : "published"} set. Assist checks the names against the published set. Tested by ${rules.join(", ")}.`,
   otherText: (label: string, parameter: string, name: string) =>
