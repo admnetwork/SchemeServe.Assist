@@ -47,6 +47,7 @@ const TEXT = {
   showsSaved: "The context shows the set that the save returned.",
   loadAgainFailed: "Assist could not read the question set again from SchemeServe.",
   notSent: "Assist did not send the request. Send it again.",
+  sendAgain: "Send the request again.",
 } as const;
 
 // The read of the Saved set after the last save of a request, as the context pane lists it. Its id differs from the id of
@@ -495,7 +496,12 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         running.current = false;
         return setBusy(false);
       }
-      if (again.kind === "changed") return drop();
+      if (again.kind === "changed") {
+        // The reason names what changed the base: another save, a retire, or another open.
+        running.current = false;
+        setBusy(false);
+        return say("assist", sentence(baseReason(openBase), TEXT.sendAgain));
+      }
       if (again.kind === "failed") {
         running.current = false;
         setBusy(false);
@@ -577,7 +583,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(planned ? { planned } : {}),
       });
     },
-    [session, fetch, openBase, isOpenBase, freshBase, begin, stop, say, setDraft, present],
+    [session, fetch, openBase, isOpenBase, freshBase, baseReason, begin, stop, say, setDraft, present],
   );
 
   // True when the proposal has a save that Confirm can run. Live is read-only, and a read-only session never writes.

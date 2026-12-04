@@ -447,6 +447,8 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     if (retired.current.has(used)) return;
     retired.current.add(used);
     setRetiredCount((count) => count + 1);
+    // A read again of this base in progress ends, so it can never make a base that is not retired.
+    for (const watcher of [...watchers.current]) watcher();
   }, []);
 
   // After a save that passes its read-back, the set that Core returned becomes the base, so the next request starts
@@ -471,20 +473,21 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // same base while the read runs gets the same read.
   const freshBase = useCallback(
     (used: OpenBase): Promise<ReadAgain> => {
-      // A base that is no longer the open base gets no read.
-      if (editBaseRef.current !== used) return Promise.resolve({ kind: "changed" });
+      // A base that is no longer the open base, or that a save with an unknown outcome retired, gets no read.
+      if (editBaseRef.current !== used || retired.current.has(used)) return Promise.resolve({ kind: "changed" });
       const known = fresh.current.get(used);
       if (known !== undefined) return Promise.resolve(known === null ? { kind: "read", base: used } : { kind: "read", base: used, source: known });
       const running = reads.current.get(used);
       if (running) return running;
       const identity = session.identity;
-      const isCurrent = () => mounted.current && session.current() === identity && editBaseRef.current === used;
+      const isCurrent = () => mounted.current && session.current() === identity && editBaseRef.current === used && !retired.current.has(used);
       // True while the read makes its own result the base, so its own change of the base does not end it.
       let replacing = false;
       let watcher = () => {};
       const changed = new Promise<ReadAgain>((resolve) => {
+        // A retire of another base leaves this read as it is.
         watcher = () => {
-          if (!replacing) resolve({ kind: "changed" });
+          if (!replacing && !isCurrent()) resolve({ kind: "changed" });
         };
       });
       watchers.current.add(watcher);

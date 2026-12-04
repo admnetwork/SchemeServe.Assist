@@ -799,7 +799,7 @@ describe("context after a save", () => {
   const READ_AGAIN = "Question set, saved, read after the save";
   const TEXT_8 = {
     readFailed: "Assist could not read the question set again after the save. SchemeServe returned status 500. The context shows the set that the save returned.",
-    otherOpen: "You opened another scheme or version. Send the request again.",
+    otherOpen: "You opened the scheme again, or another scheme or version. Send the request again.",
     otherSave: "Another change saved the question set first. Send the request again.",
     loadFailed: "Assist could not read the question set again from SchemeServe. SchemeServe returned status 500. Assist did not send the request. Send it again.",
   } as const;
