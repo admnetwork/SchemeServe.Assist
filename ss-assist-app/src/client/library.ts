@@ -1,6 +1,7 @@
 import type { TemplateRead, UnreadTemplate } from "../domain/bundle/templates";
 import { TEMPLATE_FILE_ORIGINS, TEMPLATE_FILE_PATH, type EnvironmentName } from "../domain/environments";
 import type { DocumentTemplateItem, LibraryEndorsement } from "../domain/rules/library";
+import type { EndorsementPatchOp } from "../domain/bundle/endorsement-update";
 import type { ApiClient, ApiResult, ErrorTextResult } from "./api";
 import type { FetchLike } from "./auth";
 import { readListPage, type ListPage } from "./paged-list";
@@ -338,8 +339,8 @@ export async function getEndorsement(api: ApiClient, id: number): Promise<ApiRes
 }
 
 // The JSON Patch of an endorsement update, slice 10 Task 9: replace on title, body, or type only. It never names
-// identifier, insurerId, or schemeId (spec Part A, "Endorsement update", point 1).
-export type EndorsementPatchOp = { op: "replace"; path: "/title" | "/body" | "/type"; value: string };
+// identifier, insurerId, or schemeId (spec Part A, "Endorsement update", point 1). The type is in endorsement-update.ts.
+export type { EndorsementPatchOp };
 
 const ENDORSEMENT_PATCH_PATHS: ReadonlySet<string> = new Set(["/title", "/body", "/type"]);
 

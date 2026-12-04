@@ -1,5 +1,7 @@
 import { parseRules } from "../rules/parse";
 import { titleOf } from "./endorsement-label";
+import type { EnvironmentName } from "../environments";
+import { entryOf, type ImportMap } from "./import-map";
 import type { NeededId } from "./import-plan";
 import { mappingKey, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { endorsementIdentifiers } from "./rules";
@@ -58,6 +60,8 @@ export const ENDORSEMENT_UPDATE_TEXT = {
     "Assist sent the update with Content-Type: application/json. SchemeServe may need Content-Type: application/json-patch+json for this route. Assist sent nothing again.",
   changedOnTarget: (identifier: string, id: number) =>
     `Endorsement ${identifier} (id ${id}) changed on the target after Assist read it. Assist sent no update. Build the proposal again.`,
+  emptyField: (identifier: string, fields: readonly string[]) =>
+    `The bundle has no ${fields.join(", ")} for endorsement ${identifier}, and SchemeServe requires ${fields.length === 1 ? "it" : "them"}. Clear Update to use the endorsement on the target as it is, or leave it out.`,
   differs: (identifiers: readonly string[]) => `The read-back of endorsement ${identifiers.join(", ")} differs from the bundle.`,
 } as const;
 
@@ -74,6 +78,13 @@ function textValue(value: unknown): string | null {
 function heldOf(record: BundleRecord): { identifier: string; insurer: unknown; body: Record<string, unknown> } | undefined {
   if (record.unit.kind !== "endorsement" || !isObject(record.body) || typeof record.body.identifier !== "string") return undefined;
   return { identifier: record.body.identifier, insurer: record.body.insurerId, body: record.body };
+}
+
+// The target id of a mapping key from the import map, when the map is of this bundle and environment. The plan and the
+// panel use it, so that both make the same match (review of Task 9).
+export function importMapTarget(map: ImportMap | undefined, bundleId: string, environment: EnvironmentName): (key: string) => number | undefined {
+  const own = map && map.bundleId === bundleId && map.environment === environment ? map : undefined;
+  return (key) => (own ? entryOf(own, key)?.targetId : undefined);
 }
 
 // The target insurer of a held endorsement: 0 stays 0. Any other insurer comes from the import map, else from the
@@ -123,10 +134,16 @@ function unitKeyOf(sourceId: SourceId): string {
   return JSON.stringify(["endorsement", typeof sourceId, sourceId]);
 }
 
-// The held endorsements that match more than one target endorsement, by plan unit key. Each is open on its own unit,
-// so that the plan blocks it until the person leaves it out.
-export function endorsementOpenOf(review: MappingReview): Map<string, NeededId> {
+// The held endorsements that are open on their own unit, by plan unit key, so that the plan blocks them:
+// - one that matches more than one target endorsement, until the person leaves it out;
+// - one whose update would send an empty title, body, or type, until the person clears Update or leaves it out.
+export function endorsementOpenOf(review: MappingReview, matches: readonly EndorsementMatch[] = []): Map<string, NeededId> {
   const open = new Map<string, NeededId>();
+  for (const match of matches) {
+    const empty = match.update ? emptyAfterFields(match) : [];
+    if (empty.length === 0) continue;
+    open.set(match.key, { key: match.mappingKey, idKind: "endorsement", sourceId: match.sourceId, name: match.identifier, state: "matched", open: true, reason: ENDORSEMENT_UPDATE_TEXT.emptyField(match.identifier, empty) });
+  }
   for (const mapping of review.mappings) {
     if (mapping.idKind !== "endorsement" || !mapping.held || mapping.sourceId === null || mapping.state !== "unresolved" || mapping.byName !== "create") continue;
     open.set(unitKeyOf(mapping.sourceId), {
@@ -154,12 +171,19 @@ export function endorsementChanges(source: Record<string, unknown>, target: Targ
 }
 
 // The JSON Patch of the changes: one replace for each changed field. A change of any other field throws, so that no
-// patch can name identifier, insurerId, or schemeId. An empty value is sent as "", because Core requires the field.
+// patch can name identifier, insurerId, or schemeId. An empty value throws too: Core requires title, body, and type
+// (EndorsementsApi/Models/EndorsementLibs.cs:39-58), and the plan blocks such an update (endorsementOpenOf).
 export function endorsementPatch(changes: readonly EndorsementChange[]): EndorsementPatchOp[] {
   return changes.map(({ field, after }) => {
     if (!(ENDORSEMENT_UPDATE_FIELDS as readonly string[]).includes(field)) throw new Error(`An endorsement update cannot change ${String(field)}.`);
-    return { op: "replace", path: `/${field}`, value: after ?? "" };
+    if (after === null) throw new Error(`An endorsement update cannot send an empty ${field}.`);
+    return { op: "replace", path: `/${field}`, value: after };
   });
+}
+
+// The fields that an update would send empty. Core requires each of them.
+export function emptyAfterFields(match: Pick<EndorsementMatch, "changes">): EndorsementUpdateField[] {
+  return match.changes.filter(({ after }) => after === null).map(({ field }) => field);
 }
 
 // The target rules that name the identifier within the insurer: the rule is under any insurer, the endorsement is under

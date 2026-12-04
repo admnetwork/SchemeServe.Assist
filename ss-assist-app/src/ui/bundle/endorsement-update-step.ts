@@ -3,7 +3,7 @@ import { coreMessage } from "../../client/core-message";
 import { getEndorsement, patchEndorsement } from "../../client/library";
 import { saveIssuesOf } from "../../client/write-issues";
 import { endorsementLabel } from "../../domain/bundle/endorsement-label";
-import { ENDORSEMENT_UPDATE_FIELDS, ENDORSEMENT_UPDATE_TEXT, endorsementPatch, type EndorsementMatch } from "../../domain/bundle/endorsement-update";
+import { emptyAfterFields, ENDORSEMENT_UPDATE_FIELDS, ENDORSEMENT_UPDATE_TEXT, endorsementPatch, type EndorsementMatch } from "../../domain/bundle/endorsement-update";
 import type { ReadBackRow } from "../../domain/proposal";
 import type { StepOutcome } from "../useConfirm";
 
@@ -34,8 +34,9 @@ export type EndorsementUpdateInput = {
 // The failures that Core gives before it writes the row.
 const BEFORE_WRITE_STATUSES: ReadonlySet<number> = new Set([400, 403, 404, 415]);
 
-// Text that says Core refused the body or its media type.
-const BODY_OR_MEDIA = /media type|content.?type|request body|body/i;
+// Text that says Core refused the request body or its media type. Not the bare word "body": the endorsement has a
+// field named Body, and a 400 about that field is not about the content type (review of Task 9).
+const BODY_OR_MEDIA = /media type|content.?type|request body|json.?patch/i;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -85,7 +86,9 @@ export async function runEndorsementUpdates({ matches, writes, reads, write, che
     const current = before.data;
     const moved = current.identifier !== match.identifier || current.insurerId !== match.insurerId || match.changes.some(({ field, before: value }) => textValue(current[field]) !== value);
     if (moved) return outcome({ state: "failed", reason: ENDORSEMENT_UPDATE_TEXT.changedOnTarget(match.identifier, id) });
-    // 2. The send.
+    // 2. The send. The plan blocks an update with an empty field. The step checks it again and sends nothing.
+    const empty = emptyAfterFields(match);
+    if (empty.length > 0) return outcome({ state: "failed", reason: ENDORSEMENT_UPDATE_TEXT.emptyField(match.identifier, empty) });
     const ops = endorsementPatch(match.changes);
     const values = Object.fromEntries(ops.map(({ path, value }) => [path.slice(1), value]));
     const refused = check(name, values, match.sourceId);

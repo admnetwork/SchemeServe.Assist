@@ -2,7 +2,7 @@ import type { CheckResult, Finding } from "../checks/types";
 import { ENVIRONMENTS, type EnvironmentName } from "../environments";
 import type { Destination, Issue, Proposal, RecordValues, Source, Step } from "../proposal";
 import { endorsementLabel } from "./endorsement-label";
-import { endorsementMatchesOf, endorsementOpenOf, withEndorsementMatches, type EndorsementMatch } from "./endorsement-update";
+import { endorsementMatchesOf, endorsementOpenOf, importMapTarget, withEndorsementMatches, type EndorsementMatch } from "./endorsement-update";
 import { entryOf, type ImportMap } from "./import-map";
 import { firstSaveOf } from "./import-set";
 import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
@@ -332,7 +332,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   const notLoaded = manifest.batches.map(({ file }) => file).filter((file) => !loadedBatches.includes(file) && !done.has(file));
   // Slice 10 Task 9: in existing mode a held endorsement maps to the target endorsement of the same identifier and
   // insurer (endorsement-update.ts). The target id comes from the target read of this session.
-  const review = existing?.read && targetScheme ? withEndorsementMatches(readReview, records, targetScheme, (key) => inMap(key)?.targetId) : readReview;
+  const review = existing?.read && targetScheme ? withEndorsementMatches(readReview, records, targetScheme, importMapTarget(map, manifest.bundleId, environment)) : readReview;
   const endorsementMatches = existing?.read && targetScheme ? endorsementMatchesOf(review, records, targetScheme, edits.endorsementUpdates ?? []) : [];
   const matchedEndorsements = new Set(endorsementMatches.map(({ key }) => key));
   const byKey = new Map(review.mappings.map((mapping) => [mapping.key, mapping]));
@@ -716,8 +716,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           },
         })
       : [];
-  // Slice 10 Task 9: a held endorsement that matches two target endorsements is open on its own unit.
-  const endorsementOpen = existing ? endorsementOpenOf(review) : new Map<string, NeededId>();
+  // Slice 10 Task 9: a held endorsement that matches two target endorsements, or whose update would send an empty
+  // field, is open on its own unit.
+  const endorsementOpen = existing ? endorsementOpenOf(review, endorsementMatches) : new Map<string, NeededId>();
   const openOf = (unit: PlanUnit): NeededId[] => {
     const removedList = removedNeeds(unit);
     const extra = existingNeeds(unit);
