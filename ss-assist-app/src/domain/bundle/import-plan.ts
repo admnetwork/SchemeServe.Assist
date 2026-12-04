@@ -7,7 +7,8 @@ import { firstSaveOf } from "./import-set";
 import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
 import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
-import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
+import { isSchemeField, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
+import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
 import { templateFileOf } from "./templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-type";
@@ -45,6 +46,9 @@ export type ImportEdits = {
   onlyLoaded?: boolean;
   // Slice 10 Task 13: the keys of the template units (planUnitKey) whose type the person sets to that of the file.
   templateTypes?: readonly string[];
+  // Slice 10 Task 3: true when the person chose "Create the scheme without its settings" at load. The scheme step then
+  // sends no setting, and the plan lists each one as left out (settings-access.ts).
+  withoutSettings?: boolean;
 };
 
 export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], leftOutSteps: [], leftOutUnits: [], publish: false };
@@ -111,7 +115,7 @@ export type ImportStep = {
 // again, so that the create can send only what the export may hold. Each setting key is here once.
 // `shared` holds the note of a scheme that the create marks shared (isSharedScheme true), so that the proposal shows it
 // apart from the other notes.
-export type PlanScheme = { fields: SchemeField[]; settings: SchemeSetting[]; secondaryCategory?: TargetItem; notes: string[]; shared?: string };
+export type PlanScheme = { fields: SchemeField[]; settings: SchemeSetting[]; leftOutSettings?: LeftOutSetting[]; secondaryCategory?: TargetItem; notes: string[]; shared?: string };
 
 export type SchemeInsurer = { key: string; name: string; target?: TargetItem; create?: true; added?: true; open: boolean };
 
@@ -199,7 +203,7 @@ export const PLAN_TEXT = {
     `${items.map(({ file, missing }) => `${file} needs ${and(missing)}, which ${missing.length === 1 ? "is" : "are"} not loaded and not done in the import map.`).join(" ")} Load the missing batch files with it, or load the import map of the earlier run.`,
   noSchemeSettings: "The bundle does not hold the fields and settings of the source scheme, because an older export made it. The new scheme gets the defaults of SchemeServe.",
   settingsAccess:
-    "Only an AdmSuperUser can import scheme settings: SchemeServe gives each new setting to AdmSuperUsers only, so an Administrator cannot read them back. Leave out the scheme step, or ask an AdmSuperUser to run the import.",
+    "Only an AdmSuperUser can import scheme settings: SchemeServe gives each new setting to AdmSuperUsers only, so an Administrator cannot read them back. Choose \"Create the scheme without its settings\" in the bundle summary, leave out the scheme step, or ask an AdmSuperUser to run the import.",
   // Task 11: SchemeServe creates a risk group record, and so its id, only on Publish (QuestionSetsApi/DAL/
   // QuestionSetsData.cs:467-500). The save writes the file only (:123-131). Nic, 2026-11-30: Publish is then required.
   publishRequired: (groups: readonly string[], twoPass: boolean) =>
@@ -744,7 +748,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   const category = categoryKey ? byKey.get(categoryKey) : undefined;
   const primaryCategory = category?.state === "matched" ? category.target : undefined;
   const secondary = secondaryKey ? byKey.get(secondaryKey) : undefined;
-  const scheme = planScheme(manifest, secondary?.state === "matched" ? secondary.target : undefined, environment, settingsReadable);
+  const scheme = planScheme(manifest, secondary?.state === "matched" ? secondary.target : undefined, environment, settingsReadable, edits.withoutSettings === true);
   const firstPart = (unit: PlanUnit, index: number) => unit.steps[0] === index;
   steps.forEach((step, index) => {
     const draft = drafts[index];
@@ -999,7 +1003,7 @@ function hasSchemeRecord(manifest: Manifest): boolean {
 // checked the bundle. Each item goes through isSchemeField or isSchemeSetting again, so that no field outside
 // SCHEME_FIELDS, and no setting that the export may not hold, can reach the create. A second value of a field or a
 // key is not kept. The note of each left-out item gives the fixed text of its code, never text from the bundle.
-function planScheme(manifest: Manifest, secondaryCategory: TargetItem | undefined, environment: EnvironmentName, settingsReadable: boolean): PlanScheme {
+function planScheme(manifest: Manifest, secondaryCategory: TargetItem | undefined, environment: EnvironmentName, settingsReadable: boolean, withoutSettings: boolean): PlanScheme {
   const { fields = [], settings = [], leftOut = [] } = manifest.scheme;
   const keptFields: SchemeField[] = [];
   let shared = false;
@@ -1015,18 +1019,18 @@ function planScheme(manifest: Manifest, secondaryCategory: TargetItem | undefine
     }
     keptFields.push({ name: field.name, value: field.value });
   }
-  const keptSettings: SchemeSetting[] = [];
-  for (const setting of settings) {
-    if (isSchemeSetting(setting) && !keptSettings.some(({ key }) => key === setting.key)) keptSettings.push({ key: setting.key, value: setting.value });
-  }
+  // Slice 10 Task 3: "without its settings" leaves out each setting, with the reason code.
+  const leftOutSettings = withoutSettings ? leaveOutSettings(keptSchemeSettings(settings)) : [];
+  const keptSettings = withoutSettings ? [] : keptSchemeSettings(settings);
   const notes = hasSchemeRecord(manifest)
     ? [
         PLAN_TEXT.schemeCounts(keptFields.length, keptSettings.length),
         ...leftOut.map(({ item, name, code }) => `${item === "field" ? "Field" : "Setting"} ${name} left out: ${SCHEME_LEFT_OUT_TEXT[code]}`),
+        ...leftOutSettings.map(leftOutSettingNote),
       ]
     : [PLAN_TEXT.noSchemeSettings];
   if (!settingsReadable && keptSettings.length > 0) notes.push(PLAN_TEXT.settingsAccess);
-  return { fields: keptFields, settings: keptSettings, ...(secondaryCategory ? { secondaryCategory } : {}), notes, ...(shared ? { shared: PLAN_TEXT.shared(environment) } : {}) };
+  return { fields: keptFields, settings: keptSettings, ...(leftOutSettings.length > 0 ? { leftOutSettings } : {}), ...(secondaryCategory ? { secondaryCategory } : {}), notes, ...(shared ? { shared: PLAN_TEXT.shared(environment) } : {}) };
 }
 
 function needLabel(need: NeededId): string {

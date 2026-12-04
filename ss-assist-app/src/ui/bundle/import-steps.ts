@@ -35,6 +35,7 @@ import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/r
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { checkWriteBody, sourceIdIndex, type SourceIdIndex, type WriteRefusal } from "../../domain/bundle/write-check";
+import { leftOutSettingNote } from "../../domain/bundle/settings-access";
 import type { ReadBackRow, StepState } from "../../domain/proposal";
 import type { StepFn, StepOutcome } from "../useConfirm";
 
@@ -623,6 +624,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     save();
     const tally = new Tally();
     if (!want(schemeKey)) return { state: "done", message: STEP_TEXT.onlyOther };
+    // Slice 10 Task 3: the result lists each setting that the person left out at load, with the reason code.
+    tally.notes.push(...(plan.scheme.leftOutSettings ?? []).map(leftOutSettingNote));
     progress(step, 0, 1);
     const insurers: number[] = [];
     for (const insurer of plan.insurers) {

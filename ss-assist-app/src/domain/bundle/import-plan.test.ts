@@ -4,6 +4,10 @@ import { validateProposal } from "../validate-proposal";
 import { importProposal, planUnitKey, type ImportPlan } from "./import-plan";
 import { mappingKey, SAME_ID_KINDS, type MappingChoice } from "./mapping";
 import type { BundleRecord } from "./types";
+import { RECORDS, SCHEME_10A, TARGET } from "../../../test/import-plan";
+import { buildImportPlan, NO_EDITS, type ImportEdits } from "./import-plan";
+import { buildMappings, reviewMappings } from "./mapping";
+import { SETTINGS_ACCESS_TEXT, WITHOUT_SETTINGS_CODE } from "./settings-access";
 
 // Slice 7 Task 8: the import proposal. The fixture is in test/import-plan.ts.
 
@@ -637,5 +641,45 @@ describe("buildImportPlan: risk-group ids in text (Task 11)", () => {
     expect(step(keep, "question-set:question-set-1.json").dependsOn).toEqual([2, 4, 5, 7]);
     const out = plan(RESOLVING, { leftOutUnits: [...BLOCKED_UNITS, planUnitKey({ kind: "page", sourceId: "p-1" })] });
     expect(step(out, "question-set:question-set-1.json").dependsOn).toEqual([2, 7]);
+  });
+});
+
+// Slice 10 Task 3: the role check at load. "Without its settings" leaves out each scheme setting with a reason code.
+// The block at import:settings-access stays as the last guard.
+describe("buildImportPlan: a new scheme without its settings (slice 10 Task 3)", () => {
+  const manifest = { ...MANIFEST, scheme: SCHEME_10A };
+  const planOf = (settingsReadable: boolean, edits: Partial<ImportEdits> = {}) => {
+    const review = reviewMappings(buildMappings(manifest, RECORDS, TARGET), new Map(RESOLVING), TARGET);
+    return buildImportPlan({ manifest, records: RECORDS, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable, edits: { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, ...edits } });
+  };
+
+  it("keeps the block at import:settings-access when the person makes no choice", () => {
+    const built = planOf(false);
+    expect(built.issues.map(({ id }) => id)).toContain("import:settings-access");
+    expect(built.ready).toBe(false);
+  });
+
+  it("removes the block, sends no setting, and lists each setting as left out with the reason code", () => {
+    const built = planOf(false, { withoutSettings: true });
+    expect(built.issues.map(({ id }) => id)).not.toContain("import:settings-access");
+    expect(built.ready).toBe(true);
+    expect(built.scheme.settings).toEqual([]);
+    expect(built.scheme.leftOutSettings).toEqual(
+      ["DaysQuoteValid", "AddressLookup", "RatingVersion"].map((key) => ({ key, code: WITHOUT_SETTINGS_CODE, reason: SETTINGS_ACCESS_TEXT.leftOut })),
+    );
+    const scheme = step(built, "scheme");
+    expect(scheme.after).toMatchObject({ settings: 0 });
+    for (const key of ["DaysQuoteValid", "AddressLookup", "RatingVersion"]) {
+      expect(scheme.notes?.some((note) => note.startsWith(`Setting ${key} left out (${WITHOUT_SETTINGS_CODE}):`))).toBe(true);
+    }
+    // The fields still go: the choice leaves out the settings only.
+    expect(built.scheme.fields.length).toBeGreaterThan(0);
+  });
+
+  it("changes nothing for an AdmSuperUsers session that makes no choice", () => {
+    const built = planOf(true);
+    expect(built.scheme.settings).toHaveLength(3);
+    expect(built.scheme.leftOutSettings).toBeUndefined();
+    expect(built.issues.map(({ id }) => id)).not.toContain("import:settings-access");
   });
 });
