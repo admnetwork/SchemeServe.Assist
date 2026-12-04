@@ -43,6 +43,17 @@ export function identityClaims(token: string): { userId: number; accountId: numb
   return typeof accessGroup === "string" ? { userId, accountId, accessGroup } : { userId, accountId };
 }
 
+// The groups that may open Assist. The same list as ALLOWED_GROUPS in src/worker/access.ts, which decides on the
+// server.
+const ASSIST_GROUPS: readonly string[] = ["Administrators", "AdmSuperUsers"];
+
+// True when the access group names a group that may open Assist. The same split as the Worker's access check in
+// src/worker/access.ts.
+export function hasAssistGroup(accessGroup: unknown): boolean {
+  if (typeof accessGroup !== "string") return false;
+  return accessGroup.split(/[,\s|]+/).some((group) => ASSIST_GROUPS.includes(group));
+}
+
 // True when the access group names AdmSuperUsers, with the split of the Worker's access check.
 // SchemeServe gives every scheme setting except AddressLookup only to AdmSuperUsers (Task 10a).
 export function isAdmSuperUser(accessGroup: string | undefined): boolean {

@@ -1,4 +1,4 @@
-import { claimsOf, identityClaims } from "./claims";
+import { claimsOf, hasAssistGroup, identityClaims } from "./claims";
 import { environmentFromHostname } from "./environments";
 import { openSession, type CookieCheck, type Session } from "./session";
 import { bindToken } from "./token-access";
@@ -44,7 +44,7 @@ export function cookieToken(cookie: string): string | undefined {
 }
 
 // A token from a later read of the cookie: the same checks as the first read, and also an exp claim in the future.
-type CookieToken = { value: string; userId: number; accountId: number; expiry: number };
+type CookieToken = { value: string; userId: number; accountId: number; accessGroup?: string; expiry: number };
 
 function validCookieToken(cookie: string, now: number): CookieToken | undefined {
   const value = cookieToken(cookie);
@@ -53,7 +53,12 @@ function validCookieToken(cookie: string, now: number): CookieToken | undefined 
   if (ids === undefined) return undefined;
   const expiry = expiryOf(value);
   if (expiry === undefined || expiry <= now) return undefined;
-  return { value, userId: ids.userId, accountId: ids.accountId, expiry };
+  return { value, ...ids, expiry };
+}
+
+// True when the cookie has no ss_access entry at all. A SchemeServe sign-out removes the cookie.
+function hasNoCookieEntry(cookie: string): boolean {
+  return !cookie.split(";").some((part) => part.trim().startsWith(PREFIX));
 }
 
 // Open a session from the ss_access cookie. The environment comes from the hostname.
@@ -80,7 +85,7 @@ export function openCookieSession(page: { cookie: string; hostname: string }): C
     expiresAt: () => expiry,
     readCookieAgain(used) {
       const next = token === undefined ? undefined : validCookieToken(page.cookie, Date.now());
-      if (next === undefined || !sameUser(next) || next.value === used) {
+      if (next === undefined || !sameAccess(next) || next.value === used) {
         session.signOut();
         return false;
       }
@@ -89,11 +94,17 @@ export function openCookieSession(page: { cookie: string; hostname: string }): C
     },
     checkCookie() {
       if (token === undefined) return "ended";
-      const next = validCookieToken(page.cookie, Date.now());
+      const cookie = page.cookie;
+      // No ss_access entry: the user signed out of SchemeServe. End the session.
+      if (hasNoCookieEntry(cookie)) {
+        session.signOut();
+        return "ended";
+      }
+      const next = validCookieToken(cookie, Date.now());
       // No valid token in the cookie: keep the token. Core decides on the next call, and a 401 reads the cookie again.
       if (next === undefined || next.value === token) return "kept";
-      // Never change the user or the account of a session.
-      if (!sameUser(next)) {
+      // Never change the user, the account, or the access group of a session.
+      if (!sameAccess(next)) {
         session.signOut();
         return "ended";
       }
@@ -106,8 +117,16 @@ export function openCookieSession(page: { cookie: string; hostname: string }): C
       state.end();
     },
   };
-  function sameUser(next: CookieToken): boolean {
-    return next.userId === state.identity.userId && next.accountId === state.identity.accountId;
+  // The same user and account, and the same access group, which must name a group that may open Assist.
+  // The Worker checked the access group of the first token. It does not see a token that Assist reads later.
+  function sameAccess(next: CookieToken): boolean {
+    const { identity } = state;
+    return (
+      next.userId === identity.userId &&
+      next.accountId === identity.accountId &&
+      next.accessGroup === identity.accessGroup &&
+      hasAssistGroup(next.accessGroup)
+    );
   }
   function use(next: CookieToken): void {
     token = next.value;

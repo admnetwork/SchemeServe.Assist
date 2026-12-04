@@ -13,8 +13,8 @@ export type ApiFailureKind =
   | "no-token"
   | "network"
   | "unauthorized"
-  // A call other than GET got 401, and the refresh passed, or cookie mode read a new token from the cookie. The client did not send it again, because the write may
-  // have landed.
+  // A call other than GET got 401, and the refresh passed, or cookie mode read a new token from the cookie. The client
+  // did not send it again, because the write may have landed.
   | "unauthorized-after-send"
   // A call other than GET did not end within WRITE_TIMEOUT_MS. The write may have landed.
   | "timeout"
@@ -195,7 +195,11 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
       session.assertCurrent(identity);
       // A write is never sent twice, for the reason below. Later calls use the new token.
       if (method !== "GET") return { ok: false, kind: "unauthorized-after-send", status: 401 };
-      return (await attempt<T>(identity, method, url, body, errorBody)).result;
+      const second = await attempt<T>(identity, method, url, body, errorBody);
+      if (second.kind !== "unauthorized") return second.result;
+      // The new token also got 401. End the session.
+      session.signOut();
+      return { ok: false, kind: "session-ended", status: 401 };
     }
     // A failed refresh ends the session. Report that before the identity check.
     if (!(await session.refresh(first.token))) return { ok: false, kind: "session-ended" };
