@@ -383,3 +383,63 @@ describe("worker logging", () => {
     }
   });
 });
+
+// Slice 2a Task 19: the Worker gives the Clarity project id from the var CLARITY_PROJECT_ID. No id means off.
+describe("worker Clarity configuration", () => {
+  const ID = "synthid42";
+  // Microsoft's list of the Clarity hosts for a content security policy.
+  const CLARITY_HOSTS = "https://*.clarity.ms https://c.bing.com";
+
+  it("gives no Clarity id in the session when the var is absent", async () => {
+    const { env } = fakeEnv();
+    const response = await worker.fetch(get(`${DEV}/apps/assist/api/session`), env);
+    expect(await response.json()).not.toHaveProperty("clarityProjectId");
+  });
+
+  it("gives the Clarity id in the session after a passed access check", async () => {
+    const { env } = fakeEnv();
+    env.CLARITY_PROJECT_ID = ID;
+    const response = await worker.fetch(get(`${DEV}/apps/assist/api/session`), env);
+    expect(await response.json()).toEqual({ environment: "dev", accessGroup: "Administrators", userId: 42, clarityProjectId: ID });
+  });
+
+  it("gives the Clarity id in local dev mode", async () => {
+    const { env } = fakeEnv("dev", undefined, "null");
+    env.CLARITY_PROJECT_ID = ID;
+    const response = await worker.fetch(get("http://localhost:5173/apps/assist/api/session", null), env);
+    expect(await response.json()).toEqual({ mode: "local", clarityProjectId: ID });
+  });
+
+  it("gives no Clarity id to a denied request", async () => {
+    const { env } = fakeEnv();
+    env.CLARITY_PROJECT_ID = ID;
+    const response = await worker.fetch(get(`${DEV}/apps/assist/api/session`, null), env);
+    expect(response.status).toBe(401);
+    expect(await response.text()).not.toContain(ID);
+  });
+
+  it.each(["", "  ", "bad id", "a/b", "x".repeat(33)])("treats the var %j as no id", async (value) => {
+    const { env } = fakeEnv();
+    env.CLARITY_PROJECT_ID = value;
+    const response = await worker.fetch(get(`${DEV}/apps/assist/api/session`), env);
+    expect(await response.json()).not.toHaveProperty("clarityProjectId");
+    expect(response.headers.get("Content-Security-Policy")).toBe(CSP_DEV);
+  });
+
+  it("keeps the CSP unchanged when the var is absent", async () => {
+    const { env } = fakeEnv();
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect(response.headers.get("Content-Security-Policy")).toBe(CSP_DEV);
+    expect(response.headers.get("Content-Security-Policy")).not.toContain("clarity");
+  });
+
+  it("allows the Clarity hosts in the CSP only when the var holds an id", async () => {
+    const { env } = fakeEnv();
+    env.CLARITY_PROJECT_ID = ID;
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    const policy = response.headers.get("Content-Security-Policy") ?? "";
+    expect(policy).toContain(`script-src 'self' ${CLARITY_HOSTS}`);
+    expect(policy).toContain(`connect-src 'self' ${BASES.dev} ${FILES.dev} ${CLARITY_HOSTS}`);
+    expect(policy).toContain(`img-src 'self' ${CLARITY_HOSTS}`);
+  });
+});

@@ -160,3 +160,16 @@ describe("wrangler.toml worker settings", () => {
     });
   }
 });
+
+// Slice 2a Task 19: no id means Clarity is off. This task sets no id in any environment, so a deploy stays off until
+// Task 22. The local id is in the git-ignored .dev.vars only.
+describe("wrangler.toml Clarity", () => {
+  it("sets no CLARITY_PROJECT_ID at the top level or in any environment", () => {
+    const scopes: [string, Table][] = [["top level", config], ...ENVIRONMENTS.map((name): [string, Table] => [name, table(env, name) ?? {}])];
+    for (const [name, scope] of scopes) {
+      expect(scope, name).not.toHaveProperty("CLARITY_PROJECT_ID");
+      expect(table(scope, "vars") ?? {}, name).not.toHaveProperty("CLARITY_PROJECT_ID");
+    }
+    expect(source).not.toContain("CLARITY_PROJECT_ID");
+  });
+});
