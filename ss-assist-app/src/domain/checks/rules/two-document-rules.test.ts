@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { RuleAction } from "../../rules/types";
-import { MUTUAL, RE, rule } from "./test-rules";
+import type { RuleAction, RuleCondition } from "../../rules/types";
+import { MUTUAL, RE, getAnswer, rule } from "./test-rules";
 import { twoDocumentRules } from "./two-document-rules";
 
 // Synthetic document actions. The action type names and ids come from query B. No value comes from inputs/.
@@ -19,6 +19,21 @@ function generate(actionTypeName: string, documentName: string, actionId = 1): R
     parameters: [
       { parameterValueId: actionId * 10, name: "DocumentName", value: documentName },
       { parameterValueId: actionId * 10 + 1, name: "AuthLevel", value: "" },
+    ],
+  };
+}
+
+// A synthetic Formula condition. The formula is in FormulaOne (query D1).
+function formula(text: string, testValue = "true", conditionId = 5): RuleCondition {
+  return {
+    conditionId,
+    conditionTypeId: 903,
+    conditionTypeName: "Formula",
+    operator: { known: true, name: "Equal_To" },
+    testValue,
+    parameters: [
+      { parameterValueId: conditionId * 10, name: "FormulaOne", value: text },
+      { parameterValueId: conditionId * 10 + 1, name: "QuestionName", value: "" },
     ],
   };
 }
@@ -44,13 +59,13 @@ describe("two-document-rules", () => {
           target: "11",
           ruleIds: [11, 12],
           message:
-            "Rule 11 and rule 12 can both fire at Quotation, in overlapping scopes. Each has the action Generate document and send to client, with document SYN Schedule. Assist does not compare their conditions.",
+            "Rule 11 and rule 12 can both fire at Quotation, in overlapping scopes. Each has the action Generate document and send to client, with document SYN Schedule. No answer has an Equal_To test with a different fixed value in each rule. Assist does not compare other conditions.",
         },
         {
           target: "12",
           ruleIds: [12, 11],
           message:
-            "Rule 12 and rule 11 can both fire at Quotation, in overlapping scopes. Each has the action Generate document and send to client, with document SYN Schedule. Assist does not compare their conditions.",
+            "Rule 12 and rule 11 can both fire at Quotation, in overlapping scopes. Each has the action Generate document and send to client, with document SYN Schedule. No answer has an Equal_To test with a different fixed value in each rule. Assist does not compare other conditions.",
         },
       ],
     });
@@ -154,5 +169,101 @@ describe("two-document-rules", () => {
       rule(2, { caseRecordStatus: null, actions: [generate(TO_CLIENT, "SYN Schedule")] }),
     ];
     expect(twoDocumentRules.run({ rules: noStatus }).state).toBe("passed");
+  });
+
+  describe("conditions", () => {
+    const schedule = [generate(TO_CLIENT, "SYN Policy Schedule")];
+    const onCover = (ruleId: number, conditions: RuleCondition[]) =>
+      rule(ruleId, { caseRecordStatus: "On Cover", conditions, actions: schedule });
+    const pair = (a: RuleCondition[], b: RuleCondition[]) => twoDocumentRules.run({ rules: [onCover(1, a), onCover(2, b)] });
+
+    it("passes James's case: three On Cover rules, each for another document version, with a renewal transfer test", () => {
+      // Synthetic equivalent of the case in docs/specs/doing/slice-2a-feedback-from-user.md, Phase C item 1.
+      const rules = [
+        onCover(1, [getAnswer("SYN_DocVersion", "1", 1), getAnswer("SYN_RenewalTransfer", "No", 2)]),
+        onCover(2, [getAnswer("SYN_DocVersion", "2", 1), getAnswer("SYN_RenewalTransfer", "No", 2)]),
+        onCover(3, [formula('[SYN_DocVersion_Value] = 3', "True", 1), getAnswer("SYN_RenewalTransfer", "No", 2)]),
+      ];
+      expect(twoDocumentRules.run({ rules })).toEqual({ state: "passed", findings: [] });
+    });
+
+    it("passes when two rules of one version differ in the renewal transfer answer", () => {
+      const outcome = pair(
+        [getAnswer("SYN_DocVersion", "1", 1), getAnswer("SYN_RenewalTransfer", "Yes", 2)],
+        [getAnswer("SYN_DocVersion", "1", 1), getAnswer("SYN_RenewalTransfer", "No", 2)],
+      );
+      expect(outcome.state).toBe("passed");
+    });
+
+    it("passes for a formula with the answer on the right and a text value", () => {
+      expect(pair([formula('"Gold" = [SYN_Tier_Value]')], [getAnswer("SYN_Tier", "Silver")]).state).toBe("passed");
+    });
+
+    it("warns when the rules test the same value, or different questions", () => {
+      expect(pair([getAnswer("SYN_DocVersion", "1")], [getAnswer("SYN_DocVersion", "1")]).state).toBe("failed");
+      expect(pair([getAnswer("SYN_DocVersion", "1")], [getAnswer("SYN_OtherVersion", "2")]).state).toBe("failed");
+    });
+
+    it("warns when the values can be equal under another reading of case, spaces, numbers, or dates", () => {
+      expect(pair([getAnswer("SYN_Tier", "Gold")], [getAnswer("SYN_Tier", "gold")]).state).toBe("failed");
+      expect(pair([getAnswer("SYN_Tier", "Gold")], [getAnswer("SYN_Tier", " Gold ")]).state).toBe("failed");
+      expect(pair([getAnswer("SYN_DocVersion", "1")], [getAnswer("SYN_DocVersion", "1.0")]).state).toBe("failed");
+      expect(pair([getAnswer("SYN_DocVersion", "1")], [getAnswer("SYN_DocVersion", "1,0")]).state).toBe("failed");
+      expect(pair([getAnswer("SYN_Start", "2026-01-01")], [getAnswer("SYN_Start", "2026-1-1")]).state).toBe("failed");
+    });
+
+    it("warns when a value is empty or missing", () => {
+      expect(pair([getAnswer("SYN_DocVersion", "")], [getAnswer("SYN_DocVersion", "1")]).state).toBe("failed");
+      const missing: RuleCondition = { ...getAnswer("SYN_DocVersion", "1"), testValue: null };
+      expect(pair([missing], [getAnswer("SYN_DocVersion", "2")]).state).toBe("failed");
+    });
+
+    it("warns for an operator other than Equal_To, or an unknown operator", () => {
+      const notEqual: RuleCondition = { ...getAnswer("SYN_DocVersion", "1"), operator: { known: true, name: "Not_Equal_To" } };
+      expect(pair([notEqual], [getAnswer("SYN_DocVersion", "2")]).state).toBe("failed");
+      const unknown: RuleCondition = { ...getAnswer("SYN_DocVersion", "1"), operator: { known: false, text: "99" } };
+      expect(pair([unknown], [getAnswer("SYN_DocVersion", "2")]).state).toBe("failed");
+    });
+
+    it("warns when a Get Answer condition has no question name, a TestValueHidden value, or another type name", () => {
+      const noName: RuleCondition = { ...getAnswer("", "1"), parameters: [] };
+      expect(pair([noName], [getAnswer("SYN_DocVersion", "2")]).state).toBe("failed");
+      const hidden: RuleCondition = {
+        ...getAnswer("SYN_DocVersion", "1"),
+        parameters: [...getAnswer("SYN_DocVersion", "1").parameters, { parameterValueId: 99, name: "TestValueHidden", value: "x" }],
+      };
+      expect(pair([hidden], [getAnswer("SYN_DocVersion", "2")]).state).toBe("failed");
+      const twoNames: RuleCondition = {
+        ...getAnswer("SYN_DocVersion", "1"),
+        parameters: [...getAnswer("SYN_DocVersion", "1").parameters, { parameterValueId: 99, name: "QuestionName", value: "SYN_Other" }],
+      };
+      expect(pair([twoNames], [getAnswer("SYN_DocVersion", "2")]).state).toBe("failed");
+      const cover: RuleCondition = { ...getAnswer("SYN_DocVersion", "1"), conditionTypeName: "Get Cover" };
+      expect(pair([cover], [getAnswer("SYN_DocVersion", "2")]).state).toBe("failed");
+    });
+
+    it("warns for a formula that is not a plain equal test of an answer", () => {
+      const other = [getAnswer("SYN_DocVersion", "2")];
+      expect(pair([formula('[SYN_DocVersion_Value] = "1"', "false")], other).state).toBe("failed");
+      expect(pair([formula('[SYN_DocVersion_Value] <> "1"')], other).state).toBe("failed");
+      expect(pair([formula("[SYN_DocVersion] = 1")], other).state).toBe("failed");
+      expect(pair([formula('[SYN_DocVersion_Value] = "1" AND [SYN_RenewalTransfer_Value] = "No"')], other).state).toBe("failed");
+      expect(pair([formula("[SYN_DocVersion_Value] = [SYN_Other_Value]")], other).state).toBe("failed");
+      expect(pair([formula("[SYN_DocVersion_Value] = (")], other).state).toBe("failed");
+    });
+
+    it("names only the rules that have no such difference", () => {
+      // Rules 1 and 2 test different versions. Rule 3 has no version test, so it can fire with either.
+      const rules = [
+        onCover(1, [getAnswer("SYN_DocVersion", "1")]),
+        onCover(2, [getAnswer("SYN_DocVersion", "2")]),
+        onCover(3, [getAnswer("SYN_RenewalTransfer", "Yes")]),
+      ];
+      expect(twoDocumentRules.run({ rules }).findings.map((finding) => finding.ruleIds)).toEqual([
+        [1, 3],
+        [2, 3],
+        [3, 1, 2],
+      ]);
+    });
   });
 });
