@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, header, json } from "../../../test/fake-fetch";
 import { BLOCKED_UNITS, MANIFEST, OFFSET, RECORDS, RESOLVING, TARGET } from "../../../test/import-plan";
-import { createApiClient } from "../../client/api";
+import { createApiClient, WRITE_TIMEOUT_MS } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
-import { FROMFILE_TRIES, FROMFILE_WAIT_MS, lookupBodyBytes } from "../../client/data-lookups";
+import { FROMFILE_TRIES, FROMFILE_WAIT_MS, LOOKUP_UPLOAD_TIMEOUT_MS, lookupBodyBytes } from "../../client/data-lookups";
 import { buildImportPlan, importProposal, NO_EDITS, planUnitKey } from "../../domain/bundle/import-plan";
 import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
@@ -30,24 +30,31 @@ const ROWS = [
 // Row 2 has fewer items than columns. Core drops such a row and gives no error (DataLookupsApi/DAL/DataLookupDb.cs:352-361).
 const SHORT_ROWS = [ROWS[0], { rowNumber: 2, items: ["B2"] }, ROWS[2]];
 
-function rates(rows: Row[] = ROWS): BundleRecord {
+function rates(rows: Row[] = ROWS, sourceId = 6, name = "Synth Rates"): BundleRecord {
   return {
-    unit: { kind: "lookup", sourceId: 6 },
-    sourceIds: [{ path: "dataLookupId", idKind: "lookup", sourceId: 6 }],
-    body: { dataLookupId: 6, displayName: "Synth Rates", organiseDirectory: null, columns: COLUMNS_2, rows },
+    unit: { kind: "lookup", sourceId },
+    sourceIds: [{ path: "dataLookupId", idKind: "lookup", sourceId }],
+    body: { dataLookupId: sourceId, displayName: name, organiseDirectory: null, columns: COLUMNS_2, rows },
   };
 }
+
+// A second held lookup in the same batch, for the review fix: a short lookup must not stop the lookups after it.
+const BANDS = rates(ROWS, 8, "Synth Bands");
 
 // The body that POST /datalookups/ would get for lookup 6: the fields of the create, with no id.
 function createBody(rows: Row[] = ROWS) {
   return { displayName: "Synth Rates", organiseDirectory: null, columns: COLUMNS_2, rows };
 }
 
-const MANIFEST_6: Manifest = {
-  ...MANIFEST,
-  units: [{ kind: "lookup", sourceId: 6, batch: "lookups-1.json" } as ManifestUnit, ...MANIFEST.units],
-  references: [...MANIFEST.references, { kind: "lookup", sourceId: 6, name: "Synth Rates", held: true }],
-};
+// The manifest of the fixture with each held lookup of `held` in lookups-1.json.
+function manifestOf(held: readonly BundleRecord[]): Manifest {
+  return {
+    ...MANIFEST,
+    units: [...held.map((record) => ({ kind: "lookup", sourceId: record.unit.sourceId, batch: "lookups-1.json" }) as ManifestUnit), ...MANIFEST.units],
+    references: [...MANIFEST.references, ...held.map((record) => ({ kind: "lookup" as const, sourceId: record.unit.sourceId, name: String((record.body as Row).displayName), held: true }))],
+  };
+}
+const MANIFEST_6 = manifestOf([rates()]);
 const LEFT_OUT = [...BLOCKED_UNITS, planUnitKey({ kind: "lookup", sourceId: 5 }), planUnitKey({ kind: "template", sourceId: 31 })];
 const STEP_KEY = "lookups:lookups-1.json";
 
@@ -116,17 +123,18 @@ function fakeCore(fail: Failure = () => undefined) {
   return { api: createApiClient(opened.session, { fetch: fake.fetch }), calls, lookups, uploads, fake };
 }
 
-function setup(record: BundleRecord = rates()) {
-  const records = [record, ...RECORDS];
-  const review = reviewMappings(buildMappings(MANIFEST_6, records, TARGET), new Map(RESOLVING), TARGET);
-  const plan = buildImportPlan({ manifest: MANIFEST_6, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, leftOutUnits: LEFT_OUT } });
-  const proposal = importProposal(plan, { manifest: MANIFEST_6, accountId: 4471, sources: [], notRead: [] });
-  return { plan, proposal, review, records };
+function setup(held: readonly BundleRecord[]) {
+  const manifest = manifestOf(held);
+  const records = [...held, ...RECORDS];
+  const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(RESOLVING), TARGET);
+  const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, leftOutUnits: LEFT_OUT } });
+  const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
+  return { plan, proposal, review, records, manifest };
 }
 
 // Runs only the lookups step of lookups-1.json. The other steps do not touch lookup 6.
-async function runLookups(core: ReturnType<typeof fakeCore>, limit: number, record: BundleRecord = rates()) {
-  const built = setup(record);
+async function runLookups(core: ReturnType<typeof fakeCore>, limit: number, record: BundleRecord | readonly BundleRecord[] = rates()) {
+  const built = setup(Array.isArray(record) ? record : [record as BundleRecord]);
   let map: ImportMap = emptyImportMap(MANIFEST_6.bundleId, "dev");
   const sleeps: number[] = [];
   const details: string[] = [];
@@ -134,7 +142,7 @@ async function runLookups(core: ReturnType<typeof fakeCore>, limit: number, reco
     writes: core.api,
     reads: core.api,
     plan: built.plan,
-    manifest: MANIFEST_6,
+    manifest: built.manifest,
     records: built.records,
     review: built.review,
     target: TARGET,
@@ -261,5 +269,59 @@ describe("importRuns: the lookup route by the size of the body (slice 10 Task 10
     expect(outcome.message).toContain(STEP_TEXT.rowCount("Synth Rates", 3, 2));
     // The lookup is on the target, so the map keeps it and a later run does not create it again.
     expect(entryOf(map, mappingKey("lookup", 6))?.targetId).toBe(70001);
+  });
+
+  // Review of Task 10, Required: a short count fails the step at its end, as the read-back difference of slice 7 did.
+  // It does not stop the lookups after it.
+  it("creates every lookup of the step when the first one is short, then fails the step with the count note", async () => {
+    const core = fakeCore();
+    const { outcome, map } = await runLookups(core, 1_000_000, [rates(SHORT_ROWS), BANDS]);
+    expect(posts(core, "/datalookups/").map(({ body }) => body?.displayName)).toEqual(["Synth Rates", "Synth Bands"]);
+    expect(entryOf(map, mappingKey("lookup", 6))?.how).toBe("created");
+    expect(entryOf(map, mappingKey("lookup", 8))?.how).toBe("created");
+    expect(outcome.state).toBe("failed");
+    expect(outcome.check).toBe("differs");
+    expect(outcome.message).toContain(STEP_TEXT.rowCount("Synth Rates", 3, 2));
+    expect(outcome.message).not.toContain(STEP_TEXT.rowCount("Synth Bands", 3, 3));
+  });
+
+  // Review of Task 10, optional 1: the upload comes after the read by name, so a stop of that read uploads nothing.
+  it("uploads nothing when the read by name before the create stops the step", async () => {
+    const core = fakeCore();
+    // A lookup of the same name that neither the map nor the mapping review knows.
+    core.lookups.set(80011, { dataLookupId: 80011, displayName: "Synth Rates", columns: COLUMNS_2, rows: [] });
+    const { outcome } = await runLookups(core, sizeOf() - 1);
+    expect(outcome.state).toBe("outcome unknown");
+    expect(posts(core, "/fileuploads/upload")).toEqual([]);
+    expect(posts(core, "/datalookups/fromfile")).toEqual([]);
+  });
+
+  it("reads by name once, before the upload, and not after a failed upload", async () => {
+    const core = fakeCore((method, path) => (method === "POST" && path === "/fileuploads/upload" ? json(500, {}) : undefined));
+    const { outcome } = await runLookups(core, sizeOf() - 1);
+    expect(outcome.state).toBe("failed");
+    expect(outcome.message).toContain("SchemeServe did not confirm the upload of the file of lookup Synth Rates.");
+    expect(nameReads(core)).toHaveLength(1);
+    const order = core.calls.map(({ method, path }) => `${method} ${path}`);
+    expect(order.indexOf("POST /fileuploads/upload")).toBeGreaterThan(order.findIndex((call) => call.startsWith("GET /datalookups")));
+  });
+
+  // Review of Task 10, optional 2: a large upload gets a longer time limit than WRITE_TIMEOUT_MS.
+  it("gives the upload of the file the longer time limit, and the create from the file the normal one", async () => {
+    const timeouts: number[] = [];
+    const original = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
+      timeouts.push(ms);
+      return original(ms);
+    });
+    try {
+      const core = fakeCore();
+      const { outcome } = await runLookups(core, sizeOf() - 1);
+      expect(outcome.state).toBe("done");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(LOOKUP_UPLOAD_TIMEOUT_MS).toBe(10 * 60 * 1000);
+    expect(timeouts).toEqual([LOOKUP_UPLOAD_TIMEOUT_MS, WRITE_TIMEOUT_MS]);
   });
 });
