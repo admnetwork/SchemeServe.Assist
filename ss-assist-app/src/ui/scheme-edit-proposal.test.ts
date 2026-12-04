@@ -7,6 +7,7 @@ import type { Proposal, Source, Step } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { DUPLICATE_ISSUE_ID, validateProposal } from "../domain/validate-proposal";
 import type { DiffEntry } from "../domain/change/diff";
+import { COVERAGE_REASON, type CoverageStatement } from "../domain/change/coverage";
 import { problemText } from "./change-problems";
 import { buildSchemeEditProposal, diffValues, PUBLISH_COMMENT, type ChangeReply, type EditBase } from "./scheme-edit-proposal";
 
@@ -481,5 +482,60 @@ describe("problemText", () => {
     expect(problemText({ kind: "page-after-post-quote", page: "PageClaims", after: "PageUnderwriting" })).toBe(
       "Assist cannot add the page PageClaims after PageUnderwriting, because a page that shows after the quote comes before that place. A new page goes before the pages that show after the quote.",
     );
+  });
+});
+
+// Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 1.
+describe("buildSchemeEditProposal: coverage", () => {
+  const STATEMENT: CoverageStatement = {
+    kinds: [{ kind: "yes-no" }],
+    entries: [
+      { level: "question", name: "ShopName", question: "ShopName", column: null, pageId: "Page1", pageIndex: 0, covered: true },
+      { level: "column", name: "StockItems_Description", question: "StockItems", column: "Description", pageId: "Page1", pageIndex: 0, covered: false, reason: COVERAGE_REASON.column },
+    ],
+  };
+
+  function withCoverage(coverage: CoverageStatement | undefined) {
+    const editBase = base();
+    return buildSchemeEditProposal({
+      id: "scheme-edit-1",
+      identity: { environment: "dev", accountId: 7 },
+      request: "Change all Yes/No to Text",
+      base: editBase,
+      context: curatedContext(editBase.set, editBase.lookups ?? [], "Change all Yes/No to Text"),
+      reply: reply(UPDATE_REQUIRED),
+      ...(coverage ? { coverage } : {}),
+    });
+  }
+
+  it("puts each match in the coverage of the proposal, with the page, and the reason of each match not covered", () => {
+    const { proposal } = withCoverage(STATEMENT);
+    expect(proposal.action.coverage).toEqual([
+      { unit: "Shop details: ShopName", covered: true },
+      { unit: "Shop details: StockItems_Description", covered: false, reason: COVERAGE_REASON.column },
+    ]);
+  });
+
+  it("gives the plain coverage by page, with the summary", () => {
+    const { coverage } = withCoverage(STATEMENT);
+    expect(coverage).toEqual({
+      summary: "Yes/No: 1 question and 1 column match. The planned changes cover 1 of 2.",
+      covered: [{ page: "Shop details", items: [{ name: "ShopName", text: "Question Shop name (ShopName)" }] }],
+      notCovered: [
+        { page: "Shop details", items: [{ name: "StockItems_Description", text: "Column Description of StockItems (StockItems_Description)", reason: COVERAGE_REASON.column }] },
+      ],
+    });
+  });
+
+  it("says that nothing matches when the statement has no entries", () => {
+    const { coverage, proposal } = withCoverage({ kinds: [{ kind: "control-type", controlType: "Money" }], entries: [] });
+    expect(coverage).toEqual({ summary: "Money: no question or column in the set matches.", covered: [], notCovered: [] });
+    expect(proposal.action.coverage).toEqual([]);
+  });
+
+  it("gives no coverage without a statement", () => {
+    const { coverage, proposal } = withCoverage(undefined);
+    expect(coverage).toBeUndefined();
+    expect(proposal.action.coverage).toEqual([]);
   });
 });

@@ -636,3 +636,74 @@ describe("the scheme-edit proposal", () => {
     expect(status.textContent).toBe("Open the Saved version to make a change.");
   });
 });
+
+// Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 1. Code finds the matches of the request kind in
+// the set. The proposal lists the matches that the planned changes cover and each match that they do not cover.
+describe("the coverage of a request kind", () => {
+  const YES_NO_REQUEST = "Change all Yes/No to Text";
+  const YES_NO = [
+    { key: "Yes", value: "Yes" },
+    { key: "No", value: "No" },
+  ];
+
+  // The fixture with two Yes/No questions on page 1 and a Yes/No column in the TableControl StockItems.
+  function yesNoSet(): Record<string, unknown> {
+    const raw = validSet() as { questionPages: { questions: Record<string, unknown>[] }[] };
+    const questions = raw.questionPages[0].questions;
+    const shopName = questions[0];
+    questions.splice(1, 0, { ...shopName, formName: "HasAlarm", text: "Has alarm", controlType: "Radio", options: YES_NO });
+    questions.splice(2, 0, { ...shopName, formName: "HasSafe", text: "Has safe", controlType: "Radio", options: YES_NO });
+    const stock = questions.find((item) => item.formName === "StockItems") as { columns: Record<string, unknown>[] };
+    stock.columns[0] = { ...stock.columns[0], controlType: "Radio", options: YES_NO };
+    return raw;
+  }
+
+  function toText(formName: string): OneChange {
+    return { op: "update-question", formName, field: "controlType", value: "Text" };
+  }
+
+  function coverageRoutes(changes: OneChange[]) {
+    return routes({
+      [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, yesNoSet()),
+      [ACT_URL]: () => json(200, { changes, model: MODEL, durationMs: 1500, issues: [] }),
+    });
+  }
+
+  it("lists the covered questions and the columns that are not covered, by page, with the reason", async () => {
+    await start(coverageRoutes([toText("HasAlarm"), toText("HasSafe")]));
+    await openScheme();
+    await request(YES_NO_REQUEST);
+    await proposal2(YES_NO_REQUEST);
+
+    const coverage = within(part("Action").getByRole("region", { name: "Coverage" }));
+    expect(coverage.getByText("Yes/No: 2 questions and 1 column match. The planned changes cover 2 of 3.")).toBeTruthy();
+    const notCovered = within(coverage.getByRole("list", { name: "Not covered" }));
+    expect(notCovered.getByText("Shop details")).toBeTruthy();
+    expect(notCovered.getByText(/StockItems_Description/).textContent).toContain("Assist cannot change a column yet.");
+    const covered = within(coverage.getByRole("list", { name: "Covered" }));
+    expect(covered.getByText(/HasAlarm/)).toBeTruthy();
+    expect(covered.getByText(/HasSafe/)).toBeTruthy();
+    expect(covered.queryByText(/StockItems_Description/)).toBeNull();
+  });
+
+  it("lists every match as not covered when the plan changes none of them", async () => {
+    await start(coverageRoutes([{ op: "update-question", formName: "ShopName", field: "required", value: false }]));
+    await openScheme();
+    await request(YES_NO_REQUEST);
+    await proposal2(YES_NO_REQUEST);
+
+    const coverage = within(part("Action").getByRole("region", { name: "Coverage" }));
+    expect(coverage.getByText("Yes/No: 2 questions and 1 column match. The planned changes cover 0 of 3.")).toBeTruthy();
+    const notCovered = within(coverage.getByRole("list", { name: "Not covered" }));
+    expect(notCovered.getByText(/HasAlarm/).textContent).toContain("The planned changes do not change this question.");
+    expect(coverage.queryByRole("list", { name: "Covered" })).toBeNull();
+  });
+
+  it("gives no coverage section for a request with no kind", async () => {
+    await start(coverageRoutes([toText("HasAlarm")]));
+    await openScheme();
+    await request();
+    await proposal2();
+    expect(part("Action").queryByRole("region", { name: "Coverage" })).toBeNull();
+  });
+});
