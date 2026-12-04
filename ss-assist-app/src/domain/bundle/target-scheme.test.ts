@@ -6,6 +6,7 @@ import { addEntry, emptyImportMap, entryOf } from "./import-map";
 import { mappingKey } from "./mapping";
 import {
   existingTargetEntry,
+  existingNeedsOf,
   existingTargetOf,
   isExistingTarget,
   missingQuestionNames,
@@ -71,12 +72,12 @@ describe("targetMode", () => {
   const empty = emptyImportMap(MANIFEST.bundleId, "dev");
 
   it("is the slice 7 path with no target read and no existing entry in the map", () => {
-    expect(targetMode({ manifest: MANIFEST, map: undefined })).toEqual({ map: undefined });
-    expect(targetMode({ manifest: MANIFEST, map: addEntry(empty, created) }).existing).toBeUndefined();
+    expect(targetMode({ manifest: MANIFEST, environment: "dev", map: undefined })).toEqual({ map: undefined });
+    expect(targetMode({ manifest: MANIFEST, environment: "dev", map: addEntry(empty, created) }).existing).toBeUndefined();
   });
 
   it("adds the existing entry to the map of the plan when the person picked a target scheme", () => {
-    const mode = targetMode({ manifest: MANIFEST, map: undefined, scheme: TARGET_SCHEME });
+    const mode = targetMode({ manifest: MANIFEST, environment: "dev", map: undefined, scheme: TARGET_SCHEME });
     expect(mode.existing).toEqual({ schemeId: SCHEME_ID, read: true });
     expect(mode.issue).toBeUndefined();
     expect(mode.map && entryOf(mode.map, SCHEME_KEY)).toMatchObject({ how: "matched", target: "existing", targetId: SCHEME_ID });
@@ -84,19 +85,19 @@ describe("targetMode", () => {
 
   it("keeps the existing entry of the map, and blocks until Assist has read that scheme", () => {
     const map = addEntry(empty, existingTargetEntry(MANIFEST, { schemeId: SCHEME_ID, name: "x" }));
-    const unread = targetMode({ manifest: MANIFEST, map });
+    const unread = targetMode({ manifest: MANIFEST, environment: "dev", map });
     expect(unread.existing).toEqual({ schemeId: SCHEME_ID, read: false });
     expect(unread.issue).toMatchObject({ id: "import:target-read", blocking: true });
     expect(unread.issue?.reason).toBe(TARGET_TEXT.notRead(SCHEME_ID));
-    expect(targetMode({ manifest: MANIFEST, map, scheme: TARGET_SCHEME }).issue).toBeUndefined();
+    expect(targetMode({ manifest: MANIFEST, environment: "dev", map, scheme: TARGET_SCHEME }).issue).toBeUndefined();
   });
 
   it("refuses a target scheme that differs from the scheme of the import map", () => {
     const map = addEntry(empty, existingTargetEntry(MANIFEST, { schemeId: 77001, name: "x" }));
-    const other = targetMode({ manifest: MANIFEST, map, scheme: TARGET_SCHEME });
+    const other = targetMode({ manifest: MANIFEST, environment: "dev", map, scheme: TARGET_SCHEME });
     expect(other.issue).toMatchObject({ id: "import:target-scheme", blocking: true });
     expect(other.issue?.reason).toBe(TARGET_TEXT.otherTarget(77001));
-    const createdMode = targetMode({ manifest: MANIFEST, map: addEntry(empty, created), scheme: TARGET_SCHEME });
+    const createdMode = targetMode({ manifest: MANIFEST, environment: "dev", map: addEntry(empty, created), scheme: TARGET_SCHEME });
     expect(createdMode.issue).toMatchObject({ id: "import:target-scheme", blocking: true });
     expect(createdMode.issue?.reason).toBe(TARGET_TEXT.createdTarget(88001));
   });
@@ -104,9 +105,14 @@ describe("targetMode", () => {
 
 describe("the parse of the target reads", () => {
   it("reads the name and the insurers of the scheme record, and refuses a record without them", () => {
-    expect(schemeRecordOf({ schemeId: SCHEME_ID, name: "Synth Home Dev", insurers: [1007, 1050] })).toEqual({ name: "Synth Home Dev", insurers: [1007, 1050] });
-    expect(schemeRecordOf({ schemeId: SCHEME_ID, name: "Synth Home Dev" })).toBeUndefined();
-    expect(schemeRecordOf({ name: 3, insurers: [] })).toBeUndefined();
+    expect(schemeRecordOf({ schemeId: SCHEME_ID, name: "Synth Home Dev", insurers: [1007, 1050] }, SCHEME_ID)).toEqual({ name: "Synth Home Dev", insurers: [1007, 1050] });
+    expect(schemeRecordOf({ schemeId: SCHEME_ID, name: "Synth Home Dev" }, SCHEME_ID)).toBeUndefined();
+    expect(schemeRecordOf({ schemeId: SCHEME_ID, name: 3, insurers: [] }, SCHEME_ID)).toBeUndefined();
+  });
+
+  it("refuses a scheme record of another scheme than the one that Assist asked for", () => {
+    expect(schemeRecordOf({ schemeId: SCHEME_ID + 1, name: "Synth Home Dev", insurers: [1007] }, SCHEME_ID)).toBeUndefined();
+    expect(schemeRecordOf({ name: "Synth Home Dev", insurers: [1007] }, SCHEME_ID)).toBeUndefined();
   });
 
   it("reads the form names of a question set, as the export reads them for the missing-question signal", () => {
@@ -116,8 +122,13 @@ describe("the parse of the target reads", () => {
   });
 
   it("keeps each rule of the list with its id, and refuses a list that is not a list", () => {
-    expect(targetRulesOf([{ ruleId: 9001, insurerId: 1007 }, { insurerId: 1 }])).toEqual([{ id: 9001, rule: { ruleId: 9001, insurerId: 1007 } }]);
+    expect(targetRulesOf([{ ruleId: 9001, insurerId: 1007 }])).toEqual([{ id: 9001, rule: { ruleId: 9001, insurerId: 1007 } }]);
     expect(targetRulesOf({ items: [] })).toBeUndefined();
+  });
+
+  it("refuses the whole rule list when one rule has no id, so that no rule is dropped without a word", () => {
+    expect(targetRulesOf([{ ruleId: 9001, insurerId: 1007 }, { insurerId: 1 }])).toBeUndefined();
+    expect(targetRulesOf([{ ruleId: "9002" }])).toBeUndefined();
   });
 
   it("keeps the id, identifier, insurer, title, body, and type of each endorsement", () => {
@@ -147,5 +158,36 @@ describe("the question names that a rule tests", () => {
   it("gives each tested name that the published set does not have, and every tested name when the scheme has no published set", () => {
     expect(missingQuestionNames(body, ["Town", "Zone"])).toEqual(["Roof"]);
     expect(missingQuestionNames(body, null)).toEqual(["Town", "Roof"]);
+  });
+});
+
+describe("existingNeedsOf", () => {
+  const key7 = mappingKey("insurer", 7);
+  const key9 = mappingKey("insurer", 9);
+  const key0 = mappingKey("insurer", 0);
+  const targets = new Map<string, number | undefined>([[key7, 7 + OFFSET], [key9, 50 + OFFSET], [key0, 0]]);
+  const input = {
+    schemeId: SCHEME_ID,
+    schemeInsurers: [7 + OFFSET],
+    published: ["Town"],
+    insurerTarget: (key: string) => targets.get(key),
+    mappingOf: (key: string) => (key === key9 ? { sourceId: 9, name: "Calder Re", state: "matched" as const, target: { id: 50 + OFFSET, name: "Other Re" } } : undefined),
+  };
+  const body = { conditions: [{ parameters: [{ name: "QuestionName", value: "Town" }, { name: "QuestionName2", value: "Roof" }] }] };
+
+  it("gives each insurer of a rule that is not on the scheme, and each tested name that the published set does not have", () => {
+    const needs = existingNeedsOf({ kind: "rule", insurers: [key9], otherInsurers: [{ key: key7 }, { key: key0 }] }, body, input);
+    expect(needs.map(({ key }) => key)).toEqual([key9, mappingKey("question", null, "Roof")]);
+    expect(needs[0]).toMatchObject({ idKind: "insurer", sourceId: 9, name: "Calder Re", open: true, reason: TARGET_TEXT.notSchemeInsurer(SCHEME_ID) });
+    expect(needs[1]).toMatchObject({ idKind: "question", name: "Roof", open: true, reason: TARGET_TEXT.notInPublished });
+  });
+
+  it("does not ask an endorsement or a template for an insurer of the scheme: Core does not check it on create", () => {
+    expect(existingNeedsOf({ kind: "endorsement", insurers: [key9], otherInsurers: [] }, {}, input)).toEqual([]);
+    expect(existingNeedsOf({ kind: "template", insurers: [key9], otherInsurers: [] }, {}, input)).toEqual([]);
+  });
+
+  it("names the risk group that is not mapped yet", () => {
+    expect(TARGET_TEXT.riskGroupNotMapped("Buildings")).toContain("Buildings");
   });
 });

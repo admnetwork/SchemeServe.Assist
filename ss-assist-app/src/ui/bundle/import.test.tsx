@@ -3,11 +3,19 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUNDLE_ID, BUNDLE_SCHEME, changedJson, syntheticBundle } from "../../../test/bundle";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { addDoneBatch, emptyImportMap, importMapFile, importMapStorageKey, type ImportMap } from "../../domain/bundle/import-map";
+import { addDoneBatch, addEntry, emptyImportMap, importMapFile, importMapStorageKey, type ImportMap } from "../../domain/bundle/import-map";
 import type { Manifest } from "../../domain/bundle/types";
 import { zipBundle } from "../../domain/bundle/zip";
 import type { EnvironmentName } from "../../domain/environments";
 import { App } from "../App";
+import { MANIFEST as PLAN_MANIFEST, MAPPINGS, RECORDS as PLAN_RECORDS, RESOLVING, reviewOf, TARGET } from "../../../test/import-plan";
+import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
+import { encodeBatchFile } from "../../domain/bundle/manifest";
+import { existingTargetEntry } from "../../domain/bundle/target-scheme";
+import { unitKeyText } from "../../domain/bundle/types";
+import { IMPORT_TEXT, ImportPanel } from "./ImportPanel";
+import { TARGET_CHOICE_TEXT } from "./TargetChoice";
+import type { TargetRead } from "./useTargetScheme";
 
 // Slice 7 Task 6: load a bundle and check it. The import entry shows on dev, labs, and beta only, with no scheme open.
 // A whole bundle shows its summary. A missing file, a changed hash, an unknown version, or a split lookup that is not
@@ -342,5 +350,86 @@ describe("Load a later batch", () => {
     await waitFor(() => expect(proposalPanel().getByRole("alert").textContent).toMatch(/another bundle or another environment/));
     expect(proposalPanel().getByRole("heading", { name: "Assist cannot use this bundle" })).toBeTruthy();
     expect(localStorage.getItem(importMapStorageKey(BUNDLE_ID, "dev"))).toBeNull();
+  });
+});
+
+// Slice 10 Task 4: the target of the import in the panel, with a fake target chooser and a fake runner. The bundle is
+// the synthetic fixture of test/import-plan.ts. The target scheme has one insurer, 1007.
+describe("ImportPanel: the target of the import (slice 10 Task 4)", () => {
+  function allFiles(): Map<string, Uint8Array> {
+    const byUnit = new Map(PLAN_MANIFEST.units.map((unit) => [unitKeyText(unit), unit.batch]));
+    const files = new Map<string, Uint8Array>();
+    for (const batch of PLAN_MANIFEST.batches) {
+      const records = PLAN_RECORDS.filter(({ unit }) => byUnit.get(unitKeyText(unit)) === batch.file);
+      files.set(batch.file, encodeBatchFile(PLAN_MANIFEST.bundleId, batch.file, records));
+    }
+    return files;
+  }
+  const state = { status: "checked" as const, files: allFiles(), check: { problems: [], manifest: PLAN_MANIFEST }, format: undefined, readAt: "2026-12-03T10:00:00Z" };
+  const runner = (map: ImportMap | undefined, forget = vi.fn()) => ({
+    state: { status: "idle" as const },
+    map,
+    saved: true,
+    missing: [],
+    mapFile: undefined,
+    later: undefined,
+    show: () => {},
+    readLater: async () => {},
+    start: async () => undefined,
+    recreate: async () => undefined,
+    download: () => {},
+    downloadResult: () => {},
+    forget,
+  });
+  const chooser = (read: TargetRead | undefined, readScheme = vi.fn(async () => {})) => ({ search: { status: "idle" as const }, read, find: vi.fn(async () => {}), readScheme });
+  const panel = (target: ReturnType<typeof chooser>, map?: ImportMap, forget?: () => void) => (
+    <ImportPanel
+      environment="dev"
+      state={state as never}
+      onLoad={() => {}}
+      mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
+      review={reviewOf([...RESOLVING])}
+      onMap={() => {}}
+      onChoose={() => {}}
+      accountId={4471}
+      runner={runner(map, forget as never) as never}
+      target={target}
+    />
+  );
+  const build = () => screen.getByRole("button", { name: "Build the proposal" }) as HTMLButtonElement;
+  const ready: TargetRead = { status: "ready", schemeId: TARGET_SCHEME_ID, target: TARGET_SCHEME };
+  const existingMap = () => addEntry(emptyImportMap(PLAN_MANIFEST.bundleId, "dev"), existingTargetEntry(PLAN_MANIFEST, { schemeId: TARGET_SCHEME_ID, name: "Synth Home Dev" }));
+
+  it("switches to an existing scheme, keeps Build off until the read is ready, and offers only the scheme insurers", () => {
+    const { rerender } = render(panel(chooser(undefined)));
+    expect((screen.getByRole("radio", { name: TARGET_CHOICE_TEXT.newScheme }) as HTMLInputElement).checked).toBe(true);
+    expect(build().disabled).toBe(false);
+    const picker = () => screen.getByRole("combobox", { name: "Insurer on dev for Calder Re" });
+    expect(within(picker()).getAllByRole("option").map((option) => (option as HTMLOptionElement).value)).toEqual(["", "1007", "1050"]);
+    fireEvent.click(screen.getByRole("radio", { name: TARGET_CHOICE_TEXT.existingScheme }));
+    expect(build().disabled).toBe(true);
+    rerender(panel(chooser(ready)));
+    expect(build().disabled).toBe(false);
+    expect(within(picker()).getAllByRole("option").map((option) => (option as HTMLOptionElement).value)).toEqual(["", "1007"]);
+    fireEvent.click(build());
+    expect(screen.getByText(new RegExp(`existing scheme Synth Home Dev \\(id ${TARGET_SCHEME_ID}\\)`))).toBeTruthy();
+  });
+
+  it("reads the scheme that the import map names, and fixes the choice to it", () => {
+    const readScheme = vi.fn(async () => {});
+    render(panel(chooser(undefined, readScheme), existingMap()));
+    expect(readScheme).toHaveBeenCalledWith(TARGET_SCHEME_ID);
+    expect((screen.getByRole("radio", { name: TARGET_CHOICE_TEXT.newScheme }) as HTMLInputElement).disabled).toBe(true);
+    expect(build().disabled).toBe(true);
+  });
+
+  it("offers Start a new import map when the scheme that the import map names is gone", () => {
+    const forget = vi.fn();
+    const gone: TargetRead = { status: "failed", schemeId: TARGET_SCHEME_ID, reason: "Assist could not read the scheme.", gone: true };
+    render(panel(chooser(gone), existingMap(), forget));
+    expect(screen.getByText(IMPORT_TEXT.targetGone(TARGET_SCHEME_ID, "dev"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: IMPORT_TEXT.startNewMap }));
+    fireEvent.click(screen.getByRole("button", { name: IMPORT_TEXT.confirmNewMap }));
+    expect(forget).toHaveBeenCalledTimes(1);
   });
 });

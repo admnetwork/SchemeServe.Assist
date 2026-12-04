@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MANIFEST, OFFSET, RECORDS } from "../../../test/import-plan";
+import { extraRule, MANIFEST, OFFSET, RECORDS } from "../../../test/import-plan";
 import { existingPlan, MANIFEST_47, RULE_47, TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { validateProposal } from "../validate-proposal";
 import { addDoneBatch, addEntry, emptyImportMap } from "./import-map";
@@ -64,15 +64,53 @@ describe("buildImportPlan: import into an existing scheme", () => {
 
   it("blocks a rule whose insurer the person chose to create, because Part A adds no insurer to an existing scheme (R12)", () => {
     const create = existingPlan({ choices: (key) => [[key("insurer", 9), { kind: "create" }], [key("lookup", 14), { kind: "create" }]], edits: READY_EDITS });
-    expect(create.steps.map(({ kind }) => kind)).not.toContain("insurers");
     expect(openFor(create, rule(43)).map(({ key }) => key)).toContain(mappingKey("insurer", 9));
     expect(create.ready).toBe(false);
+  });
+
+  // The spec, "Order of the steps": insurers, create only for an endorsement or template that needs one. Core does not
+  // check that the insurer is on the scheme: the endorsement create inserts the input (EndorsementsApi/BLL/
+  // EndorsementLibsService.cs:21-24), and the template create checks Insurers_PermittedAsync only
+  // (DocumentTemplatesApi/BLL/DocumentTemplateService.cs:47-50). The insurer never joins the scheme.
+  it("creates an insurer that an endorsement needs, keeps the endorsement, and still blocks the rule of that insurer", () => {
+    const create = existingPlan({ choices: (key) => [[key("insurer", 9), { kind: "create" }], [key("lookup", 14), { kind: "create" }]], edits: READY_EDITS });
+    const insurers = create.steps.find(({ kind }) => kind === "insurers");
+    expect(insurers?.included).toBe(true);
+    expect(insurers?.after).toEqual({ insurers: ["Calder Re"] });
+    expect(create.blocked.map(({ key }) => key)).not.toContain(planUnitKey({ kind: "endorsement", sourceId: 22 }));
+    expect(create.leftOut.map(({ key }) => key)).not.toContain(planUnitKey({ kind: "endorsement", sourceId: 22 }));
+    expect(create.later?.insurers).toEqual([7 + OFFSET]);
+    const ready = existingPlan({ choices: (key) => [[key("insurer", 9), { kind: "create" }], [key("lookup", 14), { kind: "create" }]], edits: { leftOutUnits: [rule(45), rule(43)] } });
+    expect(ready.ready).toBe(true);
+  });
+
+  it("creates no insurer that only a rule needs", () => {
+    const create = existingPlan({
+      choices: (key) => [[key("insurer", 9), { kind: "create" }], [key("lookup", 14), { kind: "create" }]],
+      edits: { leftOutUnits: [rule(45), planUnitKey({ kind: "endorsement", sourceId: 22 })] },
+    });
+    expect(create.steps.map(({ kind }) => kind)).not.toContain("insurers");
+    expect(openFor(create, rule(43)).map(({ key }) => key)).toContain(mappingKey("insurer", 9));
+  });
+
+  it("keeps an endorsement under a matched insurer that is not on the scheme, and blocks the rule of that insurer", () => {
+    const other = existingPlan({ choices: (key) => [[key("insurer", 9), { kind: "use", target: { id: 50 + OFFSET, name: "Other Re" } }], [key("lookup", 14), { kind: "create" }]], edits: READY_EDITS });
+    expect(other.blocked.map(({ key }) => key)).toEqual([rule(43)]);
+    expect(other.steps.map(({ kind }) => kind)).not.toContain("insurers");
+  });
+
+  it("leaves out a rule that needs a risk group, and names the risk group that is not mapped yet", () => {
+    const groupRule = extraRule(48, 7, [{ path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 11, match: "11", at: 0 }], {
+      actions: [{ actionTypeId: 9, parameters: [{ name: "RiskGroup", value: "11" }] }],
+    });
+    const plan = existingPlan({ manifest: { ...MANIFEST, units: [...MANIFEST.units, groupRule.unit] }, records: [...RECORDS, groupRule.record], choices: ON_SCHEME, edits: READY_EDITS });
+    expect(plan.leftOut.find(({ key }) => key === rule(48))?.reason).toBe(TARGET_TEXT.riskGroupNotMapped("Buildings"));
   });
 
   it("is ready when the person leaves out each unit of an insurer that is not on the scheme", () => {
     const other = existingPlan({
       choices: (key) => [[key("insurer", 9), { kind: "use", target: { id: 50 + OFFSET, name: "Other Re" } }], [key("lookup", 14), { kind: "create" }]],
-      edits: { leftOutUnits: [rule(45), rule(43), planUnitKey({ kind: "endorsement", sourceId: 22 })] },
+      edits: { leftOutUnits: [rule(45), rule(43)] },
     });
     expect(other.blocked).toEqual([]);
     expect(other.ready).toBe(true);

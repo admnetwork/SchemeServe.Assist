@@ -6,7 +6,7 @@ import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS } from "../../domain/bundle/import-plan";
 import { addEntry, emptyImportMap, entryOf, importMapFile, parseImportMap, type ImportMap } from "../../domain/bundle/import-map";
-import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
+import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
 import { existingTargetEntry } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
@@ -67,20 +67,35 @@ const SOURCE_IDS = [7, 3, 48, 49, 501];
 function fakeCore() {
   const schemes = new Map<number, Row>([[TARGET_SCHEME_ID, { schemeId: TARGET_SCHEME_ID, name: "Synth Home Dev", insurers: [7 + OFFSET] }]]);
   const rules = new Map<number, Row>([[90001, { ruleId: 90001, schemeId: TARGET_SCHEME_ID, insurerId: 7 + OFFSET, conditions: [], actions: [] }]]);
+  const insurers = new Map<number, Row>([
+    [7 + OFFSET, { insurerId: 7 + OFFSET, name: "Synth Insurer" }],
+    [50 + OFFSET, { insurerId: 50 + OFFSET, name: "Other Re" }],
+  ]);
+  const endorsements = new Map<number, Row>();
   const posts: { path: string; body: Row }[] = [];
+  const methods: string[] = [];
   let next = 70001;
+  const page = (items: Row[]) => json(200, { skip: 0, size: 100, totalItemCount: items.length, items });
   const fake = fakeFetch(async (url, init) => {
     const { pathname, searchParams } = new URL(url);
     const method = init.method ?? "GET";
+    methods.push(method);
     let match: RegExpExecArray | null;
-    if (method === "POST" && pathname === "/rules/") {
+    if (method === "POST") {
       const body = JSON.parse(String(init.body)) as Row;
       posts.push({ path: pathname, body });
       const id = next++;
-      rules.set(id, { ...body, ruleId: id });
-      return json(200, rules.get(id));
+      if (pathname === "/rules/") rules.set(id, { ...body, ruleId: id });
+      else if (pathname === "/insurers/") insurers.set(id, { ...body, insurerId: id });
+      else if (pathname === "/endorsements/") endorsements.set(id, { ...body, endorsementLibId: id });
+      else return json(404, {});
+      return json(200, (pathname === "/rules/" ? rules : pathname === "/insurers/" ? insurers : endorsements).get(id));
     }
     if (method !== "GET") return json(404, {});
+    if ((match = /^\/insurers\/(\d+)$/.exec(pathname))) return insurers.has(Number(match[1])) ? json(200, insurers.get(Number(match[1]))) : json(404, {});
+    if (pathname === "/insurers/") return page([...insurers.values()].map(({ insurerId, name }) => ({ insurerId, name })));
+    if ((match = /^\/endorsements\/(\d+)$/.exec(pathname))) return endorsements.has(Number(match[1])) ? json(200, endorsements.get(Number(match[1]))) : json(404, {});
+    if (pathname === "/endorsements/") return page([...endorsements.values()].filter((item) => item.schemeId === Number(searchParams.get("Schemes"))));
     if ((match = /^\/schemes\/(\d+)$/.exec(pathname))) return schemes.has(Number(match[1])) ? json(200, schemes.get(Number(match[1]))) : json(404, {});
     if ((match = /^\/rules\/(\d+)$/.exec(pathname))) return rules.has(Number(match[1])) ? json(200, rules.get(Number(match[1]))) : json(404, {});
     if (pathname === "/rules/") return json(200, [...rules.values()].filter((item) => item.schemeId === Number(searchParams.get("Schemes"))));
@@ -88,13 +103,13 @@ function fakeCore() {
   });
   const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
   if (!opened.ok) throw new Error("no session");
-  return { api: createApiClient(opened.session, { fetch: fake.fetch }), posts, rules };
+  return { api: createApiClient(opened.session, { fetch: fake.fetch }), posts, rules, schemes, methods };
 }
 
-function setup(records: BundleRecord[], map: ImportMap | undefined) {
-  const review = reviewMappings(buildMappings(MANIFEST_RULES, records, TARGET), new Map(), TARGET);
+function setup(records: BundleRecord[], map: ImportMap | undefined, manifest: Manifest = MANIFEST_RULES, choices: [string, MappingChoice][] = []) {
+  const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(choices), TARGET);
   const plan = buildImportPlan({
-    manifest: MANIFEST_RULES,
+    manifest,
     records,
     review,
     environment: "dev",
@@ -104,8 +119,8 @@ function setup(records: BundleRecord[], map: ImportMap | undefined) {
     targetScheme: TARGET_SCHEME,
     ...(map ? { map } : {}),
   });
-  const proposal = importProposal(plan, { manifest: MANIFEST_RULES, accountId: 4471, sources: [], notRead: [] });
-  return { plan, proposal, review, records };
+  const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
+  return { plan, proposal, review, records, manifest };
 }
 
 async function run(core: ReturnType<typeof fakeCore>, setupResult: ReturnType<typeof setup>, map: ImportMap) {
@@ -114,7 +129,7 @@ async function run(core: ReturnType<typeof fakeCore>, setupResult: ReturnType<ty
     writes: core.api,
     reads: core.api,
     plan: setupResult.plan,
-    manifest: MANIFEST_RULES,
+    manifest: setupResult.manifest,
     records: setupResult.records,
     review: setupResult.review,
     target: { insurers: TARGET.insurers, lookups: TARGET.lookups },
@@ -191,5 +206,56 @@ describe("importRuns: a rules-only bundle into an existing scheme", () => {
     });
     expect(built.ok).toBe(false);
     expect(core.posts).toEqual([]);
+  });
+});
+
+// Slice 10 spec, "Order of the steps": insurers, create only for an endorsement or template that needs one. Core does
+// not check that the insurer of an endorsement is on the scheme (EndorsementsApi/BLL/EndorsementLibsService.cs:21-24).
+// Part A never adds the insurer to the scheme (R12).
+describe("importRuns: an endorsement under a new insurer, into an existing scheme", () => {
+  const ENDORSEMENT_22: BundleRecord = {
+    unit: { kind: "endorsement", sourceId: 22 },
+    sourceIds: [
+      { path: "endorsementLibId", idKind: "endorsement", sourceId: 22 },
+      { path: "schemeId", idKind: "scheme", sourceId: 501 },
+      { path: "insurerId", idKind: "insurer", sourceId: 9 },
+    ],
+    body: { schemeId: 501, insurerId: 9, identifier: "END2", title: "Synth title", body: "Synth text", type: "Conditions" },
+  };
+  const MANIFEST_END: Manifest = {
+    ...MANIFEST_RULES,
+    bundleId: "b-end-1",
+    scheme: {
+      ...MANIFEST_RULES.scheme,
+      insurers: [...MANIFEST_RULES.scheme.insurers, { sourceId: 9, name: "Calder Re", prefix: "CR", policyRefPrefix: "CRP", fullname: "Calder Re Limited", regulator: null, tradeDeclaration: null }],
+    },
+    units: [{ kind: "endorsement", sourceId: 22, batch: "endorsements-1.json" }],
+    batches: [{ file: "endorsements-1.json", kinds: [], unitCount: 1, bytes: 1, sha256: "c".repeat(64), dependsOn: [] }],
+    references: [...MANIFEST_RULES.references, { kind: "insurer", sourceId: 9, name: "Calder Re", held: true }, { kind: "endorsement", sourceId: 22, name: "END2", held: true }],
+  };
+
+  it("creates the insurer and the endorsement under it, and does not add the insurer to the scheme", async () => {
+    const core = fakeCore();
+    const key9 = mappingKey("insurer", 9);
+    const built = setup([ENDORSEMENT_22], undefined, MANIFEST_END, [[key9, { kind: "create" }]]);
+    expect(built.plan.ready).toBe(true);
+    expect(built.plan.steps.map(({ kind }) => kind)).toEqual(["insurers", "endorsements"]);
+    const { result, map } = await run(core, built, emptyImportMap(MANIFEST_END.bundleId, "dev"));
+    expect(result.steps.map(({ state }) => state)).toEqual(["done", "done"]);
+    const insurerId = entryOf(map, key9)?.targetId;
+    expect(core.posts.map(({ path }) => path)).toEqual(["/insurers/", "/endorsements/"]);
+    expect(core.posts[1].body).toMatchObject({ schemeId: TARGET_SCHEME_ID, insurerId, identifier: "END2" });
+    expect(core.methods.every((method) => method === "GET" || method === "POST")).toBe(true);
+    expect(core.schemes.get(TARGET_SCHEME_ID)?.insurers).toEqual([7 + OFFSET]);
+  });
+
+  it("creates the endorsement under a matched insurer that is not on the scheme", async () => {
+    const core = fakeCore();
+    const key9 = mappingKey("insurer", 9);
+    const built = setup([ENDORSEMENT_22], undefined, MANIFEST_END, [[key9, { kind: "use", target: { id: 50 + OFFSET, name: "Other Re" } }]]);
+    expect(built.plan.ready).toBe(true);
+    const { result } = await run(core, built, emptyImportMap(MANIFEST_END.bundleId, "dev"));
+    expect(result.steps.map(({ state }) => state)).toEqual(["done"]);
+    expect(core.posts[0].body).toMatchObject({ schemeId: TARGET_SCHEME_ID, insurerId: 50 + OFFSET });
   });
 });
