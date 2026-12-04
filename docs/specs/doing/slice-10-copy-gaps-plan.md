@@ -78,6 +78,8 @@ Tasks 2, 3, 11, 12, and 13 do not depend on Part A, so they can run in any order
 
 #### Task 1: Dev probes of the three new write routes
 
+Status: done. Branch `docs/slice-10-t1-probes` at `d921c72`, merged to `main` on 2026-12-04. Nic's manual check is still open. Nic runs the probes on dev and records the results under "Found in the probes".
+
 **Description:** A probe sheet that Nic runs on dev, in Postman or the browser console. An agent writes the sheet and never sends a call. The sheet gives each request body and what each result proves. Nic records each result in this plan.
 
 Probes:
@@ -100,6 +102,8 @@ Probes:
 
 #### Task 2: The endorsement title next to its identifier
 
+Status: done. Branch `feat/slice-10-t2-endorsement-title` at `a06e3cd`, merged to `main` on 2026-12-04. Nic's manual check is still open. Task 9 sets `TargetItem.title` from its target read.
+
 **Description:** The mapping review and the proposal show each endorsement as "<identifier>: <title>". The title comes from the bundle record for a source endorsement, and from the target read for a target endorsement. This also applies to a new-scheme import.
 
 **Acceptance criteria:**
@@ -116,6 +120,8 @@ Probes:
 **Estimated scope:** S.
 
 #### Task 3: The role check at load
+
+Status: done. Branch `feat/slice-10-t3-role-check` at `3558768`, merged to `main` on 2026-12-04. Nic's manual check is still open. The merge with Task 4 passes `existing` to `settingsChoiceNeeded`.
 
 **Description:** When a bundle with scheme settings loads for a new-scheme import, and the session is not in `AdmSuperUsers`, the load result says so before the mapping review. The person chooses "Create the scheme without its settings" or stops. Without settings, the scheme step sends no setting, and the proposal and the result list each one as left out with the reason. The block at `import:settings-access` stays as the last guard.
 
@@ -140,6 +146,8 @@ Probes:
 ### Phase 2: Import into an existing scheme, add only
 
 #### Task 4: The target choice and the target read
+
+Status: done. Branch `feat/slice-10-t4-target-scheme` at `8208a92`, merged to `main` on 2026-12-04. Nic's manual check is still open. Core allows an insurer create for an endorsement or template that is not on the scheme (`EndorsementLibsService.cs:21-24`, `DocumentTemplateService.cs:41-54`), so existing mode creates one when such a unit needs it. The scheme insurers never change. Known gaps: an equal rule stops the rules step until Task 7. A held endorsement with the identifier of a target endorsement stops the endorsement step: Task 9 owns that match (spec Part A, point 2). An insurer can be created for a unit that a dependency leaves out; the proposal shows it.
 
 **Description:** The import panel offers "A new scheme" or "An existing scheme". For an existing scheme, the person picks a scheme of the target by name or id. Assist reads its insurers, its published and saved question sets, its risk groups, its rules (list route), its endorsements, and its templates. The import map records the source scheme as `matched` with `target: "existing"`. The plan accepts that mark, runs no scheme, question-set, or Publish step, and leaves out each question-set and page unit with the reason. A rule's insurer can map only to an insurer of the target scheme, or 0. In this task, a rule that tests a question name that the published set does not have is blocked. Task 5 adds the mapping.
 
@@ -300,6 +308,8 @@ Probes:
 
 #### Task 12: The insurers of held templates
 
+Status: done. Branch `feat/slice-10-t12-template-insurers` at `43cbe21`, merged to `main` on 2026-12-04. Nic's manual check is still open. A later batch can create a template insurer. An insurer can be created for a template that a dependency leaves out; the proposal shows it.
+
 **Description:** The export holds the insurer record of each held template whose insurer is not on the source scheme (slice 7 follow-up 1). The mapping review can then create that insurer or pick one. A bundle from before this task still loads.
 
 **Acceptance criteria:**
@@ -315,6 +325,8 @@ Probes:
 **Estimated scope:** M.
 
 #### Task 13: The type of a refused template file
+
+Status: done. Branch `feat/slice-10-t13-template-type` at `15fc6db`, merged to `main` on 2026-12-04. Nic's manual check is still open.
 
 **Description:** When the template step would refuse a file because its extension differs from the template type, the proposal says why. When the file is a PDF, DOC, or DOCX file, the person can set the type to that of the file. The create then sends that type. Otherwise the person leaves it out.
 

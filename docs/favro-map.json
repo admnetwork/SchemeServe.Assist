@@ -731,7 +731,7 @@
  },
  "task:slice-10-copy-gaps-plan.md#1": {
   "cardId": "72eaf499868b13f1a2034e97",
-  "column": "doing",
+  "column": "done",
   "deps": [],
   "hash": "7ad5d3b32f7352ce",
   "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
@@ -760,7 +760,7 @@
  },
  "task:slice-10-copy-gaps-plan.md#12": {
   "cardId": "9cf2ad0c43ac86a942c7f00d",
-  "column": "doing",
+  "column": "done",
   "deps": [],
   "hash": "0ff1aa8441aa0f28",
   "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
@@ -769,7 +769,7 @@
  },
  "task:slice-10-copy-gaps-plan.md#13": {
   "cardId": "227fb8e4739fb8c1ff346b23",
-  "column": "doing",
+  "column": "done",
   "deps": [],
   "hash": "8b8992e762f1a442",
   "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
@@ -800,7 +800,7 @@
  },
  "task:slice-10-copy-gaps-plan.md#2": {
   "cardId": "b417b7ef8eddaa0e7abee360",
-  "column": "doing",
+  "column": "done",
   "deps": [],
   "hash": "0ac194d490583057",
   "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
@@ -809,7 +809,7 @@
  },
  "task:slice-10-copy-gaps-plan.md#3": {
   "cardId": "87c8373cdb4fbc68bdfc88fa",
-  "column": "doing",
+  "column": "done",
   "deps": [],
   "hash": "a2ef33ccb3e3527c",
   "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
@@ -818,7 +818,7 @@
  },
  "task:slice-10-copy-gaps-plan.md#4": {
   "cardId": "8e842fc1729fe3eb201d1f6b",
-  "column": "doing",
+  "column": "done",
   "deps": [],
   "hash": "7af170658c3a739a",
   "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
