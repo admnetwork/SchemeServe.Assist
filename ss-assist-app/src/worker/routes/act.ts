@@ -294,6 +294,12 @@ const PAGE_PROBLEM_ISSUES: Readonly<Record<PageReplyProblem["kind"], Issue>> = {
     reason: "A change or a section that is not built has an id that Assist did not give for this page. The page is not built. Run the page again.",
     blocking: true,
   },
+  missing: {
+    id: "act:build-page-missing-section",
+    title: "The page leaves out a section",
+    reason: "Each section must have changes, or be listed as not built with a reason. The page is not built. Run the page again.",
+    blocking: true,
+  },
   conflict: {
     id: "act:build-page-section-conflict",
     title: "The page puts a section in more than one place",

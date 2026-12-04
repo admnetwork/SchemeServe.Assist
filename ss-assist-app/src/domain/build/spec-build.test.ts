@@ -126,6 +126,14 @@ describe("checkPageSections", () => {
     expect(checkPageSections(reply, SECTIONS)).toEqual([
       { kind: "unknown", place: "operation", index: 1 },
       { kind: "unknown", place: "not-built", index: 0 },
+      { kind: "missing", sectionId: "section-3" },
+    ]);
+  });
+
+  it("finds each section that has no operation and no not-built item", () => {
+    expect(checkPageSections({ operations: [], notBuilt: [] }, SECTIONS)).toEqual([
+      { kind: "missing", sectionId: "section-2" },
+      { kind: "missing", sectionId: "section-3" },
     ]);
   });
 
@@ -193,6 +201,12 @@ describe("specNameIndex", () => {
     expect(new Set(index.formNames).size).toBe(index.formNames.length);
   });
 
+  it("leaves out a page with a blank id, because no operation can name it", () => {
+    const set = validSet();
+    set.questionPages[0] = { ...set.questionPages[0]!, questionPageId: " " };
+    expect(specNameIndex(set).pages.map((page) => page.id)).toEqual(["PageCalculation", "PageUnderwriting"]);
+  });
+
   it("holds no question text and no option value", () => {
     const set = validSet();
     const text = JSON.stringify(specNameIndex(set));
@@ -241,14 +255,29 @@ describe("buildPage", () => {
     expect(set).toEqual(copy);
   });
 
-  it("records a not-built section with its reason, and a section with no result as failed", () => {
-    const reply: PageReply = { operations: [], notBuilt: [{ sectionId: "section-2", reason: "The section is a change history." }] };
+  it("records a not-built section with its reason", () => {
+    const reply: PageReply = { operations: [OPERATIONS[0]!], notBuilt: [{ sectionId: "section-3", reason: "The section is a change history." }] };
     const result = buildPage(validSet(), SECTIONS, reply);
     expect(result.ok).toBe(true);
     expect(result.sections).toEqual([
-      { sectionId: "section-2", state: "not-built", reason: "The section is a change history." },
-      { sectionId: "section-3", state: "failed", reason: "nothing-built" },
+      { sectionId: "section-2", state: "built", items: [{ sectionId: "section-2", kind: "page", pageId: "PageProperty" }] },
+      { sectionId: "section-3", state: "not-built", reason: "The section is a change history." },
     ]);
+  });
+
+  it("fails the page, so that it can run again, when a section has no operation and no not-built item", () => {
+    const set = validSet();
+    const empty = buildPage(set, SECTIONS, { operations: [], notBuilt: [] });
+    expect(empty).toEqual({
+      ok: false,
+      set,
+      failure: { kind: "reply-problems", problems: [{ kind: "missing", sectionId: "section-2" }, { kind: "missing", sectionId: "section-3" }] },
+      sections: SECTIONS.map((sectionId) => ({ sectionId, state: "failed", reason: "reply-problems" })),
+    });
+    const partial = buildPage(set, SECTIONS, { operations: [], notBuilt: [{ sectionId: "section-2", reason: "Notes." }] });
+    expect(partial.ok).toBe(false);
+    if (partial.ok) return;
+    expect(partial.failure).toEqual({ kind: "reply-problems", problems: [{ kind: "missing", sectionId: "section-3" }] });
   });
 
   it("fails the page, and keeps the set from before the page, when an operation does not apply", () => {
@@ -268,7 +297,10 @@ describe("buildPage", () => {
   });
 
   it("fails the page for a multi-row question, which no slice 2 operation can build", () => {
-    const reply: PageReply = { operations: [OPERATIONS[0]!, { sectionId: "section-2", change: addQuestion("Occupants", null, "MultiPage") }], notBuilt: [] };
+    const reply: PageReply = {
+      operations: [OPERATIONS[0]!, { sectionId: "section-2", change: addQuestion("Occupants", null, "MultiPage") }],
+      notBuilt: [{ sectionId: "section-3", reason: "Notes." }],
+    };
     const result = buildPage(validSet(), SECTIONS, reply);
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -280,7 +312,14 @@ describe("buildPage", () => {
     const result = buildPage(validSet(), SECTIONS, reply);
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.failure).toEqual({ kind: "reply-problems", problems: [{ kind: "unknown", place: "operation", index: 0 }] });
+    expect(result.failure).toEqual({
+      kind: "reply-problems",
+      problems: [
+        { kind: "unknown", place: "operation", index: 0 },
+        { kind: "missing", sectionId: "section-2" },
+        { kind: "missing", sectionId: "section-3" },
+      ],
+    });
   });
 
   it("fails the page when a fail check finds a new problem after the apply", () => {
@@ -303,6 +342,32 @@ describe("buildPage", () => {
     const always: Check = { id: "always", level: "fail", source: "A synthetic check", title: "Always fails", run: () => failed([{ target: "ShopName", message: "Found." }]) };
     const warn: Check = { id: "warn", level: "warn", source: "A synthetic check", title: "A note", run: ({ nameIndex }) => (nameIndex.byName.has("WallType") ? failed([{ target: "WallType", message: "Found." }]) : passed()) };
     expect(buildPage(validSet(), SECTIONS, REPLY, { checks: [always, warn] }).ok).toBe(true);
+  });
+
+  it("does not fail the page when a page moves the path of a problem that the set had before the page", () => {
+    // The finding names the place of the calculation page. The new page comes before it, so its path changes.
+    const pathCheck: Check = {
+      id: "path-check",
+      level: "fail",
+      source: "A synthetic check",
+      title: "A path target",
+      run: ({ set }) => failed([{ target: `questionPages[${set.questionPages.findIndex((page) => page.questionPageId === "PageCalculation")}].pageTitle`, message: "Found." }]),
+    };
+    expect(buildPage(validSet(), SECTIONS, REPLY, { checks: [pathCheck] }).ok).toBe(true);
+  });
+
+  it("fails the page when a check with a path target finds more problems after the page", () => {
+    const perPage: Check = {
+      id: "per-page",
+      level: "fail",
+      source: "A synthetic check",
+      title: "One finding for each page",
+      run: ({ set }) => failed(set.questionPages.map((_page, index) => ({ target: `questionPages[${index}].pageTitle`, message: "Found." }))),
+    };
+    const result = buildPage(validSet(), SECTIONS, REPLY, { checks: [perPage] });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.failure).toEqual({ kind: "check-failed", checkIds: ["per-page"] });
   });
 
   it("runs the slice 1 checks by default", () => {
@@ -344,18 +409,29 @@ describe("startBuild and recordPage", () => {
 
   it("keeps the result of the other pages when a page fails or times out", () => {
     let build = startBuild(validSet(), 3);
-    build = recordPage(build, 0, buildPage(build.set, SECTIONS, REPLY));
-    build = recordPage(build, 1, failedPage(build.set, ["section-4"], { kind: "call-failed", error: "unavailable" }));
-    build = recordPage(build, 2, buildPage(build.set, ["section-5"], third));
+    build = recordPage(build, 0, SECTIONS, { reply: REPLY });
+    build = recordPage(build, 1, ["section-4"], { failure: { kind: "call-failed", error: "unavailable" } });
+    build = recordPage(build, 2, ["section-5"], { reply: third });
     expect(build.pages.map((page) => page?.ok)).toEqual([true, false, true]);
     expect(build.set.questionPages.map((page) => page.questionPageId)).toEqual(["Page1", "PageProperty", "PageClaims", "PageCalculation", "PageUnderwriting"]);
     expect(pageOf(build.set, "PageProperty")?.questions.map((question) => question.formName)).toEqual(["YearBuilt", "WallType"]);
 
     // A run again of the failed page applies to the set of the other pages.
-    build = recordPage(build, 1, buildPage(build.set, ["section-4"], second));
+    build = recordPage(build, 1, ["section-4"], { reply: second });
     expect(build.pages.map((page) => page?.ok)).toEqual([true, true, true]);
     expect(pageOf(build.set, "PageCover")).toBeDefined();
     expect(pageOf(build.set, "PageClaims")).toBeDefined();
+  });
+
+  it("applies each outcome to the set of the build, so a failure that comes late never undoes the pages built before it", () => {
+    const start = startBuild(validSet(), 2);
+    // The call of page 2 starts before page 1 is built, and its failure comes after.
+    const built = recordPage(start, 0, SECTIONS, { reply: REPLY });
+    const late = recordPage(built, 1, ["section-4"], { failure: { kind: "call-failed", error: "unavailable" } });
+    expect(late.set).toBe(built.set);
+    expect(pageOf(late.set, "PageProperty")).toBeDefined();
+    expect(late.pages[0]?.set).toBe(built.set);
+    expect(late.pages[1]).toEqual({ ok: false, set: built.set, failure: { kind: "call-failed", error: "unavailable" }, sections: [{ sectionId: "section-4", state: "failed", reason: "call-failed" }] });
   });
 
   it("starts with no page result", () => {
@@ -364,13 +440,13 @@ describe("startBuild and recordPage", () => {
 
   it("keeps a built page, and does not take a second result for it", () => {
     let build = startBuild(validSet(), 1);
-    build = recordPage(build, 0, buildPage(build.set, SECTIONS, REPLY));
-    const again = recordPage(build, 0, buildPage(build.set, ["section-4"], second));
+    build = recordPage(build, 0, SECTIONS, { reply: REPLY });
+    const again = recordPage(build, 0, ["section-4"], { reply: second });
     expect(again).toBe(build);
   });
 
   it("refuses a page index outside the plan", () => {
     const build = startBuild(validSet(), 1);
-    expect(() => recordPage(build, 1, failedPage(build.set, SECTIONS, { kind: "unreadable" }))).toThrow();
+    expect(() => recordPage(build, 1, SECTIONS, { failure: { kind: "unreadable" } })).toThrow();
   });
 });

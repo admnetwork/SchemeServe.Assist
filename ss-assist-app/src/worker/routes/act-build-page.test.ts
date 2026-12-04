@@ -128,7 +128,7 @@ describe("POST /apps/assist/api/act, task build-page", () => {
   });
 
   it("gives a failed page for an operation with a section id that is not of the page, and puts no model id in the body", async () => {
-    const { env } = makeEnv([reply({ operations: [{ sectionId: "Section 77", ...ADD_PAGE }], notBuilt: [] })]);
+    const { env } = makeEnv([reply({ operations: [{ sectionId: "Section 77", ...ADD_PAGE }, ...REPLY.operations], notBuilt: REPLY.notBuilt })]);
     const { status, result } = await build(env);
     expect(status).toBe(200);
     expect(result.reply).toBeNull();
@@ -138,11 +138,23 @@ describe("POST /apps/assist/api/act, task build-page", () => {
   });
 
   it("gives a failed page for a section that has operations and is also not built", async () => {
-    const { env } = makeEnv([reply({ ...REPLY, notBuilt: [{ sectionId: "section-2", reason: "Notes." }] })]);
+    const { env } = makeEnv([reply({ ...REPLY, notBuilt: [...REPLY.notBuilt, { sectionId: "section-2", reason: "Notes." }] })]);
     const { result } = await build(env);
     expect(result.reply).toBeNull();
     expect(result.problems).toEqual([{ kind: "conflict", sectionId: "section-2" }]);
     expect(result.issues.map((issue) => issue.id)).toEqual(["act:build-page-section-conflict"]);
+  });
+
+  it("gives a failed page for a reply that builds nothing and gives no reason, so that the page can run again", async () => {
+    const { env } = makeEnv([reply({ operations: [], notBuilt: [] })]);
+    const { status, result } = await build(env);
+    expect(status).toBe(200);
+    expect(result.reply).toBeNull();
+    expect(result.problems).toEqual([
+      { kind: "missing", sectionId: "section-2" },
+      { kind: "missing", sectionId: "section-3" },
+    ]);
+    expect(result.issues).toEqual([{ id: "act:build-page-missing-section", title: expect.any(String), reason: expect.any(String), blocking: true }]);
   });
 
   it.each([

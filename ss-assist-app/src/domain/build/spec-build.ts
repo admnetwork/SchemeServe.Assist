@@ -4,6 +4,7 @@ import { ONE_CHANGE_SCHEMA } from "../change/one-change-schema";
 import { ALL_CHECKS, runChecks } from "../checks/run-checks";
 import type { Check, CheckResult } from "../checks/types";
 import { isMultiRow, loadOrDiscountType } from "../question-set/control-types";
+import { isBlank } from "../question-set/blank";
 import { buildNameIndex } from "../question-set/names";
 import type { ParseIssue } from "../question-set/parse";
 import type { QuestionSet } from "../question-set/types";
@@ -35,7 +36,11 @@ export type PageReply = { operations: PageOperation[]; notBuilt: NotBuiltSection
 // model that is not a section id.
 // - unknown: the operation or the not-built item at index, from 0, has an id that is not a section of the page.
 // - conflict: the section has operations and is also not built, or is not built twice.
-export type PageReplyProblem = { kind: "unknown"; place: "operation" | "not-built"; index: number } | { kind: "conflict"; sectionId: string };
+// - missing: the section has no operation and no not-built item. Each section must be built or have a reason.
+export type PageReplyProblem =
+  | { kind: "unknown"; place: "operation" | "not-built"; index: number }
+  | { kind: "conflict"; sectionId: string }
+  | { kind: "missing"; sectionId: string };
 
 // The name index that the model sees: the pages of the set so far, and its form names. It holds no question text, no
 // option, and no rule.
@@ -57,12 +62,11 @@ export type PageFailure =
   | { kind: "not-applied"; index: number; problems: ApplyProblem[] }
   | { kind: "check-failed"; checkIds: string[] };
 
-// The result of one section of a page. A section of a failed page has the kind of the page failure as its reason. A
-// section of a built page with no operation and no not-built item has the reason "nothing-built".
+// The result of one section of a page. A section of a failed page has the kind of the page failure as its reason.
 export type SectionOutcome =
   | { sectionId: string; state: "built"; items: BuiltItem[] }
   | { sectionId: string; state: "not-built"; reason: string }
-  | { sectionId: string; state: "failed"; reason: PageFailure["kind"] | "nothing-built" };
+  | { sectionId: string; state: "failed"; reason: PageFailure["kind"] };
 
 // The result of one page. set is the set after the page, or the set before the page when the page failed.
 export type PageResult =
@@ -219,8 +223,8 @@ export function parsePageReply(value: unknown): { ok: true; reply: PageReply } |
 }
 
 // The problems of a reply against the section ids of the page: unknown ids in reply order, operations first, then the
-// conflicts in the order of sectionIds. A section with no operation and no not-built item is not a problem of the
-// reply. buildPage records it as failed with the reason "nothing-built".
+// conflicts and then the missing sections, each in the order of sectionIds. An empty list means that each section of
+// the page has operations or exactly one not-built item, and the reply names no other section.
 export function checkPageSections(reply: PageReply, sectionIds: readonly string[]): PageReplyProblem[] {
   const known = new Set(sectionIds);
   const problems: PageReplyProblem[] = [];
@@ -235,15 +239,18 @@ export function checkPageSections(reply: PageReply, sectionIds: readonly string[
     const count = reply.notBuilt.filter((item) => item.sectionId === sectionId).length;
     if (count > 1 || (count === 1 && built.has(sectionId))) problems.push({ kind: "conflict", sectionId });
   }
+  for (const sectionId of sectionIds) {
+    if (!built.has(sectionId) && !reply.notBuilt.some((item) => item.sectionId === sectionId)) problems.push({ kind: "missing", sectionId });
+  }
   return problems;
 }
 
-// The name index of the set so far. A page with no id is left out, because no operation can name it. A page with no
+// The name index of the set so far. A page with no id or a blank id is left out, because no operation can name it. A page with no
 // title has an empty title. The form names are every name that Core checks at save: the question names, the column
 // names, the names that Core generates, and the names of the calculation page that Core adds. Each name is once.
 export function specNameIndex(set: QuestionSet): SpecNameIndex {
   const pages = set.questionPages.flatMap((page) =>
-    page.questionPageId === null ? [] : [{ id: page.questionPageId, title: page.pageTitle ?? "", postQuote: page.isPostQuote }],
+    page.questionPageId === null || isBlank(page.questionPageId) ? [] : [{ id: page.questionPageId, title: page.pageTitle ?? "", postQuote: page.isPostQuote }],
   );
   const index = buildNameIndex(set);
   const formNames = [...new Set([...index.entries, ...index.addedByCore].map((entry) => entry.name))];
@@ -267,32 +274,48 @@ function checksOf(set: QuestionSet, options: BuildPageOptions): CheckResult[] {
   return runChecks(input, options.checks ?? ALL_CHECKS);
 }
 
-// The ids of the fail checks that find a problem after the page that they did not find before it. A finding is the
-// same when its check and its target are the same. A repeated finding counts each time.
-function newFailures(before: readonly CheckResult[], after: readonly CheckResult[]): string[] {
-  const counts = new Map<string, number>();
-  const key = (id: string, target: string): string => JSON.stringify([id, target]);
-  for (const result of before) {
-    if (result.level !== "fail" || result.state !== "failed") continue;
-    for (const finding of result.findings) counts.set(key(result.id, finding.target), (counts.get(key(result.id, finding.target)) ?? 0) + 1);
+// A target that is a path in the set, such as "questionPages[2].questions[0].formName" (required-fields). A new page
+// before that place changes the path of a problem that the set had before the page.
+function isPathTarget(target: string): boolean {
+  return target.includes("[");
+}
+
+// The findings of the fail checks that failed, by check id.
+function failFindings(results: readonly CheckResult[]): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  for (const result of results) {
+    if (result.level === "fail" && result.state === "failed") found.set(result.id, result.findings.map((finding) => finding.target));
   }
+  return found;
+}
+
+// The ids of the fail checks that find a problem after the page that they did not find before it, in the order of the
+// results after the page. A finding is the same when its check and its target are the same, and a repeated finding
+// counts each time. When a check had a finding with a path target before the page, a page can move that path, so the
+// check is compared by its count of findings only. A page only adds, so a count that goes up means a new problem.
+function newFailures(before: readonly CheckResult[], after: readonly CheckResult[]): string[] {
+  const was = failFindings(before);
   const ids: string[] = [];
-  for (const result of after) {
-    if (result.level !== "fail" || result.state !== "failed") continue;
-    let found = false;
-    for (const finding of result.findings) {
-      const k = key(result.id, finding.target);
-      const left = counts.get(k) ?? 0;
-      if (left > 0) counts.set(k, left - 1);
-      else found = true;
+  for (const [id, targets] of failFindings(after)) {
+    const old = was.get(id) ?? [];
+    if (old.some(isPathTarget)) {
+      if (targets.length > old.length) ids.push(id);
+      continue;
     }
-    if (found) ids.push(result.id);
+    const left = new Map<string, number>();
+    for (const target of old) left.set(target, (left.get(target) ?? 0) + 1);
+    const added = targets.some((target) => {
+      const count = left.get(target) ?? 0;
+      left.set(target, count - 1);
+      return count <= 0;
+    });
+    if (added) ids.push(id);
   }
   return ids;
 }
 
 // The result of a page that failed: the set from before the page, and each section of the page failed with the kind
-// of the failure as its reason.
+// of the failure as its reason. The browser uses recordPage, which calls this function on the set of the build.
 export function failedPage(set: QuestionSet, sectionIds: readonly string[], failure: PageFailure): PageResult {
   return { ok: false, set, failure, sections: sectionIds.map((sectionId) => ({ sectionId, state: "failed", reason: failure.kind })) };
 }
@@ -300,7 +323,7 @@ export function failedPage(set: QuestionSet, sectionIds: readonly string[], fail
 // Apply the reply of one page to a copy of the set. sectionIds are the ids of the page's sections, in plan order. The
 // page fails, and the set stays as it was, when the reply has a section problem, when an operation does not apply, or
 // when a fail check finds a problem that the set did not have before the page. A warn check never fails a page. It
-// never changes the input.
+// never changes the input. The browser uses recordPage, which calls this function on the set of the build.
 export function buildPage(set: QuestionSet, sectionIds: readonly string[], reply: PageReply, options: BuildPageOptions = {}): PageResult {
   const problems = checkPageSections(reply, sectionIds);
   if (problems.length > 0) return failedPage(set, sectionIds, { kind: "reply-problems", problems });
@@ -313,12 +336,12 @@ export function buildPage(set: QuestionSet, sectionIds: readonly string[], reply
   const checks = checksOf(current, options);
   const checkIds = newFailures(checksOf(set, options), checks);
   if (checkIds.length > 0) return failedPage(set, sectionIds, { kind: "check-failed", checkIds });
+  // checkPageSections found no missing section, so each section has items or one not-built item.
   const sections = sectionIds.map((sectionId): SectionOutcome => {
     const items = reply.operations.filter((operation) => operation.sectionId === sectionId).map(itemOf);
     if (items.length > 0) return { sectionId, state: "built", items };
-    const notBuilt = reply.notBuilt.find((item) => item.sectionId === sectionId);
-    if (notBuilt !== undefined) return { sectionId, state: "not-built", reason: notBuilt.reason };
-    return { sectionId, state: "failed", reason: "nothing-built" };
+    const reason = reply.notBuilt.find((item) => item.sectionId === sectionId)?.reason ?? "";
+    return { sectionId, state: "not-built", reason };
   });
   return { ok: true, set: current, sections, checks };
 }
@@ -328,12 +351,17 @@ export function startBuild(set: QuestionSet, pageCount: number): SpecBuild {
   return { set, pages: Array.from({ length: pageCount }, () => null) };
 }
 
-// Record the result of the page at pageIndex, from 0. The set of the build becomes the set of the result, so the result
-// must come from buildPage or failedPage on the set of the build. A failed page keeps the set, so the other pages keep
-// their result. A page that is built keeps its result: a second result gives the same build back.
-export function recordPage(build: SpecBuild, pageIndex: number, result: PageResult): SpecBuild {
+// What the page call gave: the parsed reply of the act route, or the failure of the call.
+export type PageOutcome = { reply: PageReply } | { failure: PageFailure };
+
+// Record the outcome of the page at pageIndex, from 0. sectionIds are the ids of the page's sections. The function
+// applies the outcome to the set of the build itself, with buildPage or failedPage, so no caller can give a set from
+// an earlier state. A failed page keeps the set, so the other pages keep their result. A page that is built keeps its
+// result: a second outcome gives the same build back.
+export function recordPage(build: SpecBuild, pageIndex: number, sectionIds: readonly string[], outcome: PageOutcome, options: BuildPageOptions = {}): SpecBuild {
   if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= build.pages.length) throw new Error("The page is not in the plan.");
   if (build.pages[pageIndex]?.ok === true) return build;
+  const result = "reply" in outcome ? buildPage(build.set, sectionIds, outcome.reply, options) : failedPage(build.set, sectionIds, outcome.failure);
   const pages = [...build.pages];
   pages[pageIndex] = result;
   return { set: result.set, pages };
