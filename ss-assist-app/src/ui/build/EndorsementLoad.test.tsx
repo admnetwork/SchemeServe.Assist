@@ -12,7 +12,11 @@ const INSURER_A = 731_551;
 const INSURER_B = 731_552;
 
 const TARGET: LoadTarget = {
-  identifiers: ["OLD01", "SYN01A", "SYN01M"],
+  library: [
+    { identifier: "OLD01", insurerId: 0 },
+    { identifier: "SYN01A", insurerId: INSURER_A },
+    { identifier: "SYN01M", insurerId: INSURER_A },
+  ],
   insurers: [
     { id: INSURER_A, name: "Synth Mutual" },
     { id: INSURER_B, name: "Example Re" },

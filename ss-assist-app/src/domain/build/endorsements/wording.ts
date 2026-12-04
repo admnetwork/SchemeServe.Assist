@@ -4,12 +4,13 @@ import { tagsOf } from "./tag";
 // The repo has no HTML sanitiser, and the plan allows no new dependency. So the UI never renders the HTML of a file as
 // HTML. This module turns the body into a tree of the allowed tags and plain text, and the UI makes a React element for
 // each node. React escapes the text.
-// - The allowed tags are the tags that the converter writes as Markdown: p, br, strong, b, em, ol, ul, and li.
+// - The allowed tags are the tags that the converter writes as Markdown: p, br, strong, b, em, ol, ul, and li. Also
+//   div and span, which the real bodies use, with no attribute.
 // - The allowed attributes are type and start on ol, and value on li, with valid values only.
 // - Each other tag and attribute is dropped. The text inside it stays as text.
 // The exact HTML that the write saves shows beside the view as text.
 
-export const WORDING_TAGS = ["p", "br", "strong", "b", "em", "ol", "ul", "li"] as const;
+export const WORDING_TAGS = ["p", "br", "strong", "b", "em", "ol", "ul", "li", "div", "span"] as const;
 export type WordingTag = (typeof WORDING_TAGS)[number];
 
 export type WordingAttributes = { type?: "1" | "a" | "A" | "i" | "I"; start?: number; value?: number };

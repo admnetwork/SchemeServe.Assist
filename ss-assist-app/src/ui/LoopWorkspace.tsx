@@ -239,12 +239,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const importShown = loop.view.kind === "import";
   // The endorsement load of the open scheme (slice 11 Task 3). It reads with GET only. The file and the reads stay in
   // its React state, and go when the person leaves the view.
-  const endorsementLoader = useEndorsementLoad({ session, fetch, onSessionEnded });
+  // Its reads go through the read queue of the bundle export, so one queue paces every read of the open scheme.
+  const endorsementLoader = useEndorsementLoad({ session, queue: exporter.queue, onSessionEnded });
   const clearEndorsementLoad = endorsementLoader.clear;
   const endorsementLoadShown = loop.view.kind === "endorsement-load";
+  const endorsementSchemeId = scheme.subject?.schemeId;
   useEffect(() => {
     if (!endorsementLoadShown) clearEndorsementLoad();
   }, [endorsementLoadShown, clearEndorsementLoad]);
+  // A change of the open scheme drops the load of the last scheme.
+  useEffect(() => {
+    clearEndorsementLoad();
+  }, [endorsementSchemeId, clearEndorsementLoad]);
   useEffect(() => {
     if (!importShown) {
       clearImport();
@@ -565,22 +571,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           loop.showBuild();
         }
       : undefined;
-  // "Load endorsements" (slice 11 Task 3): an open scheme on dev, labs, or beta. It is off while any run is in progress.
-  const endorsementEntry = endorsementLoadEntry({ environment, readOnly, schemeOpen: scheme.subject !== undefined, busy: compareOff || importOff });
-  const onLoadEndorsements =
-    endorsementEntry === "hidden"
-      ? undefined
-      : () => {
-          if (compareOff || importOff) return;
-          setFinding(false);
-          loop.showEndorsementLoad();
-        };
   // "Start" in the subject bar (slice 7 Task 16). It clears the subject, the open case, and the proposal column, so the
   // start cards show again. The proposals of the session stay. It shows while any of the three is open. It is off as
   // "Import a bundle" is, and also while a request in words, a submission run, or an export read is in progress.
   const ingestRuns = ingest.state.kind === "loading" || ingest.state.kind === "mapping" || ingest.retrying.size > 0;
   const exportReads = scheme.subject !== undefined && exporter.stateFor(scheme.subject.schemeId).status === "reading";
   const startOff = importOff || composerBusy || ingestRuns || exportReads;
+  // "Load endorsements" (slice 11 Task 3): an open scheme on dev, labs, or beta. It shows, but is off, while any run or
+  // a bundle export read is in progress, because the load reads through the queue of the export.
+  const endorsementLoadOff = compareOff || importOff || exportReads;
+  const endorsementEntry = endorsementLoadEntry({ environment, readOnly, schemeOpen: scheme.subject !== undefined, busy: endorsementLoadOff });
+  const onLoadEndorsements =
+    endorsementEntry === "hidden"
+      ? undefined
+      : () => {
+          if (endorsementLoadOff) return;
+          setFinding(false);
+          loop.showEndorsementLoad();
+        };
   const startShown = scheme.subject !== undefined || cases.openCase !== undefined || view.kind !== "empty";
   const onStart = startShown
     ? () => {

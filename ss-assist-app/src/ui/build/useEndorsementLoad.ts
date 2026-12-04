@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient, type ApiFailureKind } from "../../client/api";
-import type { FetchLike } from "../../client/auth";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ApiFailureKind } from "../../client/api";
 import { listSchemeInsurers } from "../../client/insurers";
 import { endorsementLibraryPath, getEndorsementRecords } from "../../client/library";
-import { pacedReads } from "../../client/retry";
+import type { ReadQueue } from "../../client/retry";
 import { StaleSessionError, type Session } from "../../client/session";
 import { readEndorsementFile } from "../../domain/build/endorsements/file";
 import type { EnvironmentName } from "../../domain/environments";
@@ -12,11 +11,11 @@ import { failureReason } from "../text";
 import { ENDORSEMENT_LOAD_TEXT, type EndorsementLoadState } from "./EndorsementLoad";
 
 // The reads of an endorsement load, slice 11 Task 3. The person gives a file. Assist reads the file, then the
-// endorsement library and the insurers of the open scheme, with GET only, through the read queue (retry.ts), as the
-// slice 7 import reads a target. The file, the identifiers, and the insurers stay in React state only. Nothing goes to
+// endorsement library and the insurers of the open scheme, with GET only, through the read queue of the session that
+// the bundle export owns (useExport), so that one queue paces every read of the open scheme. The file, the identifiers, and the insurers stay in React state only. Nothing goes to
 // browser storage or to the Worker. The load sends no write.
 
-type Options = { session: Session; fetch: FetchLike; onSessionEnded: () => void };
+type Options = { session: Session; queue: ReadQueue; onSessionEnded: () => void };
 
 // The largest file that the load reads. An export of a large library is far below this size.
 export const ENDORSEMENT_FILE_MAX_BYTES = 5 * 1024 * 1024;
@@ -32,9 +31,7 @@ async function textOf(file: File): Promise<string> {
 
 type Outcome = EndorsementLoadState | { status: "session-ended" } | { status: "dropped" };
 
-export function useEndorsementLoad({ session, fetch, onSessionEnded }: Options) {
-  const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
-  const queue = useMemo(() => pacedReads(api), [api]);
+export function useEndorsementLoad({ session, queue, onSessionEnded }: Options) {
   // The state belongs to one scheme. A state of another scheme does not show.
   const [state, setState] = useState<{ schemeId: number; value: EndorsementLoadState } | undefined>(undefined);
   const latest = useRef(0);
@@ -82,12 +79,16 @@ export function useEndorsementLoad({ session, fetch, onSessionEnded }: Options) 
       const insurersAt = new Date().toISOString();
       if (!isCurrent()) return { status: "dropped" };
 
-      // Only the identifiers of the library. The titles and the bodies of the scheme are not kept.
-      const identifiers = library.data.items.map((item) => (typeof item.identifier === "string" ? item.identifier : null));
-      const target = { identifiers, insurers: insurers.data.map(({ insurerId, name }) => ({ id: insurerId, name })) };
+      // Only the identifier and the insurer id of each endorsement of the library. The titles and the bodies are not
+      // kept.
+      const libraryItems = library.data.items.map((item) => ({
+        identifier: typeof item.identifier === "string" ? item.identifier : null,
+        insurerId: typeof item.insurerId === "number" ? item.insurerId : null,
+      }));
+      const target = { library: libraryItems, insurers: insurers.data.map(({ insurerId, name }) => ({ id: insurerId, name })) };
       const sources: Source[] = [
         { id: "endorsement-file", name: `Endorsement file ${file.name}`, environment, path: "loaded file", readAt: fileAt, size: { sections: fileRead.sections.length }, note: ENDORSEMENT_LOAD_TEXT.noStorage },
-        { id: "endorsement-library", name: "Endorsement library", environment, path: endorsementLibraryPath(schemeId), readAt: libraryAt, size: { endorsements: identifiers.length }, note: "Identifiers only." },
+        { id: "endorsement-library", name: "Endorsement library", environment, path: endorsementLibraryPath(schemeId), readAt: libraryAt, size: { endorsements: libraryItems.length }, note: "Identifiers and insurer ids only." },
         { id: "endorsement-insurers", name: "Insurers of the scheme", environment, path: `/insurers/?Schemes=${schemeId}`, readAt: insurersAt, size: { insurers: target.insurers.length } },
       ];
       return { status: "ready", loadId, fileName: file.name, read: fileRead, target, sources };

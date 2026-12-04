@@ -11,7 +11,10 @@ const INSURER_B = 731_552;
 const SOURCE_INSURER = 650_001;
 
 const TARGET: LoadTarget = {
-  identifiers: ["OLD01", null],
+  library: [
+    { identifier: "OLD01", insurerId: INSURER_A },
+    { identifier: null, insurerId: 0 },
+  ],
   insurers: [
     { id: INSURER_A, name: "Synth Mutual" },
     { id: INSURER_B, name: "Example Re" },
@@ -60,8 +63,8 @@ describe("reviewLoad", () => {
     expect(result.rows[0].mark).toBe("new");
   });
 
-  it("fails each section of an identifier that the file holds twice", () => {
-    const result = review(file(section("DUP01", "One", "Conditions", "Synth Mutual"), section("DUP01", "Two", "Conditions", "Example Re"), section("NEW03", "Three", "Conditions", "Example Re")));
+  it("fails each section of an identifier and insurer that the file holds twice", () => {
+    const result = review(file(section("DUP01", "One", "Conditions", "Synth Mutual"), section("DUP01", "Two", "Conditions", "Synth Mutual"), section("NEW03", "Three", "Conditions", "Example Re")));
     expect(result.rows.map((row) => row.mark)).toEqual(["duplicate", "duplicate", "new"]);
     expect(result.rows[0].reasons).toEqual([LOAD_TEXT.duplicate("DUP01", 2)]);
     expect(result.coverage.counts.failed).toBe(2);
@@ -70,7 +73,7 @@ describe("reviewLoad", () => {
 
   it("clears a duplicate when the person leaves one of the sections out", () => {
     const edits = new Map([["section-2", { leftOut: "Second copy." }]]);
-    const result = review(file(section("DUP01", "One", "Conditions", "Synth Mutual"), section("DUP01", "Two", "Conditions", "Example Re")), TARGET, edits);
+    const result = review(file(section("DUP01", "One", "Conditions", "Synth Mutual"), section("DUP01", "Two", "Conditions", "Synth Mutual")), TARGET, edits);
     expect(result.rows.map((row) => [row.mark, row.state])).toEqual([
       ["new", "built"],
       ["left-out", "not-built"],
@@ -79,9 +82,51 @@ describe("reviewLoad", () => {
     expect(result.ready).toBe(true);
   });
 
-  it("does not fail a duplicate of an identifier that exists on the scheme", () => {
-    const result = review(file(section("OLD01", "One", "Conditions", "Synth Mutual"), section("OLD01", "Two", "Conditions", "Example Re")));
+  it("does not fail a duplicate of an endorsement that exists on the scheme", () => {
+    const result = review(file(section("OLD01", "One", "Conditions", "Synth Mutual"), section("OLD01", "Two", "Conditions", "Synth Mutual")));
     expect(result.rows.map((row) => row.mark)).toEqual(["exists", "exists"]);
+  });
+
+  it("keys exists by the identifier and the insurer: the same code for another insurer is new", () => {
+    const result = review(file(section("OLD01", "One", "Conditions", "Synth Mutual"), section("OLD01", "Two", "Conditions", "Example Re"), section("OLD01", "Three", "Conditions", "Any insurer")));
+    expect(result.rows.map((row) => row.mark)).toEqual(["exists", "new", "new"]);
+    expect(result.toCreate.map((item) => item.insurerId)).toEqual([INSURER_B, 0]);
+  });
+
+  it("loads a panel export with one code for two insurers into a new scheme with no duplicate", () => {
+    const empty: LoadTarget = { ...TARGET, library: [] };
+    const result = review(file(section("PAN01", "Panel wording", "Conditions", "Synth Mutual"), section("PAN01", "Panel wording", "Conditions", "Example Re")), empty);
+    expect(result.rows.map((row) => [row.mark, row.state])).toEqual([
+      ["new", "built"],
+      ["new", "built"],
+    ]);
+    expect(result.toCreate.map((item) => [item.identifier, item.insurerId])).toEqual([
+      ["PAN01", INSURER_A],
+      ["PAN01", INSURER_B],
+    ]);
+    expect(result.ready).toBe(true);
+  });
+
+  it("keys a duplicate by the insurer that the person chose", () => {
+    const empty: LoadTarget = { ...TARGET, library: [] };
+    const text = file(section("PAN01", "One", "Conditions", "Synth Mutual"), section("PAN01", "Two", "Conditions", "Example Re"));
+    const result = review(text, empty, new Map([["section-2", { insurerId: INSURER_A }]]));
+    expect(result.rows.map((row) => row.mark)).toEqual(["duplicate", "duplicate"]);
+    const exists = review(file(section("OLD01", "One", "Conditions", "Example Re")), TARGET, new Map([["section-1", { insurerId: INSURER_A }]]));
+    expect(exists.rows[0].mark).toBe("exists");
+  });
+
+  it("trims an edited identifier and title, so an exists row edited with a space stays exists", () => {
+    const text = file(section("OLD01", "Old one", "Conditions", "Synth Mutual"));
+    const result = review(text, TARGET, new Map([["section-1", { identifier: "OLD01 " }]]));
+    expect(result.rows[0].mark).toBe("exists");
+    const titled = review(file(section("NEW01", "One", "Conditions", "Synth Mutual")), TARGET, new Map([["section-1", { identifier: " NEW09 ", title: "  New title " }]]));
+    expect(titled.toCreate[0]).toMatchObject({ identifier: "NEW09", title: "New title" });
+  });
+
+  it("keeps the spaces of a title from the file", () => {
+    const result = review(file(section("NEW01", " Spaced title ", "Conditions", "Synth Mutual")));
+    expect(result.toCreate[0].title).toBe(" Spaced title ");
   });
 
   it("fails an insurer name that no insurer of the scheme has, and a name in another case", () => {
@@ -167,7 +212,10 @@ describe("reviewLoad", () => {
   });
 
   it("warns on an automatic endorsement with no manual twin, where the scheme uses twins", () => {
-    const withPair: LoadTarget = { ...TARGET, identifiers: ["SYN01A", "SYN01M"] };
+    const withPair: LoadTarget = { ...TARGET, library: [
+      { identifier: "SYN01A", insurerId: 0 },
+      { identifier: "SYN01M", insurerId: 0 },
+    ] };
     const result = review(file(section("SYN02A", "Auto", "Conditions", "Synth Mutual"), section("SYN03A", "Auto", "Conditions", "Synth Mutual"), section("SYN03M", "Manual", "Conditions", "Synth Mutual")), withPair);
     expect(result.rows.map((row) => row.warnings)).toEqual([[LOAD_TEXT.noTwin("SYN02A", "SYN02M")], [], []]);
     // A warning does not block.

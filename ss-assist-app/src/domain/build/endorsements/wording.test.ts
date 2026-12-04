@@ -50,6 +50,12 @@ describe("wordingNodes", () => {
     ]);
   });
 
+  it("keeps div and span with no attribute", () => {
+    expect(wordingNodes('<div class="x" style="color:red"><span style="font-weight:bold" onclick="y()">Text</span></div>')).toEqual([
+      { kind: "element", tag: "div", attributes: {}, children: [{ kind: "element", tag: "span", attributes: {}, children: [text("Text")] }] },
+    ]);
+  });
+
   it("skips comments", () => {
     expect(wordingNodes("a<!-- hidden -->b")).toEqual([text("a"), text("b")]);
   });

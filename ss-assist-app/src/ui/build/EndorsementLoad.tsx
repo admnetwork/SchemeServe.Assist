@@ -210,13 +210,13 @@ function Row({ number, row, insurers, edit, onEdit }: RowProps) {
         {insurer !== undefined && <span className="mapping-row__source">{insurer}</span>}
         {row.edited && <span className="mapping-row__source">{ENDORSEMENT_LOAD_TEXT.edited}</span>}
       </div>
-      {row.reasons.map((reason) => (
-        <p key={reason} className="import-problem__detail">
+      {row.reasons.map((reason, index) => (
+        <p key={index} className="import-problem__detail">
           {reason}
         </p>
       ))}
-      {row.warnings.map((warning) => (
-        <p key={warning} className="export-panel__flag export-panel__flag--warning">
+      {row.warnings.map((warning, index) => (
+        <p key={index} className="export-panel__flag export-panel__flag--warning">
           {warning}
         </p>
       ))}
@@ -269,8 +269,8 @@ function Review({ read, target }: { read: ReadEndorsementFile; target: LoadTarge
   const { coverage } = review;
   return (
     <section className="export-card" aria-label="Endorsements of the file">
-      {review.problems.map((problem) => (
-        <p key={problem} className="export-panel__flag export-panel__flag--warning">
+      {review.problems.map((problem, index) => (
+        <p key={index} className="export-panel__flag export-panel__flag--warning">
           {problem}
         </p>
       ))}

@@ -7,20 +7,26 @@ import { ANY_INSURER, checkIdentifier, checkTitle, parseType, READ_TEXT, type En
 //
 // Each section of the file is one unit. Each unit gets one state for coverage (coverage.ts):
 // - built: the section is new, and the write of Task 4 creates it.
-// - not built: the scheme already holds the identifier, or the person left the section out with a reason.
-// - failed: the section is unreadable, an edit of the person is not valid, the identifier is on more than one section
-//   of the file, or the insurer does not map to one insurer of the scheme.
+// - not built: the scheme already holds the identifier for the same insurer, or the person left the section out with
+//   a reason.
+// - failed: the section is unreadable, an edit of the person is not valid, the same identifier and insurer are on more
+//   than one row to create, or the insurer does not map to one insurer of the scheme.
 // A failed unit blocks the write until the person fixes it or leaves it out.
 //
 // The insurer of a section is a name. It maps only to an insurer of the target scheme, by exact name. "Any insurer"
 // maps to 0. So each endorsement to create holds target ids only. The identifier compare is exact, as the lost-save
 // guard of the slice 7 import steps compare it (src/ui/bundle/import-steps.ts).
+//
+// The key of a row is its identifier and its target insurer id (Nic, 2026-12-04), as in that guard. One code can have a
+// row for each insurer of a panel scheme. The insurer id is the mapped id, or the id that the person chose.
+// An edited identifier or title is trimmed. The file read keeps the spaces of a title on purpose, for the round trip.
 
 export type TargetInsurer = { id: number; name: string };
 
-// The target of the load, from the reads of this session: the identifiers of the scheme's endorsement library, and
-// the insurers of the scheme.
-export type LoadTarget = { identifiers: readonly (string | null)[]; insurers: readonly TargetInsurer[] };
+// The target of the load, from the reads of this session: the identifier and the insurer id of each endorsement of the
+// scheme's library, and the insurers of the scheme.
+export type LibraryKey = { identifier: string | null; insurerId: number | null };
+export type LoadTarget = { library: readonly LibraryKey[]; insurers: readonly TargetInsurer[] };
 
 // The edits of the person on one row. `leftOut` holds the reason to leave the row out.
 export type RowEdit = { identifier?: string; title?: string; type?: string; insurerId?: number; leftOut?: string };
@@ -57,10 +63,11 @@ export type LoadReview = {
 };
 
 export const LOAD_TEXT = {
-  exists: "The scheme already has an endorsement with this identifier. Assist does not change an endorsement that exists.",
+  exists: "The scheme already has an endorsement with this identifier for this insurer. Assist does not change an endorsement that exists.",
   leftOut: (reason: string) => `Left out: ${reason}`,
   noLeaveReason: "Give a reason to leave this row out.",
-  duplicate: (identifier: string, count: number) => `The identifier ${identifier} is on ${count} sections of the file. Change it, or leave a section out.`,
+  duplicate: (identifier: string, count: number) =>
+    `The identifier ${identifier} is on ${count} sections of the file for the same insurer. Change one, or leave a section out.`,
   unknownInsurer: (name: string) => `The scheme has no insurer named "${name}". Choose an insurer of the scheme.`,
   twoInsurers: (name: string, count: number) => `The scheme has ${count} insurers named "${name}". Choose one.`,
   notSchemeInsurer: "The chosen insurer is not an insurer of the scheme.",
@@ -71,6 +78,11 @@ export const LOAD_TEXT = {
 
 export function unitIdOf(index: number): string {
   return `section-${index + 1}`;
+}
+
+// The key of an endorsement: its identifier and its insurer id.
+function keyOf(identifier: string, insurerId: number): string {
+  return JSON.stringify([identifier, insurerId]);
 }
 
 type Draft = Omit<LoadRow, "state" | "mark"> & { mark: RowMark | undefined };
@@ -89,7 +101,8 @@ function stateOf(mark: RowMark): LoadRow["state"] {
 }
 
 export function reviewLoad(file: ReadEndorsementFile, target: LoadTarget, edits: ReadonlyMap<string, RowEdit>): LoadReview {
-  const onScheme = new Set(target.identifiers.filter((identifier): identifier is string => identifier !== null));
+  const onScheme = new Set(target.library.flatMap((item) => (item.identifier === null || item.insurerId === null ? [] : [keyOf(item.identifier, item.insurerId)])));
+  const schemeIdentifiers = target.library.flatMap((item) => (item.identifier === null ? [] : [item.identifier]));
 
   // First pass: the fields after the edits, and each mark that does not depend on the other rows.
   const drafts: Draft[] = file.sections.map((section, index) => {
@@ -106,8 +119,8 @@ export function reviewLoad(file: ReadEndorsementFile, target: LoadTarget, edits:
       const draft: Draft = { unitId, line: section.line, identifier: section.identifier, title: section.title, type: undefined, insurer: undefined, body: undefined, mark: "unreadable", reasons: [section.reason], warnings: [], edited };
       return leave(draft);
     }
-    const identifier = edit.identifier ?? section.identifier;
-    const title = edit.title ?? section.title;
+    const identifier = edit.identifier?.trim() ?? section.identifier;
+    const title = edit.title?.trim() ?? section.title;
     const reasons: string[] = [];
     const identifierProblem = edit.identifier === undefined ? undefined : checkIdentifier(identifier);
     if (identifierProblem) reasons.push(identifierProblem);
@@ -136,27 +149,29 @@ export function reviewLoad(file: ReadEndorsementFile, target: LoadTarget, edits:
     const base: Draft = { unitId, line: section.line, identifier, title, type, insurer, body: section.body, mark: undefined, reasons, warnings, edited };
     if (edit.leftOut !== undefined) return leave(base);
     if (reasons.length > 0) return { ...base, mark: "invalid" };
-    if (onScheme.has(identifier)) return { ...base, mark: "exists", reasons: [LOAD_TEXT.exists] };
-    if (insurerReason !== undefined) return { ...base, mark: "unknown-insurer", reasons: [insurerReason] };
+    if (insurerReason !== undefined || insurer.id === undefined) return { ...base, mark: "unknown-insurer", reasons: insurerReason === undefined ? [] : [insurerReason] };
+    if (onScheme.has(keyOf(identifier, insurer.id))) return { ...base, mark: "exists", reasons: [LOAD_TEXT.exists] };
     return base;
   });
 
-  // Second pass: an identifier on more than one row that still needs a mark. Such a row fails, even when its insurer
-  // also failed, because the person must fix the identifier first.
+  // Second pass: the same identifier and insurer on more than one row to create. Each such row fails.
+  const draftKey = (draft: Draft) => (draft.identifier === undefined || draft.insurer?.id === undefined ? undefined : keyOf(draft.identifier, draft.insurer.id));
   const counts = new Map<string, number>();
   for (const draft of drafts) {
-    if ((draft.mark === undefined || draft.mark === "unknown-insurer") && draft.identifier !== undefined) counts.set(draft.identifier, (counts.get(draft.identifier) ?? 0) + 1);
+    const key = draftKey(draft);
+    if (draft.mark === undefined && key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   const marked = drafts.map((draft): Draft => {
-    if (draft.mark !== undefined && draft.mark !== "unknown-insurer") return draft;
-    const count = draft.identifier === undefined ? 0 : (counts.get(draft.identifier) ?? 0);
+    if (draft.mark !== undefined) return draft;
+    const key = draftKey(draft);
+    const count = key === undefined ? 0 : (counts.get(key) ?? 0);
     if (count > 1 && draft.identifier !== undefined) return { ...draft, mark: "duplicate", reasons: [LOAD_TEXT.duplicate(draft.identifier, count)] };
-    return { ...draft, mark: draft.mark ?? "new" };
+    return { ...draft, mark: "new" };
   });
 
   // Twins: where the scheme or the rows to create hold a pair, each automatic identifier to create needs its manual twin.
   const built = marked.filter((draft) => draft.mark === "new" && draft.identifier !== undefined).map((draft) => draft.identifier as string);
-  const identifiers = new Set([...onScheme, ...built]);
+  const identifiers = new Set([...schemeIdentifiers, ...built]);
   const usesTwins = hasTwinPair(identifiers);
   const rows = marked.map((draft): LoadRow => {
     const mark = draft.mark ?? "new";
