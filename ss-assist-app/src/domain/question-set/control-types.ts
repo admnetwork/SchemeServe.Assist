@@ -102,6 +102,81 @@ export const COMPOSITE_SUFFIXES: Readonly<Partial<Record<ControlType, readonly s
   "Standard.ContactName": ["Title", "Firstname", "Surname"],
 };
 
+// The column types that Core permits in each multi-row type, in Core's order: PermittedTableChildren (QCT:465-483) and
+// PermittedMultiPageChildren (QCT:486-515). Core's save and its checks do not read these lists. Assist refuses a
+// column type change to a type outside the list of the parent type (slice 2a Task 3, review R1). Each type in the
+// TableControl list is also in the MultiPage list.
+export const PERMITTED_TABLE_CHILDREN: readonly ControlType[] = [
+  "DatePicker",
+  "Kilometre",
+  "Metre",
+  "Mile",
+  "Money",
+  "Number",
+  "Percentage",
+  "Postcode",
+  "Text",
+  "TextArea",
+  "TextCapitalized",
+  "YesNo",
+  "YesNoDropDown",
+  "DvlaLookup",
+  "DropDown",
+  "ApiCallback",
+  "EmployersReferenceNumber",
+];
+export const PERMITTED_MULTI_PAGE_CHILDREN: readonly ControlType[] = [
+  "DatePicker",
+  "Kilometre",
+  "Metre",
+  "Mile",
+  "Money",
+  "Number",
+  "Percentage",
+  "Postcode",
+  "Text",
+  "TextArea",
+  "TextCapitalized",
+  "YesNo",
+  "YesNoDropDown",
+  "Address",
+  "ePostcode_Address_Lookup",
+  "Title",
+  "SmallTitle",
+  "DropDown",
+  "CheckBox",
+  "Radio",
+  "Spacer",
+  "Hidden",
+  "DvlaLookup",
+  "DataLookupCascade",
+  "PostcodePerilsData",
+  "ApiCallback",
+  "EmployersReferenceNumber",
+];
+
+// The column types that the multi-row type permits, or undefined for a type that is not multi-row.
+export function permittedChildren(parentType: string | null): readonly ControlType[] | undefined {
+  const type = parseControlType(parentType);
+  if (type === "TableControl") return PERMITTED_TABLE_CHILDREN;
+  if (type === "MultiPage") return PERMITTED_MULTI_PAGE_CHILDREN;
+  return undefined;
+}
+
+// The types that use options: their options are the choices of the person, or Core gives them options. A change to
+// any other type clears the options (Nic, 2026-12-04). Core has no list of these types. Sources:
+// - Radio and DropDown: the quote checks the answer against the options (SchemeServe.QuoteApi/DAL/ValidationData.cs:339-341).
+// - YesNo and YesNoDropDown: the read gives each the options Yes and No (QSA/BLL/QuestionSetSerializerService.cs:589-603).
+// - Client.ContactName and Standard.ContactName: the read gives the default titles as options (SER:605-617).
+// - CheckBox: a tick box list. Nic named it an option type on 2026-12-04.
+export const OPTION_TYPES: readonly ControlType[] = ["Radio", "DropDown", "CheckBox", "YesNo", "YesNoDropDown", "Client.ContactName", "Standard.ContactName"];
+
+// True when the type uses options. An unknown type does not.
+export function usesOptions(value: string | null): boolean {
+  const type = parseControlType(value);
+  return type !== null && OPTION_TYPES.includes(type);
+}
+
 // The types of IsLoadOrDiscount. QCT:150-156.
 // TableLoad and TableDiscount are not in CONTROL_TYPES, because they are not in All.
 export const LOAD_AND_DISCOUNT_TYPES = ["TotalDiscount", "TotalLoad", "TableDiscount", "TableLoad"] as const;

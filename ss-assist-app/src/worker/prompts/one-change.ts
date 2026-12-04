@@ -14,7 +14,9 @@
 //    of the scheme's insurers, then the names of the account's insurers (plan Task 25), then the shortlist of the data
 //    lookups for the request, then the request. For one set, only the shortlist and the request change.
 
+import { LOOKUP_TYPES } from "../../domain/change/lookups";
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
+import { PERMITTED_MULTI_PAGE_CHILDREN, PERMITTED_TABLE_CHILDREN } from "../../domain/question-set/control-types";
 import type { CuratedContext } from "../../domain/change/context";
 import type { ChatMessage } from "../model";
 
@@ -27,6 +29,13 @@ const TASK = [
   "The user message gives the question set, the risk groups, the insurers of the scheme, the insurers of the account, the shortlist of data lookups, and then the request.",
   'In the question set, each question of type TableControl or MultiPage lists its columns in "columns". A column is not a question. Never give the formName of a column where an op asks for the formName of a question.',
 ].join("\n");
+
+// The column types that each parent type permits, with no lookup type, as a list for rule 30 (review R1 of slice 2a
+// Task 3). checkOneChange refuses each other type.
+function columnTypes(types: readonly string[]): string {
+  const lookups: readonly string[] = LOOKUP_TYPES;
+  return types.filter((type) => !lookups.includes(type)).join(", ");
+}
 
 const RULES = [
   "Rules:",
@@ -59,8 +68,8 @@ const RULES = [
   "27. Use only the form names, column form names, page ids, option keys, lookup ids, risk group names, and control types that the set, the risk groups, the lookups, the schema, and the earlier changes in the list give.",
   '28. If the request is not a change to the question set, the risk groups, or the insurers of the scheme, give one change with op "not-scheme-edit" as the only change in the list. Give "reason": "submission" for a request to add, attach, map, or quote from a broker submission. Give "quote" for a new business quote, an adjustment, or a renewal with no submission. Give "case" to find a case, open a case, or change the status of a case. Give "other" for any other request. Never add a page or a question for such a request.',
   '29. "update-column" changes one field of one column: text, helpText, infoText, required, controlType, or one quote-type flag. "formName" is the formName of the TableControl or MultiPage question. "column" is the formName of the column in its "columns". Never use "update-question" for a column.',
-  "30. A column can change its control type to any listed type, but never to a lookup type, a TableControl, a MultiPage, or a load or discount type. Give one change for each column.",
-  "31. When the request asks to change all questions of a kind, change every match, the columns included: give an \"update-question\" for each question and an \"update-column\" for each column that matches.",
+  `30. A column of a TableControl can change its control type only to one of: ${columnTypes(PERMITTED_TABLE_CHILDREN)}. A column of a MultiPage can change its control type only to one of: ${columnTypes(PERMITTED_MULTI_PAGE_CHILDREN)}. Never change a column to a lookup type. Each update-column changes one field of one column. Give a separate change for each column and for each field.`,
+  '31. When the request asks to change all questions of a kind, change every match in the scope of the request, the columns included: give an "update-question" for each question and an "update-column" for each column that matches. A Yes/No question or column is a YesNo or YesNoDropDown, or a Radio or DropDown with exactly the options Yes and No.',
   "32. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 

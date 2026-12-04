@@ -165,8 +165,10 @@ describe("e1PromptHash", () => {
     // reasons, and rule 28: hash 10c094bf…8170, E1 71/71. Slice 2a Task 2 adds the columns of each multi-row question
     // to the curated context (the key only on a multi-row question), and a line in the task that says where the
     // columns are: hash 23e6f77e…d9db, E1 71/71. Slice 2a Task 3 adds the op update-column, rules 29 to 31, and column
-    // form names in rule 27. E1 has not run with this hash yet.
-    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("4a81c8bafdea629ff4fb62daba8f6ef03d67d4dc6372600ac153455c975d8f64");
+    // form names in rule 27: hash 4a81c8ba…8f64, E1 did not run. The Task 3 review adds the column types that each parent
+    // permits (schema and rule 30), one change for each column and field, and the Yes/No shape and the request scope in
+    // rule 31. E1 has not run with this hash yet.
+    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("134edcf28c6cc0728487ae0df7b17f4b7973626ddeacfc5597afa0eef403f386");
   });
 
   it("changes when the insurer list changes", async () => {

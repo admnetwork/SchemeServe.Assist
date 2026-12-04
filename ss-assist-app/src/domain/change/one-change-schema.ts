@@ -1,4 +1,4 @@
-import { CONTROL_TYPES } from "../question-set/control-types";
+import { CONTROL_TYPES, PERMITTED_MULTI_PAGE_CHILDREN } from "../question-set/control-types";
 import { LOOKUP_TYPES } from "./lookups";
 import { NOT_SCHEME_EDIT_REASONS } from "./one-change";
 
@@ -24,6 +24,9 @@ const boolean = { type: "boolean" } as const;
 const lookupTypes: readonly string[] = LOOKUP_TYPES;
 const plainControlType = { type: "string", enum: CONTROL_TYPES.filter((type) => !lookupTypes.includes(type)) } as const;
 const lookupControlType = { type: "string", enum: [...LOOKUP_TYPES] } as const;
+// The column types that Core permits in a MultiPage, with no lookup type. The TableControl list is a part of it, and
+// checkOneChange refuses a type that the parent type does not permit (review R1 of slice 2a Task 3).
+const columnControlType = { type: "string", enum: PERMITTED_MULTI_PAGE_CHILDREN.filter((type) => !lookupTypes.includes(type)) } as const;
 
 function object(properties: Record<string, unknown>, description?: string): Record<string, unknown> {
   return {
@@ -117,8 +120,8 @@ export const ONE_CHANGE_SCHEMA = {
       "Show or skip one column of a TableControl or MultiPage question on one quote type.",
     ),
     object(
-      { op: op("update-column"), formName: name, column: name, field: field("controlType"), value: plainControlType },
-      "Change the control type of one column of a TableControl or MultiPage question to a type that is not a lookup type.",
+      { op: op("update-column"), formName: name, column: name, field: field("controlType"), value: columnControlType },
+      "Change the control type of one column of a TableControl or MultiPage question to a type that the question permits for a column. A TableControl permits fewer types than a MultiPage.",
     ),
     object({ op: op("duplicate"), formName: name, reason: text }, "The request asks for a question that exists. Name it and make no change."),
     object(

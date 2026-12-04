@@ -54,8 +54,8 @@ describe("the rules for update-column", () => {
 
   it("names the fields of a column change and what it cannot do", () => {
     for (const field of ["text", "helpText", "infoText", "required", "controlType"]) expect(rules(), field).toContain(field);
-    expect(rules()).toMatch(/never to a lookup type/i);
-    expect(rules()).toMatch(/every match, the columns included/i);
+    expect(rules()).toMatch(/never change a column to a lookup type/i);
+    expect(rules()).toMatch(/every match in the scope of the request, the columns included/i);
   });
 
   // Review R2 of Task 3.

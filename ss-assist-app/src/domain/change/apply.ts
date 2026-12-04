@@ -1,4 +1,4 @@
-import { loadOrDiscountType, parseControlType } from "../question-set/control-types";
+import { loadOrDiscountType, parseControlType, usesOptions } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
 import type { Question, QuestionPage, QuestionSet } from "../question-set/types";
 import { resolveInsurer, type InsurerList } from "./insurers";
@@ -51,11 +51,17 @@ function readGroup(controlType: string): string {
   return loadOrDiscountType(controlType) !== null || parseControlType(controlType) === "Total" ? "Calculation" : "Standard";
 }
 
-// True for the type Text. Nic decided on 2026-12-04: a change to Text clears the options, for questions and columns.
-// Core writes the options of a column for any type (SER:1206-1218), and the options of a question with no lookup
-// (SER:1061-1086), so the options of a Text question or column would stay in the saved set.
+// True for a type that does not use options (usesOptions in control-types.ts). Nic decided on 2026-12-04: a change to
+// such a type clears the options, for questions and columns, and a change between option types keeps them. Core writes
+// the options of a column for any type (SER:1206-1218), and the options of a question with no lookup (SER:1061-1086),
+// so the options of a Text question or column would stay in the saved set.
 function clearsOptions(controlType: string): boolean {
-  return parseControlType(controlType) === "Text";
+  return !usesOptions(controlType);
+}
+
+// Set one field of a question or a column. The field and the value come from one variant of the change.
+function setField<T, K extends keyof T>(target: T, field: K, value: T[K]): void {
+  target[field] = value;
 }
 
 // A new question with Core's defaults. The change gives formName, controlType, text, required, and options.
@@ -142,14 +148,8 @@ function updateQuestion(set: QuestionSet, change: UpdateQuestion): QuestionSet {
       question.fileLookup = change.value;
       question.options = [];
       break;
-    case "required":
-    case "showOnFirstPremiumQuote":
-    case "showOnMtaQuote":
-    case "showOnRenewalQuote":
-      question[change.field] = change.value;
-      break;
     default:
-      question[change.field] = change.value;
+      setField(question, change.field, change.value);
   }
   return set;
 }
@@ -171,14 +171,8 @@ function updateColumn(set: QuestionSet, change: UpdateColumn): QuestionSet {
       // checkOneChange refuses a change to a lookup type. A column that leaves a lookup type keeps no lookup id.
       if (!isLookupType(column.controlType)) delete column.fileLookup;
       break;
-    case "required":
-    case "showOnFirstPremiumQuote":
-    case "showOnMtaQuote":
-    case "showOnRenewalQuote":
-      column[change.field] = change.value;
-      break;
     default:
-      column[change.field] = change.value;
+      setField(column, change.field, change.value);
   }
   return set;
 }

@@ -93,15 +93,34 @@ export function requestKinds(request: string): RequestKind[] {
   return kinds;
 }
 
-// "to Text", "to a Radio", "to Yes/No". A phrase whose word is not a control type, such as "to all", names no target.
-const TARGET_PHRASE = new RegExp(String.raw`\bto\s+(?:an?\s+)?(${YES_NO}|${TYPE_NAME})\b`, "gi");
+// "to Text", "to a Radio", "to Yes/No", "to Text Area". A phrase whose word is not a control type, such as "to all",
+// names no target.
+const TARGET_PHRASE = new RegExp(String.raw`\bto\s+(?:an?\s+)?(${YES_NO}|${TYPE_NAME})`, "gi");
+// The word after the target word, for a type name of two words, such as "Text Area" or "Text Capitalised".
+const NEXT_WORD = new RegExp(String.raw`^\s+(${TYPE_NAME})`, "i");
+// After a type word in lower case: a noun, a punctuation mark, or the end of the request. So "to number only" and "to
+// text that says" name no target, but "to text questions" and "to text." do.
+const AFTER_LOWER_CASE = new RegExp(String.raw`^(?:\s+${NOUN}|\s*[.,;:!?]|\s*$)`, "i");
+
+// The kind that the target words name, or null. Two words join first, with the British spelling "ised" read as "ized".
+function targetKind(word: string, rest: string): RequestKind | null {
+  const next = NEXT_WORD.exec(rest)?.[1];
+  if (next !== undefined) {
+    const joined = parseControlType(`${word}${next}`.replace(/ised$/i, "ized"));
+    if (joined !== null) return { kind: "control-type", controlType: joined };
+  }
+  const kind = kindOf(word);
+  if (kind === null) return null;
+  return word[0] === word[0].toLowerCase() && !AFTER_LOWER_CASE.test(rest) ? null : kind;
+}
 
 // The type that the request asks the matches to change to, or undefined. A request that names two different targets
 // names none, so the coverage keeps the rule for a request with no target.
 export function requestTarget(request: string): RequestKind | undefined {
   const targets: RequestKind[] = [];
   for (const match of request.matchAll(TARGET_PHRASE)) {
-    const kind = kindOf(match[1] ?? "");
+    const rest = request.slice((match.index ?? 0) + match[0].length);
+    const kind = targetKind(match[1] ?? "", rest);
     if (kind && !targets.some((other) => sameKind(other, kind))) targets.push(kind);
   }
   return targets.length === 1 ? targets[0] : undefined;

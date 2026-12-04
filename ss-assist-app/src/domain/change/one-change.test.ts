@@ -600,8 +600,9 @@ describe("update-column", () => {
   });
 
   it("finds a column type change to a select type when the column has no options", () => {
-    expect(columnProblems({ op: "update-column", formName: "Stock", column: "Item", field: "controlType", value: "Radio" })).toEqual([
-      { kind: "column-no-options-for-type", formName: "Stock", column: "Item", controlType: "Radio" },
+    // A TableControl does not permit Radio (review R1), so the test uses a MultiPage column.
+    expect(columnProblems({ op: "update-column", formName: "Premises", column: "Address", field: "controlType", value: "Radio" })).toEqual([
+      { kind: "column-no-options-for-type", formName: "Premises", column: "Address", controlType: "Radio" },
     ]);
   });
 
