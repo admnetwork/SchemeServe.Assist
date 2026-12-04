@@ -258,13 +258,17 @@ describe("the rules view", () => {
     const panel = proposalPanel();
     expect(panel.getByRole("tab", { name: "Rules" }).getAttribute("aria-selected")).toBe("true");
     // Insurer RE has no switched-on rule, and insurer MUTUAL has one. So insurer-few-rules gives one warning.
-    expect(panel.getByRole("tab", { name: "Warnings, 1" }).getAttribute("aria-selected")).toBe("false");
+    expect(panel.getByRole("tab", { name: "Warnings, 1 warning" }).getAttribute("aria-selected")).toBe("false");
     expect(panel.getByRole("tab", { name: "Test on a case" }).getAttribute("aria-selected")).toBe("false");
     const loop = within(panel.getByRole("list", { name: "The loop" }));
     expect(loop.getByText("5 sources read")).toBeTruthy();
     expect(loop.getByText("no change asked for")).toBeTruthy();
     expect(loop.getByText("nothing to apply")).toBeTruthy();
-    expect(panel.getByText("13 rules: 3 insurer scopes, 3 record types, 3 statuses. 2 switched off. 1 warning. 1 rule not read.")).toBeTruthy();
+    // The summary counts the 14 rules that the reply names. It says that Assist did not read 1 of them.
+    expect(
+      panel.getByText("14 rules on the scheme, 1 not read. Of the 13 rules read: 11 switched on, 2 switched off. They use 3 insurer scopes, 3 record types, and 3 statuses."),
+    ).toBeTruthy();
+    expect(panel.getByText(/^The checks read the 11 switched-on rules and give/).textContent).toBe("The checks read the 11 switched-on rules and give 1 warning.");
     expect(panel.queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(screen.getByText(/^I read 14 rules of Synthetic cargo\. The rules view is open, grouped by status in run order\./)).toBeTruthy();
   });
@@ -273,8 +277,8 @@ describe("the rules view", () => {
     await start();
     await openScheme();
     await openRules();
-    fireEvent.click(proposalPanel().getByRole("tab", { name: "Warnings, 1" }));
-    expect(proposalPanel().getByRole("tab", { name: "Warnings, 1" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(proposalPanel().getByRole("tab", { name: "Warnings, 1 warning" }));
+    expect(proposalPanel().getByRole("tab", { name: "Warnings, 1 warning" }).getAttribute("aria-selected")).toBe("true");
     expect(proposalPanel().queryByLabelText("Case id")).toBeNull();
     expect(proposalPanel().getByText(/^1 warning\./)).toBeTruthy();
     // The view read the insurer names, so the finding names the insurer.

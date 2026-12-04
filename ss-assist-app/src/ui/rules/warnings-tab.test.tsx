@@ -82,7 +82,7 @@ function show(rules: Rule[] = warningRules(), insurerIds: readonly number[] = []
 }
 
 function openWarnings(count: number) {
-  fireEvent.click(screen.getByRole("tab", { name: `Warnings, ${count}` }));
+  fireEvent.click(screen.getByRole("tab", { name: `Warnings, ${count} ${count === 1 ? "warning" : "warnings"}` }));
   return within(screen.getByRole("tabpanel"));
 }
 
@@ -95,16 +95,40 @@ function check(title: string) {
 afterEach(cleanup);
 
 describe("the warnings of the rules view", () => {
-  it("counts the warnings in the summary line and on the tab", () => {
+  it("says what each count counts in the summary, and names the warnings on the tab", () => {
     show();
-    expect(screen.getByText("9 rules: 1 insurer scope, 3 record types, 2 statuses. 0 switched off. 4 warnings.")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Warnings, 4" })).toBeTruthy();
+    expect(screen.getByText("9 rules on the scheme: 9 switched on, 0 switched off. They use 1 insurer scope, 3 record types, and 2 statuses.")).toBeTruthy();
+    const line = screen.getByText(/^The checks read the 9 switched-on rules and give/);
+    expect(line.textContent).toBe("The checks read the 9 switched-on rules and give 4 warnings.");
+    const tab = screen.getByRole("tab", { name: "Warnings, 4 warnings" });
+    // The visible text of the tab is in its accessible name.
+    expect(tab.textContent).toBe("Warnings, 4");
+  });
+
+  it("links the warning count of the Rules tab summary to the Warnings tab", () => {
+    show();
+    const link = screen.getByRole("button", { name: "4 warnings: open the Warnings tab" });
+    expect(link.textContent).toBe("4 warnings");
+    fireEvent.click(link);
+    expect(screen.getByRole("tab", { name: "Warnings, 4 warnings" }).getAttribute("aria-selected")).toBe("true");
+    expect(within(screen.getByRole("tabpanel")).getByText(/^4 warnings\. 6 checks:/)).toBeTruthy();
+  });
+
+  it("says on the Warnings tab which rules the checks read", () => {
+    show([...warningRules(), rule(40, { enabled: false }), rule(41, { enabled: false })]);
+    expect(screen.getByText("11 rules on the scheme: 9 switched on, 2 switched off. They use 1 insurer scope, 3 record types, and 2 statuses.")).toBeTruthy();
+    const panel = openWarnings(4);
+    expect(
+      panel.getByText(
+        "4 warnings. 6 checks: 1 passed, 2 notes, 3 not run. The checks read the 9 switched-on rules, not the 2 switched-off rules, because a switched-off rule does not run. A warning never blocks anything.",
+      ),
+    ).toBeTruthy();
   });
 
   it("shows each check with its state, its source, and its findings, and says that a warning never blocks", () => {
     show();
     const panel = openWarnings(4);
-    expect(panel.getByText("4 warnings. 6 checks: 1 passed, 2 notes, 3 not run. A warning never blocks anything.")).toBeTruthy();
+    expect(panel.getByText("4 warnings. 6 checks: 1 passed, 2 notes, 3 not run. The checks read the 9 switched-on rules. A warning never blocks anything.")).toBeTruthy();
 
     const same = check("The same rule under two record types");
     expect(same.getByText("Note")).toBeTruthy();
@@ -179,7 +203,7 @@ describe("the warnings of the rules view", () => {
   it("shows the checks that passed when no rule gives a warning", () => {
     show([rule(1), rule(2)]);
     const panel = openWarnings(0);
-    expect(panel.getByText("0 warnings. 6 checks: 3 passed, 3 not run. A warning never blocks anything.")).toBeTruthy();
+    expect(panel.getByText("0 warnings. 6 checks: 3 passed, 3 not run. The checks read the 2 switched-on rules. A warning never blocks anything.")).toBeTruthy();
     const passed = within(panel.getByRole("list", { name: "Checks that passed" }));
     expect(passed.getByText("The same rule under two record types")).toBeTruthy();
     expect(passed.getByText("An Include Endorsement with no earlier remove")).toBeTruthy();
@@ -199,7 +223,7 @@ describe("the warnings of the rules view", () => {
     ];
     show(few, [41, 42, 43]);
     const panel = openWarnings(3);
-    expect(panel.getByText("3 warnings. 6 checks: 2 passed, 2 notes, 2 not run. A warning never blocks anything.")).toBeTruthy();
+    expect(panel.getByText("3 warnings. 6 checks: 2 passed, 2 notes, 2 not run. The checks read the 19 switched-on rules. A warning never blocks anything.")).toBeTruthy();
 
     const documents = check("Two document rules that can both fire at one status");
     expect(documents.getByText("Note")).toBeTruthy();

@@ -776,7 +776,7 @@ describe("run the test on the Test tab", () => {
   it("shows the coverage line, and the trace in run order with an outcome in words for each rule", async () => {
     await readCaseForRun();
     runTest();
-    expect(proposalPanel().getByText("Coverage: 5 of 6 rules evaluated. 1 not evaluated.")).toBeTruthy();
+    expect(proposalPanel().getByText("Coverage: 6 rules apply to the test: 5 evaluated, 1 not evaluated.")).toBeTruthy();
     const rows = trace().getAllByRole("listitem");
     expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["Rule 201", "Rule 202", "Rule 203", "Rule 204", "Rule 205", "Rule 206"]);
     // The outcome is text, so colour is never the only signal.
@@ -937,7 +937,7 @@ describe("run the test on the Test tab", () => {
     await readCaseForRun();
     runTest();
     expect(proposalPanel().queryByRole("img", { name: /Coverage/ })).toBeNull();
-    expect(proposalPanel().getByText("Coverage: 5 of 6 rules evaluated. 1 not evaluated.")).toBeTruthy();
+    expect(proposalPanel().getByText("Coverage: 6 rules apply to the test: 5 evaluated, 1 not evaluated.")).toBeTruthy();
   });
 
   it("keeps the result out of browser storage", async () => {
@@ -1012,7 +1012,7 @@ describe("a question from the run", () => {
     answerQuestion(1, AGENT_VALUE);
     // The answer runs the test again at once. The run completes.
     expect(proposalPanel().queryByRole("group", { name: "Assist asks, question 1" })).toBeNull();
-    expect(proposalPanel().getByText("Coverage: 4 of 4 rules evaluated. 0 not evaluated.")).toBeTruthy();
+    expect(proposalPanel().getByText("Coverage: 4 rules apply to the test: 4 evaluated, 0 not evaluated.")).toBeTruthy();
     expect(traceRow(210).getByText("Fired")).toBeTruthy();
     expect(traceRow(211).getByText("Fired")).toBeTruthy();
     expect(within(combined().getByRole("region", { name: "Declines" })).getByText(DECLINE_REASON)).toBeTruthy();
