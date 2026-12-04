@@ -47,7 +47,8 @@ describe("pairRules", () => {
   });
 
   it("gives no pair for another insurer, another type, or another order", () => {
-    // The equal check does not count the order (sameRule in import-rules.ts). The candidate check does, for Replace.
+    // The spec, "Rule match": equal keeps the order of the conditions and actions (review R2). sameRule in
+    // import-rules.ts does not count the order, so the match does not use it.
     const twoConditions = (first: number, second: number, value: string) => ({
       conditions: [
         { conditionTypeId: first, parameters: [{ name: "Value", value }] },
@@ -57,6 +58,13 @@ describe("pairRules", () => {
     expect(pairRules([source(1, { insurerId: 1050 })], [target(90001)]).get("rule-1")).toEqual({ match: "none" });
     expect(pairRules([source(1, { actions: [{ actionTypeId: 10, parameters: [] }] })], [target(90001)]).get("rule-1")).toEqual({ match: "none" });
     expect(pairRules([source(1, twoConditions(4, 5, "A"))], [target(90001, twoConditions(5, 4, "B"))]).get("rule-1")).toEqual({ match: "none" });
+    // Only the order differs: no pair.
+    const inOrder = { conditions: [{ conditionTypeId: 4, parameters: [] }, { conditionTypeId: 5, parameters: [] }] };
+    const reversed = { conditions: [{ conditionTypeId: 5, parameters: [] }, { conditionTypeId: 4, parameters: [] }] };
+    expect(pairRules([source(1, inOrder)], [target(90001, reversed)]).get("rule-1")).toEqual({ match: "none" });
+    const twoActions = (first: number, second: number) => ({ actions: [{ actionTypeId: first, parameters: [] }, { actionTypeId: second, parameters: [] }] });
+    expect(pairRules([source(1, twoActions(9, 10))], [target(90001, twoActions(10, 9))]).get("rule-1")).toEqual({ match: "none" });
+    expect(pairRules([source(1, twoActions(9, 10))], [target(90001, twoActions(9, 10))]).get("rule-1")).toEqual({ match: "equal", targetId: 90001 });
     expect(pairRules([source(1, twoConditions(4, 5, "A"))], [target(90001, twoConditions(4, 5, "B"))]).get("rule-1")).toMatchObject({ match: "similar" });
   });
 
@@ -150,6 +158,22 @@ describe("ruleMatchPlan", () => {
     const result = ruleMatchPlan({ sources: [source(1)], targets: [listed], reads: new Map([[90001, read]]), mapped: new Set() });
     expect(result.rows[0]).toMatchObject({ match: "none", choice: "add" });
     expect(result.unverified).toEqual([]);
+  });
+
+  it("warns when the person's priority makes an added rule equal to a target rule (review O2)", () => {
+    // Rule 1 differs from 90001 only in its priority, so it is similar. At priority 5 it is equal to 90001.
+    const result = plan([source(1, { priority: 9 })], [target(90001)], { priorities: { "rule-1": 5 } });
+    expect(result.rows[0]).toMatchObject({ match: "similar", choice: "add", duplicateOf: 90001 });
+    expect(plan([source(1, { priority: 9 })], [target(90001)]).rows[0].duplicateOf).toBeUndefined();
+    // A skipped rule is not created, so it gets no warning.
+    expect(plan([source(1)], [target(90001)]).rows[0].duplicateOf).toBeUndefined();
+    expect(RULE_MATCH_TEXT.duplicate(5, 90001)).toContain("rule 90001");
+  });
+
+  it("gives the planned priority of each kept rule, the rules of the import map too (review R1)", () => {
+    const result = ruleMatchPlan({ sources: [source(1)], targets: [], reads: new Map(), mapped: new Set(), priorities: { "rule-1": 12, "rule-2": 50 }, held: [{ key: "rule-2", priority: 10 }, { key: "rule-3", priority: 4 }] });
+    expect(result.priorities).toEqual({ "rule-1": 12, "rule-2": 50, "rule-3": 4 });
+    expect(result.rows.map(({ key }) => key)).toEqual(["rule-1"]);
   });
 
   it("leaves out a target rule that the import map holds, because an earlier run of the bundle created it", () => {

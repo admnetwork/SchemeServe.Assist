@@ -5,9 +5,9 @@ import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
-import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
+import { addEntry, emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
-import type { TargetScheme } from "../../domain/bundle/target-scheme";
+import { existingTargetEntry, type TargetScheme } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
 import { importRuns, STEP_TEXT } from "./import-steps";
@@ -75,8 +75,8 @@ const MANIFEST_RULES: Manifest = {
 const SOURCE_IDS = [7, 3, 48, 49, 501];
 const key = (id: number) => planUnitKey({ kind: "rule", sourceId: id });
 
-function fakeCore({ priorityOnCreate }: { priorityOnCreate?: number } = {}) {
-  const rules = new Map<number, Row>([[90048, EQUAL_ON_TARGET]]);
+function fakeCore({ priorityOnCreate, more = [] }: { priorityOnCreate?: number; more?: Row[] } = {}) {
+  const rules = new Map<number, Row>([[90048, EQUAL_ON_TARGET], ...more.map((rule): [number, Row] => [rule.ruleId as number, rule])]);
   const posts: { path: string; body: Row }[] = [];
   let next = 70001;
   const fake = fakeFetch(async (url, init) => {
@@ -100,7 +100,7 @@ function fakeCore({ priorityOnCreate }: { priorityOnCreate?: number } = {}) {
   return { api: createApiClient(opened.session, { fetch: fake.fetch }), posts };
 }
 
-function setup(edits: Partial<ImportEdits> = {}) {
+function setup(edits: Partial<ImportEdits> = {}, map?: ImportMap) {
   const review = reviewMappings(buildMappings(MANIFEST_RULES, RULES, TARGET), new Map(), TARGET);
   const plan = buildImportPlan({
     manifest: MANIFEST_RULES,
@@ -112,13 +112,14 @@ function setup(edits: Partial<ImportEdits> = {}) {
     edits: { ...NO_EDITS, ...edits },
     targetScheme: SCHEME,
     ruleReads: new Map([[90048, EQUAL_ON_TARGET]]),
+    ...(map ? { map } : {}),
   });
   const proposal = importProposal(plan, { manifest: MANIFEST_RULES, accountId: 4471, sources: [], notRead: [] });
   return { plan, proposal, review };
 }
 
-async function run(core: ReturnType<typeof fakeCore>, built: ReturnType<typeof setup>) {
-  let saved: ImportMap = emptyImportMap(MANIFEST_RULES.bundleId, "dev");
+async function run(core: ReturnType<typeof fakeCore>, built: ReturnType<typeof setup>, start?: ImportMap) {
+  let saved: ImportMap = start ?? emptyImportMap(MANIFEST_RULES.bundleId, "dev");
   const runs = importRuns({
     writes: core.api,
     reads: core.api,
@@ -192,5 +193,54 @@ describe("importRuns: the rule match of an import into an existing scheme", () =
     const { result } = await run(core, setup({ rulePriorities: { [key(49)]: 7 } }));
     expect(result.steps.map(({ state }) => state)).toEqual(["failed"]);
     expect(result.steps[0].message).toContain(STEP_TEXT.ruleDiffers(["Rule 49 (id 70001)"]));
+  });
+
+  // Review O3: the exemption of the lost-create check covers only the rules that Assist read before the proposal.
+  it("still stops with outcome unknown on an equal rule that came on the scheme after the read", async () => {
+    const core = fakeCore({ more: [{ ...EQUAL_ON_TARGET, ruleId: 90077 }] });
+    const { result } = await run(core, setup());
+    expect(result.steps.map(({ state }) => state)).toEqual(["outcome unknown"]);
+    expect(result.steps[0].message).toContain(STEP_TEXT.lostRule("rule 49", 90077));
+    expect(core.posts).toEqual([]);
+  });
+});
+
+// Review R1: a later run reads back a rule of the import map with the priority that the plan gives it.
+describe("importRuns: a rule of the import map with a priority that the person set", () => {
+  const held = (over: Row = {}): Row => ({ ...EQUAL_ON_TARGET, ruleId: 70500, priority: 7, ...over });
+  const startMap = () =>
+    addEntry(addEntry(emptyImportMap(MANIFEST_RULES.bundleId, "dev"), existingTargetEntry(MANIFEST_RULES, { schemeId: TARGET_SCHEME_ID, name: "Synth Home Dev" })), {
+      key: mappingKey("rule", 49),
+      idKind: "rule",
+      sourceId: 49,
+      name: "Rule 49",
+      targetId: 70500,
+      how: "created",
+    });
+
+  it("compares the read-back with the priority of the edits, in the same session", async () => {
+    const core = fakeCore({ more: [held()] });
+    const map = startMap();
+    const { result } = await run(core, setup({ rulePriorities: { [key(49)]: 7 } }, map), map);
+    expect(result.steps.map(({ state }) => state)).toEqual(["done"]);
+    expect(result.steps[0].message ?? "").not.toContain(STEP_TEXT.heldPriority("Rule 49", 70500, 7, 5));
+    expect(core.posts).toEqual([]);
+  });
+
+  it("accepts another priority on a rule of the import map in a new session, with a note that names both values", async () => {
+    const core = fakeCore({ more: [held()] });
+    const map = startMap();
+    const { result } = await run(core, setup({}, map), map);
+    expect(result.steps.map(({ state }) => state)).toEqual(["done"]);
+    expect(result.steps[0].message).toContain(STEP_TEXT.heldPriority("Rule 49", 70500, 7, 5));
+    expect(core.posts).toEqual([]);
+  });
+
+  it("fails on any other difference of a rule of the import map", async () => {
+    const core = fakeCore({ more: [held({ conditions: [{ conditionTypeId: 4, parameters: [{ name: "QuestionName", value: "Zone" }, { name: "TestValue", value: String(3 + OFFSET) }] }] })] });
+    const map = startMap();
+    const { result } = await run(core, setup({}, map), map);
+    expect(result.steps.map(({ state }) => state)).toEqual(["failed"]);
+    expect(result.steps[0].message).toContain(STEP_TEXT.ruleDiffers(["Rule 49 (id 70500)"]));
   });
 });
