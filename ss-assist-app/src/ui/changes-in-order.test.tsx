@@ -627,7 +627,7 @@ describe("the coverage of a request kind, in changes in order", () => {
 describe("the list of planned changes", () => {
   const THREE = [ADD_PAGE, UPDATE_REQUIRED, ADD_QUESTION];
   const PLAN_NOTE =
-    "Assist worked out the values of each planned change from the set that your request read, with the changes before it applied. " +
+    "Assist calculated the values of each planned change from the set that your request read, with the changes before it applied. " +
     "The proposal of each change shows its values from its own set.";
 
   function planned() {
@@ -693,6 +693,24 @@ describe("the list of planned changes", () => {
     expect(row(1).getByText("Saved")).toBeTruthy();
     expect(row(2).getByText("Saved")).toBeTruthy();
     expect(row(3).getByText("Current change")).toBeTruthy();
+
+    // The last change shows as saved after its save passes the read-back.
+    await confirmAndWait();
+    expect(row(3).getByText("Saved")).toBeTruthy();
+    // An earlier proposal shows its own change as saved too.
+    pickProposal(2);
+    await proposal(2);
+    expect(row(1).getByText("Saved")).toBeTruthy();
+    expect(row(2).getByText("Planned")).toBeTruthy();
+  });
+
+  it("marks a change that cannot apply", async () => {
+    const missing: OneChange = { op: "update-question", formName: "NoSuchQuestion", field: "required", value: false };
+    await start(server({ [ACT_URL]: acts([UPDATE_REQUIRED, missing]) }));
+    request();
+    await proposal(2);
+    expect(row(2, 2).getByText("Cannot apply")).toBeTruthy();
+    expect(planned().getByRole("listitem", { name: "Change 2 of 2: Change question NoSuchQuestion: Assist cannot apply this change" })).toBeTruthy();
   });
 
   it("marks a change that needs no save as such", async () => {
