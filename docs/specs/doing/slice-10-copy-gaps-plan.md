@@ -423,7 +423,16 @@ Status: done. Branch `feat/slice-10-t16-question-names` at `a71e24a`, merged to 
 
 #### Task 17: Lookups that a rating names
 
-Status: in progress.
+Status: built, not merged. Branch `feat/slice-10-t17-rating-lookups`. Nic's manual check is still open. The facts and the decisions:
+
+- **Core routes.** `GET /ratings?schemes={id}` gives `PagedList<RatingScheme>` (`RatingsApi/Controllers/RatingsController.cs:76-120`). Core pages the schemes, not the ratings, and lists only schemes of the user's master account (`DAL/RatingsDb.cs:85-135`). So one page holds every live rating of the scheme. The list holds no draft, and no rating that Core marks with `DeletedById`. `GET /ratings/{id}` is the base GET (`BaseApi/Controllers/CrudController.cs:48-49`). Each condition and action has `name`, `parameter`, and `value` (`Models/Rating.cs:180-186`). Administrators may read both routes (`BaseApi/PermissionsJson/Administrators.json:1151-1190`).
+- **The rules of a rating.** They come from the engine research (sections 2, 3, and 6). Assist matches the names of the conditions and the actions with no regard to case. The engine compares the condition names with case, so Assist can take in a lookup that the engine does not read. An extra lookup does no harm.
+- **The rating file.** The reader follows Core's writer, and it keeps a comma in a quoted cell, as the engine does (`BLL/RatingsService.cs:220-420`).
+- **Failure.** A failed ratings read does not stop the export. The plan and the source card show a warning, and the manifest records `lookupSources.ratings: "unread"`. `summary.md` says that the bundle can miss rating lookups. The person can then give a rating file or pick the lookup. A stop would block every export of a scheme whose ratings Assist cannot read, and the other kinds do not need them.
+- **Name match.** The exact name wins. With no exact match, a name that differs only in case matches. A name with no match, or with more than one match, goes in `unmoved`. Its source id is the name, because no lookup id exists.
+- **Import.** A rating or picked lookup is a normal held lookup unit, and the manifest lists it as a held reference. The mapping review matches it by exact name, or creates it. A test proves both.
+- **Records.** The manifest field `lookupSources` lists each such lookup with its origin. Two reason codes are new: `lookup:rating-missing` and `lookup:rating-ambiguous`.
+- **Limits.** Assist reads only the live ratings. It does not read the drafts, or the ratings that Core marks with `DeletedById`. Each origin shows after the name of a lookup on the lookups card.
 
 **Description:** Nic found this on 2026-12-04. Two imports did not hold a lookup that only a rating uses. Quoting on the target then failed, because the lookup did not exist. The export reads only the lookups that the question set or the rules name (`lookupIdsToRead`). A rating names a lookup by its name (`displayName`), and the bundle does not hold ratings (slice 12 adds them). This task adds four sources of lookups to the export:
 
