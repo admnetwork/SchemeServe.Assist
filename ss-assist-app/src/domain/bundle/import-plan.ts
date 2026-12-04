@@ -2,6 +2,7 @@ import type { CheckResult, Finding } from "../checks/types";
 import { ENVIRONMENTS, type EnvironmentName } from "../environments";
 import type { Destination, Issue, Proposal, RecordValues, Source, Step } from "../proposal";
 import { endorsementLabel } from "./endorsement-label";
+import { endorsementCreateOpen } from "./endorsement-create-check";
 import { endorsementMatchesOf, endorsementOpenOf, importMapTarget, withEndorsementMatches, type EndorsementMatch } from "./endorsement-update";
 import { emptyImportMap, entryOf, type ImportMap } from "./import-map";
 import { firstSaveOf } from "./import-set";
@@ -786,6 +787,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   // Slice 10 Task 9: a held endorsement that matches two target endorsements, or whose update would send an empty
   // field, is open on its own unit.
   const endorsementOpen = existing ? endorsementOpenOf(review, endorsementMatches) : new Map<string, NeededId>();
+  // Nic, 2026-12-04: a held endorsement to create that SchemeServe would refuse is open on its own unit.
+  const endorsementCreateOpenUnits = endorsementCreateOpen(records, review, planUnitKey);
   const openOf = (unit: PlanUnit): NeededId[] => {
     const removedList = removedNeeds(unit);
     const extra = existingNeeds(unit);
@@ -802,6 +805,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     if (bad) list.unshift(bad);
     const twoTargets = endorsementOpen.get(unit.key);
     if (twoTargets) list.unshift(twoTargets);
+    const refused = endorsementCreateOpenUnits.get(unit.key);
+    if (refused) list.unshift(refused);
     if (firstSaveOpen && unit.kind === "question-set") list.unshift(firstSaveOpen);
     return list;
   };
