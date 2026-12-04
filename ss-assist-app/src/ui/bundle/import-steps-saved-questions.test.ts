@@ -153,4 +153,14 @@ describe("importRuns: the import map saves the question-name choices", () => {
     expect(later.states).toEqual(["done"]);
     expect(later.maps.at(-1)?.questionNames).toEqual([{ schemeId: TARGET_SCHEME_ID, name: "Roof", target: "Zone" }]);
   });
+
+  it("removes a saved choice that the person set to Not mapped, also when no kept rule tests the name", async () => {
+    const first = await run({ questionNames: { Roof: "roof" } }, emptyImportMap(MANIFEST_51.bundleId, "dev"));
+    const saved = first.maps.at(-1);
+    if (!saved) throw new Error("no map");
+    const withWall: ImportMap = { ...laterMap(saved), questionNames: [...(saved.questionNames ?? []), { schemeId: TARGET_SCHEME_ID, name: "Wall", target: "Zone" }] };
+    const later = await run({ questionNames: { Wall: "" } }, withWall);
+    expect(later.states).toEqual(["done"]);
+    expect(later.maps.at(-1)?.questionNames).toEqual([{ schemeId: TARGET_SCHEME_ID, name: "Roof", target: "roof" }]);
+  });
 });

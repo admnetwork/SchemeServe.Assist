@@ -23,8 +23,7 @@ export type QuestionMapReviewProps = {
 // Slice 10 Task 16: the note of a choice that the import map saved in an earlier run.
 function earlierText(row: QuestionNameRow, schemeId: number): string | undefined {
   if (!row.earlier) return undefined;
-  if (!row.earlier.usable) return QUESTION_MAP_TEXT.savedGone(row.earlier.target, schemeId);
-  if (row.target === undefined) return QUESTION_MAP_TEXT.savedCleared(row.earlier.target);
+  if (row.target === undefined) return row.earlier.usable ? QUESTION_MAP_TEXT.savedCleared(row.earlier.target) : QUESTION_MAP_TEXT.savedGone(row.earlier.target, schemeId);
   return row.target === row.earlier.target ? QUESTION_MAP_TEXT.savedUsed(row.earlier.target) : QUESTION_MAP_TEXT.savedReplaced(row.earlier.target);
 }
 

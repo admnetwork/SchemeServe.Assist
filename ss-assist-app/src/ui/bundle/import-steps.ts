@@ -466,8 +466,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   if (picks.changed) return { ok: false, reason: STEP_TEXT.matchedChanged(`template ${picks.changed.name || String(picks.changed.sourceId)}`) };
   for (const entry of picks.entries) prepared = addEntry(prepared, entry);
   // Slice 10 Task 16: in existing mode the question-name choices of the plan join the map before step 1, for the target
-  // scheme. A changed choice replaces the saved one.
-  if (plan.later?.existing && plan.questions) prepared = withSavedQuestionNames(prepared, plan.later.schemeId, plan.questions.rows);
+  // scheme. A changed choice replaces the saved one, and a name set to "Not mapped" loses its saved choice.
+  if (plan.later?.existing && plan.questions) prepared = withSavedQuestionNames(prepared, plan.later.schemeId, plan.questions.rows, plan.questions.cleared);
   let preparedSaved = prepared === input.map;
   let map = prepared;
 

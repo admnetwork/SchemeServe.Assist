@@ -64,4 +64,17 @@ describe("buildImportPlan: saved question-name choices", () => {
     expect(plan.questions?.map).toEqual({});
     expect(plan.questions?.rows[0].earlier).toBeUndefined();
   });
+
+  it("gives no choice for a saved source name that the published set now has", () => {
+    const plan = plan47(mapWith([{ schemeId: TARGET_SCHEME_ID, name: "Roof", target: "roof" }]), {}, { ...SCHEME, published: [...SCHEME.published, "Roof"] });
+    expect(plan.ready).toBe(true);
+    expect(plan.questions?.map).toEqual({});
+    expect(plan.questions?.rows).toEqual([]);
+  });
+
+  it("lists each name that the person set to Not mapped, also when its rules are left out", () => {
+    const plan = plan47(mapWith([{ schemeId: TARGET_SCHEME_ID, name: "Roof", target: "roof" }]), { questionNames: { Roof: "" }, leftOutUnits: [rule(45), rule(47)] });
+    expect(plan.questions?.rows).toEqual([]);
+    expect(plan.questions?.cleared).toEqual(["Roof"]);
+  });
 });

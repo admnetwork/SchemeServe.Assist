@@ -56,4 +56,10 @@ describe("QuestionMapReview: saved choices", () => {
     fireEvent.change(screen.getByRole("combobox", { name: QUESTION_MAP_TEXT.choose("Roof") }), { target: { value: "Town" } });
     expect(onMap).toHaveBeenLastCalledWith("Roof", "Town");
   });
+
+  it("says that a new choice replaces a saved choice that the published set does not have", () => {
+    render(<QuestionMapReview schemeId={1501} rows={[{ name: "Door", rules: [{ key: "r49", label: "Rule 49" }], suggestions: [], target: "Zone", earlier: { target: "Door Type", usable: false } }]} published={PUBLISHED} onMap={vi.fn()} onLeaveOut={vi.fn()} />);
+    expect(screen.getByText(QUESTION_MAP_TEXT.savedReplaced("Door Type"))).toBeTruthy();
+    expect(screen.queryByText(QUESTION_MAP_TEXT.savedGone("Door Type", 1501))).toBeNull();
+  });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyImportMap, mergeImportMaps, parseImportMap, type ImportMap } from "./import-map";
 import { withQuestionName } from "./question-map";
-import { chosenQuestionNames, savedQuestionNames, withSavedQuestionNames } from "./question-name-choices";
+import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames, withSavedQuestionNames } from "./question-name-choices";
 
 // Slice 10 Task 16: the import map saves the question-name choices of the person, for one target scheme. A later batch
 // or a resumed run into the same scheme starts with them. Every value is synthetic.
@@ -27,6 +27,13 @@ describe("savedQuestionNames", () => {
   it("gives no choice for a map without saved names or for no map", () => {
     expect(savedQuestionNames(emptyImportMap("b-saved-1", "dev"), SCHEME)).toEqual({});
     expect(savedQuestionNames(undefined, SCHEME)).toEqual({});
+  });
+});
+
+describe("clearedQuestionNames", () => {
+  it("gives each name that the person set to Not mapped", () => {
+    expect(clearedQuestionNames({ Roof: "", Wall: "Zone" })).toEqual(["Roof"]);
+    expect(clearedQuestionNames(undefined)).toEqual([]);
   });
 });
 
@@ -60,6 +67,20 @@ describe("withSavedQuestionNames", () => {
       { schemeId: SCHEME, name: "Wall", target: "Zone" },
       { schemeId: OTHER, name: "Roof", target: "Town" },
     ]);
+  });
+
+  it("removes the saved choice of each name that the person set to Not mapped, for the target scheme only", () => {
+    const before = mapWith([
+      { schemeId: SCHEME, name: "Roof", target: "roof" },
+      { schemeId: SCHEME, name: "Wall", target: "Zone" },
+      { schemeId: OTHER, name: "Roof", target: "Town" },
+    ]);
+    const after = withSavedQuestionNames(before, SCHEME, [], ["Roof", "Door"]);
+    expect(after.questionNames).toEqual([
+      { schemeId: SCHEME, name: "Wall", target: "Zone" },
+      { schemeId: OTHER, name: "Roof", target: "Town" },
+    ]);
+    expect(withSavedQuestionNames(before, SCHEME, [], ["Door"])).toBe(before);
   });
 
   it("gives the same map when no choice changes", () => {
