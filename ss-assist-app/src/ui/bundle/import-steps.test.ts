@@ -1823,6 +1823,15 @@ describe("importRuns: a later batch (Task 12)", () => {
     for (const batch of LATER_MANIFEST.batches.filter(({ file }) => doneFiles(map).includes(file))) expect(isBatchDone(map, batch)).toBe(true);
   });
 
+  // Slice 2a Task 16: the map records the batch total of the bundle, so that the rules view can say that an import of
+  // the scheme did not finish.
+  it("records the batch total of the bundle in the map", async () => {
+    const { map, saved } = await firstSession(fakeCore());
+    expect(map.total).toBe(LATER_MANIFEST.batches.length);
+    expect(saved.every((item) => item.total === LATER_MANIFEST.batches.length)).toBe(true);
+    expect(doneFiles(map).length).toBeLessThan(LATER_MANIFEST.batches.length);
+  });
+
   it("records no batch with a step that failed or did not run, and no batch with a unit that the person left out", async () => {
     let endorsementPosts = 0;
     const core = fakeCore((method, path) => (method === "POST" && path === "/endorsements/" && ++endorsementPosts === 2 ? json(500, {}) : undefined));

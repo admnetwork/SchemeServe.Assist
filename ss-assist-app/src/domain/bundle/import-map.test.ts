@@ -9,11 +9,14 @@ import {
   IMPORT_MAP_FORMAT,
   importMapFile,
   importMapStorageKey,
+  incompleteImports,
   isBatchDone,
   loadImportMap,
   mergeImportMaps,
   parseImportMap,
   saveImportMap,
+  withTotal,
+  type ImportMap,
   type ImportMapEntry,
 } from "./import-map";
 import { mappingKey } from "./mapping";
@@ -179,5 +182,69 @@ describe("the existing-target mark", () => {
     expect(parseImportMap(JSON.stringify({ ...base, entries: [{ ...scheme, target: "new" }] }))).toBeUndefined();
     expect(parseImportMap(JSON.stringify({ ...base, entries: [{ ...scheme, how: "created" }] }))).toBeUndefined();
     expect(parseImportMap(JSON.stringify({ ...base, entries: [{ ...insurer, how: "matched", target: "existing" }] }))).toBeUndefined();
+  });
+});
+
+// Slice 2a Task 16: the optional batch total of the bundle, and the scan for an import of a scheme that did not finish.
+// The format stays version 1.
+describe("the batch total and an import that did not finish", () => {
+  const scheme: ImportMapEntry = { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home Dev", targetId: 88001, how: "created" };
+  const batch = (n: number) => ({ file: `rules-${n}.json`, sha256: String(n).repeat(64) });
+  const withBatches = (map: ImportMap, count: number) => Array.from({ length: count }, (_, at) => batch(at + 1)).reduce(addDoneBatch, map);
+  const mapOf = (bundleId: string, environment: "dev" | "labs", done: number, total?: number) => {
+    const map = withBatches(addEntry(emptyImportMap(bundleId, environment), scheme), done);
+    return total === undefined ? map : withTotal(map, total);
+  };
+
+  it("keeps the total through a save and a load, addEntry, addDoneBatch, and a merge", () => {
+    const map = withTotal(emptyImportMap("b-1", "dev"), 3);
+    expect(map.total).toBe(3);
+    const grown = addDoneBatch(addEntry(map, insurer), batch(1));
+    expect(grown.total).toBe(3);
+    expect(parseImportMap(new TextDecoder().decode(importMapFile(grown).bytes))).toEqual(grown);
+    expect(mergeImportMaps(emptyImportMap("b-1", "dev"), grown)?.total).toBe(3);
+    expect(mergeImportMaps(grown, emptyImportMap("b-1", "dev"))?.total).toBe(3);
+  });
+
+  it("refuses a merge of two maps with different totals", () => {
+    expect(mergeImportMaps(withTotal(emptyImportMap("b-1", "dev"), 3), withTotal(emptyImportMap("b-1", "dev"), 4))).toBeUndefined();
+  });
+
+  it("loads a map with no total, and refuses a total that is not a whole number from 1", () => {
+    const base = { format: IMPORT_MAP_FORMAT, bundleId: "b-1", environment: "dev", entries: [] };
+    const old = parseImportMap(JSON.stringify(base));
+    expect(old && Object.hasOwn(old, "total")).toBe(false);
+    for (const total of [0, -1, 1.5, "3", null]) expect(parseImportMap(JSON.stringify({ ...base, total }))).toBeUndefined();
+  });
+
+  it("finds the import of the open scheme on this environment when its done batches are fewer than the total", () => {
+    const storage = fakeStorage();
+    saveImportMap(storage, mapOf("b-partial", "dev", 1, 3));
+    expect(incompleteImports(storage, "dev", 88001)).toEqual([{ bundleId: "b-partial", done: 1, total: 3 }]);
+  });
+
+  it("finds nothing for a complete import, a map with no total, another scheme, or another environment", () => {
+    const storage = fakeStorage();
+    saveImportMap(storage, mapOf("b-complete", "dev", 3, 3));
+    saveImportMap(storage, mapOf("b-old", "dev", 1));
+    saveImportMap(storage, mapOf("b-labs", "labs", 1, 3));
+    storage.setItem("assist.other", "not a map");
+    storage.setItem(importMapStorageKey("b-bad", "dev"), "{");
+    expect(incompleteImports(storage, "dev", 88001)).toEqual([]);
+    expect(incompleteImports(storage, "dev", 88002)).toEqual([]);
+    expect(incompleteImports(storage, "labs", 88001)).toEqual([{ bundleId: "b-labs", done: 1, total: 3 }]);
+  });
+
+  it("finds nothing when there is no storage, the storage cannot list its keys, or it throws", () => {
+    expect(incompleteImports(null, "dev", 88001)).toEqual([]);
+    expect(incompleteImports({ getItem: () => null }, "dev", 88001)).toEqual([]);
+    const throwing = {
+      get length(): number {
+        throw new Error("blocked");
+      },
+      key: () => null,
+      getItem: () => null,
+    };
+    expect(incompleteImports(throwing, "dev", 88001)).toEqual([]);
   });
 });
