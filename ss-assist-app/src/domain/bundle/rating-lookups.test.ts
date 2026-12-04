@@ -194,15 +194,18 @@ describe("resolveLookupRefs", () => {
     { dataLookupId: 3304, displayName: "Synth Case" },
     { dataLookupId: 3305, displayName: "synth case" },
     { dataLookupId: 3306, displayName: "Synth Lower" },
+    { dataLookupId: 3307, displayName: "Synth Trailing  " },
+    { dataLookupId: 3308, displayName: "Synth Space" },
+    { dataLookupId: 3309, displayName: "Synth Space " },
   ];
 
-  it("matches the exact name first, then a name with another case, and reads an id as it is", () => {
-    const refs: LookupRef[] = [byName("Synth Commission Rates"), byName("synth case"), byName("SYNTH LOWER"), { kind: "id", id: 3399 }];
+  it("matches the exact name, a name with other trailing spaces, or a name with another case, and reads an id as it is", () => {
+    const refs: LookupRef[] = [byName("Synth Commission Rates"), byName("Synth Trailing"), byName("SYNTH LOWER "), { kind: "id", id: 3399 }];
     expect(resolveLookupRefs(refs, account)).toEqual({
       found: [
         { id: 3301, name: "Synth Commission Rates" },
-        { id: 3305, name: "synth case" },
-        { id: 3306, name: "SYNTH LOWER" },
+        { id: 3307, name: "Synth Trailing" },
+        { id: 3306, name: "SYNTH LOWER " },
         { id: 3399, name: "" },
       ],
       missing: [],
@@ -210,11 +213,23 @@ describe("resolveLookupRefs", () => {
     });
   });
 
+  it("does not ignore leading spaces, because SQL equality does not", () => {
+    expect(resolveLookupRefs([byName(" Synth Lower")], account)).toEqual({ found: [], missing: [" Synth Lower"], ambiguous: [] });
+  });
+
   it("gives a name with no match as missing, and a name with more than one match as ambiguous", () => {
     expect(resolveLookupRefs([byName("Synth Absent"), byName("Synth Twin"), byName("SYNTH CASE")], account)).toEqual({
       found: [],
       missing: ["Synth Absent"],
       ambiguous: ["Synth Twin", "SYNTH CASE"],
+    });
+  });
+
+  it("gives an exact match as ambiguous when a variant in case or trailing spaces also exists, because the engine picks one", () => {
+    expect(resolveLookupRefs([byName("synth case"), byName("Synth Space")], account)).toEqual({
+      found: [],
+      missing: [],
+      ambiguous: ["synth case", "Synth Space"],
     });
   });
 
