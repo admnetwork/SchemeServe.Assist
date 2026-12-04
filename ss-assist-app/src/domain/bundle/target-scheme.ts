@@ -63,7 +63,7 @@ export const TARGET_TEXT = {
     `Assist did not create ${label}: its insurer ${insurerId} is not an insurer of scheme ${schemeId}, and Part A adds no insurer to an existing scheme. Map the insurer to an insurer of the scheme, or leave out the rule. Assist created no later rule of this step.`,
   notInPublished: "The published question set of the target scheme has no question of this name. Leave out each rule that tests it.",
   riskGroupNotMapped: (name: string) =>
-    `Needs risk group ${name}. An import into an existing scheme does not change its question set, so it creates no risk group, and the mapping review has no risk group of the target scheme for it. The import leaves out this unit.`,
+    `Needs risk group ${name}. Assist has not read the risk groups of the target scheme. The import leaves out this unit.`,
 } as const;
 
 const SCHEME_KIND = "scheme";

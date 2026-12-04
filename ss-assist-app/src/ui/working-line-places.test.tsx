@@ -161,7 +161,7 @@ describe("the working line in each in-progress state", () => {
   });
 
   it("ImportPanel: while the files are checked, and while the target is read", () => {
-    const mapProps = { mapping: { status: "idle" as const }, review: undefined, onMap: NONE, onChoose: NONE };
+    const mapProps = { mapping: { status: "idle" as const }, review: undefined, onMap: NONE, onChoose: NONE, choices: new Map() };
     render(<ImportPanel environment="dev" state={{ status: "checking" }} onLoad={NONE} {...mapProps} />);
     expect(lineOf("Assist is checking the files against the manifest.")).not.toBeNull();
     cleanup();

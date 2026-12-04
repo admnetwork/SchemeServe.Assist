@@ -15,7 +15,7 @@ import { existingTargetOf, isExistingTarget } from "../../domain/bundle/target-s
 import { TargetChoice, type TargetMode } from "./TargetChoice";
 import type { TargetChooser } from "./useTargetScheme";
 import { bundleRecords, reviewMappings, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
-import { riskGroupItems } from "../../domain/bundle/risk-group-map";
+import { mappedRiskGroups, riskGroupItems } from "../../domain/bundle/risk-group-map";
 import { validateProposal } from "../../domain/validate-proposal";
 import { IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
 import { blockedText, MappingReview } from "./MappingReview";
@@ -36,6 +36,8 @@ import type { ImportRunner } from "./useImportRun";
 // load the import map file of an earlier session. The proposal then adds to the scheme that the map records.
 
 export const IMPORT_TEXT = {
+  // Slice 10 Task 6: the first mapping has no risk group of a target scheme.
+  riskGroupCounts: "In an import into an existing scheme, each risk group maps to a risk group of that scheme after Assist reads it, so the risk-group counts change then.",
   title: "Import a bundle: no proposal open",
   dropTitle: "Drop a bundle here: a zip, or its JSON files",
   dropLead: "Assist checks the whole bundle against its manifest, then maps each reference to this environment by name. Nothing is written until you press Confirm.",
@@ -204,7 +206,8 @@ export function importReply(checked: ImportChecked, environment: EnvironmentName
 // The line in the conversation after the mapping review. It holds counts and environment names only.
 export function mappingReply(review: Review, environment: EnvironmentName): string {
   const { counts, mappings } = review;
-  return `I mapped ${plural(mappings.length, "mapping", "mappings")} to ${environment} by name. On this first mapping, ${plural(counts.matched, "matches", "match")}. ${plural(counts.choice, "needs", "need")} your choice, ${plural(counts.create, "is", "are")} to create, ${plural(counts.unresolved, "is", "are")} not resolved, and ${plural(counts.broken, "is", "are")} broken on the source too. Your choices change these counts, and the mapping review shows the current counts. I wrote nothing.`;
+  const groups = mappings.some(({ idKind }) => idKind === "risk-group") ? ` ${IMPORT_TEXT.riskGroupCounts}` : "";
+  return `I mapped ${plural(mappings.length, "mapping", "mappings")} to ${environment} by name. On this first mapping, ${plural(counts.matched, "matches", "match")}. ${plural(counts.choice, "needs", "need")} your choice, ${plural(counts.create, "is", "are")} to create, ${plural(counts.unresolved, "is", "are")} not resolved, and ${plural(counts.broken, "is", "are")} broken on the source too. Your choices change these counts, and the mapping review shows the current counts.${groups} I wrote nothing.`;
 }
 
 // The loaded bundle as a source in Context. It holds the bundle id and counts only.
@@ -296,11 +299,11 @@ function MapFileLoad({ onLoad, note }: { onLoad: (file: File) => void; note: { o
 }
 
 // choices: the person's choices of the review (slice 10 Task 6). In existing mode the panel reviews the mappings again
-// with the risk groups of the target scheme. Without it, the panel shows the review as given.
+// with them and the risk groups of the target scheme.
 type MapProps = {
   mapping: MappingRead;
   review: Review | undefined;
-  choices?: ReadonlyMap<string, MappingChoice>;
+  choices: ReadonlyMap<string, MappingChoice>;
   onMap: () => void;
   onChoose: (key: string, choice: MappingChoice | undefined) => void;
 };
@@ -567,8 +570,11 @@ export function ImportPanel({ environment, state, onLoad, mapping, review: given
   // Slice 10 Task 6: in existing mode each risk group maps by exact name to a risk group of the target scheme, or to
   // the person's pick (risk-group-map.ts).
   const review = useMemo(
-    () => (given && choices && targetScheme && mapping.status === "ready" ? reviewMappings(mapping.mappings, choices, { ...mapping.target, riskGroups: riskGroupItems(targetScheme) }) : given),
-    [given, choices, targetScheme, mapping],
+    () =>
+      given && whole && targetScheme && mapping.status === "ready"
+        ? reviewMappings(mapping.mappings, choices, { ...mapping.target, riskGroups: riskGroupItems(targetScheme), mappedRiskGroups: mappedRiskGroups(runner?.map, whole.bundleId, environment) })
+        : given,
+    [given, whole, choices, targetScheme, mapping, runner?.map, environment],
   );
   // In existing mode the mapping review offers only the insurers of the target scheme for an insurer (Part A).
   const reviewInsurers = mapping.status === "ready" ? (targetScheme ? mapping.target.insurers.filter(({ id }) => targetScheme.insurers.includes(id)) : mapping.target.insurers) : [];

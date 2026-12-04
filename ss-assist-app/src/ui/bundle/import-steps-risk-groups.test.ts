@@ -181,8 +181,9 @@ describe("importRuns: risk groups into an existing scheme", () => {
     const key = mappingKey("risk-group", GROUP);
     const first = await run(fakeCore(), setup(CONTENTS, [[key, { kind: "use", target: { id: 77 + OFFSET, name: "Contents" } }]]));
     expect(entryOf(first.map, key)?.targetId).toBe(77 + OFFSET);
-    // The later batch: the same map with the scheme and the risk group, and no rule yet, on a scheme with no rule.
-    const later: ImportMap = { ...first.map, entries: first.map.entries.filter((entry) => entry.idKind !== "rule") };
+    // The later batch: the same map with the scheme and the risk group, and no rule or done batch, on a scheme with no
+    // rule. It stands for a later batch file with another rule.
+    const later: ImportMap = { ...first.map, entries: first.map.entries.filter((entry) => entry.idKind !== "rule"), batches: [] };
     const core = fakeCore();
     const built = setup(BUILDINGS, [], later);
     expect(built.plan.ready).toBe(true);

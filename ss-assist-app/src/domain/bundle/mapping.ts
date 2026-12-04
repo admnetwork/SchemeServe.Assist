@@ -61,6 +61,8 @@ export type MappingTarget = {
   // Slice 10 Task 6: the risk groups of the existing target scheme, read in this session. Set only in existing mode. A
   // risk group of the bundle then maps by exact name to one of them, or to the person's pick (risk-group-map.ts).
   riskGroups?: readonly TargetItem[];
+  // The risk groups of the import map of an earlier run, by mapping key (mappedRiskGroups). They win over a name match.
+  mappedRiskGroups?: ReadonlyMap<string, TargetItem>;
 };
 
 // - matched: the id has a target id.
@@ -708,7 +710,7 @@ function usedTarget(mapping: Mapping, chosen: TargetItem, target: MappingTarget)
     case "secondary-category":
       return { id: chosen.id, name: chosen.name };
     case "risk-group":
-      return pickedRiskGroup(chosen, target.riskGroups);
+      return pickedRiskGroup(chosen, target.riskGroups, target.mappedRiskGroups?.get(mapping.key));
     default:
       return undefined;
   }
@@ -716,7 +718,7 @@ function usedTarget(mapping: Mapping, chosen: TargetItem, target: MappingTarget)
 
 // One mapping with the choice of the person. A choice that is not allowed leaves the mapping as the names gave it.
 export function reviewMapping(given: Mapping, choice: MappingChoice | undefined, target: MappingTarget): ReviewedMapping {
-  const mapping = given.idKind === "risk-group" && target.riskGroups ? riskGroupByName(given, target.riskGroups) : given;
+  const mapping = given.idKind === "risk-group" && target.riskGroups ? riskGroupByName(given, target.riskGroups, target.mappedRiskGroups?.get(given.key)) : given;
   const plain: ReviewedMapping = {
     ...mapping,
     byName: mapping.state,
