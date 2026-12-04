@@ -91,7 +91,7 @@ describe("buildImportPlan: import into an existing scheme", () => {
     });
     expect(create.steps.map(({ kind }) => kind)).not.toContain("insurers");
     // Rule 43 names endorsement END2, so it goes with the endorsement. No unit of the plan creates insurer 9.
-    expect(create.leftOut.find(({ key }) => key === rule(43))?.reason).toBe(PLAN_TEXT.needs("Endorsement END2"));
+    expect(create.leftOut.find(({ key }) => key === rule(43))?.reason).toBe(PLAN_TEXT.needs("Endorsement END2: Synth theft cover"));
     expect(create.insurers.find(({ key }) => key === mappingKey("insurer", 9))?.create).toBeUndefined();
   });
 

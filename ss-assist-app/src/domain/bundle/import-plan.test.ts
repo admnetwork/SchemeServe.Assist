@@ -244,6 +244,20 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(built.ready).toBe(true);
   });
 
+  // Nic, 2026-12-04: SchemeServe refused an endorsement create with an empty body after Confirm. The plan blocks it.
+  const emptyBody = (records: BundleRecord[]) =>
+    records.map((record) => (record.unit.kind === "endorsement" && record.unit.sourceId === 21 ? { ...record, body: { ...(record.body as Record<string, unknown>), body: "" } } : record));
+
+  it("blocks a held endorsement to create with an empty body, and is ready when the person leaves it out", () => {
+    const built = variantPlan({ records: emptyBody }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS }));
+    expect(built.ready).toBe(false);
+    const blocked = built.blocked.find(({ label }) => label === "Endorsement END1: Synth flood exclusion");
+    expect(blocked?.open[0].reason).toContain("SchemeServe refuses to create endorsement END1");
+    const out = variantPlan({ records: emptyBody }, () => RESOLVING, () => ({ leftOutUnits: [...BLOCKED_UNITS, planUnitKey({ kind: "endorsement", sourceId: 21 })] }));
+    expect(out.ready).toBe(true);
+    expect(out.leftOut.some(({ label }) => label === "Endorsement END1: Synth flood exclusion")).toBe(true);
+  });
+
   // Review R1 of Task 14: a template whose file the step would refuse blocks the proposal before Confirm.
   const badTemplate = (change: Record<string, unknown>) => (records: BundleRecord[]) =>
     records.map((record) => (record.unit.kind === "template" ? { ...record, body: { ...(record.body as Record<string, unknown>), ...change } } : record));
@@ -331,7 +345,7 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(built.ready).toBe(true);
     expect(built.steps.some(({ key }) => key === "insurers")).toBe(false);
     const leftOut = new Map(built.leftOut.map(({ label, by }) => [label, by]));
-    expect(leftOut.get("Endorsement END2")).toBe("insurer");
+    expect(leftOut.get("Endorsement END2: Synth theft cover")).toBe("insurer");
     expect(leftOut.get("Rule 43")).toBe("insurer");
   });
 });

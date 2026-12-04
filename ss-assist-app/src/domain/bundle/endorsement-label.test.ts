@@ -37,7 +37,7 @@ describe("endorsementLabel", () => {
 
 describe("buildMappings: the endorsement title", () => {
   it("keeps the title of a held endorsement from its record", () => {
-    const mappings = buildMappings(MANIFEST, withTitles(RECORDS, { 21: TITLE }), TARGET);
+    const mappings = buildMappings(MANIFEST, withTitles(RECORDS, { 21: TITLE, 22: undefined }), TARGET);
     const end1 = mappings.find(({ idKind, sourceId }) => idKind === "endorsement" && sourceId === 21);
     const end2 = mappings.find(({ idKind, sourceId }) => idKind === "endorsement" && sourceId === 22);
     expect(end1?.title).toBe(TITLE);
@@ -54,7 +54,7 @@ describe("buildImportPlan: the endorsement title", () => {
   it("names each endorsement of the endorsement step with its identifier and title", () => {
     const built = variantPlan({ records: (records) => withTitles(records, { 21: TITLE }) }, (key) => [[key("insurer", 9), { kind: "create" }]]);
     const step = built.steps.find(({ kind }) => kind === "endorsements");
-    expect(step?.after).toEqual({ endorsements: [`END1: ${TITLE}`, "END2"] });
+    expect(step?.after).toEqual({ endorsements: [`END1: ${TITLE}`, "END2: Synth theft cover"] });
   });
 
   it("names a left-out endorsement with its identifier and title", () => {

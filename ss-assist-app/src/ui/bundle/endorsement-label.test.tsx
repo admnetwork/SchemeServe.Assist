@@ -39,7 +39,7 @@ function renderProposal(built: ImportPlan) {
 
 describe("The mapping review: the endorsement title", () => {
   it("shows each endorsement to create with its identifier and title, and the identifier only with no title", () => {
-    const review = reviewMappings(buildMappings(MANIFEST, withTitles(RECORDS, { 21: TITLE }), TARGET), new Map(), TARGET);
+    const review = reviewMappings(buildMappings(MANIFEST, withTitles(RECORDS, { 21: TITLE, 22: "" }), TARGET), new Map(), TARGET);
     renderReview(review.mappings.filter(({ idKind }) => idKind === "endorsement"));
     const row = within(screen.getByRole("listitem", { name: "Endorsements to create" }));
     const names = row.getAllByRole("listitem").map((item) => item.textContent);
@@ -93,7 +93,7 @@ describe("The proposal: the endorsement title", () => {
     const n = built.steps.find(({ kind }) => kind === "endorsements")?.n;
     const row = within(screen.getByRole("listitem", { name: `Step ${n}` }));
     const list = within(row.getByRole("list", { name: `Endorsements of step ${n}` }));
-    expect(list.getAllByRole("listitem").map((item) => item.textContent)).toEqual([`END1: ${TITLE}`, "END2"]);
+    expect(list.getAllByRole("listitem").map((item) => item.textContent)).toEqual([`END1: ${TITLE}`, "END2: Synth theft cover"]);
   });
 
   it("names a left-out endorsement with its identifier and title", () => {

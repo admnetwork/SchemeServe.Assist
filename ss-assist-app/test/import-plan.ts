@@ -66,7 +66,7 @@ export const RECORDS: BundleRecord[] = [
       { path: "schemeId", idKind: "scheme", sourceId: 501 },
       { path: "insurerId", idKind: "insurer", sourceId: 7 },
     ],
-    body: { schemeId: 501, insurerId: 7, identifier: "END1" },
+    body: { schemeId: 501, insurerId: 7, identifier: "END1", title: "Synth flood exclusion", body: "Synth text one.", type: "Conditions" },
   },
   {
     unit: { kind: "endorsement", sourceId: 22 },
@@ -75,7 +75,7 @@ export const RECORDS: BundleRecord[] = [
       { path: "schemeId", idKind: "scheme", sourceId: 501 },
       { path: "insurerId", idKind: "insurer", sourceId: 9 },
     ],
-    body: { schemeId: 501, insurerId: 9, identifier: "END2" },
+    body: { schemeId: 501, insurerId: 9, identifier: "END2", title: "Synth theft cover", body: "Synth text two.", type: "Conditions" },
   },
   {
     unit: { kind: "template", sourceId: 31 },
