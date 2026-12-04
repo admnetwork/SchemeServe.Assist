@@ -852,6 +852,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
             if (map) importer.applyMap(map);
           });
         }}
+        // Slice 2a Task 18: Close drops the bundle, the review, the run state, and the target, and forgets the kept
+        // choices of the bundle. The import map of the batches that are done stays in browser storage. Nothing is written.
+        onClose={() => {
+          if (importOff) return;
+          importer.clear();
+          mapper.forget();
+          importRun.clear();
+          targetChooser.clear();
+        }}
+        closeOff={importOff}
       />
     );
   } else if (view.kind === "build" && canImport) {

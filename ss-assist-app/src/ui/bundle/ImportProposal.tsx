@@ -66,6 +66,8 @@ export type ImportProposalProps = {
   edits: ImportEdits;
   onEdit: (edits: ImportEdits) => void;
   run?: ImportRunView;
+  // Slice 2a Task 18: the import panel shows the import map in a section of its own. The run result then omits it.
+  mapApart?: boolean;
 };
 
 function needText(need: NeededId): string {
@@ -287,12 +289,52 @@ function MissingRow({ item, environment, disabled, onRecreate }: { item: Missing
   );
 }
 
-function RunResult({ plan, run, environment }: { plan: ImportPlan; run: ImportRunView; environment: string }) {
-  const { state, map } = run;
+// The import map with its download and "Start a new import map". The caller gives the heading. Slice 2a Task 18: the
+// import panel shows it in a section of its own, and the proposal then does not show it again (mapApart).
+export function ImportMapPart({ map, saved, running, onDownload, onForget }: { map: ImportMap; saved: boolean; running: boolean; onDownload: () => void; onForget?: () => void }) {
   const [forgetting, setForgetting] = useState(false);
+  const created = map.entries.filter(({ how }) => how === "created").length;
+  const matched = map.entries.filter(({ how }) => how === "matched").length;
+  return (
+    <>
+      <p className="compare__note">{`${plural(map.entries.length, "item", "items")}: ${created} created, ${matched} matched. Ids and names only.${saved ? " Saved in this browser." : ""}`}</p>
+      {!saved && <p className="error">{IMPORT_PROPOSAL_TEXT.notSaved}</p>}
+      <div className="export-row">
+        <button type="button" className="small-button" onClick={onDownload}>
+          Download the import map
+        </button>
+        {onForget &&
+          (forgetting ? (
+            <>
+              <button
+                type="button"
+                className="small-button"
+                disabled={running}
+                onClick={() => {
+                  setForgetting(false);
+                  onForget();
+                }}
+              >
+                Confirm: forget this import map in this browser
+              </button>
+              <button type="button" className="small-button" onClick={() => setForgetting(false)}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button type="button" className="small-button" disabled={running} onClick={() => setForgetting(true)}>
+              Start a new import map
+            </button>
+          ))}
+      </div>
+      {forgetting && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.forget}</p>}
+    </>
+  );
+}
+
+function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run: ImportRunView; environment: string; mapApart: boolean }) {
+  const { state, map } = run;
   const titleOf = (n: number) => plan.steps.find((step) => step.n === n)?.title ?? `Step ${n}`;
-  const created = map?.entries.filter(({ how }) => how === "created").length ?? 0;
-  const matched = map?.entries.filter(({ how }) => how === "matched").length ?? 0;
   return (
     <>
       {state.status === "running" && (
@@ -356,40 +398,10 @@ function RunResult({ plan, run, environment }: { plan: ImportPlan; run: ImportRu
           </button>
         </div>
       )}
-      {map && map.entries.length > 0 && (
+      {!mapApart && map && map.entries.length > 0 && (
         <>
           <h3 className="export-card__label">Import map</h3>
-          <p className="compare__note">{`${plural(map.entries.length, "item", "items")}: ${created} created, ${matched} matched. Ids and names only.${run.saved ? " Saved in this browser." : ""}`}</p>
-          {!run.saved && <p className="error">{IMPORT_PROPOSAL_TEXT.notSaved}</p>}
-          <div className="export-row">
-            <button type="button" className="small-button" onClick={run.onDownload}>
-              Download the import map
-            </button>
-            {run.onForget &&
-              (forgetting ? (
-                <>
-                  <button
-                    type="button"
-                    className="small-button"
-                    disabled={state.status === "running"}
-                    onClick={() => {
-                      setForgetting(false);
-                      run.onForget?.();
-                    }}
-                  >
-                    Confirm: forget this import map in this browser
-                  </button>
-                  <button type="button" className="small-button" onClick={() => setForgetting(false)}>
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="small-button" disabled={state.status === "running"} onClick={() => setForgetting(true)}>
-                  Start a new import map
-                </button>
-              ))}
-          </div>
-          {forgetting && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.forget}</p>}
+          <ImportMapPart map={map} saved={run.saved} running={state.status === "running"} onDownload={run.onDownload} {...(run.onForget ? { onForget: run.onForget } : {})} />
         </>
       )}
     </>
@@ -480,7 +492,7 @@ function SchemeEdits({ plan, environment, targetInsurers, edits, onEdit }: Pick<
   );
 }
 
-export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, run }: ImportProposalProps) {
+export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, run, mapApart = false }: ImportProposalProps) {
   const titleId = useId();
   const confirmNote = useId();
   const ready = issues.length === 0 && plan.ready;
@@ -561,7 +573,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
       <p id={confirmNote} className="compare__note">
         {run ? (ready ? IMPORT_PROPOSAL_TEXT.writes(environment) : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.writes(environment)}`) : ready ? IMPORT_PROPOSAL_TEXT.noWrite : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.noWrite}`}
       </p>
-      {run && <RunResult plan={plan} run={run} environment={environment} />}
+      {run && <RunResult plan={plan} run={run} environment={environment} mapApart={mapApart} />}
     </section>
   );
 }

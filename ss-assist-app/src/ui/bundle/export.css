@@ -452,3 +452,28 @@
   overflow-wrap: anywhere;
   font-size: 12px;
 }
+
+/* Slice 2a Task 18: the section list of the import page, its sections, and the question of Close. */
+.import-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.import-section {
+  min-width: 0;
+  scroll-margin-top: 12px;
+}
+
+.import-close {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning-text);
+  border-radius: 6px;
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source } from "../../domain/proposal";
 import { splitLookups, type LoadRefusal, type SplitLookup } from "../../domain/bundle/read";
@@ -22,7 +22,7 @@ import type { TargetChooser } from "./useTargetScheme";
 import { bundleRecords, reviewMappings, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
 import { mappedRiskGroups, riskGroupItems } from "../../domain/bundle/risk-group-map";
 import { validateProposal } from "../../domain/validate-proposal";
-import { IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
+import { IMPORT_PROPOSAL_TEXT, ImportMapPart, ImportProposal } from "./ImportProposal";
 import { blockedText, MappingReview } from "./MappingReview";
 import { QuestionMapReview } from "./QuestionMapReview";
 import type { MappingRead } from "./useMapping";
@@ -40,6 +40,8 @@ import type { ImportRunner } from "./useImportRun";
 // Task 12: the person can load manifest.json with only the batch files to run now. A loaded batch whose earlier batch
 // is neither loaded nor done in the import map shows as a problem that names each missing batch file. The person can
 // load the import map file of an earlier session. The proposal then adds to the scheme that the map records.
+// Slice 2a Task 18: a section list at the top links to each part. The import map has a fixed section. "Close this import"
+// drops the bundle and the kept choices. It asks first when the person made choices or edits. It writes nothing.
 
 export const IMPORT_TEXT = {
   // Slice 10 Task 6: the first mapping has no risk group of a target scheme.
@@ -79,7 +81,43 @@ export const IMPORT_TEXT = {
   notRead: "Assist did not read the target yet. It checks the whole bundle first.",
   noStorage: "No bundle data is kept in browser storage.",
   mainAlways: "Main and every main page always go with the cut.",
+  // Slice 2a Task 18: the section list, the place of the import map, and Close.
+  sections: "Sections of this import",
+  mapPlace: "Import map",
+  mapBefore: (environment: string) =>
+    `The import map shows here after the first Confirm on ${environment}. It holds the ids and names of the items that a run creates or matches, and the batches that are done.`,
+  close: "Close this import",
+  closeAsk: "Close this import?",
+  closeLead: "Your mapping choices and edits go. Assist removes them from this browser. The import map of the batches that are done stays. Assist writes nothing to SchemeServe.",
+  closeConfirm: "Confirm: close this import",
+  closeOff: "Close is off while a run is going.",
 } as const;
+
+// The name of each section in the section list, in the order of the page.
+const SECTION_TEXT = {
+  bundle: "Bundle",
+  target: "Target scheme",
+  review: "Mapping review",
+  ruleMatch: "Rule match",
+  questions: "Question names",
+  proposal: "Import proposal",
+  problems: "Problems in the bundle",
+  map: IMPORT_TEXT.mapPlace,
+  mapFile: IMPORT_TEXT.mapTitle,
+  drop: "Load a bundle",
+} as const;
+
+type SectionKey = keyof typeof SECTION_TEXT;
+
+// A link of the section list moves the focus to the first heading of its section, or to the section when it has none.
+function goToSection(event: MouseEvent<HTMLAnchorElement>, id: string) {
+  const section = document.getElementById(id);
+  if (!section) return;
+  event.preventDefault();
+  const target = section.querySelector<HTMLElement>("h2") ?? section;
+  if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+  target.focus();
+}
 
 const REFUSAL_TEXT: Readonly<Record<LoadRefusal, string>> = {
   none: "Choose at least one file.",
@@ -507,6 +545,10 @@ export type ImportPanelProps = {
   onLoadMap?: (file: File) => void;
   // The choice and the read of an existing target scheme (slice 10 Task 4). Without it, the import creates a new scheme.
   target?: Pick<TargetChooser, "search" | "read" | "find" | "readScheme"> & Partial<Pick<TargetChooser, "ruleReads" | "readRules">>;
+  // Slice 2a Task 18: close the import. The caller drops the bundle, the review, and the kept choices, and writes nothing.
+  onClose?: () => void;
+  // True while a run or another write is going. Close is then off.
+  closeOff?: boolean;
 } & MapProps;
 
 export function ImportPanel({
@@ -526,6 +568,8 @@ export function ImportPanel({
   target,
   keptEdits,
   onEdits,
+  onClose,
+  closeOff = false,
 }: ImportPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -569,6 +613,18 @@ export function ImportPanel({
     setBuilt(false);
     setPlanMap(undefined);
   }, [mapFile]);
+
+  // Slice 2a Task 18: the person pressed Close after choices or edits. The panel asks first. A new load drops the question.
+  const [closing, setClosing] = useState(false);
+  useEffect(() => setClosing(false), [state]);
+  const cancelClose = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (closing) cancelClose.current?.focus();
+  }, [closing]);
+  const sectionBase = useId();
+  const sectionId = (key: SectionKey) => `${sectionBase}${key}`;
+  const mapTitleId = useId();
+  const closeNoteId = useId();
 
   // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
   useEffect(() => {
@@ -736,6 +792,37 @@ export function ImportPanel({
       current: plan !== undefined,
     },
   ];
+  // The parts that show, in the order of the page. The section list links to each one.
+  const shows: Record<SectionKey, boolean> = {
+    bundle: Boolean(whole && checked),
+    target: Boolean(whole && checked && target),
+    review: Boolean(whole && reviewed && mapping.status === "ready"),
+    ruleMatch: Boolean(plan?.ruleMatch),
+    questions: Boolean(plan?.questions && targetScheme),
+    proposal: Boolean(plan && targetInsurers),
+    problems: Boolean(checked && !whole),
+    map: true,
+    mapFile: Boolean(checked?.check.manifest && onLoadMap),
+    drop: true,
+  };
+  const sections = (Object.keys(SECTION_TEXT) as SectionKey[]).filter((key) => shows[key]);
+  // Close: the person's choices and edits of this import. With none, Close needs no question.
+  const madeChoices =
+    choices.size > 0 || JSON.stringify(edits) !== JSON.stringify(NO_EDITS) || onlyLoaded || withoutSettings || (targetMode === "existing" && fixedId === undefined);
+  const runGoing = closeOff || runner?.state.status === "running";
+  const closeShown = onClose !== undefined && (state.status === "checked" || state.status === "refused");
+  const close = () => {
+    if (runGoing) return;
+    setClosing(false);
+    onClose?.();
+    heading.current?.focus();
+  };
+  const shownMap = runner?.map && runner.map.entries.length > 0 ? runner.map : undefined;
+  // The scheme that the import map names is not on the target. The message offers Start a new import map, so the map
+  // section does not offer it again.
+  const schemeGone =
+    (built && laterRead?.status === "failed" && laterRead.schemeId === laterId && laterRead.gone) ||
+    (fixedId !== undefined && targetRead?.status === "failed" && targetRead.schemeId === fixedId && targetRead.gone);
   const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over", refused && "submission-drop__zone--refused"].filter(Boolean).join(" ");
 
   return (
@@ -745,34 +832,84 @@ export function ImportPanel({
           {IMPORT_TEXT.title}
         </h1>
         <LoopStrip stages={stages} />
+        {closeShown && (
+          <div className="export-row">
+            <button
+              type="button"
+              className="small-button"
+              disabled={runGoing}
+              {...(runGoing ? { "aria-describedby": closeNoteId } : {})}
+              onClick={() => {
+                if (runGoing) return;
+                if (madeChoices) setClosing(true);
+                else close();
+              }}
+            >
+              {IMPORT_TEXT.close}
+            </button>
+            {runGoing && (
+              <span id={closeNoteId} className="compare__note">
+                {IMPORT_TEXT.closeOff}
+              </span>
+            )}
+          </div>
+        )}
+        {closeShown && closing && (
+          <div role="group" aria-label={IMPORT_TEXT.closeAsk} className="import-close">
+            <p className="compare__note">{IMPORT_TEXT.closeLead}</p>
+            <div className="export-row">
+              <button type="button" className="small-button" disabled={runGoing} onClick={close}>
+                {IMPORT_TEXT.closeConfirm}
+              </button>
+              <button ref={cancelClose} type="button" className="small-button" onClick={() => setClosing(false)}>
+                {IMPORT_TEXT.cancel}
+              </button>
+            </div>
+          </div>
+        )}
       </header>
+      <nav aria-label={IMPORT_TEXT.sections}>
+        <ul className="import-sections">
+          {sections.map((key) => (
+            <li key={key}>
+              <a href={`#${sectionId(key)}`} onClick={(event) => goToSection(event, sectionId(key))}>
+                {SECTION_TEXT[key]}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
       {state.status === "checking" && (
         <WorkingLine text={IMPORT_TEXT.checking} className="compare__note" />
       )}
-      {whole && checked && (
-        <BundleSummary
-          manifest={whole}
-          environment={environment}
-          onMap={onMap}
-          reading={mapping.status === "reading"}
-          subset={{ all: whole.batches.every(({ file }) => checked.files.has(file)), notLoaded: notLoaded, chosen: onlyLoaded, onChoose: setOnlyLoaded }}
-          settings={{ count: settingsCount, chosen: withoutSettings, onChoose: setWithoutSettings }}
-        />
+      {shows.bundle && whole && checked && (
+        <div id={sectionId("bundle")} className="import-section">
+          <BundleSummary
+            manifest={whole}
+            environment={environment}
+            onMap={onMap}
+            reading={mapping.status === "reading"}
+            subset={{ all: whole.batches.every(({ file }) => checked.files.has(file)), notLoaded: notLoaded, chosen: onlyLoaded, onChoose: setOnlyLoaded }}
+            settings={{ count: settingsCount, chosen: withoutSettings, onChoose: setWithoutSettings }}
+          />
+        </div>
       )}
-      {whole && checked && target && (
-        <TargetChoice
-          environment={environment}
-          mode={existingMode ? "existing" : "new"}
-          onMode={setTargetMode}
-          {...(fixedId !== undefined ? { fixedId } : {})}
-          search={target.search}
-          onFind={(text) => void target.find(text)}
-          onPick={(id) => void target.readScheme(id)}
-          read={targetRead}
-          onReadAgain={() => {
-            if (targetRead) void target.readScheme(targetRead.schemeId);
-          }}
-        />
+      {shows.target && target && (
+        <div id={sectionId("target")} className="import-section">
+          <TargetChoice
+            environment={environment}
+            mode={existingMode ? "existing" : "new"}
+            onMode={setTargetMode}
+            {...(fixedId !== undefined ? { fixedId } : {})}
+            search={target.search}
+            onFind={(text) => void target.find(text)}
+            onPick={(id) => void target.readScheme(id)}
+            read={targetRead}
+            onReadAgain={() => {
+              if (targetRead) void target.readScheme(targetRead.schemeId);
+            }}
+          />
+        </div>
       )}
       {whole && mapping.status === "reading" && (
         <WorkingLine text={`Assist is reading the insurers and the lookups of ${environment}.`} className="compare__note" />
@@ -782,32 +919,33 @@ export function ImportPanel({
           {mapping.reason}
         </p>
       )}
-      {whole && reviewed && mapping.status === "ready" && (
-        <MappingReview
-          schemeName={whole.source.schemeName}
-          sourceEnvironment={whole.source.environment}
-          environment={environment}
-          review={reviewed}
-          insurers={reviewInsurers}
-          lookups={mapping.target.lookups}
-          {...(pickMode ? { templates: templateItems } : {})}
-          mappedTemplates={mappedTemplates}
-          onChoose={onChoose}
-          {...((notLoaded.length > 0 && !onlyLoaded) || (existingMode && !targetScheme)
-            ? {}
-            : {
-                onBuild: () => {
-                  const map = runner?.map;
-                  setBuilt(true);
-                  setPlanMap(map);
-                  const next = planFor(edits, map);
-                  if (next) onBuilt?.(next);
-                },
-              })}
-        />
+      {shows.review && whole && reviewed && mapping.status === "ready" && (
+        <div id={sectionId("review")} className="import-section">
+          <MappingReview
+            schemeName={whole.source.schemeName}
+            sourceEnvironment={whole.source.environment}
+            environment={environment}
+            review={reviewed}
+            insurers={reviewInsurers}
+            lookups={mapping.target.lookups}
+            {...(pickMode ? { templates: templateItems } : {})}
+            mappedTemplates={mappedTemplates}
+            onChoose={onChoose}
+            {...((notLoaded.length > 0 && !onlyLoaded) || (existingMode && !targetScheme)
+              ? {}
+              : {
+                  onBuild: () => {
+                    const map = runner?.map;
+                    setBuilt(true);
+                    setPlanMap(map);
+                    const next = planFor(edits, map);
+                    if (next) onBuilt?.(next);
+                  },
+                })}
+          />
+        </div>
       )}
-      {((built && laterRead?.status === "failed" && laterRead.schemeId === laterId && laterRead.gone) ||
-        (fixedId !== undefined && targetRead?.status === "failed" && targetRead.schemeId === fixedId && targetRead.gone)) && (
+      {schemeGone && (
         <div className="export-row">
           <p className="error" role="alert">
             {fixedId !== undefined ? IMPORT_TEXT.targetGone(fixedId, environment) : IMPORT_TEXT.schemeGone(laterRead?.schemeId ?? 0, environment)}
@@ -853,51 +991,78 @@ export function ImportPanel({
         </div>
       )}
       {plan?.ruleMatch && (
-        <RuleMatchReview
-          match={plan.ruleMatch}
-          edits={edits}
-          onEdit={setEdits}
-          reads={ruleReads}
-          {...(readRules && targetSchemeId !== undefined ? { onReadAgain: (ids: readonly number[]) => void readRules(targetSchemeId, ids, true) } : {})}
-        />
+        <div id={sectionId("ruleMatch")} className="import-section">
+          <RuleMatchReview
+            match={plan.ruleMatch}
+            edits={edits}
+            onEdit={setEdits}
+            reads={ruleReads}
+            {...(readRules && targetSchemeId !== undefined ? { onReadAgain: (ids: readonly number[]) => void readRules(targetSchemeId, ids, true) } : {})}
+          />
+        </div>
       )}
       {plan?.questions && targetScheme && (
-        <QuestionMapReview
-          schemeId={targetScheme.schemeId}
-          rows={plan.questions.rows}
-          published={targetScheme.published ?? []}
-          onMap={(name, to) => setEdits({ ...withQuestionName(questionNamesFit(edits, targetScheme.schemeId), name, to), questionNamesScheme: targetScheme.schemeId })}
-          onLeaveOut={(keys) => setEdits({ ...edits, leftOutUnits: [...new Set([...edits.leftOutUnits, ...keys])] })}
-        />
+        <div id={sectionId("questions")} className="import-section">
+          <QuestionMapReview
+            schemeId={targetScheme.schemeId}
+            rows={plan.questions.rows}
+            published={targetScheme.published ?? []}
+            onMap={(name, to) => setEdits({ ...withQuestionName(questionNamesFit(edits, targetScheme.schemeId), name, to), questionNamesScheme: targetScheme.schemeId })}
+            onLeaveOut={(keys) => setEdits({ ...edits, leftOutUnits: [...new Set([...edits.leftOutUnits, ...keys])] })}
+          />
+        </div>
       )}
       {plan && targetInsurers && (
-        <ImportProposal
-          plan={plan}
-          issues={issues}
-          environment={environment}
-          targetInsurers={targetInsurers}
-          edits={edits}
-          onEdit={setEdits}
-          {...(runner && whole && review && proposal && mapping.status === "ready"
-            ? {
-                run: {
-                  state: runner.state,
-                  map: runner.map,
-                  saved: runner.saved,
-                  missing: runner.missing,
-                  onConfirm: () => void runner.start({ plan, proposal, manifest: whole, records, review, target: { insurers: mapping.target.insurers, lookups: mapping.target.lookups } }),
-                  onDownload: runner.download,
-                  onRecreate: (key: string) => void runner.recreate(key),
-                  onDownloadResult: runner.downloadResult,
-                  onForget: runner.forget,
-                },
-              }
-            : {})}
-        />
+        <div id={sectionId("proposal")} className="import-section">
+          <ImportProposal
+            plan={plan}
+            issues={issues}
+            environment={environment}
+            targetInsurers={targetInsurers}
+            edits={edits}
+            onEdit={setEdits}
+            mapApart
+            {...(runner && whole && review && proposal && mapping.status === "ready"
+              ? {
+                  run: {
+                    state: runner.state,
+                    map: runner.map,
+                    saved: runner.saved,
+                    missing: runner.missing,
+                    onConfirm: () => void runner.start({ plan, proposal, manifest: whole, records, review, target: { insurers: mapping.target.insurers, lookups: mapping.target.lookups } }),
+                    onDownload: runner.download,
+                    onRecreate: (key: string) => void runner.recreate(key),
+                    onDownloadResult: runner.downloadResult,
+                    onForget: runner.forget,
+                  },
+                }
+              : {})}
+          />
+        </div>
       )}
-      {checked && !whole && <ProblemList checked={checked} />}
-      {checked?.check.manifest && onLoadMap && <MapFileLoad onLoad={onLoadMap} note={runner?.mapFile} />}
+      {checked && !whole && (
+        <div id={sectionId("problems")} className="import-section">
+          <ProblemList checked={checked} />
+        </div>
+      )}
+      <section id={sectionId("map")} className="export-card import-section" aria-labelledby={mapTitleId}>
+        <h2 id={mapTitleId} className="export-card__title" tabIndex={-1}>
+          {IMPORT_TEXT.mapPlace}
+        </h2>
+        {shownMap && runner ? (
+          <ImportMapPart map={shownMap} saved={runner.saved} running={runner.state.status === "running"} onDownload={runner.download} {...(schemeGone ? {} : { onForget: runner.forget })} />
+        ) : (
+          <p className="compare__note">{IMPORT_TEXT.mapBefore(environment)}</p>
+        )}
+      </section>
+      {checked?.check.manifest && onLoadMap && (
+        <div id={sectionId("mapFile")} className="import-section">
+          <MapFileLoad onLoad={onLoadMap} note={runner?.mapFile} />
+        </div>
+      )}
       <div
+        id={sectionId("drop")}
+        tabIndex={-1}
         role="group"
         aria-label="Bundle drop"
         className={zoneClass}
