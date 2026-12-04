@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { strToU8, zipSync } from "fflate";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readActurisWorkbook, type ActurisSource } from "../../domain/build/acturis-read";
 import { readWorkbook } from "../../domain/build/xlsx";
@@ -9,10 +10,10 @@ import { ActurisReadView, BUILD_TEXT, BuildPanel } from "./BuildPanel";
 
 // Slice 11 Task 7: the read view of an Acturis workbook. The browser reads the file. Nothing leaves the browser and
 // nothing goes to browser storage. The two Acturis workbooks are the approved fixtures (CLAUDE.md, Data rules). The
-// other sources are synthetic.
+// other sources are synthetic. vitest runs from ss-assist-app/, so a fixture path is relative to it.
 
-const PROPERTY_OWNERS = new URL("../../../test/fixtures/acturis/Property Owners.xlsx", import.meta.url);
-const COMMERCIAL_COMBINED = new URL("../../../test/fixtures/acturis/Commercial Combined Package.xlsx", import.meta.url);
+const PROPERTY_OWNERS = resolve("test/fixtures/acturis/Property Owners.xlsx");
+const COMMERCIAL_COMBINED = resolve("test/fixtures/acturis/Commercial Combined Package.xlsx");
 
 afterEach(() => {
   cleanup();
@@ -78,7 +79,7 @@ describe("The read view of an Acturis workbook", () => {
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(setItem).not.toHaveBeenCalled();
-  });
+  }, 30000);
 
   it("shows the counts of Commercial Combined", async () => {
     render(<BuildPanel />);

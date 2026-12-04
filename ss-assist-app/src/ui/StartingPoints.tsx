@@ -57,9 +57,19 @@ const IMPORT_POINT = {
   reads: "Reads the files of an export in the browser",
 } as const;
 
+// The "Build from a source" starting point, slice 11 Task 7. It shows only with onBuild, with the rule of the import
+// point: no scheme open, dev, labs, and beta. It never shows on live.
+const BUILD_POINT = {
+  title: "Build from a source",
+  example: "Drop an Acturis workbook. Starts with no scheme open. Dev, labs and beta only.",
+  reads: "Reads the workbook in the browser",
+} as const;
+
 // onRules makes the "Update rules" card active. Without it, every card is inactive.
-// onImport adds the active "Import a scheme bundle" card.
-export function StartingPoints({ onRules, onImport }: { onRules?: () => void; onImport?: () => void }) {
+// onImport adds the active "Import a scheme bundle" card. onBuild adds the active "Build from a source" card.
+type StartProps = { onRules?: () => void; onImport?: () => void; onBuild?: () => void };
+
+export function StartingPoints({ onRules, onImport, onBuild }: StartProps) {
   return (
     <div className="starting-points">
       {STARTING_POINTS.map((point) => {
@@ -86,11 +96,18 @@ export function StartingPoints({ onRules, onImport }: { onRules?: () => void; on
           <span className="starting-point__reads">{IMPORT_POINT.reads}</span>
         </button>
       )}
+      {onBuild && (
+        <button type="button" className="card starting-point" onClick={onBuild}>
+          <span className="starting-point__title">{BUILD_POINT.title}</span>
+          <span className="starting-point__example">{BUILD_POINT.example}</span>
+          <span className="starting-point__reads">{BUILD_POINT.reads}</span>
+        </button>
+      )}
     </div>
   );
 }
 
-export function EmptyProposal({ onRules, onImport }: { onRules?: () => void; onImport?: () => void }) {
+export function EmptyProposal({ onRules, onImport, onBuild }: StartProps) {
   return (
     <div className="empty-proposal">
       <div>
@@ -99,7 +116,7 @@ export function EmptyProposal({ onRules, onImport }: { onRules?: () => void; onI
           Say it, type it or attach it. Pick a starting point, or open a scheme or case in the subject bar.
         </p>
       </div>
-      <StartingPoints onRules={onRules} onImport={onImport} />
+      <StartingPoints onRules={onRules} onImport={onImport} onBuild={onBuild} />
       <div className="card loop-card">
         <h2 className="loop-card__title">Every piece of work is the same loop</h2>
         <ol className="loop-steps">

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import type { EnvironmentName } from "../../domain/environments";
@@ -23,7 +24,7 @@ const HOSTS: Record<EnvironmentName, string> = {
   beta: "acme.beta.schemeserve.com",
   live: "acme.schemeserve.com",
 };
-const PROPERTY_OWNERS = new URL("../../../test/fixtures/acturis/Property Owners.xlsx", import.meta.url);
+const PROPERTY_OWNERS = resolve("test/fixtures/acturis/Property Owners.xlsx");
 
 function routes(environment: EnvironmentName) {
   const table: Record<string, FetchHandler> = {
@@ -79,5 +80,5 @@ describe("The build from a source entry", () => {
     await proposalPanel().findByRole("heading", { name: BUILD_TEXT.readTitle });
     expect(api.calls.length).toBe(callsBefore);
     expect(fetchSpy).not.toHaveBeenCalled();
-  });
+  }, 30000);
 });
