@@ -620,3 +620,107 @@ describe("the coverage of a request kind, in changes in order", () => {
     expect(coverageText()).toEqual(first);
   });
 });
+
+// Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 6. A request with more than one change shows the
+// list of all planned changes above the current change, grouped by page. The list is read-only. Confirm writes only
+// the current change.
+describe("the list of planned changes", () => {
+  const THREE = [ADD_PAGE, UPDATE_REQUIRED, ADD_QUESTION];
+  const PLAN_NOTE =
+    "Assist worked out the values of each planned change from the set that your request read, with the changes before it applied. " +
+    "The proposal of each change shows its values from its own set.";
+
+  function planned() {
+    return within(part("Change").getByRole("region", { name: "Planned changes" }));
+  }
+
+  // The rows of the list, by their names. A row name starts with "Change n of m:".
+  function rowNames(scope = planned()): string[] {
+    return scope
+      .getAllByRole("listitem")
+      .map((item) => item.getAttribute("aria-label") ?? "")
+      .filter((name) => /^Change \d+ of \d+:/.test(name));
+  }
+
+  function row(n: number, of = 3) {
+    return within(planned().getByRole("listitem", { name: new RegExp(`^Change ${n} of ${of}:`) }));
+  }
+
+  function open(n: number, of = 3) {
+    const summary = planned().getByRole("listitem", { name: new RegExp(`^Change ${n} of ${of}:`) }).querySelector("summary");
+    if (!summary) throw new Error(`no summary for change ${n}`);
+    fireEvent.click(summary);
+  }
+
+  it("groups every change of the request by page, in the order of the pages in the set", async () => {
+    await start(server({ [ACT_URL]: acts(THREE) }));
+    request();
+    await proposal(2);
+    expect(planned().getAllByRole("heading", { level: 4 }).map((heading) => heading.textContent)).toEqual(["Shop details", "Claims"]);
+    expect(rowNames(within(planned().getByRole("list", { name: "Shop details" })))).toEqual(["Change 2 of 3: Change question Shop name (ShopName)"]);
+    const claims = rowNames(within(planned().getByRole("list", { name: "Claims" })));
+    expect(claims).toHaveLength(2);
+    expect(claims[0]).toBe("Change 1 of 3: Add page Claims");
+    expect(claims[1]).toMatch(/^Change 3 of 3: Add question .*ClaimsLastFiveYears/);
+  });
+
+  it("shows the before and after of a change before its turn, from the set that the request read", async () => {
+    await start(server({ [ACT_URL]: acts(THREE) }));
+    request();
+    await proposal(2);
+    expect(planned().getByText(PLAN_NOTE)).toBeTruthy();
+    open(2);
+    expect(within(row(2).getByRole("group", { name: "Before" })).getByText("yes")).toBeTruthy();
+    expect(within(row(2).getByRole("group", { name: "After" })).getByText("no")).toBeTruthy();
+  });
+
+  it("marks the current change, and marks each saved change after its save", async () => {
+    await start(server({ [ACT_URL]: acts(THREE) }));
+    request();
+    await proposal(2);
+    expect(row(1).getByText("Current change")).toBeTruthy();
+    expect(row(2).getByText("Planned")).toBeTruthy();
+    expect(row(3).getByText("Planned")).toBeTruthy();
+
+    fireEvent.click(confirmButton());
+    await proposal(3, `${REQUEST} (change 2 of 3)`);
+    expect(row(1).getByText("Saved")).toBeTruthy();
+    expect(row(2).getByText("Current change")).toBeTruthy();
+    expect(row(3).getByText("Planned")).toBeTruthy();
+
+    fireEvent.click(confirmButton());
+    await proposal(4, `${REQUEST} (change 3 of 3)`);
+    expect(row(1).getByText("Saved")).toBeTruthy();
+    expect(row(2).getByText("Saved")).toBeTruthy();
+    expect(row(3).getByText("Current change")).toBeTruthy();
+  });
+
+  it("marks a change that needs no save as such", async () => {
+    const duplicate: OneChange = { op: "duplicate", formName: "ShopName", reason: "The set asks for the shop name." };
+    await start(server({ [ACT_URL]: acts([duplicate, UPDATE_REQUIRED]) }));
+    request();
+    await proposal(3, LATER);
+    expect(row(1, 2).getByText("No save needed")).toBeTruthy();
+    expect(row(2, 2).getByText("Current change")).toBeTruthy();
+  });
+
+  it("has no Confirm or other write action, and opening each row writes nothing", async () => {
+    const api = await start(server({ [ACT_URL]: acts(THREE) }));
+    request();
+    await proposal(2);
+    expect(planned().queryAllByRole("button")).toEqual([]);
+    expect(planned().queryAllByRole("checkbox")).toEqual([]);
+    expect(planned().queryByText(/Confirm/)).toBeNull();
+    for (const n of [1, 2, 3]) open(n);
+    await act(async () => {});
+    expect(posts(api)).toEqual([]);
+    expect(part("Change").getAllByRole("button", { name: /^Confirm/ })).toHaveLength(1);
+  });
+
+  it("shows no list for a reply with one change", async () => {
+    await start(server({ [ACT_URL]: acts([UPDATE_REQUIRED]) }));
+    request("Make the shop name optional.");
+    await proposal(2, "Make the shop name optional.");
+    expect(part("Change").queryByRole("region", { name: "Planned changes" })).toBeNull();
+  });
+});
