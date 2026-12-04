@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { MANIFEST, OFFSET } from "../../../test/import-plan";
 import { existingPlan, TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
+import { extraRule, RECORDS, TARGET } from "../../../test/import-plan";
+import { MANIFEST_47, RULE_47 } from "../../../test/target-scheme";
 import { validateProposal } from "../validate-proposal";
+import { buildImportPlan, NO_EDITS, type ImportEdits } from "./import-plan";
+import { buildMappings, reviewMappings, type MappingChoice } from "./mapping";
+import { riskGroupItems } from "./risk-group-map";
+import type { BundleRecord, Manifest, SourceId } from "./types";
+import type { ImportMap } from "./import-map";
 import { addEntry, emptyImportMap } from "./import-map";
 import { importProposal, planUnitKey } from "./import-plan";
 import { mappingKey } from "./mapping";
@@ -115,5 +122,63 @@ describe("buildImportPlan: the rule match of an import into an existing scheme",
   it("gives a proposal that validateProposal accepts", () => {
     const plan = planOf({ rulePriorities: { [rule(42)]: 12 } });
     expect(validateProposal(importProposal(plan, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }))).toEqual([]);
+  });
+});
+
+// Slice 10 Tasks 5 and 6 with Task 7: the match uses the question names and the risk groups that the person mapped.
+describe("buildImportPlan: the rule match after the question-name and risk-group mappings", () => {
+  // Rule 48 sets the commission of risk group 11 (Buildings). The target scheme has Buildings as 1011.
+  const GROUP_RULE = extraRule(48, 7, [{ path: "actions.0.parameters.0.value", idKind: "risk-group", sourceId: 11, match: "11", at: 0 }], {
+    actions: [{ actionTypeId: 9, parameters: [{ name: "RiskGroup", value: "11" }] }],
+  });
+  const groupOnTarget = (id: number, group: number) => ({ ...RULE_46_ON_TARGET, ruleId: id, actions: [{ actionTypeId: 9, parameters: [{ name: "RiskGroup", value: String(group) }] }] });
+  // Rule 47 tests Town and Roof. The person maps Roof to Zone.
+  const RENAMED_47 = { ...RULE_46_ON_TARGET, ruleId: 90047, actions: [], conditions: [{ conditionTypeId: 4, parameters: [{ name: "QuestionName", value: "Town" }, { name: "QuestionName2", value: "Zone" }] }] };
+
+  function build(manifest: Manifest, records: BundleRecord[], scheme: TargetScheme, edits: Partial<ImportEdits> = {}, map?: ImportMap) {
+    const target = { ...TARGET, riskGroups: riskGroupItems(scheme) };
+    const mappings = buildMappings(manifest, records, target);
+    const key = (idKind: string, sourceId: SourceId | null) => mappings.find((item) => item.idKind === idKind && item.sourceId === sourceId)?.key ?? "";
+    const choices = new Map<string, MappingChoice>(ON_SCHEME(key));
+    return buildImportPlan({
+      manifest,
+      records,
+      review: reviewMappings(mappings, choices, target),
+      environment: "dev",
+      targetInsurers: TARGET.insurers,
+      settingsReadable: true,
+      edits: { ...NO_EDITS, leftOutUnits: LEFT, ...edits },
+      targetScheme: scheme,
+      ruleReads: new Map(scheme.rules.map(({ id, rule: body }) => [id, body])),
+      ...(map ? { map } : {}),
+    });
+  }
+  const row = (plan: ReturnType<typeof build>, id: number) => plan.ruleMatch?.rows.find(({ key }) => key === rule(id));
+
+  it("pairs a rule as equal after its mapped question name", () => {
+    const scheme: TargetScheme = { ...TARGET_SCHEME, rules: [{ id: 90047, rule: RENAMED_47 }] };
+    expect(row(build(MANIFEST_47, [...RECORDS, RULE_47], scheme, { questionNames: { Roof: "Zone" } }), 47)).toMatchObject({ match: "equal", targetId: 90047, choice: "skip" });
+    // Without the mapping, the name stays Roof and the rule is only similar.
+    expect(row(build(MANIFEST_47, [...RECORDS, RULE_47], scheme), 47)?.match).not.toBe("equal");
+  });
+
+  it("pairs a rule as equal after its risk group matched by name on the target scheme", () => {
+    const scheme: TargetScheme = { ...TARGET_SCHEME, rules: [{ id: 90048, rule: groupOnTarget(90048, 11 + OFFSET) }] };
+    const plan = build({ ...MANIFEST, units: [...MANIFEST.units, GROUP_RULE.unit] }, [...RECORDS, GROUP_RULE.record], scheme);
+    expect(row(plan, 48)).toMatchObject({ match: "equal", targetId: 90048 });
+  });
+
+  it("pairs a rule as equal after its risk group from the import map", () => {
+    const scheme: TargetScheme = { ...TARGET_SCHEME, riskGroups: [{ id: 77 + OFFSET, name: "Contents" }], rules: [{ id: 90048, rule: groupOnTarget(90048, 77 + OFFSET) }] };
+    const map = addEntry(addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home Dev", targetId: TARGET_SCHEME_ID, how: "matched", target: "existing" }), {
+      key: mappingKey("risk-group", 11),
+      idKind: "risk-group",
+      sourceId: 11,
+      name: "Buildings",
+      targetId: 77 + OFFSET,
+      how: "matched",
+    });
+    const plan = build({ ...MANIFEST, units: [...MANIFEST.units, GROUP_RULE.unit] }, [...RECORDS, GROUP_RULE.record], scheme, {}, map);
+    expect(row(plan, 48)).toMatchObject({ match: "equal", targetId: 90048 });
   });
 });

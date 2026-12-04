@@ -101,21 +101,21 @@ function fakeCore({ priorityOnCreate, more = [] }: { priorityOnCreate?: number; 
 }
 
 // `newScheme`: a later batch of slice 7, into the scheme that an earlier run created. The plan has no rule match.
-function setup(edits: Partial<ImportEdits> = {}, map?: ImportMap, newScheme = false, manifest: Manifest = MANIFEST_RULES) {
-  const review = reviewMappings(buildMappings(manifest, RULES, TARGET), new Map(), TARGET);
+function setup(edits: Partial<ImportEdits> = {}, map?: ImportMap, newScheme = false, manifest: Manifest = MANIFEST_RULES, records: BundleRecord[] = RULES, scheme: TargetScheme = SCHEME) {
+  const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(), TARGET);
   const plan = buildImportPlan({
     manifest,
-    records: RULES,
+    records,
     review,
     environment: "dev",
     targetInsurers: TARGET.insurers,
     settingsReadable: false,
     edits: { ...NO_EDITS, ...edits },
-    ...(newScheme ? { schemeInsurers: [7 + OFFSET] } : { targetScheme: SCHEME, ruleReads: new Map([[90048, EQUAL_ON_TARGET]]) }),
+    ...(newScheme ? { schemeInsurers: [7 + OFFSET] } : { targetScheme: scheme, ruleReads: new Map(scheme.rules.map(({ id, rule }) => [id, rule])) }),
     ...(map ? { map } : {}),
   });
   const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
-  return { plan, proposal, review, manifest };
+  return { plan, proposal, review, manifest, records };
 }
 
 async function run(core: ReturnType<typeof fakeCore>, built: ReturnType<typeof setup>, start?: ImportMap) {
@@ -125,7 +125,7 @@ async function run(core: ReturnType<typeof fakeCore>, built: ReturnType<typeof s
     reads: core.api,
     plan: built.plan,
     manifest: built.manifest,
-    records: RULES,
+    records: built.records,
     review: built.review,
     target: { insurers: TARGET.insurers, lookups: TARGET.lookups },
     map: saved,
@@ -275,5 +275,31 @@ describe("importRuns: a rule of the import map with a priority that the person s
     expect(result.steps.map(({ state }) => state)).toEqual(["failed"]);
     expect(result.steps[0].message).toContain(STEP_TEXT.ruleDiffers(["Rule 49 (id 70500)"]));
     expect(result.steps[0].message ?? "").not.toContain("is in the import map with priority");
+  });
+});
+
+// Slice 10 Task 5 with Task 7: the match uses the body that the rules step sends, with each mapped question name.
+describe("importRuns: the rule match after the question-name mapping", () => {
+  // Rule 50 tests question Roof, which the published set of the target does not have. The person maps it to Zone.
+  const RULE_50: BundleRecord = {
+    ...ruleRecord(50),
+    body: { ...(ruleRecord(50).body as Row), conditions: [{ conditionTypeId: 4, parameters: [{ name: "QuestionName", value: "Roof" }, { name: "TestValue", value: "3" }] }] },
+  };
+  const RENAMED_ON_TARGET: Row = {
+    ...EQUAL_ON_TARGET,
+    ruleId: 90050,
+    conditions: [{ conditionTypeId: 4, parameters: [{ name: "QuestionName", value: "Zone" }, { name: "TestValue", value: String(3 + OFFSET) }] }],
+  };
+  const manifest: Manifest = { ...MANIFEST_RULES, units: [{ kind: "rule", sourceId: 50, batch: "rules-1.json" }], batches: [{ ...MANIFEST_RULES.batches[0], unitCount: 1 }] };
+  const scheme: TargetScheme = { ...TARGET_SCHEME, rules: [{ id: 90050, rule: RENAMED_ON_TARGET }] };
+
+  it("pairs a rule with its mapped name as equal to the target rule, and posts the renamed rule on Add", async () => {
+    const skip = setup({ questionNames: { Roof: "Zone" } }, undefined, false, manifest, [RULE_50], scheme);
+    expect(skip.plan.ruleMatch?.rows.map(({ key: unit, match, targetId }) => [unit, match, targetId])).toEqual([[key(50), "equal", 90050]]);
+    const core = fakeCore({ more: [RENAMED_ON_TARGET] });
+    const { result } = await run(core, setup({ questionNames: { Roof: "Zone" }, ruleChoices: { [key(50)]: "add" } }, undefined, false, manifest, [RULE_50], scheme));
+    expect(result.steps.map(({ state }) => state)).toEqual(["done"]);
+    expect(core.posts).toHaveLength(1);
+    expect(((core.posts[0].body.conditions as Row[])[0].parameters as Row[])[0]).toEqual({ name: "QuestionName", value: "Zone" });
   });
 });
