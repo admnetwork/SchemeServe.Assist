@@ -9,6 +9,7 @@ import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
+import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
 import { templateFileOf } from "./templates";
@@ -52,6 +53,9 @@ export type ImportEdits = {
   // Slice 10 Task 3: true when the person chose "Create the scheme without its settings" at load. The scheme step then
   // sends no setting, and the plan lists each one as left out (settings-access.ts).
   withoutSettings?: boolean;
+  // Slice 10 Task 5: the person's map of a question name that the published set of the existing target does not have,
+  // to a question of that set (question-map.ts).
+  questionNames?: Readonly<Record<string, string>>;
 };
 
 export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], leftOutSteps: [], leftOutUnits: [], publish: false };
@@ -153,6 +157,9 @@ export type ImportPlan = {
   // Slice 10 Task 13: each template whose file is a PDF, DOC, or DOCX file under another type. `set` is true when the
   // person sets the type to that of the file. The template step then sends that type.
   templateTypes?: TemplateTypeOffer[];
+  // Slice 10 Task 5, existing mode only: the question names that the published set does not have, and the usable map of
+  // the person. The rules step rewrites the names of `map` in the QuestionName parameters only.
+  questions?: { rows: QuestionNameRow[]; map: Record<string, string> };
 };
 
 export type TemplateTypeOffer = { key: string; name: string; from: string; to: string; set: boolean };
@@ -685,12 +692,14 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   // Slice 10 Task 4, in existing mode: the needs of existingNeedsOf (target-scheme.ts). Each blocks the unit until the
   // person maps it or leaves out the unit.
   const ruleBodies = new Map(records.filter(({ unit }) => unit.kind === "rule").map((record) => [planUnitKey(record.unit), record.body]));
+  const questionTargets = existing?.read && targetScheme ? questionTargetsOf(edits.questionNames, targetScheme.published) : {};
   const existingNeeds = (unit: PlanUnit): NeededId[] =>
     existing?.read && targetScheme
       ? existingNeedsOf(unit, ruleBodies.get(unit.key), {
           schemeId: existing.schemeId,
           schemeInsurers: targetScheme.insurers,
           published: targetScheme.published,
+          questionTargets,
           insurerTarget,
           mappingOf: (key) => {
             const mapping = byKey.get(key);
@@ -1006,6 +1015,35 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     findings: leftOut.map((item) => ({ target: item.key, message: `${item.label}: ${item.reason}` })),
   });
 
+  // Slice 10 Task 5: the question names of the kept rules in existing mode. Each warning names the question or the
+  // parameter. It does not block.
+  const questions = existing?.read && targetScheme
+    ? questionReview({
+        rules: [...ruleBodies].filter(([key]) => units.has(key) && !left.has(key)).map(([key, body]) => ({ key, label: units.get(key)?.label ?? key, body })),
+        published: targetScheme.published,
+        saved: targetScheme.saved,
+        targets: questionTargets,
+      })
+    : undefined;
+  if (questions) {
+    checks.push({
+      id: "import:question-sets",
+      level: "warn",
+      title: "Tested questions in only one of the saved and published sets",
+      source: "Slice 10 spec, Part A, Question names, point 1 (Nic, 2026-12-03): the check uses the published set, and the panel warns when the saved set differs",
+      state: questions.differences.length > 0 ? "failed" : "passed",
+      findings: questions.differences.map((item) => ({ target: `question:${item.name}`, message: QUESTION_MAP_TEXT.setDiffers(item.name, item.in, item.rules) })),
+    });
+    checks.push({
+      id: "import:question-text",
+      level: "warn",
+      title: "Mapped question names in other text parameters",
+      source: "Slice 10 spec, Part A, Question names, point 5: a mapped source name in another text parameter gets a warning that names the parameter",
+      state: questions.otherText.length > 0 ? "failed" : "passed",
+      findings: questions.otherText.map((item) => ({ target: item.key, message: QUESTION_MAP_TEXT.otherText(item.label, item.parameter, item.name) })),
+    });
+  }
+
   const issues: Issue[] = [];
   if (map && !mapOfBundle) issues.push({ id: "import:other-map", title: "Import map of another bundle", reason: PLAN_TEXT.otherMap, blocking: true });
   if (schemeEntry && schemeNotCreated) issues.push({ id: "import:map-scheme", title: "The scheme of the import map", reason: PLAN_TEXT.mapScheme(schemeEntry.targetId), blocking: true });
@@ -1039,6 +1077,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     notLoaded,
     unitSteps: unitStepsOf(units),
     templateTypes,
+    ...(questions ? { questions: { rows: questions.rows, map: questionTargets } } : {}),
   };
 }
 
