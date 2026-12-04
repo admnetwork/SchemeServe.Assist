@@ -92,7 +92,9 @@ export type LoopView =
   // The export panel of the open scheme. It only reads, so it has no proposal. useExport holds it.
   | { kind: "export" }
   // The import of a bundle, slice 7 Task 6. It opens with no scheme, on dev, labs, and beta only. useImport holds it.
-  | { kind: "import" };
+  | { kind: "import" }
+  // The read view of "Build from a source", slice 11 Task 7. It has the rule of the import. BuildPanel holds the read.
+  | { kind: "build" };
 
 type Outcome =
   | { kind: "proposal"; proposal: Proposal; sources: Source[]; ready: boolean }
@@ -456,6 +458,15 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     return true;
   }, []);
 
+  // The read view of "Build from a source" takes the proposal column, as showImport does. It returns false when it does
+  // nothing.
+  const showBuild = useCallback((): boolean => {
+    if (!mounted.current || running.current || viewRef.current.kind === "running") return false;
+    viewToken.current += 1;
+    setView({ kind: "build" });
+    return true;
+  }, []);
+
   // "Start" in the subject bar: the start cards take the proposal column again. While any loop runs, the panel stays,
   // as for showImport. It returns false when it does nothing. The proposals of the session stay.
   const showStart = useCallback((): boolean => {
@@ -488,6 +499,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     showIngest,
     showExport,
     showImport,
+    showBuild,
     showStart,
   };
 }

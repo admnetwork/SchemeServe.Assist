@@ -210,6 +210,8 @@ Status: done. Merged to `main` on 2026-12-04. A unit id is `<sheet>:<row>`, such
 
 #### Task 7: The read view
 
+Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card shows with no scheme open, and not on live. The read stays in the browser.
+
 **Description:** A "Build from a source" start card, with the rule of the import card: no scheme open, not live. The person drops a workbook. The browser reads it with Task 6 and shows the product, the parts as a tree with their repeat limits, the question count and the answer type of each part, and each failed row with its reason. No write. The Worker never receives the workbook.
 
 **Acceptance criteria:**

@@ -57,6 +57,7 @@ import { useRulesRequest } from "./rules/useRulesRequest";
 import { testReply } from "./rules/test-text";
 import { useRuleTest, type TestChoices } from "./rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
+import { BUILD_TEXT, BuildPanel } from "./build/BuildPanel";
 import { SubjectBar } from "./SubjectBar";
 import { SAVE_TEXT } from "./save-step";
 import { isStepIncluded } from "./scheme-edit-proposal";
@@ -543,6 +544,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           loop.showImport();
         }
       : undefined;
+  // "Build from a source" (slice 11 Task 7) has the rule of the import entry. Its read view sends nothing and writes nothing.
+  const onBuild =
+    canImport && !scheme.subject
+      ? () => {
+          if (importOff) return;
+          setFinding(false);
+          loop.showBuild();
+        }
+      : undefined;
   // "Start" in the subject bar (slice 7 Task 16). It clears the subject, the open case, and the proposal column, so the
   // start cards show again. The proposals of the session stay. It shows while any of the three is open. It is off as
   // "Import a bundle" is, and also while a request in words, a submission run, or an export read is in progress.
@@ -559,7 +569,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       }
     : undefined;
   let context = <NothingRead />;
-  let proposal = <EmptyProposal onRules={findForRules} onImport={onImport} />;
+  let proposal = <EmptyProposal onRules={findForRules} onImport={onImport} onBuild={onBuild} />;
   // Only the rules view and the find panel give a rail. Below 1000 their Context then collapses to the rail first.
   let contextRail: { sources: number; notRead: number } | undefined;
   if (view.kind === "running") {
@@ -761,6 +771,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         }}
       />
     );
+  } else if (view.kind === "build" && canImport) {
+    // The read view of a source. The workbook stays in the browser, so Context names no read of an environment.
+    context = <ContextPart context={{ sources: [], notRead: [BUILD_TEXT.notRead] }} />;
+    proposal = <BuildPanel />;
   } else if (view.kind === "rules" && rules.data) {
     // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
     // A case that the rule test read comes first, as in artboard R06.

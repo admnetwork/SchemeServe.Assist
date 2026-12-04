@@ -787,14 +787,16 @@ describe("the Update rules starting point", () => {
     return found;
   }
 
-  // Slice 7 Task 6 adds "Import a scheme bundle" on dev, labs, and beta, with no scheme open.
-  it("is the only active starting point, apart from the import on dev", async () => {
+  // Slice 7 Task 6 adds "Import a scheme bundle", and slice 11 Task 7 adds "Build from a source", on dev, labs, and
+  // beta, with no scheme open.
+  it("is the only active starting point, apart from the import and the build on dev", async () => {
     await start();
     const all = cards();
-    expect(all).toHaveLength(7);
+    expect(all).toHaveLength(8);
     expect(all.filter((button) => !button.hasAttribute("disabled")).map((button) => button.textContent?.slice(0, 12))).toEqual([
       "Update rules",
       "Import a sch",
+      "Build from a",
     ]);
     expect(card("Update rules").textContent).not.toContain("Comes in a later slice");
   });

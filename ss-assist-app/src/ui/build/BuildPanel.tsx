@@ -1,0 +1,325 @@
+import { useEffect, useId, useRef, useState, type DragEvent } from "react";
+import { rowAccount, type ActurisSource, type FailedUnit, type QuestionUnit, type SheetAccount } from "../../domain/build/units";
+import { LoopStrip, type Stage } from "../Proposal";
+import { plural } from "../text";
+import { partTree, readSourceBytes, repeatText, typeCounts, type PartNode, type SourceRead } from "./read-view";
+
+// The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
+// with the Task 6 read and shows the product, the parts as a tree with their repeat limits, the questions and the
+// answer types of each part, the row account, and each failed row with its reason.
+// - The read makes no request. The Worker never receives the workbook.
+// - The read result stays in the React state of this panel only. It goes when the panel closes. Nothing is stored.
+// - A question shows its answer count, never its answers, so a long list stays one line.
+// - No write. The build of a scheme from the units comes in a later task.
+// LoopWorkspace offers the panel with the rule of the import panel: no scheme open, dev, labs, and beta only.
+
+export const BUILD_TEXT = {
+  title: "Build from a source: no proposal open",
+  dropTitle: "Drop an Acturis workbook here",
+  dropLead: "Assist reads the workbook in this browser and shows what it found. It sends nothing and writes nothing.",
+  choose: "Choose a workbook",
+  kinds: "Assist reads an Acturis data-capture workbook (.xlsx).",
+  reading: "Reading the workbook",
+  readTitle: "What the workbook holds",
+  product: "Product",
+  rows: "Rows",
+  complete: "Every row of both sheets is in a unit, a failed row, or the blank rows.",
+  notComplete: "The row counts do not agree with the rows of the sheets. Assist found these problems:",
+  parts: "Parts",
+  failed: "Rows that Assist cannot read",
+  noFailed: "None. Assist read every row.",
+  notOnCover: "Not on the cover",
+  noType: "No type",
+  later: "Assist cannot build a scheme from these units yet.",
+  firstOnly: "Assist read only the first file.",
+  unreadable: "The browser could not read the file.",
+  notRead: "Assist reads the workbook in this browser. It reads no environment.",
+} as const;
+
+type ReadState = { status: "empty" } | { status: "reading" } | { status: "read"; read: SourceRead; firstOnly: boolean };
+
+export function BuildPanel() {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const inputId = useId();
+  const [over, setOver] = useState(false);
+  const [state, setState] = useState<ReadState>({ status: "empty" });
+  // A newer drop replaces the read of an older one that is still in progress.
+  const token = useRef(0);
+
+  // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+
+  async function take(files: FileList | null) {
+    const file = files?.[0];
+    if (!file) return;
+    // A drop of more than one file reads the first file only, and says so.
+    const firstOnly = (files?.length ?? 0) > 1;
+    const mine = ++token.current;
+    setState({ status: "reading" });
+    let read: SourceRead;
+    try {
+      read = readSourceBytes(await bytesOf(file));
+    } catch {
+      read = { ok: false, reason: BUILD_TEXT.unreadable };
+    }
+    if (mine === token.current) setState({ status: "read", read, firstOnly });
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setOver(false);
+    void take(event.dataTransfer?.files ?? null);
+  }
+
+  const read = state.status === "read" ? state.read : undefined;
+  const refused = read && !read.ok ? read.reason : undefined;
+  const source = read?.ok ? read.source : undefined;
+  const stages: Stage[] = [
+    {
+      name: "Load",
+      status: state.status === "reading" ? "reading" : source ? `${plural(source.units.length, "unit", "units")} read` : "not started",
+      done: source !== undefined,
+      current: source === undefined,
+    },
+    { name: "Act", status: "not built", done: false, current: source !== undefined },
+    { name: "Apply", status: "nothing to apply", done: false, current: false },
+  ];
+  const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over", refused && "submission-drop__zone--refused"].filter(Boolean).join(" ");
+
+  return (
+    <article className="proposal compare export-panel">
+      <header className="proposal__header">
+        <h1 ref={heading} className="proposal__title" tabIndex={-1}>
+          {BUILD_TEXT.title}
+        </h1>
+        <LoopStrip stages={stages} />
+      </header>
+      {state.status === "reading" && <p className="compare__note">{BUILD_TEXT.reading}</p>}
+      {state.status === "read" && state.firstOnly && <p className="compare__note">{BUILD_TEXT.firstOnly}</p>}
+      {source && <ActurisReadView source={source} />}
+      <div
+        role="group"
+        aria-label="Workbook drop"
+        className={zoneClass}
+        onDragEnter={(event) => {
+          event.preventDefault();
+          setOver(true);
+        }}
+        onDragOver={(event) => event.preventDefault()}
+        onDragLeave={() => setOver(false)}
+        onDrop={onDrop}
+      >
+        <span className="submission-drop__title">{BUILD_TEXT.dropTitle}</span>
+        <p className="submission-drop__text">{BUILD_TEXT.dropLead}</p>
+        <div className="submission-drop__buttons">
+          <button type="button" className="small-button" disabled={state.status === "reading"} onClick={() => input.current?.click()}>
+            {BUILD_TEXT.choose}
+          </button>
+        </div>
+        <label htmlFor={inputId} className="visually-hidden">
+          Source workbook
+        </label>
+        <input
+          id={inputId}
+          name="source-workbook"
+          ref={input}
+          type="file"
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          hidden
+          onChange={(event) => {
+            void take(event.target.files);
+            event.target.value = "";
+          }}
+        />
+        <p className="submission-drop__small">{BUILD_TEXT.kinds}</p>
+        {refused && (
+          <p className="error" role="alert">
+            {refused}
+          </p>
+        )}
+      </div>
+    </article>
+  );
+}
+
+// The source units of a workbook: the product, the row account, the failed rows, and the parts.
+export function ActurisReadView({ source }: { source: ActurisSource }) {
+  const titleId = useId();
+  const account = rowAccount(source);
+  const tree = partTree(source.units);
+  const questions = source.units.filter((unit) => unit.question !== "").length;
+  return (
+    <section className="export-card" aria-labelledby={titleId}>
+      <h2 id={titleId} className="export-card__title">
+        {BUILD_TEXT.readTitle}
+      </h2>
+      <h3 className="export-card__label">{BUILD_TEXT.product}</h3>
+      <dl className="import-facts" role="group" aria-label={BUILD_TEXT.product}>
+        {(
+          [
+            ["Category", source.cover.category],
+            ["Policy type", source.cover.policyType],
+            ["Product target", source.cover.productTarget],
+          ] as const
+        ).map(([term, value]) => (
+          <div key={term} className="import-facts__row">
+            <dt>{term}</dt>
+            <dd>{value ?? BUILD_TEXT.notOnCover}</dd>
+          </div>
+        ))}
+      </dl>
+      <h3 className="export-card__label">{BUILD_TEXT.rows}</h3>
+      <div className="export-table">
+        <table aria-label="Rows of the workbook">
+          <thead>
+            <tr>
+              <th scope="col">Sheet</th>
+              <th scope="col" className="export-table__number">
+                Rows
+              </th>
+              <th scope="col" className="export-table__number">
+                In units
+              </th>
+              <th scope="col" className="export-table__number">
+                Failed
+              </th>
+              <th scope="col" className="export-table__number">
+                Blank
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <AccountRow sheet="Risk capture" account={account.questionRows} />
+            <AccountRow sheet="Risk capture with answers" account={account.answerRows} />
+          </tbody>
+        </table>
+      </div>
+      <p className="compare__note">
+        {`${plural(source.units.length, "unit", "units")}: ${plural(questions, "question", "questions")} in ${plural(countParts(tree), "part", "parts")}.`}
+      </p>
+      {account.complete ? (
+        <p className="compare__note">{BUILD_TEXT.complete}</p>
+      ) : (
+        <div className="error" role="alert">
+          <p>{BUILD_TEXT.notComplete}</p>
+          <ul>
+            {account.problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <h3 className="export-card__label">{BUILD_TEXT.failed}</h3>
+      {source.failed.length === 0 ? (
+        <p className="compare__note">{BUILD_TEXT.noFailed}</p>
+      ) : (
+        <ul aria-label="Failed rows">
+          {source.failed.map((unit) => (
+            <FailedRow key={unit.id} unit={unit} />
+          ))}
+        </ul>
+      )}
+      <h3 className="export-card__label">{BUILD_TEXT.parts}</h3>
+      <ul aria-label="Parts">
+        {tree.map((node, index) => (
+          <PartItem key={`${index}:${node.name}`} node={node} />
+        ))}
+      </ul>
+      <p className="compare__note">{BUILD_TEXT.later}</p>
+    </section>
+  );
+}
+
+function AccountRow({ sheet, account }: { sheet: string; account: SheetAccount }) {
+  return (
+    <tr>
+      <th scope="row">{sheet}</th>
+      <td className="export-table__number mono">{count(account.total)}</td>
+      <td className="export-table__number mono">{count(account.units)}</td>
+      <td className="export-table__number mono">{count(account.failed)}</td>
+      <td className="export-table__number mono">{count(account.blank)}</td>
+    </tr>
+  );
+}
+
+function FailedRow({ unit }: { unit: FailedUnit }) {
+  const where = [unit.part, unit.question].filter((text) => text !== "").join(" / ");
+  const rows = unit.answerRows.length > 0 ? `, ${plural(unit.answerRows.length, "answer row", "answer rows")}` : "";
+  return (
+    <li>
+      <span className="mono">{`${unit.id}${rows}`}</span>
+      {where !== "" && <span>{` ${where}`}</span>}
+      <p className="compare__note">{unit.reason}</p>
+    </li>
+  );
+}
+
+function PartItem({ node }: { node: PartNode }) {
+  const types = typeCounts(node.questions)
+    .map(({ type, count: n }) => `${type ?? BUILD_TEXT.noType} ${n}`)
+    .join(", ");
+  const facts = [
+    node.repeats.length > 0 ? `Repeats ${node.repeats.map(repeatText).join(", ")}` : undefined,
+    plural(node.questions.length, "question", "questions"),
+    types === "" ? undefined : types,
+  ].filter((fact): fact is string => fact !== undefined);
+  return (
+    <li>
+      <strong>{node.name}</strong>
+      {facts.map((fact) => (
+        <span key={fact} className="compare__note">{` · ${fact}`}</span>
+      ))}
+      {node.questions.length > 0 && (
+        <details>
+          <summary>{plural(node.questions.length, "question", "questions")}</summary>
+          <table aria-label={`Questions of ${node.name}`}>
+            <tbody>
+              {node.questions.map((question) => (
+                <QuestionRow key={question.id} question={question} />
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+      {node.children.length > 0 && (
+        <ul>
+          {node.children.map((child, index) => (
+            <PartItem key={`${index}:${child.name}`} node={child} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function QuestionRow({ question }: { question: QuestionUnit }) {
+  return (
+    <tr>
+      <td>{question.question}</td>
+      <td>{question.answerType ?? BUILD_TEXT.noType}</td>
+      <td className="export-table__number mono">{question.answers.length === 0 ? "-" : `${count(question.answers.length)} ${question.answers.length === 1 ? "answer" : "answers"}`}</td>
+    </tr>
+  );
+}
+
+function countParts(nodes: readonly PartNode[]): number {
+  return nodes.reduce((total, node) => total + 1 + countParts(node.children), 0);
+}
+
+function count(value: number): string {
+  return value.toLocaleString("en-GB");
+}
+
+// Blob.arrayBuffer() where the browser has it, else FileReader.
+async function bytesOf(file: Blob): Promise<Uint8Array> {
+  if (typeof file.arrayBuffer === "function") return new Uint8Array(await file.arrayBuffer());
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(reader.error ?? new Error("read failed"));
+    reader.readAsArrayBuffer(file);
+  });
+}
