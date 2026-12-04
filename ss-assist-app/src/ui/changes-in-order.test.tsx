@@ -776,3 +776,109 @@ describe("the list of planned changes", () => {
     expect(part("Change").queryByRole("region", { name: "Planned changes" })).toBeNull();
   });
 });
+
+// Plan Task 8 (slice 2a): James's steps. A request gives a queue of changes, and the person confirms each one. Then the
+// person sends a new request. After the last save of the queue, Assist reads the question set from Core again. The
+// context pane and the next request use that read. Here the read holds a page that the saves did not write, as when
+// another person changes the set in SchemeServe, so the test can tell the read from the set that the save returned.
+describe("context after a save", () => {
+  const ADD_PAGE_B = { ...ADD_PAGE, page: { ...ADD_PAGE.page, questionPageId: "PageLosses", pageTitle: "Losses", stubTitle: "Losses" }, after: "PageClaims" } as OneChange;
+  const ADD_QUESTION_B = {
+    ...ADD_QUESTION,
+    page: "PageLosses",
+    question: { ...(ADD_QUESTION as Extract<OneChange, { op: "add-question" }>).question, formName: "LossesLastFiveYears", text: "Has the client had a loss in the last five years?" },
+  } as OneChange;
+  const QUEUE = [ADD_PAGE, ADD_QUESTION, ADD_PAGE_B, ADD_QUESTION_B];
+  const NEXT = "Make the shop name optional.";
+  // The fixture shows 1 page and 4 questions. The queue adds 2 pages and 2 questions. The read adds 1 page and 1 question.
+  const READ_COUNTS = "4 pages, 7 questions";
+  const TEXT_8 = {
+    readFailed: "Assist could not read the question set again after the save. SchemeServe returned status 500. The context shows the set that the save returned.",
+    loadFailed: "Assist could not read the question set again from SchemeServe. SchemeServe returned status 500. Assist did not send the request. Send it again.",
+  } as const;
+
+  // The set with one more page, as SchemeServe holds it after a change outside Assist.
+  function withExtraPage(set: Record<string, unknown>): Record<string, unknown> {
+    const copy = JSON.parse(JSON.stringify(set)) as QuestionSetJson;
+    const first = copy.questionPages[0]!;
+    const extra = { ...first, questionPageId: "PageExtra", pageTitle: "Extra", stubTitle: "Extra", validators: [], questionTriggers: [] };
+    extra.questions = [{ ...first.questions[0], formName: "ExtraQuestion", text: "Extra question" }];
+    copy.questionPages = [...copy.questionPages, extra];
+    return copy;
+  }
+
+  // The server double of the describe above, with a read of the saved set that changes after the fourth save.
+  // afterLast gives the reply to each read of the saved set after the fourth save.
+  function queueServer(afterLast: (saved: Record<string, unknown>) => Response) {
+    let saved: Record<string, unknown> = validSet();
+    let saves = 0;
+    return server({
+      [ACT_URL]: acts(QUEUE, [UPDATE_REQUIRED]),
+      [SAVED_URL]: () => (saves >= 4 ? afterLast(saved) : json(200, saved)),
+      [SAVE_URL]: (_url, init) => {
+        saves += 1;
+        saved = savedReply(init.body);
+        return json(200, saved);
+      },
+      [PUBLISH_URL]: () => {
+        saved = { ...saved, questionSetId: 3000 + saves };
+        return json(200, saved);
+      },
+      [PUBLISHED_URL]: () => json(200, saved),
+    });
+  }
+
+  function counts(): string {
+    return document.querySelector(".scheme-source__counts")?.textContent ?? "";
+  }
+
+  function savedReads(api: { calls: FetchCall[] }, from = 0): FetchCall[] {
+    return api.calls.slice(from).filter((call) => (call.init.method ?? "GET") === "GET" && call.url === SAVED_URL);
+  }
+
+  async function runQueue(api: { calls: FetchCall[] }): Promise<number> {
+    request();
+    await proposal(2);
+    let afterLastSave = 0;
+    for (let n = 1; n <= 4; n += 1) {
+      if (n === 4) afterLastSave = api.calls.length;
+      await confirmAndWait();
+      if (n < 4) await proposal(n + 2, `${REQUEST} (change ${n + 1} of 4)`);
+    }
+    await messages().findByText(/^Saved change 4 of 4/);
+    return afterLastSave;
+  }
+
+  it("reads the set again after the last save of a queue, and the context pane shows the counts of that read", async () => {
+    const api = await start(queueServer((saved) => json(200, withExtraPage(saved))));
+    const from = await runQueue(api);
+    expect(posts(api)).toHaveLength(4);
+    await waitFor(() => expect(counts()).toBe(READ_COUNTS));
+    // The read comes after the save and the publish of the last change.
+    const calls = api.calls.slice(from).map((call) => `${call.init.method ?? "GET"} ${call.url}`);
+    expect(calls.lastIndexOf(`GET ${SAVED_URL}`)).toBeGreaterThan(calls.indexOf(`POST ${PUBLISH_URL}`));
+  });
+
+  it("starts a new request after a queue from the fresh read of the set", async () => {
+    const api = await start(queueServer((saved) => json(200, withExtraPage(saved))));
+    await runQueue(api);
+    await waitFor(() => expect(counts()).toBe(READ_COUNTS));
+    request(NEXT);
+    await proposal(6, NEXT);
+    expect(counts()).toBe(READ_COUNTS);
+    const body = JSON.stringify((JSON.parse(String(actCalls(api)[1]?.init.body)) as { context: unknown }).context);
+    expect(body).toContain("LossesLastFiveYears");
+    expect(body).toContain("ExtraQuestion");
+  });
+
+  it("says so when the read after the last save fails, and sends no request from the old set", async () => {
+    const api = await start(queueServer(() => json(500, {})));
+    const from = await runQueue(api);
+    expect(await messages().findByText(TEXT_8.readFailed)).toBeTruthy();
+    expect(savedReads(api, from).length).toBeGreaterThan(1);
+    request(NEXT);
+    // The request reads the set again first. That read fails too, so no act request goes out.
+    expect(await screen.findByText(TEXT_8.loadFailed)).toBeTruthy();
+    expect(actCalls(api)).toHaveLength(1);
+  });
+});
