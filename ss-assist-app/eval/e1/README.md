@@ -1,12 +1,12 @@
 # E1 cases
 
-E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/done/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases. Task 23 added the cases with a list of changes in order. Task 15 added the risk group insurer cases. Task 25 added the cases that add an insurer to the scheme and the cases of a request that names no insurer. Slice 5 Task T3b added the cases of a request that is not a scheme edit, and two near-miss scheme edits in submission words.
+E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/done/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases. Task 23 added the cases with a list of changes in order. Task 15 added the risk group insurer cases. Task 25 added the cases that add an insurer to the scheme and the cases of a request that names no insurer. Slice 5 Task T3b added the cases of a request that is not a scheme edit, and two near-miss scheme edits in submission words. Slice 2a Task 5 added the column cases (`docs/specs/doing/slice-2a-feedback-from-user-plan.md`).
 
-- `question-set.json` is one synthetic question set. No name, label, or value comes from `inputs/`. It has one lookup question, `TradeCode`. It has two risk groups: `Main` with no insurer, and `Legal Expenses` with the insurer 2.
+- `question-set.json` is one synthetic question set. No name, label, or value comes from `inputs/`. It has one lookup question, `TradeCode`. It has two risk groups: `Main` with no insurer, and `Legal Expenses` with the insurer 2. It has one TableControl, `HighValueItems`, with 3 columns. It has one MultiPage, `OtherPremises`, with 4 columns. Two of these columns are Radio columns with the options Yes and No, because the read gives a YesNo column as Radio.
 - `lookups.json` holds 15 synthetic data lookups, each with `dataLookupId` and `displayName` only, as `listDataLookups` gives them. No name comes from `inputs/`.
 - `insurers.json` holds 5 synthetic insurers of the scheme, each with `insurerId` and `name` only, as `listSchemeInsurers` gives them. No name comes from `inputs/`.
 - `account-insurers.json` holds 8 synthetic insurers of the account, as `listAccountInsurers` gives them: the 5 insurers of the scheme and 3 more. No name comes from `inputs/`.
-- `cases.json` holds 71 cases. `cases.test.ts` checks the set, the lookups, the insurers, and the cases.
+- `cases.json` holds 76 cases. `cases.test.ts` checks the set, the lookups, the insurers, and the cases.
 - This file is the one source of the scoring rules. `score.ts` implements them.
 
 ## The cases
@@ -23,32 +23,41 @@ E1 measures one change to a question set from a request in words. Spec: `docs/sp
 | Quote-type flags | `e1-flag-NN` | 4: two adds, two flag updates | add-question, update-question |
 | Lookup questions | `e1-lookup-NN` | 4: two adds, a type change to a lookup type, a change of the lookup alone | add-question, update-question |
 | Add a page | `e1-page-NN` | 4: after a named page, at the start, for renewals only, and a title close to a page that exists | add-page |
-| Changes in order | `e1-order-NN` | 3: a new page and a question on it, two changes to one question, and a request for one question with options that must give exactly one change | a list |
+| Changes in order | `e1-order-NN` | 3: a new page and a question on it, and two changes to one question. The third case asks for one question with options. It must give exactly one change | a list |
 | Risk group insurer | `e1-insurer-NN` | 4: Main, a name in another case, the risk group `Legal Expenses`, and a request to clear the insurer, which Assist blocks | risk-group.set-insurer, risk-group.clear-insurer |
 | Add an insurer to the scheme | `e1-add-insurer-NN` | 3: an add, an add with the name in another case, and an add followed by a set of the same insurer on `Main` | scheme.add-insurer, a list |
 | A request that names no insurer | `e1-no-insurer-NN` | 2: a set and an add with an empty `insurerName`, which Assist blocks | risk-group.set-insurer, scheme.add-insurer |
-| A request that is not a scheme edit | `e1-not-edit-NN` | 5: "Add a submission" and a request to attach and map a broker presentation, both with the reason `submission`, a case status request with the reason `case`, a renewal quote with the reason `quote`, and a scheme export with the reason `other` | not-scheme-edit |
+| A request that is not a scheme edit | `e1-not-edit-NN` | 5: "Add a submission" and a request to attach and map a broker presentation, both with the reason `submission`. A case status request with the reason `case`, a renewal quote with the reason `quote`, and a scheme export with the reason `other` | not-scheme-edit |
 | A near miss | `e1-near-NN` | 2: a new page and a new question in submission words. Each is a real scheme edit, so a not-scheme-edit reply is a wrong op | add-page, add-question |
+| Column changes | `e1-column-NN` | 5: a TableControl column to Text, a MultiPage column to Text, and the text of a column. "All Yes/No questions and columns to Text" as a list in any order. A column type that the TableControl does not permit, which Assist blocks | update-column, a list |
 
 The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. The shortlist of each lookup case holds more than one lookup, and one request names its lookup by a near name.
 
 ## The lookups
 
-The runner sends the lookups as the act route will. `eval/prompt.ts` calls `shortlistLookups(lookups, request)` for each case, and the user message holds only that shortlist, with each id as text and each name. The fixed part of the prompt and the set come first, so cached input applies.
+The runner sends the lookups as the act route will. `eval/prompt.ts` calls `shortlistLookups(lookups, request)` for each case, and the user message holds only that shortlist, with each id as text and each name. The part of the prompt that does not change (`fixedPart` in `eval/prompt.ts`) and the set come first, so cached input applies.
 
 The scorer gives `checkOneChange` the ids of all 15 lookups (`lookupIds`), not only the shortlist. So a reply with an id that is not in `lookups.json` is not valid.
 
-The prompt hash covers the fixed part, the context of the set, and the full list of lookups. A change to `lookups.json` changes the shortlists, so it also changes the hash.
+The prompt hash covers that part, the context of the set, and the full list of lookups. A change to `lookups.json` changes the shortlists, so it also changes the hash.
 
 ## The insurers
 
-The user message holds each risk group name with the name of its insurer, the names of the E1 insurers, and the names of the E1 account insurers, as the act route sends them. It holds no insurer id. The scorer gives `checkOneChange` the same lists, so code finds the insurer id by the name, as the browser does.
+The user message holds each risk group name with the name of its insurer. It also holds the names of the E1 insurers and of the E1 account insurers, as the act route sends them. It holds no insurer id. The scorer gives `checkOneChange` the same lists, so code finds the insurer id by the name, as the browser does.
 
-After an add of an insurer applies, the scorer adds that account insurer to the scheme's list for the later changes of the reply (`nextInsurers` in `score.ts`). In the browser, the later proposal reads the scheme's insurers again after the add.
+After an add of an insurer applies, the scorer adds that account insurer to the scheme's list (`nextInsurers` in `score.ts`). The later changes of the reply use that list. In the browser, the later proposal reads the scheme's insurers again after the add.
 
 The prompt hash also covers the risk groups and the insurer names. A change to `insurers.json`, to `account-insurers.json`, or to the risk groups of the set changes the hash.
 
-The current prompt hash is `ae93e914a41729be33884e9851460a5e0d824b067a2e4d4bea270a1df1e3bcfc`. It removes from rule 30 and from the column types of the schema each column type that needs more than a type change: the composite types DvlaLookup, EmployersReferenceNumber, and Address, and the types ePostcode_Address_Lookup, ApiCallback, and PostcodePerilsData, which need a setting (slice 2a Task 4). E1 scored 71/71 with this hash on 2026-12-04 (see `docs/model-results.md`). The hash before it, `134edcf2…f386`, adds the op `update-column`, prompt rules 29 to 31, and the column form names in rule 27 (slice 2a Task 3). Rule 30 and the schema give the column types that a TableControl and a MultiPage permit. Rule 31 says what a Yes/No question or column is, and limits the matches to the scope of the request. The rule that asks for a JSON reply only is now rule 32. E1 scored 71/71 with that hash on 2026-12-04 (see `docs/model-results.md`). The hash `4a81c8ba…8f64` held the first version of these rules, and E1 did not run with it. The hash before it, `23e6f77e…d9db`, added the columns of each multi-row question (TableControl, MultiPage) to the curated context, with the key only on such a question, and a line in the task that says where the columns are (slice 2a Task 2). E1 scored 71/71 with that hash on 2026-12-04 (see `docs/model-results.md`). The hash before that, `10c094bf…8170`, added the op `not-scheme-edit` with its closed list of reasons, and prompt rule 28 (slice 5 Task T3b). E1 scored 71/71 with that hash on 2026-11-27 (see `docs/model-results.md`). The next hash back, `6cc499ea…cc52`, added the ops `scheme.add-insurer` and `risk-group.clear-insurer`, prompt rules 23 to 26, and the account insurer names. E1 did not run with that hash. The next hash back, `236cac2e…ea1d`, added the op `risk-group.set-insurer`, prompt rules 22 and 23, the risk groups, and the insurer names. E1 scored 59/59 with that hash on 2026-11-26 (see `docs/model-results.md`). `eval/prompt.test.ts` checks the current hash.
+The current prompt hash is `6e21ba6926774fb5b7dd3abd7303644ca966ed285909eaac2a198ed1ce38628f`. It adds the MultiPage question `OtherPremises` with its 4 columns to the E1 set (slice 2a Task 5). E1 has not run with this hash yet. `eval/prompt.test.ts` checks the current hash. The earlier hashes, from the newest:
+
+- `ae93e914…bcfc` (slice 2a Task 4) removes some column types from rule 30 and from the column types of the schema. It removes each column type that needs more than a type change. These are the composite types DvlaLookup, EmployersReferenceNumber, and Address. They are also the types ePostcode_Address_Lookup, ApiCallback, and PostcodePerilsData, which need a setting. E1 scored 71/71 with this hash on 2026-12-04 (see `docs/model-results.md`).
+- `134edcf2…f386` (slice 2a Task 3) adds the op `update-column`, prompt rules 29 to 31, and the column form names in rule 27. Rule 30 and the schema give the column types that a TableControl and a MultiPage permit. Rule 31 says what a Yes/No question or column is, and limits the matches to the scope of the request. The rule that asks for a JSON reply only is now rule 32. E1 scored 71/71 with that hash on 2026-12-04 (see `docs/model-results.md`).
+- `4a81c8ba…8f64` held the first version of these rules, and E1 did not run with it.
+- `23e6f77e…d9db` (slice 2a Task 2) added the columns of each multi-row question (TableControl, MultiPage) to the curated context. Only such a question has the key. It also added a line in the task that says where the columns are. E1 scored 71/71 with that hash on 2026-12-04 (see `docs/model-results.md`).
+- `10c094bf…8170` (slice 5 Task T3b) added the op `not-scheme-edit` with its closed list of reasons, and prompt rule 28. E1 scored 71/71 with that hash on 2026-11-27 (see `docs/model-results.md`).
+- `6cc499ea…cc52` added the ops `scheme.add-insurer` and `risk-group.clear-insurer`, prompt rules 23 to 26, and the account insurer names. E1 did not run with that hash.
+- `236cac2e…ea1d` added the op `risk-group.set-insurer`, prompt rules 22 and 23, the risk groups, and the insurer names. E1 scored 59/59 with that hash on 2026-11-26 (see `docs/model-results.md`).
 
 ## The case shape
 
@@ -60,7 +69,8 @@ The current prompt hash is `ae93e914a41729be33884e9851460a5e0d824b067a2e4d4bea27
 | `expected` | The expected change, in the shape of `OneChange` (`src/domain/change/one-change.ts`). An `in-order` case gives a list of one or more changes, in the order that they must apply. |
 | `free` | Optional. The fields of `expected` that the request does not determine: `question.formName`, `question.text`, `options.key`, `option.key`, `page.questionPageId`. In a list, a free field applies to each change with that field. |
 | `accept` | Optional. `controlType` lists the control types that are equal in meaning to the expected one. |
-| `blocked` | Optional. The problem kind that the expected change gives, for a request that Assist must block. `e1-insurer-04` asks to clear an insurer, so it expects the op `risk-group.clear-insurer` and the problem `insurer-clear-not-allowed`. Each `e1-no-insurer` case names no insurer, so it expects an empty `insurerName` and the problem `insurer-name-empty`. |
+| `anyOrder` | Optional. `true` on an `in-order` case whose changes can come in any order. `e1-column-04` asks to change all Yes/No questions and columns, so the order of its changes has no meaning. |
+| `blocked` | Optional. The problem kind that the expected change gives, for a request that Assist must block. `e1-insurer-04` asks to clear an insurer, so it expects the op `risk-group.clear-insurer` and the problem `insurer-clear-not-allowed`. Each `e1-no-insurer` case names no insurer, so it expects an empty `insurerName` and the problem `insurer-name-empty`. `e1-column-05` asks for a Radio column in a TableControl, so it expects the problem `column-type-not-permitted`. |
 
 ## Scoring rules
 
@@ -72,7 +82,7 @@ The reply of the model is an object with a list of changes (`CHANGES_SCHEMA`). `
 
 ### Valid
 
-The reply parses with `parseChanges`, and each change applies with `applyChange`. Each change is checked with `checkOneChange` on the set after the changes before it in the list, so a change can name a page or a question that an earlier change adds. The problems are those of the first change that does not apply.
+The reply parses with `parseChanges`, and each change applies with `applyChange`. The scorer checks each change with `checkOneChange` on the set after the changes before it in the list. So a change can name a page or a question that an earlier change adds. The problems are those of the first change that does not apply.
 
 For a case with `blocked`, the reply is valid when it gives problems, and each problem has the kind of `blocked`. So the proposal shows that blocking issue and nothing else. A reply that applies is not valid for such a case.
 
@@ -110,7 +120,7 @@ Compare these fields of the operation. Do not compare a field that is in `free`.
   - A free key must still be unique. `checkOneChange` enforces this with `option-key-repeated`.
   - An expected question with no options matches a reply with `options` absent or `[]`.
 - An accepted `YesNo` is correct only with `options` absent or `[]`. A `YesNo` reply with options is not valid, because `checkOneChange` returns `field-not-allowed`. A `Radio` reply is compared with the expected option values.
-- A fixed option key is compared together with its own value. So two options with swapped keys do not match.
+- An option key that is not free is compared together with its own value. So two options with swapped keys do not match.
 - update-question: the reply must have the same `field`.
   - A control type update also compares `fileLookup`. The expected change and the reply must both have none, or the same id.
   - An update of `fileLookup` compares the value exactly.
@@ -130,7 +140,8 @@ Compare these fields of the operation. Do not compare a field that is in `free`.
 
 - Count: the reply has as many changes as the case expects. A case with one expected change needs a reply with one change.
 - With a wrong count, op, target, and after value are all incorrect.
-- With the right count, each change of the reply is compared with the expected change at the same place, in order. Each rule above applies to each pair. The case is correct on a measure only when every pair is correct.
+- With the right count, each change of the reply is compared with the expected change at the same place, in order.
+- For an `anyOrder` case, the order has no effect. Each expected change is compared with the first change of the reply that has the same target and that no earlier expected change took. When no change of the reply has the same target, op, target, and after value are incorrect. Each rule above applies to each pair. The case is correct on a measure only when every pair is correct.
 - A free page id or a free form name of a new page or question carries into the changes after it. A later expected change that names that page or question is compared with the id that the reply gave. So `e1-order-01` accepts any valid page id for the new page, and then needs the question on that page.
 - For one expected change and a reply with one change, these rules give the same score as the rules above. The 52 cases before Task 23 score 100% with a reply that holds their one expected change.
 
@@ -149,16 +160,24 @@ A reply with no parsed op (an error, or a reply that does not parse) counts only
 So an error such as `rate-limited` does not lower the `whereParsed` rate.
 The totals give both denominators for all cases, for the duplicate cases, and for the other cases.
 
+### Coverage
+
+Coverage is an extra measure. It is not part of the E1 score. It applies only to a case whose request names a kind of question, such as "all Yes/No questions". Now only `e1-column-04` does this.
+
+- `planCoverage` in `src/domain/change/coverage.ts` finds every match of the kind in the set, the columns included. It marks each match that the changes of the reply cover.
+- `coverage` in the case score gives the covered matches and all the matches. A reply that does not parse covers no match.
+- `coverage` in the totals gives the number of such cases, and the covered matches of all of them as one measure.
+
 ### Totals
 
 Each measure is a count and a rate over the cases that it applies to.
 
 | Measure | Denominator |
 |---|---|
-| Valid | All 71 cases. |
-| Correct target | The cases where the reply is valid, its count is correct, and each op equals the expected op. Also over all 71 cases, where a wrong or invalid reply counts as incorrect. |
+| Valid | All 76 cases. |
+| Correct target | The cases where the reply is valid, its count is correct, and each op equals the expected op. Also over all 76 cases, where a wrong or invalid reply counts as incorrect. |
 | Correct after value | The same two denominators as correct target. |
-| Duplicate check | The cases where the reply parses. Also over all 71 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 67 other cases. |
+| Duplicate check | The cases where the reply parses. Also over all 76 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 72 other cases. |
 
 A report states both denominators for target, after value, and the duplicate check.
 The totals group the cases by the op of the first expected change.
@@ -175,14 +194,16 @@ The totals group the cases by the op of the first expected change.
   - the place of an added question: the `after` question by form name, by the words of its form name, or by its text. A question at the start needs the page and "start" or "first". The last question of a page may be named by the page and "end".
 - A field in `free` is not stated in the request. When `accept` exists, the request names none of the accepted types.
 - A request for a "yes or no" question accepts `Radio` with the values Yes and No, or `YesNo` with no options.
-- A request for a remove or an update-option names the target question by its form name, the words of its form name, or its text.
+- A request for a remove or an update-option names the target question. It uses the form name, the words of the form name, or the text.
 - A request for an update-option states the new value, and the key or the current value of the option.
 - A request that sets a quote-type flag of a question or a page says "new business", "adjustment", "MTA", or "renewal".
 - A request for a lookup question or a lookup change gets its lookup on the shortlist of the request. The request does not need to give the id.
-- A request for a new page states the title, the short title, and the page id unless `free` holds it. It states the place: the page before it by its id, its title, or its short title, or "start" or "first" for the start of the question set.
+- A request for a new page states the title, the short title, and the page id unless `free` holds it. It states the place. For a place after a page, it names that page by its id, its title, or its short title. For the start of the question set, it says "start" or "first".
 - The expected change of each case that is not a duplicate passes `checkOneChange` with the ids of `lookups.json`. In a list, each change passes on the set after the changes before it.
 - An `in-order` case states each change of the list. A change on a page that an earlier change adds names that page by its title.
-- A request for a risk group insurer names the risk group, and the insurer unless it asks to clear the insurer or names no insurer. A request to add an insurer names the insurer unless it names no insurer. Case has no effect. The expected change of a case with `blocked` gives exactly that problem kind.
+- An `anyOrder` case names a kind of question and a target type instead. Its list holds one change for each match that `findMatches` finds, and each change sets the control type to the target type. So the list cannot miss a Yes/No column.
+- A request for a column change names the question and the column. It uses the form name, the words of the form name, or the text of each. It states a text value.
+- A request for a risk group insurer names the risk group. It names the insurer unless it asks to clear the insurer or names no insurer. A request to add an insurer names the insurer unless it names no insurer. Case has no effect. The expected change of a case with `blocked` gives exactly that problem kind.
 
 A reviewer checks what text cannot check:
 

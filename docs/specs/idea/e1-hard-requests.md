@@ -1,7 +1,7 @@
 ---
 type: Guide
 title: "Spec stub: E1 with harder requests"
-description: A stub for an evaluation set of harder one-change requests, in the words that underwriters use, so that Assist can measure accuracy where E1 is saturated.
+description: A stub for an evaluation set of harder one-change requests, in the words that underwriters use. It lets Assist measure accuracy where E1 is saturated.
 tags: [spec, idea, model, evaluation]
 timestamp: 2026-11-26T00:00:00Z
 ---
@@ -27,6 +27,20 @@ These are candidates. The plan for this set chooses from them.
 - Requests that mix two changes, where the right answer is to say that Assist takes one change at a time.
 - Larger question sets, closer to the size of a real scheme.
 - Lookup requests where the shortlist holds several close names, or misses the right lookup.
+
+## Candidate: move a column to a single page
+
+Status: not built. Slice 2a Phase A adds this request to the stub. That phase does not build the move.
+Sources: [Feedback from James, item 2.3](james-feedback-2026-12-03.md), [Slice 2a, Phase A item 4](../doing/slice-2a-feedback-from-user.md#phase-a-coverage-and-multi-page-columns).
+
+James asked to move a column of a multi-page question to a single page, as a question. His example is a business interruption (BI) limit. It becomes one limit for the whole policy.
+James believes that the editor cannot do this today. Assist cannot do it either.
+
+What a case for this request needs:
+
+- The columns in the model context, from slice 2a, so that the model can name the column.
+- A remove of the column and an add of a question on the page, as one list of changes in order. Assist has no operation that removes a column yet.
+- A check of each trigger and rule that names the column. The move changes the name `<question>_<column>` to the form name of the new question.
 
 ## Open questions
 
