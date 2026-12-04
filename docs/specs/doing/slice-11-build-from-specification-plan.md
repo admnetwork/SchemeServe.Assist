@@ -127,13 +127,19 @@ Status: done. Merged to `main` on 2026-12-04. The entry is under the bundle expo
 
 #### Task 3: Load review
 
+Status: done. Merged to `main` on 2026-12-04. Nic decided on 2026-12-04:
+- The key of "exists" and of "duplicate in the file" is the identifier plus the target insurer, not the identifier alone.
+- While another run is in progress, the entry shows but is off, as "Import a bundle" is.
+
+The load reads through the read queue of the bundle export. `LoadReview.ready` and `toCreate` are the hand-over to Task 4. The wording preview builds React elements from the allowed tags only.
+
 **Description:** With a scheme open on dev, labs, or beta, the person chooses "Load endorsements" and drops a file. Assist reads the file, reads the library and the insurers of the scheme, and shows the list. Each row shows the identifier and the title side by side, then the type and the insurer. Rows are marked: new, exists on the scheme (not built), duplicate in the file (failed), unknown insurer (failed), and unreadable section (failed). The person opens a row to see the wording as it will be saved, changes a title, a type, or the insurer, or leaves a row out with a reason. A coverage line gives the count of each state, and the total equals the count of sections. No write.
 
 **Acceptance criteria:**
 - [ ] Every section has one state: built (to create), not built with a reason, or failed. The totals match the section count.
 - [ ] An insurer name maps only to an insurer of the target scheme, by exact name. "Any insurer" maps to 0. A failed row blocks the Confirm until the person fixes it or leaves it out.
 - [ ] An automatic endorsement with no manual twin shows a warning where the scheme uses twins.
-- [ ] The action does not show on live, or while another run is in progress.
+- [ ] The action does not show on live. It is off while another run is in progress.
 
 **Verification:**
 - [ ] Domain tests of the checks and coverage. Component tests of the list and the edits.
@@ -158,6 +164,8 @@ Status: done. Merged to `main` on 2026-12-04. The entry is under the bundle expo
 **Verification:**
 - [ ] Tests with a fake fetch: success, a 4xx, a network failure after send, and an endorsement that appears on the scheme during the run.
 - [ ] Manual check: Nic loads the file of Task 2 into a new scheme on dev and sees a clean read-back.
+
+**Note from the Task 3 review:** read the library again at Confirm, as the lost-save guard does. The review data can be stale.
 
 **Dependencies:** Task 3.
 **Files likely touched:** `src/ui/build/endorsement-steps.ts`, `src/ui/build/EndorsementLoad.tsx`, their tests.
@@ -344,6 +352,8 @@ Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card sho
 
 **Verification:**
 - [ ] Unit tests, and the fixture tests of both workbooks.
+
+**Note from the Task 3 review:** `coverage.ts` needs counts for each part, and checks of a `merged` record: its `into` must name another unit that is not failed.
 
 **Dependencies:** Tasks 10 to 13.
 **Files likely touched:** `src/domain/build/coverage.ts`, its test.

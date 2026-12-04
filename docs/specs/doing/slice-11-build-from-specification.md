@@ -246,7 +246,7 @@ The identifier is the key of each section. The key makes the file ready for a la
 5. **Apply.** After one Confirm, the slice 7 step runner calls `createEndorsement` for each one, paced as slice 7 paces writes. Assist reads the library back and compares each identifier, title, type, and body.
 
 An automatic endorsement with no manual twin is a warning, where the scheme uses twins (see [Underwriter needs](../../rewrite-brief.md#needs-and-what-assist-does-about-each)).
-An update of an endorsement that exists is not in this slice. A section whose identifier exists shows "exists" and is not built.
+An update of an endorsement that exists is not in this slice. A section whose identifier exists on the scheme for the same insurer shows "exists" and is not built. A duplicate in the file is the same identifier and insurer twice (Nic, 2026-12-04). Core allows one identifier on two insurers, so the export of a panel scheme loads with no duplicate.
 
 ## Tech stack
 
