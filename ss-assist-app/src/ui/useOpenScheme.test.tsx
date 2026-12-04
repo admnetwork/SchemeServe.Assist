@@ -483,6 +483,23 @@ describe("useOpenScheme, freshBase", () => {
     expect(result.current.editBase).toBe(reopened);
   });
 
+  it("gives changed and makes no new base when a retire comes during the read", async () => {
+    const held = deferred<Response>();
+    const fake = api((n) => (n === 1 ? held.promise : json(200, validSet())));
+    const { result, saved } = await saveBase(fake);
+    const read = result.current.freshBase(saved);
+    act(() => {
+      result.current.retireBase(saved);
+    });
+    await act(async () => {
+      // A read served after an unclear save differs from the save response.
+      held.resolve(json(200, withExtraPage()));
+      expect(await read).toEqual({ kind: "changed" });
+    });
+    expect(result.current.editBase).toBe(saved);
+    expect(result.current.isOpenBase(saved)).toBe(false);
+  });
+
   it("gives changed at once on a new open while the read hangs", async () => {
     const fake = api((n) => (n === 1 ? new Promise<Response>(() => {}) : json(200, validSet())));
     const { result, saved } = await saveBase(fake);

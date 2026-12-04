@@ -800,6 +800,7 @@ describe("context after a save", () => {
   const TEXT_8 = {
     readFailed: "Assist could not read the question set again after the save. SchemeServe returned status 500. The context shows the set that the save returned.",
     otherOpen: "You opened another scheme or version. Send the request again.",
+    otherSave: "Another change saved the question set first. Send the request again.",
     loadFailed: "Assist could not read the question set again from SchemeServe. SchemeServe returned status 500. Assist did not send the request. Send it again.",
   } as const;
 
@@ -907,6 +908,45 @@ describe("context after a save", () => {
     await proposal(3, `${REQUEST} (change 2 of 4)`);
     await confirmAndWait();
     await proposal(5, `${REQUEST} (change 3 of 4)`);
+  });
+
+  it("says that another change saved first when a save ends the read of a new request", async () => {
+    let saved: Record<string, unknown> = validSet();
+    let hold = false;
+    const held = deferred<Response>();
+    const api = await start(
+      server({
+        [ACT_URL]: acts(QUEUE, [UPDATE_REQUIRED]),
+        [SAVED_URL]: () => {
+          if (!hold) return json(200, saved);
+          hold = false;
+          return held.promise;
+        },
+        [SAVE_URL]: (_url, init) => {
+          saved = savedReply(init.body);
+          return json(200, saved);
+        },
+        [PUBLISH_URL]: () => {
+          saved = { ...saved, questionSetId: 3100 };
+          return json(200, saved);
+        },
+        [PUBLISHED_URL]: () => json(200, saved),
+      }),
+    );
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    await proposal(3, `${REQUEST} (change 2 of 4)`);
+    // The base of proposal 3 came from a save, so the new request reads the set first. That read waits.
+    hold = true;
+    request(NEXT);
+    await waitFor(() => expect(hold).toBe(false));
+    pickProposal(3);
+    await proposal(3, `${REQUEST} (change 2 of 4)`);
+    await confirmAndWait();
+    expect(await messages().findByText(TEXT_8.otherSave)).toBeTruthy();
+    held.resolve(json(200, saved));
+    expect(actCalls(api)).toHaveLength(1);
   });
 
   it("ends a request that waits for a read that hangs when the person opens another version", async () => {
