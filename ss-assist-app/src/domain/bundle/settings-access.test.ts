@@ -46,4 +46,15 @@ describe("leaveOutSettings", () => {
     expect(note).toContain(WITHOUT_SETTINGS_CODE);
     expect(note).not.toContain("30");
   });
+
+  // Review of Task 3: distinct values, so that a leak cannot hide behind text that is in the note for another reason.
+  it("puts no setting value in the list or in any note", () => {
+    const settings = [
+      { key: "DaysQuoteValid", value: "73916" },
+      { key: "AddressLookup", value: "QvxSentinelLookup" },
+    ];
+    const items = leaveOutSettings(settings);
+    const text = [JSON.stringify(items), ...items.map(leftOutSettingNote)].join(" ");
+    for (const { value } of settings) expect(text).not.toContain(value);
+  });
 });

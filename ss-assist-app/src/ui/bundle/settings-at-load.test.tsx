@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MANIFEST, MAPPINGS, RECORDS, RESOLVING, reviewOf, SCHEME_10A, TARGET } from "../../../test/import-plan";
 import { addDoneBatch, addEntry, emptyImportMap } from "../../domain/bundle/import-map";
@@ -50,11 +51,11 @@ function runner(map?: ReturnType<typeof emptyImportMap>) {
 
 type Options = { manifest?: Manifest; settingsReadable?: boolean; ready?: boolean; onBuilt?: (plan: ImportPlan) => void; map?: ReturnType<typeof emptyImportMap> };
 
-function renderPanel({ manifest = WITH_SETTINGS, settingsReadable = false, ready = false, onBuilt, map }: Options = {}) {
-  render(
+function panel({ manifest = WITH_SETTINGS, settingsReadable = false, ready = false, onBuilt, map, state = stateOf(manifest) }: Options & { state?: ReturnType<typeof stateOf> } = {}): ReactElement {
+  return (
     <ImportPanel
       environment="dev"
-      state={stateOf(manifest) as never}
+      state={state as never}
       onLoad={() => {}}
       mapping={ready ? { status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] } : { status: "idle" }}
       review={ready ? reviewOf([...RESOLVING]) : undefined}
@@ -64,7 +65,19 @@ function renderPanel({ manifest = WITH_SETTINGS, settingsReadable = false, ready
       settingsReadable={settingsReadable}
       {...(onBuilt ? { onBuilt } : {})}
       runner={runner(map) as never}
-    />,
+    />
+  );
+}
+
+function renderPanel(options: Options = {}) {
+  return render(panel(options));
+}
+
+// A map in which an earlier run created the scheme and finished a batch with a unit of the scheme: a later batch.
+function laterMap() {
+  return addDoneBatch(
+    addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: 70002, how: "created" }),
+    { file: "rules-1.json", sha256: "0" },
   );
 }
 
@@ -91,11 +104,7 @@ describe("The role check at load (slice 10 Task 3)", () => {
   });
 
   it("shows no message for a later batch, which adds to the scheme of the import map and runs no scheme step", () => {
-    const map = addDoneBatch(
-      addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: 70002, how: "created" }),
-      { file: "rules-1.json", sha256: "0" },
-    );
-    renderPanel({ map });
+    renderPanel({ map: laterMap() });
     expect(screen.queryByLabelText(SETTINGS_ACCESS_TEXT.choose)).toBeNull();
   });
 
@@ -120,5 +129,32 @@ describe("The role check at load (slice 10 Task 3)", () => {
     for (const key of ["DaysQuoteValid", "AddressLookup", "RatingVersion"]) {
       expect(step.getByText(new RegExp(`^Setting ${key} left out \\(${WITHOUT_SETTINGS_CODE}\\):`))).toBeTruthy();
     }
+  });
+
+  // Review of Task 3: the choice must not go stale. The person ticks the box, then an import map makes the load a later
+  // batch. The count becomes 0, so the plan must not get the choice.
+  it("drops the choice when the load becomes a later batch after the person ticked the box", () => {
+    const onBuilt = vi.fn();
+    const state = stateOf(WITH_SETTINGS);
+    const { rerender } = render(panel({ ready: true, onBuilt, state }));
+    fireEvent.click(screen.getByLabelText(SETTINGS_ACCESS_TEXT.choose));
+    rerender(panel({ ready: true, onBuilt, state, map: laterMap() }));
+    expect(screen.queryByLabelText(SETTINGS_ACCESS_TEXT.choose)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const built = onBuilt.mock.calls[0][0] as ImportPlan;
+    expect(built.scheme.leftOutSettings).toBeUndefined();
+    expect(built.scheme.settings).toHaveLength(3);
+  });
+
+  // Review of Task 3: no setting value shows in the rendered panel or proposal. The values are distinct, because "30"
+  // and "Synth" of SCHEME_SETTINGS_10A are also in other text, such as the name Synth Home.
+  it("shows no setting value in the panel or the proposal after \"Without its settings\"", () => {
+    const values = ["73916", "QvxSentinelLookup"];
+    const manifest: Manifest = { ...MANIFEST, scheme: { ...SCHEME_10A, settings: [{ key: "DaysQuoteValid", value: values[0] }, { key: "AddressLookup", value: values[1] }] } };
+    renderPanel({ manifest, ready: true, onBuilt: vi.fn() });
+    fireEvent.click(screen.getByLabelText(SETTINGS_ACCESS_TEXT.choose));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(screen.getByRole("list", { name: "Steps" })).toBeTruthy();
+    for (const value of values) expect(document.body.textContent).not.toContain(value);
   });
 });

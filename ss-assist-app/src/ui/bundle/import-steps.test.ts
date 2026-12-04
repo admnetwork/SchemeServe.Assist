@@ -888,6 +888,24 @@ describe("importRuns: the fields and settings of the scheme (Task 10a)", () => {
     for (const { key } of SCHEME_SETTINGS_10A) expect(markdown).toContain(`Setting ${key} left out (${WITHOUT_SETTINGS_CODE})`);
   });
 
+  // Review of Task 3: no setting value reaches the step message or the result markdown. The values are distinct, because
+  // "30" and "Synth" of SCHEME_SETTINGS_10A are also in other text of the fixture, such as the name Synth Home.
+  it("puts no setting value in the step message or the result markdown (slice 10 Task 3)", async () => {
+    const values = ["73916", "QvxSentinelLookup"];
+    const manifest: Manifest = { ...MANIFEST_10A, scheme: { ...SCHEME_10A, settings: [{ key: "DaysQuoteValid", value: values[0] }, { key: "AddressLookup", value: values[1] }] } };
+    const core = coreWith((record) => coreRead(record, { settings: false }));
+    const setupResult = setup({ withoutSettings: true }, RECORDS_6, manifest, { settingsReadable: false });
+    const { result, stateOf, map } = await run(core, setupResult, undefined, { settingsReadable: false });
+    const message = stateOf("scheme")?.message ?? "";
+    expect(message).toContain(`Setting DaysQuoteValid left out (${WITHOUT_SETTINGS_CODE})`);
+    const markdown = importResultMarkdown(setupResult.plan, { result, loadAgain: false }, map);
+    for (const value of values) {
+      expect(message).not.toContain(value);
+      expect(markdown).not.toContain(value);
+      expect(JSON.stringify(core.posts)).not.toContain(value);
+    }
+  });
+
   it("sends no field outside the create's fields, and no setting that the export may not hold", async () => {
     const core = coreWith((record) => coreRead(record));
     const rogue: Manifest = {
