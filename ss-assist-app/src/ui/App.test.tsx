@@ -132,6 +132,18 @@ describe("cookie mode", () => {
     expect(screen.getByText("Replies point to a proposal. Only its Confirm button writes.")).toBeTruthy();
   });
 
+  // The class sets the window height. It replaces a :has() rule (slice 2a, task 14).
+  it("marks the app root as a workspace only when the workspace shows", async () => {
+    const api = routes({
+      [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+      [`${DEV}/users/self`]: () => json(200, USER),
+    });
+    const { container } = render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
+    expect(container.querySelector(".app")?.classList.contains("app--workspace")).toBe(false);
+    await screen.findByText(/^You are signed in on dev\./);
+    expect(container.querySelector(".app")?.classList.contains("app--workspace")).toBe(true);
+  });
+
   it("shows the environment tag in mono and the name from /users/self", async () => {
     const api = routes({
       [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),

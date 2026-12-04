@@ -10,6 +10,7 @@ export default defineConfig({
     // QuestionSetTree.test.tsx reads parts.css as text to check the shrink order of a tree line.
     // narrow-row.test.tsx reads rules.css as text to check the wrap of a rule row at the narrow width.
     // rules-search.test.tsx reads tokens.css and rules-view.css as text to check the focus ring of each control.
-    css: { include: [/parts\.css/, /rules\.css/, /tokens\.css/, /rules-view\.css/] },
+    // layout.test.tsx reads layout.css as text to check the workspace height and the divider handle.
+    css: { include: [/parts\.css/, /rules\.css/, /tokens\.css/, /rules-view\.css/, /layout\.css/] },
   },
 });
