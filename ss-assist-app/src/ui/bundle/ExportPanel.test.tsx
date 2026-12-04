@@ -167,6 +167,16 @@ describe("itemLabel", () => {
   });
 });
 
+// Slice 10 Task 10: import creates a lookup above the request size limit from an uploaded file, so the size of a lookup
+// alone is no reason to export it as a reference only. The person can still clear it.
+describe("ExportPanel lookup note", () => {
+  it("says that a held lookup of any size moves with its rows, and still offers the reference only", () => {
+    expect(EXPORT_PANEL_TEXT.itemsNote).toContain("A held lookup moves with its rows, whatever its size.");
+    expect(EXPORT_PANEL_TEXT.itemsNote).toContain("from an uploaded file");
+    expect(EXPORT_PANEL_TEXT.itemsNote).toContain("Clear a lookup to export it as a reference only");
+  });
+});
+
 describe("uniqueLabels", () => {
   it("adds the id only to labels that two items share", () => {
     const items = [

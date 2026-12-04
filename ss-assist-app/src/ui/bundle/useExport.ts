@@ -651,7 +651,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   // A new scheme shows the panel idle. The state of another scheme does not show.
   const stateFor = useCallback((id: number): ExportState => (id === schemeId ? state : { status: "idle" }), [schemeId, state]);
 
-  return { stateFor, read, choose, download: downloadPlan };
+  // The read queue of the session. Other read panels of the open scheme use it too, so one queue paces every read.
+  return { stateFor, read, choose, download: downloadPlan, queue };
 }
 
 export type Exporter = ReturnType<typeof useExport>;

@@ -76,6 +76,7 @@ export type ApiClient = {
   post<T = unknown>(path: string, body: unknown, options: ErrorTextOptions): Promise<ErrorTextResult<T>>;
   post<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
   put<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
+  patch<T = unknown>(path: string, body: unknown, options: ErrorTextOptions): Promise<ErrorTextResult<T>>;
   patch<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
   delete<T = unknown>(path: string, options?: CallOptions): Promise<ApiResult<T>>;
 };
@@ -85,10 +86,12 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 // A raw file as the body of a call, for POST /fileuploads/upload. Core reads the file from the request body and its
 // name from the file-name header (FileUploadsApi/Controllers/FileUploadsController.cs:37-61). Only documents.ts sends
 // one. The client sends the content as application/octet-stream, as dev request 12 does.
+// timeoutMs replaces WRITE_TIMEOUT_MS for this call. The upload of a large lookup file sets it (slice 10 Task 10).
 export class RawFile {
   constructor(
     readonly name: string,
     readonly content: Blob,
+    readonly timeoutMs?: number,
   ) {}
 }
 
@@ -212,7 +215,7 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     if (!token) return { kind: "done", result: { ok: false, kind: "no-token" } };
     const headers: Record<string, string> = { accept: "application/json", authorization: `Bearer ${token}` };
     const init: RequestInit = { method, headers, redirect: "error", cache: "no-store" };
-    if (method !== "GET") init.signal = AbortSignal.timeout(WRITE_TIMEOUT_MS);
+    if (method !== "GET") init.signal = AbortSignal.timeout(body instanceof RawFile && body.timeoutMs !== undefined ? body.timeoutMs : WRITE_TIMEOUT_MS);
     if (body instanceof RawFile) {
       headers["content-type"] = "application/octet-stream";
       headers["file-name"] = body.name;
@@ -300,11 +303,21 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     return plain<T>("POST", path, body, callOptions);
   }
 
+  // Slice 10 Task 9: the endorsement update reads the error text, so that it can show Core's answer to its body.
+  function patch<T = unknown>(path: string, body: unknown, callOptions: ErrorTextOptions): Promise<ErrorTextResult<T>>;
+  function patch<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions & { errorText?: never }): Promise<ApiResult<T>>;
+  function patch<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions | ErrorTextOptions): Promise<ErrorTextResult<T>> {
+    if (callOptions !== undefined && "errorText" in callOptions && callOptions.errorText === true) {
+      return call<T>("PATCH", path, body, callOptions) as Promise<ErrorTextResult<T>>;
+    }
+    return plain<T>("PATCH", path, body, callOptions);
+  }
+
   return {
     get: (path, callOptions) => plain("GET", path, undefined, callOptions),
     post,
     put: (path, body, callOptions) => plain("PUT", path, body, callOptions),
-    patch: (path, body, callOptions) => plain("PATCH", path, body, callOptions),
+    patch,
     delete: (path, callOptions) => plain("DELETE", path, undefined, callOptions),
   };
 }

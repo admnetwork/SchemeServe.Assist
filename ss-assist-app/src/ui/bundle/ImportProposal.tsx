@@ -10,6 +10,7 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import type { MissingItem } from "./import-steps";
 import { STATE_TEXT } from "./import-result";
+import { EndorsementMatches } from "./EndorsementMatches";
 import type { ImportRunState } from "./useImportRun";
 
 // The import proposal, slice 7 Task 8. Artboards E12 (blocked) and E13 (ready).
@@ -509,6 +510,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
 
       <BlockedGroups plan={plan} edits={edits} onEdit={onEdit} />
       <TemplateTypes plan={plan} edits={edits} onEdit={onEdit} />
+      <EndorsementMatches plan={plan} edits={edits} onEdit={onEdit} environment={environment} />
 
       {plan.leftOut.length > 0 && (
         <>

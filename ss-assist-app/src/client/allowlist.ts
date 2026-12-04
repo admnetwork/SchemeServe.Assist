@@ -38,15 +38,22 @@ export const MAX_ID = 2_147_483_647;
 // DataLookupsApi/Controllers/DataLookupsController.cs:21-23, EndorsementsApi/Controllers/EndorsementsController.cs:13-15,
 // RulesApi/Controllers/RulesController.cs:16-18. Each one makes a record on the target, so it is a business write.
 // Only the create functions in schemes.ts, insurers.ts, data-lookups.ts, library.ts, and rules.ts send them.
-// POST /datalookups/fromfile and POST /insurers/{id}:uploadlogo are not here.
+// POST /insurers/{id}:uploadlogo is not here.
+// Lookup from a file (slice 10 Task 10): POST /datalookups/fromfile (DataLookupsApi/Controllers/DataLookupsController.cs:34-55,
+// prefix from RoutePrefixes.cs:36). Core reads the file of an upload by its two ids and creates a lookup from it
+// (DataLookupsApi/BLL/DataLookupService.cs:41-95), so it is a business write. Only data-lookups.ts sends it.
 // Template import (slice 7 Task 14): POST /documenttemplates/ creates a template. It is DocumentTemplateController.Post on
 // the root route (DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:13, :24-40, prefix from
 // RoutePrefixes.cs:39), so the route has the slash. POST /documenttemplates/{id}:uploaddocument moves an uploaded file
 // to the template (:125-160, DocumentTemplatesApi/BLL/DocumentTemplateService.cs:171-236). The file goes first through
 // POST /fileuploads/upload above. Only library.ts sends them. :uploadimage is not here.
+// Endorsement update (slice 10 Task 9): PATCH /endorsements/{id} is the base CrudController.Patch with UpdateAuthorise
+// (BaseApi/Controllers/CrudController.cs:188-212) on EndorsementsController (EndorsementsApi/Controllers/
+// EndorsementsController.cs:13-15). It applies the patch and writes the row (EndorsementsApi/BLL/EndorsementLibsService.cs:
+// 62-68, DAL/EndorsementLibsData.cs:67-71). Only library.ts sends it, with replace on title, body, and type only.
 // A route with id true captures the id in group 1, and the id must be at most MAX_ID. A route with id false has no
 // capture group. allowlist.test.ts checks that each route with a capture group has id true.
-export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; id: boolean }>[] = Object.freeze([
+export const WRITE_ROUTES: readonly Readonly<{ method: "POST" | "PATCH"; pattern: RegExp; id: boolean }>[] = Object.freeze([
   Object.freeze({ method: "POST", pattern: /^\/questionsets\/scheme\/([1-9][0-9]{0,9})\/$/, id: true }),
   Object.freeze({ method: "POST", pattern: /^\/questionsets\/scheme\/([1-9][0-9]{0,9}):publish$/, id: true }),
   Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access$/, id: false }),
@@ -60,10 +67,12 @@ export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; 
   Object.freeze({ method: "POST", pattern: /^\/schemes\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/insurers\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/datalookups\/$/, id: false }),
+  Object.freeze({ method: "POST", pattern: /^\/datalookups\/fromfile$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/endorsements\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/rules\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/documenttemplates\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/documenttemplates\/([1-9][0-9]{0,9}):uploaddocument$/, id: true }),
+  Object.freeze({ method: "PATCH", pattern: /^\/endorsements\/([1-9][0-9]{0,9})$/, id: true }),
 ]);
 
 // The check routes. A check is not a business write, so it is allowed on every environment, live included.

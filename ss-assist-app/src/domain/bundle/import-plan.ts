@@ -2,6 +2,7 @@ import type { CheckResult, Finding } from "../checks/types";
 import { ENVIRONMENTS, type EnvironmentName } from "../environments";
 import type { Destination, Issue, Proposal, RecordValues, Source, Step } from "../proposal";
 import { endorsementLabel } from "./endorsement-label";
+import { endorsementMatchesOf, endorsementOpenOf, importMapTarget, withEndorsementMatches, type EndorsementMatch } from "./endorsement-update";
 import { entryOf, type ImportMap } from "./import-map";
 import { firstSaveOf } from "./import-set";
 import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
@@ -9,6 +10,7 @@ import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
+import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
 import { templateFileOf } from "./templates";
@@ -53,6 +55,12 @@ export type ImportEdits = {
   // Slice 10 Task 3: true when the person chose "Create the scheme without its settings" at load. The scheme step then
   // sends no setting, and the plan lists each one as left out (settings-access.ts).
   withoutSettings?: boolean;
+  // Slice 10 Task 5: the person's map of a question name that the published set of the existing target does not have,
+  // to a question of that set (question-map.ts).
+  questionNames?: Readonly<Record<string, string>>;
+  // Slice 10 Task 9: the keys of the matched endorsement units (planUnitKey) that the person chose to update. The default
+  // uses a matched endorsement as it is.
+  endorsementUpdates?: readonly string[];
 };
 
 export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], leftOutSteps: [], leftOutUnits: [], publish: false };
@@ -60,7 +68,7 @@ export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], l
 // Core's check of the scheme name: [Required][MaxLength(64)] (SchemesApi/Models/Schemes/Scheme.cs:62-63).
 export const SCHEME_NAME_MAX = 64;
 
-export type ImportStepKind = "insurers" | "scheme" | "empty-lookups" | "lookups" | "endorsements" | "templates" | "question-set" | "publish" | "rules";
+export type ImportStepKind = "insurers" | "scheme" | "empty-lookups" | "lookups" | "endorsements" | "endorsement-updates" | "templates" | "question-set" | "publish" | "rules";
 
 // A source id that a step needs, with its mapping. `open` is true when it has no mapping that the import can use.
 export type NeededId = {
@@ -109,6 +117,8 @@ export type ImportStep = {
   // The values that the step creates or saves. Target ids only, apart from SAME_ID_KINDS. An item that the import
   // creates shows as "new: <name>" until the target gives it an id.
   after: RecordValues | null;
+  // Slice 10 Task 9: the values before an update, from the target record. Only the endorsement update step has them.
+  before?: RecordValues;
   // Notes for the person, fixed text from code and names from the bundle. The scheme step lists the counts of the
   // fields and settings, and each item that the export left out (Task 10a).
   notes?: string[];
@@ -154,6 +164,11 @@ export type ImportPlan = {
   // Slice 10 Task 13: each template whose file is a PDF, DOC, or DOCX file under another type. `set` is true when the
   // person sets the type to that of the file. The template step then sends that type.
   templateTypes?: TemplateTypeOffer[];
+  // Slice 10 Task 5, existing mode only: the question names that the published set does not have, and the usable map of
+  // the person. The rules step rewrites the names of `map` in the QuestionName parameters only.
+  questions?: { rows: QuestionNameRow[]; map: Record<string, string> };
+  // Slice 10 Task 9: each kept held endorsement that maps to an endorsement of the existing target scheme.
+  endorsementMatches?: EndorsementMatch[];
 };
 
 export type TemplateTypeOffer = { key: string; name: string; from: string; to: string; set: boolean };
@@ -303,7 +318,7 @@ type Draft = { key: string; kind: ImportStepKind; batch: string | null; units: s
 
 type LeftState = { by: LeftOutBy; reason: string; causes: number[] };
 
-export function buildImportPlan({ manifest, records: loaded, review, environment, targetInsurers, edits, settingsReadable, map, schemeInsurers: laterInsurers, targetScheme }: ImportPlanInput): ImportPlan {
+export function buildImportPlan({ manifest, records: loaded, review: readReview, environment, targetInsurers, edits, settingsReadable, map, schemeInsurers: laterInsurers, targetScheme }: ImportPlanInput): ImportPlan {
   // Task 12: the map counts only when it is of this bundle and environment. The target scheme must be one that an
   // earlier run created, or (slice 10 Task 4) an existing scheme that the person picked.
   const mapOfBundle = map && map.bundleId === manifest.bundleId && map.environment === environment ? map : undefined;
@@ -323,6 +338,11 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   const records = loaded.filter((record) => !done.has(batchOf(record) ?? ""));
   const loadedBatches = [...new Set(loaded.map(batchOf).filter((file): file is string => file !== undefined))];
   const notLoaded = manifest.batches.map(({ file }) => file).filter((file) => !loadedBatches.includes(file) && !done.has(file));
+  // Slice 10 Task 9: in existing mode a held endorsement maps to the target endorsement of the same identifier and
+  // insurer (endorsement-update.ts). The target id comes from the target read of this session.
+  const review = existing?.read && targetScheme ? withEndorsementMatches(readReview, records, targetScheme, importMapTarget(map, manifest.bundleId, environment)) : readReview;
+  const endorsementMatches = existing?.read && targetScheme ? endorsementMatchesOf(review, records, targetScheme, edits.endorsementUpdates ?? []) : [];
+  const matchedEndorsements = new Set(endorsementMatches.map(({ key }) => key));
   const byKey = new Map(review.mappings.map((mapping) => [mapping.key, mapping]));
   // The endorsement and template mappings with a source id, by kind and name, and the insurer of each held endorsement.
   const byName = new Map<string, ReviewedMapping[]>();
@@ -509,8 +529,12 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
         // A held lookup that the person creates empty is created by the empty-lookups step, without its rows.
         list = list.filter((key) => byKey.get(units.get(key)?.own ?? "")?.create?.kind !== "empty-lookup");
       }
+      // Slice 10 Task 9: a held endorsement that maps to a target endorsement is used, not created.
+      if (kind === "endorsements") list = list.filter((key) => !matchedEndorsements.has(key));
       if (list.length > 0) drafts.push({ key: `${kind}:${batch.file}`, kind, batch: batch.file, units: list });
     }
+    const updates = endorsementMatches.filter(({ update }) => update).map(({ key }) => key);
+    if (kind === "endorsements" && updates.length > 0) drafts.push({ key: "endorsement-updates", kind: "endorsement-updates", batch: null, units: updates });
     if (kind === "question-set") {
       const save = drafts.filter((draft) => draft.kind === "question-set").pop();
       if (save) drafts.push({ key: "publish", kind: "publish", batch: null, units: [] });
@@ -543,7 +567,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
         // The risk group comes from the saved set, which Publish turns into a record with an id. With no question-set
         // unit, nothing creates the risk group. The key names no unit, so the unit that needs it
         // is left out, as for a held endorsement or lookup with no record.
-        // In existing mode the question set does not change, so nothing creates a risk group. Task 6 maps it by name.
+        // In existing mode the question set does not change, so nothing creates a risk group. The review maps it to a
+        // risk group of the target scheme (Task 6, risk-group-map.ts), so it is not in the create state there.
         return questionSetUnit && !existing ? planUnitKey(questionSetUnit.unit) : laterPublish ? "later-publish" : "question-set:absent";
       default:
         return undefined;
@@ -612,7 +637,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
           const creator = creatorOf(mapping);
           // An item that no unit of this plan creates and that the import map has comes from an earlier run (Task 12).
           if (creator !== undefined && !units.has(creator) && inMap(mapping.create?.kind === "held-template" ? mapping.create.key : key)) return [];
-          // In existing mode nothing creates a risk group. The reason names it (Task 6 maps it by name).
+          // In existing mode nothing creates a risk group. A review without the risk groups of the target scheme leaves
+          // it in the create state, and the reason names it.
           const reason = existing && mapping.idKind === "risk-group" ? { reason: TARGET_TEXT.riskGroupNotMapped(mapping.name || String(mapping.sourceId)) } : {};
           return creator !== undefined && creator !== unit.key ? [{ key: creator, label: units.get(creator)?.label ?? mappingLabel(mapping), ...reason }] : [];
         }),
@@ -688,12 +714,14 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   // Slice 10 Task 4, in existing mode: the needs of existingNeedsOf (target-scheme.ts). Each blocks the unit until the
   // person maps it or leaves out the unit.
   const ruleBodies = new Map(records.filter(({ unit }) => unit.kind === "rule").map((record) => [planUnitKey(record.unit), record.body]));
+  const questionTargets = existing?.read && targetScheme ? questionTargetsOf(edits.questionNames, targetScheme.published) : {};
   const existingNeeds = (unit: PlanUnit): NeededId[] =>
     existing?.read && targetScheme
       ? existingNeedsOf(unit, ruleBodies.get(unit.key), {
           schemeId: existing.schemeId,
           schemeInsurers: targetScheme.insurers,
           published: targetScheme.published,
+          questionTargets,
           insurerTarget,
           mappingOf: (key) => {
             const mapping = byKey.get(key);
@@ -702,6 +730,9 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
           },
         })
       : [];
+  // Slice 10 Task 9: a held endorsement that matches two target endorsements, or whose update would send an empty
+  // field, is open on its own unit.
+  const endorsementOpen = existing ? endorsementOpenOf(review, endorsementMatches) : new Map<string, NeededId>();
   const openOf = (unit: PlanUnit): NeededId[] => {
     const removedList = removedNeeds(unit);
     const extra = existingNeeds(unit);
@@ -716,6 +747,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     }
     const bad = badFiles.get(unit.key);
     if (bad) list.unshift(bad);
+    const twoTargets = endorsementOpen.get(unit.key);
+    if (twoTargets) list.unshift(twoTargets);
     if (firstSaveOpen && unit.kind === "question-set") list.unshift(firstSaveOpen);
     return list;
   };
@@ -849,6 +882,15 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
         step.title = `Create ${plural(step.count, "endorsement", "endorsements")}${from}`;
         step.after = { endorsements: names };
         break;
+      case "endorsement-updates": {
+        // Before from the target record, after from the bundle record (spec Part A, "Endorsement update", point 2).
+        step.title = `Update ${plural(step.count, "endorsement", "endorsements")}`;
+        const shownKeys = new Set(shown.map(({ key }) => key));
+        const values = updateValues(endorsementMatches.filter(({ key }) => shownKeys.has(key)));
+        step.before = values.before;
+        step.after = values.after;
+        break;
+      }
       case "templates":
         step.title = `Create ${plural(step.count, "template", "templates")}${from}`;
         step.after = { templates: names };
@@ -1009,6 +1051,44 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     findings: leftOut.map((item) => ({ target: item.key, message: `${item.label}: ${item.reason}` })),
   });
 
+  // Slice 10 Task 5: the question names of the kept rules in existing mode. Each warning names the question or the
+  // parameter. It does not block.
+  const questions = existing?.read && targetScheme
+    ? questionReview({
+        rules: [...ruleBodies].filter(([key]) => units.has(key) && !left.has(key)).map(([key, body]) => ({ key, label: units.get(key)?.label ?? key, body })),
+        published: targetScheme.published,
+        saved: targetScheme.saved,
+        targets: questionTargets,
+      })
+    : undefined;
+  if (questions) {
+    // The exact change of each mapped name, on the rules step of each kept rule that tests it, for the Confirm view.
+    for (const step of steps) {
+      if (step.kind !== "rules") continue;
+      const renamed = questions.rows.flatMap(({ name, target, rules }) => {
+        const inStep = rules.filter(({ key }) => units.get(key)?.steps.includes(step.n - 1));
+        return target !== undefined && inStep.length > 0 ? [QUESTION_MAP_TEXT.renamed(name, target, inStep.map(({ label }) => label))] : [];
+      });
+      if (renamed.length > 0) step.notes = [...(step.notes ?? []), ...renamed];
+    }
+    checks.push({
+      id: "import:question-sets",
+      level: "warn",
+      title: "Tested questions in only one of the saved and published sets",
+      source: "Slice 10 spec, Part A, Question names, point 1 (Nic, 2026-12-03): the check uses the published set, and the panel warns when the saved set differs",
+      state: questions.differences.length > 0 ? "failed" : "passed",
+      findings: questions.differences.map((item) => ({ target: `question:${item.name}`, message: QUESTION_MAP_TEXT.setDiffers(item.name, item.in, item.rules) })),
+    });
+    checks.push({
+      id: "import:question-text",
+      level: "warn",
+      title: "Mapped question names in other text parameters",
+      source: "Slice 10 spec, Part A, Question names, point 5: a mapped source name in another text parameter gets a warning that names the parameter",
+      state: questions.otherText.length > 0 ? "failed" : "passed",
+      findings: questions.otherText.map((item) => ({ target: item.key, message: QUESTION_MAP_TEXT.otherText(item.label, item.parameter, item.name) })),
+    });
+  }
+
   const issues: Issue[] = [];
   if (map && !mapOfBundle) issues.push({ id: "import:other-map", title: "Import map of another bundle", reason: PLAN_TEXT.otherMap, blocking: true });
   if (schemeEntry && schemeNotCreated) issues.push({ id: "import:map-scheme", title: "The scheme of the import map", reason: PLAN_TEXT.mapScheme(schemeEntry.targetId), blocking: true });
@@ -1044,7 +1124,21 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     notLoaded,
     unitSteps: unitStepsOf(units),
     templateTypes,
+    ...(questions ? { questions: { rows: questions.rows, map: questionTargets } } : {}),
+    ...(endorsementMatches.length > 0 ? { endorsementMatches: endorsementMatches.filter(({ key }) => !left.has(key)) } : {}),
   };
+}
+
+// The values of the endorsement update step, by "<identifier>: <target title>".
+function updateValues(matches: readonly EndorsementMatch[]): { before: RecordValues; after: RecordValues } {
+  const before: RecordValues = {};
+  const after: RecordValues = {};
+  for (const match of matches) {
+    const label = endorsementLabel(match.identifier, match.target.title);
+    before[label] = Object.fromEntries(match.changes.map(({ field, before: value }) => [field, value]));
+    after[label] = Object.fromEntries(match.changes.map(({ field, after: value }) => [field, value]));
+  }
+  return { before, after };
 }
 
 // The steps (by n) that hold each unit. A held lookup that the person creates empty has no step of its own: the
@@ -1143,6 +1237,7 @@ export const IMPORT_OPERATION: Readonly<Record<ImportStepKind, Step["operation"]
   "empty-lookups": "create",
   lookups: "create",
   endorsements: "create",
+  "endorsement-updates": "update",
   templates: "create",
   "question-set": "question-set.save",
   publish: "question-set.publish",
@@ -1158,7 +1253,7 @@ export function importProposal(plan: ImportPlan, { manifest, accountId, sources,
     operation: IMPORT_OPERATION[step.kind],
     target: step.title,
     destination,
-    before: null,
+    before: step.before ?? null,
     after: step.after,
     checks: [{ name: "Every id that the step needs has a mapping", passed: step.open.length === 0 }],
     included: step.included,

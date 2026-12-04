@@ -48,7 +48,8 @@ export function uploadFileName(name: string): string {
   return trimmed === "" ? PASTED_FILE_NAME : trimmed;
 }
 
-export type UploadFile = { name: string; content: Blob };
+// timeoutMs replaces the time limit of a write for this upload (RawFile in api.ts).
+export type UploadFile = { name: string; content: Blob; timeoutMs?: number };
 
 // The two ids of an upload. The attach names the file by them.
 export type UploadIds = { correlationId: string; messageId: string };
@@ -59,7 +60,7 @@ function isGuid(value: unknown): value is string {
 
 // Sends the file once. It never sends it again after a failure. A 2xx reply without two Guids is bad-json.
 export async function uploadFile(api: ApiClient, file: UploadFile): Promise<ApiResult<UploadIds>> {
-  const result = await api.post("/fileuploads/upload", new RawFile(file.name, file.content));
+  const result = await api.post("/fileuploads/upload", new RawFile(file.name, file.content, file.timeoutMs));
   if (!result.ok) return result;
   const data = result.data;
   if (typeof data !== "object" || data === null || Array.isArray(data)) return { ok: false, kind: "bad-json", status: result.status };

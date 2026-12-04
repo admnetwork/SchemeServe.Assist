@@ -283,6 +283,7 @@ describe("The import panel", () => {
         review={reviewOf()}
         onMap={() => {}}
         onChoose={() => {}}
+        choices={new Map()}
         accountId={4471}
         onBuilt={onBuilt}
       />,
@@ -408,6 +409,7 @@ describe("The proposal of a subset", () => {
       review={reviewOf([...RESOLVING])}
       onMap={() => {}}
       onChoose={() => {}}
+      choices={new Map()}
       accountId={4471}
       runner={runner(mapFile) as never}
       onLoadMap={() => {}}
@@ -470,6 +472,7 @@ describe("The read of the scheme insurers of a later batch", () => {
         review={reviewOf([...RESOLVING])}
         onMap={() => {}}
         onChoose={() => {}}
+        choices={new Map()}
         accountId={4471}
         runner={runner as never}
       />,
@@ -514,6 +517,7 @@ describe("The read of the scheme insurers of a later batch", () => {
         review={reviewOf([...RESOLVING])}
         onMap={() => {}}
         onChoose={() => {}}
+        choices={new Map()}
         accountId={4471}
         runner={runner as never}
       />,

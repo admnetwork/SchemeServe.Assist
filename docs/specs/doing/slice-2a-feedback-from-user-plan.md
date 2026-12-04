@@ -250,6 +250,8 @@ Status: done. Merged to `main` in `9b14259a` on 2026-12-04. E1 scored 71/71 with
 
 #### Task 11: Session warning
 
+Status: done. Merged to `main` on 2026-12-04, last code commit `c0118aaa` before the rebase. The header change is in `src/ui/TopBar.tsx`, not `SubjectBar.tsx`. The review moved one item to Task 12: read the cookie at each check.
+
 **Description:** In cookie mode, read the `exp` claim of `ss_access` with `claimsOf`. Show the time left in the header. Warn 5 minutes before the end.
 
 **Acceptance criteria:**
@@ -318,6 +320,8 @@ Status: done. Merged to `main` in `9b14259a` on 2026-12-04. E1 scored 71/71 with
 ### Phases C and D: rules view and import page
 
 #### Task 15: Two document rules compare conditions
+
+Status: done. Merged to `main` on 2026-12-04, last code commit `4c9261f4` before the rebase. Nic's decisions (2026-12-04): a pass needs GET /rules/{id} to confirm that the deciding conditions are live, because the list holds deleted conditions. Rules run in order, so a pass also needs no rule in the scheme with an action that can change the answer (`src/domain/rules/answer-changers.ts`). A rule that does not parse stops a pass. Open: the action type of Ben's rule that clears and sets an answer, for the safe list.
 
 **Description:** Two rules cannot both fire when each has a Get Answer condition with `Equal_To` on the same question and a different fixed value. Mark such a pair as passed. A Formula condition that `parseFormula` reads as a plain equal test counts the same way. Any other pair keeps the warning.
 

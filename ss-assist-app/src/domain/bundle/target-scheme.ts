@@ -61,9 +61,9 @@ export const TARGET_TEXT = {
   notSchemeInsurer: (id: number) => `This insurer is not an insurer of scheme ${id}. Map it to an insurer of the scheme, or leave out each unit that needs it.`,
   ruleInsurerOff: (label: string, insurerId: number, schemeId: number) =>
     `Assist did not create ${label}: its insurer ${insurerId} is not an insurer of scheme ${schemeId}, and Part A adds no insurer to an existing scheme. Map the insurer to an insurer of the scheme, or leave out the rule. Assist created no later rule of this step.`,
-  notInPublished: "The published question set of the target scheme has no question of this name. Leave out each rule that tests it.",
+  notInPublished: "The published question set of the target scheme has no question of this name. Map it to a question of the published set under Question names, or leave out each rule that tests it.",
   riskGroupNotMapped: (name: string) =>
-    `Needs risk group ${name}. An import into an existing scheme does not change its question set, and Assist does not map risk groups to the target scheme yet. The import leaves out this unit.`,
+    `Needs risk group ${name}. Assist has not read the risk groups of the target scheme. The import leaves out this unit.`,
 } as const;
 
 const SCHEME_KIND = "scheme";
@@ -184,7 +184,7 @@ export function riskGroupsOf(records: readonly RiskGroupRecord[]): TargetRiskGro
   return records.map(({ riskGroupId, name }) => ({ id: riskGroupId, name }));
 }
 
-const QUESTION_PARAMETER = /^QuestionName\d*$/;
+export const QUESTION_PARAMETER = /^QuestionName\d*$/;
 
 // The question names that a rule body of the bundle tests, from the QuestionName parameters of its conditions and
 // actions, once each, in order. It is the reader of slice 7 (import-plan.ts), and reads the same parameters as
@@ -217,6 +217,8 @@ export type ExistingNeedsInput = {
   schemeId: number;
   schemeInsurers: readonly number[];
   published: readonly string[] | null;
+  // Slice 10 Task 5: the source names that the person mapped to a question of the published set (question-map.ts).
+  questionTargets?: Readonly<Record<string, string>>;
   // The target id of an insurer key: from the import map, else from a matched mapping. 0 is any insurer.
   insurerTarget: (key: string) => number | undefined;
   // The mapping of a key, with the name from the import map when the review has none.
@@ -230,8 +232,9 @@ export type ExistingNeedsUnit = { kind: UnitKind | string; insurers: readonly st
 //   or a template is not checked: Core does not ask that its insurer is on the scheme. The endorsement create inserts
 //   the input (EndorsementsApi/BLL/EndorsementLibsService.cs:21-24), and the template create checks
 //   Insurers_PermittedAsync only (DocumentTemplatesApi/BLL/DocumentTemplateService.cs:47-50).
-// - A question name that a rule tests and that the published set of the target does not have. Task 5 adds its mapping.
-// Task 6 adds the risk groups here.
+// - A question name that a rule tests and that the published set of the target does not have, until the person maps it
+//   (Task 5).
+// A risk group is not here: the mapping review maps it to a risk group of the target scheme (Task 6, risk-group-map.ts).
 export function existingNeedsOf(unit: ExistingNeedsUnit, body: unknown, input: ExistingNeedsInput): NeededId[] {
   if (unit.kind !== "rule") return [];
   const list: NeededId[] = [];
@@ -252,6 +255,7 @@ export function existingNeedsOf(unit: ExistingNeedsUnit, body: unknown, input: E
     });
   }
   for (const name of missingQuestionNames(body, input.published)) {
+    if (input.questionTargets && Object.hasOwn(input.questionTargets, name)) continue;
     list.push({ key: mappingKey("question", null, name), idKind: "question", sourceId: null, name, state: "missing", open: true, reason: TARGET_TEXT.notInPublished });
   }
   return list;

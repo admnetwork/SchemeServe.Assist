@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { LOOKUP_POST_MAX_BYTES } from "../../client/data-lookups";
 import type { QuestionSetVersion } from "../../client/schemes";
 import { DEFAULT_BATCH_LIMITS, MIN_BATCH_BYTES } from "../../domain/bundle/batch";
 import { HISTORIC_SIGNALS, type HistoricItem, type HistoricSignal } from "../../domain/bundle/historic";
@@ -56,8 +57,8 @@ export const EXPORT_PANEL_TEXT = {
   historicMissingQuestion:
     "SchemeServe's source cannot show that such a rule never fires, so Assist keeps these rules unless you leave them out.",
   items: "Lookups, endorsements, and templates",
-  itemsNote:
-    "The lookups come largest first. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import must then find a lookup with the same name and columns on the target. Clear an endorsement or a template to leave it out. The manifest lists each cleared item as not held.",
+  // Slice 10 Task 10: the size of a lookup alone is no reason to clear it.
+  itemsNote: `The lookups come largest first. A held lookup moves with its rows, whatever its size. Import creates a lookup above ${LOOKUP_POST_MAX_BYTES / (1024 * 1024)} MB from an uploaded file. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import must then find a lookup with the same name and columns on the target. Clear an endorsement or a template to leave it out. The manifest lists each cleared item as not held.`,
   deletedParameters: "Assist leaves out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter, so a rule can keep one.",
   noChoices: "The question set has no risk group apart from Main, so the cut holds the whole set.",
   building: "Assist is building the cut.",

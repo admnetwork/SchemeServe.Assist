@@ -2,7 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, fakeStorage, header, json } from "../../test/fake-fetch";
 import { base64Url } from "../../test/jwt";
 import { createApiClient } from "./api";
-import { openCookieSession, SESSION_ENDED_MESSAGE, type CookieSession } from "./cookie-session";
+import {
+  nextSessionCheck,
+  openCookieSession,
+  SESSION_ENDED_MESSAGE,
+  sessionTime,
+  sessionWarningText,
+  timeLeftText,
+  type CookieSession,
+} from "./cookie-session";
 import { tokenOf } from "./token-access";
 
 const HOST = "acme.dev.schemeserve.com";
@@ -169,5 +177,79 @@ describe("browser storage in cookie mode", () => {
     expect(sessionStore.length).toBe(0);
     expect(local.writes).toEqual([]);
     expect(sessionStore.writes).toEqual([]);
+  });
+});
+
+describe("session expiry", () => {
+  const START = Date.UTC(2026, 11, 4, 9, 0, 0);
+  const exp = (secondsFromStart: number) => Math.floor(START / 1000) + secondsFromStart;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reads the exp claim of the token as the expiry in milliseconds", () => {
+    const session = opened(`ss_access=${fakeAccessToken({ exp: exp(1800) })}`);
+    expect(session.expiresAt()).toBe(START + 1800 * 1000);
+  });
+
+  it.each([
+    ["no exp claim", {}],
+    ["a text exp claim", { exp: String(exp(1800)) }],
+    ["a null exp claim", { exp: null }],
+    ["an exp claim of zero", { exp: 0 }],
+  ])("gives no expiry, no time left, and no warning for %s", (_name, claims) => {
+    const session = opened(`ss_access=${fakeAccessToken(claims)}`);
+    expect(session.expiresAt()).toBeUndefined();
+    expect(sessionTime(session.expiresAt(), Date.now())).toBeUndefined();
+    expect(nextSessionCheck(session.expiresAt(), Date.now())).toBeUndefined();
+  });
+
+  it("gives no expiry after sign-out", () => {
+    const session = opened(`ss_access=${fakeAccessToken({ exp: exp(1800) })}`);
+    session.signOut();
+    expect(session.expiresAt()).toBeUndefined();
+  });
+
+  it("counts down the time left with the clock and warns from 5 minutes before the end", () => {
+    const session = opened(`ss_access=${fakeAccessToken({ exp: exp(1800) })}`);
+    const at = () => sessionTime(session.expiresAt(), Date.now());
+    expect(at()).toEqual({ minutes: 30, warn: false });
+    vi.advanceTimersByTime(24 * 60 * 1000 + 59 * 1000);
+    expect(at()).toEqual({ minutes: 6, warn: false });
+    vi.advanceTimersByTime(1000);
+    expect(at()).toEqual({ minutes: 5, warn: true });
+    vi.advanceTimersByTime(4 * 60 * 1000 + 30 * 1000);
+    expect(at()).toEqual({ minutes: 1, warn: true });
+    vi.advanceTimersByTime(30 * 1000);
+    expect(at()).toEqual({ minutes: 0, warn: true });
+    vi.advanceTimersByTime(60 * 1000);
+    expect(at()).toEqual({ minutes: 0, warn: true });
+  });
+
+  it("checks again each 30 seconds, and at the warning time when it comes first", () => {
+    const expiresAt = START + 1800 * 1000;
+    expect(nextSessionCheck(expiresAt, START)).toBe(30 * 1000);
+    expect(nextSessionCheck(expiresAt, expiresAt - 5 * 60 * 1000 - 10 * 1000)).toBe(10 * 1000);
+    expect(nextSessionCheck(expiresAt, expiresAt - 5 * 60 * 1000)).toBe(30 * 1000);
+    expect(nextSessionCheck(expiresAt, expiresAt - 10 * 1000)).toBe(10 * 1000);
+    expect(nextSessionCheck(expiresAt, expiresAt)).toBeUndefined();
+  });
+
+  it("gives the text of the time left and of the warning", () => {
+    expect(timeLeftText({ minutes: 30, warn: false })).toBe("Session: 30 min left");
+    expect(timeLeftText({ minutes: 0, warn: true })).toBe("Session: ended");
+    expect(sessionWarningText({ minutes: 5, warn: true })).toBe(
+      "Your SchemeServe session ends in 5 min. To keep the session, use SchemeServe in the other tab.",
+    );
+    expect(sessionWarningText({ minutes: 1, warn: true })).toBe(
+      "Your SchemeServe session ends in 1 min. To keep the session, use SchemeServe in the other tab.",
+    );
+    expect(sessionWarningText({ minutes: 0, warn: true })).toBe(SESSION_ENDED_MESSAGE);
   });
 });

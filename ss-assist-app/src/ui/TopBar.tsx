@@ -17,6 +17,8 @@ type TopBarProps = {
   onSelectProposal?: (id: string) => void;
   // Own mode only. Cookie mode has no sign-out in Assist.
   onSignOut?: () => void;
+  // Cookie mode only: the time left of the SchemeServe session, such as "Session: 12 min left".
+  timeLeft?: string;
 };
 
 function initials(name: string): string {
@@ -156,6 +158,7 @@ export function TopBar({
   currentProposal,
   onSelectProposal,
   onSignOut,
+  timeLeft,
 }: TopBarProps) {
   const { debug, available, setDebug } = useDebug();
   return (
@@ -184,6 +187,7 @@ export function TopBar({
             </button>
           )}
           <ThemeControl />
+          {timeLeft !== undefined && <span className="top-bar__muted top-bar__session">{timeLeft}</span>}
           <span className="top-bar__account">
             <code className="mono">acct {identity.accountId}</code>
           </span>
