@@ -4,7 +4,7 @@ import type { OneChange } from "../domain/change/one-change";
 import { parseQuestionSet } from "../domain/question-set/parse";
 import type { QuestionSet } from "../domain/question-set/types";
 import { NO_CHANGE } from "./plain-change";
-import type { InsurerList } from "../domain/change/insurers";
+import type { InsurersRead } from "./scheme-edit-proposal";
 import { markChange, planChanges, plannedGroups, PLANNED_TEXT } from "./planned-changes";
 
 // Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 6. All names and values are synthetic.
@@ -21,14 +21,16 @@ const MISSING: OneChange = { op: "update-question", formName: "NoSuchQuestion", 
 const SET_INSURER: OneChange = { op: "risk-group.set-insurer", riskGroup: "Contents", insurerName: "Northgate Insurance" };
 const ADD_INSURER: OneChange = { op: "scheme.add-insurer", insurerName: "Fernhill Casualty" };
 const COLUMN_OPTIONAL: OneChange = { op: "update-column", formName: "StockItems", column: "Value", field: "required", value: false };
-const SCHEME: InsurerList = {
+const READ_AT = "2026-12-04T09:00:00Z";
+const SCHEME: InsurersRead & { status: "loaded" } = {
   status: "loaded",
+  readAt: READ_AT,
   list: [
     { insurerId: 5, name: "Harbour Mutual" },
     { insurerId: 7, name: "Northgate Insurance" },
   ],
 };
-const ACCOUNT: InsurerList = { status: "loaded", list: [...SCHEME.list, { insurerId: 12, name: "Fernhill Casualty" }] };
+const ACCOUNT: InsurersRead = { status: "loaded", readAt: READ_AT, list: [...SCHEME.list, { insurerId: 12, name: "Fernhill Casualty" }] };
 
 describe("planChanges", () => {
   it("gives no list for one change", () => {

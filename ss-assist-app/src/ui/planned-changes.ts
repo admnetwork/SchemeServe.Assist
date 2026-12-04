@@ -1,5 +1,6 @@
 import { applyChange } from "../domain/change/apply";
 import { diffSets } from "../domain/change/diff";
+import { addedInsurer } from "../domain/change/insurers";
 import { lookupIds } from "../domain/change/lookups";
 import type { OneChange } from "../domain/change/one-change";
 import type { QuestionSet } from "../domain/question-set/types";
@@ -14,6 +15,8 @@ import type { EditBase } from "./scheme-edit-proposal";
 // Each before and after value comes from a set, never from model text:
 // - A planned change (not yet its turn) gets its values from code. Code applies the changes in order to a copy of the
 //   set that the request read, and diffs each step. This is the same apply that its proposal uses later.
+// - An insurer change needs the insurer reads. The request reads them only when change 1 needs them, so a later
+//   insurer change can come before its reads. Code applies nothing for it and calculates the changes after it.
 // - The current change gets the values of its own proposal, from the set that the proposal applies to.
 // - A saved change, or a change that needed no save, keeps the values of its own proposal.
 
@@ -21,28 +24,63 @@ export const PLANNED_TEXT = {
   title: "Planned changes",
   intro: (of: number) => `Your request gives ${of} changes. Each change has its own proposal. Assist saves only the current change, below.`,
   planNote:
-    "Assist worked out the values of each planned change from the set that your request read, with the changes before it applied. " +
+    "Assist calculated the values of each planned change from the set that your request read, with the changes before it applied. " +
     "The proposal of each change shows its values from its own set.",
   noChange: "No change to the question set",
   addInsurer: "Add an insurer to the scheme",
   cannotApply: "Assist cannot apply this change",
-  notWorkedOut: "Assist cannot work out this change",
-  afterFailed: "A change before it does not apply, so Assist cannot work out its values.",
+  notCalculated: "Assist cannot calculate this change",
+  afterFailed: "A change before it does not apply, so Assist cannot calculate its values.",
+  insurersLater: "Assist reads the insurers when this change is next.",
   noValues: "This change has no values to show.",
   other: "Other changes",
   scheme: "The scheme",
 } as const;
 
 // planned: not yet its turn. current: the change of this proposal. saved: its save passed the read-back.
-// no-save: it needed no save, such as a duplicate.
-export type PlannedState = "planned" | "current" | "saved" | "no-save";
+// no-save: it needed no save, such as a duplicate. cannot-apply: it does not apply to the calculated set, or a change
+// before it does not apply. insurers-later: an insurer change whose insurer reads did not run yet.
+export type PlannedState = "planned" | "current" | "saved" | "no-save" | "cannot-apply" | "insurers-later";
 
 export const PLANNED_STATE_LABEL: Readonly<Record<PlannedState, string>> = {
   planned: "Planned",
   current: "Current change",
   saved: "Saved",
   "no-save": "No save needed",
+  "cannot-apply": "Cannot apply",
+  "insurers-later": "Insurers not read yet",
 };
+
+// The problems that mean only that a read of insurers did not run yet.
+const INSURER_READ_PROBLEMS: ReadonlySet<string> = new Set(["insurers-not-read", "account-insurers-not-read", "scheme-insurers-not-read"]);
+
+// The name of a change that code could not apply, from its op and the names that it gives. The names are identifiers
+// that the change gives, not values of the record.
+export function changeName(change: OneChange): string {
+  switch (change.op) {
+    case "add-question":
+      return `Add question ${change.question.formName}`;
+    case "update-question":
+    case "add-option":
+    case "update-option":
+      return `Change question ${change.formName}`;
+    case "remove-question":
+      return `Remove question ${change.formName}`;
+    case "update-column":
+      return `Change column ${change.column} of ${change.formName}`;
+    case "duplicate":
+      return `Question ${change.formName}`;
+    case "add-page":
+      return `Add page ${change.page.questionPageId}`;
+    case "risk-group.set-insurer":
+    case "risk-group.clear-insurer":
+      return `Change risk group ${change.riskGroup}`;
+    case "scheme.add-insurer":
+      return PLANNED_TEXT.addInsurer;
+    default:
+      return "Change";
+  }
+}
 
 // One change of the list. pageId places the change in the order of the pages. It is null for a change with no page,
 // such as a risk group change. page is the plain name of its group. items are the change cards of the change.
@@ -95,15 +133,31 @@ export function planChanges(base: PlanBase, changes: readonly OneChange[]): Plan
   changes.forEach((change, index) => {
     const n = index + 1;
     const state: PlannedState = "planned";
+    const name = changeName(change);
     if (set === undefined) {
-      rows.push({ n, pageId: null, page: PLANNED_TEXT.other, summary: PLANNED_TEXT.notWorkedOut, items: [], note: PLANNED_TEXT.afterFailed, state });
+      const summary = `${name}: ${PLANNED_TEXT.notCalculated}`;
+      rows.push({ n, pageId: null, page: PLANNED_TEXT.other, summary, items: [], note: PLANNED_TEXT.afterFailed, state: "cannot-apply" });
       return;
     }
     const applied = applyChange(set, change, lookups, base.insurers, base.accountInsurers);
     if (!applied.ok) {
+      if (applied.problems.length > 0 && applied.problems.every((problem) => INSURER_READ_PROBLEMS.has(problem.kind))) {
+        // Its proposal reads the insurers first. Code applies nothing for it, and the set stays as it is.
+        const page = change.op === "scheme.add-insurer" ? PLANNED_TEXT.scheme : PLANNED_TEXT.other;
+        rows.push({ n, pageId: null, page, summary: name, items: [], note: PLANNED_TEXT.insurersLater, state: "insurers-later" });
+        return;
+      }
       const first = applied.problems[0];
-      rows.push({ n, pageId: null, page: PLANNED_TEXT.other, summary: PLANNED_TEXT.cannotApply, items: [], ...(first ? { note: problemText(first) } : {}), state });
+      const summary = `${name}: ${PLANNED_TEXT.cannotApply}`;
+      rows.push({ n, pageId: null, page: PLANNED_TEXT.other, summary, items: [], ...(first ? { note: problemText(first) } : {}), state: "cannot-apply" });
       set = undefined;
+      return;
+    }
+    if (change.op === "scheme.add-insurer") {
+      // The add writes the scheme, not the set. The name comes from the account's insurer list, never from the model.
+      const insurer = addedInsurer(change.insurerName, base.accountInsurers);
+      const summary = insurer ? `Add insurer ${insurer.name}` : PLANNED_TEXT.addInsurer;
+      rows.push({ n, pageId: null, page: PLANNED_TEXT.scheme, summary, items: [], state });
       return;
     }
     const entries = diffSets(set, applied.set);
@@ -130,6 +184,12 @@ export function markChange(list: PlannedChanges, n: number, state: PlannedState,
       return { ...rest, ...fromPlain(plain, change), state };
     }),
   };
+}
+
+// The list with the current change marked as saved, after its save passed the read-back.
+export function markCurrentSaved(list: PlannedChanges): PlannedChanges {
+  const current = list.changes.find((row) => row.state === "current");
+  return current ? markChange(list, current.n, "saved") : list;
 }
 
 // The groups of the list: one for each page, in the order of the pages in the set, then each group with no page, in

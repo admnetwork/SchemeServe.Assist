@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { markCurrentSaved } from "./planned-changes";
 import type { FetchLike } from "../client/auth";
 import { isAdmSuperUser } from "../client/claims";
 import type { Session } from "../client/session";
@@ -917,7 +918,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         waitReason={waitReason}
         plain={shown.plain}
         coverage={shown.coverage}
-        planned={shown.planned}
+        // After its save passes the read-back, the proposal shows its own change as saved.
+        planned={shown.planned && edit.savedSets.has(proposalId) ? markCurrentSaved(shown.planned) : shown.planned}
         fieldLabel={fieldLabel}
       />
     );

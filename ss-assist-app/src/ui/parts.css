@@ -1782,7 +1782,13 @@ button.session-chip:focus-visible {
   color: var(--success-text);
 }
 
+.state-label--planned-cannot-apply {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
 .state-label--planned-planned,
+.state-label--planned-insurers-later,
 .state-label--planned-no-save {
   background: var(--blocked-surface);
   color: var(--muted);
