@@ -1,0 +1,246 @@
+import { htmlToMarkdown, markdownToHtml } from "./markdown";
+
+// The endorsement file: the endorsements of a scheme as Markdown that a person can read and edit.
+// Spec: docs/specs/doing/slice-11-build-from-specification.md, "The endorsement file". Plan: Task 1.
+//
+// The file has a header, then one section for each endorsement:
+//
+//   # Endorsements
+//
+//   - Format: SchemeServe Assist endorsements
+//   - Version: 1
+//   - Scheme: <scheme name>
+//   - Environment: <environment>
+//
+//   ## <identifier>: <title>
+//
+//   - Type: <Conditions or Memorandum>
+//   - Insurer: <insurer name, or "Any insurer" for insurer 0>
+//
+//   <wording, as Markdown (markdown.ts)>
+//
+// The file holds no id of an environment. The insurer is a name, which the load maps to an insurer of the target.
+// The identifier is the key of each section.
+
+export const ENDORSEMENT_FILE_FORMAT = "SchemeServe Assist endorsements";
+export const ENDORSEMENT_FILE_VERSION = 1;
+export const ANY_INSURER = "Any insurer";
+
+// EndorsementLibsInput (EndorsementsApi/Models/EndorsementLibs.cs:25-58): the type is Conditions or Memorandum, the
+// identifier has up to 25 characters, and the title has up to 4000.
+export const ENDORSEMENT_TYPES = ["Conditions", "Memorandum"] as const;
+export type EndorsementType = (typeof ENDORSEMENT_TYPES)[number];
+export const IDENTIFIER_MAX_LENGTH = 25;
+export const TITLE_MAX_LENGTH = 4000;
+
+// The fields of one endorsement that the file holds, with the insurer id of the source to look up its name.
+export type Endorsement = { identifier: string; title: string; type: string; insurerId: number; body: string };
+
+type Json = Record<string, unknown>;
+
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// One item of the library list (getEndorsementRecords), or the body of a bundle endorsement record. Undefined when a
+// field is missing or has the wrong type.
+export function endorsementOf(raw: unknown): Endorsement | undefined {
+  if (!isObject(raw)) return undefined;
+  const { identifier, title, type, insurerId, body } = raw;
+  if (typeof identifier !== "string" || typeof title !== "string" || typeof type !== "string" || typeof body !== "string") return undefined;
+  if (typeof insurerId !== "number" || !Number.isSafeInteger(insurerId) || insurerId < 0) return undefined;
+  return { identifier, title, type, insurerId, body };
+}
+
+// The scheme and the environment that the file came from, by name. Both are optional.
+export type EndorsementFileSource = { schemeName?: string; environment?: string };
+
+// The text of the file, and the identifier of each endorsement whose insurer has no name in the map. Such a section
+// has an empty insurer, so that it does not load until a person names the insurer.
+export type WrittenEndorsementFile = { text: string; unnamedInsurer: string[] };
+
+function oneLine(text: string): string {
+  return text.replace(/\r\n|\r|\n/g, " ");
+}
+
+export function writeEndorsementFile(
+  endorsements: readonly Endorsement[],
+  insurerNames: ReadonlyMap<number, string>,
+  source: EndorsementFileSource,
+): WrittenEndorsementFile {
+  const lines = ["# Endorsements", "", `- Format: ${ENDORSEMENT_FILE_FORMAT}`, `- Version: ${ENDORSEMENT_FILE_VERSION}`];
+  if (source.schemeName !== undefined) lines.push(`- Scheme: ${oneLine(source.schemeName)}`);
+  if (source.environment !== undefined) lines.push(`- Environment: ${oneLine(source.environment)}`);
+  lines.push("");
+  const unnamedInsurer: string[] = [];
+  for (const endorsement of endorsements) {
+    const name = endorsement.insurerId === 0 ? ANY_INSURER : insurerNames.get(endorsement.insurerId);
+    if (name === undefined) unnamedInsurer.push(endorsement.identifier);
+    lines.push(`## ${oneLine(endorsement.identifier)}: ${oneLine(endorsement.title)}`, "");
+    lines.push(`- Type: ${oneLine(endorsement.type)}`, name === undefined ? "- Insurer:" : `- Insurer: ${oneLine(name)}`, "");
+    const wording = htmlToMarkdown(endorsement.body);
+    if (wording !== "") lines.push(wording, "");
+  }
+  return { text: lines.join("\n"), unnamedInsurer };
+}
+
+// ---- Read ----
+
+export type EndorsementFileHeader = { format?: string; version?: string; schemeName?: string; environment?: string };
+
+// One section of the file. `line` is the line of its heading, or of its first line when it has no heading, from 1.
+// A failed section keeps the identifier and the title when its heading gave them.
+export type ReadSection =
+  | { ok: true; line: number; identifier: string; title: string; type: EndorsementType; insurerName: string | null; body: string }
+  | { ok: false; line: number; identifier?: string; title?: string; reason: string };
+
+// `problems` holds the problems of the header. They do not stop the read of the sections.
+export type ReadEndorsementFile = { header: EndorsementFileHeader; problems: string[]; sections: ReadSection[] };
+
+export const READ_TEXT = {
+  noHeading: 'This text has no heading. Each section starts with a heading "## <identifier>: <title>".',
+  noIdentifier: 'The heading has no identifier. Write the heading as "## <identifier>: <title>".',
+  noTitle: "The heading has no title.",
+  identifierLength: (length: number) => `The identifier has ${length} characters. The limit is ${IDENTIFIER_MAX_LENGTH}.`,
+  titleLength: (length: number) => `The title has ${length} characters. The limit is ${TITLE_MAX_LENGTH}.`,
+  noType: `The section has no type. Add "- Type: Conditions" or "- Type: Memorandum".`,
+  badType: (type: string) => `The type "${type}" is not Conditions or Memorandum.`,
+  noInsurer: `The section has no insurer. Add "- Insurer: <insurer name>" or "- Insurer: ${ANY_INSURER}".`,
+  twice: (field: string) => `The field ${field} occurs more than once.`,
+  format: (format: string) => `The format "${format}" is not "${ENDORSEMENT_FILE_FORMAT}".`,
+  version: (version: string) => `Assist reads version ${ENDORSEMENT_FILE_VERSION} of the file, not version ${version}.`,
+} as const;
+
+const HEADING = /^##(?:[ \t](.*))?$/;
+const SECTION_FIELD = /^- (type|insurer):(.*)$/i;
+const HEADER_FIELD = /^- (format|version|scheme|environment):(.*)$/i;
+
+function isBlank(line: string): boolean {
+  return line.trim() === "";
+}
+
+// A run of lines of the file: the header, a section with a heading, or a section with no heading. `start` is the index
+// of the heading line, or of the first line when there is no heading. `first` is the index of `lines[0]`.
+type Chunk = { start: number; first: number; heading?: string; lines: string[] };
+
+// The end of the field lines that start at `from`, or `from` when there are none.
+function fieldsEnd(lines: string[], from: number): number {
+  let index = from;
+  while (index < lines.length && SECTION_FIELD.test(lines[index])) index += 1;
+  return index;
+}
+
+// A section whose heading was deleted: after a blank line, field lines that give both the type and the insurer, then a
+// blank line or the end. The writer escapes "- " at the start of a wording line, so wording does not look like this.
+function isHeadlessStart(lines: string[], index: number): boolean {
+  if (index > 0 && !isBlank(lines[index - 1])) return false;
+  const end = fieldsEnd(lines, index);
+  if (end === index || (end < lines.length && !isBlank(lines[end]))) return false;
+  const names = new Set(lines.slice(index, end).map((line) => SECTION_FIELD.exec(line)?.[1].toLowerCase()));
+  return names.has("type") && names.has("insurer");
+}
+
+// Splits off each section with no heading. The field lines at the start of a chunk belong to that chunk.
+function splitHeadless(chunk: Chunk): Chunk[] {
+  const { lines } = chunk;
+  let from = 0;
+  while (from < lines.length && isBlank(lines[from])) from += 1;
+  from = fieldsEnd(lines, from);
+  for (let index = from; index < lines.length; index += 1) {
+    if (!isHeadlessStart(lines, index)) continue;
+    const first = chunk.first + index;
+    return [{ ...chunk, lines: lines.slice(0, index) }, ...splitHeadless({ start: first, first, lines: lines.slice(index) })];
+  }
+  return [chunk];
+}
+
+function chunksOf(lines: string[]): Chunk[] {
+  const chunks: Chunk[] = [];
+  let current: Chunk = { start: 0, first: 0, lines: [] };
+  lines.forEach((line, index) => {
+    const heading = HEADING.exec(line);
+    if (!heading) {
+      current.lines.push(line);
+      return;
+    }
+    chunks.push(current);
+    current = { start: index, first: index + 1, heading: heading[1] ?? "", lines: [] };
+  });
+  chunks.push(current);
+  return chunks.flatMap(splitHeadless);
+}
+
+function readHeader(chunk: Chunk, header: EndorsementFileHeader, problems: string[]): ReadSection[] {
+  const stray: number[] = [];
+  chunk.lines.forEach((line, index) => {
+    if (isBlank(line) || /^# /.test(line)) return;
+    const field = HEADER_FIELD.exec(line);
+    if (!field) {
+      stray.push(index);
+      return;
+    }
+    const value = field[2].trim();
+    const name = field[1].toLowerCase();
+    if (name === "format") header.format = value;
+    else if (name === "version") header.version = value;
+    else if (name === "scheme") header.schemeName = value;
+    else header.environment = value;
+  });
+  if (header.format !== undefined && header.format !== ENDORSEMENT_FILE_FORMAT) problems.push(READ_TEXT.format(header.format));
+  if (header.version !== undefined && header.version !== String(ENDORSEMENT_FILE_VERSION)) problems.push(READ_TEXT.version(header.version));
+  return stray.length === 0 ? [] : [{ ok: false, line: chunk.first + stray[0] + 1, reason: READ_TEXT.noHeading }];
+}
+
+function readSection(chunk: Chunk): ReadSection {
+  const line = chunk.start + 1;
+  if (chunk.heading === undefined) {
+    const first = chunk.lines.findIndex((text) => !isBlank(text));
+    return { ok: false, line: chunk.first + Math.max(first, 0) + 1, reason: READ_TEXT.noHeading };
+  }
+  const heading = chunk.heading;
+  const colon = heading.indexOf(":");
+  const identifier = colon < 0 ? "" : heading.slice(0, colon).trim();
+  if (identifier === "") return { ok: false, line, reason: READ_TEXT.noIdentifier };
+  const title = heading.slice(colon + 1).replace(/^ /, "");
+  const failed = (reason: string): ReadSection => ({ ok: false, line, identifier, title, reason });
+  if (title.trim() === "") return failed(READ_TEXT.noTitle);
+  if (identifier.length > IDENTIFIER_MAX_LENGTH) return failed(READ_TEXT.identifierLength(identifier.length));
+  if (title.length > TITLE_MAX_LENGTH) return failed(READ_TEXT.titleLength(title.length));
+
+  const { lines } = chunk;
+  let index = 0;
+  while (index < lines.length && isBlank(lines[index])) index += 1;
+  const fields = new Map<string, string>();
+  for (; index < lines.length; index += 1) {
+    const field = SECTION_FIELD.exec(lines[index]);
+    if (!field) break;
+    const name = field[1].toLowerCase();
+    if (fields.has(name)) return failed(READ_TEXT.twice(name === "type" ? "Type" : "Insurer"));
+    fields.set(name, field[2].trim());
+  }
+
+  const typeText = fields.get("type");
+  if (typeText === undefined || typeText === "") return failed(READ_TEXT.noType);
+  const type = ENDORSEMENT_TYPES.find((value) => value.toLowerCase() === typeText.toLowerCase());
+  if (type === undefined) return failed(READ_TEXT.badType(typeText));
+  const insurer = fields.get("insurer");
+  if (insurer === undefined || insurer === "") return failed(READ_TEXT.noInsurer);
+  const insurerName = insurer.toLowerCase() === ANY_INSURER.toLowerCase() ? null : insurer;
+
+  const body = markdownToHtml(lines.slice(index).join("\n"));
+  return { ok: true, line, identifier, title, type, insurerName, body };
+}
+
+// Reads a file into sections. A section that cannot be read is a failed section with the reason. The read goes on with
+// the next section, so one bad section never drops the rest of the file.
+export function readEndorsementFile(text: string): ReadEndorsementFile {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const header: EndorsementFileHeader = {};
+  const problems: string[] = [];
+  const sections: ReadSection[] = [];
+  chunksOf(lines).forEach((chunk, index) => {
+    if (index === 0 && chunk.heading === undefined && chunk.start === 0) sections.push(...readHeader(chunk, header, problems));
+    else sections.push(readSection(chunk));
+  });
+  return { header, problems, sections };
+}
