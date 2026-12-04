@@ -55,6 +55,8 @@ describe("ImportPanel: question names into an existing scheme (slice 10 Task 5)"
     expect(row().getByText(QUESTION_MAP_TEXT.notMapped)).toBeTruthy();
     fireEvent.change(row().getByRole("combobox", { name: QUESTION_MAP_TEXT.choose("Roof") }), { target: { value: "roof" } });
     expect(row().getByText(QUESTION_MAP_TEXT.mapped("roof"))).toBeTruthy();
+    // The rules step of the proposal shows the exact change.
+    expect(screen.getByText(QUESTION_MAP_TEXT.renamed("Roof", "roof", ["Rule 47"])).closest("ul")?.getAttribute("aria-label")).toMatch(/^Notes of step \d+$/);
   });
 
   it("leaves out the rules that test the name, and the row goes", () => {

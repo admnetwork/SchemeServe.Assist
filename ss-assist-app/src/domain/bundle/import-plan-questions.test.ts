@@ -43,6 +43,21 @@ describe("buildImportPlan: question names into an existing scheme", () => {
     expect(validateProposal(importProposal(plan, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }))).toEqual([]);
   });
 
+  it("lists each renamed question on the rules step of the rule, for the Confirm view", () => {
+    const plan = plan47({ questionNames: { Roof: "roof" } });
+    const step = plan.steps.find(({ kind, batch }) => kind === "rules" && batch === "rules-2.json");
+    expect(step?.notes).toEqual([QUESTION_MAP_TEXT.renamed("Roof", "roof", ["Rule 47"])]);
+    expect(QUESTION_MAP_TEXT.renamed("Roof", "roof", ["Rule 47"])).toBe("Question Roof becomes roof in Rule 47.");
+    // No other rules step gets the note, and an unmapped name gives none.
+    expect(plan.steps.filter(({ notes }) => notes?.some((note) => note.startsWith("Question Roof")))).toHaveLength(1);
+    expect(plan47().steps.flatMap(({ notes }) => notes ?? []).filter((note) => note.startsWith("Question Roof"))).toEqual([]);
+  });
+
+  it("gives no rename note for a rule that the person left out", () => {
+    const plan = plan47({ questionNames: { Roof: "roof" }, leftOutUnits: [rule(45), rule(47)] });
+    expect(plan.steps.flatMap(({ notes }) => notes ?? []).filter((note) => note.startsWith("Question Roof"))).toEqual([]);
+  });
+
   it("keeps the block for a target that is not in the published set", () => {
     const plan = plan47({ questionNames: { Roof: "Extra" } });
     expect(plan.ready).toBe(false);
