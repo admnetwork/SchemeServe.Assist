@@ -86,6 +86,10 @@
   color: var(--bar-muted);
 }
 
+.top-bar__session {
+  white-space: nowrap;
+}
+
 .top-bar__account code {
   font-size: 12px;
   color: var(--bar-text);

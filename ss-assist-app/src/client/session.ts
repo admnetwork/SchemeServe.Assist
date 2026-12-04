@@ -33,6 +33,9 @@ export interface Session {
   // Get a new access token. `used` is the token that got the 401.
   // Return true when a token newer than `used` is ready. Return false when the session ended.
   refresh?(used: string | undefined): Promise<boolean>;
+  // Cookie mode only: the expiry of the token in milliseconds since 1970, or undefined when the token has no valid
+  // exp claim or the session ended. Own mode does not give it.
+  expiresAt?(): number | undefined;
   signOut(): void;
 }
 

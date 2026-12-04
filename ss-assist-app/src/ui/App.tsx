@@ -2,11 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import {
+  nextSessionCheck,
   openCookieSession,
   openCookieSessionFromPage,
   SESSION_ENDED_MESSAGE,
+  sessionTime,
+  sessionWarningText,
+  timeLeftText,
   type CookieSessionFailure,
   type CookieSessionResult,
+  type SessionTime,
 } from "../client/cookie-session";
 import { isEnvironmentName, type EnvironmentName } from "../client/environments";
 import { StaleSessionError, type Session } from "../client/session";
@@ -108,6 +113,29 @@ export function displayName(record: unknown): string | undefined {
   return text(fields.username ?? fields.Username) || undefined;
 }
 
+// The time left of a cookie session. It reads session.expiresAt() at each check, so a new expiry from a later read
+// of the cookie shows at the next check. Own mode and a token with no valid exp claim give undefined.
+function useSessionTime(session: Session | undefined): SessionTime | undefined {
+  const [time, setTime] = useState<SessionTime | undefined>(undefined);
+  useEffect(() => {
+    if (!session?.expiresAt) {
+      setTime(undefined);
+      return;
+    }
+    const expiresAt = () => session.expiresAt?.();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const now = Date.now();
+      setTime(sessionTime(expiresAt(), now));
+      const delay = nextSessionCheck(expiresAt(), now);
+      timer = delay === undefined ? undefined : setTimeout(check, delay);
+    };
+    check();
+    return () => clearTimeout(timer);
+  }, [session]);
+  return time;
+}
+
 export function App({ fetch, page }: AppProps = {}) {
   const send = fetch ?? browserFetch;
   const [view, setView] = useState<View>({ kind: "checking" });
@@ -156,6 +184,7 @@ export function App({ fetch, page }: AppProps = {}) {
   }, []);
 
   const session = view.kind === "workspace" ? view.session : undefined;
+  const time = useSessionTime(session);
 
   // After a session opens, read the user record for the name in the top bar.
   useEffect(() => {
@@ -212,7 +241,13 @@ export function App({ fetch, page }: AppProps = {}) {
             currentProposal={history?.current}
             onSelectProposal={history?.select}
             onSignOut={identity.mode === "own" ? () => signOut(view.session) : undefined}
+            timeLeft={time ? timeLeftText(time) : undefined}
           />
+          {time?.warn && (
+            <p className="error workspace-alert" role="alert">
+              {sessionWarningText(time)}
+            </p>
+          )}
           {user.status === "failed" && (
             <p className="error workspace-alert" role="alert">
               {TEXT.userFailed}
