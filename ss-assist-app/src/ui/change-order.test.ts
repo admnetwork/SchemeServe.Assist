@@ -181,8 +181,8 @@ const TYPE_CHANGE: OneChange = { op: "update-question", formName: "PackageAdjust
 
 describe("ORDER_TEXT.saved", () => {
   it("names the change number and the saved change", () => {
-    expect(ORDER_TEXT.saved(15, 16, "Package adjustment (PackageAdjustmentYN) on Commercial Adjustments, Type: Yes/No to Text")).toBe(
-      "Saved change 15 of 16: Package adjustment (PackageAdjustmentYN) on Commercial Adjustments, Type: Yes/No to Text.",
+    expect(ORDER_TEXT.saved(15, 16, 17, "Package adjustment (PackageAdjustmentYN) on Commercial Adjustments, Type: Yes/No to Text")).toBe(
+      "Saved change 15 of 16 (proposal 17): Package adjustment (PackageAdjustmentYN) on Commercial Adjustments, Type: Yes/No to Text.",
     );
   });
 });
@@ -247,7 +247,7 @@ describe("savedDetail", () => {
 
   it("gives the detail line of a change with no field rows", () => {
     const plain = plainOf("Cover", item({ kind: "change", action: "Change question", subject: "Cover (Cover)", details: ["The order of the options changes."] }));
-    expect(savedDetail({ plain, change: null })).toBe("Cover (Cover) on Cover, the order of the options changes");
+    expect(savedDetail({ plain, change: null })).toBe("Cover (Cover) on Cover, the order of the options changed");
   });
 
   it("counts the other changes of a change with more than one card", () => {
@@ -263,6 +263,14 @@ describe("savedDetail", () => {
   });
 
   it("names the change from its op when the proposal has no plain words", () => {
-    expect(savedDetail({ change: TYPE_CHANGE })).toBe("Change question PackageAdjustmentYN");
+    expect(savedDetail({ change: TYPE_CHANGE })).toBe("changed question PackageAdjustmentYN");
+  });
+
+  it("names a change to the question set once", () => {
+    const plain = plainOf(
+      "The question set",
+      item({ kind: "change", action: "Change the question set", subject: "The question set", details: ["The order of the pages changes."] }),
+    );
+    expect(savedDetail({ plain, change: null })).toBe("changed the question set, the order of the pages changed");
   });
 });

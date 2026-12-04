@@ -76,7 +76,8 @@ const TEXT = {
   skipNote: "This change needs no save, so Assist shows the next change now.",
   dropNote: "Assist does not make a proposal for the later changes. The conversation says why.",
   firstDoesNotApply: "Change 1 of 2 does not apply to the question set. Assist did not make a proposal for change 2 of 2.",
-  saved: "Saved change 1 of 2: added page Claims.",
+  saved: "Saved change 1 of 2 (proposal 2): added page Claims.",
+  savedLast: "Saved change 2 of 2 (proposal 3): added question Has the client had a claim in the last five years? (ClaimsLastFiveYears) on Claims.",
 } as const;
 
 type QuestionSetJson = { questionPages: { questionPageId: string; questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
@@ -279,6 +280,39 @@ describe("changes in order", () => {
     expect(pageOf(second, "PageClaims")?.questions.map((question) => question.formName)).toEqual(["ClaimsLastFiveYears"]);
     expect(posts(api)).toHaveLength(2);
     expect(actCalls(api)).toHaveLength(1);
+    // The save of the last change passed its read-back too, so it gets a saved line. The line of change 1 folds.
+    expect(await messages().findByText(TEXT.savedLast)).toBeTruthy();
+    expect(messages().queryByText(TEXT.saved)).toBeNull();
+    expect(messages().getByRole("button", { name: "Show 1 earlier saved change" })).toBeTruthy();
+  });
+
+  it("gives no saved line for the last change when its save fails", async () => {
+    // The first save and its publish pass. The second save fails.
+    let saves = 0;
+    let saved: Record<string, unknown> = validSet();
+    const api = server({
+      [SAVED_URL]: () => json(200, saved),
+      [SAVE_URL]: (_url, init) => {
+        saves += 1;
+        if (saves > 1) return json(400, { title: "One or more validation errors occurred.", errors: { Page: ["Refused."] } });
+        saved = savedReply(init.body);
+        return json(200, saved);
+      },
+      [PUBLISH_URL]: () => {
+        saved = { ...saved, questionSetId: 3002 };
+        return json(200, saved);
+      },
+      [PUBLISHED_URL]: () => json(200, saved),
+    });
+    await start(api);
+    request();
+    await proposal(2);
+    fireEvent.click(confirmButton());
+    await proposal(3, LATER);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("failed")).toBeTruthy();
+    expect(messages().getByText(TEXT.saved)).toBeTruthy();
+    expect(messages().queryByText(/^Saved change 2 of 2/)).toBeNull();
   });
 
   it("shows no order note for a reply with one change", async () => {

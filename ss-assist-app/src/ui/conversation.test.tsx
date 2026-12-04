@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { Conversation } from "./Conversation";
 import type { Message } from "./useLoop";
@@ -52,6 +52,35 @@ describe("Conversation history lines", () => {
     expect(shown[1].compareDocumentPosition(shown[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(log().getByRole("button", { name: "Hide 2 earlier saved changes" }));
     expect(log().queryByText(LINES[0])).toBeNull();
+  });
+
+  it("links the button to the older lines, which do not speak again in the live log", () => {
+    render(<Conversation environment="dev" messages={messages()} />);
+    const toggle = log().getByRole("button", { name: "Show 2 earlier saved changes" });
+    fireEvent.click(toggle);
+    const older = log().getByRole("list", { name: "Earlier saved changes" });
+    expect(older.getAttribute("aria-live")).toBe("off");
+    expect(older.id).not.toBe("");
+    expect(toggle.getAttribute("aria-controls")).toBe(older.id);
+  });
+
+  it("shows the fold button and the older lines below the speaker label", () => {
+    render(<Conversation environment="dev" messages={messages()} />);
+    const toggle = log().getByRole("button", { name: "Show 2 earlier saved changes" });
+    const row = toggle.closest("li") as HTMLElement;
+    const speaker = within(row).getByText("Assist");
+    expect(speaker.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps the focus on the fold button when a new saved line of the request arrives", () => {
+    const list = messages().slice(0, 3);
+    const { rerender } = render(<Conversation environment="dev" messages={list} />);
+    const toggle = log().getByRole("button", { name: "Show 1 earlier saved change" });
+    act(() => toggle.focus());
+    rerender(<Conversation environment="dev" messages={[...list, messages()[3]]} />);
+    const now = log().getByRole("button", { name: "Show 2 earlier saved changes" });
+    expect(now).toBe(toggle);
+    expect(document.activeElement).toBe(toggle);
   });
 
   it("keeps the other messages in their places", () => {
