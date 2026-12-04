@@ -1,5 +1,6 @@
 import { entryOf, isBatchDone, type ImportMap, type ImportMapEntry } from "./import-map";
 import { mappingKey } from "./mapping";
+import { isExistingTarget } from "./target-scheme";
 import type { BundleProblem, Manifest } from "./types";
 
 // A later batch, slice 7 Task 12. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 12, with Nic's
@@ -45,9 +46,12 @@ export function earlierBatchProblems(manifest: Manifest, loaded: readonly string
 // The entry of the scheme of the bundle in the map, when an earlier run created it and a batch with a unit of the
 // scheme is done. A unit of the scheme (an endorsement, a template, the question set, a rule) runs only after the
 // scheme step succeeded, so such a done batch proves that the scheme is in place. A batch of lookups alone does not.
+// Slice 10 Task 4: the entry of an existing target scheme (matched, with target "existing") counts with no done batch,
+// because the person picked a scheme that is on the target. Any other matched scheme is still refused.
 export function laterScheme(manifest: Manifest, map: ImportMap | undefined): ImportMapEntry | undefined {
   if (!map || map.bundleId !== manifest.bundleId) return undefined;
   const entry = entryOf(map, mappingKey("scheme", manifest.source.schemeId));
+  if (entry && isExistingTarget(entry)) return entry;
   if (!entry || entry.how !== "created") return undefined;
   const done = doneIn(manifest, map);
   const schemeUnit = manifest.units.some((unit) => unit.kind !== "lookup" && done.has(unit.batch));

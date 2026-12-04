@@ -143,7 +143,7 @@ describe("buildImportPlan: the import map of an existing target", () => {
     for (const batch of MANIFEST.batches.filter(({ file }) => file !== "rules-2.json")) map = addDoneBatch(map, { file: batch.file, sha256: batch.sha256 });
     // Rule 46 generates template Schedule, which the first run created on the target scheme.
     map = addEntry(map, { key: mappingKey("template", 31), idKind: "template", sourceId: 31, name: "Schedule", targetId: 31 + OFFSET, how: "created" });
-    const later = existingPlan({ manifest: MANIFEST_47, records: [...RECORDS.filter(({ unit }) => unit.kind === "rule" && [45, 46].includes(unit.sourceId as number)), RULE_47], map, choices: ON_SCHEME, edits: { leftOutUnits: [rule(45), rule(47)] } });
+    const later = existingPlan({ manifest: MANIFEST_47, records: [...RECORDS.filter(({ unit }) => unit.kind === "rule" && [45, 46].includes(unit.sourceId as number)), RULE_47], map, edits: { leftOutUnits: [rule(45), rule(47)] } });
     expect(later.later).toMatchObject({ schemeId: TARGET_SCHEME_ID, existing: true });
     expect(later.steps.map(({ key }) => key)).toEqual(["rules:rules-2.json"]);
     expect(later.ready).toBe(true);

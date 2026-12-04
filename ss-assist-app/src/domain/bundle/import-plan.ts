@@ -7,6 +7,7 @@ import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
 import { CORE_SET_IDS } from "./slots";
 import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
+import { isExistingTarget, missingQuestionNames, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
 import { templateFileOf } from "./templates";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
@@ -23,6 +24,8 @@ import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type Sc
 // Task 12: with the import map of earlier runs, the plan skips each batch that the map records as done, and a need that
 // the map gives a target id for needs no unit of the plan. When the map holds the scheme that an earlier run created,
 // the plan is a later batch: it adds to that scheme and has no insurer or scheme step.
+// Slice 10 Task 4: an import into an existing scheme is a mode of the later batch (target-scheme.ts). It has no scheme,
+// question-set, or Publish step. Each question-set and page unit is left out with the reason.
 
 export type ImportEdits = {
   // Undefined keeps the name of the source scheme.
@@ -67,7 +70,8 @@ export type NeededId = {
 // - dependency: the unit needs an item that is left out.
 // - insurer: the person removed the insurer of the unit from the new scheme.
 // - broken: the unit needs an id that is broken on the source too. A source id is never sent.
-export type LeftOutBy = "you" | "dependency" | "insurer" | "broken";
+// - target: an import into an existing scheme does not change its question set (slice 10 Task 4, Nic, 2026-12-03).
+export type LeftOutBy = "you" | "dependency" | "insurer" | "broken" | "target";
 
 export type LeftOutUnit = { key: string; label: string; by: LeftOutBy; reason: string };
 
@@ -128,7 +132,8 @@ export type ImportPlan = {
   ready: boolean;
   // Task 12: the scheme that an earlier run of the bundle created, when this plan adds to it.
   // `insurers` holds the target insurers of that scheme, read from the target (review R3).
-  later?: { schemeId: number; schemeName: string; insurers?: number[] };
+  // Slice 10 Task 4: `existing` is true when the person picked an existing scheme of the target.
+  later?: { schemeId: number; schemeName: string; insurers?: number[]; existing?: true };
   // Task 12, review R1: the batch files of the manifest that are neither loaded nor done in the import map.
   notLoaded: string[];
   // Task 12, review O1: the steps (by n) that hold each unit of the plan, by planUnitKey. A held lookup that the person
@@ -152,6 +157,9 @@ export type ImportPlanInput = {
   map?: ImportMap;
   // Task 12, review R3: the target insurers of the scheme of the map, which the panel reads before a later batch.
   schemeInsurers?: readonly number[];
+  // Slice 10 Task 4: the existing scheme of the target that the person picked, as Assist read it in this session. Its
+  // insurers are the insurers of the scheme, and its published set gives the question names that a rule may test.
+  targetScheme?: TargetScheme;
 };
 
 // One key for each unit, without the part, so that the parts of a split lookup are one unit.
@@ -198,6 +206,7 @@ export const PLAN_TEXT = {
     } The new scheme ends published.`,
   shared: (environment: string) =>
     `Shared on the source. Import creates the new scheme as not shared, because a shared scheme shows in the shared schemes list of every account on ${environment}. Tick Shared scheme on ${environment} by hand if this copy must be shared.`,
+  existingSet: "Import into an existing scheme does not change its question set.",
   schemeCounts: (fields: number, settings: number) => `${plural(fields, "field", "fields")} and ${plural(settings, "setting", "settings")} from the source.`,
 } as const;
 
@@ -277,12 +286,17 @@ type Draft = { key: string; kind: ImportStepKind; batch: string | null; units: s
 
 type LeftState = { by: LeftOutBy; reason: string; causes: number[] };
 
-export function buildImportPlan({ manifest, records: loaded, review, environment, targetInsurers, edits, settingsReadable, map, schemeInsurers }: ImportPlanInput): ImportPlan {
+export function buildImportPlan({ manifest, records: loaded, review, environment, targetInsurers, edits, settingsReadable, map, schemeInsurers: laterInsurers, targetScheme }: ImportPlanInput): ImportPlan {
   // Task 12: the map counts only when it is of this bundle and environment. The target scheme must be one that an
-  // earlier run created.
-  const ownMap = map && map.bundleId === manifest.bundleId && map.environment === environment ? map : undefined;
+  // earlier run created, or (slice 10 Task 4) an existing scheme that the person picked.
+  const mapOfBundle = map && map.bundleId === manifest.bundleId && map.environment === environment ? map : undefined;
+  const mode = targetMode({ manifest, map: mapOfBundle, environment, ...(targetScheme ? { scheme: targetScheme } : {}) });
+  const ownMap = mode.map;
+  const existing = mode.existing;
+  // In existing mode the insurers of the scheme come from the target read of this session.
+  const schemeInsurers = existing ? (existing.read ? targetScheme?.insurers : undefined) : laterInsurers;
   const schemeEntry = ownMap ? entryOf(ownMap, mappingKey("scheme", manifest.source.schemeId)) : undefined;
-  const schemeNotCreated = schemeEntry !== undefined && schemeEntry.how !== "created";
+  const schemeNotCreated = schemeEntry !== undefined && schemeEntry.how !== "created" && !isExistingTarget(schemeEntry);
   const later = schemeNotCreated ? undefined : laterScheme(manifest, ownMap);
   const inMap = (key: string) => (ownMap ? entryOf(ownMap, key) : undefined);
   // The batch of each record, and the records of the batches that the map does not record as done.
@@ -328,7 +342,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
       unit = { key, label: unitLabel(record), kind: record.unit.kind, needs: [], units: [], insurers: [], otherInsurers: [], steps: [] };
       if (record.unit.kind === "lookup") unit.own = mappingKey("lookup", record.unit.sourceId);
       if (SCHEME_UNITS.has(record.unit.kind)) unit.needs.push(schemeKey);
-      if (questionSetUnit && (record.unit.kind === "page" || record.unit.kind === "rule")) unit.units.push(planUnitKey(questionSetUnit.unit));
+      // In existing mode a rule tests the question set of the target, so it does not need the question-set unit.
+      if (questionSetUnit && (record.unit.kind === "page" || (record.unit.kind === "rule" && !existing))) unit.units.push(planUnitKey(questionSetUnit.unit));
       units.set(key, unit);
     }
     const need = (mapping: string) => {
@@ -429,7 +444,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   // saved question set. The plan adds a Publish step, which gives the ids, as in the pass of Task 11.
   const setSource = manifest.units.find(({ kind }) => kind === "question-set")?.sourceId;
   const groupKeys = [...new Set([...units.values()].flatMap(({ needs }) => needs.filter((key) => (JSON.parse(key) as unknown[])[0] === "risk-group" && !inMap(key))))];
-  const laterPublish = later !== undefined && !questionSetUnit && setSource !== undefined && inMap(mappingKey("question-set", setSource)) !== undefined && groupKeys.length > 0;
+  const laterPublish = later !== undefined && !existing && !questionSetUnit && setSource !== undefined && inMap(mappingKey("question-set", setSource)) !== undefined && groupKeys.length > 0;
   if (laterPublish) units.set("later-publish", { key: "later-publish", label: "Publish the saved question set", kind: "publish", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
 
   // The steps, in the order of import.
@@ -450,6 +465,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     ["rules", ["rule"]],
   ];
   for (const [kind, unitKinds] of stepKinds) {
+    // An import into an existing scheme has no question-set step and no Publish (slice 10 Task 4).
+    if (existing && kind === "question-set") continue;
     for (const batch of manifest.batches) {
       let list = batchUnits(batch.file, unitKinds);
       if (kind === "lookups") {
@@ -477,7 +494,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     if (mapping.state !== "create") return undefined;
     switch (mapping.idKind) {
       case "insurer":
-        return `insurer:${mapping.key}`;
+        // Part A adds no insurer to an existing scheme (R12). A rule's insurer must be an insurer of the scheme.
+        return existing ? undefined : `insurer:${mapping.key}`;
       case "scheme":
         return "scheme";
       case "lookup":
@@ -490,7 +508,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
         // The risk group comes from the saved set, which Publish turns into a record with an id. With no question-set
         // unit, nothing creates the risk group. The key names no unit, so the unit that needs it
         // is left out, as for a held endorsement or lookup with no record.
-        return questionSetUnit ? planUnitKey(questionSetUnit.unit) : laterPublish ? "later-publish" : "question-set:absent";
+        // In existing mode the question set does not change, so nothing creates a risk group. Task 6 maps it by name.
+        return questionSetUnit && !existing ? planUnitKey(questionSetUnit.unit) : laterPublish ? "later-publish" : "question-set:absent";
       default:
         return undefined;
     }
@@ -511,6 +530,10 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     return inMap(key)?.targetId ?? (mapping?.state === "matched" ? mapping.target?.id : undefined);
   };
   for (const unit of units.values()) {
+    if (existing && (unit.kind === "question-set" || unit.kind === "page")) {
+      left.set(unit.key, { by: "target", reason: PLAN_TEXT.existingSet, causes: [] });
+      continue;
+    }
     if (leftUnits.has(unit.key)) left.set(unit.key, { by: "you", reason: PLAN_TEXT.you, causes: [] });
     else {
       const step = unit.steps.find((index) => leftSteps.has(drafts[index].key));
@@ -525,7 +548,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     }
     // Review R3: a later batch keeps the insurers of the scheme on the target. A unit that names any other insurer, in its
     // insurerId or in another insurer slot, is left out, so that it never shows ready and then fails at run time.
-    if (later && schemeInsurers) {
+    if (later && schemeInsurers && !existing) {
       const off = [...unit.insurers, ...unit.otherInsurers.map(({ key }) => key)].find((key) => {
         const id = insurerTarget(key);
         return id !== undefined && id !== 0 && !schemeInsurers.includes(id);
@@ -614,9 +637,44 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     const key = planUnitKey(record.unit);
     badFiles.set(key, { key: `template-file:${key}`, idKind: "template", sourceId: record.unit.sourceId, name, state: "unresolved", open: true, reason: `${file.reason} ${PLAN_TEXT.badTemplate}` });
   }
+  // Slice 10 Task 4, in existing mode: each insurer of the unit that is not an insurer of the target scheme, and each
+  // question name that a rule tests and that the published set of the target does not have. Each blocks the unit until
+  // the person maps the insurer to a scheme insurer or leaves out the unit. Task 5 adds the mapping of a question name.
+  const ruleBodies = new Map(records.filter(({ unit }) => unit.kind === "rule").map((record) => [planUnitKey(record.unit), record.body]));
+  const existingNeeds = (unit: PlanUnit): NeededId[] => {
+    if (!existing?.read || !targetScheme) return [];
+    const list: NeededId[] = [];
+    for (const key of new Set([...unit.insurers, ...unit.otherInsurers.map((item) => item.key)])) {
+      const id = insurerTarget(key);
+      if (id === 0 || (id !== undefined && targetScheme.insurers.includes(id))) continue;
+      const mapping = byKey.get(key);
+      const [, , sourceId] = JSON.parse(key) as [IdKind, string, SourceId | null];
+      list.push({
+        key,
+        idKind: "insurer",
+        sourceId: mapping?.sourceId ?? sourceId,
+        name: mapping?.name || inMap(key)?.name || "",
+        state: mapping?.state ?? "missing",
+        ...(mapping?.target ? { target: mapping.target } : {}),
+        open: true,
+        reason: TARGET_TEXT.notSchemeInsurer(existing.schemeId),
+      });
+    }
+    if (unit.kind === "rule") {
+      for (const name of missingQuestionNames(ruleBodies.get(unit.key), targetScheme.published)) {
+        list.push({ key: mappingKey("question", null, name), idKind: "question", sourceId: null, name, state: "missing", open: true, reason: TARGET_TEXT.notInPublished });
+      }
+    }
+    return list;
+  };
   const openOf = (unit: PlanUnit): NeededId[] => {
     const removedList = removedNeeds(unit);
-    const list = [...removedList, ...unit.needs.filter((key) => !removedList.some((item) => item.key === key)).map(neededId).filter(({ open }) => open)];
+    const extra = existingNeeds(unit);
+    const list = [
+      ...removedList,
+      ...unit.needs.filter((key) => !removedList.some((item) => item.key === key) && !extra.some((item) => item.key === key)).map(neededId).filter(({ open }) => open),
+      ...extra,
+    ];
     if (unit.own) {
       const own = neededId(unit.own);
       if (own.open) list.unshift(own);
@@ -656,7 +714,8 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     const members = draft.units.map((key) => units.get(key)).filter((unit): unit is PlanUnit => unit !== undefined);
     const kept = members.filter(({ key }) => !left.has(key));
     const needKeys = [...new Set(members.flatMap(({ needs, own }) => [...(own ? [own] : []), ...needs]))];
-    const needs = sortNeeds(needKeys.map(neededId));
+    const extra = new Map(kept.flatMap(existingNeeds).map((need) => [need.key, need]));
+    const needs = sortNeeds([...needKeys.map((key) => extra.get(key) ?? neededId(key)), ...[...extra.values()].filter(({ key }) => !needKeys.includes(key))]);
     const openKeys = new Set(kept.flatMap((unit) => openOf(unit).map(({ key }) => key)));
     const open = needs.filter(({ key }) => openKeys.has(key));
     const depends = new Set<number>();
@@ -871,11 +930,12 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     }
   }
   const questionFindings: Finding[] = [];
-  for (const record of records) {
+  // In existing mode the pages of the bundle are left out, and the rules test the published set of the target.
+  for (const record of existing ? [] : records) {
     if (record.unit.kind !== "rule") continue;
     const key = planUnitKey(record.unit);
     if (left.has(key)) continue;
-    for (const name of ruleQuestions(record.body)) {
+    for (const name of testedQuestionNames(record.body)) {
       const page = leftQuestions.get(name);
       if (page !== undefined && !keptQuestions.has(name)) {
         questionFindings.push({ target: key, message: `${units.get(key)?.label ?? "A rule"} tests question ${name} on page ${page}, which is left out. After import the rule tests a question that does not exist.` });
@@ -908,12 +968,13 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
   });
 
   const issues: Issue[] = [];
-  if (map && !ownMap) issues.push({ id: "import:other-map", title: "Import map of another bundle", reason: PLAN_TEXT.otherMap, blocking: true });
+  if (map && !mapOfBundle) issues.push({ id: "import:other-map", title: "Import map of another bundle", reason: PLAN_TEXT.otherMap, blocking: true });
   if (schemeEntry && schemeNotCreated) issues.push({ id: "import:map-scheme", title: "The scheme of the import map", reason: PLAN_TEXT.mapScheme(schemeEntry.targetId), blocking: true });
+  if (mode.issue) issues.push(mode.issue);
   const missingBatches = earlierBatchProblems(manifest, loadedBatches, ownMap).flatMap((problem) => (problem.kind === "earlier-batch-missing" ? [problem] : []));
   if (missingBatches.length > 0) issues.push({ id: "import:earlier-batches", title: "An earlier batch is missing", reason: PLAN_TEXT.earlierBatches(missingBatches), blocking: true });
   if (notLoaded.length > 0 && edits.onlyLoaded !== true) issues.push({ id: "import:not-loaded", title: "Batch files not loaded", reason: PLAN_TEXT.notLoaded(notLoaded), blocking: true });
-  if (later && !schemeInsurers) issues.push({ id: "import:scheme-insurers", title: "The insurers of the scheme", reason: PLAN_TEXT.schemeInsurers(later.targetId), blocking: true });
+  if (later && !schemeInsurers && !existing) issues.push({ id: "import:scheme-insurers", title: "The insurers of the scheme", reason: PLAN_TEXT.schemeInsurers(later.targetId), blocking: true });
   if (!settingsReadable && scheme.settings.length > 0 && steps.some(({ included, kind }) => included && kind === "scheme")) {
     issues.push({ id: "import:settings-access", title: "Scheme settings need an AdmSuperUser", reason: PLAN_TEXT.settingsAccess, blocking: true });
   }
@@ -934,7 +995,7 @@ export function buildImportPlan({ manifest, records: loaded, review, environment
     checks,
     issues,
     ready,
-    ...(later ? { later: { schemeId: later.targetId, schemeName: later.name, ...(schemeInsurers ? { insurers: [...schemeInsurers] } : {}) } } : {}),
+    ...(later ? { later: { schemeId: later.targetId, schemeName: later.name, ...(schemeInsurers ? { insurers: [...schemeInsurers] } : {}), ...(existing ? { existing: true as const } : {}) } } : {}),
     notLoaded,
     unitSteps: unitStepsOf(units),
   };
@@ -1012,24 +1073,6 @@ function riskGroupOf(body: unknown, path: string): { riskGroup?: string } {
   const group: unknown = body.riskGroups[Number(match[1])];
   const name = isObject(group) ? textOf(group.name) : undefined;
   return name === undefined ? {} : { riskGroup: name };
-}
-
-// The question names that a rule tests, from the QuestionName parameters of its conditions and actions.
-function ruleQuestions(body: unknown): string[] {
-  const names = new Set<string>();
-  if (!isObject(body)) return [];
-  for (const list of [body.conditions, body.actions]) {
-    if (!Array.isArray(list)) continue;
-    for (const part of list) {
-      const parameters = isObject(part) && Array.isArray(part.parameters) ? part.parameters : [];
-      for (const parameter of parameters) {
-        if (isObject(parameter) && typeof parameter.name === "string" && /^QuestionName\d*$/.test(parameter.name) && typeof parameter.value === "string" && parameter.value !== "") {
-          names.add(parameter.value);
-        }
-      }
-    }
-  }
-  return [...names];
 }
 
 // The names of the questions of a page body, at any depth of its "questions" lists.

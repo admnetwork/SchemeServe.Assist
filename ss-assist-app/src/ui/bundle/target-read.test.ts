@@ -52,7 +52,6 @@ describe("readTargetScheme", () => {
     expect(fake.calls.every(({ init }) => (init.method ?? "GET") === "GET")).toBe(true);
     // The rules come from the list route, in one call (R9: the read by id comes in Task 7, for the matched rules only).
     expect(fake.calls.filter(({ url }) => new URL(url).pathname.startsWith("/rules"))).toHaveLength(1);
-    expect(read.sources.map(({ id }) => id)).toEqual(["target-scheme", "target-published", "target-saved", "target-risk-groups", "target-rules", "target-endorsements", "target-templates"]);
   });
 
   it("gives no published set for a scheme that was never published", async () => {

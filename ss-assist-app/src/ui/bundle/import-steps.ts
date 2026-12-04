@@ -23,6 +23,7 @@ import type { CreateResult, SaveIssue } from "../../client/write-issues";
 import { joinLookupParts } from "../../domain/bundle/batch";
 import { IMPORT_OPERATION, PLAN_TEXT, planUnitKey, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
 import { isSchemeField, isSchemeSetting } from "../../domain/bundle/scheme-record";
+import { TARGET_TEXT, withExistingTarget } from "../../domain/bundle/target-scheme";
 import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
 import { addDoneBatch, addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
@@ -390,6 +391,13 @@ export function importRuns(input: ImportRunInput): ImportRuns {
 
   // The items to create again leave the map first, so that their create goes through every check of a create.
   let prepared: ImportMap = only ? { ...input.map, entries: input.map.entries.filter(({ key }) => !only.has(key)) } : input.map;
+  // Slice 10 Task 4: the existing scheme that the person picked joins the map before step 1, as matched with target
+  // "existing". A map that names another scheme for the bundle stops the run before any write.
+  if (plan.later?.existing) {
+    const withTarget = withExistingTarget(prepared, manifest, { schemeId: plan.later.schemeId, name: plan.later.schemeName });
+    if (!withTarget) return { ok: false, reason: TARGET_TEXT.mapChanged };
+    prepared = withTarget;
+  }
   // The matched insurers and lookups join the map before step 1. Another target in the map for one of them stops.
   // A matched insurer that the person removed from the new scheme, or that is not on the scheme of a later batch, does
   // not join the map, so that no step can use it (review R3 of Task 12).
@@ -1405,7 +1413,9 @@ export async function readSchemeInsurers(reads: ApiClient, schemeId: number): Pr
 function doneBatchWatch(plan: ImportPlan, manifest: Manifest, records: readonly BundleRecord[], start: ImportMap, keep: (batch: { file: string; sha256: string }) => void): (n: number, state: StepState) => void {
   const unitBatch = new Map(manifest.units.map((unit) => [JSON.stringify([planUnitKey(unit), unit.part ?? null]), unit.batch]));
   const loaded = new Set(records.map((record) => unitBatch.get(JSON.stringify([planUnitKey(record.unit), record.unit.part ?? null]))));
-  const leftOut = new Set(plan.leftOut.filter(({ by }) => by !== "broken").map(({ key }) => key));
+  // A unit left out because an existing scheme keeps its question set (slice 10 Task 4) cannot move in a later run
+  // either, so it does not keep its batch from being done.
+  const leftOut = new Set(plan.leftOut.filter(({ by }) => by !== "broken" && by !== "target").map(({ key }) => key));
   const byN = new Map(plan.steps.map((step) => [step.n, step]));
   const publish = plan.steps.find(({ kind, included }) => kind === "publish" && included);
   const pending: { file: string; sha256: string; needs: Set<number> }[] = [];
