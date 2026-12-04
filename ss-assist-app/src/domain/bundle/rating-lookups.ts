@@ -121,11 +121,13 @@ export function ratingItemsOf(rating: unknown): RatingItem[] | undefined {
   return items;
 }
 
-// The cells of one CSV line. A quoted cell keeps its commas, and "" in it is one quote.
+// The cells of one CSV line. A quoted cell keeps its commas, and "" in it is one quote. As in the engine's reader, a
+// space or a control character at the start of a line or after a comma is skipped (research note, section 7, path A).
 function csvCells(line: string): string[] {
   const cells: string[] = [];
   let cell = "";
   let quoted = false;
+  let atStart = true;
   for (let index = 0; index < line.length; index += 1) {
     const char = line[index];
     if (quoted) {
@@ -134,10 +136,15 @@ function csvCells(line: string): string[] {
         index += 1;
       } else if (char === '"') quoted = false;
       else cell += char;
-    } else if (char === '"') quoted = true;
+      continue;
+    }
+    if (atStart && char <= " ") continue;
+    atStart = false;
+    if (char === '"') quoted = true;
     else if (char === ",") {
       cells.push(cell);
       cell = "";
+      atStart = true;
     } else cell += char;
   }
   cells.push(cell);
@@ -150,7 +157,8 @@ function csvCells(line: string): string[] {
 // reader splits the lines on \r\n, \r, and \n, drops empty lines, and starts a table at a line that starts with "#"
 // characters. The first line of a table is its header. The header name is the text before the first ":", and the
 // parameter is the second part only (RatingsService.cs:220-342). The engine's reader also starts a table at any line
-// that starts with "#". This reader does the same, and it keeps a comma within a quoted cell, as the engine does.
+// that starts with "#". This reader does the same. Like the engine, it keeps a comma within a quoted cell, skips the
+// spaces at the start of a cell, and drops a row whose first cell is empty.
 export function ratingCsvItems(csv: string): RatingItem[] {
   const items: RatingItem[] = [];
   let headers: { name: string; parameter: string | null }[] | undefined;
@@ -161,6 +169,8 @@ export function ratingCsvItems(csv: string): RatingItem[] {
       continue;
     }
     const cells = csvCells(line);
+    // The engine drops a row whose first cell is empty.
+    if (cells[0] === "") continue;
     if (headers === undefined) {
       headers = cells.map((cell) => {
         const parts = cell.split(":");
