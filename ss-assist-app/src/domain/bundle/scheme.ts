@@ -96,7 +96,7 @@ export const LOOKUP_UNMOVED_TEXT = {
   ratingMissing:
     "A rating names this lookup, and the account has no lookup with that name. Quoting on the target can fail until someone makes the lookup there.",
   ratingAmbiguous:
-    "A rating names this lookup, and the account has more than one lookup with that name. The rating engine reads one of them, and Assist cannot know which one. Pick the lookup by hand.",
+    "A rating names this lookup, and the account has more than one lookup with that name. A name in another case or with other trailing spaces counts as the same name. The rating engine reads one of them, and Assist cannot know which one. Pick the lookup by hand.",
 } as const;
 
 // The size of the rows of a lookup, as the length of their JSON text. The plan shows it, so the person can choose which

@@ -15,8 +15,9 @@ import type { LookupFrom } from "./types";
 //   a DataLookupId.
 // - A parameter of NOT_USED skips the column, and a value of NOT_USED skips the item.
 // - PostcodePerilsLookup and PostcodePerilsInsurerLookup call outside services. They read no lookup of the account.
-// - The engine finds a name in the lookups of the scheme's master account, by DisplayName, with SQL equality. The SQL
-//   collation is probably not case-sensitive. That is not proven for each environment.
+// - The engine finds a name in the lookups of the scheme's master account, by DisplayName, with SQL equality. That
+//   equality ignores trailing spaces. The SQL collation is probably not case-sensitive. That is not proven for each
+//   environment.
 
 // One condition or action of a rating, or one cell of a rating CSV file with its header.
 export type RatingItem = { name: string; parameter: string | null; value: string | null };
@@ -209,9 +210,15 @@ export type AccountLookup = { dataLookupId: number; displayName: string };
 export type LookupRefsResolved = { found: { id: number; name: string }[]; missing: string[]; ambiguous: string[] };
 
 // Find the lookup of each reference in the account list. An id goes as it is, and the export reads it by id like any
-// other lookup id. A name matches the exact name first. With no exact match, it matches a name that differs only in
-// case, because the SQL collation is probably not case-sensitive.
+// other lookup id. The engine finds a name with SQL Server "=" (research note, section 6). That equality ignores
+// trailing spaces, and the collation is probably not case-sensitive. So a name finds each lookup whose name is the
+// same after both lose their trailing spaces, with no regard to case. Leading spaces count, as in SQL.
+// - One such lookup: found. It can be the exact name, a name with other trailing spaces, or a name in another case.
+// - More than one: ambiguous, also when one of them is the exact name. The query has no ORDER BY, so the engine reads
+//   one of them, and Assist cannot know which one (research note, section 6.5).
+// - None: missing.
 export function resolveLookupRefs(refs: readonly LookupRef[], lookups: readonly AccountLookup[]): LookupRefsResolved {
+  const sqlName = (name: string) => name.trimEnd().toLowerCase();
   const found = new Map<number, string>();
   const missing: string[] = [];
   const ambiguous: string[] = [];
@@ -220,9 +227,8 @@ export function resolveLookupRefs(refs: readonly LookupRef[], lookups: readonly 
       if (!found.has(ref.id)) found.set(ref.id, "");
       continue;
     }
-    const exact = lookups.filter((lookup) => lookup.displayName === ref.name);
-    const lower = ref.name.toLowerCase();
-    const matches = exact.length > 0 ? exact : lookups.filter((lookup) => lookup.displayName.toLowerCase() === lower);
+    const key = sqlName(ref.name);
+    const matches = lookups.filter((lookup) => sqlName(lookup.displayName) === key);
     if (matches.length === 0) missing.push(ref.name);
     else if (matches.length > 1) ambiguous.push(ref.name);
     else if (!found.has(matches[0].dataLookupId)) found.set(matches[0].dataLookupId, ref.name);
