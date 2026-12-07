@@ -76,9 +76,15 @@ export type CallRecordOptions = { newGuid: () => string };
 export type RecordOptions = CallRecordOptions & { summaryStatus: number };
 
 // Maps a checked event to the body of the sink, by the table of the spec.
+// The ids are in lowercase, because Arden returns a GUID in lowercase. So the event that a row gives back holds
+// lowercase ids.
+// For a job summary, a summaryStatus that is not a whole number from 100 to 599 gives null, and the record is not sent.
+// The function does not throw for it, because the sink must never throw.
 export function toArdenRecord(event: ModelCallEvent | ConversionEvent, options: CallRecordOptions): ArdenLogInput;
-export function toArdenRecord(event: UsageEvent, options: RecordOptions): ArdenLogInput;
-export function toArdenRecord(event: UsageEvent, options: CallRecordOptions & { summaryStatus?: number }): ArdenLogInput {
+export function toArdenRecord(event: UsageEvent, options: RecordOptions): ArdenLogInput | null;
+export function toArdenRecord(event: UsageEvent, options: CallRecordOptions & { summaryStatus?: number }): ArdenLogInput | null {
+  const status = event.kind === "job-summary" ? options.summaryStatus : event.status;
+  if (!isHttpStatus(status)) return null;
   const requestParameters: Record<string, string> = {};
   for (const [key, value] of Object.entries(event)) {
     if (COLUMN_FIELDS.has(key) || value === undefined) continue;
@@ -86,8 +92,8 @@ export function toArdenRecord(event: UsageEvent, options: CallRecordOptions & { 
   }
   if (event.jobId === undefined) requestParameters.job = NO_JOB;
   return {
-    messageId: event.eventId,
-    correlationId: event.jobId ?? options.newGuid(),
+    messageId: event.eventId.toLowerCase(),
+    correlationId: (event.jobId ?? options.newGuid()).toLowerCase(),
     viewId: null,
     siteId: event.siteId,
     userId: event.userId,
@@ -101,7 +107,7 @@ export function toArdenRecord(event: UsageEvent, options: CallRecordOptions & { 
     requestHeaders: {},
     requestBody: null,
     requestIpAddress: "",
-    responseStatusCode: event.kind === "job-summary" ? (options.summaryStatus as number) : event.status,
+    responseStatusCode: status,
     responseHeaders: {},
     responseBody: null,
     startDateTime: event.startedAt,
@@ -112,10 +118,14 @@ export function toArdenRecord(event: UsageEvent, options: CallRecordOptions & { 
   };
 }
 
-// A time of Arden's reply. Arden stores the start and the end as timestamptz (SchemeServe.LogsApi/DAL/ArdenDb.cs:580, :598), so the reply
-// gives a UTC time. The fraction can be shorter than 3 digits or absent. A time with no zone fails, so that the
+// A time of Arden's reply. Arden stores the start and the end as timestamptz (SchemeServe.LogsApi/DAL/ArdenDb.cs:580, :600), so
+// the reply gives a UTC time. The fraction can be shorter than 3 digits or absent. A time with no zone fails, so that the
 // browser never reads it as a local time.
 const ROW_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function isHttpStatus(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 100 && value <= 599;
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
@@ -164,7 +174,8 @@ function eventOf(row: unknown): Record<string, unknown> | null {
   const event: Record<string, unknown> = {};
   let noJob = false;
   for (const [key, text] of Object.entries(parameters)) {
-    if (typeof text !== "string" || COLUMN_FIELDS.has(key)) return null;
+    // An own __proto__ key would set the prototype of the event, not a field. So it fails.
+    if (typeof text !== "string" || COLUMN_FIELDS.has(key) || key === "__proto__") return null;
     if (key === "job") {
       if (text !== NO_JOB) return null;
       noJob = true;
