@@ -228,7 +228,7 @@ What the sink in Core does:
 | Arden drops a record whose `MessageId` or `CorrelationId` is not a GUID. The route then answers `false`. | `SchemeServe.Core.ArdenLogging/Extensions/ArdenLogInputExtensions.cs:12-14`, `SchemeServe.LogsApi/BLL/ArdenLogWriterService.cs:39-43` |
 | An accepted record goes to a queue in memory, of 10,000 records in the base settings. A background task writes batches to Postgres. A batch that fails goes to storage and is moved later. | `ArdenLogWriterService.cs:45-88`, `SchemeServe.LogsApi/DAL/ArdenQueue.cs:31-45`, `SchemeServe.LogsApi/appsettings.json:3`, `DAL/PostgresDbContext.cs` |
 | The queue mode is `DropWrite`: a full queue drops the new record. | `ArdenQueue.cs:31-38` |
-| Arden stores `RequestParameters` as `jsonb`. The key of a row is the start date with the message id. | `SchemeServe.LogsApi/DAL/ArdenDb.cs:586`, `Models/ArdenLogDb.cs:10-13` |
+| Arden stores `RequestParameters` as `jsonb`. The key of a row is the start date with the message id. | `SchemeServe.LogsApi/DAL/ArdenDb.cs:592`, `Models/ArdenLogDb.cs:10-13` |
 
 ### The Arden read path
 
@@ -523,7 +523,7 @@ It holds each `browser` field, and these keys:
 v, kind, environment, job, route, task, model, effort, outcome,
 platformStatus, platformCode, durationMs, wallMs, requestBytes, responseBytes,
 promptBytes, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens,
-neurons, rates, submissionChars, fileBytes, fileKind, unitPages, facts
+neurons, rates, submissionChars, fileBytes, fileKind, textChars, unitPages, facts
 ```
 
 A field that is absent in the event has no key. No key holds an empty value.
