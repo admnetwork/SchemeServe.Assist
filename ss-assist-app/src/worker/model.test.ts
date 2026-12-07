@@ -527,6 +527,16 @@ describe("workersAiModel observer", () => {
     expect(reports).toEqual([]);
   });
 
+  it("reports prompt bytes 0 and still makes the call when the messages have no JSON form", async () => {
+    const messages = [{ role: "user" as const, content: 1n as unknown as string }];
+    const ai = new FakeAi([{ reply: choicesReply("Hi") }]);
+    const { reports, observer } = observed();
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(0, 1), observer).run({ task: "echo", messages });
+    expect(reply.text).toBe("Hi");
+    expect(ai.calls).toHaveLength(1);
+    expect(reports).toEqual([{ model: MODEL, task: "echo", outcome: "ok", durationMs: 1, promptBytes: 0 }]);
+  });
+
   it("returns the same reply when the observer throws", async () => {
     const ai = new FakeAi([{ reply: withUsage(choicesReply("Hi"), 3, 4) }]);
     const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(1, 2), () => {
