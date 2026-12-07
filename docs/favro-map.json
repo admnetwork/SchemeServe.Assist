@@ -344,7 +344,7 @@
   "cardId": "8e34e87a8e999603798e891e",
   "column": "Doing",
   "deps": [],
-  "hash": "dbfb21f0e23e2ff6",
+  "hash": "79d5b5f3e54878b3",
   "path": "docs/specs/doing/slice-14-usage-cost-logging.md",
   "sequentialId": 9689,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9689"
@@ -1164,6 +1164,190 @@
   "path": "docs/specs/doing/slice-11-build-from-specification-plan.md",
   "sequentialId": 9671,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9671"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#1": {
+  "cardId": "6c2ff3e3dfd0d8d460a80b87",
+  "column": null,
+  "deps": [],
+  "hash": "00326b1f96717a22",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9702,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9702"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#10": {
+  "cardId": "c1b90aa1ed6b07111fa914ac",
+  "column": null,
+  "deps": [
+   "task:slice-14-usage-cost-logging-plan.md#9"
+  ],
+  "hash": "335609a911ff05fc",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9711,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9711"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#11": {
+  "cardId": "52a4a0965fb1c69d081a97f7",
+  "column": null,
+  "deps": [
+   "task:slice-14-usage-cost-logging-plan.md#10"
+  ],
+  "hash": "5b45b1a2bc5f40d5",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9712,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9712"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#12": {
+  "cardId": "e27108ffa07dbd5b598c4ca8",
+  "column": null,
+  "deps": [
+   "task:slice-14-usage-cost-logging-plan.md#10"
+  ],
+  "hash": "c7d563ee8705ef5d",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9713,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9713"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#13": {
+  "cardId": "bf16cd7f723638faf4ec8455",
+  "column": null,
+  "deps": [],
+  "hash": "219e7e0ff4f25669",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9714,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9714"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#14": {
+  "cardId": "7355e6f52f34ea2a5c95005e",
+  "column": null,
+  "deps": [
+   "task:slice-14-usage-cost-logging-plan.md#6"
+  ],
+  "hash": "6204f88f24492655",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9715,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9715"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#15": {
+  "cardId": "8e513da37eb0dcbc12367c41",
+  "column": null,
+  "deps": [],
+  "hash": "5f691cd35456eba2",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9716,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9716"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#16": {
+  "cardId": "40e1af768a7cddb08b47abf5",
+  "column": null,
+  "deps": [],
+  "hash": "74f83e1f2a4cec37",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9717,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9717"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#17": {
+  "cardId": "6f4ae178c4450b9c47a23dd1",
+  "column": null,
+  "deps": [
+   "task:slice-14-usage-cost-logging-plan.md#16"
+  ],
+  "hash": "fa0a0c5219e16128",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9718,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9718"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#18": {
+  "cardId": "e64c225344e1500d01cbc717",
+  "column": null,
+  "deps": [
+   "task:slice-14-usage-cost-logging-plan.md#17"
+  ],
+  "hash": "702c1fa918099072",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9719,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9719"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#2": {
+  "cardId": "fe791ae3127f7ca366cb6f33",
+  "column": null,
+  "deps": [
+   "task:slice-14-usage-cost-logging-plan.md#1"
+  ],
+  "hash": "4db5802f827d9943",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9703,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9703"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#3": {
+  "cardId": "122f174ef7e2524f73a9da30",
+  "column": null,
+  "deps": [
+   "task:slice-14-usage-cost-logging-plan.md#2"
+  ],
+  "hash": "d18ebdb249ec7fd4",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9704,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9704"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#4": {
+  "cardId": "fb8d6098852d2f480b831c4d",
+  "column": null,
+  "deps": [],
+  "hash": "c13d05d38a1c2aab",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9705,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9705"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#5": {
+  "cardId": "5287a0b5a7fb8bea552cae70",
+  "column": null,
+  "deps": [
+   "task:slice-14-usage-cost-logging-plan.md#4"
+  ],
+  "hash": "a50c78fec41a8017",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9706,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9706"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#6": {
+  "cardId": "2de4e03a8514128dd4199990",
+  "column": null,
+  "deps": [
+   "task:slice-14-usage-cost-logging-plan.md#4"
+  ],
+  "hash": "0ffffbd86fb7bd10",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9707,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9707"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#7": {
+  "cardId": "fef24870b3c30523db1d0618",
+  "column": null,
+  "deps": [
+   "task:slice-14-usage-cost-logging-plan.md#3"
+  ],
+  "hash": "bc446454dbabf8e4",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9708,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9708"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#8": {
+  "cardId": "9df5eda950386db020f21aae",
+  "column": null,
+  "deps": [],
+  "hash": "24fdd4ae3e8b3214",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9709,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9709"
+ },
+ "task:slice-14-usage-cost-logging-plan.md#9": {
+  "cardId": "659e67440a95c3e63d41dd59",
+  "column": null,
+  "deps": [],
+  "hash": "66277e35689e2a6c",
+  "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
+  "sequentialId": 9710,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9710"
  },
  "task:slice-2-scheme-edit-plan.md#1": {
   "cardId": "389e43eb7771db9a99e8e87f",
