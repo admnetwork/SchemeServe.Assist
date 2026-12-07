@@ -106,6 +106,33 @@ export type ModelReply = {
   completionTokens?: number;
 };
 
+// The report of one platform call (slice 14, The usage event). The adapter gives one report for each call of
+// env.AI.run: on a reply, on a platform error, and on a bad reply. A request that code refuses before the call gives
+// no report. A report holds only names, counts, and durations. It never holds prompt text, reply text, or platform text.
+// - task: the task of a ModelRequest. A Clef call has no task here, because a DecisionRequest names none.
+// - effort: the effort that the request set. It is absent when the request set none.
+// - outcome: "ok", or the kind of the ModelError that the call gives.
+// - promptBytes: the UTF-8 bytes of the JSON of the messages. For a Clef call, of the state and the questions.
+// - Each token count is present only when the platform gives it as a whole number.
+// - platformStatus and platformCode: the numbers of a platform error, as the ModelError keeps them.
+export type ModelCallReport = {
+  model: string;
+  task?: string;
+  effort?: ReasoningEffort;
+  outcome: "ok" | ModelErrorKind;
+  durationMs: number;
+  promptBytes: number;
+  promptTokens?: number;
+  cachedPromptTokens?: number;
+  completionTokens?: number;
+  reasoningTokens?: number;
+  platformStatus?: number;
+  platformCode?: number;
+};
+
+// The adapter calls the observer once for each platform call. The adapter reports and never delivers.
+export type ModelObserver = (report: ModelCallReport) => void;
+
 export interface Model {
   run(request: ModelRequest): Promise<ModelReply>;
 }
@@ -285,14 +312,71 @@ function readReply(reply: unknown, output: ModelOutput | undefined): { text: str
   }
 }
 
-// The token usage of the OpenAI-compatible shape. Each count is present only when it is a whole number.
-function readUsage(reply: unknown): { promptTokens?: number; completionTokens?: number } {
+// The token counts of a reply for a report. GLM 5.3 gives usage { prompt_tokens, completion_tokens,
+// prompt_tokens_details?: { cached_tokens }, completion_tokens_details?: { reasoning_tokens } } (CompletionUsage in
+// @cloudflare/workers-types 5.20261110.1). Clef gives usage { input_tokens, output_tokens } (decision.ts).
+type ReportTokens = Pick<ModelCallReport, "promptTokens" | "cachedPromptTokens" | "completionTokens" | "reasoningTokens">;
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function reportTokens(prompt: unknown, cached: unknown, completion: unknown, reasoning: unknown): ReportTokens {
+  return {
+    ...(isCount(prompt) ? { promptTokens: prompt } : {}),
+    ...(isCount(cached) ? { cachedPromptTokens: cached } : {}),
+    ...(isCount(completion) ? { completionTokens: completion } : {}),
+    ...(isCount(reasoning) ? { reasoningTokens: reasoning } : {}),
+  };
+}
+
+function chatTokens(reply: unknown): ReportTokens {
   const usage = isObject(reply) ? reply.usage : undefined;
   if (!isObject(usage)) return {};
-  const count = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+  const promptDetails = isObject(usage.prompt_tokens_details) ? usage.prompt_tokens_details : {};
+  const completionDetails = isObject(usage.completion_tokens_details) ? usage.completion_tokens_details : {};
+  return reportTokens(usage.prompt_tokens, promptDetails.cached_tokens, usage.completion_tokens, completionDetails.reasoning_tokens);
+}
+
+// The token usage of the reply of a generative call: the prompt and completion counts of chatTokens.
+function readUsage(reply: unknown): { promptTokens?: number; completionTokens?: number } {
+  const { promptTokens, completionTokens } = chatTokens(reply);
+  return { ...(promptTokens === undefined ? {} : { promptTokens }), ...(completionTokens === undefined ? {} : { completionTokens }) };
+}
+
+function clefTokens(reply: unknown): ReportTokens {
+  const usage = isObject(reply) ? reply.usage : undefined;
+  if (!isObject(usage)) return {};
+  return reportTokens(usage.input_tokens, undefined, usage.output_tokens, undefined);
+}
+
+function utf8Bytes(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
+// Call the observer. An observer that throws, or that gives a promise that fails, changes no model result.
+function notify(observer: ModelObserver | undefined, report: ModelCallReport): void {
+  if (observer === undefined) return;
+  try {
+    const result: unknown = observer(report);
+    if (result instanceof Promise) result.catch(() => undefined);
+  } catch {
+    // The report is lost. The model result stays the same.
+  }
+}
+
+// The duration of a platform call in whole milliseconds, from the start time on the same clock.
+function elapsed(clock: () => number, started: number): number {
+  return Math.max(0, Math.round(clock() - started));
+}
+
+function errorReport(base: Omit<ModelCallReport, "outcome" | "durationMs">, durationMs: number, error: ModelError): ModelCallReport {
   return {
-    ...(count(usage.prompt_tokens) ? { promptTokens: usage.prompt_tokens } : {}),
-    ...(count(usage.completion_tokens) ? { completionTokens: usage.completion_tokens } : {}),
+    ...base,
+    outcome: error.kind,
+    durationMs,
+    ...(error.status !== undefined ? { platformStatus: error.status } : {}),
+    ...(error.code !== undefined ? { platformCode: error.code } : {}),
   };
 }
 
@@ -338,27 +422,37 @@ function platformError(error: unknown): ModelError {
   return new ModelError(errorKind(error), platformDetail(error));
 }
 
-export function workersAiModel(env: ModelEnv, clock: () => number = Date.now): Model {
+// observer is optional. With no observer, the adapter works exactly as it does with one. The observer never changes
+// the inputs of env.AI.run.
+export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, observer?: ModelObserver): Model {
   return {
-    async run({ messages, output, effort, model: named, maxTokens }: ModelRequest): Promise<ModelReply> {
+    async run({ task, messages, output, effort, model: named, maxTokens }: ModelRequest): Promise<ModelReply> {
       const ai = env.AI;
       if (ai === undefined) throw new ModelError("no-binding");
       const model = named ?? env.AI_MODEL;
       if (typeof model !== "string" || model === "") throw new ModelError("failed");
 
+      // No output cap for each output method. reasoning_effort only when the request sets an effort.
+      const inputs = requestInputs(messages, output);
+      if (maxTokens !== undefined) inputs.max_tokens = maxTokens;
+      const sent = effort === undefined ? inputs : { ...inputs, reasoning_effort: effort };
+      // With no observer, no report exists, so the adapter does not measure the prompt.
+      const base = { model, task, ...(effort === undefined ? {} : { effort }), promptBytes: observer === undefined ? 0 : utf8Bytes(messages) };
+
       const started = clock();
       let reply: unknown;
       try {
-        // No output cap for each output method. reasoning_effort only when the request sets an effort.
-        const inputs = requestInputs(messages, output);
-        if (maxTokens !== undefined) inputs.max_tokens = maxTokens;
-        reply = await ai.run(model, effort === undefined ? inputs : { ...inputs, reasoning_effort: effort });
+        reply = await ai.run(model, sent);
       } catch (error) {
-        throw platformError(error);
+        const failure = platformError(error);
+        notify(observer, errorReport(base, elapsed(clock, started), failure));
+        throw failure;
       }
-      const durationMs = Math.max(0, Math.round(clock() - started));
+      const durationMs = elapsed(clock, started);
 
       const read = readReply(reply, output);
+      const outcome = read === null ? "bad-reply" : "ok";
+      notify(observer, { ...base, outcome, durationMs, ...chatTokens(reply) });
       if (read === null) throw new ModelError("bad-reply");
       return { ...read, model, durationMs, ...readUsage(reply) };
     },
@@ -370,24 +464,32 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now): M
 // The adapter does not retry, and it never picks a default answer. The browser job runner of the map-submission calls
 // retries a failed unit once (Task 9o). That retry is not in the adapter.
 // Clef has no output cap and no reasoning setting, so the inputs are only model, state, and questions.
-export function workersAiDecider(env: ModelEnv, clock: () => number = Date.now): Decider {
+// observer is optional, as for workersAiModel.
+export function workersAiDecider(env: ModelEnv, clock: () => number = Date.now, observer?: ModelObserver): Decider {
   return {
     async decide(request: DecisionRequest): Promise<DecisionReply> {
       const ai = env.AI;
       if (ai === undefined) throw new ModelError("no-binding");
       const built = decisionInputs(request);
       if ("refused" in built) throw new ModelError(built.refused);
+      const base = {
+        model: request.model,
+        promptBytes: observer === undefined ? 0 : utf8Bytes({ state: built.inputs.state, questions: built.inputs.questions }),
+      };
 
       const started = clock();
       let reply: unknown;
       try {
         reply = await ai.run(request.model, built.inputs);
       } catch (error) {
-        throw platformError(error);
+        const failure = platformError(error);
+        notify(observer, errorReport(base, elapsed(clock, started), failure));
+        throw failure;
       }
-      const durationMs = Math.max(0, Math.round(clock() - started));
+      const durationMs = elapsed(clock, started);
 
       const read = readDecisionReply(reply, Object.keys(request.answers));
+      notify(observer, { ...base, outcome: read === null ? "bad-reply" : "ok", durationMs, ...clefTokens(reply) });
       if (read === null) throw new ModelError("bad-reply");
       return { ...read, model: request.model, durationMs };
     },
