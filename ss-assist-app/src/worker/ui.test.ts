@@ -188,6 +188,63 @@ describe("ui worker denials", () => {
     expect(assets).toEqual([]);
   });
 
+  it("sends exactly the Cookie and the Origin of the page request to the session route", async () => {
+    const { env, api } = fake();
+    const request = new Request(`${DEV}/apps/assist/`, {
+      headers: { Cookie: COOKIE, Origin: "https://evil.example", Accept: "text/html", "X-Other": "x" },
+    });
+    await worker.fetch(request, env);
+    expect(api).toHaveLength(1);
+    expect([...api[0].headers.keys()].sort()).toEqual(["cookie", "origin"]);
+    expect(api[0].headers.get("Cookie")).toBe(COOKIE);
+    expect(api[0].headers.get("Origin")).toBe("https://evil.example");
+  });
+
+  it("sends the Origin null to the session route as sent", async () => {
+    const { env, api } = fake();
+    await worker.fetch(new Request(`${DEV}/apps/assist/`, { headers: { Cookie: COOKIE, Origin: "null" } }), env);
+    expect(api[0].headers.get("Origin")).toBe("null");
+  });
+
+  it("sends only the Cookie to the session route when the page request has no Origin", async () => {
+    const { env, api } = fake();
+    await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect([...api[0].headers.keys()]).toEqual(["cookie"]);
+  });
+
+  it("serves no asset when the session route refuses an untrusted Origin", async () => {
+    const { env, assets } = fake("dev", async (request) =>
+      request.headers.get("Origin") === "https://evil.example" ? session(401, { error: "unauthenticated" })() : session(200)(),
+    );
+    const response = await worker.fetch(
+      new Request(`${DEV}/apps/assist/`, { headers: { Cookie: COOKIE, Origin: "https://evil.example" } }),
+      env,
+    );
+    expect(response.status).toBe(401);
+    expect(await response.text()).toBe("Sign in to SchemeServe first.");
+    expect(assets).toEqual([]);
+  });
+
+  it.each([
+    ["a body that is not JSON", "Forbidden"],
+    ["a JSON body with no error field", "{}"],
+  ])("answers 403 with the forbidden text for %s", async (_name, body) => {
+    const { env, assets } = fake("dev", async () => new Response(body, { status: 403 }));
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect(response.status).toBe(403);
+    expect(await response.text()).toBe("You do not have access to SchemeServe Assist.");
+    expect(assets).toEqual([]);
+  });
+
+  it("sends a GET to the session route for a POST page request", async () => {
+    const { env, api } = fake();
+    await worker.fetch(new Request(`${DEV}/apps/assist/`, { method: "POST", headers: { Cookie: COOKIE }, body: "x" }), env);
+    expect(api).toHaveLength(1);
+    expect(api[0].method).toBe("GET");
+    expect(api[0].url).toBe(`${DEV}/apps/assist/api/session`);
+    expect(api[0].body).toBe("");
+  });
+
   it("answers 401 with the sign-in text when no cookie is sent", async () => {
     const { env, api, assets } = fake("dev", session(401, { error: "unauthenticated" }));
     const response = await worker.fetch(get(`${DEV}/apps/assist/`, null), env);
@@ -227,6 +284,10 @@ describe("ui worker API forward", () => {
     expect(response.headers.get("X-From-Api")).toBe("yes");
     expect(response.headers.get("Content-Type")).toBe("application/json");
     expect(await response.text()).toBe('{"error":"forbidden"}');
+    expect(response.headers.get("Content-Security-Policy")).toBeNull();
+    expect(response.headers.get("X-Content-Type-Options")).toBeNull();
+    expect(response.headers.get("Vary")).toBeNull();
+    expect(response.headers.get("Cache-Control")).toBeNull();
   });
 
   it("forwards the bare API path and every path under it", async () => {
