@@ -101,7 +101,9 @@ const CALL_OPTIONS = { newGuid: () => NEW_GUID };
 const SUMMARY_OPTIONS = { newGuid: () => NEW_GUID, summaryStatus: 202 };
 
 function recordOf(event: UsageEvent): ArdenLogInput {
-  return toArdenRecord(event, SUMMARY_OPTIONS);
+  const record = toArdenRecord(event, SUMMARY_OPTIONS);
+  if (record === null) throw new Error("no record");
+  return record;
 }
 
 // The fixed values of every record (docs/specs/doing/slice-14-usage-cost-logging.md, The Arden record).
@@ -309,6 +311,25 @@ describe("toArdenRecord", () => {
     }
   });
 
+  it("writes the message id and the correlation id in lowercase, as Arden returns them", () => {
+    const record = recordOf({ ...modelCall(), eventId: EVENT_ID.toUpperCase(), jobId: JOB_ID.toUpperCase() });
+    expect(record.messageId).toBe(EVENT_ID);
+    expect(record.correlationId).toBe(JOB_ID);
+    const noJob = toArdenRecord(withoutJob(modelCall()), { newGuid: () => NEW_GUID.toUpperCase() });
+    expect(noJob.correlationId).toBe(NEW_GUID);
+  });
+
+  it.each([99, 600, 200.5, Number.NaN, "200" as unknown as number, undefined as unknown as number])(
+    "gives no record for a job summary with the usage route status %s",
+    (summaryStatus) => {
+      expect(toArdenRecord(jobSummary(), { newGuid: () => NEW_GUID, summaryStatus })).toBeNull();
+    },
+  );
+
+  it("ignores summaryStatus for a call event", () => {
+    expect(toArdenRecord(modelCall(), { newGuid: () => NEW_GUID, summaryStatus: 0 })?.responseStatusCode).toBe(200);
+  });
+
   it("puts no field of a column in the request parameters", () => {
     const parameters = recordOf(modelCall()).requestParameters;
     for (const key of ["eventId", "jobId", "siteId", "userId", "host", "workflow", "status", "startedAt", "endedAt"]) {
@@ -324,6 +345,11 @@ describe("fromArdenRow", () => {
     ["a conversion with no job", withoutJob(conversion())],
     ["a job summary", jobSummary()],
   ];
+
+  it("reads back an uppercase id of the event in lowercase", () => {
+    const event = { ...modelCall(), eventId: EVENT_ID.toUpperCase(), jobId: JOB_ID.toUpperCase() };
+    expect(fromArdenRow(rowOf(recordOf(event)))).toEqual(modelCall());
+  });
 
   it.each(events)("maps the row of %s back to the same event", (_name, event) => {
     expect(fromArdenRow(rowOf(recordOf(event)))).toEqual(event);
@@ -370,6 +396,7 @@ describe("fromArdenRow", () => {
     ["a name that is not in its list", rowWith((_row, p) => (p.outcome = "great"))],
     ["a job key that is not none", rowWith((_row, p) => (p.job = JOB_ID))],
     ["no kind", rowWith((_row, p) => delete p.kind)],
+    ["a __proto__ key", rowWith((row) => (row.requestParameters = { ...JSON.parse('{"__proto__":"x"}'), ...(row.requestParameters as object) }))],
   ];
 
   it.each(invalid)("maps a row with %s to null", (_name, row) => {
