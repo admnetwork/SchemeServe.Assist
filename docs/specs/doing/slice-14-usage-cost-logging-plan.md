@@ -106,6 +106,8 @@ Status: done. Merged to `main` on 2026-12-07. One `wrangler dev` process runs bo
 
 #### Task 3: The deploy copy and the project docs
 
+Status: done. Merged to `main` on 2026-12-07. The copy refuses a package that does not hold both configs and both entries. `build:dev` dry-runs both Workers. The Workers repo needs the changes of the section "Workers repo changes for the two Workers" of `ss-assist-app/README.md` in the same branch as the first copy. Its Assist deploy script refuses the new UI config until then.
+
 **Description:** Spec Phase 0, steps 6 and 7. `scripts/copy-to-workers.sh` copies both configs. Write the Workers repo changes in the copy notes. The pipeline of `ss-assist-app` deploys the API Worker before the UI Worker, as `ss-workflows-app` does. The Workers config test reads both files. Update the Runtime and Deploy rows of `CLAUDE.md`.
 
 **Acceptance criteria:**
