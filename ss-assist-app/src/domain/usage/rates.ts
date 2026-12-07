@@ -40,6 +40,8 @@ export function neuronsOf(model: string, tokens: TokenCounts): number | undefine
   const { promptTokens, cachedPromptTokens = 0, completionTokens } = tokens;
   if (promptTokens === undefined && completionTokens === undefined) return undefined;
   const prompt = promptTokens ?? 0;
+  // The cached tokens are a part of the prompt tokens. More cached than prompt tokens is a bad usage reply, and a
+  // negative uncached count would give a false figure.
   if (cachedPromptTokens > prompt) return undefined;
   const rate: ModelRate = RATES.models[model];
   const neurons =

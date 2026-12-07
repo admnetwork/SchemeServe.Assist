@@ -112,6 +112,7 @@ export type ConversionEvent = EventBase &
     model: "toMarkdown";
     effort?: Effort;
     outcome: ConversionOutcome;
+    textChars?: number;
   };
 
 export type JobSummaryEvent = EventBase & {
@@ -134,8 +135,10 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // An ISO 8601 time in the form of Date.prototype.toISOString(), in UTC with milliseconds.
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-// The host of a URL: lowercase DNS labels with no hyphen at either end, and an optional port.
-const HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?$/;
+// The host of a URL: lowercase DNS labels of 1 to 63 characters with no hyphen at either end, and an optional port.
+// The name before the port is at most 253 characters (RFC 1035, section 2.3.4).
+const HOST = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?::\d{1,5})?$/;
+const HOST_NAME_MAX = 253;
 
 const oneOf =
   (list: readonly unknown[]): Test =>
@@ -159,7 +162,11 @@ const httpStatus = wholeIn(100, 599);
 // A time or a date that reads back to the same text, so that 2026-02-30 fails.
 const isoTime: Test = (value) => matches(ISO_TIME)(value) && !Number.isNaN(Date.parse(value as string)) && new Date(value as string).toISOString() === value;
 const isoDate: Test = (value) => matches(ISO_DATE)(value) && isoTime(`${value as string}T00:00:00.000Z`);
-const host: Test = (value) => matches(HOST)(value) && wholeIn(0, 65535)(Number((value as string).split(":")[1] ?? "0"));
+const host: Test = (value) => {
+  if (!matches(HOST)(value)) return false;
+  const [name, port = "0"] = (value as string).split(":");
+  return name.length <= HOST_NAME_MAX && wholeIn(0, 65535)(Number(port));
+};
 // The neurons are a computed number with a fraction, from 0 to the same limit as a count.
 const neurons: Test = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= USAGE_NUMBER_MAX;
 
@@ -222,6 +229,8 @@ const FIELDS_OF_KIND: Readonly<Record<EventKind, Record<string, [Test, boolean]>
     task: [oneOf(["convert"]), true],
     model: [oneOf(["toMarkdown"]), true],
     outcome: [oneOf(CONVERSION_OUTCOMES), true],
+    // The characters of the converted text. Absent when the convert route does not know them.
+    textChars: [count, false],
   },
   "job-summary": {
     ...BASE_FIELDS,
@@ -239,8 +248,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 // Accepts an event only when it matches the schema exactly: no other field, each value in its form, and a JSON record
 // of at most 4 KiB (rule 4). It never throws.
+// A builder omits an absent field and never sets it to undefined. A key with the value undefined fails the check.
+// The size check comes first, so that the check never reads the fields of a record that is too large.
 export function checkUsageEvent(value: unknown): UsageEventCheck {
   if (!isPlainObject(value)) return { ok: false, field: "(event)" };
+  if (new TextEncoder().encode(JSON.stringify(value)).length > USAGE_EVENT_MAX_BYTES) return { ok: false, field: "(size)" };
   const kind = value.kind;
   if (!oneOf(EVENT_KINDS)(kind)) return { ok: false, field: "kind" };
   const fields = FIELDS_OF_KIND[kind as EventKind];
@@ -253,6 +265,5 @@ export function checkUsageEvent(value: unknown): UsageEventCheck {
     }
     if (!test(value[key])) return { ok: false, field: key };
   }
-  if (new TextEncoder().encode(JSON.stringify(value)).length > USAGE_EVENT_MAX_BYTES) return { ok: false, field: "(size)" };
   return { ok: true, event: value as UsageEvent };
 }
