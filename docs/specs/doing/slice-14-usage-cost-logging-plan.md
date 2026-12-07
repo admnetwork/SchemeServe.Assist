@@ -246,6 +246,8 @@ Status: done. Merged to `main` on 2026-12-07. A conversion event has the optiona
 - [ ] Each act task and the convert route give events of the right kind, task, workflow, and sizes, each passing `checkUsageEvent`.
 - [ ] A sink that throws, or a sink whose promise fails, changes no reply.
 - [ ] A request that the Worker refuses before the platform call gives no event.
+- [ ] The route test sends every act task and echo through the Worker, with and without the observer of the collector. `FakeAi.calls` are equal. This closes the criterion "for each task" of Task 5.
+- [ ] The events of `case-status` and `choose-option` carry their task. The collector adds the task from the route, because a Clef report has no task.
 
 **Verification:**
 - [ ] The route test sends every act task and the convert route through the Worker, with the fake AI and the fake sink.

@@ -337,7 +337,7 @@ More fields of a `model-call` and of a `conversion`:
 | `durationMs` | Whole number | The duration of the platform call. |
 | `wallMs` | Whole number | From the start of the route to its reply. The platform call is I/O, so the clock moves. |
 | `requestBytes`, `responseBytes` | Whole numbers | The bytes that the route read and wrote. |
-| `promptBytes` | Whole number | The UTF-8 bytes of the messages. It exists for a failed call too. |
+| `promptBytes` | Whole number | The UTF-8 bytes of the JSON of the messages. For Clef, of the JSON of `{ state, questions }`. For `read-page`, the count includes the data URL of the image. It exists for a failed call too. |
 | `promptTokens`, `cachedPromptTokens`, `completionTokens`, `reasoningTokens` | Whole numbers or absent | From `usage` of the reply. Absent when the platform gave none. |
 | `neurons` | Number or absent | Code works it out from the tokens and the rate table. The model of a call is always in the table, and a test checks each model that the Worker can call. Absent for a conversion, and when the platform gave no token count. |
 | `rates` | The date of the rate table, such as `2026-12-04` | So that a report can work out the neurons again. |
