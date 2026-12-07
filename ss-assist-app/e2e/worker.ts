@@ -4,19 +4,23 @@
 // binding, and no secret, and scripts/copy-files.sh leaves e2e/ out of the copy. The live tier runs it with
 // e2e/wrangler.live.toml, the same config plus a remote AI binding, and with no --local (slice 5 Task 29).
 //
-// It calls the real fetch of src/worker/index.ts with env.AI replaced. The model adapter, its effort rules, and its reply
+// It runs the two real Worker entries in one Worker (slice 14, Phase 0). The UI entry
+// (src/worker/ui.ts) serves the page and sends each API path to the API entry (src/worker/index.ts) through its binding
+// API. The API entry gets the same env with env.AI replaced. The model adapter, its effort rules, and its reply
 // checks run as in production. Production code does not change. The Worker vars E2E_AI_MODE and E2E_RECORDER_URL choose
 // the binding (e2e/ai-mode.ts): refuse (refusing-ai.ts), record, or replay (recorder/bindings.ts). A missing or unknown
 // mode, or a recorder URL that is not http on 127.0.0.1, gives refuse. pnpm e2e sets no mode, so each model call is
 // refused, and the run in the browser stops after the extract-facts request.
 
-import app, { type Env } from "../src/worker/index";
+import api, { type Env } from "../src/worker/index";
+import ui, { type UiEnv } from "../src/worker/ui";
 import { chooseAi } from "./ai-mode";
 
-export type E2eEnv = Env & { E2E_AI_MODE?: string; E2E_RECORDER_URL?: string };
+export type E2eEnv = Env & Pick<UiEnv, "ASSETS"> & { E2E_AI_MODE?: string; E2E_RECORDER_URL?: string };
 
 export default {
   fetch(request: Request, env: E2eEnv): Promise<Response> {
-    return app.fetch(request, { ...env, AI: chooseAi(env) });
+    const apiEnv: Env = { ...env, AI: chooseAi(env) };
+    return ui.fetch(request, { ...env, API: { fetch: (forwarded) => api.fetch(forwarded, apiEnv) } });
   },
 };

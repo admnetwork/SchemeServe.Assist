@@ -45,7 +45,8 @@ async function pageGate(request: Request, env: UiEnv, url: URL): Promise<Respons
     return text(UNAVAILABLE_TEXT, 503);
   }
   // Only a 403 needs the body. Cancel any other body so that the binding can release it.
-  if (reply.status !== 403) await reply.body?.cancel();
+  // A failed cancel must not stop the reply to the person.
+  if (reply.status !== 403) await reply.body?.cancel().catch(() => {});
   if (reply.status === 200) return null;
   if (reply.status === 401) return text(DENIED_TEXT.unauthenticated, 401);
   if (reply.status === 403) {

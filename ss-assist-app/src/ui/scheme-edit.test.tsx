@@ -90,7 +90,6 @@ function routes(extra: Record<string, FetchHandler> = {}, site: Site = DEV_SITE)
 function workerAct(steps: ConstructorParameters<typeof FakeAi>[0]): { handler: FetchHandler; ai: FakeAi } {
   const ai = new FakeAi(steps);
   const env: Env = {
-    ASSETS: { fetch: async () => new Response("asset") },
     DEPLOYMENT_ENV: "dev",
     AI_MODEL: MODEL,
     AI: ai,

@@ -64,7 +64,6 @@ function routes(extra: Record<string, FetchHandler> = {}) {
 function workerAct(values: unknown[]): { handler: FetchHandler; ai: FakeAi } {
   const ai = new FakeAi(values.map((value) => ({ reply: choicesReply(typeof value === "string" ? value : JSON.stringify(value)) })));
   const env: Env = {
-    ASSETS: { fetch: async () => new Response("asset") },
     DEPLOYMENT_ENV: "dev",
     AI_MODEL: MODEL,
     AI: ai,

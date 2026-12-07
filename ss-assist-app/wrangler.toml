@@ -1,11 +1,13 @@
+# The UI Worker of Assist (slice 14, Phase 0). wrangler.api.toml is the API Worker.
 name = "ss-assist-ui"
-main = "src/worker/index.ts"
+main = "src/worker/ui.ts"
 compatibility_date = "2026-05-08"
 workers_dev = false
 preview_urls = false
 
 # The Worker runs before the assets layer. It sets the security headers on
-# every response and checks ss_access before it serves a page or an API route.
+# every response, gates each page on the session route of the API Worker, and
+# sends each API path to the API Worker. It binds no key and no AI.
 [assets]
 directory = "./dist"
 binding = "ASSETS"
@@ -36,32 +38,12 @@ zone_name = "schemeserve.com"
 pattern = "*.dev.schemeserve.com/apps/assist/*"
 zone_name = "schemeserve.com"
 
-[env.dev.ai]
-binding = "AI"
+[[env.dev.services]]
+binding = "API"
+service = "ss-assist-api-dev"
 
 [env.dev.vars]
-AI_MODEL = "@cf/zai-org/glm-5.3"
 DEPLOYMENT_ENV = "dev"
-
-[[env.dev.secrets_store_secrets]]
-binding = "JWT_SIGNING_KEY_A_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-SIGNING-KEY-A-DEV"
-
-[[env.dev.secrets_store_secrets]]
-binding = "JWT_SIGNING_KEY_B_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-SIGNING-KEY-B-DEV"
-
-[[env.dev.secrets_store_secrets]]
-binding = "JWT_AUDIENCE_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-AUDIENCE-DEV"
-
-[[env.dev.secrets_store_secrets]]
-binding = "JWT_ISSUER_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-ISSUER-DEV"
 
 [env.labs]
 name = "ss-assist-ui-labs"
@@ -74,32 +56,12 @@ zone_name = "schemeserve.com"
 pattern = "*.labs.schemeserve.com/apps/assist/*"
 zone_name = "schemeserve.com"
 
-[env.labs.ai]
-binding = "AI"
+[[env.labs.services]]
+binding = "API"
+service = "ss-assist-api-labs"
 
 [env.labs.vars]
-AI_MODEL = "@cf/zai-org/glm-5.3"
 DEPLOYMENT_ENV = "labs"
-
-[[env.labs.secrets_store_secrets]]
-binding = "JWT_SIGNING_KEY_A_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-SIGNING-KEY-A-LABS"
-
-[[env.labs.secrets_store_secrets]]
-binding = "JWT_SIGNING_KEY_B_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-SIGNING-KEY-B-LABS"
-
-[[env.labs.secrets_store_secrets]]
-binding = "JWT_AUDIENCE_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-AUDIENCE-LABS"
-
-[[env.labs.secrets_store_secrets]]
-binding = "JWT_ISSUER_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-ISSUER-LABS"
 
 [env.beta]
 name = "ss-assist-ui-beta"
@@ -112,32 +74,12 @@ zone_name = "schemeserve.com"
 pattern = "*.beta.schemeserve.com/apps/assist/*"
 zone_name = "schemeserve.com"
 
-[env.beta.ai]
-binding = "AI"
+[[env.beta.services]]
+binding = "API"
+service = "ss-assist-api-beta"
 
 [env.beta.vars]
-AI_MODEL = "@cf/zai-org/glm-5.3"
 DEPLOYMENT_ENV = "beta"
-
-[[env.beta.secrets_store_secrets]]
-binding = "JWT_SIGNING_KEY_A_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-SIGNING-KEY-A-BETA"
-
-[[env.beta.secrets_store_secrets]]
-binding = "JWT_SIGNING_KEY_B_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-SIGNING-KEY-B-BETA"
-
-[[env.beta.secrets_store_secrets]]
-binding = "JWT_AUDIENCE_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-AUDIENCE-BETA"
-
-[[env.beta.secrets_store_secrets]]
-binding = "JWT_ISSUER_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-ISSUER-BETA"
 
 [env.live]
 name = "ss-assist-ui-live"
@@ -150,29 +92,9 @@ zone_name = "schemeserve.com"
 pattern = "*.schemeserve.com/apps/assist/*"
 zone_name = "schemeserve.com"
 
-[env.live.ai]
-binding = "AI"
+[[env.live.services]]
+binding = "API"
+service = "ss-assist-api-live"
 
 [env.live.vars]
-AI_MODEL = "@cf/zai-org/glm-5.3"
 DEPLOYMENT_ENV = "live"
-
-[[env.live.secrets_store_secrets]]
-binding = "JWT_SIGNING_KEY_A_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-SIGNING-KEY-A-LIVE"
-
-[[env.live.secrets_store_secrets]]
-binding = "JWT_SIGNING_KEY_B_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-SIGNING-KEY-B-LIVE"
-
-[[env.live.secrets_store_secrets]]
-binding = "JWT_AUDIENCE_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-AUDIENCE-LIVE"
-
-[[env.live.secrets_store_secrets]]
-binding = "JWT_ISSUER_STORE"
-store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
-secret_name = "SS-JWT-ISSUER-LIVE"

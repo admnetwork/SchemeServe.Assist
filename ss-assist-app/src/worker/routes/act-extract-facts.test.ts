@@ -27,7 +27,6 @@ beforeAll(async () => {
 function makeEnv(steps: FakeAiStep[], withAi = true): { env: Env; ai: FakeAi } {
   const ai = new FakeAi(steps);
   const env: Env = {
-    ASSETS: { fetch: async () => new Response("asset") },
     DEPLOYMENT_ENV: "dev",
     AI_MODEL: MODEL,
     JWT_SIGNING_KEY_A_STORE: secret(bundle(pair, "public")),

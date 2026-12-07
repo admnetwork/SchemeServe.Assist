@@ -70,7 +70,6 @@ class SlowAi extends FakeAi {
 // The act route of the real Worker with the given fake model.
 function workerAct(ai: FakeAi): FetchHandler {
   const env: Env = {
-    ASSETS: { fetch: async () => new Response("asset") },
     DEPLOYMENT_ENV: "dev",
     AI_MODEL: MODEL,
     AI: ai,

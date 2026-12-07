@@ -1,27 +1,17 @@
 import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
 import { checkAccess, isLocalDev, type AccessAllowed } from "./access";
-import {
-  API_PATH,
-  DENIED_TEXT,
-  UNAVAILABLE_TEXT,
-  assetPath,
-  isApiPath,
-  isHashedAsset,
-  json,
-  text,
-  withPrivateCache,
-  withSecurityHeaders,
-} from "./headers";
+import { API_PATH, isApiPath, json, text, withPrivateCache, withSecurityHeaders } from "./headers";
 import { loadAccessConfig, type KeyEnv } from "./keys";
 import { workersAiDecider, workersAiModel, type ModelEnv } from "./model";
 import { act } from "./routes/act";
 import { convert } from "./routes/convert";
 import { clarityProjectId, session } from "./routes/session";
 
+// The API Worker entry (slice 14, Phase 0). It serves the API paths only. The UI Worker (ui.ts) serves the pages and
+// sends each API path to this Worker through its service binding API.
 export interface Env extends KeyEnv, ModelEnv {
-  ASSETS: { fetch(request: Request): Promise<Response> };
   DEPLOYMENT_ENV: string;
-  // The Clarity project id. Absent means that Clarity is off. wrangler.toml sets none (slice 2a Task 19).
+  // The Clarity project id. Absent means that Clarity is off. Neither Wrangler config sets one (slice 2a Task 19).
   CLARITY_PROJECT_ID?: string;
 }
 
@@ -44,8 +34,7 @@ async function api(request: Request, env: Env, pathname: string, access: AccessA
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const path = assetPath(url.pathname);
-    if (path === null) {
+    if (!isApiPath(url.pathname)) {
       return withSecurityHeaders(text("Not found", 404), []);
     }
 
@@ -67,33 +56,16 @@ export default {
         result = await checkAccess(request, env, await loadAccessConfig(env));
       } catch {
         // The loader error holds no key text. Do not log it.
-        const body = isApiPath(url.pathname)
-          ? json({ error: "access_unavailable" }, 503)
-          : text(UNAVAILABLE_TEXT, 503);
-        return withSecurityHeaders(body, bases);
+        return withSecurityHeaders(json({ error: "access_unavailable" }, 503), bases);
       }
       if (!result.ok) {
-        const body = isApiPath(url.pathname)
-          ? json({ error: result.error }, result.status)
-          : text(DENIED_TEXT[result.error], result.status);
-        return withSecurityHeaders(body, bases);
+        return withSecurityHeaders(json({ error: result.error }, result.status), bases);
       }
       access = result;
     }
 
     // Clarity hosts go in the policy only after a passed access check, and only when the configuration gives an id.
     const clarity = clarityProjectId(env.CLARITY_PROJECT_ID) !== undefined;
-    if (isApiPath(url.pathname)) {
-      return withSecurityHeaders(withPrivateCache(await api(request, env, url.pathname, access), false), bases, false, clarity);
-    }
-
-    // ASSETS needs no cookie. Remove it so that the token goes nowhere past this check.
-    url.pathname = path;
-    const headers = new Headers(request.headers);
-    headers.delete("Cookie");
-    const response = await env.ASSETS.fetch(new Request(url, { method: request.method, headers }));
-    // The two entry URLs and index.html serve the built HTML, not a download.
-    const serveAppShell = response.status === 200 && (path === "/" || path === "/index.html");
-    return withSecurityHeaders(withPrivateCache(response, isHashedAsset(path, response)), bases, serveAppShell, clarity);
+    return withSecurityHeaders(withPrivateCache(await api(request, env, url.pathname, access), false), bases, false, clarity);
   },
 };

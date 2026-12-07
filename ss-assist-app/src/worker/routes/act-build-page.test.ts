@@ -28,7 +28,6 @@ beforeAll(async () => {
 function makeEnv(steps: FakeAiStep[]): { env: Env; ai: FakeAi } {
   const ai = new FakeAi(steps);
   const env: Env = {
-    ASSETS: { fetch: async () => new Response("asset") },
     DEPLOYMENT_ENV: "dev",
     AI_MODEL: MODEL,
     AI: ai,

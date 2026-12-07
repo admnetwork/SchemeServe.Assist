@@ -43,9 +43,14 @@ function withoutToken(baseEnv) {
 //   wrangler keeps its config in <root>/.wrangler/xdg, so it does not read the OAuth login in ~/.config.
 // - With no token: wrangler runs with --local, and env.AI is absent.
 // --infer-origin-from-routes=false keeps the real loopback origin in request.url, so local dev mode applies.
+// One wrangler dev runs both Workers (slice 14, Phase 0). The first config, the UI Worker, gets the port. The second
+// config, the API Worker, gets no port. The UI Worker reaches it through the service binding API.
 // The Vite child never gets a Cloudflare token.
+export const WRANGLER_CONFIGS = ["wrangler.toml", "wrangler.api.toml"];
+
 export function devCommands({ token, baseEnv, root, bin, workerPort = 8788 }) {
-  const args = ["dev", "--env", "dev", "--infer-origin-from-routes=false", "--ip", "127.0.0.1", "--port", String(workerPort)];
+  const configs = WRANGLER_CONFIGS.flatMap((config) => ["--config", config]);
+  const args = ["dev", ...configs, "--env", "dev", "--infer-origin-from-routes=false", "--ip", "127.0.0.1", "--port", String(workerPort)];
   let wranglerEnv;
   if (token) {
     wranglerEnv = {
@@ -56,7 +61,7 @@ export function devCommands({ token, baseEnv, root, bin, workerPort = 8788 }) {
     };
     delete wranglerEnv.CLOUDFLARE_API_BASE_URL;
   } else {
-    args.splice(3, 0, "--local");
+    args.splice(args.indexOf("--env") + 2, 0, "--local");
     wranglerEnv = withoutToken(baseEnv);
   }
   return [
