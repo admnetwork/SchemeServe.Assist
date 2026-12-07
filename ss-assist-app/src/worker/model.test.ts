@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeAi, choicesReply, platformError, responseReply, toolCallsReply, traditionalToolCallsReply, withUsage } from "../../test/fake-ai";
-import { ModelError, REASONING_EFFORTS, workersAiModel, type ModelErrorKind, type ModelOutput } from "./model";
+import { ModelError, REASONING_EFFORTS, workersAiModel, type ModelCallReport, type ModelErrorKind, type ModelOutput, type ModelRequest } from "./model";
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const MESSAGES = [
@@ -436,5 +436,149 @@ describe("workersAiModel for a vision call", () => {
   it("gives bad-reply for a json_schema reply that is not a JSON object", async () => {
     const ai = new FakeAi([{ reply: responseReply("not json") }]);
     expect(await kindOf(workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "read-page", model: VISION, messages: IMAGE_MESSAGES, output: { method: "json_schema", schema: SCHEMA } }))).toBe("bad-reply");
+  });
+});
+
+// Slice 14 Task 5: the adapter reports each platform call to an observer. It reports and never delivers.
+describe("workersAiModel observer", () => {
+  const VISION = "@cf/meta/llama-4-scout-17b-16e-instruct";
+  const PROMPT_BYTES = new TextEncoder().encode(JSON.stringify(MESSAGES)).length;
+
+  function observed(): { reports: ModelCallReport[]; observer: (report: ModelCallReport) => void } {
+    const reports: ModelCallReport[] = [];
+    return { reports, observer: (report) => reports.push(report) };
+  }
+
+  it("reports one ok call with the model, task, effort, duration, prompt bytes, and every token count", async () => {
+    const reply = {
+      ...choicesReply('{"op":"duplicate"}'),
+      usage: {
+        prompt_tokens: 1200,
+        completion_tokens: 340,
+        total_tokens: 1540,
+        prompt_tokens_details: { cached_tokens: 800 },
+        completion_tokens_details: { reasoning_tokens: 200 },
+      },
+    };
+    const ai = new FakeAi([{ reply }]);
+    const { reports, observer } = observed();
+    await workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(1000, 1250), observer).run({ task: "extract-facts", messages: MESSAGES, output: JSON_TEXT, effort: "high" });
+    expect(reports).toEqual([
+      {
+        model: MODEL,
+        task: "extract-facts",
+        effort: "high",
+        outcome: "ok",
+        durationMs: 250,
+        promptBytes: PROMPT_BYTES,
+        promptTokens: 1200,
+        cachedPromptTokens: 800,
+        completionTokens: 340,
+        reasoningTokens: 200,
+      },
+    ]);
+  });
+
+  it("reports a reply with no usage with no token count and no failure", async () => {
+    const ai = new FakeAi([{ reply: choicesReply("Hi") }]);
+    const { reports, observer } = observed();
+    const result = await workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(5, 45), observer).run({ task: "echo", messages: MESSAGES });
+    expect(result.text).toBe("Hi");
+    expect(reports).toEqual([{ model: MODEL, task: "echo", outcome: "ok", durationMs: 40, promptBytes: PROMPT_BYTES }]);
+  });
+
+  it("reports no token count that is not a whole number", async () => {
+    const reply = {
+      ...choicesReply("Hi"),
+      usage: { prompt_tokens: "many", completion_tokens: 1.5, prompt_tokens_details: { cached_tokens: -1 }, completion_tokens_details: null },
+    };
+    const ai = new FakeAi([{ reply }]);
+    const { reports, observer } = observed();
+    await workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(0, 0), observer).run({ task: "echo", messages: MESSAGES });
+    expect(reports).toEqual([{ model: MODEL, task: "echo", outcome: "ok", durationMs: 0, promptBytes: PROMPT_BYTES }]);
+  });
+
+  it("reports one platform error with its kind, status, and code, and no text", async () => {
+    const ai = new FakeAi([{ error: platformError(429, "AiError: 3040: Synthetic platform text") }]);
+    const { reports, observer } = observed();
+    const kind = await kindOf(workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(10, 70), observer).run({ task: "echo", messages: MESSAGES }));
+    expect(kind).toBe("rate-limited");
+    expect(reports).toEqual([
+      { model: MODEL, task: "echo", outcome: "rate-limited", durationMs: 60, promptBytes: PROMPT_BYTES, platformStatus: 429, platformCode: 3040 },
+    ]);
+    expect(JSON.stringify(reports)).not.toContain("Synthetic");
+  });
+
+  it("reports one bad reply with the tokens that the platform gave, and no reply text", async () => {
+    const ai = new FakeAi([{ reply: withUsage(choicesReply("secret model text"), 50, 7) }]);
+    const { reports, observer } = observed();
+    const kind = await kindOf(workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(0, 9), observer).run({ task: "build-plan", messages: MESSAGES, output: JSON_TEXT }));
+    expect(kind).toBe("bad-reply");
+    expect(reports).toEqual([
+      { model: MODEL, task: "build-plan", outcome: "bad-reply", durationMs: 9, promptBytes: PROMPT_BYTES, promptTokens: 50, completionTokens: 7 },
+    ]);
+    expect(JSON.stringify(reports)).not.toContain("secret");
+  });
+
+  it("reports no call when no platform call starts", async () => {
+    const { reports, observer } = observed();
+    expect(await kindOf(workersAiModel({ AI_MODEL: MODEL }, Date.now, observer).run({ task: "echo", messages: MESSAGES }))).toBe("no-binding");
+    expect(await kindOf(workersAiModel({ AI: new FakeAi([]) }, Date.now, observer).run({ task: "echo", messages: MESSAGES }))).toBe("failed");
+    expect(reports).toEqual([]);
+  });
+
+  it("returns the same reply when the observer throws", async () => {
+    const ai = new FakeAi([{ reply: withUsage(choicesReply("Hi"), 3, 4) }]);
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(1, 2), () => {
+      throw new Error("observer failed");
+    }).run({ task: "echo", messages: MESSAGES });
+    expect(reply).toEqual({ text: "Hi", model: MODEL, durationMs: 1, promptTokens: 3, completionTokens: 4 });
+  });
+
+  it("gives the same error when the observer throws on a failed call", async () => {
+    const ai = new FakeAi([{ error: platformError(503) }]);
+    const throwing = () => {
+      throw new Error("observer failed");
+    };
+    expect(await kindOf(workersAiModel({ AI: ai, AI_MODEL: MODEL }, Date.now, throwing).run({ task: "echo", messages: MESSAGES }))).toBe("unavailable");
+  });
+
+  it("returns the same reply when the observer gives a promise that fails", async () => {
+    const ai = new FakeAi([{ reply: choicesReply("Hi") }]);
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(1, 2), (() => Promise.reject(new Error("observer failed"))) as unknown as (report: ModelCallReport) => void).run({
+      task: "echo",
+      messages: MESSAGES,
+    });
+    expect(reply.text).toBe("Hi");
+  });
+
+  const IMAGE_MESSAGES = [
+    { role: "user" as const, content: [{ type: "text" as const, text: "The page." }, { type: "image_url" as const, image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } }] },
+  ];
+
+  // One request of each form that the act tasks send: no output, each output method, an effort, and the vision model.
+  it.each<[string, ModelRequest]>([
+    ["echo", { task: "echo", messages: MESSAGES }],
+    ["tools", { task: "scheme-edit", messages: MESSAGES, output: TOOLS }],
+    ["tools with strict", { task: "rules-request", messages: MESSAGES, output: { method: "tools", name: "t", schema: SCHEMA, strict: true } }],
+    ["response_format", { task: "case-request", messages: MESSAGES, output: RESPONSE_FORMAT }],
+    ["json with effort high", { task: "extract-facts", messages: MESSAGES, output: JSON_TEXT, effort: "high" }],
+    ["tools with effort high", { task: "map-submission", messages: MESSAGES, output: TOOLS, effort: "high" }],
+    ["json at the default effort", { task: "build-plan", messages: MESSAGES, output: JSON_TEXT }],
+    ["json_schema with maxTokens", { task: "read-page", model: VISION, messages: IMAGE_MESSAGES, output: { method: "json_schema", schema: SCHEMA }, maxTokens: 100_000 }],
+  ])("sends the same inputs with and without an observer: %s", async (_name, request) => {
+    const plain = new FakeAi([{ reply: choicesReply("Hi") }]);
+    const watched = new FakeAi([{ reply: choicesReply("Hi") }]);
+    await workersAiModel({ AI: plain, AI_MODEL: MODEL })
+      .run(request)
+      .catch(() => undefined);
+    const { reports, observer } = observed();
+    await workersAiModel({ AI: watched, AI_MODEL: MODEL }, Date.now, observer)
+      .run(request)
+      .catch(() => undefined);
+    expect(watched.calls).toEqual(plain.calls);
+    expect(reports).toHaveLength(1);
+    if (request.maxTokens === undefined) expect(watched.calls[0]!.inputs).not.toHaveProperty("max_tokens");
+    if (request.effort === undefined) expect(watched.calls[0]!.inputs).not.toHaveProperty("reasoning_effort");
   });
 });
