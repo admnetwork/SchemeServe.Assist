@@ -180,6 +180,8 @@ Status: done. Merged to `main` on 2026-12-07. The adapter and the decider give a
 
 #### Task 6: The Arden record
 
+Status: done. Merged to `main` on 2026-12-07. The record holds the ids in lowercase, as Arden returns them. For a job summary, the record needs a status from 100 to 599, else the map gives null. The sink of Task 8 must send nothing for a null record and write the failure line `usage_event_invalid`.
+
 **Description:** Spec phase A, step 6. Add `domain/usage/arden-record.ts`. It maps an event to the `ArdenLogInput` body by the table of [The Arden record](slice-14-usage-cost-logging.md#the-arden-record), and a search row back to an event.
 
 **Acceptance criteria:**
