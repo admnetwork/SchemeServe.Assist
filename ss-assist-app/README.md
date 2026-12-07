@@ -97,7 +97,14 @@ E3 measures the mapping of a broker submission (slice 5 Task 9). GLM 5.3 gives t
 
 ## Deploy by copy
 
-The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. CircleCI deploys it from `main` only, as the Workers `ss-assist-ui-dev`, `-labs`, `-beta`, and `-live`. A deployed Worker name is `api` or `ui`, never `app`. One Worker serves the UI and the API. Dev deploys automatically after a merge to `main`. Labs, beta, and live each need an approval in CircleCI. Nic requests each real copy. Do not run the script into the Workers repo without that request.
+The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. CircleCI deploys it from `main` only. A deployed Worker name is `api` or `ui`, never `app`. Nic requests each real copy. Do not run the script into the Workers repo without that request.
+
+The package deploys as two Workers (slice 14, Phase 0):
+
+- `ss-assist-api-{env}` from `wrangler.api.toml`, with the entry `src/worker/index.ts`. It has no route. Only this Worker binds `AI` and the JWT records of the Secrets Store.
+- `ss-assist-ui-{env}` from `wrangler.toml`, with the entry `src/worker/ui.ts`. It has the `/apps/assist` routes and the assets. It sends each API path to the API Worker through the service binding `API`.
+
+The API Worker must deploy before the UI Worker, because the service binding of the UI Worker needs the API Worker. Today the Workers repo enrolls Assist for dev only. Dev deploys automatically after a merge to `main`. Labs, beta, and live are not enrolled yet. When they are, each one needs an approval in CircleCI.
 
 Run the script from this folder with Node 22:
 
@@ -110,9 +117,9 @@ bash scripts/copy-to-workers.sh <path-to-workers-repo>
 The script does these steps:
 
 1. It refuses the target if it is not the root of a git repository, has uncommitted changes, is on `main`, `dev`, `labs`, `beta`, or a detached HEAD, or has no `workers/` folder. Check out a feature branch in the Workers repo first. `dev`, `labs`, and `beta` are old Cloudflare Builds branches that no longer deploy. It also refuses this repository or a folder in it. It refuses this folder if it has uncommitted or untracked changes, so the copy always matches a commit. It prints the commit that it copies.
-2. It copies only the files that git tracks in this folder to `<repo>/workers/ss-assist-app/`, with `rsync --delete`. It leaves out `eval/`. As a second guard, it leaves out `node_modules/`, `dist/`, `.wrangler/`, `pnpm-lock.yaml`, `.dev.vars*`, `.env*`, and `*.local.*`. It writes nothing outside `workers/ss-assist-app/`. `scripts/copy-files.sh` does this step, and `scripts/copy-files.test.mjs` tests it.
+2. It copies only the files that git tracks in this folder to `<repo>/workers/ss-assist-app/`, with `rsync --delete`. It leaves out `eval/` and `e2e/`. As a second guard, it leaves out `node_modules/`, `dist/`, `.wrangler/`, `pnpm-lock.yaml`, `.dev.vars*`, `.env*`, and `*.local.*`. It refuses the copy if git does not track `wrangler.toml`, `wrangler.api.toml`, `src/worker/ui.ts`, or `src/worker/index.ts`. It writes nothing outside `workers/ss-assist-app/`. `scripts/copy-files.sh` does this step, and `scripts/copy-files.test.mjs` tests it.
 3. In the copy, it runs `npx npm@11.6.2 install --package-lock-only` to write `package-lock.json`. The npm that Node 22 bundles (10.9.7) fails on vitest 5.1.0 with `Cannot read properties of null (reading 'edgesOut')`.
-4. In the copy, it runs `npm ci`, `npm test`, and `npm run build` with the bundled npm.
+4. In the copy, it runs `npm ci`, `npm test`, and `npm run build:dev` with the bundled npm. `build:dev` runs `npm run build`, then bundles both Workers with `wrangler deploy --dry-run`. It deploys nothing.
 5. From the Workers repo root, it runs `node --test tests/worker-logs.test.mjs`.
 6. It prints `git status --short` for the Workers repo and stops. Nic reviews the diff and commits it in the Workers repo, then opens a PR to `main`. The script never commits, pushes, or switches branches.
 
@@ -123,6 +130,32 @@ git -C "<target>" clean -fdx -- workers/ss-assist-app && git -C "<target>" check
 ```
 
 The `checkout` part applies only when the Workers repo already tracks `workers/ss-assist-app/`. Otherwise the script prints only the `clean` part.
+
+### Workers repo changes for the two Workers
+
+The first copy after the split needs these changes in the Workers repo, on the same feature branch as the copy. Nic makes them. The script does not. The line numbers are from `origin/main` at commit `6913619`. The model is Network PoC (`ss-networkpoc-app`), which is also enrolled for dev only and deploys its API Worker before its UI Worker. `ss-workflows-app` uses the same order (`.circleci/WORKER-PIPELINES.md:13-14`).
+
+1. `tests/worker-logs.test.mjs`. The check reads only files named `wrangler.toml`, so today it does not read `wrangler.api.toml`.
+   - In `configs()`, change the pattern `/^wrangler\.(toml|jsonc?)$/` to `/^wrangler(?:\.api)?\.(toml|jsonc?)$/`. Do not use a wider pattern. A pattern such as `wrangler.*.toml` also reads `workers/ss-ardenlogs-app/wrangler.ci.toml`.
+   - In `invocationLogExceptions`, add `["workers/ss-assist-app/wrangler.api.toml", "the Cookie header carries the ss_access session token"]`. The UI Worker sends the `Cookie` header to the API Worker, so the API Worker also keeps invocation logs off.
+2. `infra/scripts/plan-promotions.mjs:19`. Replace the `assist-ui` entry with two entries, in this order:
+   - `{key:'assist-api',folder:'ss-assist-app',workflow:'ss-assist-app',job:'assist',component:'api',name:target => target === 'dev' ? 'ss-assist-api-dev' : undefined}`
+   - `{key:'assist-ui',folder:'ss-assist-app',workflow:'ss-assist-app',job:'assist',component:'ui',api:'assist-api',name:target => target === 'dev' ? 'ss-assist-ui-dev' : undefined}`
+
+   With `api:'assist-api'`, the generated workflow `ss-assist-app` runs `deploy-assist-ui-dev` only after `deploy-assist-api-dev`. Dev has no approval, as today. Labs, beta, and live stay out, as today.
+3. `infra/scripts/deployment-changes.mjs:32`. Add `'assist-api':['workers/ss-assist-app/']` beside `'assist-ui'`. Both Workers come from the same folder, so a change in it deploys both.
+4. `.circleci/promote.yml`.
+   - Add a check job `assist-api`. It is a copy of the `assist-ui` job (line 87), with the step name "the Assist dev API Worker" and the JUnit path `test-results/assist-api/junit.xml`. `npm run build:dev` already bundles both Workers.
+   - In the `deploy-assist` job (line 624), add the parameter `component` (enum `[api, ui]`) and the environment variable `SS_ASSIST_COMPONENT: << parameters.component >>`, as `deploy-networkpoc` does (line 747).
+5. `infra/scripts/deploy-assist.mjs`. Deploy the component that `SS_ASSIST_COMPONENT` names. Read and check both configs on each run, as `deploy-networkpoc.mjs` does.
+   - API: check that `wrangler.api.toml` has the name `ss-assist-api`, the entry `src/worker/index.ts`, `workers_dev` and `preview_urls` false, no `assets`, and no `routes` or `services` in `env.dev`. Keep today's checks of logs, `ai`, `vars`, and the four Secrets Store bindings. Use the fingerprint key `assist-api`. Deploy with `npx --no-install wrangler deploy -c wrangler.api.toml --env dev`. The API Worker has no route, so do not check routes and do not send the probe.
+   - UI: check that `wrangler.toml` has the name `ss-assist-ui` and the entry `src/worker/ui.ts`. Check that `env.dev` has only `name`, `routes`, `services`, and `vars`. Check that `services` is exactly `[{binding:'API',service:'ss-assist-api-dev'}]`, and that `vars` has `DEPLOYMENT_ENV` only. Keep the checks of the assets and the logs. Refuse the deploy if `ss-assist-api-dev` does not exist. Then run `build:dev` and `deploy:dev`, check the routes, and send the probe, as today. The probe now also proves the service binding: without the API Worker, the UI Worker gives 503, not 401.
+6. `infra/scripts/deploy-assist.test.mjs` and `infra/scripts/plan-promotions.test.mjs:87` and `:132-139`. Read both configs. Expect the workflow `ss-assist-app`, the jobs `deploy-assist-api-dev` and `deploy-assist-ui-dev`, and the API job in the requirements of the UI job.
+7. `.circleci/README.md:19-21` and `:155`. Name both Workers. The API Worker has no route. The UI Worker serves `/apps/assist`.
+
+After the merge, the workflow name changes from `ss-assist-ui` to `ss-assist-app`. If the named Worker pipelines are on, the dispatcher makes a new definition and keeps the old one (`.circleci/WORKER-PIPELINES.md:9-12`). The first deploy of `ss-assist-api-dev` makes its Worker identity. Then check in the Cloudflare dashboard that `ss-assist-ui-dev` has no Secrets Store binding and no AI binding, and that `ss-assist-api-dev` has no route.
+
+### What else the copy holds
 
 The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e5`, and `eval:e6` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
 

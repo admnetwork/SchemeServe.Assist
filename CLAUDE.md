@@ -65,14 +65,14 @@ Sibling repositories sit beside this one. `../SchemeServe.Home/AGENTS.md` lists 
 
 | Concern | Choice |
 |---------|--------|
-| Runtime | Cloudflare Workers. One Worker serves the API and the standalone UI at `/apps/assist/*`. |
+| Runtime | Cloudflare Workers. One package deploys as two Workers. `ss-assist-ui-{env}` (`wrangler.toml`) serves the standalone UI at `/apps/assist/*` and sends the API paths to `ss-assist-api-{env}` through the service binding `API`. `ss-assist-api-{env}` (`wrangler.api.toml`) has no route. Only the API Worker binds the signing keys and `AI`. |
 | Package | pnpm in this repo. The copy to the Workers repo converts to npm with a committed `package-lock.json`. Otherwise Workers repo conventions: `wrangler.toml`, environments `dev`, `labs`, `beta`, `live`. |
 | Language | TypeScript |
 | UI | React with Vite, standalone first. A federated remote in the Mono repo comes later and calls the same API. |
 | Model | Cloudflare Workers AI through `env.AI`, behind one adapter. Claude through Azure Foundry is a possible later addition. |
 | Tests | vitest |
 | Backend | SchemeServe API. Writes on dev, labs, and beta. Live is read-only. |
-| Deploy | Copy `ss-assist-app/` into a feature branch of the Workers repo. After the PR merges to `main`, CircleCI deploys dev automatically. Labs, beta, and live each need an approval in CircleCI. The deployed Workers are `ss-assist-ui-{env}`. |
+| Deploy | Copy `ss-assist-app/` into a feature branch of the Workers repo. After the PR merges to `main`, CircleCI deploys dev automatically. Labs, beta, and live each need an approval in CircleCI. The Workers repo enrolls dev only for now. The deployed Workers are `ss-assist-api-{env}` and `ss-assist-ui-{env}`. The API Worker deploys first. `ss-assist-app/README.md` lists the Workers repo changes for the two Workers. |
 
 
 ## Common Commands
@@ -88,7 +88,9 @@ pnpm dev                         # wrangler dev and vite: http://localhost:5174/
 pnpm build                       # tsc --noEmit, then vite build
 pnpm test                        # vitest run, offline
 pnpm typecheck                   # tsc --noEmit
-npx wrangler deploy --env dev --dry-run   # check the config without a deploy
+npx wrangler deploy --env dev --dry-run   # check the UI Worker config without a deploy
+npx wrangler deploy -c wrangler.api.toml --env dev --dry-run   # check the API Worker config without a deploy
+pnpm run build:dev               # pnpm build, then both dry runs
 pnpm copy:workers <path-to-workers-repo>  # deploy by copy. Run it only when Nic requests a copy.
 ```
 
