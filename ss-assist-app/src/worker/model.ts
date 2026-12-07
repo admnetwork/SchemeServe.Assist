@@ -350,8 +350,13 @@ function clefTokens(reply: unknown): ReportTokens {
   return reportTokens(usage.input_tokens, undefined, usage.output_tokens, undefined);
 }
 
+// The UTF-8 bytes of the JSON text of a value, or 0 when the value has no JSON form. A measure never fails a call.
 function utf8Bytes(value: unknown): number {
-  return new TextEncoder().encode(JSON.stringify(value)).length;
+  try {
+    return new TextEncoder().encode(JSON.stringify(value)).length;
+  } catch {
+    return 0;
+  }
 }
 
 // Call the observer. An observer that throws, or that gives a promise that fails, changes no model result.
