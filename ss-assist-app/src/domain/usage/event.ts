@@ -249,10 +249,19 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 // Accepts an event only when it matches the schema exactly: no other field, each value in its form, and a JSON record
 // of at most 4 KiB (rule 4). It never throws.
 // A builder omits an absent field and never sets it to undefined. A key with the value undefined fails the check.
-// The size check comes first, so that the check never reads the fields of a record that is too large.
+// The size check comes after the field checks, so JSON.stringify sees only checked values. The largest valid event is
+// far below 4 KiB, so the size check guards against a later schema change.
 export function checkUsageEvent(value: unknown): UsageEventCheck {
+  try {
+    return checkFields(value);
+  } catch {
+    // A getter or a proxy can throw while the check reads a field.
+    return { ok: false, field: "(event)" };
+  }
+}
+
+function checkFields(value: unknown): UsageEventCheck {
   if (!isPlainObject(value)) return { ok: false, field: "(event)" };
-  if (new TextEncoder().encode(JSON.stringify(value)).length > USAGE_EVENT_MAX_BYTES) return { ok: false, field: "(size)" };
   const kind = value.kind;
   if (!oneOf(EVENT_KINDS)(kind)) return { ok: false, field: "kind" };
   const fields = FIELDS_OF_KIND[kind as EventKind];
@@ -265,5 +274,6 @@ export function checkUsageEvent(value: unknown): UsageEventCheck {
     }
     if (!test(value[key])) return { ok: false, field: key };
   }
+  if (new TextEncoder().encode(JSON.stringify(value)).length > USAGE_EVENT_MAX_BYTES) return { ok: false, field: "(size)" };
   return { ok: true, event: value as UsageEvent };
 }
