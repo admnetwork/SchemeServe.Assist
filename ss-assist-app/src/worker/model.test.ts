@@ -556,16 +556,24 @@ describe("workersAiModel observer", () => {
     { role: "user" as const, content: [{ type: "text" as const, text: "The page." }, { type: "image_url" as const, image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } }] },
   ];
 
-  // One request of each form that the act tasks send: no output, each output method, an effort, and the vision model.
+  // The request form of each generative act task (act.ts, prompts/build-plan.ts, prompts/build-page.ts,
+  // prompts/read-page.ts). Each task except echo and read-page sends response_format with strict on. extract-facts
+  // and map-submission add effort high. read-page sends json_schema to the vision model with maxTokens.
+  // The route test of Task 9 sends each real act task through the Worker.
+  const STRICT_FORMAT: ModelOutput = { method: "response_format", name: "one_change", schema: SCHEMA, strict: true };
   it.each<[string, ModelRequest]>([
-    ["echo", { task: "echo", messages: MESSAGES }],
+    ["echo: no output", { task: "echo", messages: MESSAGES }],
+    ["scheme-edit: response_format strict", { task: "scheme-edit", messages: MESSAGES, output: STRICT_FORMAT }],
+    ["rules-request: response_format strict", { task: "rules-request", messages: MESSAGES, output: STRICT_FORMAT }],
+    ["case-request: response_format strict", { task: "case-request", messages: MESSAGES, output: STRICT_FORMAT }],
+    ["extract-facts: response_format strict, effort high", { task: "extract-facts", messages: MESSAGES, output: STRICT_FORMAT, effort: "high" }],
+    ["map-submission: response_format strict, effort high", { task: "map-submission", messages: MESSAGES, output: STRICT_FORMAT, effort: "high" }],
+    ["build-plan: response_format strict, default effort", { task: "build-plan", messages: MESSAGES, output: STRICT_FORMAT }],
+    ["build-page: response_format strict, default effort", { task: "build-page", messages: MESSAGES, output: STRICT_FORMAT }],
+    ["read-page: json_schema, vision model, maxTokens", { task: "read-page", model: VISION, messages: IMAGE_MESSAGES, output: { method: "json_schema", schema: SCHEMA }, maxTokens: 100_000 }],
+    // Forms that no act task sends today. The adapter still supports them.
     ["tools", { task: "scheme-edit", messages: MESSAGES, output: TOOLS }],
-    ["tools with strict", { task: "rules-request", messages: MESSAGES, output: { method: "tools", name: "t", schema: SCHEMA, strict: true } }],
-    ["response_format", { task: "case-request", messages: MESSAGES, output: RESPONSE_FORMAT }],
-    ["json with effort high", { task: "extract-facts", messages: MESSAGES, output: JSON_TEXT, effort: "high" }],
-    ["tools with effort high", { task: "map-submission", messages: MESSAGES, output: TOOLS, effort: "high" }],
-    ["json at the default effort", { task: "build-plan", messages: MESSAGES, output: JSON_TEXT }],
-    ["json_schema with maxTokens", { task: "read-page", model: VISION, messages: IMAGE_MESSAGES, output: { method: "json_schema", schema: SCHEMA }, maxTokens: 100_000 }],
+    ["json", { task: "scheme-edit", messages: MESSAGES, output: JSON_TEXT }],
   ])("sends the same inputs with and without an observer: %s", async (_name, request) => {
     const plain = new FakeAi([{ reply: choicesReply("Hi") }]);
     const watched = new FakeAi([{ reply: choicesReply("Hi") }]);
