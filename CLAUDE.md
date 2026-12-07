@@ -66,13 +66,13 @@ Sibling repositories sit beside this one. `../SchemeServe.Home/AGENTS.md` lists 
 | Concern | Choice |
 |---------|--------|
 | Runtime | Cloudflare Workers. One package deploys as two Workers. `ss-assist-ui-{env}` (`wrangler.toml`) serves the standalone UI at `/apps/assist/*` and sends the API paths to `ss-assist-api-{env}` through the service binding `API`. `ss-assist-api-{env}` (`wrangler.api.toml`) has no route. Only the API Worker binds the signing keys and `AI`. |
-| Package | pnpm in this repo. The copy to the Workers repo converts to npm with a committed `package-lock.json`. Otherwise Workers repo conventions: `wrangler.toml`, environments `dev`, `labs`, `beta`, `live`. |
+| Package | pnpm in this repo. The copy to the Workers repo converts to npm with a committed `package-lock.json`. Otherwise Workers repo conventions: `wrangler.toml` for the UI Worker and `wrangler.api.toml` for the API Worker, environments `dev`, `labs`, `beta`, `live`. |
 | Language | TypeScript |
 | UI | React with Vite, standalone first. A federated remote in the Mono repo comes later and calls the same API. |
 | Model | Cloudflare Workers AI through `env.AI`, behind one adapter. Claude through Azure Foundry is a possible later addition. |
 | Tests | vitest |
 | Backend | SchemeServe API. Writes on dev, labs, and beta. Live is read-only. |
-| Deploy | Copy `ss-assist-app/` into a feature branch of the Workers repo. After the PR merges to `main`, CircleCI deploys dev automatically. Labs, beta, and live each need an approval in CircleCI. The Workers repo enrolls dev only for now. The deployed Workers are `ss-assist-api-{env}` and `ss-assist-ui-{env}`. The API Worker deploys first. `ss-assist-app/README.md` lists the Workers repo changes for the two Workers. |
+| Deploy | Copy `ss-assist-app/` into a feature branch of the Workers repo. After the PR merges to `main`, CircleCI deploys dev automatically. The Workers repo enrolls dev only for now. When labs, beta, and live are enrolled, each one needs an approval in CircleCI. The deployed Workers are `ss-assist-api-{env}` and `ss-assist-ui-{env}`. The API Worker deploys first. `ss-assist-app/README.md` lists the Workers repo changes for the two Workers. |
 
 
 ## Common Commands
