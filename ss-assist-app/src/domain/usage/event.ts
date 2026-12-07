@@ -36,6 +36,8 @@ export const MODEL_TASKS = [...ACT_TASKS, "echo"] as const;
 
 export const EFFORTS = ["max", "high", "low"] as const;
 // "ok", or a ModelErrorKind of src/worker/model.ts. The domain imports nothing from the Worker, so the list is here.
+// The adapter never reports no-binding, bad-request, or too-large today. Each comes from a refusal before the platform
+// call, and a refusal before the call gives no event. The kinds stay in the list, so that it matches ModelErrorKind.
 export const MODEL_CALL_OUTCOMES = ["ok", "rate-limited", "unavailable", "no-binding", "bad-reply", "bad-request", "too-large", "failed"] as const;
 export const CONVERSION_OUTCOMES = ["ok", "not-convertible", "too-long", "failed"] as const;
 export const JOB_OUTCOMES = ["confirmed", "not-confirmed", "failed", "abandoned"] as const;

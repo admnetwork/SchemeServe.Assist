@@ -229,10 +229,8 @@ describe("workersAiDecider", () => {
 
 // Slice 14 Task 5: the decider reports each platform call to an observer. It reports and never delivers.
 describe("workersAiDecider observer", () => {
-  function promptBytes(state: unknown): number {
-    const questions = { answer: { type: "choice", instructions: request().instructions, criteria: ANSWERS } };
-    return stateTokenBound({ state, questions });
-  }
+  // The UTF-8 bytes of the JSON of { state, questions } for request(), counted by hand with TextEncoder.
+  const PROMPT_BYTES = 236;
 
   function observed(): { reports: ModelCallReport[]; observer: (report: ModelCallReport) => void } {
     const reports: ModelCallReport[] = [];
@@ -249,14 +247,14 @@ describe("workersAiDecider observer", () => {
     const reply = { ...clefChoiceReply(PROBABILITIES), usage: { input_tokens: 321, output_tokens: 2 } };
     const { reports, observer } = observed();
     await workersAiDecider({ AI: new FakeAi([{ reply }]) }, clock(100, 310), observer).decide(request());
-    expect(reports).toEqual([{ model: CLEF, outcome: "ok", durationMs: 210, promptBytes: promptBytes("Put the case on cover."), promptTokens: 321, completionTokens: 2 }]);
+    expect(reports).toEqual([{ model: CLEF, outcome: "ok", durationMs: 210, promptBytes: PROMPT_BYTES, promptTokens: 321, completionTokens: 2 }]);
   });
 
   it("reports one platform error with its kind, status, and code, and no text", async () => {
     const ai = new FakeAi([{ error: platformError(500, "AiError: 5007: Synthetic platform text") }]);
     const { reports, observer } = observed();
     expect(await kindOf(workersAiDecider({ AI: ai }, clock(0, 30), observer).decide(request()))).toBe("failed");
-    expect(reports).toEqual([{ model: CLEF, outcome: "failed", durationMs: 30, promptBytes: promptBytes("Put the case on cover."), platformStatus: 500, platformCode: 5007 }]);
+    expect(reports).toEqual([{ model: CLEF, outcome: "failed", durationMs: 30, promptBytes: PROMPT_BYTES, platformStatus: 500, platformCode: 5007 }]);
     expect(JSON.stringify(reports)).not.toContain("Synthetic");
   });
 
@@ -264,14 +262,14 @@ describe("workersAiDecider observer", () => {
     const reply = { ...clefChoiceReply(PROBABILITIES), answers: {}, usage: { input_tokens: 40, output_tokens: 1 } };
     const { reports, observer } = observed();
     expect(await kindOf(workersAiDecider({ AI: new FakeAi([{ reply }]) }, clock(0, 5), observer).decide(request()))).toBe("bad-reply");
-    expect(reports).toEqual([{ model: CLEF, outcome: "bad-reply", durationMs: 5, promptBytes: promptBytes("Put the case on cover."), promptTokens: 40, completionTokens: 1 }]);
+    expect(reports).toEqual([{ model: CLEF, outcome: "bad-reply", durationMs: 5, promptBytes: PROMPT_BYTES, promptTokens: 40, completionTokens: 1 }]);
   });
 
   it("reports a bad reply with no usage with no token count", async () => {
     const reply = clefChoiceReply(PROBABILITIES);
     const { reports, observer } = observed();
     expect(await kindOf(workersAiDecider({ AI: new FakeAi([{ reply: { model: reply.model, answers: reply.answers } }]) }, clock(0, 5), observer).decide(request()))).toBe("bad-reply");
-    expect(reports).toEqual([{ model: CLEF, outcome: "bad-reply", durationMs: 5, promptBytes: promptBytes("Put the case on cover.") }]);
+    expect(reports).toEqual([{ model: CLEF, outcome: "bad-reply", durationMs: 5, promptBytes: PROMPT_BYTES }]);
   });
 
   it("reports no call when code refuses the request before the call", async () => {
