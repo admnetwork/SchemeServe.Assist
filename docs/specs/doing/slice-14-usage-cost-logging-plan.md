@@ -158,6 +158,8 @@ Status: done. Merged to `main` on 2026-12-07. A conversion event has the optiona
 
 #### Task 5: The adapter reports each call
 
+Status: done. Merged to `main` on 2026-12-07. The adapter and the decider give a report only when a platform call starts. A report has no task for Clef, so the collector of Task 9 adds it from the route. The collector also checks the task against `MODEL_TASKS`. A task that is not in that list gives one failure line, sends nothing, and never throws.
+
 **Description:** Spec phase A, step 3, and the Clef part of step 4. The model adapter and the decider call an observer for each platform call, on success and on failure. The model inputs do not change.
 
 **Acceptance criteria:**
