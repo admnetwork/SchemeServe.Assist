@@ -84,13 +84,14 @@ lock_npm="npm@11.6.2"
 echo "copy-to-workers: npx $lock_npm install --package-lock-only"
 (cd "$dest" && npx --yes "$lock_npm" install --package-lock-only --no-audit --no-fund)
 
-# Step 4: install, test, and build the copy with the bundled npm.
+# Step 4: install, test, and build the copy with the bundled npm. build:dev also bundles the UI Worker and the API
+# Worker with wrangler deploy --dry-run. It deploys nothing.
 echo "copy-to-workers: npm ci"
 (cd "$dest" && npm ci --no-audit --no-fund)
 echo "copy-to-workers: npm test"
 (cd "$dest" && npm test)
-echo "copy-to-workers: npm run build"
-(cd "$dest" && npm run build)
+echo "copy-to-workers: npm run build:dev"
+(cd "$dest" && npm run build:dev)
 
 # Step 5: run the Workers repo logs test.
 echo "copy-to-workers: node --test tests/worker-logs.test.mjs"
