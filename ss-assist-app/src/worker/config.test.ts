@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parse } from "smol-toml";
 import source from "../../wrangler.toml?raw";
+import apiSource from "../../wrangler.api.toml?raw";
 
 type Table = Record<string, unknown>;
 
@@ -45,34 +46,47 @@ function assertLogsEnabled(config: Table, environment?: string): void {
   }
 }
 
+// Slice 14 Phase 0: two Workers. wrangler.toml is the UI Worker. wrangler.api.toml is the API Worker.
+const CONFIGS = [
+  ["wrangler.toml", source],
+  ["wrangler.api.toml", apiSource],
+] as const;
+
 const config = parse(source) as Table;
 const env = table(config, "env") ?? {};
+const apiConfig = parse(apiSource) as Table;
+const apiEnv = table(apiConfig, "env") ?? {};
 
-describe("wrangler.toml logs", () => {
-  it("defines exactly the known environments, so each one gets the logs check", () => {
-    expect(Object.keys(env).sort()).toEqual([...ENVIRONMENTS].sort());
-  });
+for (const [file, text] of CONFIGS) {
+  const parsed = parse(text) as Table;
+  const environments = table(parsed, "env") ?? {};
 
-  // The Workers repo test reads only table headings. It rejects a dotted key
-  // or an inline table for the logs block.
-  it("writes the logs block under an [observability.logs] heading", () => {
-    expect(source).toMatch(/^\[observability\.logs\]\s*$/m);
-  });
-
-  it("enables logs in the default configuration", () => {
-    expect(() => assertLogsEnabled(config)).not.toThrow();
-  });
-
-  it("keeps persist true in the default logs block", () => {
-    expect(table(table(config, "observability") ?? {}, "logs")?.persist).toBe(true);
-  });
-
-  for (const environment of ENVIRONMENTS) {
-    it(`enables logs for ${environment}`, () => {
-      expect(() => assertLogsEnabled(config, environment)).not.toThrow();
+  describe(`${file} logs`, () => {
+    it("defines exactly the known environments, so each one gets the logs check", () => {
+      expect(Object.keys(environments).sort()).toEqual([...ENVIRONMENTS].sort());
     });
-  }
-});
+
+    // The Workers repo test reads only table headings. It rejects a dotted key
+    // or an inline table for the logs block.
+    it("writes the logs block under an [observability.logs] heading", () => {
+      expect(text).toMatch(/^\[observability\.logs\]\s*$/m);
+    });
+
+    it("enables logs in the default configuration", () => {
+      expect(() => assertLogsEnabled(parsed)).not.toThrow();
+    });
+
+    it("keeps persist true in the default logs block", () => {
+      expect(table(table(parsed, "observability") ?? {}, "logs")?.persist).toBe(true);
+    });
+
+    for (const environment of ENVIRONMENTS) {
+      it(`enables logs for ${environment}`, () => {
+        expect(() => assertLogsEnabled(parsed, environment)).not.toThrow();
+      });
+    }
+  });
+}
 
 describe("logs rule regression detection", () => {
   const baseline = "[observability.logs]\nenabled = true\ninvocation_logs = false\n";
@@ -99,10 +113,10 @@ describe("logs rule regression detection", () => {
   });
 });
 
-describe("wrangler.toml worker settings", () => {
+describe("wrangler.toml UI Worker settings", () => {
   it("names the Worker and its entry", () => {
     expect(config.name).toBe("ss-assist-ui");
-    expect(config.main).toBe("src/worker/index.ts");
+    expect(config.main).toBe("src/worker/ui.ts");
     expect(config.compatibility_date).toBe("2026-05-08");
   });
 
@@ -120,6 +134,12 @@ describe("wrangler.toml worker settings", () => {
     });
   });
 
+  // The UI Worker binds no key and no model. The API Worker makes each access decision and each model call.
+  it("binds no key and no AI at the top level", () => {
+    expect(config).not.toHaveProperty("secrets_store_secrets");
+    expect(config).not.toHaveProperty("ai");
+  });
+
   for (const environment of ENVIRONMENTS) {
     describe(environment, () => {
       const settings = table(env, environment) ?? {};
@@ -134,6 +154,57 @@ describe("wrangler.toml worker settings", () => {
           { pattern: `${host}/apps/assist`, zone_name: "schemeserve.com" },
           { pattern: `${host}/apps/assist/*`, zone_name: "schemeserve.com" },
         ]);
+      });
+
+      it("binds the API Worker of the same environment as API", () => {
+        expect(settings.services).toEqual([{ binding: "API", service: `ss-assist-api-${environment}` }]);
+      });
+
+      it("binds no key and no AI", () => {
+        expect(settings).not.toHaveProperty("secrets_store_secrets");
+        expect(settings).not.toHaveProperty("ai");
+      });
+
+      it("sets DEPLOYMENT_ENV only", () => {
+        expect(table(settings, "vars")).toEqual({ DEPLOYMENT_ENV: environment });
+      });
+    });
+  }
+});
+
+describe("wrangler.api.toml API Worker settings", () => {
+  it("names the Worker and its entry", () => {
+    expect(apiConfig.name).toBe("ss-assist-api");
+    expect(apiConfig.main).toBe("src/worker/index.ts");
+    expect(apiConfig.compatibility_date).toBe(config.compatibility_date);
+  });
+
+  // Only the UI Worker can call the API Worker, through the service binding.
+  it("disables workers.dev and preview URLs", () => {
+    expect(apiConfig.workers_dev).toBe(false);
+    expect(apiConfig.preview_urls).toBe(false);
+  });
+
+  it("has no route, no assets, and no service binding at the top level", () => {
+    for (const key of ["routes", "route", "assets", "services"]) expect(apiConfig, key).not.toHaveProperty(key);
+  });
+
+  for (const environment of ENVIRONMENTS) {
+    describe(environment, () => {
+      const settings = table(apiEnv, environment) ?? {};
+
+      it("has the environment name", () => {
+        expect(settings.name).toBe(`ss-assist-api-${environment}`);
+      });
+
+      it("has no route and no service binding", () => {
+        for (const key of ["routes", "route", "services"]) expect(settings, key).not.toHaveProperty(key);
+      });
+
+      it("keeps workers.dev and preview URLs off", () => {
+        for (const key of ["workers_dev", "preview_urls"]) {
+          if (key in settings) expect(settings[key], key).toBe(false);
+        }
       });
 
       it("binds Workers AI as AI", () => {
@@ -163,13 +234,20 @@ describe("wrangler.toml worker settings", () => {
 
 // Slice 2a Task 19: no id means Clarity is off. This task sets no id in any environment, so a deploy stays off until
 // Task 22. The local id is in the git-ignored .dev.vars only.
-describe("wrangler.toml Clarity", () => {
-  it("sets no CLARITY_PROJECT_ID at the top level or in any environment", () => {
-    const scopes: [string, Table][] = [["top level", config], ...ENVIRONMENTS.map((name): [string, Table] => [name, table(env, name) ?? {}])];
-    for (const [name, scope] of scopes) {
-      expect(scope, name).not.toHaveProperty("CLARITY_PROJECT_ID");
-      expect(table(scope, "vars") ?? {}, name).not.toHaveProperty("CLARITY_PROJECT_ID");
-    }
-    expect(source).not.toContain("CLARITY_PROJECT_ID");
+for (const [file, text] of CONFIGS) {
+  describe(`${file} Clarity`, () => {
+    it("sets no CLARITY_PROJECT_ID at the top level or in any environment", () => {
+      const parsed = parse(text) as Table;
+      const environments = table(parsed, "env") ?? {};
+      const scopes: [string, Table][] = [
+        ["top level", parsed],
+        ...ENVIRONMENTS.map((name): [string, Table] => [name, table(environments, name) ?? {}]),
+      ];
+      for (const [name, scope] of scopes) {
+        expect(scope, name).not.toHaveProperty("CLARITY_PROJECT_ID");
+        expect(table(scope, "vars") ?? {}, name).not.toHaveProperty("CLARITY_PROJECT_ID");
+      }
+      expect(text).not.toContain("CLARITY_PROJECT_ID");
+    });
   });
-});
+}

@@ -53,6 +53,10 @@ describe("devCommands", () => {
     expect(wrangler.command).toBe(bin("wrangler"));
     expect(wrangler.args).toEqual([
       "dev",
+      "--config",
+      "wrangler.toml",
+      "--config",
+      "wrangler.api.toml",
       "--env",
       "dev",
       "--infer-origin-from-routes=false",
@@ -80,6 +84,10 @@ describe("devCommands", () => {
     const [wrangler, vite] = devCommands({ token: null, baseEnv, root: ROOT, bin });
     expect(wrangler.args).toEqual([
       "dev",
+      "--config",
+      "wrangler.toml",
+      "--config",
+      "wrangler.api.toml",
       "--env",
       "dev",
       "--local",
@@ -92,6 +100,15 @@ describe("devCommands", () => {
     expect(wrangler.env).not.toHaveProperty("CLOUDFLARE_API_TOKEN");
     expect(wrangler.env).not.toHaveProperty("CLOUDFLARE_ACCOUNT_ID");
     expect(vite.env).not.toHaveProperty("CLOUDFLARE_API_TOKEN");
+  });
+
+  // Slice 14 Phase 0: one wrangler dev runs both Workers. The first config is the UI Worker, so it gets the port.
+  // The UI Worker reaches the API Worker through the service binding API, in the same process.
+  it("starts the UI config first and the API config second, on the given port", () => {
+    const [wrangler] = devCommands({ token: null, baseEnv, root: ROOT, bin, workerPort: 8888 });
+    const configs = wrangler.args.flatMap((arg, index) => (arg === "--config" ? [wrangler.args[index + 1]] : []));
+    expect(configs).toEqual(["wrangler.toml", "wrangler.api.toml"]);
+    expect(wrangler.args.slice(-2)).toEqual(["--port", "8888"]);
   });
 
   it("does not change the base environment", () => {

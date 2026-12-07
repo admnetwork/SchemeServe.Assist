@@ -125,6 +125,53 @@ describe("ui worker page gate", () => {
     expect(response.headers.get("Location")).toBe("/apps/assist/");
   });
 
+  // Moved from index.test.ts when the API entry stopped serving the static files (slice 14 Phase 0).
+  it.each(["/apps/assist", "/apps/assist/", "/apps/assist/index.html"])(
+    "renders the entry page at %s even when the asset headers mark it as a download",
+    async (path) => {
+      const { env } = fake("dev", session(200), async () =>
+        new Response("<!doctype html>", {
+          headers: { "Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="assist"' },
+        }),
+      );
+      const response = await worker.fetch(get(`${DEV}${path}`), env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+      expect(response.headers.has("Content-Disposition")).toBe(false);
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(await response.text()).toBe("<!doctype html>");
+    },
+  );
+
+  it("preserves the type and disposition of an asset that is not an entry page", async () => {
+    const { env } = fake("dev", session(200), async () =>
+      new Response("asset", {
+        headers: { "Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="sample.zip"' },
+      }),
+    );
+    const response = await worker.fetch(get(`${DEV}/apps/assist/assets/sample.zip`), env);
+    expect(response.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(response.headers.get("Content-Disposition")).toBe('attachment; filename="sample.zip"');
+  });
+
+  it("keeps a protocol-relative or absolute ASSETS redirect", async () => {
+    for (const location of ["//other.example/", "https://other.example/"]) {
+      const { env } = fake("dev", session(200), async () => new Response(null, { status: 307, headers: { Location: location } }));
+      const response = await worker.fetch(get(`${DEV}/apps/assist/x`), env);
+      expect(response.headers.get("Location")).toBe(location);
+    }
+  });
+
+  it("sets private, no-store and Vary: Cookie on HTML after a passed gate", async () => {
+    const { env } = fake();
+    for (const path of ["/apps/assist/", "/apps/assist/index.html", "/apps/assist/cases/1", "/apps/assist/assets/missing.js"]) {
+      const response = await worker.fetch(get(`${DEV}${path}`), env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(response.headers.get("Vary")).toContain("Cookie");
+    }
+  });
+
   it("limits connect-src to the API base of the environment", async () => {
     for (const [deployment, host] of [
       ["dev", "acme.dev.schemeserve.com"],
@@ -178,6 +225,25 @@ describe("ui worker denials", () => {
     expect(response.status).toBe(503);
     expect(await response.text()).toBe("SchemeServe Assist is not available now.");
     expect(assets).toEqual([]);
+  });
+
+  // A failed cancel of the session reply body must not stop the reply to the person.
+  it.each([
+    [200, 200, "<!doctype html>"],
+    [401, 401, "Sign in to SchemeServe first."],
+    [500, 503, "SchemeServe Assist is not available now."],
+  ] as const)("gives the intended reply when the cancel of a %i session body fails", async (status, expectedStatus, expectedText) => {
+    const { env } = fake("dev", async () => {
+      const body = new ReadableStream({
+        cancel() {
+          throw new Error("cancel failed");
+        },
+      });
+      return new Response(body, { status });
+    });
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect(response.status).toBe(expectedStatus);
+    expect(await response.text()).toBe(expectedText);
   });
 
   it("answers 503 with the unavailable text for another status from the session route", async () => {

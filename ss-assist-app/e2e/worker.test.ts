@@ -2,9 +2,8 @@ import { readFileSync } from "node:fs";
 import { parse } from "smol-toml";
 import { describe, expect, it } from "vitest";
 import { FakeAi, choicesReply } from "../test/fake-ai";
-import type { Env } from "../src/worker/index";
 import { NO_RECORDING } from "./refusing-ai";
-import worker from "./worker";
+import worker, { type E2eEnv } from "./worker";
 
 // The local e2e Worker (slice 5 Task 26). It wraps the real Worker entry and gives it an env.AI that refuses each model
 // call. It has no route, no deploy environment, no AI binding, and no secret.
@@ -18,7 +17,7 @@ const unusedStore = {
   },
 };
 
-function env(): Env {
+function env(): E2eEnv {
   const assets = { fetch: async () => new Response("<!doctype html><title>Assist</title>", { status: 200, headers: { "Content-Type": "text/html" } }) };
   return {
     ASSETS: assets,
@@ -44,6 +43,19 @@ describe("the e2e Worker", () => {
     const response = await worker.fetch(new Request(`${ORIGIN}/apps/assist/api/session`), env());
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ mode: "local" });
+  });
+
+  // Slice 14 Phase 0: the UI entry serves the page and sends each API path to the API entry, as the two Workers do.
+  it("serves the built page in local dev mode through the UI entry", async () => {
+    const response = await worker.fetch(new Request(`${ORIGIN}/apps/assist/`), env());
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("<title>Assist</title>");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
+  it("answers 404 for a path outside /apps/assist", async () => {
+    const response = await worker.fetch(new Request(`${ORIGIN}/elsewhere`), env());
+    expect(response.status).toBe(404);
   });
 
   it("refuses each model call, so an extract-facts request gets an error and no facts", async () => {
@@ -74,7 +86,8 @@ describe("the e2e Worker", () => {
 
 describe("e2e/wrangler.toml", () => {
   const config = parse(readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8")) as Record<string, unknown>;
-  const main = parse(readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8")) as Record<string, unknown>;
+  // The API Worker config holds the model (slice 14 Phase 0).
+  const main = parse(readFileSync(new URL("../wrangler.api.toml", import.meta.url), "utf8")) as Record<string, unknown>;
 
   it("is local only: no route, no deploy environment, no workers.dev URL, and no preview URL", () => {
     expect(config.main).toBe("worker.ts");
