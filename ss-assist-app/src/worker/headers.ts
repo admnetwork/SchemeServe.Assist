@@ -13,6 +13,8 @@ export const DENIED_TEXT = {
     "Your SchemeServe sign-in is limited. Set up two-factor sign-in in SchemeServe, sign in again, then reload this page.",
 } as const;
 
+export const UNAVAILABLE_TEXT = "SchemeServe Assist is not available now.";
+
 // connect-src holds 'self', the given API bases, and the storage account of each of those bases, once each. The
 // template export reads each file from the signed link that Core gives (slice 7 Task 13,
 // DocumentTemplatesApi/DAL/DocumentTemplateData.cs:81-85). Only the account of an allowed environment is allowed, never
@@ -105,5 +107,3 @@ export function assetPath(pathname: string): string | null {
 export function isApiPath(pathname: string): boolean {
   return pathname === API_PATH || pathname.startsWith(`${API_PATH}/`);
 }
-
-export const UNAVAILABLE_TEXT = "SchemeServe Assist is not available now.";

@@ -29,18 +29,23 @@ export interface UiEnv {
   CLARITY_PROJECT_ID?: string;
 }
 
-// The page gate. Send only the cookie of the request to the session route. Only a 200 lets the page through.
+// The page gate. Send only the Cookie and the Origin of the request to the session route. The access check refuses an
+// untrusted Origin, as for a page request today. Only a 200 lets the page through.
 // A 401 or a 403 gives the denial text of its error. Any other reply, or a failed call, gives the unavailable text.
 async function pageGate(request: Request, env: UiEnv, url: URL): Promise<Response | null> {
   const headers = new Headers();
-  const cookie = request.headers.get("Cookie");
-  if (cookie !== null) headers.set("Cookie", cookie);
+  for (const name of ["Cookie", "Origin"]) {
+    const value = request.headers.get(name);
+    if (value !== null) headers.set(name, value);
+  }
   let reply: Response;
   try {
     reply = await env.API.fetch(new Request(`${url.origin}${API_PATH}/session`, { method: "GET", headers }));
   } catch {
     return text(UNAVAILABLE_TEXT, 503);
   }
+  // Only a 403 needs the body. Cancel any other body so that the binding can release it.
+  if (reply.status !== 403) await reply.body?.cancel();
   if (reply.status === 200) return null;
   if (reply.status === 401) return text(DENIED_TEXT.unauthenticated, 401);
   if (reply.status === 403) {
