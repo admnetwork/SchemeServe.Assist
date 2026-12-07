@@ -1,0 +1,101 @@
+// The UI Worker entry (slice 14, Phase 0). It checks the host, gates each page on the session route of the API Worker,
+// forwards each API path to the API Worker, and serves the static files.
+// This Worker binds no key. The API Worker makes each access decision.
+
+import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
+import { isLocalDev } from "./access";
+import {
+  API_PATH,
+  DENIED_TEXT,
+  UNAVAILABLE_TEXT,
+  assetPath,
+  isApiPath,
+  isHashedAsset,
+  json,
+  text,
+  withPrivateCache,
+  withSecurityHeaders,
+} from "./headers";
+import { clarityProjectId } from "./routes/session";
+
+type Binding = { fetch(request: Request): Promise<Response> };
+
+export interface UiEnv {
+  // The service binding to the API Worker.
+  API: Binding;
+  ASSETS: Binding;
+  DEPLOYMENT_ENV: string;
+  // The Clarity project id. Absent means that Clarity is off.
+  CLARITY_PROJECT_ID?: string;
+}
+
+// The page gate. Send only the cookie of the request to the session route. Only a 200 lets the page through.
+// A 401 or a 403 gives the denial text of its error. Any other reply, or a failed call, gives the unavailable text.
+async function pageGate(request: Request, env: UiEnv, url: URL): Promise<Response | null> {
+  const headers = new Headers();
+  const cookie = request.headers.get("Cookie");
+  if (cookie !== null) headers.set("Cookie", cookie);
+  let reply: Response;
+  try {
+    reply = await env.API.fetch(new Request(`${url.origin}${API_PATH}/session`, { method: "GET", headers }));
+  } catch {
+    return text(UNAVAILABLE_TEXT, 503);
+  }
+  if (reply.status === 200) return null;
+  if (reply.status === 401) return text(DENIED_TEXT.unauthenticated, 401);
+  if (reply.status === 403) {
+    const error = await reply
+      .json()
+      .then((body) => (body as { error?: unknown } | null)?.error)
+      .catch(() => undefined);
+    return text(error === "limited-token" ? DENIED_TEXT["limited-token"] : DENIED_TEXT.forbidden, 403);
+  }
+  return text(UNAVAILABLE_TEXT, 503);
+}
+
+export default {
+  async fetch(request: Request, env: UiEnv): Promise<Response> {
+    const url = new URL(request.url);
+    const path = assetPath(url.pathname);
+    if (path === null) {
+      return withSecurityHeaders(text("Not found", 404), []);
+    }
+
+    // Local dev mode skips the host check and the page gate.
+    // The own-login panel picks the environment, so all four bases are allowed.
+    const local = isLocalDev(url, env);
+    let bases: readonly string[] = Object.values(ENVIRONMENTS).map((environment) => environment.base);
+    if (!local) {
+      const environment = environmentFromHostname(url.hostname);
+      if (environment === undefined || !isEnvironmentName(env.DEPLOYMENT_ENV) || environment !== env.DEPLOYMENT_ENV) {
+        return withSecurityHeaders(text("Not found", 404), []);
+      }
+      bases = [ENVIRONMENTS[environment].base];
+    }
+
+    // The API Worker checks the access and sets the headers of its reply. Give the reply back as it is.
+    if (isApiPath(url.pathname)) {
+      try {
+        return await env.API.fetch(request);
+      } catch {
+        return withSecurityHeaders(json({ error: "access_unavailable" }, 503), bases);
+      }
+    }
+
+    if (!local) {
+      const denied = await pageGate(request, env, url);
+      if (denied !== null) return withSecurityHeaders(denied, bases);
+    }
+
+    // Clarity hosts go in the policy only after a passed page gate, and only when the configuration gives an id.
+    const clarity = clarityProjectId(env.CLARITY_PROJECT_ID) !== undefined;
+    // ASSETS needs no cookie. Remove it so that the token goes nowhere past the gate.
+    url.pathname = path;
+    const headers = new Headers(request.headers);
+    headers.delete("Cookie");
+    const response = await env.ASSETS.fetch(new Request(url, { method: request.method, headers }));
+    // The two entry URLs and index.html serve the built HTML, not a download.
+    const serveAppShell = response.status === 200 && (path === "/" || path === "/index.html");
+    return withSecurityHeaders(withPrivateCache(response, isHashedAsset(path, response)), bases, serveAppShell, clarity);
+  },
+};
