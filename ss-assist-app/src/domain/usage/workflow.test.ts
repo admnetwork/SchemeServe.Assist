@@ -30,6 +30,7 @@ describe("workflowOfTask", () => {
     ["build-plan", "build"],
     ["build-page", "build"],
     ["echo", "echo"],
+    ["convert", "ingestion"],
   ] as const)("gives the task %s the workflow %s", (task, workflow) => {
     expect(workflowOfTask(task)).toBe(workflow);
   });

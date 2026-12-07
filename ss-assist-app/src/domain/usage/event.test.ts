@@ -97,14 +97,6 @@ function without(event: Record<string, unknown>, ...keys: string[]): Record<stri
 
 const bytesOf = (event: unknown) => new TextEncoder().encode(JSON.stringify(event)).length;
 
-// The event with a longer host, so that its JSON record has exactly the given number of bytes.
-// The host only is free enough to make a record this large. The extra part is "a." labels.
-function sized(event: Record<string, unknown>, bytes: number): Record<string, unknown> {
-  const extra = bytes - bytesOf(event);
-  const prefix = extra % 2 === 0 ? "a.".repeat(extra / 2) : `aa.${"a.".repeat((extra - 3) / 2)}`;
-  return { ...event, host: `${prefix}${event.host as string}` };
-}
-
 const accepts = (event: unknown) => expect(checkUsageEvent(event)).toEqual({ ok: true, event });
 const refuses = (event: unknown) => expect(checkUsageEvent(event).ok).toBe(false);
 
@@ -166,10 +158,27 @@ describe("checkUsageEvent: events that match the schema", () => {
     accepts({ ...modelCall(), siteId: 1, userId: 2147483647 });
   });
 
-  it("accepts a record of exactly 4 KiB", () => {
-    const event = sized(jobSummary(), USAGE_EVENT_MAX_BYTES);
-    expect(bytesOf(event)).toBe(USAGE_EVENT_MAX_BYTES);
+  it("accepts the longest host: labels of 63 characters, 253 characters in all", () => {
+    const label = "a".repeat(63);
+    const host = `${label}.${label}.${label}.${"a".repeat(61)}`;
+    expect(host.length).toBe(253);
+    accepts({ ...modelCall(), host });
+    accepts({ ...modelCall(), host: `${host}:65535` });
+  });
+
+  it("keeps the largest event that passes under 4 KiB", () => {
+    const label = "a".repeat(63);
+    const event = { ...modelCall(), host: `${label}.${label}.${label}.${"a".repeat(61)}:65535` };
     accepts(event);
+    expect(bytesOf(event)).toBeLessThan(USAGE_EVENT_MAX_BYTES);
+  });
+
+  it("accepts textChars in a conversion only, from 0 to 1,000,000,000", () => {
+    accepts({ ...conversion(), textChars: 0 });
+    accepts({ ...conversion(), textChars: USAGE_NUMBER_MAX });
+    for (const value of [-1, USAGE_NUMBER_MAX + 1, 1.5, "10", null]) refuses({ ...conversion(), textChars: value });
+    refuses({ ...modelCall(), textChars: 10 });
+    refuses({ ...jobSummary(), textChars: 10 });
   });
 });
 
@@ -267,10 +276,20 @@ describe("checkUsageEvent: events that do not match the schema", () => {
     for (const value of [-1, USAGE_NUMBER_MAX + 1, 0.5]) refuses({ ...jobSummary(), [key]: value });
   });
 
-  it("refuses a record over 4 KiB", () => {
-    const event = sized(jobSummary(), USAGE_EVENT_MAX_BYTES + 1);
+  it("refuses a record over 4 KiB before it checks the fields", () => {
+    const base = jobSummary();
+    const event = { ...base, pad: "" };
+    event.pad = "a".repeat(USAGE_EVENT_MAX_BYTES + 1 - bytesOf(event));
     expect(bytesOf(event)).toBe(USAGE_EVENT_MAX_BYTES + 1);
-    refuses(event);
+    expect(checkUsageEvent(event)).toEqual({ ok: false, field: "(size)" });
+  });
+
+  it("refuses a host label over 63 characters and a host over 253 characters", () => {
+    refuses({ ...modelCall(), host: `${"a".repeat(64)}.example.com` });
+    const label = "a".repeat(63);
+    const host = `${label}.${label}.${label}.${"a".repeat(62)}`;
+    expect(host.length).toBe(254);
+    refuses({ ...modelCall(), host });
   });
 
   it("never throws, and names only the field of the failure", () => {
