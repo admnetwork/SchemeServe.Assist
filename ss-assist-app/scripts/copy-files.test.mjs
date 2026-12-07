@@ -21,6 +21,25 @@ function hasRsync() {
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const copyFiles = join(scriptDir, "copy-files.sh");
 
+// The two Workers of Assist (slice 14, Phase 0). The copy must hold both configs and both entries.
+const WORKER_FILES = ["wrangler.toml", "wrangler.api.toml", "src/worker/ui.ts", "src/worker/index.ts"];
+
+const TRACKED = [
+  "package.json",
+  ...WORKER_FILES,
+  "scripts/copy-to-workers.sh",
+  "eval/worker.ts",
+  "eval/wrangler.toml",
+  "eval/e1/cases.json",
+  "e2e/worker.ts",
+  "e2e/wrangler.toml",
+  "e2e/corpus/presentation/submission.pdf",
+  "src/eval/kept.ts",
+  "pnpm-lock.yaml",
+  "dist/index.html",
+  "notes.local.md",
+];
+
 let root;
 let pkg;
 let dest;
@@ -41,40 +60,12 @@ beforeEach(() => {
   dest = join(root, "target", "workers", "ss-assist-app");
   mkdirSync(pkg, { recursive: true });
   git("init", "-q");
-  for (const path of [
-    "package.json",
-    "src/worker/index.ts",
-    "scripts/copy-to-workers.sh",
-    "eval/worker.ts",
-    "eval/wrangler.toml",
-    "eval/e1/cases.json",
-    "e2e/worker.ts",
-    "e2e/wrangler.toml",
-    "e2e/corpus/presentation/submission.pdf",
-    "src/eval/kept.ts",
-    "pnpm-lock.yaml",
-    "dist/index.html",
-    "notes.local.md",
-  ]) {
+  for (const path of TRACKED) {
     write(pkg, path);
   }
   write(pkg, "untracked.ts");
   // Force-add files that .gitignore would leave out, to prove the excludes are a second guard.
-  git("add", "-f", "--", ...[
-    "package.json",
-    "src/worker/index.ts",
-    "scripts/copy-to-workers.sh",
-    "eval/worker.ts",
-    "eval/wrangler.toml",
-    "eval/e1/cases.json",
-    "e2e/worker.ts",
-    "e2e/wrangler.toml",
-    "e2e/corpus/presentation/submission.pdf",
-    "src/eval/kept.ts",
-    "pnpm-lock.yaml",
-    "dist/index.html",
-    "notes.local.md",
-  ].map((path) => join("ss-assist-app", path)));
+  git("add", "-f", "--", ...TRACKED.map((path) => join("ss-assist-app", path)));
 });
 
 afterEach(() => {
@@ -83,6 +74,16 @@ afterEach(() => {
 
 function run() {
   execFileSync("bash", [copyFiles, pkg, dest], { stdio: "pipe" });
+}
+
+// Run the script and return its exit status and stderr, without a throw.
+function runStatus() {
+  try {
+    execFileSync("bash", [copyFiles, pkg, dest], { stdio: "pipe" });
+    return { status: 0, stderr: "" };
+  } catch (error) {
+    return { status: error.status, stderr: String(error.stderr) };
+  }
 }
 
 describe.skipIf(!hasRsync())("copy-files.sh", () => {
@@ -117,9 +118,54 @@ describe.skipIf(!hasRsync())("copy-files.sh", () => {
     expect(existsSync(join(dest, "src/worker/index.ts"))).toBe(true);
   });
 
+  it("copies both Wrangler configs and both Worker entries", () => {
+    run();
+    for (const path of WORKER_FILES) {
+      expect(existsSync(join(dest, path)), path).toBe(true);
+    }
+  });
+
+  for (const missing of WORKER_FILES) {
+    it(`refuses a package without ${missing}, and leaves the destination unchanged`, () => {
+      write(dest, "kept.txt");
+      git("rm", "-q", "--cached", "--", join("ss-assist-app", missing));
+      const { status, stderr } = runStatus();
+      expect(status).not.toBe(0);
+      expect(stderr).toContain(missing);
+      expect(existsSync(join(dest, "kept.txt"))).toBe(true);
+      expect(existsSync(join(dest, "package.json"))).toBe(false);
+    });
+  }
+
   it("is the copy step of copy-to-workers.sh", () => {
     const script = readFileSync(join(scriptDir, "copy-to-workers.sh"), "utf8");
     expect(script).toMatch(/bash "\$script_dir\/copy-files\.sh" "\$package_dir" "\$dest"/);
     expect(script).not.toMatch(/rsync/);
+  });
+});
+
+describe("copy-to-workers.sh", () => {
+  it("bundles both Wrangler configs in the copy with build:dev", () => {
+    const script = readFileSync(join(scriptDir, "copy-to-workers.sh"), "utf8");
+    expect(script).toMatch(/\(cd "\$dest" && npm run build:dev\)/);
+  });
+});
+
+describe("package.json build:dev", () => {
+  const pkgJson = JSON.parse(readFileSync(join(scriptDir, "..", "package.json"), "utf8"));
+  const buildDev = pkgJson.scripts["build:dev"];
+
+  it("dry-runs the UI Worker config", () => {
+    expect(buildDev).toMatch(/wrangler deploy --env dev --dry-run --outdir \.wrangler\/ci-dev(?![-\w])/);
+  });
+
+  it("dry-runs the API Worker config", () => {
+    expect(buildDev).toMatch(/wrangler deploy -c wrangler\.api\.toml --env dev --dry-run --outdir \.wrangler\/ci-dev-api/);
+  });
+
+  it("never deploys: each wrangler deploy has --dry-run", () => {
+    const deploys = buildDev.split("&&").filter((part) => part.includes("wrangler deploy"));
+    expect(deploys).toHaveLength(2);
+    for (const part of deploys) expect(part).toContain("--dry-run");
   });
 });
