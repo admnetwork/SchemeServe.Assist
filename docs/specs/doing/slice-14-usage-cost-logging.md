@@ -328,7 +328,7 @@ More fields of a `model-call` and of a `conversion`:
 | Field | Type | Note |
 |---|---|---|
 | `route` | `act` or `convert` | - |
-| `task` | One of the 10 act tasks, or `convert` | The body names it. It decides the code path, so the Worker knows it. |
+| `task` | One of the 10 act tasks, `echo`, or `convert` | The body names it. It decides the code path, so the Worker knows it. The echo task has no task in its body, and the adapter names it `echo`. |
 | `status` | The HTTP status of the reply of the route | - |
 | `model` | A model id of the rate table, or `toMarkdown` | - |
 | `effort` | `max`, `high`, `low`, or absent | The effort that the request set. |
@@ -339,10 +339,11 @@ More fields of a `model-call` and of a `conversion`:
 | `requestBytes`, `responseBytes` | Whole numbers | The bytes that the route read and wrote. |
 | `promptBytes` | Whole number | The UTF-8 bytes of the messages. It exists for a failed call too. |
 | `promptTokens`, `cachedPromptTokens`, `completionTokens`, `reasoningTokens` | Whole numbers or absent | From `usage` of the reply. Absent when the platform gave none. |
-| `neurons` | Number or absent | Code works it out from the tokens and the rate table. Absent for a model that the table does not have. |
+| `neurons` | Number or absent | Code works it out from the tokens and the rate table. The model of a call is always in the table, and a test checks each model that the Worker can call. Absent for a conversion, and when the platform gave no token count. |
 | `rates` | The date of the rate table, such as `2026-12-04` | So that a report can work out the neurons again. |
 | `submissionChars` | Whole number or absent | For `extract-facts` and `map-submission`. The Worker counts it. |
 | `fileBytes`, `fileKind` | Whole number and `docx`, `png`, or `jpeg`, or absent | For the convert route, and for the image of `read-page`. The Worker counts it. |
+| `textChars` | Whole number or absent | For a `conversion` only: the characters of the converted text. Absent when the Worker does not know them. |
 | `unitPages`, `facts` | Whole numbers or absent | For `map-submission`: the pages and the facts of the unit. |
 
 More fields of a `job-summary`:
@@ -704,7 +705,7 @@ Check by Nic: on dev, Assist opens and runs one ingestion as before. In the Clou
 1. `domain/usage/event.ts`: the `UsageEvent` type, the closed lists, and `checkUsageEvent`.
 2. `domain/usage/rates.ts`: the rate table with its source and date, and `neuronsOf`.
 3. The adapter reports each call to an observer: the model, the task, the effort, the outcome, the duration, the prompt bytes, and the tokens. It also reads `cached_tokens` and `reasoning_tokens` when the reply has them. A failed call reports too.
-4. The Clef reader keeps `output_tokens`. The convert route reports its call: the bytes, the characters of the text, the duration, the outcome, and `tokens` when the result has it.
+4. The Clef reader keeps `output_tokens`. The convert route reports its call: the bytes, the characters of the text in `textChars`, the duration, the outcome, and `tokens` when the result has it.
 5. `worker/usage/collector.ts`: one collector for each API request. The `api` function of `index.ts` makes it, and the routes fill it. The `fetch` handler takes `ctx`.
 6. `domain/usage/arden-record.ts`: the event to the `ArdenLogInput` body, by the table of [The Arden record](#the-arden-record).
 7. `worker/usage/signing.ts`: the signing key from the bound slots, and the System JWT. See [What Assist reuses](#what-assist-reuses), and item 1 of [What Assist changes](#what-assist-changes).
