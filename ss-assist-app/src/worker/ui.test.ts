@@ -1,0 +1,305 @@
+import { describe, expect, it } from "vitest";
+import worker, { type UiEnv } from "./ui";
+
+const BASES = {
+  dev: "https://api.dev.schemeserve.com",
+  labs: "https://api.labs.schemeserve.com",
+  beta: "https://api.beta.schemeserve.com",
+  live: "https://api.schemeserve.com",
+} as const;
+
+const FILES = {
+  dev: "https://schemeservedevuk.blob.core.windows.net",
+  labs: "https://schemeservelive.blob.core.windows.net",
+  beta: "https://schemeservebetauk.blob.core.windows.net",
+  live: "https://schemeservelive.blob.core.windows.net",
+} as const;
+
+function csp(connect: string): string {
+  return [
+    "default-src 'self'",
+    `connect-src ${connect}`,
+    "font-src 'self' https://frontend.schemeserve.com",
+    "style-src 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "form-action 'self'",
+  ].join("; ");
+}
+
+const CSP_DEV = csp(`'self' ${BASES.dev} ${FILES.dev}`);
+const CSP_LOCAL = csp(`'self' ${BASES.dev} ${BASES.labs} ${BASES.beta} ${BASES.live} ${FILES.dev} ${FILES.labs} ${FILES.beta}`);
+const CSP_NONE = csp("'self'");
+const CLARITY_HOSTS = "https://*.clarity.ms https://c.bing.com";
+
+const DEV = "https://acme.dev.schemeserve.com";
+const COOKIE = "ss_access=opaque-token-text";
+
+type Seen = { method: string; url: string; headers: Headers; body: string };
+
+type Fake = { env: UiEnv; api: Seen[]; assets: Seen[] };
+
+async function record(request: Request): Promise<Seen> {
+  return { method: request.method, url: request.url, headers: new Headers(request.headers), body: await request.text() };
+}
+
+function session(status: number, body: unknown = status === 200 ? { environment: "dev", accessGroup: "Administrators", userId: 42 } : {}): () => Promise<Response> {
+  return async () => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8" } });
+}
+
+function fake(
+  deployment = "dev",
+  apiReply: (request: Request) => Promise<Response> = session(200),
+  assetReply: (request: Request) => Promise<Response> = async () =>
+    new Response("<!doctype html>", { status: 200, headers: { "Content-Type": "text/html" } }),
+): Fake {
+  const api: Seen[] = [];
+  const assets: Seen[] = [];
+  const env: UiEnv = {
+    API: {
+      async fetch(request: Request): Promise<Response> {
+        api.push(await record(request.clone()));
+        return apiReply(request);
+      },
+    },
+    ASSETS: {
+      async fetch(request: Request): Promise<Response> {
+        assets.push(await record(request.clone()));
+        return assetReply(request);
+      },
+    },
+    DEPLOYMENT_ENV: deployment,
+  };
+  return { env, api, assets };
+}
+
+function get(url: string, cookie: string | null = COOKIE): Request {
+  const headers = new Headers();
+  if (cookie !== null) headers.set("Cookie", cookie);
+  return new Request(url, { headers });
+}
+
+describe("ui worker page gate", () => {
+  it("serves the asset with the security headers after a 200 from the session route", async () => {
+    const { env, api, assets } = fake();
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("<!doctype html>");
+    expect(response.headers.get("Content-Security-Policy")).toBe(CSP_DEV);
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(response.headers.get("Vary")).toContain("Cookie");
+    expect(api).toHaveLength(1);
+    expect(api[0].method).toBe("GET");
+    expect(api[0].url).toBe(`${DEV}/apps/assist/api/session`);
+    expect(api[0].headers.get("Cookie")).toBe(COOKIE);
+    expect(assets.map((seen) => new URL(seen.url).pathname)).toEqual(["/"]);
+  });
+
+  it("sends no Cookie header to ASSETS", async () => {
+    const { env, assets } = fake();
+    await worker.fetch(get(`${DEV}/apps/assist/assets/app.js`), env);
+    expect(assets).toHaveLength(1);
+    expect(assets[0].headers.get("Cookie")).toBeNull();
+  });
+
+  it("removes the /apps/assist prefix before the ASSETS lookup", async () => {
+    const { env, assets } = fake();
+    await worker.fetch(get(`${DEV}/apps/assist`), env);
+    await worker.fetch(get(`${DEV}/apps/assist/assets/app.js`), env);
+    expect(assets.map((seen) => new URL(seen.url).pathname)).toEqual(["/", "/assets/app.js"]);
+  });
+
+  it("lets a hashed file under /assets/ be cached privately", async () => {
+    const { env } = fake("dev", session(200), async () => new Response("js", { headers: { "Content-Type": "text/javascript" } }));
+    const response = await worker.fetch(get(`${DEV}/apps/assist/assets/app-1a2b.js`), env);
+    expect(response.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
+  });
+
+  it("adds the /apps/assist prefix to a root-relative ASSETS redirect", async () => {
+    const { env } = fake("dev", session(200), async () => new Response(null, { status: 307, headers: { Location: "/" } }));
+    const response = await worker.fetch(get(`${DEV}/apps/assist/index.html`), env);
+    expect(response.status).toBe(307);
+    expect(response.headers.get("Location")).toBe("/apps/assist/");
+  });
+
+  it("limits connect-src to the API base of the environment", async () => {
+    for (const [deployment, host] of [
+      ["dev", "acme.dev.schemeserve.com"],
+      ["labs", "acme.labs.schemeserve.com"],
+      ["beta", "acme.beta.schemeserve.com"],
+      ["live", "acme.schemeserve.com"],
+    ] as const) {
+      const { env } = fake(deployment);
+      const response = await worker.fetch(get(`https://${host}/apps/assist/`), env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Content-Security-Policy")).toBe(csp(`'self' ${BASES[deployment]} ${FILES[deployment]}`));
+    }
+  });
+
+  it("allows the Clarity hosts in the CSP of a page when the var holds an id", async () => {
+    const { env } = fake();
+    env.CLARITY_PROJECT_ID = "abc123XYZ";
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    const policy = response.headers.get("Content-Security-Policy") ?? "";
+    expect(policy).toContain(`script-src 'self' ${CLARITY_HOSTS}`);
+    expect(policy).toContain(`connect-src 'self' ${BASES.dev} ${FILES.dev} ${CLARITY_HOSTS}`);
+  });
+});
+
+describe("ui worker denials", () => {
+  it.each([
+    [401, { error: "unauthenticated" }, "Sign in to SchemeServe first."],
+    [403, { error: "forbidden" }, "You do not have access to SchemeServe Assist."],
+    [
+      403,
+      { error: "limited-token" },
+      "Your SchemeServe sign-in is limited. Set up two-factor sign-in in SchemeServe, sign in again, then reload this page.",
+    ],
+    [503, { error: "access_unavailable" }, "SchemeServe Assist is not available now."],
+  ] as const)("answers %i with the denial text for %j and serves no asset", async (status, body, expected) => {
+    const { env, assets } = fake("dev", session(status, body));
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect(response.status).toBe(status);
+    expect(await response.text()).toBe(expected);
+    expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("Content-Security-Policy")).toBe(CSP_DEV);
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(assets).toEqual([]);
+  });
+
+  it("answers 503 with the unavailable text when the API call throws", async () => {
+    const { env, assets } = fake("dev", async () => {
+      throw new Error("binding failed");
+    });
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe("SchemeServe Assist is not available now.");
+    expect(assets).toEqual([]);
+  });
+
+  it("answers 503 with the unavailable text for another status from the session route", async () => {
+    const { env, assets } = fake("dev", session(500, { error: "internal" }));
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe("SchemeServe Assist is not available now.");
+    expect(assets).toEqual([]);
+  });
+
+  it("answers 401 with the sign-in text when no cookie is sent", async () => {
+    const { env, api, assets } = fake("dev", session(401, { error: "unauthenticated" }));
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`, null), env);
+    expect(response.status).toBe(401);
+    expect(await response.text()).toBe("Sign in to SchemeServe first.");
+    expect(api[0].headers.get("Cookie")).toBeNull();
+    expect(assets).toEqual([]);
+  });
+});
+
+describe("ui worker API forward", () => {
+  it("sends an API request to API with its method, headers, and body as sent", async () => {
+    const { env, api, assets } = fake("dev", async () => new Response("{}", { status: 200 }));
+    const request = new Request(`${DEV}/apps/assist/api/act`, {
+      method: "POST",
+      headers: { Cookie: COOKIE, Origin: DEV, "Content-Type": "application/json", "X-Assist-Job": "job-1" },
+      body: JSON.stringify({ task: "scheme-edit", text: "abc" }),
+    });
+    await worker.fetch(request, env);
+    expect(api).toHaveLength(1);
+    expect(api[0].method).toBe("POST");
+    expect(api[0].url).toBe(`${DEV}/apps/assist/api/act`);
+    expect(api[0].headers.get("Cookie")).toBe(COOKIE);
+    expect(api[0].headers.get("Origin")).toBe(DEV);
+    expect(api[0].headers.get("Content-Type")).toBe("application/json");
+    expect(api[0].headers.get("X-Assist-Job")).toBe("job-1");
+    expect(api[0].body).toBe(JSON.stringify({ task: "scheme-edit", text: "abc" }));
+    expect(assets).toEqual([]);
+  });
+
+  it("gives back the reply as the API Worker gave it", async () => {
+    const { env } = fake("dev", async () =>
+      new Response('{"error":"forbidden"}', { status: 403, headers: { "Content-Type": "application/json", "X-From-Api": "yes" } }),
+    );
+    const response = await worker.fetch(get(`${DEV}/apps/assist/api/session`), env);
+    expect(response.status).toBe(403);
+    expect(response.headers.get("X-From-Api")).toBe("yes");
+    expect(response.headers.get("Content-Type")).toBe("application/json");
+    expect(await response.text()).toBe('{"error":"forbidden"}');
+  });
+
+  it("forwards the bare API path and every path under it", async () => {
+    const { env, api } = fake("dev", async () => new Response("{}"));
+    for (const path of ["/apps/assist/api", "/apps/assist/api/", "/apps/assist/api/convert"]) {
+      await worker.fetch(get(`${DEV}${path}`), env);
+    }
+    expect(api.map((seen) => new URL(seen.url).pathname)).toEqual(["/apps/assist/api", "/apps/assist/api/", "/apps/assist/api/convert"]);
+  });
+
+  it("answers 503 JSON when the API call throws for an API path", async () => {
+    const { env } = fake("dev", async () => {
+      throw new Error("binding failed");
+    });
+    const response = await worker.fetch(get(`${DEV}/apps/assist/api/session`), env);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "access_unavailable" });
+  });
+});
+
+describe("ui worker host check", () => {
+  it("answers 404 for a host of another environment and calls neither binding", async () => {
+    for (const [deployment, url] of [
+      ["dev", "https://acme.labs.schemeserve.com/apps/assist/"],
+      ["labs", "https://acme.dev.schemeserve.com/apps/assist/"],
+      ["live", "https://acme.beta.schemeserve.com/apps/assist/"],
+      ["dev", "https://assist.example.com/apps/assist/"],
+      ["dev", "https://acme.labs.schemeserve.com/apps/assist/api/session"],
+    ] as const) {
+      const { env, api, assets } = fake(deployment);
+      const response = await worker.fetch(get(url), env);
+      expect(response.status).toBe(404);
+      expect(response.headers.get("Content-Security-Policy")).toBe(CSP_NONE);
+      expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(api).toEqual([]);
+      expect(assets).toEqual([]);
+    }
+  });
+
+  it("answers 404 for a path outside /apps/assist", async () => {
+    const { env, api, assets } = fake();
+    const response = await worker.fetch(get(`${DEV}/apps/assistant`), env);
+    expect(response.status).toBe(404);
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(api).toEqual([]);
+    expect(assets).toEqual([]);
+  });
+});
+
+describe("ui worker local dev mode", () => {
+  it("skips the page gate for dev over HTTP on loopback", async () => {
+    for (const host of ["localhost:5173", "127.0.0.1:8787", "[::1]:5173"]) {
+      const { env, api, assets } = fake("dev", session(401, { error: "unauthenticated" }));
+      const response = await worker.fetch(get(`http://${host}/apps/assist/`, null), env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Content-Security-Policy")).toBe(CSP_LOCAL);
+      expect(api).toEqual([]);
+      expect(assets.map((seen) => new URL(seen.url).pathname)).toEqual(["/"]);
+    }
+  });
+
+  it("still forwards an API path to API in local dev mode", async () => {
+    const { env, api } = fake("dev", async () => new Response('{"mode":"local"}'));
+    const response = await worker.fetch(get("http://localhost:5173/apps/assist/api/session", null), env);
+    expect(await response.text()).toBe('{"mode":"local"}');
+    expect(api).toHaveLength(1);
+  });
+
+  it("still checks the host for labs on loopback", async () => {
+    const { env, api, assets } = fake("labs");
+    const response = await worker.fetch(get("http://localhost:5173/apps/assist/", null), env);
+    expect(response.status).toBe(404);
+    expect(api).toEqual([]);
+    expect(assets).toEqual([]);
+  });
+});
