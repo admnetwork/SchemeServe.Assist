@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { ACT_TASKS, WORKFLOWS } from "./event";
+import { workflowOfTask } from "./workflow";
+
+describe("workflowOfTask", () => {
+  it("covers exactly the 10 act tasks of the act route", () => {
+    expect([...ACT_TASKS].sort()).toEqual([
+      "build-page",
+      "build-plan",
+      "case-request",
+      "case-status",
+      "choose-option",
+      "extract-facts",
+      "map-submission",
+      "read-page",
+      "rules-request",
+      "scheme-edit",
+    ]);
+  });
+
+  it.each([
+    ["scheme-edit", "scheme-edit"],
+    ["rules-request", "rules"],
+    ["case-request", "case"],
+    ["case-status", "case"],
+    ["extract-facts", "ingestion"],
+    ["map-submission", "ingestion"],
+    ["choose-option", "ingestion"],
+    ["read-page", "ingestion"],
+    ["build-plan", "build"],
+    ["build-page", "build"],
+    ["echo", "echo"],
+  ] as const)("gives the task %s the workflow %s", (task, workflow) => {
+    expect(workflowOfTask(task)).toBe(workflow);
+  });
+
+  it("gives each act task a workflow of the closed list", () => {
+    for (const task of ACT_TASKS) expect(WORKFLOWS).toContain(workflowOfTask(task));
+  });
+});
