@@ -60,6 +60,8 @@ The plan adds no architecture decision. The spec holds each one:
 
 #### Task 1: The UI Worker entry
 
+Status: done. Merged to `main` on 2026-12-07. The page gate sends the `Cookie` and the `Origin` of the page request, and no other header, so the access check still refuses an untrusted `Origin`.
+
 **Description:** Spec [Phase 0](slice-14-usage-cost-logging.md#phase-0-split-the-worker), step 1. Add `src/worker/ui.ts`. It checks the host, sends the page gate to `GET /apps/assist/api/session` through the `API` binding, forwards `/apps/assist/api/*` to `API`, and serves `ASSETS`. Move the security header code to a module that both entries import.
 
 **Acceptance criteria:**
