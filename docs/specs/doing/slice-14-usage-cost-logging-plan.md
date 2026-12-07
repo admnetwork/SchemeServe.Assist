@@ -83,6 +83,8 @@ Status: done. Merged to `main` on 2026-12-07. The page gate sends the `Cookie` a
 
 #### Task 2: The two Wrangler configs and local dev
 
+Status: done. Merged to `main` on 2026-12-07. One `wrangler dev` process runs both Workers. The e2e Worker runs the UI entry in front of the API entry. Task 3 must add the dry run of `wrangler.api.toml` to `build:dev`. The Workers repo check `tests/worker-logs.test.mjs` must also read `wrangler.api.toml`.
+
 **Description:** Spec Phase 0, steps 2 to 5. `src/worker/index.ts` serves the API paths only. Add `wrangler.api.toml`. Move `AI` and the Secrets Store bindings to it. `wrangler.toml` points at `ui.ts` and adds the service binding `API`. `scripts/dev.mjs` starts `wrangler dev` with both configs.
 
 **Acceptance criteria:**

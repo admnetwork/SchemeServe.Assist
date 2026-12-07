@@ -1269,7 +1269,7 @@
  },
  "task:slice-14-usage-cost-logging-plan.md#2": {
   "cardId": "fe791ae3127f7ca366cb6f33",
-  "column": null,
+  "column": "done",
   "deps": [
    "task:slice-14-usage-cost-logging-plan.md#1"
   ],
