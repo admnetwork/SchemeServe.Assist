@@ -134,6 +134,8 @@ Status: done. Merged to `main` on 2026-12-07. The page gate sends the `Cookie` a
 
 #### Task 4: The usage event and the rate table
 
+Status: done. Merged to `main` on 2026-12-07. A conversion event has the optional field `textChars`. A test checks that each model the Worker can call is in the rate table, so a model call never fails the check for its model. `checkUsageEvent` never throws.
+
 **Description:** Spec phase A, steps 1 and 2, and phase B, step 2. Add `domain/usage/event.ts`, `domain/usage/rates.ts`, and `domain/usage/workflow.ts`, by [The usage event](slice-14-usage-cost-logging.md#the-usage-event).
 
 **Acceptance criteria:**
