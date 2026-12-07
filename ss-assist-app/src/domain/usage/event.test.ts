@@ -166,11 +166,30 @@ describe("checkUsageEvent: events that match the schema", () => {
     accepts({ ...modelCall(), host: `${host}:65535` });
   });
 
-  it("keeps the largest event that passes under 4 KiB", () => {
+  // A record of exactly 4 KiB is not reachable through valid fields: the largest model call is far below the limit.
+  // So the 4 KiB check only guards against a schema change that makes an event larger.
+  it("keeps the largest model call under 4 KiB", () => {
     const label = "a".repeat(63);
-    const event = { ...modelCall(), host: `${label}.${label}.${label}.${"a".repeat(61)}:65535` };
-    accepts(event);
-    expect(bytesOf(event)).toBeLessThan(USAGE_EVENT_MAX_BYTES);
+    const largest: Record<string, unknown> = {
+      ...modelCall(),
+      environment: "labs",
+      siteId: 2147483647,
+      userId: 2147483647,
+      host: `${label}.${label}.${label}.${"a".repeat(61)}:65535`,
+      workflow: "scheme-edit",
+      browserInputKind: "quote-request",
+      task: "map-submission",
+      status: 599,
+      model: "@cf/meta/llama-4-scout-17b-16e-instruct",
+      outcome: "rate-limited",
+      neurons: 999999999.9999999,
+      fileKind: "jpeg",
+    };
+    for (const [key, value] of Object.entries(largest))
+      if (typeof value === "number" && key !== "v" && key !== "siteId" && key !== "userId" && key !== "status" && key !== "neurons")
+        largest[key] = USAGE_NUMBER_MAX;
+    accepts(largest);
+    expect(bytesOf(largest)).toBeLessThan(USAGE_EVENT_MAX_BYTES);
   });
 
   it("accepts textChars in a conversion only, from 0 to 1,000,000,000", () => {
@@ -276,12 +295,29 @@ describe("checkUsageEvent: events that do not match the schema", () => {
     for (const value of [-1, USAGE_NUMBER_MAX + 1, 0.5]) refuses({ ...jobSummary(), [key]: value });
   });
 
-  it("refuses a record over 4 KiB before it checks the fields", () => {
+  it("checks the fields before the size, so a record over 4 KiB with an extra key fails on the key", () => {
     const base = jobSummary();
     const event = { ...base, pad: "" };
     event.pad = "a".repeat(USAGE_EVENT_MAX_BYTES + 1 - bytesOf(event));
     expect(bytesOf(event)).toBe(USAGE_EVENT_MAX_BYTES + 1);
-    expect(checkUsageEvent(event)).toEqual({ ok: false, field: "(size)" });
+    expect(checkUsageEvent(event)).toEqual({ ok: false, field: "(extra)" });
+  });
+
+  it("refuses a BigInt value, a record that refers to itself, and a getter that throws, and does not throw", () => {
+    const withBigInt = { ...jobSummary(), n: 1n };
+    expect(() => checkUsageEvent(withBigInt)).not.toThrow();
+    expect(checkUsageEvent(withBigInt).ok).toBe(false);
+    expect(checkUsageEvent({ ...jobSummary(), browserMs: 1n }).ok).toBe(false);
+
+    const looped: Record<string, unknown> = jobSummary();
+    looped.self = looped;
+    expect(() => checkUsageEvent(looped)).not.toThrow();
+    expect(checkUsageEvent(looped).ok).toBe(false);
+
+    const getter = jobSummary();
+    Object.defineProperty(getter, "browserMs", { enumerable: true, get: () => { throw new Error("no"); } });
+    expect(() => checkUsageEvent(getter)).not.toThrow();
+    expect(checkUsageEvent(getter).ok).toBe(false);
   });
 
   it("refuses a host label over 63 characters and a host over 253 characters", () => {
