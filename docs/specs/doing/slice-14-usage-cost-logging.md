@@ -686,7 +686,7 @@ The UI Worker forwards the API paths through the service binding, for three reas
 - The API Worker has no public route. Only the UI Worker can call it.
 - Workflows gives its API a public route, because callers outside its UI use it. The Assist API has no such caller.
 
-The page gate stays on the server. Before the UI Worker serves a page, it sends the request's cookie to `GET /apps/assist/api/session` through `API`. It serves the page only on a 200. On any other reply, it serves the denial text of today's Worker. The UI Worker binds no key, so the API Worker makes each access decision.
+The page gate stays on the server. Before the UI Worker serves a page, it sends the request's `Cookie` and `Origin` headers to `GET /apps/assist/api/session` through `API`. It sends no other header. The access check refuses an untrusted `Origin`, as it does today (`src/worker/access.ts:143`). It serves the page only on a 200. On any other reply, it serves the denial text of today's Worker. The UI Worker binds no key, so the API Worker makes each access decision.
 
 1. `src/worker/ui.ts`: the host check, the page gate, the forward, and the assets. It shares the security header code with the API entry.
 2. `src/worker/index.ts` drops `ASSETS` and serves the API paths only.
