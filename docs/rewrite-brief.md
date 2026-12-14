@@ -368,6 +368,7 @@ On 2026-11-27 Nic also made slice 7 the scheme export and import, and cut slices
 On 2026-12-03 Nic dropped slice 9 because of the auth and security issues of a read from a second environment. The bundle compare is part of slice 11. The numbers of the later slices stay.
 On 2026-12-03 Nic added slice 2a for the feedback of the first user who is not an AdmSuperUser.
 On 2026-12-04 Nic added slice 14, usage and cost logging, for the CTO's request. It gates the deploy to labs and beta, so its work comes before that deploy. The number gives no order.
+On 2026-12-14 Nic added slice 15, the system id change, because scheme builders change system ids often.
 Each slice ends with a feature that Nic can use in the UI on dev.
 Scheme work and case work alternate, so the product joins up early.
 
@@ -388,6 +389,7 @@ Scheme work and case work alternate, so the product joins up early.
 | 12. Gaps and rating | Close gaps on top of slices 7 to 11. The rating generator: rating drafts from Core's rating model, with real ratings as examples, a check by Core's convert route, and a draft rating written after Confirm. See [the stub](specs/idea/slice-12-rating-generator.md). | Composition of earlier slices. Core and database access make the rating draft much better than the experiment's CSV draft. |
 | 13. The rest | Synthetic submissions, voice, action routing. The "Get quote" link after Publish, from the Mono editor review, moved here from the old slice 5. | Isolated. Buttons are enough until then. |
 | 14. Usage and cost logging | One usage event for each model call and each job: tokens, neurons, duration, outcome, site, user, job, workflow, and input size. The Worker writes each event to Arden through the logs sink, with its own System token. Core counts the SchemeServe calls of a job by the job's correlation id. An AdmSuperUser-only usage page in Assist reads Arden and gives the cost for each site, workflow, and job, with a CSV export. See [the spec](specs/doing/slice-14-usage-cost-logging.md). | The CTO blocks the deploy to labs and beta until SchemeServe can monitor the usage cost. Nic added it on 2026-12-04. It comes before the labs deploy. |
+| 15. System id change | Change the system ids of questions and columns. One proposal updates each reference in the set, the rules, the ratings, the rates, the email templates, and the endorsements. A failed write continues from the failed step. See [the spec](specs/idea/slice-15-system-id-change.md). | Scheme builders do this often, during the build and on schemes in use. Nic added it on 2026-12-14. |
 | Maybe. Page and risk group edit modes | Edit pages and risk groups in place, as the Mono question set editor does. See [Question Set Editor Review](question-set-editor-review.md). | Only if time allows. Nic's choice on 2026-11-26. |
 
 ## Open decisions
