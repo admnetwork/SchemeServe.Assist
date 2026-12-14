@@ -1,0 +1,283 @@
+---
+cardLabel: S15
+type: Guide
+title: "Plan: Slice 15, system id change"
+description: Ordered tasks with acceptance criteria and checkpoints for slice 15. First the change inside the question set, with a block on each outside reference. Then the outside references, one place at a time. Then the write in steps, with resume, and Publish for a scheme in use.
+tags: [plan, slice-15, question-set, system-id, rules, ratings]
+timestamp: 2026-12-14T00:00:00Z
+---
+
+# Plan: Slice 15, system id change
+
+Status: draft for Nic, 2026-12-14.
+Spec: [Slice 15, system id change](slice-15-system-id-change.md). The plan of record is this file. `/build` reads it directly.
+
+All commands run in `ss-assist-app/` under Node 22. Each task ends with `pnpm test` and `pnpm build` passing.
+The spec holds the design. A task cites the spec and does not restate it. Read the cited section before you start a task.
+
+## Overview
+
+Slice 15 builds in three phases. Each phase ends with a feature that Nic can use in the UI on dev.
+
+1. **Phase A, the change inside the set.** Tasks 1 to 5. Assist proposes a system id change and updates the references inside the question set. Assist finds each reference outside the set and blocks sign-off when one exists. So no task leaves a scheme broken.
+2. **Phase B, the references outside the set.** Tasks 6 to 11. Each task removes the block for one place: rules, ratings, endorsements and email templates. Rates and DOCX templates get their final check or warning.
+3. **Phase C, the write.** Tasks 12 to 14. The write keeps its steps in browser storage and continues from a failed step. A scheme in use publishes in the same write.
+
+## Facts found while planning
+
+The interview of 2026-12-14 and a Core read closed the open questions of the spec.
+
+| Fact | Source |
+|---|---|
+| `POST /rates` and `PATCH /rates/{id}` are `ServiceAuthorise`. `Administrators` can only read `/rates`. Only Publish writes a rate, as a service call. So the person's token cannot copy a rate. | `RatesApi/Controllers/RatesController.cs:73`, `:91`, `BaseApi/PermissionsJson/Administrators.json:1129-1146`, `QuestionSetsApi/DAL/QuestionSetsData.cs:593-807` |
+| `POST /ratings` makes a new rating, then removes the previous rating of the same scheme, insurer, and risk group. No old version stays. | `RatingsApi/BLL/RatingsService.cs:31-60` |
+| `Administrators` has create and read on `/ratings`, and read and remove on `/ratings/{id}`. | `Administrators.json:1151-1200` |
+| The rating check reads the last saved set. Quotes read the published set. | `RatingsService.cs:84` |
+| `PATCH /rules/{id}` writes the existing parameters. It never writes the rule row (Core issue R2). A system id change needs parameter values only. | `docs/specs/doing/slice-10-copy-gaps.md:102` |
+| The scheme record has `Disabled`. The scheme settings show it as hidden or visible. | `SchemesApi/Models/Schemes/Scheme.cs:46` |
+| The email template route is `emails/templates`, with `PATCH /emails/templates/{id}` and `UpdateAuthorise`. | `EmailsApi/Controllers/EmailTemplatesController.cs:18`, `:131` |
+| Scheme 14709 on labs has no email template. Its 134 endorsements name no system id. Their only bracket tokens are fill-in text, such as `[Amount]`. The endorsement body is HTML. | ss-query run `20261214T215821-05bf91`, approved by Nic on 2026-12-14 |
+
+Nic's answers of 2026-12-14:
+
+| Topic | Decision |
+|---|---|
+| Rates | Assist allows a change of a question whose rate is the default. A rate that is not the default blocks sign-off, with the question and the rate named. A Core request asks Publish to carry the rates to the new name. Until then, builders change the ratings file and upload it by hand. |
+| In use | `Disabled` false (visible) means in use. The write then runs set save, Publish, rules, and ratings in one go. `Disabled` true (hidden) means Publish stays a separate step, as in slice 2. |
+| Tokens | Email templates and endorsements use the formula token forms. The finder matches `[`, an exact system id of the set with an optional known suffix, and `]`. A fill-in token such as `[Amount]` is not a system id, so the finder ignores it. |
+
+## Architecture decisions
+
+- **Block first, then remove each block.** Phase A finds every outside reference and blocks sign-off. Each Phase B task removes the block for one place. Each merge leaves a safe product.
+- **One reference finder.** One pure function returns every reference to each old name, by place, with its record id and its field. The proposal, the checks, the write, and the read-back all use it.
+- **Code changes names, never the model.** The model can only give `change-system-id` with a new name. Code computes every reference change.
+- **The write is a list of steps.** Each step names its API, its records, and its read-back. A step reads its records before it writes and skips a record that already has the new names. So a step can run a second time.
+
+## Tasks
+
+### Phase A: the change inside the set
+
+#### Task 1: The op and its checks
+
+**Description:** Add the op `change-system-id` to the change schema and to `checkOneChange`. It names a question `formName`, an optional `column`, and `newName`. Add the checks of the spec, "Checks before the proposal is ready". Add the block on `IPT` and `PolicyFee`.
+
+**Acceptance criteria:**
+- [ ] A change of an unknown system id is a blocking issue.
+- [ ] A change to a reserved name, to a name with whitespace, or to a name that exists is a blocking issue.
+- [ ] A new name that differs only in case from another name of the set is a blocking issue. Two changes to the same new name are a blocking issue.
+- [ ] A change of `IPT` or `PolicyFee`, and a change to either name, is a blocking issue.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** None.
+**Files likely touched:** `src/domain/change/one-change-schema.ts`, `src/domain/change/one-change.ts`, `src/domain/question-set/names.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 2: The apply and the references inside the set
+
+**Description:** Apply the op to the set: the question `formName` or the column `formName`. Change each reference inside the set: `TargetQuestion`, `TestQuestionName`, `CoverSourceColumnName`, `PercentageOf`, and each derived name. Build on the reference search of `remove-effects.ts`. The diff and the read-back show each change.
+
+**Acceptance criteria:**
+- [ ] A change of a question with columns changes the derived names of each column.
+- [ ] After the apply, no reference inside the set names an old name.
+- [ ] The read-back compares the saved set with the proposal for each new name and each reference.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 1.
+**Files likely touched:** `src/domain/change/apply.ts`, `src/domain/change/remove-effects.ts`, `src/domain/change/diff.ts`, `src/domain/change/read-back.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 3: The reference finder and the blocks
+
+**Description:** Read the rules, the ratings, the rates, the endorsements, the email templates, and the document templates of the scheme. Find each reference to each old name. Show the references in the proposal, by place, with a count. In this phase, each reference outside the set is a blocking issue that says which slice 15 task removes it.
+
+**Acceptance criteria:**
+- [ ] The finder finds each name form of the spec table, with synthetic data.
+- [ ] A fill-in token such as `[Amount]` is not a reference.
+- [ ] A proposal with an outside reference cannot be signed off. A proposal with none can.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 2.
+**Files likely touched:** `src/domain/change/system-id-references.ts` (new), the scheme reads in `src/ui/`, tests.
+**Estimated scope:** M.
+
+#### Task 4: The list reader
+
+**Description:** Code reads the items `<SystemId> - <old> => <new>` of a request, on one line or many. See the spec, "The list reader". The items give `change-system-id` changes with no model call. A request with only items makes no model call.
+
+**Acceptance criteria:**
+- [ ] Nic's request of 2026-12-14, on one line, gives one change for each item, with synthetic names in the test.
+- [ ] `<old>` missing or found twice is a blocking issue for that item. `<old>` equal to `<new>` gives a note and no change.
+- [ ] A request with only items shows the proposal with no model time.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 1.
+**Files likely touched:** `src/domain/change/system-id-list.ts` (new), the scheme edit send path, tests.
+**Estimated scope:** M.
+
+#### Task 5: The model path and the mixed request
+
+**Description:** Add a prompt rule: a request to change a system id gives `change-system-id`, never `duplicate`. For a mixed request, the model gets the other words, with the item changes in its context. One proposal holds both. Run E1 again, because the prompt hash changes.
+
+**Acceptance criteria:**
+- [ ] A request in words such as "change system id X to Y" gives `change-system-id`.
+- [ ] A mixed request gives one proposal with the item changes first.
+- [ ] E1 shows no drop from its last result.
+
+**Verification:** `pnpm test`, `pnpm build`, E1 (see `docs/model-results.md`).
+**Dependencies:** Tasks 3 and 4.
+**Files likely touched:** `src/worker/prompts/one-change.ts`, `eval/prompt.test.ts`, `docs/model-results.md`.
+**Estimated scope:** S.
+
+#### Checkpoint A
+
+- [ ] All tests pass. The build succeeds.
+- [ ] On a hidden scheme on dev with no outside reference, Nic changes system ids with a list and with words. Each change and each set reference shows. Save and Publish work.
+- [ ] On a scheme with an outside reference, Assist blocks sign-off and names each reference.
+
+### Phase B: the references outside the set
+
+#### Task 6: The write steps and the rules
+
+**Description:** Make the write a list of steps, as in "Architecture decisions". Add the rules step: change the name parameters and the formula tokens through the parser. Add `PATCH /rules/{id}` to the write allowlist. Remove the rules block.
+
+**Acceptance criteria:**
+- [ ] Each rule reference changes, and each rule reads back with the new names.
+- [ ] A formula that the parser refuses stays a blocking issue.
+- [ ] `PATCH /rules/{id}` stays refused on live.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: a rule that tests a changed question still runs in the rules view.
+**Dependencies:** Checkpoint A.
+**Files likely touched:** `src/domain/change/write-steps.ts` (new), `src/domain/bundle/question-map.ts`, `src/domain/formula/`, `src/client/allowlist.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 7: The rating body
+
+**Description:** Find the body of `POST /ratings` (contract question 28). Read the Core create path and its input model. If the code does not answer it, write one probe for Nic to run on dev. Record the answer in `docs/core-contract-questions.md`.
+
+**Acceptance criteria:**
+- [ ] Question 28 has an answer with a file and a line, or a probe result.
+- [ ] The answer says how a rating read gives a body that a post accepts.
+
+**Verification:** a doc review by Nic.
+**Dependencies:** None.
+**Files likely touched:** `docs/core-contract-questions.md`.
+**Estimated scope:** S.
+
+#### Task 8: The ratings step
+
+**Description:** Change the row `Parameter` and `Name` and the `[Name]` placeholders of each rating that names an old name. Post the rating after the set save. Add `POST /ratings/` to the write allowlist. Remove the ratings block.
+
+**Acceptance criteria:**
+- [ ] Each changed rating posts and reads back with the new names.
+- [ ] The ratings step comes after the set save.
+- [ ] A rating that Assist cannot rebuild exactly from the read stays a blocking issue.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Tasks 6 and 7.
+**Files likely touched:** `src/domain/change/rating-names.ts` (new), `src/domain/change/write-steps.ts`, `src/client/allowlist.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 9: Endorsements and email templates
+
+**Description:** Change the tokens in the endorsement body and title, and in the email template subject and body. Change the token text only, inside the HTML. Add `PATCH /emails/templates/{id}` to the write allowlist. Remove the two blocks.
+
+**Acceptance criteria:**
+- [ ] A token changes. The HTML around it stays the same, byte for byte.
+- [ ] Each changed record reads back with the new tokens.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 6.
+**Files likely touched:** `src/domain/change/text-tokens.ts` (new), `src/domain/change/write-steps.ts`, `src/client/allowlist.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 10: The rates check and the Core request
+
+**Description:** Read the rates of the scheme. A question whose rate is the default can change. A rate that is not the default stays a blocking issue, with the question and the rate named. Write the Core request: Publish carries the rates of the old name to the new name. Add it under `docs/core-issues/` and run `tools/favro_sync.py`.
+
+**Acceptance criteria:**
+- [ ] The check compares each rate with the default that Publish makes (`QSD:699-720`).
+- [ ] The Core request names the files, the change, and the reason.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 3.
+**Files likely touched:** `src/domain/change/system-id-references.ts`, `docs/core-issues/` (new file), `docs/favro-map.json`, tests.
+**Estimated scope:** S.
+
+#### Task 11: The DOCX warning
+
+**Description:** Read each document template file of the scheme. A token with an old name gives a warning that names the template and the token. The warning does not block sign-off.
+
+**Acceptance criteria:**
+- [ ] The warning names each template and each token.
+- [ ] A DOCX reference does not block sign-off.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 3.
+**Files likely touched:** `src/domain/change/system-id-references.ts`, the DOCX read of slice 7, tests.
+**Estimated scope:** S.
+
+#### Checkpoint B
+
+- [ ] All tests pass. The build succeeds.
+- [ ] On a copy of a scheme with rules and ratings on dev, Nic changes a system id. The rules, the ratings, and the endorsements read back with the new name.
+- [ ] A quote after Publish gives the same premium as before the change.
+
+### Phase C: the write
+
+#### Task 12: Resume from the failed step
+
+**Description:** Keep the write plan and the completed steps in browser storage. Keep names and ids only. After a failure or a reload, show what Assist wrote and what it did not write. The person can continue from the failed step.
+
+**Acceptance criteria:**
+- [ ] A stop at each step, then a continue, gives the same result as a write with no stop.
+- [ ] A step that runs a second time writes nothing new.
+- [ ] The stored plan holds no case or client data.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Checkpoint B.
+**Files likely touched:** `src/domain/change/write-steps.ts`, the job store in `src/ui/`, tests.
+**Estimated scope:** M.
+
+#### Task 13: Publish in the same write for a scheme in use
+
+**Description:** Read `Disabled` from the scheme record. For a visible scheme, the steps are set save, Publish, rules, ratings, then the other places. For a hidden scheme, Publish stays a separate step. The proposal says which kind the scheme is.
+
+**Acceptance criteria:**
+- [ ] A visible scheme publishes directly after the set save, before the rules.
+- [ ] A hidden scheme does not publish in the write.
+- [ ] The proposal warns that a quote during the write can fail on a visible scheme.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 12.
+**Files likely touched:** `src/domain/change/write-steps.ts`, the publish path, tests.
+**Estimated scope:** S.
+
+#### Task 14: The warnings
+
+**Description:** Add the warnings of the spec: existing cases, the Acturis name match on a scheme with Acturis pages, and report columns.
+
+**Acceptance criteria:**
+- [ ] Each warning shows when it applies and does not block sign-off.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 3.
+**Files likely touched:** `src/domain/change/system-id-references.ts`, the proposal view, tests.
+**Estimated scope:** S.
+
+#### Checkpoint C
+
+- [ ] All tests pass. The build succeeds.
+- [ ] Nic sends his list of 2026-12-14 on a copy of scheme 14709 on labs. The success criteria of the spec hold.
+
+## Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| A rating that Assist reads cannot post back unchanged. | Task 7 answers the body first. Task 8 blocks a rating that Assist cannot rebuild exactly. |
+| A name form that the finder does not know stays in a record. | The read-back after each step searches for each old name as plain text, and reports each hit. |
+| A quote runs during the write on a visible scheme. | Task 13 publishes directly after the set save and warns the person. |
+| E1 drops after the prompt rule. | Task 5 runs E1 before the merge. |
+
+## Open questions
+
+None on 2026-12-14.

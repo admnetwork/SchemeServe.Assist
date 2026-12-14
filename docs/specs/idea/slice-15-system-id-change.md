@@ -48,7 +48,8 @@ Nic's answers of 2026-12-14:
 | Input | Code reads a list of changes in the form `SystemId - old => new`. The model reads a request in other words. |
 | Columns | In scope. A change can name a question or a column. |
 | Frequency | Often. Mostly during the build, and also on schemes in use. |
-| Rates | Assist copies the rates of the old name to the new name, in the same proposal. |
+| Rates | Nic first chose a copy of the rates. The person's token cannot write a rate, so on 2026-12-14 he changed the decision. Now a change of a question whose rate is the default can go ahead. A rate that is not the default blocks sign-off. A Core request asks Publish to carry the rates. Until then, builders change the ratings file and upload it by hand. |
+| In use | `Disabled` false (visible in the scheme settings) means in use. Publish then runs in the same write, directly after the set save. `Disabled` true (hidden) means Publish stays a separate step. |
 | Documents | Assist updates the references in email templates and endorsements. For a DOCX template, Assist shows a warning that names the template and the token. A DOCX reference does not block sign-off. |
 | Mixed request | One proposal covers the list items and the other words of the request. |
 | Partial write | Assist continues from the failed step. It does not undo the completed steps. |
@@ -110,8 +111,8 @@ Code finds each reference to an old system id and to each derived name. The deri
 | Question set | `QuestionTriggers[].TargetQuestion`, the `TestQuestionName` of triggers, page triggers, and validators, `CoverSourceColumnName`, `PercentageOf` | In the set save |
 | Rules | `QuestionName`, `QuestionName1`, `QuestionName2`, `ColumnName`, the tokens in `FormulaOne` | `PATCH /rules`, one rule at a time |
 | Ratings and draft ratings | row `Parameter` and `Name`, `[Name]` placeholders in `Formula`, `TableFormula`, and `DATA` | A new rating by `POST` |
-| Rates | the rate of a question with rates, under its `QuestionNameId` | A copy to the new name. Open question 1 |
-| Email templates and endorsements | name tokens in the text | `PATCH`, one record at a time. Open question 2 |
+| Rates | the rate of a question with rates, under its `QuestionNameId` | No write. A rate that is not the default blocks sign-off |
+| Email templates and endorsements | name tokens in the text, in the formula forms | `PATCH`, one record at a time |
 | DOCX templates | name tokens in the file | A warning that names the template and the token |
 | Acturis | the name pattern | A warning on a scheme with Acturis pages |
 | Report columns | account configuration | A warning |
@@ -134,9 +135,10 @@ The order follows fact 9:
 2. Read the set back. Check each new system id and each reference.
 3. Write each changed rule with `PATCH /rules`. Read each rule back.
 4. Post each changed rating. Read it back.
-5. Copy the rates to the new names. Read them back.
-6. Write each changed email template and endorsement. Read each one back.
-7. The person publishes, as in slice 2.
+5. Write each changed email template and endorsement. Read each one back.
+6. The person publishes, as in slice 2.
+
+On a visible scheme, Publish runs in the write, directly after step 2. Rules and ratings take effect when Assist writes them, and the new names take effect at Publish. This order keeps the time with mixed names short.
 
 A failure stops the write. Assist shows what it wrote and what it did not write.
 The person can continue the write from the failed step. Assist keeps the plan and the completed steps in browser storage, so a reload does not lose them. The plan holds names and ids only, no case data.
@@ -200,7 +202,7 @@ As in the repo. Pure functions in `src/domain/`. No request and no model in `src
 ## Success criteria
 
 1. Nic sends his list of 2026-12-14 on a copy of scheme 14709 on labs. Assist shows one proposal with each change and each reference.
-2. After sign-off, the set, the rules, the ratings, the rates, the email templates, and the endorsements use the new system ids. The read-back finds no old system id.
+2. After sign-off, the set, the rules, the ratings, the email templates, and the endorsements use the new system ids. The read-back finds no old system id.
 3. After Publish, a quote on the scheme gives the same premium as before the change.
 4. A write that fails at a step can continue from that step, and the result equals a write with no failure.
 5. The rules view of the scheme shows no rule that tests a missing question.
@@ -215,8 +217,4 @@ As in the repo. Pure functions in `src/domain/`. No request and no model in `src
 
 ## Open questions
 
-The interview of 2026-12-14 closed the first six open questions. These questions are for the plan. Each one needs a Core read, or a record that Nic saves in `inputs/`.
-
-1. Rates: which API reads and writes the rates of a scheme, and does a write keep the other rates?
-2. Email templates and endorsements: Nic said that they use the same name tokens as formulas, such as `[Name_Value]`. The plan must find the exact forms from a saved template and a saved endorsement.
-3. A rating `POST` makes a new rating. Does Core then use the new rating, and what happens to the old one?
+None on 2026-12-14. The plan records the answers and the facts that closed them: [Plan: Slice 15](slice-15-system-id-change-plan.md), "Facts found while planning".
