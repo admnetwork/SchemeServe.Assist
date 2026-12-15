@@ -124,7 +124,7 @@ Nic's answers of 2026-12-14:
 - [ ] E1 shows no drop from its last result.
 
 **Verification:** `pnpm test`, `pnpm build`, E1 (see `docs/model-results.md`).
-**Dependencies:** Tasks 3 and 4.
+**Dependencies:** Task 3, Task 4.
 **Files likely touched:** `src/worker/prompts/one-change.ts`, `eval/prompt.test.ts`, `docs/model-results.md`.
 **Estimated scope:** S.
 
@@ -146,7 +146,7 @@ Nic's answers of 2026-12-14:
 - [ ] `PATCH /rules/{id}` stays refused on live.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: a rule that tests a changed question still runs in the rules view.
-**Dependencies:** Checkpoint A.
+**Dependencies:** Task 5 (Checkpoint A).
 **Files likely touched:** `src/domain/change/write-steps.ts` (new), `src/domain/bundle/question-map.ts`, `src/domain/formula/`, `src/client/allowlist.ts`, tests.
 **Estimated scope:** M.
 
@@ -173,7 +173,7 @@ Nic's answers of 2026-12-14:
 - [ ] A rating that Assist cannot rebuild exactly from the read stays a blocking issue.
 
 **Verification:** `pnpm test`, `pnpm build`.
-**Dependencies:** Tasks 6 and 7.
+**Dependencies:** Task 6, Task 7.
 **Files likely touched:** `src/domain/change/rating-names.ts` (new), `src/domain/change/write-steps.ts`, `src/client/allowlist.ts`, tests.
 **Estimated scope:** M.
 
@@ -234,7 +234,7 @@ Nic's answers of 2026-12-14:
 - [ ] The stored plan holds no case or client data.
 
 **Verification:** `pnpm test`, `pnpm build`.
-**Dependencies:** Checkpoint B.
+**Dependencies:** Task 8, Task 9, Task 10, Task 11 (Checkpoint B).
 **Files likely touched:** `src/domain/change/write-steps.ts`, the job store in `src/ui/`, tests.
 **Estimated scope:** M.
 
