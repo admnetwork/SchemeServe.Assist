@@ -113,7 +113,8 @@ function Uses({ mapping }: { mapping: ReviewedMapping }) {
 
 export type MappingReviewProps = {
   schemeName: string;
-  sourceEnvironment: string;
+  // Absent for a built bundle, which has no source environment.
+  sourceEnvironment?: string;
   environment: EnvironmentName;
   review: Review;
   insurers: readonly TargetItem[];
@@ -266,7 +267,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
     <li className={`mapping-row mapping-row--${mapping.state}`} aria-label={label}>
       <div className="mapping-row__head">
         <span className="mapping-row__name">{mapping.count !== undefined ? `${KIND_LABEL[mapping.idKind]} ids` : name || label}</span>
-        {mapping.sourceId !== null && mapping.count === undefined && <span className="mono mapping-row__source">{`source ${sourceEnvironment} ${String(mapping.sourceId)}`}</span>}
+        {mapping.sourceId !== null && mapping.count === undefined && <span className="mono mapping-row__source">{["source", ...(sourceEnvironment ? [sourceEnvironment] : []), String(mapping.sourceId)].join(" ")}</span>}
         {mapping.count !== undefined && <span className="mono mapping-row__source">{plural(mapping.count, "source id", "source ids")}</span>}
         {mapping.target && <span className="mono mapping-row__target">{`${environment} ${mapping.target.id}`}</span>}
         {mapping.target && targetName !== "" && targetName !== name && <span className="mapping-row__target-name">{targetName}</span>}

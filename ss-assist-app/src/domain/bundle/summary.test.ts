@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { BUILT_ORIGIN, builtBundle } from "../../../test/built-bundle";
 import { bundleSummary, SUMMARY_TEXT } from "./summary";
-import type { Manifest } from "./types";
+import type { ExportedManifest, Manifest } from "./types";
 import { HISTORIC_TEXT } from "./historic";
 import { SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words.
 // Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3. Synthetic data only.
 
-function manifest(fields: Partial<Manifest> = {}): Manifest {
+function manifest(fields: Partial<ExportedManifest> = {}): ExportedManifest {
   return {
     format: { name: "schemeserve-assist-bundle", version: 1 },
     bundleId: "b-summary-1",

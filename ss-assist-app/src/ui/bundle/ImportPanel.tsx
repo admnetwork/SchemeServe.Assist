@@ -2,8 +2,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEven
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source } from "../../domain/proposal";
 import { splitLookups, type LoadRefusal, type SplitLookup } from "../../domain/bundle/read";
+import { sourceSchemeName } from "../../domain/bundle/origin";
 import { countUnits, KIND_TEXT, UNIT_TEXT } from "../../domain/bundle/summary";
-import { BUNDLE_FORMAT, MANIFEST_FILE, type BundleProblem, type CutItem, type Manifest, type SourceId, type UnitKey } from "../../domain/bundle/types";
+import { BUNDLE_FORMAT, MANIFEST_FILE, type BuiltFileKind, type BundleProblem, type CutItem, type Manifest, type SourceId, type UnitKey } from "../../domain/bundle/types";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { EXPORT_PANEL_TEXT, sizeText } from "./ExportPanel";
@@ -230,7 +231,15 @@ export function problemView(problem: BundleProblem, checked: ImportChecked): Pro
   }
 }
 
-// The line in the conversation after a check. It holds counts, the file count, and environment names only.
+const BUILT_FILE_KIND_TEXT: Readonly<Record<BuiltFileKind, string>> = { acturis: "Acturis workbook", specification: "Specification" };
+
+// Where the bundle comes from, inside a sentence: the source environment, or the file of a built bundle.
+function fromText({ source, origin }: Manifest): string {
+  return origin ? `, built from ${origin.file}` : `, from ${source.environment}`;
+}
+
+// The line in the conversation after a check. It holds counts, the file count, environment names, and the file name of a
+// built bundle only.
 export function importReply(checked: ImportChecked, environment: EnvironmentName): string {
   const { problems, manifest } = checked.check;
   if (problems.length > 0 || !manifest) {
@@ -239,12 +248,12 @@ export function importReply(checked: ImportChecked, environment: EnvironmentName
   const loaded = manifest.batches.filter(({ file }) => checked.files.has(file)).length;
   const next = `Every id in it is a source id. Press Map to ${environment} to map each reference to ${environment}.`;
   if (loaded === manifest.batches.length) {
-    return `The bundle is whole: ${plural(manifest.batches.length, "batch file", "batch files")}, ${plural(manifest.units.length, "unit", "units")}, from ${manifest.source.environment}. ${next}`;
+    return `The bundle is whole: ${plural(manifest.batches.length, "batch file", "batch files")}, ${plural(manifest.units.length, "unit", "units")}${fromText(manifest)}. ${next}`;
   }
   // Review R1 of Task 12: a subset is not whole. The line names each batch file that is neither loaded nor done.
   const notLoaded = checked.notLoaded ?? [];
   const rest = notLoaded.length > 0 ? `${and(notLoaded)} ${notLoaded.length === 1 ? "is" : "are"} not loaded and not done in the import map.` : IMPORT_TEXT.restDone;
-  return `The loaded batch files passed every check: ${loaded} of ${plural(manifest.batches.length, "batch file", "batch files")}, from ${manifest.source.environment}. ${rest} ${next}`;
+  return `The loaded batch files passed every check: ${loaded} of ${plural(manifest.batches.length, "batch file", "batch files")}${fromText(manifest)}. ${rest} ${next}`;
 }
 
 // The line in the conversation after the mapping review. It holds counts and environment names only.
@@ -254,13 +263,13 @@ export function mappingReply(review: Review, environment: EnvironmentName): stri
   return `I mapped ${plural(mappings.length, "mapping", "mappings")} to ${environment} by name. On this first mapping, ${plural(counts.matched, "matches", "match")}. ${plural(counts.choice, "needs", "need")} your choice, ${plural(counts.create, "is", "are")} to create, ${plural(counts.unresolved, "is", "are")} not resolved, and ${plural(counts.broken, "is", "are")} broken on the source too. Your choices change these counts, and the mapping review shows the current counts.${groups} I wrote nothing.`;
 }
 
-// The loaded bundle as a source in Context. It holds the bundle id and counts only.
+// The loaded bundle as a source in Context. It holds the bundle id, where the bundle comes from, and counts only.
 export function importSource(checked: ImportChecked, environment: EnvironmentName): Source {
   const { manifest } = checked.check;
   return {
     id: "bundle",
-    // The tag of the row is the target environment. The name gives the environment of the export.
-    name: manifest ? `Bundle ${manifest.bundleId} from ${manifest.source.environment}` : "Bundle files",
+    // The tag of the row is the target environment. The name gives the environment of the export, or the built file.
+    name: !manifest ? "Bundle files" : manifest.origin ? `Bundle ${manifest.bundleId}, built from ${manifest.origin.file}` : `Bundle ${manifest.bundleId} from ${manifest.source.environment}`,
     environment,
     path: "loaded files",
     readAt: checked.readAt,
@@ -292,7 +301,7 @@ function splitText(group: SplitLookup): string {
   return `${lookupText(group)} is in ${group.parts} parts: ${group.batches.join(", ")}. They must load in the same import.`;
 }
 
-function exportedText(readAt: string): string {
+function timeText(readAt: string): string {
   const date = new Date(readAt);
   if (Number.isNaN(date.getTime())) return readAt;
   return date.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -358,6 +367,25 @@ type MapProps = {
 // Slice 10 Task 3: the role check at load. `count` is the number of scheme settings that need the person's choice.
 type SettingsChoice = { count: number; chosen: boolean; onChoose: (chosen: boolean) => void };
 
+// The rows that say where the bundle comes from. A built bundle has no source environment, source scheme, or
+// question-set version (slice 11 Task 9).
+function fromFacts({ source, origin }: Manifest): [string, string, boolean][] {
+  if (origin) {
+    return [
+      ["Origin", `Built from ${origin.file}`, false],
+      ["File kind", BUILT_FILE_KIND_TEXT[origin.fileKind], false],
+      ["Reference bundle", origin.reference.bundleId, true],
+      ["Built", timeText(origin.builtAt), false],
+    ];
+  }
+  return [
+    ["Source environment", source.environment, false],
+    ["Source scheme", `${source.schemeName}, source id ${String(source.schemeId)}`, false],
+    ["Question-set version", source.questionSetVersion === "saved" ? "Saved" : "Published", false],
+    ["Exported", timeText(source.readAt), false],
+  ];
+}
+
 type Subset = { all: boolean; notLoaded: readonly string[]; chosen: boolean; onChoose: (chosen: boolean) => void };
 
 function BundleSummary({
@@ -379,20 +407,16 @@ function BundleSummary({
   const settingsId = useId();
   const titleId = useId();
   const nextNoteId = useId();
-  const { source } = manifest;
   const split = splitLookups(manifest);
   const facts: [string, string, boolean][] = [
     ["Bundle id", manifest.bundleId, true],
-    ["Source environment", source.environment, false],
-    ["Source scheme", `${source.schemeName}, source id ${String(source.schemeId)}`, false],
-    ["Question-set version", source.questionSetVersion === "saved" ? "Saved" : "Published", false],
-    ["Exported", exportedText(source.readAt), false],
+    ...fromFacts(manifest),
     ["Format version", String(manifest.format.version), true],
   ];
   return (
     <section className="export-card" aria-labelledby={titleId}>
       <h2 id={titleId} className="export-card__title" tabIndex={-1}>
-        Bundle of {source.schemeName}
+        Bundle of {sourceSchemeName(manifest)}
       </h2>
       {subset.all ? (
         <p className="banner banner--all-done">{IMPORT_TEXT.whole}</p>
@@ -946,8 +970,8 @@ export function ImportPanel({
       {shows.review && whole && reviewed && mapping.status === "ready" && (
         <div id={sectionId("review")} className="import-section">
           <MappingReview
-            schemeName={whole.source.schemeName}
-            sourceEnvironment={whole.source.environment}
+            schemeName={sourceSchemeName(whole)}
+            {...(whole.source ? { sourceEnvironment: whole.source.environment } : {})}
             environment={environment}
             review={reviewed}
             insurers={reviewInsurers}

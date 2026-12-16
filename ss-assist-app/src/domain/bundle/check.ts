@@ -4,6 +4,7 @@ import { batchListProblems, kindsOf, partProblems, unitsInTwoBatches } from "./m
 import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { slotProblems } from "./slots";
 import {
+  BUILT_FILE_KINDS,
   BUNDLE_FORMAT,
   BUNDLE_KINDS,
   ID_KINDS,
@@ -154,17 +155,42 @@ function isLookupSources(value: unknown): boolean {
   return new Set(ids).size === ids.length;
 }
 
-function isManifest(value: Fields): value is Manifest {
-  const { source, cut } = value;
+function isSource(source: unknown): boolean {
   return (
-    isScheme(value.scheme) &&
-    isString(value.bundleId) &&
     isObject(source) &&
     isEnvironmentName(source.environment) &&
     isSourceId(source.schemeId) &&
     isString(source.schemeName) &&
     (source.questionSetVersion === "saved" || source.questionSetVersion === "published") &&
-    isString(source.readAt) &&
+    isString(source.readAt)
+  );
+}
+
+// Slice 11 Task 9. A built bundle with the id of its reference bundle would share the import map of that bundle, so the
+// check refuses it.
+function isOrigin(origin: unknown, bundleId: unknown): boolean {
+  return (
+    isObject(origin) &&
+    origin.kind === "built" &&
+    isString(origin.file) &&
+    origin.file !== "" &&
+    isOneOf(BUILT_FILE_KINDS, origin.fileKind) &&
+    isString(origin.schemeName) &&
+    isObject(origin.reference) &&
+    isString(origin.reference.bundleId) &&
+    origin.reference.bundleId !== bundleId &&
+    isSourceId(origin.reference.schemeId) &&
+    isString(origin.builtAt)
+  );
+}
+
+function isManifest(value: Fields): value is Manifest {
+  const { source, origin, cut } = value;
+  return (
+    isScheme(value.scheme) &&
+    isString(value.bundleId) &&
+    // An export has a source, and a built bundle has an origin. No bundle has both.
+    (origin === undefined ? isSource(source) : source === undefined && isOrigin(origin, value.bundleId)) &&
     isObject(cut) &&
     isArrayOf(cut.kinds, (kind) => isOneOf(BUNDLE_KINDS, kind)) &&
     isArrayOf(cut.riskGroups, isCutItem) &&

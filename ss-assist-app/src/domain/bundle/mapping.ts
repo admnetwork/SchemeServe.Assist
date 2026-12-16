@@ -7,6 +7,7 @@ import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "./scheme";
 import { CORE_SET_IDS } from "./slots";
 import { clearUnheldTemplates, unheldTemplateIds } from "./unheld-templates";
 import type { TargetType } from "./type-table";
+import { sourceSchemeId, sourceSchemeName } from "./origin";
 import {
   REFERENCE_KINDS,
   type BundleInsurer,
@@ -311,8 +312,8 @@ function useLabel(record: BundleRecord, path: string): string {
   }
 }
 
-// The id slot of the unit itself names the unit, not a use.
-function isOwnSlot(record: BundleRecord, idKind: IdKind, sourceId: SourceId): boolean {
+// The id slot of the unit itself names the unit, not a use. The question-set unit takes the scheme id as its own id.
+export function isOwnSlot(record: BundleRecord, idKind: IdKind, sourceId: SourceId): boolean {
   if (sourceId !== record.unit.sourceId) return false;
   return idKind === record.unit.kind || (record.unit.kind === "question-set" && idKind === "scheme");
 }
@@ -518,10 +519,10 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
   }
   // The scheme: the import creates it.
   mappings.push({
-    key: mappingKey("scheme", manifest.source.schemeId),
+    key: mappingKey("scheme", sourceSchemeId(manifest)),
     idKind: "scheme",
-    sourceId: manifest.source.schemeId,
-    name: manifest.source.schemeName,
+    sourceId: sourceSchemeId(manifest),
+    name: sourceSchemeName(manifest),
     state: "create",
     candidates: [],
     held: true,

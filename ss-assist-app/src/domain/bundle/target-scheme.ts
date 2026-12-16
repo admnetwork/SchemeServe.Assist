@@ -5,6 +5,7 @@ import { formNames } from "../question-set/names";
 import { addEntry, emptyImportMap, entryOf, type ImportMap, type ImportMapEntry } from "./import-map";
 import type { NeededId } from "./import-plan";
 import { mappingKey, type MappingState, type TargetItem } from "./mapping";
+import { sourceSchemeId } from "./origin";
 import type { Manifest, SourceId, UnitKind } from "./types";
 
 // The target scheme of an import into an existing scheme, slice 10 Task 4. Plan: docs/specs/doing/slice-10-copy-gaps-
@@ -92,14 +93,14 @@ export function isExistingTarget(entry: ImportMapEntry | undefined): boolean {
 
 // The map entry of the source scheme for the existing scheme that the person picked.
 export function existingTargetEntry(manifest: Manifest, scheme: { schemeId: number; name: string }): ImportMapEntry {
-  return { key: mappingKey("scheme", manifest.source.schemeId), idKind: "scheme", sourceId: manifest.source.schemeId, name: scheme.name, targetId: scheme.schemeId, how: "matched", target: "existing" };
+  return { key: mappingKey("scheme", sourceSchemeId(manifest)), idKind: "scheme", sourceId: sourceSchemeId(manifest), name: scheme.name, targetId: scheme.schemeId, how: "matched", target: "existing" };
 }
 
 // The existing target that the import map records for the bundle, if any. The panel fixes the choice to it, so that a
 // later batch adds to the same scheme.
 export function existingTargetOf(manifest: Manifest, map: ImportMap | undefined): ImportMapEntry | undefined {
   if (!map || map.bundleId !== manifest.bundleId) return undefined;
-  const entry = entryOf(map, mappingKey("scheme", manifest.source.schemeId));
+  const entry = entryOf(map, mappingKey("scheme", sourceSchemeId(manifest)));
   return isExistingTarget(entry) ? entry : undefined;
 }
 
@@ -120,7 +121,7 @@ export function withExistingTarget(map: ImportMap, manifest: Manifest, scheme: {
 export type TargetMode = { map: ImportMap | undefined; existing?: { schemeId: number; read: boolean }; issue?: Issue };
 
 export function targetMode({ manifest, map, scheme, environment }: { manifest: Manifest; map: ImportMap | undefined; scheme?: TargetScheme; environment: ImportMap["environment"] }): TargetMode {
-  const entry = map ? entryOf(map, mappingKey("scheme", manifest.source.schemeId)) : undefined;
+  const entry = map ? entryOf(map, mappingKey("scheme", sourceSchemeId(manifest))) : undefined;
   if (entry && isExistingTarget(entry)) {
     const existing = { schemeId: entry.targetId, read: scheme !== undefined && scheme.schemeId === entry.targetId };
     if (!scheme) return { map, existing, issue: { id: "import:target-read", title: "The existing target scheme", reason: TARGET_TEXT.notRead(entry.targetId), blocking: true } };

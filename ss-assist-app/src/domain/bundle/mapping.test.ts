@@ -16,7 +16,7 @@ import {
 } from "./mapping";
 import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "./scheme";
 import { DEV_TYPE_TABLE, typeTableOf } from "./type-table";
-import { ID_KINDS, type BundleRecord, type Manifest } from "./types";
+import { ID_KINDS, type BundleRecord, type ExportedManifest, type Manifest } from "./types";
 
 // Slice 7 Task 7: the mapping review. Synthetic data only. No value comes from inputs/, apart from the dev type table,
 // which is committed configuration.
@@ -26,7 +26,7 @@ import { ID_KINDS, type BundleRecord, type Manifest } from "./types";
 
 const OFFSET = 1000;
 
-function manifestOf(overrides: Partial<Manifest> = {}): Manifest {
+function manifestOf(overrides: Partial<ExportedManifest> = {}): ExportedManifest {
   return {
     format: { name: "schemeserve-assist-bundle", version: 1 },
     bundleId: "b-map-1",

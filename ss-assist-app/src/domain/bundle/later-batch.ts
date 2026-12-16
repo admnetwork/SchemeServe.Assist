@@ -1,5 +1,6 @@
 import { entryOf, isBatchDone, type ImportMap, type ImportMapEntry } from "./import-map";
 import { mappingKey } from "./mapping";
+import { sourceSchemeId } from "./origin";
 import { isExistingTarget } from "./target-scheme";
 import type { BundleProblem, Manifest } from "./types";
 
@@ -50,7 +51,7 @@ export function earlierBatchProblems(manifest: Manifest, loaded: readonly string
 // because the person picked a scheme that is on the target. Any other matched scheme is still refused.
 export function laterScheme(manifest: Manifest, map: ImportMap | undefined): ImportMapEntry | undefined {
   if (!map || map.bundleId !== manifest.bundleId) return undefined;
-  const entry = entryOf(map, mappingKey("scheme", manifest.source.schemeId));
+  const entry = entryOf(map, mappingKey("scheme", sourceSchemeId(manifest)));
   if (entry && isExistingTarget(entry)) return entry;
   if (!entry || entry.how !== "created") return undefined;
   const done = doneIn(manifest, map);

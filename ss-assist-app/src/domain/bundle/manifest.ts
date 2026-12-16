@@ -12,12 +12,14 @@ import {
   type BatchLimits,
   type BundleCut,
   type BundleFiles,
+  type BundleFrom,
   type BundleKind,
   type BundleProblem,
   type BundleInsurer,
   type BundleRecord,
   type BundleScheme,
   type BundleSource,
+  type BuiltOrigin,
   type CutItem,
   type Manifest,
   type ManifestBatch,
@@ -39,9 +41,8 @@ export { MANIFEST_FILE };
 // One batch before export writes it: its file name, the batches it depends on, and its records.
 export type BatchInput = { file: string; dependsOn: string[]; records: BundleRecord[] };
 
-export type BuildManifestInput = {
+export type BuildManifestInput = BundleFrom & {
   bundleId: string;
-  source: BundleSource;
   scheme: BundleScheme;
   cut: BundleCut;
   batches: BatchInput[];
@@ -153,6 +154,14 @@ function copyNamed({ sourceId, name }: NamedSourceId): NamedSourceId {
 
 function copySource({ environment, schemeId, schemeName, questionSetVersion, readAt }: BundleSource): BundleSource {
   return { environment, schemeId, schemeName, questionSetVersion, readAt };
+}
+
+function copyOrigin({ kind, file, fileKind, schemeName, reference, builtAt }: BuiltOrigin): BuiltOrigin {
+  return { kind, file, fileKind, schemeName, reference: { bundleId: reference.bundleId, schemeId: reference.schemeId }, builtAt };
+}
+
+function copyFrom(from: BundleFrom): BundleFrom {
+  return from.origin ? { origin: copyOrigin(from.origin) } : { source: copySource(from.source) };
 }
 
 function copyInsurer(insurer: BundleInsurer): BundleInsurer {
@@ -324,7 +333,7 @@ export async function buildManifest(input: BuildManifestInput): Promise<BuildMan
   const manifest: Manifest = {
     format: BUNDLE_FORMAT,
     bundleId: input.bundleId,
-    source: copySource(input.source),
+    ...copyFrom(input),
     scheme: copyScheme(input.scheme),
     cut: copyCut(input.cut),
     units,

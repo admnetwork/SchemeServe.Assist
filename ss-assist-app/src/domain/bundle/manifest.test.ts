@@ -3,14 +3,16 @@ import { BUILT_ORIGIN, builtInput } from "../../../test/built-bundle";
 import { sha256Hex } from "./hash";
 import { buildManifest, MANIFEST_FILE, type BuildManifestInput } from "./manifest";
 import { SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
-import { BUNDLE_FORMAT, type BatchFile, type BundleRecord, type Manifest } from "./types";
+import { BUNDLE_FORMAT, type BatchFile, type BundleRecord, type BundleSource, type Manifest } from "./types";
 
 // Synthetic records. No value comes from inputs/.
 function record(fields: Partial<BundleRecord> & Pick<BundleRecord, "unit">): BundleRecord {
   return { sourceIds: [], body: {}, ...fields };
 }
 
-function input(fields: Partial<BuildManifestInput> = {}): BuildManifestInput {
+type ExportInput = Extract<BuildManifestInput, { source: BundleSource }>;
+
+function input(fields: Partial<ExportInput> = {}): ExportInput {
   return {
     bundleId: "b-1",
     source: {
@@ -73,7 +75,7 @@ function decode(bytes: Uint8Array): unknown {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-async function built(fields: Partial<BuildManifestInput> = {}) {
+async function built(fields: Partial<ExportInput> = {}) {
   const result = await buildManifest(input(fields));
   if (!result.ok) throw new Error("expected a manifest");
   return result;
@@ -247,7 +249,7 @@ describe("buildManifest", () => {
     const { manifest } = await built();
     const fields: (keyof Manifest)[] = ["format", "bundleId", "source", "scheme", "cut", "units", "batches", "references", "unmoved"];
     expect(Object.keys(manifest).sort()).toEqual([...fields].sort());
-    expect(Object.keys(manifest.source).sort()).toEqual(["environment", "questionSetVersion", "readAt", "schemeId", "schemeName"]);
+    expect(Object.keys(manifest.source ?? {}).sort()).toEqual(["environment", "questionSetVersion", "readAt", "schemeId", "schemeName"]);
   });
 
   it("copies only the known fields of the source, the scheme, the cut, the references, the unmoved list, and the id slots", async () => {
@@ -278,7 +280,7 @@ describe("buildManifest", () => {
             ],
           },
         ],
-      } as unknown as Partial<BuildManifestInput>),
+      } as unknown as Partial<ExportInput>),
     );
     if (!result.ok) throw new Error("expected a manifest");
     const manifestKeys = keysOf(result.manifest);
@@ -332,7 +334,7 @@ describe("buildManifest", () => {
           { item: "field", name: "x", code: "scheme:other", reason: "Synth reason" },
         ],
       },
-    } as unknown as Partial<BuildManifestInput>);
+    } as unknown as Partial<ExportInput>);
     for (const key of Object.keys(extra)) expect(keysOf(manifest)).not.toContain(key);
     expect(manifest.scheme.fields).toEqual([{ name: "lcid", value: 2057 }]);
     // Review R1 and R2: only the settings that the export may write, once each, and the reason from the code.

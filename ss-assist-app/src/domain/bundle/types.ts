@@ -100,6 +100,27 @@ export type BundleSource = {
   readAt: string;
 };
 
+// The kinds of file that a build reads.
+export const BUILT_FILE_KINDS = ["acturis", "specification"] as const;
+export type BuiltFileKind = (typeof BUILT_FILE_KINDS)[number];
+
+// The origin of a built bundle (slice 11 Task 9): the file that Assist built it from. A built bundle has no source
+// environment and no source scheme, so it has an `origin` in place of `source`.
+// `reference` names the bundle that gave the scheme record and the copied pages. Those items keep the source ids of the
+// reference bundle. `reference.schemeId` is its scheme id, so that the write check can refuse it (write-check.ts).
+// `bundleId` of a built bundle is new for each build. It is the source id of the scheme in the import map (origin.ts).
+export type BuiltOrigin = {
+  kind: "built";
+  file: string;
+  fileKind: BuiltFileKind;
+  schemeName: string;
+  reference: { bundleId: string; schemeId: SourceId };
+  builtAt: string;
+};
+
+// Each bundle has one of the two: an export has `source`, and a built bundle has `origin`.
+export type BundleFrom = { source: BundleSource; origin?: undefined } | { source?: undefined; origin: BuiltOrigin };
+
 // A source id with the source name of the item.
 export type NamedSourceId = { sourceId: SourceId; name: string };
 
@@ -116,7 +137,7 @@ export type BundleInsurer = {
 };
 
 // The scheme record: the fields that import needs to create the scheme, apart from its name.
-// The source scheme id and name are in `source`.
+// The source scheme id and name are in `source`. A built bundle has them in `origin`.
 // The scheme and its insurers are in the manifest and are not units, because the person does not pick them for a cut.
 // Task 10a adds the base fields and the settings of the scheme, as GET /schemes/{id} gives them, filtered to what
 // POST /schemes/ takes (schemeRecord in scheme-record.ts). Each is optional, so that a bundle from before Task 10a
@@ -271,10 +292,9 @@ export type LookupFrom = (typeof LOOKUP_FROM)[number];
 // can then miss a lookup that only a rating names. The references give the name of each lookup.
 export type LookupSources = { ratings: "read" | "unread"; lookups: { sourceId: number; from: LookupFrom[] }[] };
 
-export type Manifest = {
+export type Manifest = BundleFrom & {
   format: BundleFormat;
   bundleId: string;
-  source: BundleSource;
   scheme: BundleScheme;
   cut: BundleCut;
   units: ManifestUnit[];
@@ -286,6 +306,9 @@ export type Manifest = {
   // Set with the Lookups kind. Absent in a bundle from before slice 10 Task 17.
   lookupSources?: LookupSources;
 };
+
+// The manifest of an export.
+export type ExportedManifest = Extract<Manifest, { source: BundleSource }>;
 
 // A problem of a bundle. Each holds file names and unit keys only, never record values.
 export type BundleProblem =

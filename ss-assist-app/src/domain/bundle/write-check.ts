@@ -1,5 +1,6 @@
 import { declaresEqual, type ImportMap } from "./import-map";
 import { SAME_ID_KINDS } from "./mapping";
+import { sourceSchemeId, sourceSchemeName } from "./origin";
 import { CORE_SET_IDS } from "./slots";
 import type { BundleRecord, IdKind, Manifest, SourceId } from "./types";
 
@@ -83,7 +84,10 @@ export function sourceIdIndex(manifest: Manifest, records: readonly BundleRecord
     if (!names.get(text)) names.set(text, name);
     index.set(idKind, names);
   };
-  add("scheme", manifest.source.schemeId, manifest.source.schemeName);
+  add("scheme", sourceSchemeId(manifest), sourceSchemeName(manifest));
+  // Slice 11 Task 9: the items that a build copies from the reference bundle keep its ids, so its scheme id is a source
+  // id too.
+  if (manifest.origin) add("scheme", manifest.origin.reference.schemeId, manifest.origin.schemeName);
   add("primary-category", manifest.scheme.primaryCategory.sourceId, manifest.scheme.primaryCategory.name);
   if (manifest.scheme.secondaryCategory) add("secondary-category", manifest.scheme.secondaryCategory.sourceId, manifest.scheme.secondaryCategory.name);
   for (const insurer of manifest.scheme.insurers) add("insurer", insurer.sourceId, insurer.name);

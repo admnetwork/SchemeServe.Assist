@@ -1,7 +1,8 @@
 import { batchOverLimit } from "./batch";
 import { HISTORIC_SIGNALS, HISTORIC_TEXT } from "./historic";
 import { isUndefinedSettingKey, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
-import type { BundleKind, CutItem, LookupFrom, Manifest, ReferenceKind, SourceId, UnitKey, UnitKind, UnmovedItem } from "./types";
+import { sourceSchemeName } from "./origin";
+import type { BuiltFileKind, BundleFrom, BundleKind, CutItem, LookupFrom, Manifest, ReferenceKind, SourceId, UnitKey, UnitKind, UnmovedItem } from "./types";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words, for a person who reviews a bundle
 // before import. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3.
@@ -142,14 +143,25 @@ function schemeLines({ scheme }: Manifest): string[] {
   return lines;
 }
 
+const BUILT_FROM_TEXT: Readonly<Record<BuiltFileKind, string>> = { acturis: "an Acturis workbook", specification: "a specification" };
+
+// Where the bundle comes from: the source environment of an export, or the file of a built bundle (slice 11 Task 9).
+function fromLine({ source, origin }: BundleFrom): string {
+  if (origin) {
+    const { file, fileKind, builtAt, reference } = origin;
+    return `Built from ${escapeMarkdown(file)}, ${BUILT_FROM_TEXT[fileKind]}, at ${escapeMarkdown(builtAt)}. The reference bundle is ${escapeMarkdown(reference.bundleId)}, scheme ${idText(reference.schemeId)}.`;
+  }
+  return `Source: ${source.environment}, scheme ${idText(source.schemeId)}, ${source.questionSetVersion} question set, read at ${escapeMarkdown(source.readAt)}.`;
+}
+
 // The text of summary.md for the manifest of a bundle.
 export function bundleSummary(manifest: Manifest): string {
-  const { source, cut, units, batches, references, unmoved } = manifest;
+  const { cut, units, batches, references, unmoved } = manifest;
   const totalBytes = batches.reduce((sum, batch) => sum + batch.bytes, 0);
   const lines: string[] = [
-    `# Bundle of ${escapeMarkdown(source.schemeName)}`,
+    `# Bundle of ${escapeMarkdown(sourceSchemeName(manifest))}`,
     "",
-    `Source: ${source.environment}, scheme ${idText(source.schemeId)}, ${source.questionSetVersion} question set, read at ${escapeMarkdown(source.readAt)}.`,
+    fromLine(manifest),
     `Bundle id: ${escapeMarkdown(manifest.bundleId)}.`,
     "",
     SUMMARY_TEXT.names,

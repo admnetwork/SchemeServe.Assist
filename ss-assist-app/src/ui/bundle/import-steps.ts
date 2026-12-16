@@ -36,6 +36,7 @@ import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/impo
 import { rewriteQuestionNames } from "../../domain/bundle/question-map";
 import { withSavedQuestionNames } from "../../domain/bundle/question-name-choices";
 import { templateInsurerKeys } from "../../domain/bundle/template-insurers";
+import { sourceSchemeId } from "../../domain/bundle/origin";
 import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/remap";
 import { pickEntries, pickResolver, staleTemplateKeys } from "../../domain/bundle/template-pick";
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
@@ -601,7 +602,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     return tally.outcome();
   };
 
-  const schemeKey = mappingKey("scheme", manifest.source.schemeId);
+  const schemeKey = mappingKey("scheme", sourceSchemeId(manifest));
 
   // The schemes of the target with this exact name, apart from case.
   const schemesNamed = async (name: string): Promise<Named> => {
@@ -715,7 +716,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (!after.ok) return tally.outcome({ state: "outcome unknown", reason: `${reason} ${after.reason} The scheme may exist on the target.` });
       if (after.ids.length === 1) {
         const [id] = after.ids;
-        keep({ key: schemeKey, idKind: "scheme", sourceId: manifest.source.schemeId, name: plan.schemeName, targetId: id, how: "created" });
+        keep({ key: schemeKey, idKind: "scheme", sourceId: sourceSchemeId(manifest), name: plan.schemeName, targetId: id, how: "created" });
         tally.exists.push(`${plan.schemeName} (id ${id})`);
         return tally.outcome({
           state: "failed",
@@ -725,7 +726,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (after.ids.length > 1) return tally.outcome({ state: "outcome unknown", reason: `${reason} The target now has ${after.ids.length} schemes of this name (id ${after.ids.join(", ")}).` });
       return tally.outcome({ state: "failed", reason: `${reason} Assist found no scheme of this name on the target.` });
     }
-    keep({ key: schemeKey, idKind: "scheme", sourceId: manifest.source.schemeId, name: plan.schemeName, targetId: result.data.id, how: "created" });
+    keep({ key: schemeKey, idKind: "scheme", sourceId: sourceSchemeId(manifest), name: plan.schemeName, targetId: result.data.id, how: "created" });
     tally.exists.push(`${plan.schemeName} (id ${result.data.id})`);
     const read = await getScheme(reads, result.data.id);
     if (!read.ok) return tally.outcome({ state: "outcome unknown", reason: `Assist created ${label} and could not read it back. ${failureText(read.kind, read.status)}` });

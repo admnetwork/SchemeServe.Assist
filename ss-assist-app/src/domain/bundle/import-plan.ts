@@ -8,7 +8,7 @@ import { emptyImportMap, entryOf, type ImportMap } from "./import-map";
 import { firstSaveOf } from "./import-set";
 import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
 import { CORE_SET_IDS } from "./slots";
-import { mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
+import { isOwnSlot, mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { mapResolver } from "./remap";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
@@ -21,6 +21,7 @@ import { templateFileOf } from "./templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-type";
 import { bundleRiskGroupIds, planTemplateIds, templateIdNotes, type TemplateIdResult } from "./template-ids";
 import { pickConflicts } from "./template-pick";
+import { sourceSchemeId, sourceSchemeName } from "./origin";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
 // The import proposal, slice 7 Task 8. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 8, and
@@ -348,7 +349,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   const existing = mode.existing;
   // In existing mode the insurers of the scheme come from the target read of this session.
   const schemeInsurers = existing ? (existing.read ? targetScheme?.insurers : undefined) : laterInsurers;
-  const schemeEntry = ownMap ? entryOf(ownMap, mappingKey("scheme", manifest.source.schemeId)) : undefined;
+  const schemeEntry = ownMap ? entryOf(ownMap, mappingKey("scheme", sourceSchemeId(manifest))) : undefined;
   const schemeNotCreated = schemeEntry !== undefined && schemeEntry.how !== "created" && !isExistingTarget(schemeEntry);
   const later = schemeNotCreated ? undefined : laterScheme(manifest, ownMap);
   const inMap = (key: string) => (ownMap ? entryOf(ownMap, key) : undefined);
@@ -392,7 +393,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
 
   // The units of the bundle and what each needs.
   const questionSetUnit = records.find(({ unit }) => unit.kind === "question-set");
-  const schemeKey = mappingKey("scheme", manifest.source.schemeId);
+  const schemeKey = mappingKey("scheme", sourceSchemeId(manifest));
   for (const record of records) {
     const key = planUnitKey(record.unit);
     let unit = units.get(key);
@@ -411,8 +412,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       // A risk group is a need: Publish creates a held one from the saved set, and Assist reads its id after Publish
       // (Task 11). One that the bundle does not hold blocks.
       if ((CORE_SET_IDS.has(slot.idKind) && slot.idKind !== "risk-group") || !REFERENCE_KIND_SET.has(slot.idKind)) continue;
-      // The id slot of the unit itself names the unit.
-      if (slot.idKind === record.unit.kind && slot.sourceId === record.unit.sourceId) continue;
+      // The id slot of the unit itself names the unit. The question-set unit of a built bundle has the scheme id of the
+      // reference bundle there. The unit already needs the scheme of this bundle (SCHEME_UNITS).
+      if (isOwnSlot(record, slot.idKind, slot.sourceId)) continue;
       const mapping = mappingKey(slot.idKind, slot.sourceId);
       need(mapping);
       if (slot.idKind === "risk-group" && slot.match !== undefined) {
@@ -903,7 +905,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   });
 
   // The name, the category, and the values of each step.
-  const schemeName = later ? later.name : (edits.schemeName ?? manifest.source.schemeName).trim();
+  const schemeName = later ? later.name : (edits.schemeName ?? sourceSchemeName(manifest)).trim();
   const category = categoryKey ? byKey.get(categoryKey) : undefined;
   const primaryCategory = category?.state === "matched" ? category.target : undefined;
   const secondary = secondaryKey ? byKey.get(secondaryKey) : undefined;
@@ -1353,7 +1355,7 @@ export function importProposal(plan: ImportPlan, { manifest, accountId, sources,
   }));
   return {
     id: `import:${manifest.bundleId}`,
-    title: `Import ${plan.schemeName || manifest.source.schemeName}`,
+    title: `Import ${plan.schemeName || sourceSchemeName(manifest)}`,
     environment: plan.environment,
     accountId: String(accountId),
     context: { sources, notRead },
