@@ -3,7 +3,8 @@ import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
 import { createApiClient } from "../client/api";
 import { openCookieSession } from "../client/cookie-session";
 import type { TextRecordEdit } from "../domain/change/text-tokens";
-import { buildWritePlan, type WriteStep } from "../domain/change/write-steps";
+import { storedWritePlan } from "../domain/change/write-plan-store";
+import { buildWritePlan, type StoredWriteStep, type WriteStep } from "../domain/change/write-steps";
 import { TEXT_STEP_TEXT, textStep } from "./text-step";
 
 // The endorsement step and the email template step of a system id change, slice 15 Task 9. A fake Core on dev holds the
@@ -219,5 +220,55 @@ describe("textStep for the email templates", () => {
     });
     expect(patched).toMatchObject({ state: "failed", check: "differs" });
     expect(patched.readBack).toContainEqual({ field: "Email template 61 / displayName", intended: "Template 61", readBack: "Changed", matches: false });
+  });
+});
+
+// Slice 15 Task 12: the stored form of the step holds a hash of each field before and after, and the token edits. The
+// step reads the record fresh, checks the hash, applies the token edits, and builds its test from the fresh read.
+describe("textStep with the stored form of the step", () => {
+  function storedStep(edits: TextRecordEdit[]): StoredWriteStep {
+    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: [], textEdits: edits });
+    const step = storedWritePlan(plan, "dev", () => true).steps.find((item) => item.operation === "endorsements.update");
+    if (!step) throw new Error("No step.");
+    return step;
+  }
+
+  it("reads the record fresh, applies the token edits, and patches with a test of the text that it read", async () => {
+    const records = new Map<string, Raw>([["/endorsements/41", endorsement(41, "Clause", "<p>[Shop]</p>")]]);
+    const { api, fake } = core(records);
+    const step = storedStep([bodyEdit(41)]);
+    expect(JSON.stringify(step)).not.toContain("<p>");
+    const outcome = await textStep({ api, step });
+    expect(outcome).toMatchObject({ state: "done", check: "matches", records: [{ id: 41, write: "written" }] });
+    expect(calls(fake)).toEqual(["GET /endorsements/41", "PATCH /endorsements/41", "GET /endorsements/41"]);
+    expect(JSON.parse(String(fake.calls[1].init.body))).toEqual([
+      { op: "test", path: "/body", value: "<p>[Shop]</p>" },
+      { op: "replace", path: "/body", value: "<p>[Trading]</p>" },
+    ]);
+    expect(records.get("/endorsements/41")?.body).toBe("<p>[Trading]</p>");
+  });
+
+  it("skips a record whose text has the hash after, and writes nothing", async () => {
+    const records = new Map<string, Raw>([["/endorsements/41", endorsement(41, "Clause", "<p>[Trading]</p>")]]);
+    const { api, fake } = core(records);
+    const outcome = await textStep({ api, step: storedStep([bodyEdit(41)]) });
+    expect(outcome).toMatchObject({ state: "done", records: [{ id: 41, write: "new names" }] });
+    expect(calls(fake)).toEqual(["GET /endorsements/41"]);
+  });
+
+  it("does not write a record whose text does not have the hash before", async () => {
+    const records = new Map<string, Raw>([
+      ["/endorsements/41", endorsement(41, "Clause", "<p>[Shop] edited</p>")],
+      ["/endorsements/42", endorsement(42, "Clause", "<p>[Shop]</p>")],
+    ]);
+    const { api, fake } = core(records);
+    const outcome = await textStep({ api, step: storedStep([bodyEdit(41), bodyEdit(42)]) });
+    expect(outcome.state).toBe("not run");
+    expect(outcome.message).toContain(TEXT_STEP_TEXT.changed("endorsements", 41));
+    expect(outcome.records).toEqual([
+      { id: 41, write: "not written" },
+      { id: 42, write: "not written" },
+    ]);
+    expect(calls(fake)).toEqual(["GET /endorsements/41"]);
   });
 });
