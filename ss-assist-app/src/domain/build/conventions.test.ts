@@ -41,9 +41,60 @@ describe("CONVENTIONS", () => {
     expect(conventionProblems(CONVENTIONS)).toEqual([]);
   });
 
-  it.skipIf(!inAssistRepo)("has the same ids as docs/acturis-conventions.md, in the same order", () => {
-    const doc = readFileSync(new URL("acturis-conventions.md", DOCS), "utf8");
-    const ids = [...doc.matchAll(/^### `([^`]+)`$/gm)].map((match) => match[1]);
-    expect(ids).toEqual(CONVENTIONS.map((convention) => convention.id));
+  describe.skipIf(!inAssistRepo)("and docs/acturis-conventions.md", () => {
+    const records: readonly Convention[] = CONVENTIONS;
+
+    it("have the same ids, in the same order", () => {
+      expect(docEntries().map((entry) => entry.id)).toEqual(records.map((record) => record.id));
+    });
+
+    it("give each convention the same kind of source: James, Ben, or the reference scheme", () => {
+      expect(docEntries().map(({ id, source }) => [id, source])).toEqual(records.map(({ id, source }) => [id, kindOf(source)]));
+    });
+
+    it("mark the same conventions as not confirmed, with the same open question", () => {
+      const open = records.filter((record) => record.openQuestion !== undefined);
+      expect(open.map((record) => record.id)).toContain("type-drop-down");
+      expect(docEntries().map(({ id, openQuestion }) => [id, openQuestion])).toEqual(records.map(({ id, openQuestion }) => [id, openQuestion]));
+    });
+
+    it("list the open question of each convention that is not confirmed", () => {
+      const listed = docQuestions();
+      const named = records.flatMap((record) => (record.openQuestion === undefined ? [] : [record.openQuestion]));
+      expect(named.length).toBeGreaterThan(0);
+      expect(named.filter((question) => !listed.includes(question))).toEqual([]);
+    });
   });
 });
+
+function kindOf(source: string): string | undefined {
+  return /^(James|Ben|Newsagents reference scheme)\b/.exec(source)?.[1];
+}
+
+function readDoc(): string {
+  return readFileSync(new URL("acturis-conventions.md", DOCS), "utf8");
+}
+
+// The entries of the doc: each "### `id`" heading, with its "- Source:" line and its "- Not confirmed:" line.
+function docEntries() {
+  return readDoc()
+    .split(/^(?=##+ )/m)
+    .flatMap((section) => {
+      const id = /^### `([^`]+)`$/m.exec(section)?.[1];
+      if (id === undefined) return [];
+      const question = /^- Not confirmed: .*\[question (\d+)\]/m.exec(section)?.[1];
+      return [
+        {
+          id,
+          source: kindOf(/^- Source: (.*)$/m.exec(section)?.[1] ?? ""),
+          openQuestion: question === undefined ? undefined : Number(question),
+        },
+      ];
+    });
+}
+
+// The numbers in the first column of the table under "## Open questions".
+function docQuestions(): number[] {
+  const section = readDoc().split(/^(?=## )/m).find((part) => part.startsWith("## Open questions\n")) ?? "";
+  return [...section.matchAll(/^\| (\d+) \|/gm)].map((match) => Number(match[1]));
+}
