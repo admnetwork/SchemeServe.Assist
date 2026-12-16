@@ -155,3 +155,29 @@ describe("planChanges: change-system-id", () => {
     expect(list?.changes[1]?.note).toContain("Site_Address");
   });
 });
+
+// Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 15. The system id changes of a request are one change
+// of the list, with all its items. All names are synthetic.
+describe("planChanges: change-system-ids", () => {
+  function systemIdSet(): QuestionSet {
+    return setWithPages([question("Alpha", "Text"), question("Premises", "MultiPage", [column("Address", "Text")]), question("Bravo", "Text")]);
+  }
+
+  const GROUP: OneChange = {
+    op: "change-system-ids",
+    items: [
+      { item: 1, change: { op: "change-system-id", formName: "Alpha", newName: "Bravo" } },
+      { item: 2, change: { op: "change-system-id", formName: "Bravo", newName: "Alpha" } },
+    ],
+  };
+  const OPTIONAL_PREMISES: OneChange = { op: "update-question", formName: "Premises", field: "required", value: false };
+
+  it("shows all the items of the group as one change, before the other changes", () => {
+    const list = planChanges({ set: systemIdSet() }, [GROUP, OPTIONAL_PREMISES]);
+    expect(list?.of).toBe(2);
+    expect(list?.changes.map((row) => row.state)).toEqual(["planned", "planned"]);
+    const rows = list?.changes[0]?.items.flatMap((item) => item.rows) ?? [];
+    expect(rows).toContainEqual(expect.objectContaining({ label: "System id", before: "Alpha", after: "Bravo" }));
+    expect(rows).toContainEqual(expect.objectContaining({ label: "System id", before: "Bravo", after: "Alpha" }));
+  });
+});

@@ -133,3 +133,33 @@ describe("a request with system id items and other words", () => {
     expect(page.act.calls).toBe(1);
   });
 });
+
+// Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 15. All the items of a request form one proposal with
+// one Confirm.
+describe("one proposal for the system id items of a request", () => {
+  it("shows all the items in one proposal, with no later change", async () => {
+    const page = await startAndOpen();
+    const request = "ShopName - Shop => Store StockItems_Value - Value => Amount CoverTerm - Term => Period";
+    send(request);
+    // The title of the proposal is the first 80 characters of the request.
+    expect(await proposalPanel().findByRole("heading", { name: /^Proposal 2: ShopName - Shop => Store/ })).toBeTruthy();
+    expect(page.act.calls).toBe(0);
+    expect(screen.queryByRole("heading", { name: /change 2 of/ })).toBeNull();
+    expect(screen.queryByText("Planned changes")).toBeNull();
+    expect(proposalPanel().queryByText(/change 1 of/)).toBeNull();
+  });
+
+  it("shows a swap of two system ids as one proposal that applies", async () => {
+    await startAndOpen();
+    send("ShopName - Name => Type ShopType - Type => Name");
+    expect(await proposalPanel().findByRole("heading", { name: /^Proposal 2:/ })).toBeTruthy();
+    expect(proposalPanel().queryByText("Assist cannot apply the change")).toBeNull();
+    expect(proposalPanel().getAllByText("Assist does not yet check the rules, ratings, and templates that name this system id. Assist cannot save this change yet.").length).toBeGreaterThan(0);
+  });
+
+  it("names the items of a repeated system id", async () => {
+    await startAndOpen();
+    send("ShopName - Shop => Store ShopName - Name => Title");
+    expect(await proposalPanel().findByText("Items 1 and 2 change the same system id ShopName. Each system id can have one item only.")).toBeTruthy();
+  });
+});

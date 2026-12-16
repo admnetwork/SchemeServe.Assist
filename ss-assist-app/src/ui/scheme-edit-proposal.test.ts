@@ -612,3 +612,85 @@ describe("buildSchemeEditProposal: change-system-id", () => {
     });
   });
 });
+
+// Slice 15 Task 15. All the system id changes of a request form one proposal with one Confirm. All names are synthetic.
+describe("buildSchemeEditProposal: change-system-ids", () => {
+  const OUTSIDE = "scheme-edit:system-id-outside-not-checked";
+
+  function rename(formName: string, newName: string, item: number) {
+    return { item, change: { op: "change-system-id" as const, formName, newName } };
+  }
+
+  // The valid set with ten more Text questions Q01 to Q10 on page 1.
+  function tenBase(): EditBase {
+    const set = validSet();
+    const template = set.questionPages[0].questions[0];
+    for (let n = 1; n <= 10; n += 1) set.questionPages[0].questions.push({ ...template, formName: `Q${String(n).padStart(2, "0")}` });
+    return base({ set });
+  }
+
+  const TEN: OneChange = {
+    op: "change-system-ids",
+    items: Array.from({ length: 10 }, (_, index) => {
+      const n = String(index + 1).padStart(2, "0");
+      return rename(`Q${n}`, `Item${n}`, index + 1);
+    }),
+  };
+
+  it("gives one proposal with ten system id changes and one save", () => {
+    const { proposal } = build(TEN, { editBase: tenBase() });
+    expect(proposal.change.steps.map((item) => item.operation)).toEqual(["question-set.save", "question-set.publish"]);
+    const save = step(proposal, 1);
+    for (let n = 1; n <= 10; n += 1) {
+      const id = String(n).padStart(2, "0");
+      expect(save.after).toMatchObject({ [`Page1 / Item${id} / formName`]: `Item${id}` });
+    }
+    expect(proposal.action.checks?.filter((check) => check.state !== "passed")).toEqual([]);
+  });
+
+  it("holds one temporary block for the proposal, not one for each change", () => {
+    const { proposal } = build(TEN, { editBase: tenBase() });
+    expect(issueIds(proposal).filter((id) => id === OUTSIDE)).toHaveLength(1);
+  });
+
+  it("can be signed off for a swap of two system ids, apart from the temporary block", () => {
+    const swap: OneChange = { op: "change-system-ids", items: [rename("ShopName", "ShopType", 1), rename("ShopType", "ShopName", 2)] };
+    const { proposal } = build(swap);
+    expect(proposal.action.issues.filter((issue) => issue.blocking).map((issue) => issue.id)).toEqual([OUTSIDE]);
+    expect(proposal.change.steps).toHaveLength(2);
+  });
+
+  it("names the items of a repeated system id in a blocking issue", () => {
+    const repeated: OneChange = { op: "change-system-ids", items: [rename("ShopName", "Store", 2), rename("ShopName", "Outlet", 5)] };
+    const { proposal } = build(repeated);
+    expect(proposal.action.issues).toContainEqual({
+      id: "apply:items-2-5:system-id-items-same-system-id",
+      title: "Items 2 and 5 of the list cannot change the system id",
+      reason: "Items 2 and 5 change the same system id ShopName. Each system id can have one item only.",
+      blocking: true,
+    });
+    expect(proposal.change.steps).toEqual([]);
+  });
+
+  it("names the items of a repeated new system id in a blocking issue", () => {
+    const repeated: OneChange = { op: "change-system-ids", items: [rename("ShopName", "Store", 1), rename("ShopType", "Store", 3)] };
+    const { proposal } = build(repeated);
+    expect(proposal.action.issues).toContainEqual({
+      id: "apply:items-1-3:system-id-items-same-new-name",
+      title: "Items 1 and 3 of the list cannot change the system id",
+      reason: "Items 1 and 3 give the same new system id Store. Each new system id must be different.",
+      blocking: true,
+    });
+  });
+
+  it("names the item of a problem of one change", () => {
+    const inUse: OneChange = { op: "change-system-ids", items: [rename("ShopName", "Store", 1), rename("ShopType", "CoverTerm", 2)] };
+    const { proposal } = build(inUse);
+    expect(proposal.action.issues).toContainEqual({
+      id: "apply:item-2:system-id-exists",
+      title: "Item 2 of the list cannot change the system id",
+      reason: problemText({ kind: "system-id-exists", systemId: "ShopType", newName: "CoverTerm" }),
+      blocking: true,
+    });
+  });
+});
