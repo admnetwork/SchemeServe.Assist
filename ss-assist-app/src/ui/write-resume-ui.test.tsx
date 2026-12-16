@@ -136,9 +136,9 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-// Open the scheme, as after a reload of the page.
-async function openScheme(api: ReturnType<typeof server>) {
-  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
+// Open the scheme, as after a reload of the page. userId gives the session of another user.
+async function openScheme(api: ReturnType<typeof server>, userId = "42") {
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken({ UserId: userId })}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
@@ -168,7 +168,7 @@ function ruleCalls(api: ReturnType<typeof server>) {
   return api.calls.filter((call) => call.url === RULE_URL);
 }
 
-const KEY = `assist.write-plan.dev.${SCHEME_ID}`;
+const KEY = `assist.write-plan.dev.42.${SCHEME_ID}`;
 
 function earlierWrite() {
   return within(screen.getByRole("region", { name: WRITE_RESUME_TEXT.heading }));
@@ -196,6 +196,10 @@ describe("the stored write plan in the workspace", () => {
     const panel = earlierWrite();
     expect(panel.getByText(`Step 3, ${WRITE_RESUME_TEXT.operation["rules.update"]}: ${WRITE_RESUME_TEXT.state["outcome unknown"]}`)).toBeTruthy();
     expect(panel.getByText(`Rule ${RULE_ID}: ${WRITE_RESUME_TEXT.write.unknown}`)).toBeTruthy();
+    // Review R1: the panel shows the exact change that Continue writes.
+    const changes = within(panel.getByRole("region", { name: WRITE_RESUME_TEXT.changesHeading }));
+    expect(changes.getByText(WRITE_RESUME_TEXT.rename("ShopName", "StoreName"))).toBeTruthy();
+    expect(changes.getByText(`Rule ${RULE_ID} / condition 71 / test value: ShopName to StoreName`)).toBeTruthy();
     const before = ruleCalls(api).length;
     fireEvent.click(panel.getByRole("button", { name: WRITE_RESUME_TEXT.continue }));
     await waitFor(() => expect(storedPlan()).toBeNull());
@@ -215,18 +219,57 @@ describe("the stored write plan in the workspace", () => {
     expect(screen.queryByRole("region", { name: WRITE_RESUME_TEXT.heading })).toBeNull();
   });
 
-  it("shows that the write stopped before the set save, and forgets it only when the person dismisses it", async () => {
+  it("forgets the plan when SchemeServe refuses the set save, because Assist wrote nothing", async () => {
     const api = server({ saveStatus: 400 });
     await propose(api);
     fireEvent.click(confirmButton());
     await stepResult(3);
-    const panel = earlierWrite();
-    expect(panel.getByText(WRITE_RESUME_TEXT.beforeSave)).toBeTruthy();
-    expect(panel.queryByRole("button", { name: WRITE_RESUME_TEXT.continue })).toBeNull();
-    expect(storedPlan()?.steps[0].state).toBe("failed");
-    fireEvent.click(panel.getByRole("button", { name: WRITE_RESUME_TEXT.dismiss }));
     expect(storedPlan()).toBeNull();
     expect(screen.queryByRole("region", { name: WRITE_RESUME_TEXT.heading })).toBeNull();
+  });
+
+  it("forgets the plan only when the person dismisses it", async () => {
+    const api = server({ ruleFailsOnce: true });
+    await propose(api);
+    fireEvent.click(confirmButton());
+    await stepResult(3);
+    await waitFor(() => expect(storedPlan()).not.toBeNull());
+    fireEvent.click(earlierWrite().getByRole("button", { name: WRITE_RESUME_TEXT.dismiss }));
+    expect(storedPlan()).toBeNull();
+    expect(screen.queryByRole("region", { name: WRITE_RESUME_TEXT.heading })).toBeNull();
+  });
+
+  it("makes a new Confirm on the scheme wait while a write that can continue is stored", async () => {
+    const api = server({ ruleFailsOnce: true });
+    await propose(api);
+    fireEvent.click(confirmButton());
+    await stepResult(3);
+    await waitFor(() => expect(storedPlan()).not.toBeNull());
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "StoreName - Store => Shop" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await proposalPanel().findByRole("heading", { name: /^Proposal 3: / });
+    expect(await proposalPanel().findByText(WRITE_RESUME_TEXT.blocked)).toBeTruthy();
+    expect(confirmButton().disabled).toBe(true);
+  });
+
+  // Review R2: a plan belongs to the user who confirmed it.
+  it("does not show, continue, or block with the plan of another user", async () => {
+    const api = server({ ruleFailsOnce: true });
+    await propose(api);
+    fireEvent.click(confirmButton());
+    await stepResult(3);
+    await waitFor(() => expect(storedPlan()).not.toBeNull());
+
+    cleanup();
+    await openScheme(api, "43");
+    expect(screen.queryByRole("region", { name: WRITE_RESUME_TEXT.heading })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "StoreName - Store => Shop" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await proposalPanel().findByRole("heading", { name: /^Proposal 2: / });
+    expect(proposalPanel().queryByText(WRITE_RESUME_TEXT.blocked)).toBeNull();
+    expect(confirmButton().disabled).toBe(false);
+    // The plan of user 42 stays.
+    expect(storedPlan()).not.toBeNull();
   });
 
   it("finishes the write when browser storage refuses the plan, and says that Assist cannot continue after a reload", async () => {

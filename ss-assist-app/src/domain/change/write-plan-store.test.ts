@@ -8,7 +8,9 @@ import {
   forgetWritePlan,
   loadWritePlan,
   MAX_STORED_LENGTH,
+  parsedSetHash,
   parseStoredWritePlan,
+  rawSetHash,
   saveWritePlan,
   storedWritePlan,
   withStepResult,
@@ -23,6 +25,7 @@ import { applyTokenEdits, buildWritePlan, storedWriteRecord } from "./write-step
 // field text and no rating body. Every value is synthetic.
 
 const SCHEME = 55;
+const USER = 42;
 // A long text of a synthetic endorsement body, and a synthetic credential in a rating parameter. The stored plan must
 // not hold either one.
 const CLAUSE = "<p>Synthetic clause text that the stored plan must not hold. The shop [Shop] must stay locked.</p>";
@@ -72,7 +75,7 @@ function writePlan() {
 }
 
 function stored(): StoredWritePlan {
-  return storedWritePlan(writePlan(), "dev", () => true);
+  return storedWritePlan(writePlan(), "dev", USER, () => true);
 }
 
 describe("storedWritePlan", () => {
@@ -98,6 +101,7 @@ describe("storedWritePlan", () => {
     const plan = stored();
     expect(plan.format).toEqual({ name: "assist-write-plan", version: 1 });
     expect(plan.environment).toBe("dev");
+    expect(plan.userId).toBe(USER);
     expect(plan.schemeId).toBe(SCHEME);
     expect(plan.renames).toEqual([{ from: "Shop", to: "Trading" }]);
     expect(plan.steps.map((step) => [step.n, step.operation, step.state, step.included])).toEqual([
@@ -113,7 +117,7 @@ describe("storedWritePlan", () => {
   });
 
   it("marks a step that the person left out", () => {
-    const plan = storedWritePlan(writePlan(), "dev", (n) => n !== 2);
+    const plan = storedWritePlan(writePlan(), "dev", USER, (n) => n !== 2);
     expect(plan.steps.map((step) => step.included)).toEqual([true, false, true, true, true, true]);
   });
 });
@@ -134,14 +138,23 @@ describe("applyTokenEdits and storedWriteRecord", () => {
 });
 
 describe("the store", () => {
-  it("saves the plan under the key of the environment and the scheme, and loads it again", () => {
+  it("saves the plan under the key of the environment, the user, and the scheme, and loads it again", () => {
     const storage = fakeStorage();
-    expect(writePlanStorageKey("dev", SCHEME)).toBe("assist.write-plan.dev.55");
+    expect(writePlanStorageKey("dev", USER, SCHEME)).toBe("assist.write-plan.dev.42.55");
     expect(saveWritePlan(storage, stored())).toBe(true);
-    expect(storage.writes).toEqual(["assist.write-plan.dev.55"]);
-    expect(loadWritePlan(storage, "dev", SCHEME)).toEqual(stored());
-    expect(loadWritePlan(storage, "labs", SCHEME)).toBeUndefined();
-    expect(loadWritePlan(storage, "dev", 56)).toBeUndefined();
+    expect(storage.writes).toEqual(["assist.write-plan.dev.42.55"]);
+    expect(loadWritePlan(storage, "dev", USER, SCHEME)).toEqual(stored());
+    expect(loadWritePlan(storage, "labs", USER, SCHEME)).toBeUndefined();
+    expect(loadWritePlan(storage, "dev", USER, 56)).toBeUndefined();
+  });
+
+  it("gives no plan of another user", () => {
+    const storage = fakeStorage();
+    saveWritePlan(storage, stored());
+    expect(loadWritePlan(storage, "dev", 43, SCHEME)).toBeUndefined();
+    // A value of user 42 under the key of user 43 is not a plan of user 43.
+    storage.setItem(writePlanStorageKey("dev", 43, SCHEME), JSON.stringify(stored()));
+    expect(loadWritePlan(storage, "dev", 43, SCHEME)).toBeUndefined();
   });
 
   it("refuses a stored value with a field that the format does not define", () => {
@@ -169,8 +182,8 @@ describe("the store", () => {
   it("forgets the plan", () => {
     const storage = fakeStorage();
     saveWritePlan(storage, stored());
-    forgetWritePlan(storage, "dev", SCHEME);
-    expect(loadWritePlan(storage, "dev", SCHEME)).toBeUndefined();
+    forgetWritePlan(storage, "dev", USER, SCHEME);
+    expect(loadWritePlan(storage, "dev", USER, SCHEME)).toBeUndefined();
   });
 });
 
@@ -182,19 +195,44 @@ describe("the state of the steps", () => {
   });
 
   it("is finished only when each step that the person included is done", () => {
-    let plan = storedWritePlan(writePlan(), "dev", (n) => n !== 2);
+    let plan = storedWritePlan(writePlan(), "dev", USER, (n) => n !== 2);
     for (const n of [1, 3, 4, 5]) plan = withStepResult(plan, n, "done");
     expect(writeFinished(plan)).toBe(false);
     plan = withStepResult(plan, 6, "done");
     expect(writeFinished(plan)).toBe(true);
   });
 
-  it("can continue only when the set save is done", () => {
+  it("keeps an earlier result of a record when a later run finds the new names", () => {
+    let plan = withStepResult(stored(), 3, "outcome unknown", [{ id: 9002, write: "unknown" }]);
+    plan = withStepResult(plan, 3, "done", [{ id: 9002, write: "new names" }]);
+    expect(plan.steps[2].results).toEqual([{ id: 9002, write: "unknown" }]);
+    plan = withStepResult(withStepResult(stored(), 4, "failed", [{ id: 800, write: "not written" }]), 4, "done", [{ id: 800, write: "new names" }]);
+    expect(plan.steps[3].results).toEqual([{ id: 800, write: "new names" }]);
+  });
+
+  it("can continue when the set save is done, and checks a save that may have landed", () => {
     expect(continueKind(stored())).toBe("before-save");
     expect(continueKind(withStepResult(stored(), 1, "running"))).toBe("before-save");
-    expect(continueKind(withStepResult(stored(), 1, "outcome unknown"))).toBe("before-save");
+    const intended = { ...stored(), intendedHash: "h" };
+    expect(continueKind(withStepResult(intended, 1, "running"))).toBe("check-save");
+    expect(continueKind(withStepResult(intended, 1, "outcome unknown"))).toBe("check-save");
+    expect(continueKind({ ...withStepResult(intended, 1, "outcome unknown"), saveUnclear: true })).toBe("before-save");
+    expect(continueKind(withStepResult(intended, 1, "failed"))).toBe("before-save");
     const saved = withStepResult(stored(), 1, "done");
     expect(continueKind(saved)).toBe("continue");
     expect(continueKind(withStepResult(withStepResult(saved, 2, "done"), 3, "failed"))).toBe("continue");
+  });
+});
+
+describe("the hashes of the question set", () => {
+  it("hashes the raw set with no template id and no key order, and sees a change of any field", () => {
+    expect(rawSetHash({ schemeId: 55, a: 1, questionSetId: 9 })).toBe(rawSetHash({ a: 1, schemeId: 55 }));
+    expect(rawSetHash({ schemeId: 55, a: 1 })).not.toBe(rawSetHash({ schemeId: 55, a: 2 }));
+    expect(rawSetHash({ schemeId: 55, extra: null })).not.toBe(rawSetHash({ schemeId: 55 }));
+  });
+
+  it("hashes a parsed set with no template id", () => {
+    const set = { schemeId: 55, masterAccountId: 7, questionPages: [], pageTriggers: [], riskGroups: [] };
+    expect(parsedSetHash({ ...set, questionSetId: 9 })).toBe(parsedSetHash(set));
   });
 });

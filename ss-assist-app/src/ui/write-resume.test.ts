@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, fakeStorage, json } from "../../test/fake-fetch";
+import { LOCK_ACCESS_ID } from "../../test/edit-lock-double";
+import { LOCK_TEXT } from "./save-step";
 import { createApiClient } from "../client/api";
 import { openCookieSession } from "../client/cookie-session";
 import { parseRatingRead, type RatingBody, type RatingChange } from "../domain/change/rating-names";
-import { loadWritePlan, questionSetHash, saveWritePlan, storedWritePlan, withStepResult, writeFinished, type StoredWritePlan } from "../domain/change/write-plan-store";
+import { continueKind, loadWritePlan, parsedSetHash, rawSetHash, saveWritePlan, storedWritePlan, withStepResult, writeFinished, type StoredWritePlan } from "../domain/change/write-plan-store";
 import { buildWritePlan } from "../domain/change/write-steps";
 import { parseQuestionSet } from "../domain/question-set/parse";
 import { continueWrite, WRITE_RESUME_TEXT } from "./write-resume";
@@ -50,7 +52,8 @@ function bodyOf(raw: Raw): RatingBody {
 
 // A fake Core. failOnce makes the first write of that kind land, and then answer 500, so Assist cannot tell if Core
 // wrote it.
-function core(options: { failOnce?: Kind } = {}) {
+// lockHeld answers the take of the edit lock with 423.
+function core(options: { failOnce?: Kind; lockHeld?: boolean } = {}) {
   let failed = false;
   const failNow = (kind: Kind) => {
     if (options.failOnce !== kind || failed) return false;
@@ -91,6 +94,11 @@ function core(options: { failOnce?: Kind } = {}) {
     const { pathname } = new URL(url);
     const method = init.method ?? "GET";
     const body = init.body === undefined ? undefined : (JSON.parse(String(init.body)) as unknown);
+    if (pathname === "/interfaceaccess/access" && method === "POST") {
+      if (options.lockHeld) return json(423, {});
+      return json(200, { accessId: LOCK_ACCESS_ID, interfaceName: "question-set-editor", objectId: SCHEME, ownerId: 42, interfaceAccessExpiry: null });
+    }
+    if (pathname === `/interfaceaccess/access/${LOCK_ACCESS_ID}:release` && method === "POST") return new Response(null, { status: 202 });
     if (pathname === `/questionsets/scheme/${SCHEME}/saved` && method === "GET") return json(200, state.saved);
     if (pathname === `/questionsets/scheme/${SCHEME}/published` && method === "GET") return json(200, state.published);
     if (pathname === `/questionsets/scheme/${SCHEME}:publish` && method === "POST") {
@@ -152,8 +160,10 @@ function core(options: { failOnce?: Kind } = {}) {
       subject: state.template.subject,
     };
   };
-  const writes = () => fake.calls.filter((call) => (call.init.method ?? "GET") !== "GET").map((call) => `${call.init.method} ${new URL(call.url).pathname}`);
-  return { api, fake, state, records, writes };
+  const all = () => fake.calls.map((call) => `${call.init.method ?? "GET"} ${new URL(call.url).pathname}`);
+  // The business writes. The edit lock is not one.
+  const writes = () => all().filter((call) => !call.startsWith("GET") && !call.includes("/interfaceaccess/"));
+  return { api, fake, state, records, writes, all };
 }
 
 const CHANGE: RatingChange = { table: 0, row: 0, item: "condition", index: 0, field: "parameter", slot: { kind: "part", part: 0 }, before: "Shop", after: "Trading" };
@@ -170,9 +180,7 @@ function afterSave(included: (n: number) => boolean = () => true): StoredWritePl
       { place: "email-templates", recordId: TEMPLATE, fields: [{ field: "subject", before: "Quote [Shop]", after: "Quote [Trading]", tokens: [{ at: 6, before: "[Shop]", after: "[Trading]" }] }] },
     ],
   });
-  const parsed = parseQuestionSet(savedSet());
-  if (!parsed.ok) throw new Error("The set does not parse.");
-  return { ...withStepResult(storedWritePlan(plan, "dev", included), 1, "done"), savedHash: questionSetHash(parsed.set) };
+  return { ...withStepResult(storedWritePlan(plan, "dev", 42, included), 1, "done"), savedHash: rawSetHash(savedSet()) };
 }
 
 const ALL_WRITES = [
@@ -221,7 +229,7 @@ describe("continueWrite", () => {
     expect(first.plan.steps.filter((step) => step.n > n).map((step) => step.state)).toEqual(first.plan.steps.filter((step) => step.n > n).map(() => "pending"));
 
     // The reload: the next page has only the stored plan.
-    const loaded = loadWritePlan(storage, "dev", SCHEME);
+    const loaded = loadWritePlan(storage, "dev", 42, SCHEME);
     expect(loaded).toEqual(first.plan);
     if (!loaded) return;
     const second = await continueWrite({ api: fake.api, plan: loaded, onChange: save });
@@ -276,5 +284,82 @@ describe("continueWrite", () => {
     const result = await continueWrite({ api: fake.api, plan: afterSave((n) => n !== 2), onChange: () => {} });
     expect(writeFinished(result.plan)).toBe(true);
     expect(fake.writes()).toEqual(ALL_WRITES.slice(1));
+  });
+
+  // Slice 15 Task 12, review R4: a set save with no clear answer. The plan holds the hash of the set that the person
+  // confirmed. Continue reads the saved set and compares.
+  it.each([
+    ["landed", true],
+    ["did not land", false],
+  ] as const)("checks a set save that stopped with an unknown outcome and %s", async (_name, landed) => {
+    const { fake: clean } = await noStop();
+    const fake = core();
+    if (!landed) fake.state.saved = { ...savedSet(), questionPages: [] };
+    const parsed = parseQuestionSet(savedSet());
+    if (!parsed.ok) throw new Error("The set does not parse.");
+    const { savedHash: _none, ...rest } = withStepResult(afterSave(), 1, "outcome unknown");
+    const plan: StoredWritePlan = { ...rest, intendedHash: parsedSetHash(parsed.set) };
+    expect(continueKind(plan)).toBe("check-save");
+    const result = await continueWrite({ api: fake.api, plan, onChange: () => {} });
+    if (landed) {
+      expect(writeFinished(result.plan)).toBe(true);
+      expect(result.plan.steps[0].state).toBe("done");
+      expect(fake.records()).toEqual(clean.records());
+      expect(fake.writes()).toEqual(ALL_WRITES);
+      return;
+    }
+    expect(result.plan.saveUnclear).toBe(true);
+    expect(result.plan.steps[0].state).toBe("outcome unknown");
+    expect(continueKind(result.plan)).toBe("before-save");
+    expect(result.messages.get(1)).toBe(WRITE_RESUME_TEXT.saveUnclear);
+    expect(fake.writes()).toEqual([]);
+  });
+
+  // Review R3: Publish publishes only the set that the person confirmed.
+  it("takes the edit lock before the read of the saved set, and releases it after the publish and its read-back", async () => {
+    const fake = core();
+    await continueWrite({ api: fake.api, plan: afterSave((n) => n <= 2), onChange: () => {} });
+    expect(fake.all()).toEqual([
+      "POST /interfaceaccess/access",
+      `GET /questionsets/scheme/${SCHEME}/saved`,
+      `GET /questionsets/scheme/${SCHEME}/published`,
+      `POST /questionsets/scheme/${SCHEME}:publish`,
+      `GET /questionsets/scheme/${SCHEME}/published`,
+      `POST /interfaceaccess/access/${LOCK_ACCESS_ID}:release`,
+    ]);
+  });
+
+  it("does not publish when it cannot take the edit lock", async () => {
+    const fake = core({ lockHeld: true });
+    const result = await continueWrite({ api: fake.api, plan: afterSave(), onChange: () => {} });
+    expect(result.plan.steps[1].state).toBe("not run");
+    expect(result.messages.get(2)).toBe(LOCK_TEXT.held);
+    expect(fake.all()).toEqual(["POST /interfaceaccess/access"]);
+  });
+
+  it("does not publish when the saved set has a field that Assist does not know", async () => {
+    const fake = core();
+    fake.state.saved = { ...savedSet(), syntheticNewField: "x" };
+    const result = await continueWrite({ api: fake.api, plan: afterSave(), onChange: () => {} });
+    expect(result.plan.steps[1].state).toBe("not run");
+    expect(result.messages.get(2)).toBe(WRITE_RESUME_TEXT.unknownField);
+    expect(fake.writes()).toEqual([]);
+  });
+
+  it("does not publish when a value of the raw saved set changed after step 1", async () => {
+    const fake = core();
+    const changed = savedSet() as { questionPages: Raw[] };
+    changed.questionPages[0] = { ...changed.questionPages[0], pageTitle: "Synthetic other title" };
+    fake.state.saved = { questionSetId: 77, ...(changed as Raw) };
+    const result = await continueWrite({ api: fake.api, plan: afterSave(), onChange: () => {} });
+    expect(result.messages.get(2)).toBe(WRITE_RESUME_TEXT.savedChanged);
+    expect(fake.writes()).toEqual([]);
+  });
+
+  it("gives the published set to onPublished after a Publish continue", async () => {
+    const fake = core();
+    const seen: unknown[] = [];
+    await continueWrite({ api: fake.api, plan: afterSave(), onChange: () => {}, onPublished: (set, raw) => seen.push([set.schemeId, raw]) });
+    expect(seen).toEqual([[SCHEME, fake.state.published]]);
   });
 });

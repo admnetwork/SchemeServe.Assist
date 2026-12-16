@@ -228,7 +228,7 @@ describe("textStep for the email templates", () => {
 describe("textStep with the stored form of the step", () => {
   function storedStep(edits: TextRecordEdit[]): StoredWriteStep {
     const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: [], textEdits: edits });
-    const step = storedWritePlan(plan, "dev", () => true).steps.find((item) => item.operation === "endorsements.update");
+    const step = storedWritePlan(plan, "dev", 42, () => true).steps.find((item) => item.operation === "endorsements.update");
     if (!step) throw new Error("No step.");
     return step;
   }
