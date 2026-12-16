@@ -23,7 +23,6 @@ export type SystemIdListProblem =
   | { kind: "system-id-list-not-found"; item: number; systemId: string }
   // A part name that SchemeServe makes from the system id owner, such as "<owner>_<Part>".
   | { kind: "system-id-list-generated"; item: number; systemId: string; owner: string }
-  // The new system id has a character that is not a letter, a digit, or an underscore.
   // The new text of the item has a character that is not a letter, a digit, or an underscore. See NEW_TEXT_CHARACTERS.
   | { kind: "system-id-list-bad-new-text"; item: number; systemId: string; replacement: string }
   // The new text of the item is empty, for example after the reader removes a full stop.
