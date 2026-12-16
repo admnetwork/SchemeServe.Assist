@@ -339,11 +339,15 @@ describe("requestChanges", () => {
 
   it("quotes no model change for a group of list items only", () => {
     const list = readSystemIdList("Alpha - Alpha => Charlie", swapSet());
-    expect(requestChanges(list, [])).toEqual({ changes: [{ op: "change-system-ids", items: [{ item: 1, change: rename("Alpha", "Charlie") }] }], quotes: [[]] });
+    expect(requestChanges(list, [])).toEqual({
+      changes: [{ op: "change-system-ids", items: [{ item: 1, change: rename("Alpha", "Charlie") }] }],
+      quotes: [[]],
+      given: [rename("Alpha", "Charlie")],
+    });
   });
 
   it("keeps the changes of a reply with no system id change as they are", () => {
     const update: OneChange = { op: "update-question", formName: "Alpha", field: "required", value: false };
-    expect(requestChanges(NO_LIST, [update])).toEqual({ changes: [update], quotes: [[update]] });
+    expect(requestChanges(NO_LIST, [update])).toEqual({ changes: [update], quotes: [[update]], given: [update] });
   });
 });

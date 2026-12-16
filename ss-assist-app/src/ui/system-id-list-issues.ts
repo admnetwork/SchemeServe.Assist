@@ -89,6 +89,16 @@ export const OTHER_WORDS_ISSUE: Issue = {
   blocking: false,
 };
 
+// The issue of a mixed request whose model reply Assist cannot read (the Worker gives no change and the issue
+// act:unreadable-change). The proposal keeps the item changes of the list, and this issue takes the place of the
+// unreadable issue. It does not block, for the reason of OTHER_WORDS_ISSUE.
+export const OTHER_WORDS_UNREADABLE_ISSUE: Issue = {
+  id: "system-id-list:other-words-unreadable",
+  title: "Assist could not read the model reply for the other words of the request",
+  reason: "The reply of the model for the words of the request outside the list is not in the expected form. This proposal holds the changes of the list only. Send the other words again as a new request.",
+  blocking: false,
+};
+
 // The issue of a problem of a group of system id changes (plan Task 15), with the names of the items in its title.
 // Undefined for each other problem.
 function itemIssue(problem: ApplyProblem, names: ItemNames): Issue | undefined {

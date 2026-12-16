@@ -16,7 +16,7 @@ import { isTimeLimit, TIME_LIMIT_TEXT } from "./model-time";
 import { markChange, planChanges, type PlannedChanges } from "./planned-changes";
 import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
-import { listIssues, OTHER_WORDS_ISSUE } from "./system-id-list-issues";
+import { listIssues, OTHER_WORDS_ISSUE, OTHER_WORDS_UNREADABLE_ISSUE } from "./system-id-list-issues";
 import { readOutsidePlaces } from "./system-id-outside-read";
 import type { ConfirmRun, RunCleanup, StepFn } from "./useConfirm";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
@@ -602,14 +602,19 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const mixed = list.items.length > 0 && !byCode;
       const modelChanges = mixed ? reply.filter((change) => change.op !== "not-scheme-edit") : reply;
       const otherWordsLost = mixed && modelChanges.length === 0;
+      // An unreadable reply gives no change. For a mixed request, one warning that does not block takes the place of the
+      // unreadable issue, because the item changes are complete without the other words.
+      const unreadable = issues.some((issue) => issue.id === "act:unreadable-change");
+      const otherWordsIssue = unreadable ? OTHER_WORDS_UNREADABLE_ISSUE : OTHER_WORDS_ISSUE;
       // All the system id changes of the request form one change, first, so they make one proposal with one Confirm
       // (slice 15 Task 15). The item changes of the list come first in it, then those of the model (Task 5). The other
       // changes follow in the queue, with the new names of the request. The items of the list keep their numbers.
       const ordered = requestChanges(list, modelChanges);
       const { changes } = ordered;
       changes.forEach((change, index) => quotes.current.set(change, ordered.quotes[index] ?? [change]));
-      // The changes as the list reader and the model gave them, with the names of the set that the request read.
-      const replyChanges = [...list.changes, ...modelChanges];
+      // The changes as the list reader and the model gave them, with the names of the set that the request read, and with
+      // no exact repeat of a list change.
+      const replyChanges = ordered.given;
       // A request that is not a scheme edit gives no proposal. parseChanges allows this item only as the one item.
       const first = changes[0];
       if (first?.op === "not-scheme-edit") {
@@ -686,7 +691,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(planned ? { planned } : {}),
         ...(byCode ? { byCode: true } : {}),
         // The issues of the list items show also for a mixed request.
-        ...(list.items.length > 0 ? { listIssues: [...listIssues(list), ...(otherWordsLost ? [OTHER_WORDS_ISSUE] : [])] } : {}),
+        ...(list.items.length > 0 ? { listIssues: [...listIssues(list), ...(otherWordsLost ? [otherWordsIssue] : [])] } : {}),
         ...(outside ? { outside } : {}),
       });
     },

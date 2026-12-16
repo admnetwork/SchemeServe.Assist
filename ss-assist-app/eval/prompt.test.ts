@@ -196,8 +196,10 @@ describe("e1PromptHash", () => {
     // to a follow-up, and lets a match with covered false take a change when its name is in changed: hash
     // 8d0cab8a…31c3, E1 78/78 on 2026-12-04. Slice 15 Task 5 adds the op change-system-id with two schema variants, a
     // sentence in rule 28, rule 33 for a system id change, and rule 34 for the system id changes of a list. The rule for
-    // a JSON reply only is now rule 35.
-    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("1d86db37b77dbb7479a8f4b8d0cbd513463e5d3084ef196585d67ef390756b2d");
+    // a JSON reply only is now rule 35: hash 1d86db37…6b2d, E1 did not run. The Task 5 review moves the sentence on the
+    // names of a later change into rule 33, says in rule 33 that rule 5 does not apply to a swap, and says in rule 34
+    // that rule 28 wins when the other words are not a scheme edit.
+    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("068a6953462accc70539ecf866f1793f539c9650742ade5e67cae964f5574fa1");
   });
 
   it("changes when the insurer list changes", async () => {

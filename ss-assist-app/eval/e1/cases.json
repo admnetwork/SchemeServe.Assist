@@ -1330,5 +1330,31 @@
       "field": "text",
       "value": "Email address for documents"
     }
+  },
+  {
+    "id": "e1-mixed-02",
+    "kind": "in-order",
+    "request": "Please change these system ids: ContactPhone - Phone => Telephone ContactEmail - Email => Mail",
+    "expected": [
+      {
+        "op": "change-system-id",
+        "formName": "ContactPhone",
+        "newName": "ContactTelephone"
+      },
+      {
+        "op": "change-system-id",
+        "formName": "ContactEmail",
+        "newName": "ContactMail"
+      }
+    ]
+  },
+  {
+    "id": "e1-mixed-03",
+    "kind": "not-scheme-edit",
+    "request": "ContactPhone - Phone => Telephone and attach the broker submission.",
+    "expected": {
+      "op": "not-scheme-edit",
+      "reason": "submission"
+    }
   }
 ]

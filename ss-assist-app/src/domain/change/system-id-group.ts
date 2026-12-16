@@ -18,7 +18,9 @@ export function groupSystemIdChanges(changes: readonly OneChange[], items?: read
 
 // The changes of one request, in order, and the quote of each change. quotes[n] holds the changes of the model that
 // change n comes from, as the model gave them: the evidence of its proposal. It is empty for a group of list items only.
-export type RequestChanges = { changes: OneChange[]; quotes: OneChange[][] };
+// given holds the changes of the list, then the changes of the model, with the names of the set that the request read,
+// and with no exact repeat of a list change. The coverage and the record of the previous proposal use it.
+export type RequestChanges = { changes: OneChange[]; quotes: OneChange[][]; given: OneChange[] };
 
 function sameSystemIdChange(a: ChangeSystemId, b: ChangeSystemId): boolean {
   return a.formName === b.formName && a.column === b.column && a.newName === b.newName;
@@ -66,13 +68,16 @@ export function requestChanges(list: SystemIdList, modelChanges: readonly OneCha
   const items: SystemIdItem[] = list.changes.map((change, index) => ({ item: numbers[index] ?? index + 1, change }));
   const modelSystemIds: ChangeSystemId[] = [];
   const others: OneChange[] = [];
+  const given: OneChange[] = [...list.changes];
   modelChanges.forEach((change, index) => {
     if (change.op !== "change-system-id") {
       others.push(change);
+      given.push(change);
       return;
     }
     modelSystemIds.push(change);
     if (list.changes.some((listed) => sameSystemIdChange(listed, change))) return;
+    given.push(change);
     items.push({ item: list.items.length + modelSystemIds.length, change, modelChange: index + 1 });
   });
   const questions = new Map<string, string>();
@@ -82,9 +87,10 @@ export function requestChanges(list: SystemIdList, modelChanges: readonly OneCha
     else columns.set(columnKey(change.formName, change.column), change.newName);
   }
   const mapped = others.map((change) => withNewNames(change, questions, columns));
-  if (items.length === 0) return { changes: mapped, quotes: others.map((change) => [change]) };
+  if (items.length === 0) return { changes: mapped, quotes: others.map((change) => [change]), given };
   return {
     changes: [{ op: "change-system-ids", items }, ...mapped],
     quotes: [modelSystemIds, ...others.map((change) => [change])],
+    given,
   };
 }
