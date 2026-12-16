@@ -199,7 +199,7 @@ describe("e1PromptHash", () => {
     // a JSON reply only is now rule 35: hash 1d86db37…6b2d, E1 did not run. The Task 5 review moves the sentence on the
     // names of a later change into rule 33, says in rule 33 that rule 5 does not apply to a swap, and says in rule 34
     // that rule 28 wins when the other words are not a scheme edit.
-    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("068a6953462accc70539ecf866f1793f539c9650742ade5e67cae964f5574fa1");
+    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("d4f1adfaaf1ff074777bd3eb55689775aae90b0def11f908e63784a6a0f903ec");
   });
 
   it("changes when the insurer list changes", async () => {

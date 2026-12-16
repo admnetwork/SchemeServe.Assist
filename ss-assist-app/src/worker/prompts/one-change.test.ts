@@ -343,7 +343,7 @@ describe("the rule for a system id change", () => {
   });
 
   it("names the questions and columns of a later change in rule 33, for each request with a system id change", () => {
-    expect(rule(33)).toMatch(/In each other change of the same request, name each question and column by the system id that the question set gives it\./);
+    expect(rule(33)).toMatch(/In each other change of the same request, name each question and column by the formName that the question set gives it now, which is the old name\./);
     expect(rule(34)).not.toMatch(/Name each question and column/);
   });
 
