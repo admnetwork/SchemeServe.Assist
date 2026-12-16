@@ -340,6 +340,8 @@ Status: done. Commits: `6c10641a`, `d4725687`. The key is `assist.write-plan.{en
 **Files likely touched:** `src/domain/change/write-steps.ts`, the publish path, tests.
 **Estimated scope:** S.
 
+Status: done. Commits: `6c17836f`, `9d8a52de`. On a visible scheme, Publish runs as step 2, and the person cannot leave it out. On a hidden scheme, Publish is the last step. The person can leave it out. If the hidden flag is not known, sign-off stops. Step 1 reads the scheme again and stops if the visibility changed after the open. Before a Publish that is not step 2, Assist checks that the saved set did not change.
+
 #### Task 14: The warnings
 
 **Description:** Add the warnings of the spec: existing cases, the Acturis name match on a scheme with Acturis pages, and report columns.
@@ -356,7 +358,7 @@ Status: done. Commit: `8f025125`. The cases warning shows for each change, with 
 
 #### Checkpoint C
 
-- [ ] All tests pass. The build succeeds.
+- [x] All tests pass. The build succeeds. 12087 tests on 2026-12-16.
 - [ ] Nic sends his list of 2026-12-14 on a copy of scheme 14709 on labs. The success criteria of the spec hold.
 
 ## Risks and mitigations
