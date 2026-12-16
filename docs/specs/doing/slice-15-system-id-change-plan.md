@@ -228,6 +228,13 @@ Status: done. Commit: `9feb51f2`. Query E in `docs/core-contract-questions.md` i
 **Files likely touched:** `src/domain/change/text-tokens.ts` (new), `src/domain/change/write-steps.ts`, `src/client/allowlist.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. Commits: `94d9f9f3`, `1704f72c`. Each patch holds a `test` op on the old text before its replace. Assist takes the endorsement text from `GET /endorsements/{id}`, not from the list. These still block:
+- A token in the email template `BodyJson`. Core never reads `BodyJson`, but an email editor can make the body again from it.
+- A default SchemeServe email template (`MasterAccountId` 0). Core makes a new account template and does not change the template that Assist read (`EmailTemplatesService.cs:99-104`).
+- A token split by a tag or written with an entity.
+
+The plan holds the field text before and after. Task 12 must decide what it stores. Open for Nic on dev: an Administrator may get 403 on email templates (`Administrators.json:770-783`).
+
 #### Task 10: The rate name check
 
 **Description:** Nic changed this task on 2026-12-16. Assist does not read the rates. Add a check to the system id checks. A change of a rate name, or a change to a rate name, is a blocking issue. The rate names are in the spec, Core fact 10: `Basic_N`, `Net_N`, `Commission_N`, `CommissionFromInsurer_N`, `RISKGROUP_ID_N_*`, and each risk group modifier name. `IPT` and `PolicyFee` are blocked already (Task 1). Match the names with no case. Give Nic Query R to run on dev.
