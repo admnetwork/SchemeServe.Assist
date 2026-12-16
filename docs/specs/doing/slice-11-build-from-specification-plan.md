@@ -264,6 +264,8 @@ Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card sho
 
 #### Task 9: The origin of a built bundle
 
+Status: done. Merged to `main` on 2026-12-16. A manifest has `source` or `origin`, never both. The scheme key of a built bundle is its own `bundleId`. A built bundle holds the question set and lookups only.
+
 **Description:** Add an `origin` to the manifest for a built bundle. The `origin` holds the kind (`built`), the source file name, its kind (`acturis` or `specification`), the reference bundle id, and the build time. The scheme record, the category, the fields, and the settings come from the reference bundle. Change `checkBundle`, the import plan, and the import panel so that a built bundle loads as an export does. Also make the scheme key of the import map unique for each built bundle. An export keeps its current manifest.
 
 **Acceptance criteria:**
@@ -375,6 +377,8 @@ Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card sho
 **Verification:**
 - [ ] Component tests.
 - [ ] Manual check: Nic builds Property Owners and imports it as a new scheme on dev.
+
+**Note from the Task 9 review:** give each build a new `bundleId` from `crypto.randomUUID()`. The problem texts of a damaged bundle say "Export the scheme again." Change that text for a built bundle.
 
 **Dependencies:** Task 14.
 **Files likely touched:** `src/ui/build/BuildPanel.tsx`, `src/ui/build/CoverageView.tsx`, `src/ui/bundle/ImportPanel.tsx`, `src/ui/bundle/useImport.ts`, their tests.
