@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ratingContentHash, type RatingBody } from "./rating-names";
 import { buildWritePlan, type WritePlan } from "./write-steps";
+import type { TextRecordEdit } from "./text-tokens";
 
 // The write as a list of steps, slice 15 Task 6. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
 // "Architecture decisions" ("The write is a list of steps") and Task 6. All names are synthetic.
@@ -135,6 +136,24 @@ describe("buildWritePlan: the ratings step", () => {
       [2, "question-set.publish", [1]],
       [3, "rules.update", [1]],
       [4, "ratings.replace", [1, 3]],
+    ]);
+  });
+
+  it("puts the ratings step before the endorsement and email template steps, and each later step depends on the ratings step", () => {
+    const endorsement: TextRecordEdit = {
+      place: "endorsements",
+      recordId: 41,
+      fields: [{ field: "body", before: "[Shop]", after: "[Trading]", tokens: [{ at: 0, before: "[Shop]", after: "[Trading]" }] }],
+    };
+    const email: TextRecordEdit = { ...endorsement, place: "email-templates", recordId: 61 };
+    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: EDITS, ratingEdits: RATING_EDITS, textEdits: [endorsement, email] });
+    expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
+      [1, "question-set.save", []],
+      [2, "question-set.publish", [1]],
+      [3, "rules.update", [1]],
+      [4, "ratings.replace", [1, 3]],
+      [5, "endorsements.update", [1, 3, 4]],
+      [6, "email-templates.update", [1, 3, 4, 5]],
     ]);
   });
 
