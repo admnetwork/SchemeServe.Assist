@@ -7,6 +7,7 @@ import { planCoverage } from "../domain/change/coverage";
 import { notSchemeEditAlone, parseOneChange, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
 import { groupSystemIdChanges } from "../domain/change/system-id-group";
 import { changeItems, isListOnly, readSystemIdList } from "../domain/change/system-id-list";
+import type { OutsideReads } from "../domain/change/system-id-references";
 import type { Issue, Method, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
@@ -16,6 +17,7 @@ import { markChange, planChanges, type PlannedChanges } from "./planned-changes"
 import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
 import { listIssues } from "./system-id-list-issues";
+import { readOutsidePlaces } from "./system-id-outside-read";
 import type { ConfirmRun, RunCleanup, StepFn } from "./useConfirm";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
 import type { ReadAgain } from "./useOpenScheme";
@@ -219,6 +221,8 @@ type Queue = {
   line: SavedLine;
   // True when code read the changes from the request with no model call (Present.byCode).
   byCode?: boolean;
+  // The reads of the places outside the set (Present.outside).
+  outside?: OutsideReads;
 };
 
 // The saved line of a change of a request with more than one change (plan Task 7). proposal is the number of its
@@ -256,6 +260,9 @@ type Present = {
   byCode?: boolean;
   // The issues of the list reader. Only the first proposal of the request holds them.
   listIssues?: Issue[];
+  // The reads of the places outside the set, for a request with a system id change (slice 15 Task 3). Read once for
+  // each request. Assist writes no place outside the set, so the reads stay valid for each proposal of the request.
+  outside?: OutsideReads;
 };
 
 type SchemeEditOptions = {
@@ -377,6 +384,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(input.coverage ? { coverage: input.coverage } : {}),
         ...(input.byCode ? { byCode: true } : {}),
         ...(input.listIssues ? { listIssues: input.listIssues } : {}),
+        ...(input.outside ? { outside: input.outside } : {}),
       });
       const { contextNotes, plain, newSet, coverage } = built;
       // The list marks this change as current, with the values of this proposal.
@@ -464,6 +472,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(planned ? { planned } : {}),
         line,
         ...(input.byCode ? { byCode: true } : {}),
+        ...(input.outside ? { outside: input.outside } : {}),
       });
       return undefined;
     },
@@ -622,6 +631,18 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       }
       // The list of planned changes is built here, once, from the same set. It is read-only.
       const planned = planChanges(base, changes);
+      // A system id change needs the places outside the set (slice 15 Task 3). The composer stays busy during the read.
+      let outside: OutsideReads | undefined;
+      if (changes.some((change) => change.op === "change-system-id")) {
+        running.current = true;
+        setBusy(true);
+        outside = await readOutsidePlaces(api, fetch, used.schemeId, identity.environment, () => current() && isOpenBase(used));
+        running.current = false;
+        if (!mounted.current) return;
+        setBusy(false);
+        if (!current()) return;
+        if (!isOpenBase(used)) return drop();
+      }
       // Proposal 1 holds change 1 on the open base. The other changes wait for its save.
       present({
         request: text,
@@ -640,9 +661,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(coverage ? { coverage } : {}),
         ...(planned ? { planned } : {}),
         ...(byCode ? { byCode: true, listIssues: listIssues(list) } : {}),
+        ...(outside ? { outside } : {}),
       });
     },
-    [session, fetch, openBase, isOpenBase, freshBase, baseReason, begin, stop, say, setDraft, present],
+    [session, fetch, api, openBase, isOpenBase, freshBase, baseReason, begin, stop, say, setDraft, present],
   );
 
   // True when the proposal has a save that Confirm can run. Live is read-only, and a read-only session never writes.
@@ -813,6 +835,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         fold: queue.line.fold,
         ...(queue.coverage ? { coverage: queue.coverage } : {}),
         ...(queue.byCode ? { byCode: true } : {}),
+        ...(queue.outside ? { outside: queue.outside } : {}),
         // The save of change n passed its read-back.
         ...(queue.planned ? { planned: markChange(queue.planned, n, "saved") } : {}),
       });

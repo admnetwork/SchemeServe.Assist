@@ -1,5 +1,6 @@
 import type { ApiClient, ApiResult } from "./api";
 import { MAX_PAGE_SIZE, readAllPages, type PagedListResult } from "./paged-list";
+import { readEveryPage, type PagedResult } from "./library";
 import { isId } from "./schemes";
 import { ratingIdsOf } from "../domain/bundle/rating-lookups";
 
@@ -48,4 +49,50 @@ export async function listRatingIds(api: ApiClient, schemeId: number, isCurrent?
 export async function getRating(api: ApiClient, id: number): Promise<ApiResult<unknown>> {
   if (!isId(id)) return { ok: false, kind: "bad-path" };
   return api.get(`/ratings/${id}`);
+}
+
+// Each draft rating id of the scheme, from the items of GET /ratings/drafts?schemes={id}: PagedList<DraftRatingScheme>
+// (RatingsApi/Controllers/DraftRatingsController .cs:24, :36-50). A DraftRatingScheme has SchemeId and RecordTypes, a map
+// of record type to DraftRatingInsurer with Main and RiskGroups. Each list item has DraftRatingId
+// (RatingsApi/Models/DraftRatingScheme.cs:11-41). Slice 15 Task 3 reads them, because a draft rating can name a system id.
+function draftRatingIdsOf(value: unknown): { schemeId: number; ids: number[] } | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const item = value as Record<string, unknown>;
+  if (!isId(item.schemeId) || typeof item.recordTypes !== "object" || item.recordTypes === null) return undefined;
+  const ids: number[] = [];
+  for (const insurer of Object.values(item.recordTypes as Record<string, unknown>)) {
+    if (typeof insurer !== "object" || insurer === null) return undefined;
+    const { main, riskGroups } = insurer as Record<string, unknown>;
+    if (!Array.isArray(main) || typeof riskGroups !== "object" || riskGroups === null) return undefined;
+    for (const list of [main, ...Object.values(riskGroups as Record<string, unknown>)]) {
+      if (!Array.isArray(list)) return undefined;
+      for (const rating of list) {
+        const id = typeof rating === "object" && rating !== null ? (rating as Record<string, unknown>).draftRatingId : undefined;
+        if (!isId(id)) return undefined;
+        ids.push(id);
+      }
+    }
+  }
+  return { schemeId: item.schemeId, ids };
+}
+
+// The route is not the root route of the service, so the path has no slash before the query. Core sets totalItemCount
+// to the count of schemes on the page, as for the ratings list, so the walk ends at a short page.
+export async function listDraftRatingIds(api: ApiClient, schemeId: number, isCurrent: () => boolean = () => true): Promise<PagedResult<number>> {
+  if (!isId(schemeId)) return { ok: false, kind: "bad-path" };
+  const result = await readEveryPage(
+    api,
+    { route: "/ratings/drafts", filter: `schemes=${schemeId}&`, collection: false, totalIsPageCount: true, toItem: draftRatingIdsOf, idOf: (item) => item.schemeId },
+    isCurrent,
+  );
+  if (!result.ok) return result;
+  const ids = new Set(result.data.items.filter((item) => item.schemeId === schemeId).flatMap((item) => item.ids));
+  return { ok: true, status: result.status, data: { items: [...ids], reported: result.data.reported } };
+}
+
+// GET /ratings/drafts/{id}: one DraftRating with its tables, in the form of a rating (CrudController.GetSingle on
+// DraftRatingsController, RatingsApi/Models/DraftRatings.cs:36-48). It gives the raw JSON.
+export async function getDraftRating(api: ApiClient, id: number): Promise<ApiResult<unknown>> {
+  if (!isId(id)) return { ok: false, kind: "bad-path" };
+  return api.get(`/ratings/drafts/${id}`);
 }

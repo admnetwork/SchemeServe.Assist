@@ -25,7 +25,7 @@ function core(answers: Answers = {}) {
     const parsed = new URL(url);
     const { pathname } = parsed;
     if ((init.method ?? "GET") !== "GET") return json(405, {});
-    if (url.startsWith(FILE_URL)) return answers.file ?? new Response(docx("[Alpha_Value]"), { status: 200 });
+    if (url.startsWith(FILE_URL)) return answers.file ?? new Response(new Blob([docx("[Alpha_Value]") as Uint8Array<ArrayBuffer>]), { status: 200 });
     if (pathname === "/rules/") return answers.rules ?? json(200, [{ ruleId: 901, schemeId: SCHEME, insurerId: 0, enabled: true, priority: 1, caseRecordType: null, caseRecordStatus: null, masterAccountId: 7, conditions: [{ conditionId: 1, conditionTypeId: 1, conditionTypeName: "Get Answer", operator: "Equal_To", testValue: "Yes", parameters: [{ parameterValueId: 1, name: "QuestionName", value: "Alpha" }] }], actions: [] }]);
     if (pathname === "/ratings/") return answers.ratings ?? page([ratingScheme("ratingId", 801)]);
     if (pathname === "/ratings/801") return answers.rating ?? json(200, { ratingId: 801, tables: tables("[Alpha_Value]") });

@@ -5,7 +5,8 @@ import { kindLabel, type CoverageEntry, type CoverageStatement } from "../domain
 import { diffRename, diffSets, type DiffEntry } from "../domain/change/diff";
 import { addedInsurer, type InsurerList, type SchemeInsurer } from "../domain/change/insurers";
 import { lookupIds, type DataLookup } from "../domain/change/lookups";
-import type { AddInsurer, OneChange } from "../domain/change/one-change";
+import { oldSystemId, type AddInsurer, type OneChange } from "../domain/change/one-change";
+import type { OutsideReads } from "../domain/change/system-id-references";
 import { pageLabel } from "../domain/checks/plain-words";
 import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks";
 import type { CheckResult } from "../domain/checks/types";
@@ -18,6 +19,7 @@ import { DUPLICATE_ISSUE_ID } from "../domain/validate-proposal";
 import { removeEffects } from "../domain/change/remove-effects";
 import { orderNote } from "./change-order";
 import { problemText } from "./change-problems";
+import { outsideIssues } from "./system-id-outside-issues";
 import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
 import { NO_INSURER, pageName, questionName } from "./plain-values";
 import { applyIssues } from "./system-id-list-issues";
@@ -52,8 +54,6 @@ const TEXT = {
   lookupsNotRead: "Data lookups: Assist could not read the list, so no change can set a lookup",
   noDifferenceTitle: "The change makes no difference",
   noDifferenceReason: "The question set after the change is the same as before. Assist has nothing to save.",
-  systemIdOutsideTitle: "Assist cannot save the change of a system id yet",
-  systemIdOutsideReason: "Assist does not yet check the rules, ratings, and templates that name this system id. Assist cannot save this change yet.",
 } as const;
 
 export const DATA_LOOKUPS_SOURCE_ID = "data-lookups";
@@ -207,6 +207,9 @@ export type SchemeEditInput = {
   // The issues of the list reader for the items of the request (system-id-list-issues.ts). Only the first proposal of
   // the request holds them.
   listIssues?: Issue[];
+  // The reads of the places outside the set, for a system id change (system-id-outside-read.ts). Undefined when Assist
+  // did not read them. Each place is then not checked, and the save is blocked.
+  outside?: OutsideReads;
 };
 
 // The plain words of the proposal for the view with Debug off. The proposal contract has no field for them.
@@ -422,9 +425,10 @@ function act(input: SchemeEditInput): Act {
 
   const checks = runAllChecks(base, applied.set);
   const issues = checkIssues(checks);
-  // Temporary: Assist does not check the references outside the set (rules, ratings, rates, endorsements, templates)
-  // yet, so a change of a system id cannot save. Slice 15 Task 3 removes this issue when it adds that check.
-  if (change.op === "change-system-id" || change.op === "change-system-ids") issues.unshift(blocking("scheme-edit:system-id-outside-not-checked", TEXT.systemIdOutsideTitle, TEXT.systemIdOutsideReason));
+  // Slice 15 Task 3: the references to the old system ids outside the set. Each one, and each place that Assist could
+  // not read, blocks the save until the slice 15 task of its place.
+  if (change.op === "change-system-id") issues.unshift(...outsideIssues(base.set, [oldSystemId(change)], input.outside));
+  if (change.op === "change-system-ids") issues.unshift(...outsideIssues(base.set, change.items.map((item) => oldSystemId(item.change)), input.outside));
   const entries = diffSets(base.set, applied.set, diffRename(change));
   if (entries.length === 0) {
     issues.unshift({ id: "scheme-edit:no-difference", title: TEXT.noDifferenceTitle, reason: TEXT.noDifferenceReason, blocking: false });
