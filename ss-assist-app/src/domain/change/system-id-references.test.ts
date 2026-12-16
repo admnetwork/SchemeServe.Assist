@@ -230,6 +230,27 @@ describe("findSystemIdReferences: ratings", () => {
     ]);
   });
 
+  // Slice 15 Task 8: a lookup action names the question to set in its value, before the first "|"
+  // (RatingsApi/BLL/RatingsService.cs:502-516).
+  it("finds the question to set in the value of a lookup action", () => {
+    const ratings = [
+      {
+        ratingId: 14,
+        draft: false,
+        items: [
+          { name: "SetRateFromLookup", parameter: "Bravo|Synthetic rates", value: "alpha|Rate" },
+          { name: "SetNextValueFromLookupAndDelete", parameter: "Synthetic list", value: "Alpha" },
+          { name: "SetValue", parameter: "Bravo", value: "Alpha" },
+        ],
+      },
+    ];
+    const result = find(["Alpha"], { ratings: read(ratings) });
+    expect(result.references.map(({ recordId, field, text }) => [recordId, field, text])).toEqual([
+      [14, "item 1 (SetRateFromLookup), value", "alpha"],
+      [14, "item 2 (SetNextValueFromLookupAndDelete), value", "Alpha"],
+    ]);
+  });
+
 });
 
 describe("findSystemIdReferences: document templates", () => {
@@ -276,8 +297,6 @@ describe("findSystemIdReferences: places that Assist did not read", () => {
 
 describe("REMOVED_BY_TASK", () => {
   it("names the slice 15 task that removes the block of each place that blocks", () => {
-    expect(Object.entries(REMOVED_BY_TASK)).toEqual([
-      ["ratings", 8],
-    ]);
+    expect(Object.entries(REMOVED_BY_TASK)).toEqual([]);
   });
 });

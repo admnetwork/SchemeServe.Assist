@@ -102,6 +102,32 @@ describe("readOutsidePlaces", () => {
     });
     expect(reads.ratings).toMatchObject({ status: "read", notRead: [{ recordId: 801, reason: "SchemeServe sent the rating in a form that Assist does not expect." }] });
   });
+
+  // Slice 15 Task 8: the ratings step posts a rating that Assist rebuilds from the read. So a live rating keeps its full
+  // read. A draft rating does not, because Assist does not post draft ratings.
+  it("keeps the full read of a live rating for the ratings step", async () => {
+    const full = {
+      ratingId: 801,
+      schemeId: SCHEME,
+      insurerId: 3,
+      riskGroupId: 0,
+      isMainRiskGroup: true,
+      recordType: "FirstPremium",
+      tables: [{ runIndex: 0, rows: [{ conditions: [{ name: "Answer", parameter: "Alpha", value: "Yes", columnIndex: 0 }], actions: [{ name: "SetRate", parameter: "Bravo", value: "2", columnIndex: 1 }] }] }],
+      masterAccountId: 7,
+    };
+    const { api, send } = core({ rating: json(200, full) });
+    const reads = await readOutsidePlaces(api, send, SCHEME, "dev");
+    if (reads.ratings.status !== "read") throw new Error("The ratings did not read.");
+    const [live, draft] = reads.ratings.records;
+    expect(live.read).toEqual({
+      ratingId: 801,
+      isMainRiskGroup: true,
+      runIndexes: [0],
+      body: { schemeId: SCHEME, insurerId: 3, riskGroupId: 0, recordType: "FirstPremium", tables: [{ rows: full.tables[0].rows }] },
+    });
+    expect(draft.read).toBeUndefined();
+  });
 });
 
 // Slice 15 Task 9, review item 1: the endorsement step compares the single read GET /endorsements/{id} with the planned

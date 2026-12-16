@@ -9,8 +9,9 @@ import { DUPLICATE_ISSUE_ID, validateProposal } from "../domain/validate-proposa
 import type { DiffEntry } from "../domain/change/diff";
 import { COVERAGE_REASON, type CoverageStatement } from "../domain/change/coverage";
 import { problemText } from "./change-problems";
-import type { OutsideReads, PlaceRead } from "../domain/change/system-id-references";
+import type { OutsideReads, PlaceRead, RatingRecord } from "../domain/change/system-id-references";
 import type { Rule } from "../domain/rules/types";
+import { parseRatingRead, RATING_LIMIT_TEXT } from "../domain/change/rating-names";
 import { buildSchemeEditProposal, diffValues, PUBLISH_COMMENT, requestCoverage, type ChangeReply, type EditBase } from "./scheme-edit-proposal";
 
 // The proposal of a scheme edit, built in the browser from the base set and the change in the act reply.
@@ -1062,5 +1063,81 @@ describe("buildSchemeEditProposal: the rule test values of a system id change", 
       reason: "Assist cannot find one new system id for each test value below. Change the rule by hand.\nRule 34, condition 340, test value: shopname",
       blocking: true,
     });
+  });
+});
+
+// Slice 15 Task 8: the ratings step posts each rating that names an old system id again, with the new system ids. A
+// rating that Assist cannot rebuild exactly from the read blocks the sign-off. All names are synthetic.
+describe("buildSchemeEditProposal: change-system-id with ratings", () => {
+  const RENAME: OneChange = { op: "change-system-id", formName: "ShopName", newName: "TradingName" };
+
+  function rawRating(ratingId: number, parameter: string, recordType = "FirstPremium") {
+    return {
+      ratingId,
+      schemeId: SCHEME_ID,
+      insurerId: 3,
+      riskGroupId: 0,
+      isMainRiskGroup: true,
+      recordType,
+      tables: [{ runIndex: 0, rows: [{ conditions: [{ name: "Answer", parameter, value: "Yes", columnIndex: 0 }], actions: [{ name: "SetRate", parameter: "ShopType", value: "2", columnIndex: 1 }] }] }],
+      masterAccountId: 7,
+    };
+  }
+
+  function rating(ratingId: number, parameter: string, recordType = "FirstPremium", draft = false): RatingRecord {
+    const raw = rawRating(ratingId, parameter, recordType);
+    const read = parseRatingRead(raw);
+    if (!read) throw new Error("The rating does not parse.");
+    const items = raw.tables[0].rows[0].conditions.concat(raw.tables[0].rows[0].actions).map(({ name, parameter: text, value }) => ({ name, parameter: text, value }));
+    return { ratingId, draft, items, ...(draft ? {} : { read }) };
+  }
+
+  function withRatings(ratings: RatingRecord[]) {
+    const outside = noOutside();
+    outside.ratings = READ(ratings);
+    return buildWithOutside(RENAME, outside);
+  }
+
+  it("does not block a rating that Assist can rebuild, and adds the ratings step after the set save", () => {
+    const { proposal, writePlan } = withRatings([rating(801, "ShopName|Yes")]);
+    expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
+    expect(validateProposal(proposal)).toEqual([]);
+    expect(proposal.change.steps.map((item) => [item.n, item.operation, item.dependsOn ?? []])).toEqual([
+      [1, "question-set.save", []],
+      [2, "question-set.publish", [1]],
+      [3, "ratings.replace", [1]],
+    ]);
+    const ratings = step(proposal, 3);
+    expect(ratings.before).toEqual({ "Rating 801 / table 1 / row 1 / condition 1 / parameter": "ShopName|Yes" });
+    expect(ratings.after).toEqual({ "Rating 801 / table 1 / row 1 / condition 1 / parameter": "TradingName|Yes" });
+    expect(writePlan?.steps.map((item) => [item.n, item.operation])).toEqual(proposal.change.steps.map((item) => [item.n, item.operation]));
+    expect(proposal.action.issues).toContainEqual({
+      id: "scheme-edit:system-id-outside:ratings",
+      title: "Ratings: 1 rating to change",
+      reason:
+        "Step 3 posts each rating below again with the new system ids. SchemeServe gives the new rating a new id and deletes the old rating. " +
+        "Then Assist reads each new rating back. Quotes use the new system ids only after Publish.\n" +
+        "Rating 801, table 1, row 1, condition 1, parameter: ShopName|Yes to TradingName|Yes",
+      blocking: false,
+    });
+  });
+
+  it("blocks a rating when another live rating has the same scheme, insurer, and risk group, and names the Core defect", () => {
+    const { proposal } = withRatings([rating(801, "ShopName|Yes"), rating(802, "ShopType|Yes", "Renewal")]);
+    expect(proposal.action.issues).toContainEqual({
+      id: "scheme-edit:system-id-outside:ratings-limits",
+      title: "Ratings: Assist cannot change the system ids in 1 rating",
+      reason: `Assist cannot rebuild each rating below exactly from the read. Change the system ids in these ratings by hand.\nRating 801: ${RATING_LIMIT_TEXT.otherLive(802)}`,
+      blocking: true,
+    });
+    expect(proposal.change.steps.map((item) => item.operation)).toEqual(["question-set.save", "question-set.publish"]);
+    expect(validateProposal(proposal).map((issue) => issue.id)).toContain("scheme-edit:system-id-outside:ratings-limits");
+  });
+
+  it("blocks a draft rating that names an old system id", () => {
+    const { proposal } = withRatings([rating(901, "ShopName|Yes", "FirstPremium", true)]);
+    const issue = proposal.action.issues.find((item) => item.id === "scheme-edit:system-id-outside:ratings-limits");
+    expect(issue?.blocking).toBe(true);
+    expect(issue?.reason).toContain(`Draft rating 901: ${RATING_LIMIT_TEXT.draft}`);
   });
 });

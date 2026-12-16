@@ -80,3 +80,57 @@ describe("buildWritePlan", () => {
     );
   });
 });
+
+// Slice 15 Task 8: the ratings step. The rating POST checks the names against the last saved set (spec, Core fact 9), so
+// the step depends on the set save. It comes after the rules, as in the spec, "The write".
+describe("buildWritePlan: the ratings step", () => {
+  const BODY = {
+    schemeId: 55,
+    insurerId: 3,
+    riskGroupId: 0,
+    recordType: "FirstPremium",
+    tables: [{ rows: [{ conditions: [{ name: "Answer", parameter: "Shop|Yes", value: "Yes", columnIndex: 0 }], actions: [{ name: "SetRate", parameter: "Bravo", value: "2", columnIndex: 1 }] }] }],
+  };
+  const AFTER = structuredClone(BODY);
+  AFTER.tables[0].rows[0].conditions[0].parameter = "Trading|Yes";
+  const RATING_EDITS = [
+    {
+      ratingId: 801,
+      before: BODY,
+      after: AFTER,
+      changes: [{ table: 0, row: 0, item: "condition" as const, index: 0, field: "parameter" as const, before: "Shop|Yes", after: "Trading|Yes" }],
+    },
+  ];
+
+  it("adds the ratings step after the set save when no rule changes, with one record for each rating", () => {
+    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: [], ratingEdits: RATING_EDITS });
+    expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
+      [1, "question-set.save", []],
+      [2, "question-set.publish", [1]],
+      [3, "ratings.replace", [1]],
+    ]);
+    expect(plan.steps[2]).toEqual({
+      n: 3,
+      operation: "ratings.replace",
+      api: "POST /ratings/",
+      readBack: "GET /ratings/{newRatingId}",
+      records: [{ kind: "rating", ratingId: 801, before: BODY, after: AFTER, changes: RATING_EDITS[0].changes }],
+      dependsOn: [1],
+    });
+  });
+
+  it("puts the ratings step after the rules step", () => {
+    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: EDITS, ratingEdits: RATING_EDITS });
+    expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
+      [1, "question-set.save", []],
+      [2, "question-set.publish", [1]],
+      [3, "rules.update", [1]],
+      [4, "ratings.replace", [1]],
+    ]);
+  });
+
+  it("holds ids, names, and the scheme configuration of the ratings only, so that the plan can be stored as JSON", () => {
+    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: [], ratingEdits: RATING_EDITS });
+    expect(JSON.parse(JSON.stringify(plan))).toEqual(plan);
+  });
+});

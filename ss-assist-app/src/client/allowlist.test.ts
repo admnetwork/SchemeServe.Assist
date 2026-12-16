@@ -840,3 +840,36 @@ describe("canSend with the rule update", () => {
     },
   );
 });
+
+// Slice 15 Task 8: POST /ratings/ makes a new rating with the new system ids, and Core then deletes the old rating
+// (RatingsApi/BLL/RatingsService.cs:31-60). It is CrudController.Post (BaseApi/Controllers/CrudController.cs:150-183) on
+// the root route of the ratings service, so the route has the slash. It is a business write, so it needs canWrite.
+describe("canSend with the rating create", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTE = "/ratings/";
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("allows POST on %s", (_name, session) => {
+    expect(canSend(session, "POST", ROUTE)).toBe(true);
+  });
+
+  it("refuses POST on live, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...live, readOnly: false }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "POST", ROUTE)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, ROUTE)).toBe(false);
+  });
+
+  it.each(["/ratings", "/ratings/convert", "/ratings/31001", "/ratings/drafts", "/ratings/drafts/", "/ratings/?x=1", "/Ratings/", "/ratings//"])("refuses POST %s on dev", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+  });
+});
