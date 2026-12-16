@@ -728,9 +728,33 @@ describe("buildSchemeEditProposal: change-system-id", () => {
     outside.documentTemplates = { status: "not-read", reason: "Assist could not read the document templates of the scheme from SchemeServe." };
     const { proposal } = withOutside(outside);
     const issue = proposal.action.issues.find((item) => item.id === "scheme-edit:system-id-not-read:document-templates");
-    expect(issue?.reason).toContain("Assist could not read the document templates of the scheme from SchemeServe.");
+    expect(issue?.reason).toBe(
+      "Assist could not read the list of document templates. Check each template of the scheme by hand. This warning does not stop the save.\n" +
+        "Old system id to new system id: ShopName to TradingName.\n" +
+        "Assist could not read the document templates of the scheme from SchemeServe.",
+    );
     expect(issue?.blocking).toBe(false);
     expect(validateProposal(proposal)).toEqual([]);
+  });
+
+  it("counts each token of a template once in the title when two parts of the template hold it", () => {
+    const outside = noOutside();
+    outside.documentTemplates = READ([
+      {
+        documentTemplateId: 51,
+        name: "Policy schedule",
+        texts: [
+          { part: "word/document.xml", text: "[ShopName]" },
+          { part: "word/footer1.xml", text: "[ShopName]" },
+        ],
+      },
+    ]);
+    const { proposal } = withOutside(outside);
+    const issue = proposal.action.issues.find((item) => item.id === "scheme-edit:system-id-outside:document-templates");
+    expect(issue?.title).toBe("Document templates: 1 reference to an old system id");
+    expect(issue?.reason.split("\n").filter((line) => line.startsWith("Change the token"))).toEqual([
+      'Change the token [ShopName] to [TradingName] in the template "Policy schedule" (document template 51) by hand.',
+    ]);
   });
 
   it("keeps the block of the other places when a document template also names the old system id", () => {
@@ -810,6 +834,29 @@ describe("buildSchemeEditProposal: change-system-ids", () => {
     const issue = proposal.action.issues.find((item) => item.id === "scheme-edit:system-id-outside:endorsements");
     expect(issue?.reason).toContain("Endorsement 43: [ShopName] in body (system id ShopName), [ShopType_Value] in body (system id ShopType)");
     expect(issue?.blocking).toBe(true);
+  });
+
+  it("gives one token with the final name when the group changes a question and one of its columns", () => {
+    const group: OneChange = {
+      op: "change-system-ids",
+      items: [rename("StockItems", "Stock", 1), { item: 2, change: { op: "change-system-id", formName: "StockItems", column: "Description", newName: "Detail" } }],
+    };
+    const outside = noOutside();
+    outside.documentTemplates = READ([
+      { documentTemplateId: 56, name: "Stock list", texts: [{ part: "word/document.xml", text: "[StockItems_Row#1_Description] [StockItems_Description]" }] },
+    ]);
+    const { proposal } = buildWithOutside(group, outside);
+    const issue = proposal.action.issues.find((item) => item.id === "scheme-edit:system-id-outside:document-templates");
+    expect(issue).toEqual({
+      id: "scheme-edit:system-id-outside:document-templates",
+      title: "Document templates: 2 references to an old system id",
+      reason:
+        "Assist does not change document templates. Change each token below by hand. This warning does not stop the save.\n" +
+        "Old system id to new system id: StockItems to Stock, StockItems_Description to Stock_Detail.\n" +
+        'Change the token [StockItems_Row#1_Description] to [Stock_Row#1_Detail] in the template "Stock list" (document template 56) by hand.\n' +
+        'Change the token [StockItems_Description] to [Stock_Detail] in the template "Stock list" (document template 56) by hand.',
+      blocking: false,
+    });
   });
 
   it("maps each old system id to its new system id in the document template warning", () => {
