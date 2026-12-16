@@ -2,7 +2,6 @@ import { loadOrDiscountType, parseControlType, usesOptions } from "../question-s
 import { buildNameIndex } from "../question-set/names";
 import type { Question, QuestionPage, QuestionSet } from "../question-set/types";
 import { resolveInsurer, type InsurerList } from "./insurers";
-import type { DiffRename } from "./diff";
 import { isLookupType } from "./lookups";
 import {
   checkOneChange,
@@ -22,14 +21,15 @@ import {
   type UpdateColumn,
   type UpdateQuestion,
 } from "./one-change";
-import { applySystemIdChange } from "./system-id-apply";
+import { applySystemIdChange, type SystemIdReferenceProblem } from "./system-id-apply";
 
 // Apply one change to a copy of a question set. Spec: docs/specs/done/slice-2-scheme-edit.md, "domain/change".
 // Source: ../SchemeServe.Core at 247c7db46. QSA is SchemeServe.QuestionSetsApi.
 // SER is QSA/BLL/QuestionSetSerializerService.cs.
 
 // A problem of the change, or "apply-failed" when the apply stops on an error. "apply-failed" holds no text.
-export type ApplyProblem = ChangeProblem | { kind: "apply-failed" };
+// "system-id-reference-ambiguous": see applySystemIdChange.
+export type ApplyProblem = ChangeProblem | SystemIdReferenceProblem | { kind: "apply-failed" };
 
 export type ApplyResult = { ok: true; set: QuestionSet } | { ok: false; problems: ApplyProblem[] };
 
@@ -284,7 +284,8 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
       // The add writes the scheme, not the question set. The set stays the same.
       return set;
     case "change-system-id":
-      return applySystemIdChange(set, change);
+      // applyChange applies this change, because the apply can give a problem.
+      throw new Error("A change of a system id needs applyChange.");
   }
 }
 
@@ -297,6 +298,10 @@ export function applyChange(set: QuestionSet, change: OneChange, lookups?: Loade
   try {
     const problems = checkOneChange(change, set, buildNameIndex(set), lookups, insurers, accountInsurers);
     if (problems.length > 0) return { ok: false, problems };
+    if (change.op === "change-system-id") {
+      const result = applySystemIdChange(structuredClone(set), change);
+      return result.problems.length > 0 ? { ok: false, problems: result.problems } : { ok: true, set: result.set };
+    }
     if (change.op === "risk-group.set-insurer") {
       const match = resolveInsurer(change.insurerName, insurers);
       // checkOneChange returns a problem for a name that does not match, so the apply does not get here.
@@ -309,11 +314,4 @@ export function applyChange(set: QuestionSet, change: OneChange, lookups?: Loade
   } catch {
     return { ok: false, problems: [{ kind: "apply-failed" }] };
   }
-}
-
-// The rename that diffSets needs to pair the old item with the new one, for a change of a system id. Undefined for
-// each other change.
-export function diffRename(change: OneChange): DiffRename | undefined {
-  if (change.op !== "change-system-id") return undefined;
-  return { formName: change.formName, ...(change.column === undefined ? {} : { column: change.column }), newName: change.newName };
 }

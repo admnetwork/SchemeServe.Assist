@@ -1,4 +1,5 @@
 import type { QuestionOption, QuestionPage, QuestionSet, RiskGroup, TableColumn } from "../question-set/types";
+import type { OneChange } from "./one-change";
 
 // The differences between two question sets. Spec: docs/specs/done/slice-2-scheme-edit.md, "domain/change".
 // diffSets works on any two sets, not only on a set that applyChange made. The read-back compare also uses it.
@@ -197,6 +198,13 @@ function optionEntries(before: unknown, after: unknown, question: Location): Dif
 // name. formName is the question form name before the change. column is the column form name before the change, for a
 // column change. newName is the new form name of the question, or of the column. Slice 15 Task 2.
 export type DiffRename = { formName: string; column?: string; newName: string };
+
+// The rename that diffSets needs to pair the old item with the new one, for a change of a system id. Undefined for
+// each other change.
+export function diffRename(change: OneChange): DiffRename | undefined {
+  if (change.op !== "change-system-id") return undefined;
+  return { formName: change.formName, ...(change.column === undefined ? {} : { column: change.column }), newName: change.newName };
+}
 
 // The id of an item for the match: the new form name for the item that the rename names, else its own form name.
 function renamedId(formName: string | null, from: string | undefined, to: string): string | null {

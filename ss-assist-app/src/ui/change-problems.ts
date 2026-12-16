@@ -155,6 +155,8 @@ export function problemText(problem: ApplyProblem): string {
       return `Assist does not change the system id ${shown(problem.systemId)}. Publish finds IPT and PolicyFee by their names.`;
     case "system-id-calculation-target":
       return `Assist does not change the system id ${shown(problem.systemId)} to ${shown(problem.newName)}. Publish finds IPT and PolicyFee by their names.`;
+    case "system-id-reference-ambiguous":
+      return `A trigger or a validator names ${shown(problem.reference)}, and that name can mean more than one column. Assist cannot tell if it means the system id ${shown(problem.systemId)}. Nothing changes.`;
     case "apply-failed":
       return "Assist stopped while it applied the change. Nothing changes.";
   }

@@ -593,7 +593,7 @@ describe("buildSchemeEditProposal: change-system-id", () => {
     const save = step(proposal, 1);
     expect(save.before).toMatchObject({ "Page1 / TradingName / formName": "ShopName" });
     expect(save.after).toMatchObject({ "Page1 / TradingName / formName": "TradingName" });
-    expect(Object.keys(save.after)).toContain("Page1 / validators");
+    expect(Object.keys(save.after ?? {})).toContain("Page1 / validators");
   });
 
   it("runs every check on the new set", () => {

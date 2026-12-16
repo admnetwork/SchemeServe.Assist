@@ -104,7 +104,8 @@ Code finds each reference to an old system id and to each derived name. The deri
 - the composite parts `<Name>_<Part>`
 - the column names `<Name>_<Column>`
 - `<Name>_RowCount`, `<Name>_DeletedRowCount`, and `<Name>_<Column>_Row#n`
-- the modifiers `<Name>_<RiskGroup>`
+
+A risk group modifier name `<Modifier>_<RiskGroup>` is not a derived name. It belongs to the modifier, not to a question (`QSD:683-685`, `SER:1352-1357`). Code never changes it.
 
 | Place | Field | Update |
 |---|---|---|
@@ -118,6 +119,11 @@ Code finds each reference to an old system id and to each derived name. The deri
 | Report columns | account configuration | A warning |
 
 The rule rewrite uses the reader of slice 10 Task 5 (`testedQuestionNames`, `domain/bundle/question-map.ts`). The formula rewrite uses the parser in `domain/formula/`. A formula that the parser refuses is a blocking issue. Assist never changes a formula as plain text.
+
+Note for Task 3: Task 2 does not find these derived names. Task 3 must examine them:
+
+- `<Name>_<Charge>`, with the suffixes `_Rate` and `_Result` (`ImportsApi/BLL/ImportsTemplateService.cs:465-485`)
+- `<Name>_RISKGROUP_ID_<id>_SubTotal` and `<Name>_RISKGROUP_ID_<id>_Total_Row#n` (`QuoteApi/BLL/CaseRecordCreationService.cs:1916-1921`)
 
 ### Checks before the proposal is ready
 

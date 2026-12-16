@@ -17,13 +17,38 @@ function caseKey(name: string): string {
 
 const ROW_SUFFIX = /^(.*)_Row#(\d+)$/;
 
+// A reference that can name the changed column or another item, so Assist does not know if it must change it.
+// systemId is the system id before the change. reference is the name that the reference holds.
+export type SystemIdReferenceProblem = { kind: "system-id-reference-ambiguous"; systemId: string; reference: string };
+
+// The places where a rule or a trigger can name a column by its own form name. Core's read accepts a plain column
+// name as a trigger target (SER:296-301, :309) and in a validator on the same page (SER:329-368). The quote takes the
+// first multi-row column <Q>_<C> whose name ends with "_" and the plain name, for the test question of a trigger, a
+// page trigger, or a validator (QuoteApi/DAL/ValidationData.cs:798-808). That match is with case.
+const PLAIN_COLUMN_PLACES: ReadonlySet<SetReference["place"]> = new Set(["trigger-target", "trigger-test", "page-trigger-test", "validator-test"]);
+
+// The names that Core makes for the risk group modifiers: <Modifier>_<RiskGroup>, or the modifier form name when it
+// ends with "_<RiskGroup>" (QSA/DAL/QuestionSetsData.cs:683-685, SER:1352-1357). These names belong to the modifier,
+// not to a question.
+function modifierNames(set: QuestionSet): string[] {
+  return set.riskGroups.flatMap((group) =>
+    group.modifiers.flatMap((modifier) => {
+      if (!modifier.formName || !group.name) return [];
+      const suffix = `_${group.name}`;
+      return [modifier.formName.endsWith(suffix) ? modifier.formName : `${modifier.formName}${suffix}`];
+    }),
+  );
+}
+
 // The old names and the new names that a change gives. A derived name is a name that SchemeServe makes from the system
-// id. For a question: each part name <Name>_<Part>, each column name <Name>_<Column> and its part names, <Name>_RowCount
-// and <Name>_DeletedRowCount for a multi-row question, and <Name>_<RiskGroup> for each risk group. For a column: the
-// column name <Question>_<Column> and its part names. A row name <Question>_<Column>_Row#n follows its column name.
+// id. For a question: each part name <Name>_<Part>, each column name <Name>_<Column> and its part names, and
+// <Name>_RowCount and <Name>_DeletedRowCount for a multi-row question. For a column: the column name <Question>_<Column>
+// and its part names. A row name <Question>_<Column>_Row#n follows its column name.
 // A name that another item of the set has is never a derived name, because a reference with that name names the other
-// item.
-type Renamer = (reference: SetReference) => string;
+// item. The risk group modifier names are such names.
+// For a column change, a reference that holds the plain column form name changes only when no other item can match
+// it. Otherwise the renamer keeps it and records a problem.
+type Renamer = { rename: (reference: SetReference) => string; problems: SystemIdReferenceProblem[] };
 
 function systemIdRenamer(set: QuestionSet, change: ChangeSystemId, pageIndex: number, questionIndex: number, columnIndex: number | null): Renamer {
   const oldName = oldSystemId(change);
@@ -32,6 +57,7 @@ function systemIdRenamer(set: QuestionSet, change: ChangeSystemId, pageIndex: nu
   const owns = (entry: NameEntry) =>
     entry.pageIndex === pageIndex && entry.questionIndex === questionIndex && (columnIndex === null || entry.columnIndex === columnIndex);
   const others = new Set([...index.entries.filter((entry) => !owns(entry)), ...index.addedByCore].map((entry) => entry.name));
+  for (const name of modifierNames(set)) others.add(name);
   const renamed = (name: string) => `${newName}${name.slice(oldName.length)}`;
 
   const names = new Map<string, string>();
@@ -44,34 +70,36 @@ function systemIdRenamer(set: QuestionSet, change: ChangeSystemId, pageIndex: nu
     if (entry.kind === "column") add(entry.name, columnNames);
   }
   const question = set.questionPages[pageIndex].questions[questionIndex];
-  if (columnIndex === null) {
-    if (isMultiRow(question.controlType)) for (const suffix of ["RowCount", "DeletedRowCount"]) add(`${oldName}_${suffix}`, names);
-    for (const group of set.riskGroups) if (group.name) add(`${oldName}_${group.name}`, names);
+  if (columnIndex === null && isMultiRow(question.controlType)) {
+    for (const suffix of ["RowCount", "DeletedRowCount"]) add(`${oldName}_${suffix}`, names);
   }
   const byCase = (map: Map<string, string>) => new Map([...map].map(([from, to]) => [caseKey(from), to]));
   const namesByCase = byCase(names);
   const columnNamesByCase = byCase(columnNames);
 
-  // The own form name of the column, for a column change. A validator on the same page and a charge or a modifier of
-  // the question can hold it.
+  // The own form name of the column, for a column change, and the number of items that a plain reference to it can
+  // name: each multi-row column whose name ends with "_<column>", and each question with that form name.
   const oldColumn = columnIndex === null ? null : question.columns[columnIndex].formName;
-  const page = set.questionPages[pageIndex];
-  const pageNames = new Set<string>();
-  page.questions.forEach((item, itemIndex) => {
-    if (item.formName) pageNames.add(item.formName);
-    item.columns.forEach((entry, entryIndex) => {
-      if (entry.formName && !(itemIndex === questionIndex && entryIndex === columnIndex)) pageNames.add(entry.formName);
-    });
-  });
+  const plainMatches =
+    oldColumn === null
+      ? 0
+      : index.entries.filter(
+          (entry) => (entry.kind === "column" && entry.multiRow && entry.name.endsWith(`_${oldColumn}`)) || (entry.kind === "question" && entry.name === oldColumn),
+        ).length;
+  const problems: SystemIdReferenceProblem[] = [];
 
-  return (reference) => {
+  const rename = (reference: SetReference): string => {
     const { name, ignoreCase, place } = reference;
     if (oldColumn !== null) {
       if (place === "cover-source-column") {
         const own = reference.pageIndex === pageIndex && reference.questionIndex === questionIndex && caseKey(name) === caseKey(oldColumn);
         return own ? change.newName : name;
       }
-      if (place === "validator-test" && reference.pageIndex === pageIndex && name === oldColumn && !pageNames.has(oldColumn)) return change.newName;
+      if (PLAIN_COLUMN_PLACES.has(place) && name === oldColumn) {
+        if (plainMatches === 1) return change.newName;
+        if (!problems.some((problem) => problem.reference === name)) problems.push({ kind: "system-id-reference-ambiguous", systemId: oldName, reference: name });
+        return name;
+      }
     }
     if (place === "cover-source-column" || others.has(name)) return name;
     const key = ignoreCase ? caseKey(name) : name;
@@ -84,11 +112,13 @@ function systemIdRenamer(set: QuestionSet, change: ChangeSystemId, pageIndex: nu
     }
     return name;
   };
+  return { rename, problems };
 }
 
 // Change the system id in the set, and each reference inside the set to the old system id or a derived name. It changes
-// the set in place. checkOneChange finds the question and the column first, so the apply finds them too.
-export function applySystemIdChange(set: QuestionSet, change: ChangeSystemId): QuestionSet {
+// the set in place. checkOneChange finds the question and the column first, so the apply finds them too. problems
+// holds each reference that Assist cannot change with certainty. The caller must not use the set when it has one.
+export function applySystemIdChange(set: QuestionSet, change: ChangeSystemId): { set: QuestionSet; problems: SystemIdReferenceProblem[] } {
   for (const [pageIndex, page] of set.questionPages.entries()) {
     const questionIndex = page.questions.findIndex((item) => item.formName === change.formName);
     if (questionIndex === -1) continue;
@@ -98,11 +128,11 @@ export function applySystemIdChange(set: QuestionSet, change: ChangeSystemId): Q
       columnIndex = question.columns.findIndex((item) => item.formName === change.column);
       if (columnIndex === -1) throw new Error("The column is not in the question.");
     }
-    const rename = systemIdRenamer(set, change, pageIndex, questionIndex, columnIndex);
+    const renamer = systemIdRenamer(set, change, pageIndex, questionIndex, columnIndex);
     if (columnIndex === null) question.formName = change.newName;
     else question.columns[columnIndex].formName = change.newName;
-    mapSetReferences(set, rename);
-    return set;
+    mapSetReferences(set, renamer.rename);
+    return { set, problems: renamer.problems };
   }
   throw new Error("The question is not in the set.");
 }

@@ -1,5 +1,5 @@
-import { applyChange, diffRename } from "../domain/change/apply";
-import { diffSets } from "../domain/change/diff";
+import { applyChange } from "../domain/change/apply";
+import { diffRename, diffSets } from "../domain/change/diff";
 import { addedInsurer } from "../domain/change/insurers";
 import { lookupIds } from "../domain/change/lookups";
 import type { OneChange } from "../domain/change/one-change";

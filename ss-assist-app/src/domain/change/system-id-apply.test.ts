@@ -256,7 +256,9 @@ describe("change-system-id, the diff", () => {
     const before = referenceSet();
     const after = applied(change("Alpha", "Charlie"), before);
     const fields = diffSets(before, after, { formName: "Alpha", newName: "Charlie" }).map((entry) => entry.path.display);
-    expect(fields).toEqual(expect.arrayContaining(["Page1 / validators", "Page1 / questionTriggers", "Page1 / Share / percentageOf", "pageTriggers"]));
+    expect(fields).toEqual(expect.arrayContaining(["Page1 / validators", "Page1 / questionTriggers", "Page1 / Share / percentageOf"]));
+    const site = applied(change("Premises", "Site"), before);
+    expect(diffSets(before, site, { formName: "Premises", newName: "Site" }).map((entry) => entry.path.display)).toContain("pageTriggers");
   });
 
   it("shows a column change as a change of the column system id", () => {

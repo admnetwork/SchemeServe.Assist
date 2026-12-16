@@ -1,4 +1,4 @@
-import type { QuestionPage, QuestionSet } from "../question-set/types";
+import type { QuestionPage, QuestionSet, Rule } from "../question-set/types";
 
 // The triggers and validators that name a removed question. Spec: docs/specs/done/slice-2-scheme-edit.md,
 // "The operations", remove-question. Source: ../SchemeServe.Core at 247c7db46. SER is
@@ -40,15 +40,26 @@ export function removeEffects(set: QuestionSet, formName: string): RemoveEffect[
 //   form name of a column on the same page (SER:329-368).
 // - "percentage-of": the percentageOf of a question. It holds a system id. Core does not say how it matches it, so the
 //   match is with case.
+// - "field-value": the testValue of a rule whose testValueType is "Field". It holds a system id
+//   (QuoteApi/DAL/ValidationData.cs:851-854). The quote reads it in place of the test question
+//   (RuleEvaluationService.cs:93), so the match is the same as a trigger test, with no case. The testParameter of a
+//   rule is a lookup id, so the walk does not visit it.
 // - "cover-source-column": the coverSourceColumnName of a charge or a modifier of a question. It holds the own form
 //   name of a column of the same question. The quote matches it with no case (QuoteApi/BLL/CaseRecordCreationService.cs:1828-1831).
-export type SetReferencePlace = "trigger-target" | "trigger-test" | "page-trigger-test" | "validator-test" | "percentage-of" | "cover-source-column";
+export type SetReferencePlace =
+  | "trigger-target"
+  | "trigger-test"
+  | "page-trigger-test"
+  | "validator-test"
+  | "field-value"
+  | "percentage-of"
+  | "cover-source-column";
 
 // One reference. pageIndex is null for a page trigger. questionIndex is set only for percentage-of and
 // cover-source-column. ignoreCase is true when Core matches the name with no case.
 export type SetReference = { place: SetReferencePlace; name: string; pageIndex: number | null; questionIndex: number | null; ignoreCase: boolean };
 
-const IGNORES_CASE: ReadonlySet<SetReferencePlace> = new Set(["trigger-test", "page-trigger-test", "cover-source-column"]);
+const IGNORES_CASE: ReadonlySet<SetReferencePlace> = new Set(["trigger-test", "page-trigger-test", "field-value", "cover-source-column"]);
 
 // Call rename for each reference inside the set, and write the name that it returns. A field with no name is skipped.
 // It changes the set in place.
@@ -57,8 +68,11 @@ export function mapSetReferences(set: QuestionSet, rename: (reference: SetRefere
     if (typeof name !== "string" || name === "") return name;
     return rename({ place, name, pageIndex, questionIndex, ignoreCase: IGNORES_CASE.has(place) });
   };
-  const rules = (list: readonly { testQuestionName: string | null }[], place: SetReferencePlace, pageIndex: number | null) => {
-    for (const rule of list) rule.testQuestionName = visit(place, rule.testQuestionName, pageIndex, null) ?? null;
+  const rules = (list: readonly Rule[], place: SetReferencePlace, pageIndex: number | null) => {
+    for (const rule of list) {
+      rule.testQuestionName = visit(place, rule.testQuestionName, pageIndex, null) ?? null;
+      if (rule.testValueType === "Field") rule.testValue = visit("field-value", rule.testValue, pageIndex, null) ?? null;
+    }
   };
   set.questionPages.forEach((page, pageIndex) => {
     for (const trigger of page.questionTriggers ?? []) {

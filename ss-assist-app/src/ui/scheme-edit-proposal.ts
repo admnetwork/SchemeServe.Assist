@@ -1,8 +1,8 @@
 import type { SessionIdentity } from "../client/session";
-import { applyChange, diffRename } from "../domain/change/apply";
+import { applyChange } from "../domain/change/apply";
 import type { CuratedContext } from "../domain/change/context";
 import { kindLabel, type CoverageEntry, type CoverageStatement } from "../domain/change/coverage";
-import { diffSets, type DiffEntry } from "../domain/change/diff";
+import { diffRename, diffSets, type DiffEntry } from "../domain/change/diff";
 import { addedInsurer, type InsurerList, type SchemeInsurer } from "../domain/change/insurers";
 import { lookupIds, type DataLookup } from "../domain/change/lookups";
 import type { AddInsurer, OneChange } from "../domain/change/one-change";
@@ -51,6 +51,8 @@ const TEXT = {
   lookupsNotRead: "Data lookups: Assist could not read the list, so no change can set a lookup",
   noDifferenceTitle: "The change makes no difference",
   noDifferenceReason: "The question set after the change is the same as before. Assist has nothing to save.",
+  systemIdOutsideTitle: "Assist cannot save the change of a system id yet",
+  systemIdOutsideReason: "Assist does not yet check the rules, ratings, and templates that name this system id. Assist cannot save this change yet.",
 } as const;
 
 export const DATA_LOOKUPS_SOURCE_ID = "data-lookups";
@@ -408,6 +410,9 @@ function act(input: SchemeEditInput): Act {
 
   const checks = runAllChecks(base, applied.set);
   const issues = checkIssues(checks);
+  // Temporary: Assist does not check the references outside the set (rules, ratings, rates, endorsements, templates)
+  // yet, so a change of a system id cannot save. Slice 15 Task 3 removes this issue when it adds that check.
+  if (change.op === "change-system-id") issues.unshift(blocking("scheme-edit:system-id-outside-not-checked", TEXT.systemIdOutsideTitle, TEXT.systemIdOutsideReason));
   const entries = diffSets(base.set, applied.set, diffRename(change));
   if (entries.length === 0) {
     issues.unshift({ id: "scheme-edit:no-difference", title: TEXT.noDifferenceTitle, reason: TEXT.noDifferenceReason, blocking: false });
