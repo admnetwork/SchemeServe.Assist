@@ -20,11 +20,14 @@ import type { BundleRecord, IdKind } from "./types";
 // - A question: the same form name on the same page, then the same form name on any page, then the same text on the
 //   same page.
 // - A column: the same form name in the matched question, then the same text in the matched question on the same page,
-//   then the same text on the same page.
+//   then the same text on the same page. The last rule applies only when the question of each of the two columns has no
+//   match, so a column never matches a column of an unrelated table.
+// - Each text rule first tries the same text with the same control type, then the same text with any type.
 // - A form name matches with case, as in Core (question-set/names.ts). A text matches with no case and no extra spaces.
 //   A blank name or a blank text never matches.
-// - Two pages are the same page when they have the same id and title, then the same title, then the same id. The title
-//   comes before the id, because a build gives its own page ids, such as "Page2".
+// - Two pages are the same page when they have the same id and title, then the same title, then the same id. The id
+//   alone counts only when at least one of the two titles is blank. A build and a finished scheme both number their
+//   pages, such as "Page2", so an equal id with two different titles proves nothing.
 //
 // "Exact" means equal field for field, as the E4 runs of the experiment measured it. The spec does not define it.
 // - The form name and each other field of the question are equal. For a column, the form name of its question is also
@@ -84,9 +87,9 @@ type Page = { id: string | null; title: string | null };
 type Entry = { item: CompareItem; page: Page; parent: Entry | null; body: unknown; idKinds: IdKind[] };
 type Side = { pages: Page[]; questions: Entry[]; columns: Entry[]; all: Entry[]; counts: SideCounts };
 
-// The fields that no build writes: the id that Core sets on a question, and two fields that only an older export holds.
-// Those are the id of a charge or a modifier, and a flag that Core computed from the triggers.
-const SERVER_FIELDS: ReadonlySet<string> = new Set(["id", "questionId", "hasHiddenTrigger"]);
+// The fields that only an older export holds and no build writes: the id of a charge or a modifier, and a flag that Core
+// computed from the triggers. The batch already leaves out the question id (question-set.ts).
+const SERVER_FIELDS: ReadonlySet<string> = new Set(["id", "hasHiddenTrigger"]);
 
 // TimeSpan.Zero, as Core writes it.
 const ZERO_TIME = "00:00:00";
@@ -166,16 +169,16 @@ function readSide({ records }: CompareSide): Side | CompareProblem["reason"] {
 // The key of an item for one rule, or null when the rule does not apply to the item.
 type KeyOf<T> = (item: T) => string | null;
 
-// `by` names what the rule compares.
-type Rule<T, By> = { by: By; keyOf: KeyOf<T> };
+// `by` names what the rule compares. `allows` refuses a pair of items that have the same key.
+type Rule<T, By> = { by: By; keyOf: KeyOf<T>; allows?: (reference: T, built: T) => boolean };
 type Pair<T, By> = { built: T; by: By };
 
-// Pair the items of the two sides by each rule in order. The nth item with a key pairs with the nth built item with
-// that key, of the items that have no pair yet.
+// Pair the items of the two sides by each rule in order. An item pairs with the first built item that has the same key
+// and no pair yet, and that the rule allows.
 function pairItems<T, By extends string>(reference: readonly T[], built: readonly T[], rules: readonly Rule<T, By>[]): Map<T, Pair<T, By>> {
   const pairs = new Map<T, Pair<T, By>>();
   const used = new Set<T>();
-  for (const { by, keyOf } of rules) {
+  for (const { by, keyOf, allows = () => true } of rules) {
     const waiting = new Map<string, T[]>();
     for (const item of built) {
       const key = used.has(item) ? null : keyOf(item);
@@ -184,15 +187,13 @@ function pairItems<T, By extends string>(reference: readonly T[], built: readonl
       if (list) list.push(item);
       else waiting.set(key, [item]);
     }
-    // The next built item of each key, so that the pairing stays linear.
-    const next = new Map<string, number>();
     for (const item of reference) {
       const key = pairs.has(item) ? null : keyOf(item);
       if (key === null) continue;
-      const at = next.get(key) ?? 0;
-      const match = waiting.get(key)?.[at];
-      if (match === undefined) continue;
-      next.set(key, at + 1);
+      const list = waiting.get(key) ?? [];
+      const at = list.findIndex((candidate) => allows(item, candidate));
+      if (at === -1) continue;
+      const [match] = list.splice(at, 1);
       pairs.set(item, { built: match, by });
       used.add(match);
     }
@@ -233,13 +234,14 @@ function comparable(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).flatMap(([field, inner]) => (SERVER_FIELDS.has(field) || isEmpty(inner) ? [] : [[field, comparable(inner)]])));
 }
 
-// The same type with no case, as Core reads it. Two types that are not in Core's list must be the same text.
-function isSameType(a: string | null, b: string | null): boolean {
-  return a === b || (parseControlType(a) !== null && parseControlType(a) === parseControlType(b));
+// The type as Core spells it, because Core reads a type with no case. A type that is not in Core's list stays as it is.
+function typeOf({ item }: Entry): string | null {
+  return parseControlType(item.controlType) ?? item.controlType;
 }
 
 function isExact(reference: Entry, built: Entry): boolean {
   return (
+    // The body has the same number in place of each source id, so two names such as Commission_<id> look equal there.
     reference.item.formName === built.item.formName &&
     reference.item.parent === built.item.parent &&
     sameJson(comparable(reference.body), comparable(built.body))
@@ -272,23 +274,31 @@ export function compareBundles(reference: CompareSide, built: CompareSide): Bund
   const pagePairs = pairItems(from.pages, to.pages, [
     { by: "id-and-title", keyOf: ({ id, title }) => (isBlank(id) ? null : keyOfText(foldedText(title), id)) },
     { by: "title", keyOf: ({ title }) => keyOfText(foldedText(title)) },
-    { by: "id", keyOf: ({ id }) => keyOfText(id) },
+    { by: "id", keyOf: ({ id }) => keyOfText(id), allows: (a, b) => isBlank(a.title) || isBlank(b.title) },
   ]);
   const pageNumbers = pairNumbers(from.pages, to.pages, pagePairs);
   const pageOf = ({ page }: Entry) => pageNumbers.get(page);
 
+  const textKey = (entry: Entry, ...parts: (string | number | null | undefined)[]) => keyOfText(foldedText(entry.item.text), pageOf(entry), ...parts);
+
   const questionPairs = pairItems<Entry, MatchedBy>(from.questions, to.questions, [
     { by: "form-name", keyOf: (entry) => keyOfText(entry.item.formName, pageOf(entry)) },
     { by: "form-name", keyOf: (entry) => keyOfText(entry.item.formName) },
-    { by: "text", keyOf: (entry) => keyOfText(foldedText(entry.item.text), pageOf(entry)) },
+    { by: "text", keyOf: (entry) => textKey(entry, typeOf(entry)) },
+    { by: "text", keyOf: (entry) => textKey(entry) },
   ]);
   const questionNumbers = pairNumbers(from.questions, to.questions, questionPairs);
   const parentOf = ({ parent }: Entry) => (parent ? questionNumbers.get(parent) : undefined);
 
+  const matchedQuestions = new Set<Entry>([...questionPairs].flatMap(([question, { built: match }]) => [question, match]));
+  const inMatched = ({ parent }: Entry) => parent !== null && matchedQuestions.has(parent);
+
   const columnPairs = pairItems<Entry, MatchedBy>(from.columns, to.columns, [
     { by: "form-name", keyOf: (entry) => keyOfText(entry.item.formName, parentOf(entry)) },
-    { by: "text", keyOf: (entry) => keyOfText(foldedText(entry.item.text), parentOf(entry), pageOf(entry)) },
-    { by: "text", keyOf: (entry) => keyOfText(foldedText(entry.item.text), pageOf(entry)) },
+    { by: "text", keyOf: (entry) => textKey(entry, parentOf(entry), typeOf(entry)) },
+    { by: "text", keyOf: (entry) => textKey(entry, parentOf(entry)) },
+    { by: "text", keyOf: (entry) => (inMatched(entry) ? null : textKey(entry, typeOf(entry))) },
+    { by: "text", keyOf: (entry) => (inMatched(entry) ? null : textKey(entry)) },
   ]);
 
   const matched = new Set<Entry>();
@@ -301,7 +311,7 @@ export function compareBundles(reference: CompareSide, built: CompareSide): Bund
       reference: entry.item,
       built: pair.built.item,
       matchedBy: pair.by,
-      sameType: isSameType(entry.item.controlType, pair.built.item.controlType),
+      sameType: typeOf(entry) === typeOf(pair.built),
       exact: isExact(entry, pair.built),
       idsNotCompared: [...new Set([...entry.idKinds, ...pair.built.idKinds])],
     };
