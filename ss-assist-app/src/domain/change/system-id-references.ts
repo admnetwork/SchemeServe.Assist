@@ -193,7 +193,7 @@ function codePoint(value: number): string {
 }
 
 // The text of HTML or XML with no tags and with the entities decoded. A paragraph end and a line break give a line
-// break, so a token never joins across two paragraphs.
+// break. The token match can still join a token across two paragraphs. That gives only a wrong extra match, which blocks.
 export function plainText(markup: string): string {
   return markup
     .replace(/<\/(?:w:)?p>|<br\s*\/?>/gi, "\n")
