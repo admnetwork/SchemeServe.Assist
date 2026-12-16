@@ -105,6 +105,8 @@ Status: done. Commit: `146281d8`. A temporary block, `system-id-outside-not-chec
 **Files likely touched:** `src/domain/change/system-id-references.ts` (new), the scheme reads in `src/ui/`, tests.
 **Estimated scope:** M.
 
+Status: done. Commit: `8eec133e`. The finder reads rules, ratings, draft ratings, endorsements, email templates, and document templates. It does not read rates (Nic, 2026-12-16).
+
 #### Task 4: The list reader
 
 **Description:** Code reads the items `<SystemId> - <old> => <new>` of a request, on one line or many. See the spec, "The list reader". The items give `change-system-id` changes with no model call. A request with only items makes no model call.
