@@ -5,7 +5,7 @@ import { getEndorsement, patchEndorsementTokens } from "../client/library";
 import type { TextPatchOp } from "../client/text-patch";
 import type { TextPlace } from "../domain/change/text-tokens";
 import { contentHash } from "../domain/change/content-hash";
-import { applyTokenEdits, storedWriteStep, textFieldKey, type HashedTextField, type RecordResult, type StoredWriteStep, type WriteStep } from "../domain/change/write-steps";
+import { applyTokenEdits, storedWriteRecord, textFieldKey, type HashedTextField, type RecordResult, type StoredWriteStep, type WriteStep } from "../domain/change/write-steps";
 import type { ReadBackRow } from "../domain/proposal";
 import { stopWrite } from "./step-records";
 import type { StepOutcome } from "./useConfirm";
@@ -28,8 +28,8 @@ import type { StepOutcome } from "./useConfirm";
 // a PATCH twice.
 
 // The step works on the stored form of the plan: a hash of each field before and after, and the token edits. A step of
-// the plan in memory gets the same form, so one path serves the first run and a continue after a reload.
-type TextRecord = { recordId: number; fields: HashedTextField[] };
+// the plan in memory also keeps the whole text before and after, and the first run compares the exact text.
+type TextRecord = { recordId: number; fields: (HashedTextField & { beforeText?: string; afterText?: string })[] };
 
 const PLACE = {
   endorsements: {
@@ -114,14 +114,21 @@ async function writeRecord(api: ApiClient, place: TextPlace, record: TextRecord)
   const ops: TextPatchOp[] = [];
   // The new text of each field that the step writes.
   const planned = new Map<string, string>();
-  for (const { field, beforeHash, afterHash, tokens } of record.fields) {
+  for (const { field, beforeHash, afterHash, tokens, beforeText, afterText } of record.fields) {
     const current = first[field];
     if (typeof current !== "string") return { kind: "stop", line: TEXT_STEP_TEXT.changed(place, id), state: "not run" };
-    const hash = contentHash(current);
-    if (hash === afterHash) continue;
-    if (hash !== beforeHash) return { kind: "stop", line: TEXT_STEP_TEXT.changed(place, id), state: "not run" };
-    const after = applyTokenEdits(current, tokens);
-    if (after === undefined || contentHash(after) !== afterHash) return { kind: "stop", line: TEXT_STEP_TEXT.changed(place, id), state: "not run" };
+    let after: string | undefined;
+    if (beforeText !== undefined && afterText !== undefined) {
+      if (current === afterText) continue;
+      if (current !== beforeText) return { kind: "stop", line: TEXT_STEP_TEXT.changed(place, id), state: "not run" };
+      after = afterText;
+    } else {
+      const hash = contentHash(current);
+      if (hash === afterHash) continue;
+      if (hash !== beforeHash) return { kind: "stop", line: TEXT_STEP_TEXT.changed(place, id), state: "not run" };
+      after = applyTokenEdits(current, tokens);
+      if (after === undefined || contentHash(after) !== afterHash) return { kind: "stop", line: TEXT_STEP_TEXT.changed(place, id), state: "not run" };
+    }
     planned.set(field, after);
     ops.push({ op: "test", path: `/${field}`, value: current }, { op: "replace", path: `/${field}`, value: after });
   }
@@ -153,11 +160,20 @@ async function writeRecord(api: ApiClient, place: TextPlace, record: TextRecord)
 
 // The records of the step, with the place of the step.
 function recordsOf(given: WriteStep | StoredWriteStep): { place: TextPlace; records: TextRecord[] } {
-  const step = storedWriteStep(given);
-  if (step.operation === "endorsements.update") {
-    return { place: "endorsements", records: step.records.flatMap((record) => (record.kind === "endorsement" ? [{ recordId: record.endorsementLibId, fields: record.fields }] : [])) };
-  }
-  return { place: "email-templates", records: step.records.flatMap((record) => (record.kind === "email-template" ? [{ recordId: record.emailTemplateId, fields: record.fields }] : [])) };
+  const place: TextPlace = given.operation === "endorsements.update" ? "endorsements" : "email-templates";
+  const kind = place === "endorsements" ? "endorsement" : "email-template";
+  const records = given.records.flatMap((original): TextRecord[] => {
+    const record = storedWriteRecord(original);
+    if (record.kind !== kind || (record.kind !== "endorsement" && record.kind !== "email-template")) return [];
+    if (original.kind !== "endorsement" && original.kind !== "email-template") return [];
+    const recordId = record.kind === "endorsement" ? record.endorsementLibId : record.emailTemplateId;
+    const fields = record.fields.map((field, index) => {
+      const text = original.fields[index];
+      return "before" in text ? { ...field, beforeText: text.before, afterText: text.after } : field;
+    });
+    return [{ recordId, fields }];
+  });
+  return { place, records };
 }
 
 // Run the endorsement step or the email template step of the plan. The states are those of the rules step: "not run"

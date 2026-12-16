@@ -360,6 +360,6 @@ describe("continueWrite", () => {
     const fake = core();
     const seen: unknown[] = [];
     await continueWrite({ api: fake.api, plan: afterSave(), onChange: () => {}, onPublished: (set, raw) => seen.push([set.schemeId, raw]) });
-    expect(seen).toEqual([[SCHEME, fake.state.published]]);
+    expect(seen).toEqual([[fake.state.published.schemeId, fake.state.published]]);
   });
 });

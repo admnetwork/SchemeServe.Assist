@@ -7,7 +7,8 @@ import { storedWriteStep, type HashedTextField, type RecordResult, type RecordWr
 
 // The stored write plan of a scheme edit, slice 15 Task 12. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
 // Task 12. Spec: docs/specs/doing/slice-15-system-id-change.md, "The write".
-// Assist keeps the plan and the state of each step in browser storage, by environment and scheme. After a failure or a
+// Assist keeps the plan and the state of each step in browser storage, by environment, user, and scheme. Only the user
+// who confirmed the write sees, continues, or waits for the plan. After a failure or a
 // reload, the workspace shows what Assist wrote and what it did not write, and the person can continue the write.
 // The stored plan holds names, ids, content hashes, and the changed names and test values: scheme configuration only,
 // never case or client data. It holds no question set, no whole text field, and no rating body. The parse refuses any
@@ -24,15 +25,20 @@ export type StoredStepState = "pending" | "running" | StepState;
 // to each record, when the step ran.
 export type StoredStep = StoredWriteStep & { included: boolean; state: StoredStepState; results?: RecordResult[] };
 
-// savedHash is the hash of the set that step 1 saved (questionSetHash). A continue of Publish compares the saved set
-// with it.
+// userId is the user who confirmed the write. savedHash is the hash of the raw set that step 1 saved (rawSetHash). A
+// continue of Publish compares the raw saved set with it. intendedHash is the hash of the set that the person confirmed
+// (parsedSetHash). When step 1 has no clear result, a continue compares the parsed saved set with it. saveUnclear is
+// true after that compare found another set: Assist cannot tell if the save landed.
 export type StoredWritePlan = {
   format: typeof WRITE_PLAN_FORMAT;
   environment: EnvironmentName;
+  userId: number;
   schemeId: number;
   renames: { from: string; to: string }[];
   steps: StoredStep[];
   savedHash?: string;
+  intendedHash?: string;
+  saveUnclear?: true;
 };
 
 // The part of Storage that the stored plan uses. Each call can throw, for example in a private window or at the limit
@@ -43,19 +49,31 @@ export type WritePlanStorage = Pick<Storage, "getItem" | "setItem"> & Partial<Pi
 // storage of the other values of Assist.
 export const MAX_STORED_LENGTH = 1_000_000;
 
-export function writePlanStorageKey(environment: EnvironmentName, schemeId: number): string {
-  return `assist.write-plan.${environment}.${schemeId}`;
+export function writePlanStorageKey(environment: EnvironmentName, userId: number, schemeId: number): string {
+  return `assist.write-plan.${environment}.${userId}.${schemeId}`;
 }
 
 // The stored form of a write plan before its first step runs. included tells which steps the person included.
-export function storedWritePlan(plan: WritePlan, environment: EnvironmentName, included: (n: number) => boolean): StoredWritePlan {
+export function storedWritePlan(plan: WritePlan, environment: EnvironmentName, userId: number, included: (n: number) => boolean): StoredWritePlan {
   return {
     format: WRITE_PLAN_FORMAT,
     environment,
+    userId,
     schemeId: plan.schemeId,
     renames: plan.renames.map(({ from, to }) => ({ from, to })),
     steps: plan.steps.map((step) => ({ ...storedWriteStep(step), included: included(step.n), state: "pending" })),
   };
+}
+
+// The results that a run before found stay when a later run finds the new names: the later run only shows that the
+// earlier write landed.
+const KEEP_BEFORE_NEW_NAMES: readonly RecordWrite[] = ["written", "unknown", "differs"];
+
+function mergeResults(before: readonly RecordResult[] | undefined, after: readonly RecordResult[]): RecordResult[] {
+  return after.map(({ id, write }) => {
+    const earlier = before?.find((item) => item.id === id);
+    return earlier && write === "new names" && KEEP_BEFORE_NEW_NAMES.includes(earlier.write) ? { id, write: earlier.write } : { id, write };
+  });
 }
 
 // The plan with the state of step n, and its record results when the step gives them.
@@ -64,8 +82,8 @@ export function withStepResult(plan: StoredWritePlan, n: number, state: StoredSt
     ...plan,
     steps: plan.steps.map((step) => {
       if (step.n !== n) return step;
-      const { results: _old, ...rest } = step;
-      return results === undefined ? { ...rest, state } : { ...rest, state, results: results.map(({ id, write }) => ({ id, write })) };
+      if (results === undefined) return { ...step, state };
+      return { ...step, state, results: mergeResults(step.results, results) };
     }),
   };
 }
@@ -75,19 +93,53 @@ export function writeFinished(plan: StoredWritePlan): boolean {
   return plan.steps.every((step) => !step.included || step.state === "done");
 }
 
-// "continue" when the set save is done and a step is not done. "before-save" when the set save did not finish: the set
-// is not in storage, so Assist cannot continue. "finished" when each included step is done.
-export function continueKind(plan: StoredWritePlan): "continue" | "before-save" | "finished" {
-  if (writeFinished(plan)) return "finished";
+// True when the set save ended with no write: "not run" or "failed". Assist then wrote nothing, so the plan clears.
+export function nothingWritten(plan: StoredWritePlan): boolean {
   const save = plan.steps.find((step) => step.operation === "question-set.save");
-  return save?.state === "done" ? "continue" : "before-save";
+  return save?.state === "not run" || save?.state === "failed";
 }
 
-// The hash of a question set, for the continue of Publish. The template id is left out, because a read of the saved set
-// after a publish gives the id of the published template (QSA/DAL/QuestionSetsData.cs:213-217).
-export function questionSetHash(set: QuestionSet): string {
-  const { questionSetId: _id, ...rest } = set;
-  return contentHash(JSON.stringify(rest));
+// "continue" when the set save is done and a step is not done. "check-save" when the set save has no clear result and
+// the plan has the hash of the confirmed set: a continue first reads the saved set to see if the save landed.
+// "before-save" when Assist cannot continue: the set is not in storage. "finished" when each included step is done.
+export function continueKind(plan: StoredWritePlan): "continue" | "check-save" | "before-save" | "finished" {
+  if (writeFinished(plan)) return "finished";
+  const save = plan.steps.find((step) => step.operation === "question-set.save");
+  if (save?.state === "done") return "continue";
+  const unclear = save?.state === "running" || save?.state === "outcome unknown";
+  return unclear && plan.intendedHash !== undefined && plan.saveUnclear !== true ? "check-save" : "before-save";
+}
+
+// JSON with the keys of each object in order, and no key with the value undefined. Two reads of one set give the same
+// text when Core sends its keys in another order.
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((item) => (item === undefined ? "null" : canonicalJson(item))).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+// The template id is left out of both hashes, because a read of the saved set after a publish gives the id of the
+// published template (QSA/DAL/QuestionSetsData.cs:213-217).
+function withoutId(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const { questionSetId: _id, ...rest } = value as Record<string, unknown>;
+  return rest;
+}
+
+// The hash of a question set as Core sent it, for the continue of Publish. Each field counts, also a field that the
+// parser does not keep.
+export function rawSetHash(raw: unknown): string {
+  return contentHash(canonicalJson(withoutId(raw)));
+}
+
+// The hash of a parsed question set: the set that the person confirmed. A continue after a set save with no clear
+// result compares the parsed saved set with it.
+export function parsedSetHash(set: QuestionSet): string {
+  return contentHash(canonicalJson(withoutId(set)));
 }
 
 // Save the plan. False when there is no storage, the plan is too large, or the storage refused it. It never throws, so a
@@ -97,32 +149,32 @@ export function saveWritePlan(storage: WritePlanStorage | null, plan: StoredWrit
   try {
     const text = JSON.stringify(storedValue(plan));
     if (text.length > MAX_STORED_LENGTH) return false;
-    storage.setItem(writePlanStorageKey(plan.environment, plan.schemeId), text);
+    storage.setItem(writePlanStorageKey(plan.environment, plan.userId, plan.schemeId), text);
     return true;
   } catch {
     return false;
   }
 }
 
-// The plan of the environment and the scheme, or undefined when storage has none, cannot be read, or holds a value that
-// is not a plan of this environment and scheme.
-export function loadWritePlan(storage: WritePlanStorage | null, environment: EnvironmentName, schemeId: number): StoredWritePlan | undefined {
+// The plan of the environment, the user, and the scheme, or undefined when storage has none, cannot be read, or holds a
+// value that is not a plan of this environment, user, and scheme.
+export function loadWritePlan(storage: WritePlanStorage | null, environment: EnvironmentName, userId: number, schemeId: number): StoredWritePlan | undefined {
   if (!storage) return undefined;
   let text: string | null;
   try {
-    text = storage.getItem(writePlanStorageKey(environment, schemeId));
+    text = storage.getItem(writePlanStorageKey(environment, userId, schemeId));
   } catch {
     return undefined;
   }
   if (text === null) return undefined;
   const plan = parseStoredWritePlan(text);
-  return plan && plan.environment === environment && plan.schemeId === schemeId ? plan : undefined;
+  return plan && plan.environment === environment && plan.userId === userId && plan.schemeId === schemeId ? plan : undefined;
 }
 
-// Remove the plan of the environment and the scheme. A storage that refuses changes nothing.
-export function forgetWritePlan(storage: WritePlanStorage | null, environment: EnvironmentName, schemeId: number): void {
+// Remove the plan of the environment, the user, and the scheme. A storage that refuses changes nothing.
+export function forgetWritePlan(storage: WritePlanStorage | null, environment: EnvironmentName, userId: number, schemeId: number): void {
   try {
-    storage?.removeItem?.(writePlanStorageKey(environment, schemeId));
+    storage?.removeItem?.(writePlanStorageKey(environment, userId, schemeId));
   } catch {
     // Nothing to do. The plan stays, and a continue reads each record before it writes.
   }
@@ -275,15 +327,27 @@ function storedValue(plan: StoredWritePlan): StoredWritePlan {
 }
 
 function parseValue(value: unknown): StoredWritePlan | undefined {
-  if (!isObject(value) || !hasOnly(value, ["format", "environment", "schemeId", "renames", "steps"], ["savedHash"])) return undefined;
-  const { format, environment, schemeId, savedHash } = value;
+  if (!isObject(value) || !hasOnly(value, ["format", "environment", "userId", "schemeId", "renames", "steps"], ["savedHash", "intendedHash", "saveUnclear"])) return undefined;
+  const { format, environment, userId, schemeId, savedHash, intendedHash, saveUnclear } = value;
   if (!isObject(format) || format.name !== WRITE_PLAN_FORMAT.name || format.version !== WRITE_PLAN_FORMAT.version) return undefined;
-  if (!isEnvironmentName(environment) || !isId(schemeId)) return undefined;
+  if (!isEnvironmentName(environment) || !isId(userId) || !isId(schemeId)) return undefined;
   if (savedHash !== undefined && !isText(savedHash)) return undefined;
+  if (intendedHash !== undefined && !isText(intendedHash)) return undefined;
+  if (saveUnclear !== undefined && saveUnclear !== true) return undefined;
   const renames = listOf(value.renames, toRename);
   const steps = listOf(value.steps, toStep);
   if (!renames || !steps || steps.length === 0) return undefined;
-  return { format: WRITE_PLAN_FORMAT, environment, schemeId, renames, steps, ...(savedHash !== undefined ? { savedHash } : {}) };
+  return {
+    format: WRITE_PLAN_FORMAT,
+    environment,
+    userId,
+    schemeId,
+    renames,
+    steps,
+    ...(savedHash !== undefined ? { savedHash } : {}),
+    ...(intendedHash !== undefined ? { intendedHash } : {}),
+    ...(saveUnclear ? { saveUnclear } : {}),
+  };
 }
 
 // Read a stored plan from JSON text. Any field that the format does not define refuses the whole plan, so that no record

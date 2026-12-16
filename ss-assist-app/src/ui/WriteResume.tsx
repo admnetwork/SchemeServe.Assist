@@ -1,5 +1,6 @@
-import { continueKind, type StoredStep } from "../domain/change/write-plan-store";
-import type { StoredWriteRecord } from "../domain/change/write-steps";
+import { ratingChangeKey } from "../domain/change/rating-names";
+import { continueKind, type StoredStep, type StoredWritePlan } from "../domain/change/write-plan-store";
+import { ruleTestValueKey, textTokenKey, type StoredWriteRecord } from "../domain/change/write-steps";
 import type { WritePlanEntry } from "./useWriteResume";
 import { WRITE_RESUME_TEXT } from "./write-resume";
 
@@ -34,6 +35,45 @@ function recordLines(step: StoredStep): string[] {
   });
 }
 
+// The exact change that Continue writes to one record, from the stored plan: the rule test values, the rating slot
+// names, and the tokens, each before and after. The proposal can be gone after a reload, so the panel shows them.
+function changeLines(record: StoredWriteRecord): string[] {
+  switch (record.kind) {
+    case "rule":
+      return record.conditions.map((item) => `${ruleTestValueKey(record.ruleId, item.conditionId)}: ${item.before} to ${item.after}`);
+    case "rating":
+      return record.changes.map((change) => `${ratingChangeKey(record.ratingId, change)}: ${change.before} to ${change.after}`);
+    case "endorsement":
+    case "email-template": {
+      const place = record.kind === "endorsement" ? "endorsements" : "email-templates";
+      const id = record.kind === "endorsement" ? record.endorsementLibId : record.emailTemplateId;
+      return record.fields.flatMap((field) => field.tokens.map((token, index) => `${textTokenKey(place, id, field.field, index + 1)}: ${token.before} to ${token.after}`));
+    }
+    default:
+      return [];
+  }
+}
+
+// What Continue writes: the renames, then each step that is not done, with each record that does not have the new names
+// yet.
+function continueLines(plan: StoredWritePlan): string[] {
+  const lines = plan.renames.map(({ from, to }) => WRITE_RESUME_TEXT.rename(from, to));
+  for (const step of plan.steps) {
+    if (!step.included || step.state === "done" || step.operation === "question-set.save") continue;
+    if (step.operation === "question-set.publish") {
+      lines.push(WRITE_RESUME_TEXT.publishLine);
+      continue;
+    }
+    for (const record of step.records) {
+      const named = recordLabel(record);
+      const write = named ? step.results?.find((item) => item.id === named.id)?.write : undefined;
+      if (write === "written" || write === "new names") continue;
+      lines.push(...changeLines(record));
+    }
+  }
+  return lines;
+}
+
 function stepLine(step: StoredStep): string {
   const state = step.included ? WRITE_RESUME_TEXT.state[step.state] : WRITE_RESUME_TEXT.leftOut;
   return `Step ${step.n}, ${WRITE_RESUME_TEXT.operation[step.operation]}: ${state}`;
@@ -52,15 +92,15 @@ type Props = {
 export function WriteResume({ entry, messages, continuing, off, onContinue, onDismiss }: Props) {
   const { plan, notStored } = entry;
   const kind = continueKind(plan);
-  const save = plan.steps.find((step) => step.operation === "question-set.save");
-  const saveUnclear = save?.state === "running" || save?.state === "outcome unknown";
+  const canContinue = kind === "continue" || kind === "check-save";
+  const changes = canContinue ? continueLines(plan) : [];
   return (
     <section className="write-resume" aria-label={WRITE_RESUME_TEXT.heading} data-clarity-mask="true">
       <h3>{WRITE_RESUME_TEXT.heading}</h3>
       <p>{WRITE_RESUME_TEXT.lead}</p>
       {notStored && <p role="note">{WRITE_RESUME_TEXT.notStored}</p>}
-      {kind === "before-save" && <p role="note">{WRITE_RESUME_TEXT.beforeSave}</p>}
-      {kind === "before-save" && saveUnclear && <p role="note">{WRITE_RESUME_TEXT.saveUnknown}</p>}
+      {kind === "before-save" && <p role="note">{plan.saveUnclear ? WRITE_RESUME_TEXT.saveUnclear : WRITE_RESUME_TEXT.beforeSave}</p>}
+      {kind === "check-save" && <p role="note">{WRITE_RESUME_TEXT.saveCheck}</p>}
       <ol className="write-resume__steps">
         {plan.steps.map((step) => {
           const lines = recordLines(step);
@@ -80,10 +120,20 @@ export function WriteResume({ entry, messages, continuing, off, onContinue, onDi
           );
         })}
       </ol>
+      {changes.length > 0 && (
+        <section aria-label={WRITE_RESUME_TEXT.changesHeading}>
+          <h4>{WRITE_RESUME_TEXT.changesHeading}</h4>
+          <ul>
+            {changes.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       {continuing && <p role="status">{WRITE_RESUME_TEXT.continuing}</p>}
       <p>{WRITE_RESUME_TEXT.dismissNote}</p>
       <div className="write-resume__actions">
-        {kind === "continue" && (
+        {canContinue && (
           <button type="button" className="small-button" onClick={onContinue} disabled={off || continuing}>
             {WRITE_RESUME_TEXT.continue}
           </button>

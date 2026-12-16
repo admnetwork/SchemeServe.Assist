@@ -20,7 +20,7 @@ import { listIssues, OTHER_WORDS_ISSUE, OTHER_WORDS_UNREADABLE_ISSUE } from "./s
 import { readFlaggedEndorsements, readOutsidePlaces } from "./system-id-outside-read";
 import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn, type StepRun } from "./useConfirm";
 import type { WriteRecorder } from "./useWriteResume";
-import { questionSetHash, storedWritePlan } from "../domain/change/write-plan-store";
+import { parsedSetHash, rawSetHash, storedWritePlan } from "../domain/change/write-plan-store";
 import { ruleStep } from "./rule-step";
 import { ratingStep } from "./rating-step";
 import { textStep } from "./text-step";
@@ -727,8 +727,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     [session],
   );
 
-  // Slice 15 Task 12: true when the scheme of the proposal has a write that did not finish and can continue. The person
-  // continues or dismisses it before a new write, so that Assist does not lose the steps that are not done.
+  // Slice 15 Task 12: true when the scheme of the proposal has a stored write of this user that did not finish. The
+  // person continues or dismisses it before a new write, so that Assist does not lose the steps that are not done.
   const isBlockedByWrite = useCallback(
     (id: string) => {
       const save = pending.current.get(id);
@@ -753,7 +753,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const recorded = (n: number, run: StepRun): StepRun => {
         if (!recorder || !plan) return run;
         return async () => {
-          if (n === 1) recorder.start(storedWritePlan(plan, session.identity.environment, included));
+          // The plan holds the hash of the confirmed set, so a continue can tell if a save with no clear result landed.
+          if (n === 1) recorder.start({ ...storedWritePlan(plan, session.identity.environment, session.identity.userId, included), intendedHash: parsedSetHash(save.newSet) });
           recorder.step(schemeId, n, "running");
           let outcome: Awaited<ReturnType<StepRun>>;
           try {
@@ -775,7 +776,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       let published: StepState | undefined;
       const onSaved = (set: QuestionSet, raw: unknown) => {
         savedSet = set;
-        recorder?.savedHash(schemeId, questionSetHash(set));
+        recorder?.savedHash(schemeId, rawSetHash(raw));
         const next = replaceBase(save.base, set, raw);
         savedBase = next;
         if (next) savedBases.current.set(id, next);

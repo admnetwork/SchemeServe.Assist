@@ -6,6 +6,7 @@ import {
   continueKind,
   forgetWritePlan,
   loadWritePlan,
+  nothingWritten,
   saveWritePlan,
   withStepResult,
   writeFinished,
@@ -15,14 +16,17 @@ import {
   type WritePlanStorage,
 } from "../domain/change/write-plan-store";
 import type { RecordResult } from "../domain/change/write-steps";
+import type { QuestionSet } from "../domain/question-set/types";
 import { continueWrite } from "./write-resume";
 
 // The stored write plan of the workspace, slice 15 Task 12. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
 // Task 12. useSchemeEdit records the state of each step through the recorder, before and after the step runs. This hook
 // keeps a copy of each plan in memory and saves it to browser storage. A failed save does not stop the write: the copy in
-// memory still shows, with a line that says that Assist cannot continue after a reload.
-// The plan clears when each included step is done, or when the person dismisses it. Nothing else clears a plan with a
-// step that is not done.
+// memory still shows, with a line that says that Assist cannot continue after a reload. The older stored value stays.
+// The plan clears when each included step is done, when the set save ends with no write ("not run" or "failed"), or when
+// the person dismisses it. Nothing else clears a plan with a step that is not done.
+// A plan belongs to the user who confirmed the write. Only that user, on the same environment, sees it, continues it, or
+// waits for it.
 
 // A plan and whether browser storage holds its last state.
 export type WritePlanEntry = { plan: StoredWritePlan; notStored: boolean };
@@ -33,15 +37,23 @@ export type WriteRecorder = {
   step: (schemeId: number, n: number, state: StoredStepState, records?: readonly RecordResult[]) => void;
   // The hash of the set that step 1 saved, for a continue of Publish.
   savedHash: (schemeId: number, hash: string) => void;
-  // True when the scheme has a write that can continue. A new write of the scheme waits until the person continues or
-  // dismisses it, so that Assist does not lose the steps that are not done.
+  // True when the scheme has a stored write of this user. A new write of the scheme waits until the person continues or
+  // dismisses it, so that Assist does not lose the steps that are not done. A plan whose set save wrote nothing is not
+  // kept, so it never blocks.
   blocks: (schemeId: number) => boolean;
 };
 
-type Options = { session: Session; fetch: FetchLike; storage: WritePlanStorage | null; schemeId: number | undefined };
+type Options = {
+  session: Session;
+  fetch: FetchLike;
+  storage: WritePlanStorage | null;
+  schemeId: number | undefined;
+  // Gets the published set after a Publish continue, as the Publish of slice 2 gives it to the workspace.
+  onPublished?: (schemeId: number, set: QuestionSet, raw: unknown) => void;
+};
 
-export function useWriteResume({ session, fetch, storage, schemeId }: Options) {
-  const { environment } = session.identity;
+export function useWriteResume({ session, fetch, storage, schemeId, onPublished }: Options) {
+  const { environment, userId } = session.identity;
   const memory = useRef(new Map<string, WritePlanEntry>());
   const [version, setVersion] = useState(0);
   const [continuing, setContinuing] = useState(false);
@@ -65,25 +77,25 @@ export function useWriteResume({ session, fetch, storage, schemeId }: Options) {
 
   const entryOf = useCallback(
     (id: number): WritePlanEntry | undefined => {
-      const kept = memory.current.get(writePlanStorageKey(environment, id));
+      const kept = memory.current.get(writePlanStorageKey(environment, userId, id));
       if (kept) return kept;
-      const loaded = loadWritePlan(storage, environment, id);
+      const loaded = loadWritePlan(storage, environment, userId, id);
       return loaded ? { plan: loaded, notStored: false } : undefined;
     },
-    [environment, storage],
+    [environment, userId, storage],
   );
 
-  // Keep the plan in memory and in browser storage. A finished plan clears. A refused save removes the stored value, so
-  // that a reload does not show an older state of the write.
+  // Keep the plan in memory and in browser storage. A finished plan clears, and so does a plan whose set save wrote
+  // nothing. A refused save keeps the older stored value: each step reads its records before it writes, so a continue
+  // from an older state is safe.
   const persist = useCallback(
     (plan: StoredWritePlan) => {
-      const key = writePlanStorageKey(plan.environment, plan.schemeId);
-      if (writeFinished(plan)) {
-        forgetWritePlan(storage, plan.environment, plan.schemeId);
+      const key = writePlanStorageKey(plan.environment, plan.userId, plan.schemeId);
+      if (writeFinished(plan) || nothingWritten(plan)) {
+        forgetWritePlan(storage, plan.environment, plan.userId, plan.schemeId);
         memory.current.delete(key);
       } else {
         const stored = saveWritePlan(storage, plan);
-        if (!stored) forgetWritePlan(storage, plan.environment, plan.schemeId);
         memory.current.set(key, { plan, notStored: !stored });
       }
       bump();
@@ -95,19 +107,16 @@ export function useWriteResume({ session, fetch, storage, schemeId }: Options) {
     () => ({
       start: (plan) => persist(plan),
       step: (id, n, state, records) => {
-        const entry = memory.current.get(writePlanStorageKey(environment, id));
+        const entry = memory.current.get(writePlanStorageKey(environment, userId, id));
         if (entry) persist(withStepResult(entry.plan, n, state, records));
       },
       savedHash: (id, hash) => {
-        const entry = memory.current.get(writePlanStorageKey(environment, id));
+        const entry = memory.current.get(writePlanStorageKey(environment, userId, id));
         if (entry) persist({ ...entry.plan, savedHash: hash });
       },
-      blocks: (id) => {
-        const entry = entryOf(id);
-        return entry !== undefined && continueKind(entry.plan) === "continue";
-      },
+      blocks: (id) => entryOf(id) !== undefined,
     }),
-    [environment, persist, entryOf],
+    [environment, userId, persist, entryOf],
   );
 
   // The plan of the open scheme. version makes it read again after each change.
@@ -118,27 +127,29 @@ export function useWriteResume({ session, fetch, storage, schemeId }: Options) {
   const continueRun = useCallback(async (): Promise<StoredWritePlan | undefined> => {
     if (running.current || schemeId === undefined || session.identity.readOnly) return undefined;
     const current = entryOf(schemeId);
-    if (!current || continueKind(current.plan) !== "continue") return undefined;
+    const kind = current ? continueKind(current.plan) : undefined;
+    if (!current || (kind !== "continue" && kind !== "check-save")) return undefined;
     running.current = true;
     setContinuing(true);
     try {
-      const result = await continueWrite({ api, plan: current.plan, onChange: persist });
+      const id = schemeId;
+      const result = await continueWrite({ api, plan: current.plan, onChange: persist, onPublished: (set, raw) => onPublished?.(id, set, raw) });
       if (mounted.current) setMessages({ schemeId, messages: result.messages });
       return result.plan;
     } finally {
       running.current = false;
       if (mounted.current) setContinuing(false);
     }
-  }, [api, schemeId, session, entryOf, persist]);
+  }, [api, schemeId, session, entryOf, persist, onPublished]);
 
   // Forget the write of the open scheme. Only the person's click on the dismiss button calls it.
   const dismiss = useCallback(() => {
     if (running.current || schemeId === undefined) return;
-    forgetWritePlan(storage, environment, schemeId);
-    memory.current.delete(writePlanStorageKey(environment, schemeId));
+    forgetWritePlan(storage, environment, userId, schemeId);
+    memory.current.delete(writePlanStorageKey(environment, userId, schemeId));
     setMessages(undefined);
     bump();
-  }, [schemeId, storage, environment, bump]);
+  }, [schemeId, storage, environment, userId, bump]);
 
   return {
     entry,

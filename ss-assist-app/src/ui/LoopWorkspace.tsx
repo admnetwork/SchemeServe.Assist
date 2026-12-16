@@ -54,6 +54,7 @@ import { greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
 import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
+import type { QuestionSet } from "../domain/question-set/types";
 import { RuleTest } from "./rules/RuleTest";
 import { RulesColumn } from "./rules/RulesColumn";
 import { incompleteImports } from "../domain/bundle/import-map";
@@ -133,7 +134,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   }, [storage]);
   // The stored write plan of the open scheme (slice 15 Task 12). After a failure or a reload, it shows what Assist wrote
   // and what it did not write, and the person can continue the write.
-  const resume = useWriteResume({ session, fetch, storage: mapStorage, schemeId: scheme.subject?.schemeId });
+  // After a Publish continue, the published read becomes the open base, as the onPublished of the slice 2 Publish does.
+  const replaceOpenBase = scheme.replaceBase;
+  const currentOpenBase = scheme.currentBase;
+  const onResumePublished = useCallback(
+    (schemeId: number, set: QuestionSet, raw: unknown) => {
+      const base = currentOpenBase();
+      if (base && base.schemeId === schemeId) replaceOpenBase(base, set, raw);
+    },
+    [currentOpenBase, replaceOpenBase],
+  );
+  const resume = useWriteResume({ session, fetch, storage: mapStorage, schemeId: scheme.subject?.schemeId, onPublished: onResumePublished });
   const edit = useSchemeEdit({
     writes: resume.recorder,
     session,

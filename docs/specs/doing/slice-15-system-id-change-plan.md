@@ -312,7 +312,7 @@ Status: blocked on Core R2, item 4 (Nic, 2026-12-16).
 
 #### Task 12: Resume from the failed step
 
-**Description:** Keep the write plan and the state of each step in browser storage, for each scheme and environment. Keep names, ids, content hashes, and the changed names and test values. After a failure or a reload, show what Assist wrote and what it did not write. The person can continue from the failed step.
+**Description:** Keep the write plan and the state of each step in browser storage, for each user, environment, and scheme. Keep names, ids, content hashes, and the changed names and test values. After a failure or a reload, show what Assist wrote, what it did not write, and what a continue writes. The person can continue from the failed step. A continue of Publish takes the edit lock and publishes only the saved set that step 1 saved.
 
 **Acceptance criteria:**
 - [ ] A stop at each step, then a continue, gives the same result as a write with no stop.

@@ -1,13 +1,14 @@
 import type { ApiClient } from "../client/api";
 import { getQuestionSet } from "../client/schemes";
 import { compareReadBack } from "../domain/change/read-back";
-import { continueKind, questionSetHash, withStepResult, type StoredStep, type StoredStepState, type StoredWritePlan } from "../domain/change/write-plan-store";
+import { continueKind, parsedSetHash, rawSetHash, withStepResult, type StoredStep, type StoredStepState, type StoredWritePlan } from "../domain/change/write-plan-store";
 import type { RecordWrite, WriteOperation } from "../domain/change/write-steps";
 import type { StepState } from "../domain/proposal";
-import { parseQuestionSet } from "../domain/question-set/parse";
+import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
+import type { QuestionSet } from "../domain/question-set/types";
 import { ratingStep } from "./rating-step";
 import { ruleStep } from "./rule-step";
-import { publishStep } from "./save-step";
+import { createEditLock, publishStep } from "./save-step";
 import { textStep } from "./text-step";
 import { RUNNER_TEXT, type StepOutcome } from "./useConfirm";
 
@@ -18,16 +19,23 @@ import { RUNNER_TEXT, type StepOutcome } from "./useConfirm";
 // first run. Each step reads its records before it writes and skips a record that has the new names already, so a
 // continue never writes a record twice.
 //
-// Publish (step 2) with no set in memory: Assist reads the saved set and compares its hash with the hash of the set that
-// step 1 saved. A different set stops the step, and Assist publishes nothing. Then Assist reads the published set. When
-// it matches the saved set, an earlier Publish landed, and Assist does not publish again. Else Assist publishes the saved
-// file, as the Publish of slice 2 does, and compares the published set with the saved set that it read.
+// A set save with no clear result (step 1 "running" or "outcome unknown"): Assist reads the saved set, refuses a set with
+// a field that it does not know, and compares the parsed set with the hash of the set that the person confirmed. The
+// same set means that the save landed: step 1 becomes "done", and the continue goes on. Another set means that Assist
+// cannot tell. The plan stays, and the person checks the scheme. The raw hash is not possible here, because the plan
+// gets the raw hash from the save response, and this save gave none.
+//
+// Publish (step 2) with no set in memory: Assist takes the edit lock of the question set editor, as step 1 does. Then
+// it reads the saved set, refuses a set with a field that it does not know, and compares the hash of the raw set with
+// the hash of the raw set that step 1 saved. A different set stops the step, and Assist publishes nothing. Then Assist
+// reads the published set. When it matches the saved set, an earlier Publish landed, and Assist does not publish again.
+// Else Assist publishes the saved file, as the Publish of slice 2 does, and compares the published set with the saved set
+// that it read. Assist releases the lock after the publish and its read-back.
 
 export const WRITE_RESUME_TEXT = {
   heading: "A write of this scheme did not finish",
   lead: "Assist keeps the steps of the write in browser storage. Each line shows what Assist wrote and what it did not write.",
   beforeSave: "The write stopped before the set save finished. Assist does not keep the question set, so it cannot continue this write. Send the request again.",
-  saveUnknown: "SchemeServe may have saved the set. Load the scheme again to see the saved set before you send the request again.",
   notStored: "Browser storage refused the steps of this write. Assist cannot continue this write after a reload.",
   continue: "Continue the write",
   dismiss: "Dismiss",
@@ -37,6 +45,14 @@ export const WRITE_RESUME_TEXT = {
   finished: "Assist finished the write. Each step is done.",
   blocked: "A write of this scheme did not finish. Continue it or dismiss it before a new write.",
   savedChanged: "The saved set changed after step 1, so Assist did not publish it. Check the saved set in SchemeServe.",
+  unknownField: "The saved set has a field that Assist does not know, so Assist did not publish it.",
+  saveCheck: "SchemeServe may have saved the set. Continue reads the saved set first and compares it with the set of your proposal.",
+  saveUnclear:
+    "Assist cannot tell if SchemeServe saved the set. Check the saved set of the scheme in SchemeServe. Then dismiss this write and send the request again.",
+  saveCheckFailed: "Assist could not read the saved set, so it could not check the save. Try again later.",
+  changesHeading: "What Continue writes",
+  rename: (from: string, to: string) => `System id ${from} to ${to}`,
+  publishLine: "Publish the saved set.",
   savedReadFailed: "Assist could not read the saved set, so it did not publish it.",
   publishedAlready: "The published set matches the saved set already, so Assist did not publish it again.",
   operation: {
@@ -67,34 +83,67 @@ export const WRITE_RESUME_TEXT = {
 
 export type ContinueResult = { plan: StoredWritePlan; messages: ReadonlyMap<number, string> };
 
-// The continue of Publish. It gives "done" with no write when an earlier Publish landed.
-async function publishAgain(api: ApiClient, plan: StoredWritePlan): Promise<StepOutcome> {
+// Gets the published set after a Publish continue, parsed and as Core sent it, so the workspace can make it the base.
+export type OnPublished = (set: QuestionSet, raw: unknown) => void;
+
+type SavedRead = { kind: "read"; raw: unknown; set: QuestionSet } | { kind: "unknown-field" } | { kind: "failed" };
+
+// The saved set as Core sent it, and parsed. A set with a field that Assist does not know is refused, as the set save
+// does (save-step.ts).
+async function readSaved(api: ApiClient, schemeId: number): Promise<SavedRead> {
   let read: Awaited<ReturnType<typeof getQuestionSet>>;
   try {
-    read = await getQuestionSet(api, plan.schemeId, "saved");
+    read = await getQuestionSet(api, schemeId, "saved");
   } catch {
-    return { state: "not run", message: WRITE_RESUME_TEXT.savedReadFailed };
+    return { kind: "failed" };
   }
-  const parsed = read.ok ? parseQuestionSet(read.data) : undefined;
-  if (!parsed?.ok) return { state: "not run", message: WRITE_RESUME_TEXT.savedReadFailed };
-  if (plan.savedHash === undefined || questionSetHash(parsed.set) !== plan.savedHash) return { state: "not run", message: WRITE_RESUME_TEXT.savedChanged };
-  try {
-    const published = await getQuestionSet(api, plan.schemeId, "published");
-    if (published.ok) {
-      const body: unknown = published.data;
-      const publishedId = typeof body === "object" && body !== null ? (body as Record<string, unknown>).questionSetId : undefined;
-      if (compareReadBack(parsed.set, published.data, { kind: "publish", publishedId }).matches) return { state: "done", message: WRITE_RESUME_TEXT.publishedAlready, check: "matches" };
-    }
-  } catch {
-    // A failed read of the published set gives no skip. Publish runs, and its read-back checks the result.
-  }
-  return publishStep({ api, schemeId: plan.schemeId, saved: parsed.set, onPublished: () => {} });
+  if (!read.ok) return { kind: "failed" };
+  if (findUnknownFields(read.data).length > 0) return { kind: "unknown-field" };
+  const parsed = parseQuestionSet(read.data);
+  return parsed.ok ? { kind: "read", raw: read.data, set: parsed.set } : { kind: "failed" };
 }
 
-function runStep(api: ApiClient, plan: StoredWritePlan, step: StoredStep): Promise<StepOutcome> {
+// The continue of Publish. It gives "done" with no write when an earlier Publish landed. It holds the edit lock from
+// before the read of the saved set until after the publish and its read-back.
+async function publishAgain(api: ApiClient, plan: StoredWritePlan, onPublished: OnPublished): Promise<StepOutcome> {
+  const lock = createEditLock(api, { schemeId: plan.schemeId, userId: plan.userId });
+  const taken = await lock.take();
+  if (!taken.ok) return taken.outcome;
+  try {
+    const saved = await readSaved(api, plan.schemeId);
+    if (saved.kind === "failed") return { state: "not run", message: WRITE_RESUME_TEXT.savedReadFailed };
+    if (saved.kind === "unknown-field") return { state: "not run", message: WRITE_RESUME_TEXT.unknownField };
+    if (plan.savedHash === undefined || rawSetHash(saved.raw) !== plan.savedHash) return { state: "not run", message: WRITE_RESUME_TEXT.savedChanged };
+    try {
+      const published = await getQuestionSet(api, plan.schemeId, "published");
+      if (published.ok) {
+        const body: unknown = published.data;
+        const publishedId = typeof body === "object" && body !== null ? (body as Record<string, unknown>).questionSetId : undefined;
+        if (compareReadBack(saved.set, published.data, { kind: "publish", publishedId }).matches) return { state: "done", message: WRITE_RESUME_TEXT.publishedAlready, check: "matches" };
+      }
+    } catch {
+      // A failed read of the published set gives no skip. Publish runs, and its read-back checks the result.
+    }
+    return await publishStep({ api, schemeId: plan.schemeId, saved: saved.set, onPublished });
+  } finally {
+    await lock.release();
+  }
+}
+
+// The check of a set save with no clear result. It gives the plan with step 1 "done" when the save landed.
+async function checkSave(api: ApiClient, plan: StoredWritePlan): Promise<{ plan: StoredWritePlan; message?: string }> {
+  const saved = await readSaved(api, plan.schemeId);
+  if (saved.kind === "failed") return { plan, message: WRITE_RESUME_TEXT.saveCheckFailed };
+  if (saved.kind === "read" && parsedSetHash(saved.set) === plan.intendedHash) {
+    return { plan: withStepResult({ ...plan, savedHash: rawSetHash(saved.raw) }, 1, "done") };
+  }
+  return { plan: { ...plan, saveUnclear: true }, message: WRITE_RESUME_TEXT.saveUnclear };
+}
+
+function runStep(api: ApiClient, plan: StoredWritePlan, step: StoredStep, onPublished: OnPublished): Promise<StepOutcome> {
   switch (step.operation) {
     case "question-set.publish":
-      return publishAgain(api, plan);
+      return publishAgain(api, plan, onPublished);
     case "rules.update":
       return ruleStep({ api, step });
     case "ratings.replace":
@@ -110,22 +159,40 @@ function runStep(api: ApiClient, plan: StoredWritePlan, step: StoredStep): Promi
 
 // Continue the write from the first step that is not done. onChange gets the plan before and after each step, so the
 // caller can store it. A write that cannot continue gives the plan back, and sends nothing.
-export async function continueWrite({ api, plan, onChange }: { api: ApiClient; plan: StoredWritePlan; onChange: (plan: StoredWritePlan) => void }): Promise<ContinueResult> {
+export async function continueWrite({
+  api,
+  plan,
+  onChange,
+  onPublished = () => {},
+}: {
+  api: ApiClient;
+  plan: StoredWritePlan;
+  onChange: (plan: StoredWritePlan) => void;
+  onPublished?: OnPublished;
+}): Promise<ContinueResult> {
   const messages = new Map<number, string>();
-  if (continueKind(plan) !== "continue") return { plan, messages };
+  const kind = continueKind(plan);
+  if (kind !== "continue" && kind !== "check-save") return { plan, messages };
   let current = plan;
-  for (const step of plan.steps) {
+  if (kind === "check-save") {
+    const checked = await checkSave(api, plan);
+    if (checked.message !== undefined) messages.set(1, checked.message);
+    if (checked.plan !== plan) onChange(checked.plan);
+    if (continueKind(checked.plan) !== "continue") return { plan: checked.plan, messages };
+    current = checked.plan;
+  }
+  for (const step of current.steps) {
     if (!step.included || step.state === "done") continue;
-    current = withStepResult(current, step.n, "running", step.results);
+    current = withStepResult(current, step.n, "running");
     onChange(current);
     let outcome: StepOutcome;
     try {
-      outcome = await runStep(api, current, step);
+      outcome = await runStep(api, current, step, onPublished);
     } catch {
       outcome = { state: "outcome unknown", message: RUNNER_TEXT.unexpected };
     }
     const state: StepState = outcome.state;
-    current = withStepResult(current, step.n, state, outcome.records ?? step.results);
+    current = withStepResult(current, step.n, state, outcome.records);
     if (outcome.message !== undefined) messages.set(step.n, outcome.message);
     onChange(current);
     // A failure stops the write. The later steps keep their state.
