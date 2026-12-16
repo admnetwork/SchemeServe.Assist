@@ -353,7 +353,7 @@ Status: done. Merged to `main` on 2026-12-16. With the defaults, Property Owners
 **Verification:**
 - [ ] Unit tests, and the Property Owners fixture test with a synthetic reference set.
 
-**Note from the Task 10 review:** `buildFromUnits` keeps no page and no page trigger of the base set, and it blocks every form name of the base set. Give it a base with only the fixed pages. If the base has all the reference pages, some built names get a number for no reason. A section can have the same page title as a fixed page, such as "Excess". Decide what happens then.
+**Note from the Task 10 review:** `buildFromUnits` keeps no page and no page trigger of the base set. It blocks every form name of the base set. Give it a base with only the fixed pages. If the base has all the reference pages, some built names get a number for no reason. A section can have the same page title as a fixed page, such as "Excess". Decide what happens then.
 
 **Dependencies:** Task 10.
 **Files likely touched:** `src/domain/build/triggers.ts`, `src/domain/build/fixed-pages.ts`, their tests.

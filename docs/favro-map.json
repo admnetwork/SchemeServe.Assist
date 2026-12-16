@@ -937,7 +937,7 @@
  },
  "task:slice-11-build-from-specification-plan.md#10": {
   "cardId": "21a732fc8abda6916b7b0e80",
-  "column": "done",
+  "column": "Done",
   "deps": [
    "task:slice-11-build-from-specification-plan.md#8",
    "task:slice-11-build-from-specification-plan.md#9"
@@ -975,7 +975,7 @@
   "deps": [
    "task:slice-11-build-from-specification-plan.md#10"
   ],
-  "hash": "a3d0266ce817c933",
+  "hash": "d416212d4e80fd24",
   "path": "docs/specs/doing/slice-11-build-from-specification-plan.md",
   "sequentialId": 9675,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9675"
