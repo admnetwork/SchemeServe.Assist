@@ -422,6 +422,24 @@ Slice 2a Task 9 adds an optional record of the previous proposal to the act body
 
 Each case group scores 100%. An earlier version of rule 32, with hash `b1395324`, scored 77/77 on the first 77 cases (`inputs/eval-runs/2026-12-04-e1-b1395324/`). The review then limited the rule to a follow-up and added the case `e1-not-followup-01`.
 
+## E1 with the system id change: 2026-12-16
+
+Slice 15 Task 5 adds the op `change-system-id` to the schema and the prompt. Rule 28 sends a request to change a system id to rule 33. Rule 33 says how to give the op, and never `duplicate` or `not-scheme-edit` for such a request. Rule 34 says how to use the list items of a mixed request. Five cases come with it: two system id changes in words (`e1-system-id-01`, `e1-system-id-02`) and three mixed requests (`e1-mixed-01` to `e1-mixed-03`).
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Prompt hash | `d4f1adfaaf1ff074777bd3eb55689775aae90b0def11f908e63784a6a0f903ec` |
+| Cases | 83: the 78 cases of the run with hash `8d0cab8a`, and the 5 new cases. |
+| Raw results | `inputs/eval-runs/2026-12-16-e1-d4f1adfa/` |
+| Pacing | No 429 and no error occurred. |
+
+| Configuration | Complete | Valid | Target | After value | Median | Mean | p95 | Max | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 83/83 | 83/83 | 83/83 | 1,515 ms | 2,013 ms | 4,582 ms | 11,917 ms | 785,753 | 21,420 |
+
+Each case group scores 100%. The 78 earlier cases show no drop. Two earlier versions of the rules, with the hashes `1d86db37` and `068a6953`, did not run.
+
 ## E3 run 1, one call for each case: 2026-11-27
 
 E3 measures the mapping of a synthetic broker submission to the answers of a scheme, and Clef's option for each misfit and each implicit gate. The cases and the scoring rules are in `ss-assist-app/eval/e3/README.md`.
