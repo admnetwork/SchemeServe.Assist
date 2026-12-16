@@ -10,7 +10,8 @@ import type { ChangeSystemId } from "./one-change";
 // 2. <old> must occur exactly one time in <SystemId>, with case.
 // 3. When <old> equals <new>, the item changes nothing. The reader gives a note and no change.
 // 4. Code replaces <old> with <new>. For a column, <old> must be in the column part, and the change holds the new name
-//    of the column only. The new system id can contain only letters, digits, and underscores.
+//    of the column only.
+// 5. <new> can contain only letters, digits, and underscores. This is a guard of the list reader, not a Core rule.
 // An item that breaks a rule gives a problem. The UI shows a problem as a blocking issue.
 // The checks of the op (checkOneChange) then check each change, as for a change from the model.
 
@@ -23,7 +24,10 @@ export type SystemIdListProblem =
   // A part name that SchemeServe makes from the system id owner, such as "<owner>_<Part>".
   | { kind: "system-id-list-generated"; item: number; systemId: string; owner: string }
   // The new system id has a character that is not a letter, a digit, or an underscore.
-  | { kind: "system-id-list-bad-character"; item: number; systemId: string; newSystemId: string }
+  // The new text of the item has a character that is not a letter, a digit, or an underscore. See NEW_TEXT_CHARACTERS.
+  | { kind: "system-id-list-bad-new-text"; item: number; systemId: string; replacement: string }
+  // The new text of the item is empty, for example after the reader removes a full stop.
+  | { kind: "system-id-list-empty-new-text"; item: number; systemId: string }
   | { kind: "system-id-list-old-missing"; item: number; systemId: string; old: string }
   | { kind: "system-id-list-old-repeated"; item: number; systemId: string; old: string }
   | { kind: "system-id-list-old-in-question"; item: number; systemId: string; old: string; question: string };
@@ -49,8 +53,10 @@ const ITEM = /([^\s,;]+)\s+[-–—]\s+(\S+?)\s*(?:=>|->|→)\s*([^\s,;]+)/g;
 // A word that can stay between items of a list: a list mark such as "-", "*", "1." or "2)", or a separator.
 const SEPARATOR_WORD = /^(?:\d+[.)]|[,;\-–—*•]+)$/;
 
-// The characters of a new system id.
-const SYSTEM_ID_CHARACTERS = /^[A-Za-z0-9_]+$/;
+// The characters of the new text of an item. This is a guard of the list reader, not a Core rule: Core has no character
+// rule for names. The parse lets punctuation through, such as a full stop inside a word. The guard stops it before it
+// becomes part of a name. It checks the new text only, so an existing system id with another character can change.
+const NEW_TEXT_CHARACTERS = /^[A-Za-z0-9_]+$/;
 
 // The name without the backticks around it.
 function withoutBackticks(text: string): string {
@@ -122,8 +128,12 @@ export function readSystemIdList(request: string, set: QuestionSet): SystemIdLis
       list.problems.push({ kind: "system-id-list-old-in-question", item: n, systemId, old, question: questionName });
       continue;
     }
-    if (!SYSTEM_ID_CHARACTERS.test(newSystemId)) {
-      list.problems.push({ kind: "system-id-list-bad-character", item: n, systemId, newSystemId });
+    if (replacement === "") {
+      list.problems.push({ kind: "system-id-list-empty-new-text", item: n, systemId });
+      continue;
+    }
+    if (!NEW_TEXT_CHARACTERS.test(replacement)) {
+      list.problems.push({ kind: "system-id-list-bad-new-text", item: n, systemId, replacement });
       continue;
     }
     if (entry.kind === "question" || columnName === null) list.changes.push({ op: "change-system-id", formName: questionName, newName: newSystemId });

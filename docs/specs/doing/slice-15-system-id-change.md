@@ -93,6 +93,7 @@ For each item:
 2. `<old>` must occur exactly once in `<SystemId>`, with case. Otherwise the item is a blocking issue.
 3. Code replaces `<old>` with `<new>` and gives the new system id.
 4. When `<old>` equals `<new>`, the item changes nothing. Assist shows a note and drops the item.
+5. `<new>` can contain only letters, digits, and underscores. This guards the parse. Core has no such rule.
 
 A request that holds no item goes to the model, with the curated set.
 A request that mixes items and other words gives one proposal. Code reads the items. The model gets the other words, with the changes of the items in its context.

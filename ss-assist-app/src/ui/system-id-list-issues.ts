@@ -10,8 +10,10 @@ function problemReason(problem: SystemIdListProblem): string {
       return `The question set has no system id ${problem.systemId}.`;
     case "system-id-list-generated":
       return `SchemeServe makes the system id ${problem.systemId} from the system id ${problem.owner}. Change the system id of ${problem.owner}.`;
-    case "system-id-list-bad-character":
-      return `The new system id ${problem.newSystemId} can contain only letters, digits, and underscores.`;
+    case "system-id-list-bad-new-text":
+      return `The new text ${problem.replacement} of item ${problem.item} has a character that is not a letter, a digit, or an underscore. Check the item.`;
+    case "system-id-list-empty-new-text":
+      return `Item ${problem.item} has no new text for the system id ${problem.systemId}. Check the item.`;
     case "system-id-list-old-missing":
       return `The system id ${problem.systemId} does not contain ${problem.old}. Upper and lower case must match.`;
     case "system-id-list-old-repeated":
