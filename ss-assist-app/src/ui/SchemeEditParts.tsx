@@ -118,7 +118,7 @@ export function publishText(step: Step): string {
   return `${first} The published set gets the ${plural(groups.length, "risk group")} of the saved set, and loses each other risk group except Main.`;
 }
 
-// The second sentence of step 2 in the Confirm box: when Publish runs, and how to save only. A change that requires
+// The second sentence of the Publish step in the Confirm box: when Publish runs, and how to save only. A change that requires
 // Publish gets the first part only.
 export const PUBLISH_AFTER_SAVE = "Assist publishes only after the save passes its read-back.";
 export const PUBLISH_ORDER = `${PUBLISH_AFTER_SAVE} Leave out this step to save only.`;

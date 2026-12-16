@@ -45,7 +45,7 @@ type ConfirmBoxProps = {
   state: ConfirmState;
   // What the count counts. A scheme edit confirms steps: Save and Publish.
   unit?: "change" | "step";
-  // For scheme work, as design A02 shows: what step 1 saves, in plain words, and step 2, Publish.
+  // For scheme work, as design A02 shows: what step 1 saves, in plain words, and the Publish step.
   save?: string;
   publish?: PublishInBox;
   // What the write does, in plain words, beside the button. A status change says that the rules run and where
@@ -57,7 +57,8 @@ type ConfirmBoxProps = {
 };
 
 // The box at the end of part 3. Its button is the only control that writes.
-// For scheme work it holds "Step 1 of 2: save" with the button, then "Step 2 of 2: publish" with its include control.
+// For scheme work it holds "Step 1 of N: save" with the button, then the Publish step, such as "Step 2 of 2: publish",
+// with its include control.
 // The build differs from A02 in one place: Publish has an include control, not a second button, because one Confirm
 // runs save and then publish (spec "Decisions for this slice").
 export function ConfirmBox({ count, environment, state, unit = "change", save, publish, text, emails = false }: ConfirmBoxProps) {

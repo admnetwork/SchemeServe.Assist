@@ -20,6 +20,7 @@ import { listIssues, OTHER_WORDS_ISSUE, OTHER_WORDS_UNREADABLE_ISSUE } from "./s
 import { readFlaggedEndorsements, readOutsidePlaces } from "./system-id-outside-read";
 import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn, type StepRun } from "./useConfirm";
 import type { WriteRecorder } from "./useWriteResume";
+import { checkSavedUnchanged, WRITE_RESUME_TEXT } from "./write-resume";
 import { parsedSetHash, rawSetHash, storedWritePlan } from "../domain/change/write-plan-store";
 import { publishStepNumber, type WriteOperation, type WriteStep } from "../domain/change/write-steps";
 import { ruleStep } from "./rule-step";
@@ -449,6 +450,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
           newSet,
           ...(built.insurerCheck ? { insurerCheck: built.insurerCheck } : {}),
           ...(built.writePlan ? { writePlan: built.writePlan } : {}),
+          // Slice 15 Task 13: the Disabled flag that the plan of a system id change used. Step 1 checks it again.
+          ...(built.writePlan && built.writePlan.renames.length > 0 && typeof used.scheme.hidden === "boolean" ? { schemeHidden: used.scheme.hidden } : {}),
         });
       }
       // The plain words come from the diff of the set that the save writes, never from model text.
@@ -772,17 +775,22 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         };
       };
       const lock = createEditLock(api, { schemeId: save.base.schemeId, userId: session.identity.userId });
-      // What step 1 gave: the set that the save returned, and the base that it became. Step 2 compares the published
-      // set with that set.
+      // What step 1 gave: the set that the save returned, and the base that it became. The Publish step compares
+      // the published set with that set.
       let savedSet: QuestionSet | undefined;
+      // The hash of the raw set that step 1 saved. A Publish after the other steps checks the saved set with it.
+      let savedHash: string | undefined;
       let savedBase: OpenBase | undefined;
       // The state of the Publish step when it ran, and its number. Slice 15 Task 13: Publish is step 2, or the last
       // step on a hidden scheme.
       let published: StepState | undefined;
       const publishN = (plan && publishStepNumber(plan)) ?? 2;
+      // True when other steps run between the set save and Publish, as on a hidden scheme (Task 13, review O3).
+      const publishAfterOthers = plan !== undefined && plan.steps.findIndex((step) => step.operation === "question-set.publish") > 1;
       const onSaved = (set: QuestionSet, raw: unknown) => {
         savedSet = set;
-        recorder?.savedHash(schemeId, rawSetHash(raw));
+        savedHash = rawSetHash(raw);
+        recorder?.savedHash(schemeId, savedHash);
         const next = replaceBase(save.base, set, raw);
         savedBase = next;
         if (next) savedBases.current.set(id, next);
@@ -824,6 +832,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         // with an unclear result does not retire the base: see publishStep.
         // A risk group insurer change also reads the risk group records after the publish. No other change does.
         run: recorded(publishN, async () => {
+          // After the other steps, Assist publishes only the set that step 1 saved, as the continue does.
+          if (publishAfterOthers) {
+            const check = await checkSavedUnchanged(api, save.base.schemeId, savedHash);
+            if (!check.ok) {
+              published = check.outcome.state;
+              return check.outcome;
+            }
+          }
           const outcome = await publishStep({ api, schemeId: save.base.schemeId, saved: savedSet, onPublished, insurerCheck: save.insurerCheck });
           published = outcome.state;
           return outcome;
@@ -870,9 +886,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
 
   // After the Confirm run of a proposal: show the next change of its queue, or drop the queue and say why. The next
   // change applies only when step 1 is "done", so its read-back matches, and the returned set is still the open base.
-  // It makes no model call. The run ends after step 2 too, whatever its result. So the next proposal never shows while
-  // the publish runs, and two writes of one request never overlap (plan Task 10). An included step 2 that is not "done"
-  // drops the later changes too (runDecision).
+  // It makes no model call. The run ends after the Publish step too, whatever its result. So the next proposal never
+  // shows while the publish runs, and two writes of one request never overlap (plan Task 10). An included Publish step
+  // that is not "done" drops the later changes too (runDecision).
   const afterRun = useCallback(
     async (id: string, run: ConfirmRun) => {
       const save = run.result.steps.find((result) => result.n === 1);
@@ -894,6 +910,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const plan = pending.current.get(id)?.writePlan;
       const publishN = (plan && publishStepNumber(plan)) ?? 2;
       const publish = run.result.steps.find((result) => result.n === publishN);
+      // The first step between the set save and Publish that did not finish, for the reason of the drop (Task 13).
+      const notDone = plan?.steps.find((step) => step.n > 1 && step.n < publishN && run.result.steps.find((result) => result.n === step.n)?.state !== "done");
+      const stoppedAt = notDone ? { step: notDone.n, name: WRITE_RESUME_TEXT.operation[notDone.operation] } : undefined;
       const next = queue.next;
       // The decision reads the open base now, each time that it runs.
       const decide = (): RunDecision =>
@@ -907,6 +926,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
           n,
           of,
           publish,
+          ...(stoppedAt ? { stoppedAt } : {}),
         });
       const savedLine = () => sayLine(queue.line);
       const drop = (decision: RunDecision) => {

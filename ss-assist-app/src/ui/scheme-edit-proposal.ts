@@ -65,7 +65,7 @@ const TEXT = {
 export const DATA_LOOKUPS_SOURCE_ID = "data-lookups";
 export const INSURERS_SOURCE_ID = "insurers";
 
-// Why step 2 cannot be left out for a risk group insurer change. The save writes defaultInsurer in the saved file only.
+// Why the Publish step cannot be left out for a risk group insurer change. The save writes defaultInsurer in the saved file only.
 // Publish patches the risk group record (QSA/DAL/QuestionSetsData.cs:478-485), and the quote reads the record.
 // Publish publishes the whole saved file (QSD:68-71), so it also publishes each earlier save that was not published.
 export const PUBLISH_REQUIRED =

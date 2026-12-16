@@ -33,6 +33,7 @@ export const ORDER_TEXT = {
   publishFailed: (n: number, of: number) => `The publish of change ${n} of ${of} failed.`,
   publishUnknown: (n: number, of: number) => `Assist does not know if the publish of change ${n} of ${of} landed.`,
   publishNotRun: (n: number, of: number) => `The publish of change ${n} of ${of} did not run.`,
+  stepNotDone: (n: number, of: number, step: number, name: string) => `Step ${step}, ${name}, of change ${n} of ${of} did not finish, so Assist did not publish.`,
   unreadable: (n: number, of: number) => `Assist could not read the set that the save of change ${n} of ${of} returned.`,
   otherOpen: "You opened the scheme again, or another scheme or version.",
   otherSave: "Another change saved the question set first.",
@@ -126,8 +127,11 @@ export function runDecision(input: {
   baseReason: () => string;
   n: number;
   of: number;
-  // The result of step 2, Publish. Absent for a proposal with no publish step.
+  // The result of the Publish step: step 2, or the last step on a hidden scheme (slice 15 Task 13). Absent for a
+  // proposal with no publish step.
   publish?: Pick<StepResult, "state" | "message">;
+  // The first step before Publish that did not finish, with its name. A Publish that did not run then names it.
+  stoppedAt?: { step: number; name: string };
 }): RunDecision {
   const { save, n, of } = input;
   if (save?.state !== "done") return { kind: "drop", saved: false, reason: input.olderBase ? input.baseReason() : saveDropReason(save, n, of) };
@@ -136,7 +140,8 @@ export function runDecision(input: {
   // publish changes nothing, so the later changes go on.
   const publish = input.publish;
   if (publish && publish.state !== "done" && !(publish.state === "not run" && publish.message === RUNNER_TEXT.leftOut)) {
-    return { kind: "drop", saved: true, reason: publishDropReason(publish.state, n, of) };
+    const reason = publish.state === "not run" && input.stoppedAt ? ORDER_TEXT.stepNotDone(n, of, input.stoppedAt.step, input.stoppedAt.name) : publishDropReason(publish.state, n, of);
+    return { kind: "drop", saved: true, reason };
   }
   if (input.next === "open") return { kind: "next" };
   if (input.next === "none" && input.baseOpen) return { kind: "drop", saved: true, reason: ORDER_TEXT.unreadable(n, of) };

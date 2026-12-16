@@ -23,9 +23,7 @@ export const PUBLISH_KIND_TEXT = {
     "This scheme is visible, so quotes can use it during the write. Assist publishes directly after the set save, before the other steps. " +
     "Until the write finishes, a quote can fail, or a quote can rate with a mix of old and new system ids.",
   hiddenTitle: "This scheme is hidden: Publish is a separate step",
-  hiddenReason:
-    "This scheme is hidden, so Publish is not part of the write. Publish is the last step, after each other step is done. " +
-    "You can leave out Publish and publish later.",
+  hiddenReason: "This scheme is hidden. Publish is the last step. It runs only after each other step is done. You can leave out Publish and publish later.",
   unknownTitle: "Assist did not read if this scheme is visible",
   unknownReason:
     "On a visible scheme, Publish runs in the write. On a hidden scheme, Publish is a separate step. " +

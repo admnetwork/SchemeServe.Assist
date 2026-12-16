@@ -2,7 +2,7 @@ import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind, type ApiResult 
 import { releaseEditLock, takeEditLock, type EditLock, type LockOwner, type TakeLockResult } from "../client/edit-lock";
 import { publishQuestionSet, saveQuestionSet, type SaveIssue, type SaveResult } from "../client/question-sets";
 import { listSchemeRiskGroups } from "../client/risk-groups";
-import { getQuestionSet } from "../client/schemes";
+import { getQuestionSet, getScheme } from "../client/schemes";
 import { sameJson } from "../domain/change/diff";
 import { compareReadBack } from "../domain/change/read-back";
 import type { WritePlan } from "../domain/change/write-steps";
@@ -12,6 +12,7 @@ import type { ReadBackRow } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import type { OpenBase } from "./scheme-edit-proposal";
 import type { RunNotes, StepOutcome } from "./useConfirm";
+import { schemeHidden } from "./useOpenScheme";
 
 // The steps of a scheme edit. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Apply.
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 9 (save) and Task 10 (publish). The step runner in
@@ -31,6 +32,9 @@ export const SAVE_TEXT = {
   wait: "Assist is applying another change. Wait for it to finish.",
   reload: "Load the scheme again before a new save.",
   unknownField: "SchemeServe sent a field that Assist does not know, so Assist does not save, to keep that field.",
+  // Slice 15 Task 13, review O1: the Disabled flag gives the place of Publish in a system id change.
+  visibilityChanged: "The visibility of the scheme changed after the open. Open the scheme again, then send the request again. Nothing was saved.",
+  schemeRereadFailed: "Assist could not read the scheme again, so it did not save.",
 } as const;
 
 // The client refuses these before it sends the call, so SchemeServe did not get the save. See NOT_SENT_FAILURES in
@@ -55,7 +59,9 @@ export type InsurerCheck = { riskGroup: string; insurerId: number };
 // What step 1 needs to save: the open base that the proposal used, and the new set. In memory only.
 // insurerCheck is present only for a risk group insurer change. Step 2 then reads the risk group records.
 // writePlan is the write as a list of steps (write-steps.ts). The steps after Publish, such as the rules, come from it.
-export type PendingSave = { base: OpenBase; newSet: QuestionSet; insurerCheck?: InsurerCheck; writePlan?: WritePlan };
+// schemeHidden is the Disabled flag that the write plan of a system id change used (slice 15 Task 13). Step 1 reads the
+// scheme record again and stops when the flag changed. Undefined for each other change.
+export type PendingSave = { base: OpenBase; newSet: QuestionSet; insurerCheck?: InsurerCheck; writePlan?: WritePlan; schemeHidden?: boolean };
 
 // The edit lock of the question set editor. Spec: docs/specs/done/slice-2-scheme-edit.md, row "Edit lock".
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 21. Contract: docs/core-contract-questions.md, question 47.
@@ -213,9 +219,10 @@ export type SaveStepInput = {
 // loses precision in the read, and the save writes back the rounded value. The read-back cannot see it, because both
 // sides hold the rounded value.
 //
-// Step 1: take the edit lock, read the Saved set again, save the new set, and compare the returned set with the new set.
-// A failure before the POST is "not run". A 400 is "failed". Any other failure after the POST is "outcome unknown",
-// because the save may have landed. Nothing here sends the save twice.
+// Step 1: take the edit lock, read the scheme record again for a system id change, read the Saved set again, save the
+// new set, and compare the returned set with the new set. A failure before the POST is "not run". A 400 is "failed".
+// Any other failure after the POST is "outcome unknown", because the save may have landed. Nothing here sends the save
+// twice.
 export async function saveStep({ api, pending, isCurrentBase, onSaved, lock }: SaveStepInput): Promise<StepOutcome> {
   const { base, newSet } = pending;
   // A proposal from an older base sends no call. Its new set would undo a later save.
@@ -225,6 +232,17 @@ export async function saveStep({ api, pending, isCurrentBase, onSaved, lock }: S
   // The edit lock comes first. Another user's lock, or a failed take, stops the run before any other call.
   const taken = await lock.take();
   if (!taken.ok) return taken.outcome;
+  // The place of Publish in a system id change comes from the Disabled flag at the open. A changed flag stops the save.
+  if (pending.schemeHidden !== undefined) {
+    let scheme: Awaited<ReturnType<typeof getScheme>>;
+    try {
+      scheme = await getScheme(api, base.schemeId);
+    } catch {
+      return { state: "not run", message: SAVE_TEXT.schemeRereadFailed, loadAgain: true };
+    }
+    if (!scheme.ok) return { state: "not run", message: SAVE_TEXT.schemeRereadFailed, loadAgain: true };
+    if (schemeHidden(scheme.data) !== pending.schemeHidden) return { state: "not run", message: SAVE_TEXT.visibilityChanged, loadAgain: true };
+  }
   // a. Core has no concurrency token, and the last save wins (QSA/DAL/QuestionSetsData.cs:401). So compare first.
   let again: Awaited<ReturnType<typeof getQuestionSet>>;
   try {

@@ -104,6 +104,19 @@ async function readSaved(api: ApiClient, schemeId: number): Promise<SavedRead> {
   return parsed.ok ? { kind: "read", raw: read.data, set: parsed.set } : { kind: "failed" };
 }
 
+// The saved set, when it is still the set that step 1 saved: the hash of the raw saved set equals savedHash. Else the
+// outcome of a Publish that does not run, so that Assist publishes nothing. The continue of Publish uses it, and so does
+// the Publish of a hidden scheme after the other steps (slice 15 Task 13). The caller holds the edit lock.
+export type SavedCheck = { ok: true; raw: unknown; set: QuestionSet } | { ok: false; outcome: StepOutcome };
+
+export async function checkSavedUnchanged(api: ApiClient, schemeId: number, savedHash: string | undefined): Promise<SavedCheck> {
+  const saved = await readSaved(api, schemeId);
+  if (saved.kind === "failed") return { ok: false, outcome: { state: "not run", message: WRITE_RESUME_TEXT.savedReadFailed } };
+  if (saved.kind === "unknown-field") return { ok: false, outcome: { state: "not run", message: WRITE_RESUME_TEXT.unknownField } };
+  if (savedHash === undefined || rawSetHash(saved.raw) !== savedHash) return { ok: false, outcome: { state: "not run", message: WRITE_RESUME_TEXT.savedChanged } };
+  return { ok: true, raw: saved.raw, set: saved.set };
+}
+
 // The continue of Publish. It gives "done" with no write when an earlier Publish landed. It holds the edit lock from
 // before the read of the saved set until after the publish and its read-back.
 async function publishAgain(api: ApiClient, plan: StoredWritePlan, onPublished: OnPublished): Promise<StepOutcome> {
@@ -111,10 +124,8 @@ async function publishAgain(api: ApiClient, plan: StoredWritePlan, onPublished: 
   const taken = await lock.take();
   if (!taken.ok) return taken.outcome;
   try {
-    const saved = await readSaved(api, plan.schemeId);
-    if (saved.kind === "failed") return { state: "not run", message: WRITE_RESUME_TEXT.savedReadFailed };
-    if (saved.kind === "unknown-field") return { state: "not run", message: WRITE_RESUME_TEXT.unknownField };
-    if (plan.savedHash === undefined || rawSetHash(saved.raw) !== plan.savedHash) return { state: "not run", message: WRITE_RESUME_TEXT.savedChanged };
+    const saved = await checkSavedUnchanged(api, plan.schemeId, plan.savedHash);
+    if (!saved.ok) return saved.outcome;
     try {
       const published = await getQuestionSet(api, plan.schemeId, "published");
       if (published.ok) {

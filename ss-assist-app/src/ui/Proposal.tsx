@@ -230,7 +230,7 @@ type PlainStepRowProps = {
 // it lands, and the change in plain words. After Confirm the result takes the place of the state, as in A10.
 // Debug adds the target, the raw diff with its paths, and the notes with page ids.
 // The build differs from B02 in one place: "Lands on" names the question set, or the scheme insurers for an add of an
-// insurer, not the scheme id and page id, so that no id shows with Debug off. Publish is not a card: it is step 2 in
+// insurer, not the scheme id and page id, so that no id shows with Debug off. Publish is not a card: its step is in
 // the Confirm box, as A02 shows.
 function PlainStepRow({ step, included, notIncluded, plain, debug, result }: PlainStepRowProps) {
   const label = OPERATION_LABEL[step.operation] ?? step.operation;
@@ -305,7 +305,7 @@ function RuleValues({ step }: { step: Step }) {
   );
 }
 
-// The Debug detail of step 2 in the Confirm box: the target, the dependency, the risk groups, and the notes.
+// The Debug detail of the Publish step in the Confirm box: the target, the dependency, the risk groups, and the notes.
 function PublishDebug({ step }: { step: Step }) {
   const comments = step.comment ? step.comment.split("\n") : [];
   return (
@@ -534,9 +534,8 @@ export function ProposalView({
                 <ChangeTiles pages={plain.change.pages} questions={plain.change.questions} changes={changeCount(plain.change)} />
                 <p className="proposal-part__text">{stepOrderText(steps.length)}</p>
                 <ol className="step-list" aria-label="Changes">
-                  {steps
-                    .filter((step) => step !== publishStep)
-                    .map((step, index) => (
+                  {steps.map((step, index) =>
+                    step !== publishStep ? (
                       <PlainStepRow
                         key={index}
                         step={step}
@@ -546,14 +545,21 @@ export function ProposalView({
                         debug={debug}
                         result={result?.steps.find((item) => item.n === step.n)}
                       />
-                    ))}
+                    ) : step !== steps.at(-1) ? (
+                      // Publish runs before other steps, as on a visible scheme (slice 15 Task 13). A line keeps the run
+                      // order. Its control stays in the Confirm box.
+                      <li key={index} className="step-row" aria-label={`Step ${step.n}: Publish`}>
+                        {`Step ${step.n}: publish (in the Confirm box below)`}
+                      </li>
+                    ) : null,
+                  )}
                 </ol>
               </>
             ) : (
               <ol className="step-list" aria-label="Changes">
                 {steps.map((step, index) => (
                   // This view has no plain words, so it is never a scheme edit, and no step here is a required Publish. A
-                  // scheme edit shows step 2 in the Confirm box, with Debug on or off.
+                  // scheme edit shows the Publish step in the Confirm box, with Debug on or off.
                   <StepRow key={index} step={step} included={isIncluded(step)} locked={progress !== undefined} onInclude={(value) => include(step.n, value)} />
                 ))}
               </ol>
