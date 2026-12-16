@@ -117,11 +117,33 @@ describe("compareBundles: the same page", () => {
     ]);
   });
 
-  it("pairs a page with a changed title or no title by page id", () => {
-    const result = compareSets(titled([["Page1", "Premises", [q("A", "Notes")]], ["Page2", null, [q("B", "Use")]]]), titled([["Page1", "Property", [q("X", "Notes")]], ["Page2", null, [q("Y", "Use")]]]));
+  it("pairs pages by page id when one title or both titles are blank", () => {
+    const result = compareSets(
+      titled([["Page1", "Premises", [q("A", "Notes")]], ["Page2", null, [q("B", "Use")]], ["Page3", " ", [q("C", "Area")]]]),
+      titled([["Page1", "", [q("X", "Notes")]], ["Page2", "Use", [q("Y", "Use")]], ["Page3", null, [q("Z", "Area")]]]),
+    );
     expect(rows(result)).toEqual([
       ["A@Page1", "X@Page1 by text"],
       ["B@Page2", "Y@Page2 by text"],
+      ["C@Page3", "Z@Page3 by text"],
+    ]);
+  });
+
+  it("never pairs two pages with the same id and two different titles", () => {
+    const result = compareSets(
+      titled([["Page3", "Additional Covers", [q("A", "Cover needed"), q("B", "Sum insured")]]]),
+      titled([["Page3", "Property Schedule", [q("X", "Cover needed"), q("Y", "Sum insured")]]]),
+    );
+    expect(result.totals).toMatchObject({ questions: 2, found: 0 });
+    expect(names(result.extra.built)).toEqual(["X", "Y"]);
+    expectComplete(result);
+  });
+
+  it("pairs pages by id and title before title alone, when two pages have one title", () => {
+    const result = compareSets(titled([["Page1", "Cover", [q("A", "Notes")]], ["Page2", "Cover", [q("B", "Notes")]]]), titled([["Page2", "Cover", [q("X", "Notes")]]]));
+    expect(rows(result)).toEqual([
+      ["A@Page1", "missing"],
+      ["B@Page2", "X@Page2 by text"],
     ]);
   });
 
@@ -154,6 +176,20 @@ describe("compareBundles: repeated and blank names and texts", () => {
     expectComplete(result);
   });
 
+  it("matches a repeated text with the same control type first", () => {
+    const result = compare(
+      [[q("A", "Details"), q("B", "Details", { controlType: "DropDown" }), q("C", "Details", { controlType: "Money" })]],
+      [[q("X", "Details", { controlType: "dropdown" }), q("Y", "Details", { controlType: "Number" }), q("Z", "Details")]],
+    );
+    expect(rows(result)).toEqual([
+      ["A@Page1", "Z@Page1 by text"],
+      ["B@Page1", "X@Page1 by text"],
+      ["C@Page1", "Y@Page1 by text"],
+    ]);
+    expect(result.totals).toMatchObject({ found: 3, sameType: 2 });
+    expectComplete(result);
+  });
+
   it("never matches a blank form name or a blank text", () => {
     const result = compare([[q(null, null), q("", " "), q("A", "")]], [[q(null, null), q("", " "), q("B", "")]]);
     expect(result.totals.found).toBe(0);
@@ -172,6 +208,11 @@ describe("compareBundles: same control type", () => {
   it("reads a type name with no case, as Core does, and keeps Radio and YesNo apart", () => {
     const result = compare([[q("A", "A", { controlType: "DropDown" }), q("B", "B", { controlType: "Radio" })]], [[q("A", "A", { controlType: "dropdown" }), q("B", "B", { controlType: "YesNo" })]]);
     expect(result.questions.map((row) => row.sameType)).toEqual([true, false]);
+  });
+
+  it("compares two types outside Core's list as text", () => {
+    const result = compare([[q("A", "A", { controlType: "Synth.One" }), q("B", "B", { controlType: "Synth.One" })]], [[q("A", "A", { controlType: "Synth.Two" }), q("B", "B", { controlType: "Synth.One" })]]);
+    expect(result.questions.map((row) => row.sameType)).toEqual([false, true]);
   });
 
   it("gives false for a missing question", () => {
@@ -210,6 +251,14 @@ describe("compareBundles: exact", () => {
 
   it("is false for a match by text, because the form name differs", () => {
     expect(compare([[q("A", "Same")]], [[q("B", "Same")]]).questions).toMatchObject([{ found: true, sameType: true, exact: false }]);
+  });
+
+  it("is false when two form names differ only in a source id", () => {
+    const withGroup = (id: number): QuestionSet => {
+      const set = setWithPages([q(`Commission_${id}`, "Commission")]);
+      return { ...set, riskGroups: [{ ...set.riskGroups[0], id }] };
+    };
+    expect(compareSets(withGroup(8501), withGroup(8502)).questions).toMatchObject([{ found: true, matchedBy: "text", exact: false }]);
   });
 
   it("does not compare the fields that Core sets", () => {
@@ -267,6 +316,36 @@ describe("compareBundles: columns", () => {
     expect(rows(result)).toEqual([
       ["A@Page1", "missing"],
       ["A.Postcode@Page1", "B.Postcode@Page1 by text"],
+    ]);
+    expectComplete(result);
+  });
+
+  it("never matches a column with a column of another question when one of the two questions has a match", () => {
+    const result = compare(
+      [[multi("Claims", "Claims", [col("Date", "Date"), col("Cost", "Cost")]), multi("Convictions", "Convictions", [col("Code", "Code")])]],
+      [[multi("Claims", "Claims", [col("Cost", "Cost")]), multi("Convictions", "Convictions", [col("Code", "Code"), col("ConvDate", "Date")])]],
+    );
+    expect(rows(result)).toContainEqual(["Claims.Date@Page1", "missing"]);
+    expect(names(result.extra.built)).toEqual(["ConvDate"]);
+    expectComplete(result);
+
+    const oneMatched = compare([[multi("A", "Table A", [col("X", "Date")])]], [[multi("A", "Table A", []), multi("B", "Table B", [col("Y", "Date")])]]);
+    expect(rows(oneMatched)).toContainEqual(["A.X@Page1", "missing"]);
+    const otherMatched = compare([[multi("A", "Table A", []), multi("B", "Table B", [col("X", "Date")])]], [[multi("A", "Table A", [col("Y", "Date")])]]);
+    expect(rows(otherMatched)).toContainEqual(["B.X@Page1", "missing"]);
+  });
+
+  it.each([
+    ["in the matched question", "A"],
+    ["when the questions have no match", "B"],
+  ])("matches a repeated column text with the same control type first, %s", (_case, builtName) => {
+    const result = compare(
+      [[multi("A", "Table A", [col("P", "Details"), col("Q", "Details", { controlType: "DropDown" })])]],
+      [[multi(builtName, `Table ${builtName}`, [col("R", "Details", { controlType: "DropDown" }), col("S", "Details")])]],
+    );
+    expect(rows(result).slice(1)).toEqual([
+      ["A.P@Page1", `${builtName}.S@Page1 by text`],
+      ["A.Q@Page1", `${builtName}.R@Page1 by text`],
     ]);
     expectComplete(result);
   });
