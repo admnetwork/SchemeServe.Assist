@@ -111,8 +111,20 @@ describe("problemText: change-system-id", () => {
   });
 
   it("names the rate name and says why for a change of a rate name", () => {
-    expect(problemText({ kind: "system-id-rate-name-change", systemId: "Premises", rateName: "Basic_12" })).toBe(
-      "Publish makes a rate for the name Basic_12. Assist does not change a system id to or from a rate name, so it does not change Premises.",
+    expect(problemText({ kind: "system-id-rate-name-change", systemId: "Basic_12", rateName: "Basic_12" })).toBe(
+      "Publish makes a rate for the name Basic_12. Assist does not change a system id to or from a rate name, so it does not change Basic_12.",
+    );
+  });
+
+  it("says how the rate name follows from the system id for a change of a rate name", () => {
+    expect(problemText({ kind: "system-id-rate-name-change", systemId: "Premises", rateName: "Premises_12" })).toBe(
+      "Publish makes a rate for the name Premises_12. The name Premises_12 follows from the system id Premises. Assist does not change a system id to or from a rate name.",
+    );
+  });
+
+  it("says how the rate name follows from the new system id for a change to a rate name", () => {
+    expect(problemText({ kind: "system-id-rate-name-target", systemId: "Premises", newName: "Basic_12", newSystemId: "Basic" })).toBe(
+      "Publish makes a rate for the name Basic_12. The change of Premises to Basic gives the name Basic_12. Assist does not change a system id to or from a rate name.",
     );
   });
 

@@ -189,7 +189,27 @@ describe("change-system-id, rate names", () => {
 
   it("blocks a question change that gives a rate name to a column of the question", () => {
     const set = setWithPages([question("Premises", "MultiPage", [column("12", "Text")])]);
-    expect(problems(change("Premises", "Basic"), set)).toContainEqual({ kind: "system-id-rate-name-target", systemId: "Premises", newName: "Basic_12" });
+    expect(problems(change("Premises", "Basic"), set)).toContainEqual({
+      kind: "system-id-rate-name-target",
+      systemId: "Premises",
+      newName: "Basic_12",
+      newSystemId: "Basic",
+    });
+  });
+
+  it("blocks a question change when a column of the question has a rate name", () => {
+    const set = setWithPages([question("Basic", "MultiPage", [column("12", "Text")])]);
+    expect(applyChange(set, change("Basic", "Premises"))).toEqual({
+      ok: false,
+      problems: [{ kind: "system-id-rate-name-change", systemId: "Basic", rateName: "Basic_12" }],
+    });
+  });
+
+  it("blocks a question change when a part name of the question is the name of a risk group modifier", () => {
+    const set = systemIdSet();
+    set.riskGroups[0].name = "Make";
+    set.riskGroups[0].modifiers[0].formName = "Vehicle";
+    expect(problems(change("Vehicle", "Car"), set)).toContainEqual({ kind: "system-id-rate-name-change", systemId: "Vehicle", rateName: "Vehicle_Make" });
   });
 
   it.each(["Basic", "Basic_Cover", "Net_12_Extra", "MyBasic_12", "RISKGROUP_ID_12", "ClaimsFreeDiscount"])(
