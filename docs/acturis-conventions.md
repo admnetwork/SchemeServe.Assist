@@ -208,7 +208,7 @@ These parts are not choices, because they are SchemeServe limits or safety rules
 - Source: Nic, 2026-12-16.
 - Reason: Acturis is the master of these values, and the underwriters only read them.
 - Evidence in the set: it agrees. 26 of 26 workbook questions. This count excludes the Yes/No rows, which `yes-no-text` covers. Without the numbered copies, the 26 are 18 different questions. No Acturis page has a DropDown, and no question there that Acturis asks has options.
-- Cases: 59 questions in Property Owners and 48 in Commercial Combined.
+- Cases: 58 questions in Property Owners and 48 in Commercial Combined. These counts exclude the Yes/No rows and the long lists.
 
 ### `long-drop-down-lookup`
 

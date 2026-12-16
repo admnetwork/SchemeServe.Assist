@@ -289,17 +289,19 @@ Status: done. Merged to `main` on 2026-12-16. A manifest has `source` or `origin
 
 #### Task 10: Pages, questions, and types
 
+Status: done. Merged to `main` on 2026-12-16. With the defaults, Property Owners gives 85 questions on 9 pages from 68 of 190 units. Commercial Combined gives 138 questions on 15 pages from 107 of 338 units. The other units wait for Tasks 11 to 13, or have no question. No test used the real reference bundle. A name depends on the source and the base set only, so a choice renames no question. Names are unique without case, because Core ignores case when it matches answers.
+
 **Description:** `buildFromUnits` makes the built set from the units, the conventions, and the person's choices. Each section becomes a page, by `page-per-section`. A question row becomes a question with a form name that is unique, valid, and not reserved. The answer type maps to a control type by the choice for the question, then the choice for its group, then the default. Yes/No is Text (open question 6). A short drop-down is Text by default, and gets its options when the person chooses a DropDown. `choices.ts` holds the groups with their options and defaults, so that Task 25 can show them. Tasks 11 to 13 add their own groups. A person can also leave out one question, with a reason. Each built item records its source units. Repeated parts, long lists, and triggers are left to Tasks 11 to 13 and show as not built with the reason "next task" until then.
 
 **Acceptance criteria:**
-- [ ] Every question unit of a part that is not repeated is built, merged, or not built with a reason.
-- [ ] Every form name passes the slice 1 name checks and the reserved names.
-- [ ] The built set passes every fail check of slice 1, with the defaults and with each other option.
-- [ ] With no choices, the build gives the default of each convention. A choice for one question wins over the choice for its group.
-- [ ] An exception that names an unknown unit, or an option that the question cannot have, is a reported problem. It is never ignored.
+- [x] Every question unit of a part that is not repeated is built, merged, or not built with a reason.
+- [x] Every form name passes the slice 1 name checks and the reserved names.
+- [x] The built set passes every fail check of slice 1, with the defaults and with each other option.
+- [x] With no choices, the build gives the default of each convention. A choice for one question wins over the choice for its group.
+- [x] An exception that names an unknown unit, or an option that the question cannot have, is a reported problem. It is never ignored.
 
 **Verification:**
-- [ ] Unit tests for each convention and each choice. A fixture test of both workbooks.
+- [x] Unit tests for each convention and each choice. A fixture test of both workbooks.
 
 **Note from the Task 6 review, also for Tasks 11 and 14:** the workbooks repeat whole blocks with the same part and question text. Examples are the partner-name block of Property Owners and the Money part of Commercial Combined. Key every built item on the unit id. Never merge units by part and question text.
 
@@ -351,6 +353,8 @@ Status: done. Merged to `main` on 2026-12-16. A manifest has `source` or `origin
 **Verification:**
 - [ ] Unit tests, and the Property Owners fixture test with a synthetic reference set.
 
+**Note from the Task 10 review:** `buildFromUnits` keeps no page and no page trigger of the base set, and it blocks every form name of the base set. Give it a base with only the fixed pages. If the base has all the reference pages, some built names get a number for no reason. A section can have the same page title as a fixed page, such as "Excess". Decide what happens then.
+
 **Dependencies:** Task 10.
 **Files likely touched:** `src/domain/build/triggers.ts`, `src/domain/build/fixed-pages.ts`, their tests.
 **Estimated scope:** M.
@@ -388,6 +392,8 @@ Nic added this task on 2026-12-16. It comes before Task 15.
 **Verification:**
 - [ ] Component tests with the Property Owners fixture.
 - [ ] Manual check: Nic changes one group and one question, and sees both in the built set.
+
+**Note from the Task 10 review:** a choice that the build cannot use is in `problems`, and it does not block the build. Show each one, and decide whether it blocks the import.
 
 **Dependencies:** Task 14.
 **Files likely touched:** `src/ui/build/ChoicesView.tsx`, `src/ui/build/BuildPanel.tsx`, their tests.
