@@ -119,6 +119,8 @@ Status: done. Commit: `146281d8`. A temporary block, `system-id-outside-not-chec
 **Files likely touched:** `src/domain/change/system-id-list.ts` (new), the scheme edit send path, tests.
 **Estimated scope:** M.
 
+Status: done. Commit: `a56e71d5`. An item whose old text is in the question part of a column id is blocked (Nic, 2026-12-16). `<new>` can hold only letters, digits, and underscores, as a guard of the parse.
+
 #### Task 5: The model path and the mixed request
 
 **Description:** Add a prompt rule: a request to change a system id gives `change-system-id`, never `duplicate`. For a mixed request, the model gets the other words, with the item changes in its context. One proposal holds both. Run E1 again, because the prompt hash changes.
