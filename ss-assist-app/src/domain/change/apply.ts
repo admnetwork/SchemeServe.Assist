@@ -67,8 +67,9 @@ function setField<T, K extends keyof T>(target: T, field: K, value: T[K]): void 
 }
 
 // A new question with Core's defaults. The change gives formName, controlType, text, required, and options.
+// The Acturis build uses it too (src/domain/build/acturis-build.ts).
 // QSA/Models/QuestionSets/Question.cs is Q.
-function newQuestion(fields: NewQuestion): Question {
+export function newQuestion(fields: NewQuestion): Question {
   const group = readGroup(fields.controlType);
   return {
     // Q:73.
@@ -202,7 +203,8 @@ function updateOption(set: QuestionSet, change: UpdateOption): QuestionSet {
   return set;
 }
 
-// A new page in Core's read form, so that the read-back after the save matches it. QP is
+// A new page in Core's read form, so that the read-back after the save matches it. The Acturis build uses it too
+// (src/domain/build/acturis-build.ts). QP is
 // QSA/Models/QuestionSets/QuestionPage.cs. TP is QSA/Models/SchemeServeObjects/TemplateParser.cs.
 // - The save writes the title, the id, the short title, and the three flags as attributes (SER:943-950). The read
 //   gives them back as they are (TP:116-124), and copies them to the JSON model with no change (SER:259-269).
@@ -214,7 +216,7 @@ function updateOption(set: QuestionSet, change: UpdateOption): QuestionSet {
 //   both are false.
 // - pageType is absent: the save does not write it (SER:943-950), the read does not set it (TP:116-124), and the JSON
 //   leaves out a null page type (QP:36-37).
-function newPage(fields: NewPage): QuestionPage {
+export function newPage(fields: NewPage): QuestionPage {
   return {
     questions: [],
     showOnFirstPremiumQuote: fields.showOnFirstPremiumQuote ?? true,

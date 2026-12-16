@@ -1,0 +1,117 @@
+import { CALCULATION_PAGE_NAMES } from "../question-set/calculation-page";
+import { compositeSuffixes } from "../question-set/control-types";
+import { buildNameIndex } from "../question-set/names";
+import { isReservedName } from "../question-set/reserved-names";
+import type { QuestionSet } from "../question-set/types";
+
+// The form names of the Acturis build (slice 11 Task 10). docs/acturis-conventions.md gives the rules:
+// form-name-style, form-name-prefix, form-name-length, and repeated-block-numbered.
+//
+// A name depends on the source and the base set only, never on a choice. So a choice renames no question.
+
+// The whole name is never longer, with its number.
+export const FORM_NAME_LIMIT = 60;
+
+// The words of a text: letters and digits only, each with a capital first letter. An apostrophe joins its word, and an
+// accent is removed. The workbooks also use a grave accent as an apostrophe.
+function wordsOf(text: string): string[] {
+  return text
+    .replace(/['`´‘’]/g, "")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .split(/[^A-Za-z0-9]+/)
+    .filter((word) => word !== "")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1));
+}
+
+function lengthOf(words: readonly string[]): number {
+  return words.reduce((sum, word) => sum + word.length, 0);
+}
+
+// The first whole words that fit in the limit. When the first word alone is too long, it is cut.
+function shorten(words: readonly string[], limit: number): string[] {
+  const kept: string[] = [];
+  let length = 0;
+  for (const word of words) {
+    if (length + word.length > limit) break;
+    kept.push(word);
+    length += word.length;
+  }
+  return kept.length > 0 ? kept : words.slice(0, 1).map((word) => word.slice(0, limit));
+}
+
+// The two lists in the limit. The tail identifies the question or the answer, so it can always use half of the limit,
+// and more when the head is short.
+function join(head: readonly string[], tail: readonly string[], limit: number): string[] {
+  const end = shorten(tail, Math.max(Math.floor(limit / 2), limit - lengthOf(head)));
+  return [...shorten(head, limit - lengthOf(end)), ...end];
+}
+
+// The words of the form name of a question: the part, then the question.
+export function questionWords(part: string, question: string): string[] {
+  return join(partWords(part), orWord(wordsOf(question), "Question"), FORM_NAME_LIMIT);
+}
+
+// The words of the form name of each answer of a Multiple Answers question: the part and the question, then the answer.
+// The names of one question start with the same words, which leave space for its longest answer. An answer can always
+// use half of the limit.
+export function answerWords(part: string, question: string, answers: readonly string[]): string[][] {
+  const head = partWords(part);
+  const middle = orWord(wordsOf(question), "Question");
+  const limit = Math.max(FORM_NAME_LIMIT / 2, FORM_NAME_LIMIT - lengthOf(head) - lengthOf(middle));
+  const ends = answers.map((answer) => shorten(orWord(wordsOf(answer), "Answer"), limit));
+  const start = join(head, middle, FORM_NAME_LIMIT - Math.max(0, ...ends.map(lengthOf)));
+  return ends.map((end) => [...start, ...end]);
+}
+
+// A name starts with a letter, so the word "Part" comes before a digit. A part with no letter or digit is "Part" too.
+function partWords(part: string): string[] {
+  const words = wordsOf(part);
+  return /^[A-Z]/.test(words[0] ?? "") ? words : ["Part", ...words];
+}
+
+function orWord(words: string[], word: string): string[] {
+  return words.length > 0 ? words : [word];
+}
+
+// The names that a built question cannot have: each name of the base set that Core counts, the names of the calculation
+// page that Core adds, and the form names of the charges, the discounts, and the risk group modifiers.
+export function takenNames(base: QuestionSet): Set<string> {
+  const taken = new Set<string>([...buildNameIndex(base).byName.keys(), ...CALCULATION_PAGE_NAMES]);
+  const add = (items: readonly { formName: string | null }[]) => {
+    for (const { formName } of items) if (formName !== null) taken.add(formName);
+  };
+  for (const page of base.questionPages) {
+    for (const question of page.questions) {
+      add(question.charges);
+      add(question.modifiers);
+    }
+  }
+  for (const group of base.riskGroups) add(group.modifiers);
+  return taken;
+}
+
+// One name to assign. controlTypes holds each type that the question can have, so that its composite names are free.
+export type NameRequest = { key: string; words: readonly string[]; controlTypes: readonly string[] };
+
+// A name for each request. It adds the names, with their composite names, to used.
+// A name goes to the first request that asks for it. After that, each copy gets the name with the first free number.
+// So the copy of "Title 1" never takes the name of a question "Title 12". A name that is reserved or in used is also a
+// copy.
+export function assignNames(requests: readonly NameRequest[], used: Set<string>): Map<string, string> {
+  const names = new Map<string, string>();
+  const claim = ({ key, controlTypes }: NameRequest, name: string): boolean => {
+    const all = [name, ...controlTypes.flatMap((type) => compositeSuffixes(type).map((suffix) => `${name}_${suffix}`))];
+    if (isReservedName(name) || all.some((item) => used.has(item))) return false;
+    for (const item of all) used.add(item);
+    names.set(key, name);
+    return true;
+  };
+  const copies = requests.filter((request) => !claim(request, request.words.join("")));
+  for (const request of copies) {
+    let number = 2;
+    while (!claim(request, `${shorten(request.words, FORM_NAME_LIMIT - String(number).length).join("")}${number}`)) number += 1;
+  }
+  // The order of the requests, not the order of the claims.
+  return new Map(requests.map(({ key }) => [key, names.get(key) ?? ""]));
+}
