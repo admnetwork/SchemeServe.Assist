@@ -12,8 +12,8 @@
 //   whose text also occurs in the set. Equal text does not prove that Acturis gives both products the same type.
 // A convention with no such source does not go in this list. Ask Nic.
 //
-// The conventions are defaults. The person can change a choice for a group of questions or for one question before the
-// import (Nic, 2026-12-16). The doc lists the choices.
+// The conventions are defaults, as Nic decided on 2026-12-16. Before the import, the person can change a choice for a
+// group of questions or for one question. The doc lists the choices.
 
 export type Convention = {
   id: string;
