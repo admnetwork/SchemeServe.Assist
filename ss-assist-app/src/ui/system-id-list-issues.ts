@@ -8,8 +8,12 @@ function problemReason(problem: SystemIdListProblem): string {
   switch (problem.kind) {
     case "system-id-list-not-found":
       return `The question set has no system id ${problem.systemId}.`;
+    case "system-id-list-generated":
+      return `SchemeServe makes the system id ${problem.systemId} from the system id ${problem.owner}. Change the system id of ${problem.owner}.`;
+    case "system-id-list-bad-character":
+      return `The new system id ${problem.newSystemId} can contain only letters, digits, and underscores.`;
     case "system-id-list-old-missing":
-      return `The system id ${problem.systemId} does not contain ${problem.old}. Assist compares the text with case.`;
+      return `The system id ${problem.systemId} does not contain ${problem.old}. Upper and lower case must match.`;
     case "system-id-list-old-repeated":
       return `The system id ${problem.systemId} contains ${problem.old} more than one time. Assist does not know which one to change.`;
     case "system-id-list-old-in-question":
@@ -26,7 +30,7 @@ export function listIssues(list: SystemIdList): Issue[] {
   const issues: { item: number; issue: Issue }[] = [
     ...list.problems.map((problem) => ({
       item: problem.item,
-      issue: { id: `system-id-list:${problem.item}:${problem.kind}`, title: `Assist cannot read item ${problem.item} of the list`, reason: problemReason(problem), blocking: true },
+      issue: { id: `system-id-list:${problem.item}:${problem.kind}`, title: `Item ${problem.item} of the list cannot change the system id`, reason: problemReason(problem), blocking: true },
     })),
     ...list.notes.map((note) => ({
       item: note.item,

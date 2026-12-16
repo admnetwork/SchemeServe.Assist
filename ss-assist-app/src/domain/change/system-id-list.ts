@@ -5,11 +5,13 @@ import type { ChangeSystemId } from "./one-change";
 // The list reader of slice 15. Spec: docs/specs/doing/slice-15-system-id-change.md, "The list reader".
 // Code reads each item "<SystemId> - <old> => <new>" of a request, with no model call. The items can be on separate
 // lines, or on one line with spaces between them. For each item:
-// 1. <SystemId> must be a question system id or a column system id "<Q>_<C>" of the set.
+// 1. <SystemId> must be a question system id or a column system id "<Q>_<C>" of the set. A part name that SchemeServe
+//    makes, such as "<Name>_<Part>", is not such a system id.
 // 2. <old> must occur exactly one time in <SystemId>, with case.
-// 3. Code replaces <old> with <new>. For a column, the change holds the new name of the column only.
-// 4. When <old> equals <new>, the item changes nothing. The reader gives a note and no change.
-// An item that breaks rule 1 or rule 2 gives a problem. The UI shows a problem as a blocking issue.
+// 3. When <old> equals <new>, the item changes nothing. The reader gives a note and no change.
+// 4. Code replaces <old> with <new>. For a column, <old> must be in the column part, and the change holds the new name
+//    of the column only. The new system id can contain only letters, digits, and underscores.
+// An item that breaks a rule gives a problem. The UI shows a problem as a blocking issue.
 // The checks of the op (checkOneChange) then check each change, as for a change from the model.
 
 // One item as the request writes it. n is the place of the item in the request, from 1.
@@ -18,6 +20,10 @@ export type SystemIdListItem = { n: number; systemId: string; old: string; repla
 // item is the place of the item in the request, from 1. question is the question system id of a column item.
 export type SystemIdListProblem =
   | { kind: "system-id-list-not-found"; item: number; systemId: string }
+  // A part name that SchemeServe makes from the system id owner, such as "<owner>_<Part>".
+  | { kind: "system-id-list-generated"; item: number; systemId: string; owner: string }
+  // The new system id has a character that is not a letter, a digit, or an underscore.
+  | { kind: "system-id-list-bad-character"; item: number; systemId: string; newSystemId: string }
   | { kind: "system-id-list-old-missing"; item: number; systemId: string; old: string }
   | { kind: "system-id-list-old-repeated"; item: number; systemId: string; old: string }
   | { kind: "system-id-list-old-in-question"; item: number; systemId: string; old: string; question: string };
@@ -34,13 +40,27 @@ export type SystemIdList = {
   rest: string;
 };
 
-// One item: a system id, a dash, the old text, "=>", and the new text. A system id has no white space, because Core
+// One item: a system id, a dash, the old text, an arrow, and the new text. A system id has no white space, because Core
 // refuses a name with white space (QSS:377-381, QSS is QSA/BLL/QuestionSetsService.cs). So each part is one word.
+// The dash can be "-", "–", or "—". The arrow can be "=>", "->", or "→".
 // A comma or a semicolon before or after an item separates the items, so it is not part of a name.
-const ITEM = /([^\s,;]+)\s+[-–]\s+(\S+)\s*=>\s*([^\s,;]+)/g;
+const ITEM = /([^\s,;]+)\s+[-–—]\s+(\S+?)\s*(?:=>|->|→)\s*([^\s,;]+)/g;
 
-// The marks that can stay between items of a list: list marks and separators. Other text is other words.
-const SEPARATORS = /^[\s,;\-–*•]*$/;
+// A word that can stay between items of a list: a list mark such as "-", "*", "1." or "2)", or a separator.
+const SEPARATOR_WORD = /^(?:\d+[.)]|[,;\-–—*•]+)$/;
+
+// The characters of a new system id.
+const SYSTEM_ID_CHARACTERS = /^[A-Za-z0-9_]+$/;
+
+// The name without the backticks around it.
+function withoutBackticks(text: string): string {
+  return text.replace(/^`+|`+$/g, "");
+}
+
+// The new text without backticks and without a full stop at its end, as at the end of a sentence.
+function newText(text: string): string {
+  return withoutBackticks(withoutBackticks(text).replace(/\.$/, ""));
+}
 
 // The places where old occurs in text, with case. Two places can overlap, as "aa" in "aaa".
 function places(text: string, old: string): number[] {
@@ -49,13 +69,14 @@ function places(text: string, old: string): number[] {
   return found;
 }
 
-// The other words of the request: each line with its items removed, with no line that holds only separators.
+// The other words of the request: each line with its items removed, with no line that holds only list marks and
+// separators.
 function otherWords(request: string): string {
   return request
     .replace(ITEM, " ")
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => !SEPARATORS.test(line))
+    .filter((line) => !line.split(/\s+/).every((word) => word === "" || SEPARATOR_WORD.test(word)))
     .join("\n");
 }
 
@@ -64,16 +85,16 @@ export function readSystemIdList(request: string, set: QuestionSet): SystemIdLis
   const index = buildNameIndex(set);
   const list: SystemIdList = { items: [], changes: [], problems: [], notes: [], rest: otherWords(request) };
   for (const match of request.matchAll(ITEM)) {
-    const [, systemId = "", old = "", replacement = ""] = match;
+    const systemId = withoutBackticks(match[1] ?? "");
+    const old = withoutBackticks(match[2] ?? "");
+    const replacement = newText(match[3] ?? "");
     const n = list.items.length + 1;
     list.items.push({ n, systemId, old, replacement });
-    const entry = index.byName.get(systemId)?.find((item) => item.kind === "question" || item.kind === "column");
+    const entries = index.byName.get(systemId) ?? [];
+    const entry = entries.find((item) => item.kind === "question" || item.kind === "column");
     if (entry === undefined) {
-      list.problems.push({ kind: "system-id-list-not-found", item: n, systemId });
-      continue;
-    }
-    if (old === replacement) {
-      list.notes.push({ kind: "system-id-list-same", item: n, systemId, old });
+      const owner = entries.find((item) => item.kind === "composite")?.owner;
+      list.problems.push(owner ? { kind: "system-id-list-generated", item: n, systemId, owner } : { kind: "system-id-list-not-found", item: n, systemId });
       continue;
     }
     const found = places(systemId, old);
@@ -86,22 +107,27 @@ export function readSystemIdList(request: string, set: QuestionSet): SystemIdLis
       list.problems.push({ kind: "system-id-list-old-repeated", item: n, systemId, old });
       continue;
     }
+    if (old === replacement) {
+      list.notes.push({ kind: "system-id-list-same", item: n, systemId, old });
+      continue;
+    }
     const newSystemId = systemId.slice(0, at) + replacement + systemId.slice(at + old.length);
     const question = set.questionPages[entry.pageIndex]?.questions[entry.questionIndex];
     const questionName = question?.formName ?? "";
-    if (entry.kind === "question") {
-      list.changes.push({ op: "change-system-id", formName: questionName, newName: newSystemId });
-      continue;
-    }
     const columnName = entry.columnIndex === null ? null : (question?.columns[entry.columnIndex]?.formName ?? null);
     // A column item changes the column part only. A change of the question part is a change of the question, so the
     // item must name the question system id.
     const prefix = `${questionName}_`;
-    if (columnName === null || at < prefix.length) {
+    if (entry.kind === "column" && (columnName === null || at < prefix.length)) {
       list.problems.push({ kind: "system-id-list-old-in-question", item: n, systemId, old, question: questionName });
       continue;
     }
-    list.changes.push({ op: "change-system-id", formName: questionName, column: columnName, newName: newSystemId.slice(prefix.length) });
+    if (!SYSTEM_ID_CHARACTERS.test(newSystemId)) {
+      list.problems.push({ kind: "system-id-list-bad-character", item: n, systemId, newSystemId });
+      continue;
+    }
+    if (entry.kind === "question" || columnName === null) list.changes.push({ op: "change-system-id", formName: questionName, newName: newSystemId });
+    else list.changes.push({ op: "change-system-id", formName: questionName, column: columnName, newName: newSystemId.slice(prefix.length) });
   }
   return list;
 }
