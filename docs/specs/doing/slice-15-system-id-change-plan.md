@@ -324,7 +324,7 @@ Status: blocked on Core R2, item 4 (Nic, 2026-12-16).
 **Files likely touched:** `src/domain/change/write-steps.ts`, the job store in `src/ui/`, tests.
 **Estimated scope:** M.
 
-Status: done. Commits: `6c10641a`, `d4725687`. The key is `assist.write-plan.{env}.{userId}.{schemeId}`. Assist stores only a plan with a step after Publish. Before Continue, the panel shows each rename and each change that Assist did not write. A set save with no clear result continues only when the saved set has the hash of the confirmed set. Otherwise the person checks the scheme and dismisses the plan.
+Status: done. Commits: `6c10641a`, `d4725687`. The key is `assist.write-plan.{env}.{userId}.{schemeId}`. Assist stores only a plan with a step after Publish. Before Continue, the panel shows each rename and each change that Assist did not write. A set save with no clear result continues only when the saved set has the hash of the set that the person signed off. Otherwise the person checks the scheme and dismisses the plan.
 
 #### Task 13: Publish in the same write for a scheme in use
 
