@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
 import { createApiClient } from "../client/api";
 import { openCookieSession } from "../client/cookie-session";
-import { RATES_NOT_MATCHED, readOutsidePlaces } from "./system-id-outside-read";
+import { readOutsidePlaces } from "./system-id-outside-read";
 
 // The read of the places outside the question set for a system id change, slice 15 Task 3. Each read is a GET. A fake
 // Core on dev holds scheme 77. Every value is synthetic.
@@ -29,7 +29,7 @@ function core(answers: Answers = {}) {
     if (pathname === "/rules/") return answers.rules ?? json(200, [{ ruleId: 901, schemeId: SCHEME, insurerId: 0, enabled: true, priority: 1, caseRecordType: null, caseRecordStatus: null, masterAccountId: 7, conditions: [{ conditionId: 1, conditionTypeId: 1, conditionTypeName: "Get Answer", operator: "Equal_To", testValue: "Yes", parameters: [{ parameterValueId: 1, name: "QuestionName", value: "Alpha" }] }], actions: [] }]);
     if (pathname === "/ratings/") return answers.ratings ?? page([ratingScheme("ratingId", 801)]);
     if (pathname === "/ratings/801") return answers.rating ?? json(200, { ratingId: 801, tables: tables("[Alpha_Value]") });
-    if (pathname === "/ratings/drafts") return answers.drafts ?? page([ratingScheme("draftRatingId", 802)]);
+    if (pathname === "/ratings/drafts" || pathname === "/ratings/drafts/") return answers.drafts ?? page([ratingScheme("draftRatingId", 802)]);
     if (pathname === "/ratings/drafts/802") return json(200, { draftRatingId: 802, tables: tables("[Bravo]") });
     if (pathname === "/endorsements/") return answers.endorsements ?? page([{ endorsementLibId: 701, schemeId: SCHEME, insurerId: 0, identifier: "E1", title: "Clause", body: "<p>[Alpha]</p>", type: "Conditions" }]);
     if (pathname === "/emails/templates") return answers.emails ?? page([{ emailTemplateId: 601, schemeId: SCHEME, displayName: "Quote", subject: "Quote" }]);
@@ -57,23 +57,36 @@ describe("readOutsidePlaces", () => {
     });
     expect(reads.endorsements).toEqual({ status: "read", records: [{ endorsementLibId: 701, title: "Clause", body: "<p>[Alpha]</p>" }] });
     expect(reads.emailTemplates).toEqual({ status: "read", records: [{ emailTemplateId: 601, subject: "Quote [Alpha]", body: "<p>x</p>", bodyJson: "" }] });
-    expect(reads.documentTemplates).toMatchObject({ status: "read", records: [{ documentTemplateId: 501, name: "Schedule", texts: [{ part: "word/document.xml", text: "[Alpha_Value]" }] }] });
+    expect(reads.documentTemplates).toMatchObject({ status: "read", records: [{ documentTemplateId: 501, name: "Schedule", texts: [{ part: "word/document.xml" }] }] });
+    if (reads.documentTemplates.status !== "read") throw new Error("The templates did not read.");
+    expect(reads.documentTemplates.records[0]?.texts[0]?.text).toContain("[Alpha_Value]");
     // Each call is a GET. The file read sends no cookie.
     expect(fake.calls.every(({ init }) => (init.method ?? "GET") === "GET")).toBe(true);
     expect(fake.calls.find(({ url }) => url.startsWith(FILE_URL))?.init.credentials).toBe("omit");
   });
 
-  it("gives the rates as not read, because the rates list names no system id", async () => {
-    const { api, send } = core();
+  it("does not read the rates", async () => {
+    const { api, send, fake } = core();
     const reads = await readOutsidePlaces(api, send, SCHEME, "dev");
-    expect(reads.rates).toEqual({ status: "not-read", reason: RATES_NOT_MATCHED });
+    expect(Object.keys(reads).sort()).toEqual(["documentTemplates", "emailTemplates", "endorsements", "ratings", "rules"]);
+    expect(fake.calls.some(({ url }) => new URL(url).pathname.startsWith("/rates"))).toBe(false);
+  });
+
+  it("gives the ratings as not read when a draft rating list item has a form that Assist does not expect", async () => {
+    const draft = { schemeId: SCHEME, recordTypes: { FirstPremium: { main: null, riskGroups: {} } } };
+    const { api, send } = core({ drafts: json(200, { skip: 0, size: 100, totalItemCount: 1, items: [draft] }) });
+    const reads = await readOutsidePlaces(api, send, SCHEME, "dev");
+    expect(reads.ratings).toEqual({ status: "not-read", reason: "Assist could not read the draft ratings of the scheme from SchemeServe. The answer is not JSON that Assist can read." });
   });
 
   it("gives a place as not read when its read fails", async () => {
     const { api, send } = core({ rules: json(500, {}), emails: json(403, {}), drafts: json(500, {}) });
     const reads = await readOutsidePlaces(api, send, SCHEME, "dev");
     expect(reads.rules).toEqual({ status: "not-read", reason: "Assist could not read the rules of the scheme from SchemeServe. SchemeServe returned status 500." });
-    expect(reads.emailTemplates).toEqual({ status: "not-read", reason: "Assist could not read the email templates of the scheme from SchemeServe. SchemeServe returned status 403." });
+    expect(reads.emailTemplates).toEqual({
+      status: "not-read",
+      reason: "Assist could not read the email templates. Your role may not have access to email templates. SchemeServe returned status 403.",
+    });
     expect(reads.ratings).toEqual({ status: "not-read", reason: "Assist could not read the draft ratings of the scheme from SchemeServe. SchemeServe returned status 500." });
   });
 

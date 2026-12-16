@@ -31,7 +31,9 @@ function page(items: unknown[], size = SEARCH_SIZE) {
 }
 
 // The routes of the page. act counts the calls of the act route, so a test can show that no model call occurs.
-function routes() {
+// With outside, the fake Core also has the places outside the set: one rule that tests ShopName, and one endorsement
+// that names StockItems_Value. Each other place is empty.
+function routes(outside = false) {
   const act = { calls: 0 };
   const actHandler: FetchHandler = () => {
     act.calls += 1;
@@ -45,6 +47,30 @@ function routes() {
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, JSON.parse(validRaw) as unknown),
     [`${DEV}/datalookups/`]: () => json(200, page([{ dataLookupId: 41, displayName: "Vehicle Makes" }], 100)),
     [ACT_URL]: actHandler,
+    ...(outside
+      ? {
+          [`${DEV}/rules/`]: () =>
+            json(200, [
+              {
+                ruleId: 9001,
+                schemeId: SCHEME_ID,
+                insurerId: 0,
+                enabled: true,
+                priority: 1,
+                caseRecordType: null,
+                caseRecordStatus: null,
+                masterAccountId: 7,
+                conditions: [{ conditionId: 1, conditionTypeId: 1, conditionTypeName: "Get Answer", operator: "Equal_To", testValue: "Yes", parameters: [{ parameterValueId: 1, name: "QuestionName", value: "ShopName" }] }],
+                actions: [],
+              },
+            ]),
+          [`${DEV}/ratings/`]: () => json(200, page([])),
+          [`${DEV}/ratings/drafts`]: () => json(200, page([])),
+          [`${DEV}/endorsements/`]: () => json(200, page([{ endorsementLibId: 8001, schemeId: SCHEME_ID, insurerId: 0, identifier: "E1", title: "Clause", body: "<p>[StockItems_Value]</p>", type: "Conditions" }])),
+          [`${DEV}/emails/templates`]: () => json(200, page([])),
+          [`${DEV}/documenttemplates/`]: () => json(200, page([])),
+        }
+      : {}),
   };
   const fetch = fakeFetch((url, init) => {
     const parsed = new URL(url, "https://assist.invalid");
@@ -52,15 +78,15 @@ function routes() {
     const handler = table[key];
     return handler ? handler(url, init) : json(404, { error: "not_found" });
   });
-  return { fetch: fetch.fetch, act };
+  return { fetch: fetch.fetch, act, calls: fetch.calls };
 }
 
 function proposalPanel() {
   return within(screen.getByRole("region", { name: "Proposal" }));
 }
 
-async function startAndOpen() {
-  const page = routes();
+async function startAndOpen(outside = false) {
+  const page = routes(outside);
   render(<App fetch={page.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
@@ -97,6 +123,17 @@ describe("a request with only system id items", () => {
     expect(proposalPanel().queryByText(/drafted the change in/)).toBeNull();
     // The fake Core has no rules route, so Assist cannot check the rules, and the proposal blocks the save (Task 3).
     expect((await proposalPanel().findAllByText("Rules: Assist could not check the references to the old system id")).length).toBeGreaterThan(0);
+  });
+
+  it("reads the places outside the set for a list of two items and shows the references of both items", async () => {
+    const page = await startAndOpen(true);
+    send("ShopName - Shop => Store StockItems_Value - Value => Amount");
+    expect((await proposalPanel().findAllByText("Rules: 1 reference to an old system id")).length).toBeGreaterThan(0);
+    expect(proposalPanel().getAllByText("Endorsements: 1 reference to an old system id").length).toBeGreaterThan(0);
+    expect(proposalPanel().getAllByText(/Rule 9001: ShopName in condition 1, QuestionName \(system id ShopName\)/).length).toBeGreaterThan(0);
+    expect(proposalPanel().getAllByText(/Endorsement 8001: \[StockItems_Value\] in body \(system id StockItems_Value\)/).length).toBeGreaterThan(0);
+    expect(proposalPanel().queryByText("Rules: Assist could not check the references to the old system id")).toBeNull();
+    expect(page.calls.some(({ url }) => url.startsWith(`${DEV}/rules/`))).toBe(true);
   });
 
   it("shows a blocking issue for an item whose old text is not in the system id", async () => {
@@ -150,11 +187,12 @@ describe("one proposal for the system id items of a request", () => {
   });
 
   it("shows a swap of two system ids as one proposal that applies", async () => {
-    await startAndOpen();
+    await startAndOpen(true);
     send("ShopName - Name => Type ShopType - Type => Name");
     expect(await proposalPanel().findByRole("heading", { name: /^Proposal 2:/ })).toBeTruthy();
     expect(proposalPanel().queryByText("Assist cannot apply the change")).toBeNull();
-    expect(proposalPanel().getAllByText("Assist does not yet check the rules, ratings, and templates that name this system id. Assist cannot save this change yet.").length).toBeGreaterThan(0);
+    // The swap applies. The fake rule that tests ShopName blocks the save until Task 6.
+    expect((await proposalPanel().findAllByText("Rules: 1 reference to an old system id")).length).toBeGreaterThan(0);
   });
 
   it("names the items of a repeated system id", async () => {

@@ -586,31 +586,32 @@ describe("buildSchemeEditProposal: coverage", () => {
 
 // Slice 15 Tasks 2 and 3. Task 3 finds the references outside the set. In this phase, each one blocks the save.
 // All names are synthetic.
+const READ = <T,>(records: readonly T[]): PlaceRead<T> => ({ status: "read", records });
+const noOutside = (): OutsideReads => ({
+  rules: READ([]),
+  ratings: READ([]),
+  endorsements: READ([]),
+  emailTemplates: READ([]),
+  documentTemplates: READ([]),
+});
+
+function buildWithOutside(change: OneChange, outside: OutsideReads | undefined) {
+  const editBase = base();
+  const request = "ShopName - Shop => Trading";
+  return buildSchemeEditProposal({
+    id: "scheme-edit-1",
+    identity: { environment: "dev", accountId: 7 },
+    request,
+    base: editBase,
+    context: curatedContext(editBase.set, editBase.lookups ?? [], request),
+    reply: reply(change),
+    ...(outside ? { outside } : {}),
+  });
+}
+
 describe("buildSchemeEditProposal: change-system-id", () => {
   const RENAME: OneChange = { op: "change-system-id", formName: "ShopName", newName: "TradingName" };
-  const READ = <T,>(records: readonly T[]): PlaceRead<T> => ({ status: "read", records });
-  const noOutside = (): OutsideReads => ({
-    rules: READ([]),
-    ratings: READ([]),
-    rates: READ([]),
-    endorsements: READ([]),
-    emailTemplates: READ([]),
-    documentTemplates: READ([]),
-  });
-
-  function withOutside(outside: OutsideReads | undefined) {
-    const editBase = base();
-    const request = "ShopName - Shop => Trading";
-    return buildSchemeEditProposal({
-      id: "scheme-edit-1",
-      identity: { environment: "dev", accountId: 7 },
-      request,
-      base: editBase,
-      context: curatedContext(editBase.set, editBase.lookups ?? [], request),
-      reply: reply(RENAME),
-      ...(outside ? { outside } : {}),
-    });
-  }
+  const withOutside = (outside: OutsideReads | undefined) => buildWithOutside(RENAME, outside);
 
   it("shows the change of the system id and each reference in the diff", () => {
     const { proposal } = build(RENAME);
@@ -634,22 +635,25 @@ describe("buildSchemeEditProposal: change-system-id", () => {
       id: "scheme-edit:system-id-outside",
       title: "References outside the question set: 0",
       reason:
-        "Rules: 0 read, 0 references. Ratings: 0 read, 0 references. Rates: 0 read, 0 references. Endorsements: 0 read, 0 references. Email templates: 0 read, 0 references. Document templates: 0 read, 0 references.",
+        "Rules: 0 read, 0 references. Ratings: 0 read, 0 references. Endorsements: 0 read, 0 references. Email templates: 0 read, 0 references. Document templates: 0 read, 0 references.",
       blocking: false,
     });
   });
 
   it("blocks the save for each place that names the old system id, and names the task that removes the block", () => {
     const outside = noOutside();
-    outside.endorsements = READ([{ endorsementLibId: 41, title: "Clause", body: "<p>[ShopName] [Amount]</p>" }, { endorsementLibId: 42, title: "Other", body: "<p>[ShopName_Value]</p>" }]);
+    outside.endorsements = READ([
+      { endorsementLibId: 41, title: "Clause", body: "<p>[ShopName] [Amount] [ShopName_Value]</p>" },
+      { endorsementLibId: 42, title: "Clause [ShopName]", body: "<p>x</p>" },
+    ]);
     const { proposal } = withOutside(outside);
     expect(proposal.action.issues).toContainEqual({
       id: "scheme-edit:system-id-outside:endorsements",
-      title: "Endorsements: 2 references to an old system id",
+      title: "Endorsements: 3 references to an old system id",
       reason:
         "Assist does not change these references yet, so it cannot save this change. Slice 15 Task 9 removes this block.\n" +
-        "Endorsement 41, body: [ShopName] (system id ShopName)\n" +
-        "Endorsement 42, body: [ShopName_Value] (system id ShopName)",
+        "Endorsement 41: [ShopName] in body (system id ShopName), [ShopName_Value] in body (system id ShopName)\n" +
+        "Endorsement 42: [ShopName] in title (system id ShopName)",
       blocking: true,
     });
     expect(validateProposal(proposal).map((issue) => issue.id)).toContain("scheme-edit:system-id-outside:endorsements");
@@ -673,7 +677,6 @@ describe("buildSchemeEditProposal: change-system-id", () => {
     expect(ids).toEqual([
       "scheme-edit:system-id-not-read:rules",
       "scheme-edit:system-id-not-read:ratings",
-      "scheme-edit:system-id-not-read:rates",
       "scheme-edit:system-id-not-read:endorsements",
       "scheme-edit:system-id-not-read:email-templates",
       "scheme-edit:system-id-not-read:document-templates",
@@ -683,7 +686,7 @@ describe("buildSchemeEditProposal: change-system-id", () => {
 
 // Slice 15 Task 15. All the system id changes of a request form one proposal with one Confirm. All names are synthetic.
 describe("buildSchemeEditProposal: change-system-ids", () => {
-  const OUTSIDE = "scheme-edit:system-id-outside-not-checked";
+  const OUTSIDE = "scheme-edit:system-id-outside";
 
   function rename(formName: string, newName: string, item: number) {
     return { item, change: { op: "change-system-id" as const, formName, newName } };
@@ -716,16 +719,26 @@ describe("buildSchemeEditProposal: change-system-ids", () => {
     expect(proposal.action.checks?.filter((check) => check.state !== "passed")).toEqual([]);
   });
 
-  it("holds one temporary block for the proposal, not one for each change", () => {
+  it("holds one summary of the references outside the set for the proposal, not one for each change", () => {
     const { proposal } = build(TEN, { editBase: tenBase() });
     expect(issueIds(proposal).filter((id) => id === OUTSIDE)).toHaveLength(1);
   });
 
-  it("can be signed off for a swap of two system ids, apart from the temporary block", () => {
+  it("can be signed off for a swap of two system ids when no place outside the set names them", () => {
     const swap: OneChange = { op: "change-system-ids", items: [rename("ShopName", "ShopType", 1), rename("ShopType", "ShopName", 2)] };
-    const { proposal } = build(swap);
-    expect(proposal.action.issues.filter((issue) => issue.blocking).map((issue) => issue.id)).toEqual([OUTSIDE]);
+    const { proposal } = buildWithOutside(swap, noOutside());
+    expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
     expect(proposal.change.steps).toHaveLength(2);
+  });
+
+  it("finds the references outside the set of each item", () => {
+    const two: OneChange = { op: "change-system-ids", items: [rename("ShopName", "Store", 1), rename("ShopType", "Kind", 2)] };
+    const outside = noOutside();
+    outside.endorsements = READ([{ endorsementLibId: 43, title: "Clause", body: "<p>[ShopName] and [ShopType_Value]</p>" }]);
+    const { proposal } = buildWithOutside(two, outside);
+    const issue = proposal.action.issues.find((item) => item.id === "scheme-edit:system-id-outside:endorsements");
+    expect(issue?.reason).toContain("Endorsement 43: [ShopName] in body (system id ShopName), [ShopType_Value] in body (system id ShopType)");
+    expect(issue?.blocking).toBe(true);
   });
 
   it("names the items of a repeated system id in a blocking issue", () => {

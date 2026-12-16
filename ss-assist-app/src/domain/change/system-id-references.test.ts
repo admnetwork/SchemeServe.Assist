@@ -36,7 +36,6 @@ function noReads(): OutsideReads {
   return {
     rules: read([]),
     ratings: read([]),
-    rates: read([]),
     endorsements: read([]),
     emailTemplates: read([]),
     documentTemplates: read([]),
@@ -98,6 +97,15 @@ describe("findSystemIdReferences: rules", () => {
     expect(result.references).toEqual([{ place: "rules", recordId: 31, field: "condition 310, ColumnName", systemId: "Premises_Floor", text: "Floor" }]);
   });
 
+  it("finds a plain name in a test value and in a parameter that holds no name", () => {
+    const rules = [rule(33, [[parameter("Value", "Alpha")]], [], "alpha")];
+    const result = find(["Alpha"], { rules: read(rules) });
+    expect(result.references.map(({ field, text }) => [field, text])).toEqual([
+      ["condition 330, Value", "Alpha"],
+      ["condition 330, test value", "alpha"],
+    ]);
+  });
+
   it("finds the tokens of a formula and of a test value, and ignores a fill-in token", () => {
     const rules = [rule(32, [[parameter("FormulaOne", "[Alpha_Value] + [Premises_Row#0_Floor] > [Amount]")]], [], "##[Alpha_Value]##")];
     const result = find(["Alpha", "Premises_Floor"], { rules: read(rules) });
@@ -149,9 +157,35 @@ describe("findSystemIdReferences: the name forms of the spec", () => {
 });
 
 describe("findSystemIdReferences: text tokens", () => {
-  it("ignores a fill-in token and a token in another case", () => {
-    const result = find(["Alpha"], { endorsements: read([endorsement(9, "<p>Limit [Amount] for [alpha] and [Alpha Value]</p>", "Clause [Excess]")]) });
+  it("ignores a fill-in token", () => {
+    const result = find(["Alpha"], { endorsements: read([endorsement(9, "<p>Limit [Amount] for [Alpha Value]</p>", "Clause [Excess]")]) });
     expect(result.references).toEqual([]);
+  });
+
+  it("finds a token in another case in an endorsement, an email template, and a document template", () => {
+    const result = find(["Alpha"], {
+      endorsements: read([endorsement(18, "<p>[alpha]</p>")]),
+      emailTemplates: read([{ emailTemplateId: 19, subject: "[ALPHA_VALUE]", body: null, bodyJson: null }]),
+      documentTemplates: read([{ documentTemplateId: 20, name: "Schedule", texts: [{ part: "word/document.xml", text: "[Alpha_value]" }] }]),
+    });
+    expect(result.references.map(({ place, text }) => [place, text])).toEqual([
+      ["endorsements", "[alpha]"],
+      ["email-templates", "[ALPHA_VALUE]"],
+      ["document-templates", "[Alpha_value]"],
+    ]);
+  });
+
+  it("finds a token that HTML tags split or that HTML entities write", () => {
+    const result = find(["Alpha"], {
+      endorsements: read([endorsement(21, "<p>[Al<strong>pha</strong>]</p>")]),
+      emailTemplates: read([{ emailTemplateId: 22, subject: null, body: "<p>&#91;Alpha&#93; and &lsqb;Alpha_Value&rsqb; and &#x5B;Alpha_Cover&#x5D;</p>", bodyJson: null }]),
+    });
+    expect(result.references.map(({ recordId, text }) => [recordId, text])).toEqual([
+      [21, "[Alpha]"],
+      [22, "[Alpha]"],
+      [22, "[Alpha_Value]"],
+      [22, "[Alpha_Cover]"],
+    ]);
   });
 
   it("finds a token in the title and the body of an endorsement", () => {
@@ -173,7 +207,7 @@ describe("findSystemIdReferences: text tokens", () => {
   });
 });
 
-describe("findSystemIdReferences: ratings and rates", () => {
+describe("findSystemIdReferences: ratings", () => {
   it("finds a name in the parameter and the name of an item, and a placeholder in a formula", () => {
     const ratings = [
       {
@@ -197,10 +231,6 @@ describe("findSystemIdReferences: ratings and rates", () => {
     ]);
   });
 
-  it("finds the rate of a question", () => {
-    const result = find(["Alpha"], { rates: read([{ rateId: 14, questionName: "Alpha" }, { rateId: 15, questionName: "Bravo" }]) });
-    expect(result.references).toEqual([{ place: "rates", recordId: 14, field: "question", systemId: "Alpha", text: "Alpha" }]);
-  });
 });
 
 describe("findSystemIdReferences: document templates", () => {
@@ -210,6 +240,14 @@ describe("findSystemIdReferences: document templates", () => {
     if (!file.ok) throw new Error("The file did not read.");
     const result = find(["Alpha"], { documentTemplates: read([{ documentTemplateId: 16, name: "Schedule", texts: file.texts }]) });
     expect(result.references).toEqual([{ place: "document-templates", recordId: 16, field: "word/document.xml", systemId: "Alpha", text: "[Alpha_Value]" }]);
+  });
+
+  it("finds a token in a field instruction of a DOCX file", () => {
+    const xml = '<w:document><w:body><w:p><w:fldSimple w:instr=" MERGEFIELD [Alpha_Value] "><w:r><w:t>x</w:t></w:r></w:fldSimple></w:p></w:body></w:document>';
+    const file = templateFileTexts("docx", zipSync({ "word/document.xml": strToU8(xml) }));
+    if (!file.ok) throw new Error("The file did not read.");
+    const result = find(["Alpha"], { documentTemplates: read([{ documentTemplateId: 23, name: "Schedule", texts: file.texts }]) });
+    expect(result.references.map(({ text }) => text)).toEqual(["[Alpha_Value]"]);
   });
 
   it("reads the text of a QSD file and refuses a file that it cannot read", () => {
@@ -233,7 +271,7 @@ describe("findSystemIdReferences: places that Assist did not read", () => {
 
   it("counts the records that Assist read in each place", () => {
     const result = find(["Alpha"], { endorsements: read([endorsement(1, "x"), endorsement(2, "[Alpha]")]), rules: { status: "not-read", reason: "x" } });
-    expect(result.records).toEqual({ rules: null, ratings: 0, rates: 0, endorsements: 2, "email-templates": 0, "document-templates": 0 });
+    expect(result.records).toEqual({ rules: null, ratings: 0, endorsements: 2, "email-templates": 0, "document-templates": 0 });
   });
 });
 
@@ -242,7 +280,6 @@ describe("REMOVED_BY_TASK", () => {
     expect(OUTSIDE_PLACES.map((place) => [place, REMOVED_BY_TASK[place]])).toEqual([
       ["rules", 6],
       ["ratings", 8],
-      ["rates", 10],
       ["endorsements", 9],
       ["email-templates", 9],
       ["document-templates", 11],
