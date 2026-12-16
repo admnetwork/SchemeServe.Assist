@@ -27,6 +27,8 @@ export function itemList(items: readonly number[]): string {
   return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
 }
 
+const NO_RATE_NAME_CHANGE = "Assist does not change a system id to or from a rate name";
+
 const TABLE_LOAD_DISCOUNT = "A table, load, or discount question needs more than one change.";
 
 export function problemText(problem: ApplyProblem): string {
@@ -162,10 +164,17 @@ export function problemText(problem: ApplyProblem): string {
     case "system-id-calculation-target":
       return `Assist does not change the system id ${shown(problem.systemId)} to ${shown(problem.newName)}. Publish finds IPT and PolicyFee by their names.`;
     // Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 10.
+    // A rate name that is not the system id itself follows from it, such as a column name of a question.
     case "system-id-rate-name-change":
-      return `Publish makes a rate for the name ${shown(problem.rateName)}. Assist does not change a system id to or from a rate name, so it does not change ${shown(problem.systemId)}.`;
+      if (problem.rateName !== problem.systemId) {
+        return `Publish makes a rate for the name ${shown(problem.rateName)}. The name ${shown(problem.rateName)} follows from the system id ${shown(problem.systemId)}. ${NO_RATE_NAME_CHANGE}.`;
+      }
+      return `Publish makes a rate for the name ${shown(problem.rateName)}. ${NO_RATE_NAME_CHANGE}, so it does not change ${shown(problem.systemId)}.`;
     case "system-id-rate-name-target":
-      return `Publish makes a rate for the name ${shown(problem.newName)}. Assist does not change a system id to or from a rate name, so it does not change ${shown(problem.systemId)} to ${shown(problem.newName)}.`;
+      if (problem.newSystemId !== undefined) {
+        return `Publish makes a rate for the name ${shown(problem.newName)}. The change of ${shown(problem.systemId)} to ${shown(problem.newSystemId)} gives the name ${shown(problem.newName)}. ${NO_RATE_NAME_CHANGE}.`;
+      }
+      return `Publish makes a rate for the name ${shown(problem.newName)}. ${NO_RATE_NAME_CHANGE}, so it does not change ${shown(problem.systemId)} to ${shown(problem.newName)}.`;
     case "system-id-reference-ambiguous":
       return `A trigger or a validator names ${shown(problem.reference)}, and that name can mean more than one column. Assist cannot tell if it means the system id ${shown(problem.systemId)}. Nothing changes.`;
     case "system-id-items-same-system-id":

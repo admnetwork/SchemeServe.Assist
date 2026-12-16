@@ -568,8 +568,9 @@ export type ChangeProblem =
   | { kind: "system-id-calculation-target"; systemId: string; newName: string }
   // A change of a rate name. rateName is the rate name before the change: the system id, or a name that follows it.
   | { kind: "system-id-rate-name-change"; systemId: string; rateName: string }
-  // A change that gives a rate name. newName is the rate name after the change.
-  | { kind: "system-id-rate-name-target"; systemId: string; newName: string }
+  // A change that gives a rate name. newName is the rate name after the change. newSystemId is the system id after the
+  // change when the rate name follows from it, such as a column name of a changed question.
+  | { kind: "system-id-rate-name-target"; systemId: string; newName: string; newSystemId?: string }
   // change-system-ids. items are the item numbers, in order. See checkChangeSystemIds.
   | { kind: "system-id-items-same-system-id"; items: number[]; systemId: string }
   | { kind: "system-id-items-same-new-name"; items: number[]; newName: string }
@@ -942,8 +943,8 @@ export function modifierNames(set: QuestionSet): string[] {
   );
 }
 
-// The rate names of Core fact 10 that Publish makes from a risk group id, and the names RISKGROUP_ID_<id>_*.
-// docs/specs/doing/slice-15-system-id-change.md, Core fact 10. Core reads the rate name through the database, so the
+// The rate names of Core fact 10 that Publish makes from a risk group id, and the names RISKGROUP_ID_<id>_*
+// (QSD:496-515). docs/specs/doing/slice-15-system-id-change.md, Core fact 10. Core reads the rate name through the database, so the
 // match ignores case.
 const RISK_GROUP_RATE_NAME = /^(?:(?:Basic|Net|Commission|CommissionFromInsurer)_\d+|RISKGROUP_ID_\d+_.*)$/i;
 
@@ -1056,12 +1057,25 @@ function systemIdProblems(changes: readonly ChangeSystemId[], set: QuestionSet):
     );
     for (const rateName of new Set(owned.map((entry) => entry.name).filter(isRateName))) add(index, { kind: "system-id-rate-name-change", systemId: systemIdOf(index), rateName });
   }
+  // The system id of each item after the changes. For a column item in a list, it has the new name of its question.
+  const newSystemIds = new Map<number, string>();
+  for (const { index, place } of valid) {
+    const own = nameIndex.entries.find(
+      (entry) =>
+        entry.pageIndex === place.pageIndex &&
+        entry.questionIndex === place.questionIndex &&
+        (place.columnIndex === null ? entry.kind === "question" : entry.kind === "column" && entry.columnIndex === place.columnIndex),
+    );
+    if (own) newSystemIds.set(index, own.name);
+  }
   const rateTargets = new Set<string>();
   for (const entry of nameIndex.entries) {
     const index = changeOf(entry);
     if (index === undefined || !isRateName(entry.name) || rateTargets.has(entry.name)) continue;
     rateTargets.add(entry.name);
-    add(index, { kind: "system-id-rate-name-target", systemId: systemIdOf(index), newName: entry.name });
+    const newSystemId = newSystemIds.get(index);
+    const follows = newSystemId !== undefined && newSystemId !== entry.name ? { newSystemId } : {};
+    add(index, { kind: "system-id-rate-name-target", systemId: systemIdOf(index), newName: entry.name, ...follows });
   }
 
   for (const entry of nameIndex.entries) {

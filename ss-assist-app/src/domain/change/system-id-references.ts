@@ -5,6 +5,7 @@ import { isMultiRow } from "../question-set/control-types";
 import { buildNameIndex, type NameEntry } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
 import type { Rule, RuleParameter } from "../rules/types";
+import { modifierNames } from "./one-change";
 
 // The reference finder of slice 15 Task 3. Spec: docs/specs/doing/slice-15-system-id-change.md, "References".
 // Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 3, the "Tokens" decision, and "One reference finder".
@@ -101,16 +102,6 @@ const ROW_CELL_NO_CASE = new RegExp(ROW_CELL.source, "i");
 
 // The names of the set and the old system ids that own each name. A name with no owner belongs to another item.
 type Owners = { exact: Map<string, Set<string>>; noCase: Map<string, Set<string>>; columns: { systemId: string; column: string }[] };
-
-function modifierNames(set: QuestionSet): string[] {
-  return set.riskGroups.flatMap((group) =>
-    group.modifiers.flatMap((modifier) => {
-      if (!modifier.formName || !group.name) return [];
-      const suffix = `_${group.name}`;
-      return [modifier.formName.endsWith(suffix) ? modifier.formName : `${modifier.formName}${suffix}`];
-    }),
-  );
-}
 
 function ownersOf(set: QuestionSet, systemIds: readonly string[]): Owners {
   const index = buildNameIndex(set);
