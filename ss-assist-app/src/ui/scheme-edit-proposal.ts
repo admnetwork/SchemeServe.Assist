@@ -319,11 +319,6 @@ function runAllChecks(base: EditBase, set: QuestionSet): CheckResult[] {
   );
 }
 
-// What the write changes outside the set: the system id renames and the rule test values (slice 15 Task 6).
-type OutsideWrite = { renames: { from: string; to: string }[]; ruleEdits: RuleTestValueEdit[] };
-
-const NO_OUTSIDE_WRITE: OutsideWrite = { renames: [], ruleEdits: [] };
-
 // The steps: save the new set, then publish it. Step 2 depends on step 1, and the person can leave it out. A system id
 // change with rule test values adds step 3, the rules, which depends on step 1 (slice 15 Task 6). Each step of the
 // proposal has the same number and operation as the step of the write plan.
@@ -332,8 +327,8 @@ function steps(
   newSet: QuestionSet,
   values: { before: RecordValues; after: RecordValues },
   checks: readonly CheckResult[],
-  outside: OutsideWrite,
-): { steps: Step[]; writePlan: WritePlan } {
+  writePlan: WritePlan,
+): Step[] {
   const { identity, base, reply } = input;
   const destination: Destination = {
     environment: identity.environment,
@@ -366,10 +361,9 @@ function steps(
     dependsOn: [1],
     comment: reply.change?.op === "risk-group.set-insurer" ? `${PUBLISH_COMMENT}\n${PUBLISH_REQUIRED}` : PUBLISH_COMMENT,
   };
-  const writePlan = buildWritePlan({ schemeId: base.schemeId, renames: outside.renames, ruleEdits: outside.ruleEdits });
   const rulesStep = writePlan.steps.find((item) => item.operation === "rules.update");
-  if (rulesStep === undefined) return { steps: [save, publish], writePlan };
-  const { ruleEdits } = outside;
+  if (rulesStep === undefined) return [save, publish];
+  const ruleEdits = rulesStep.records.flatMap((record) => (record.kind === "rule" ? record.conditions.map((condition) => ({ ruleId: record.ruleId, ...condition })) : []));
   const rules: Step = {
     n: rulesStep.n,
     operation: "rules.update",
@@ -381,7 +375,7 @@ function steps(
     included: true,
     dependsOn: rulesStep.dependsOn,
   };
-  return { steps: [save, publish, rules], writePlan };
+  return [save, publish, rules];
 }
 
 type Act = {
@@ -482,15 +476,19 @@ function act(input: SchemeEditInput): Act {
 
   const checks = runAllChecks(base, applied.set);
   const issues = checkIssues(checks);
-  let outsideWrite = NO_OUTSIDE_WRITE;
+  let ruleEdits: RuleTestValueEdit[] = [];
+  let renames: { from: string; to: string }[] = [];
   if (change.op === "change-system-id" || change.op === "change-system-ids") {
     const changes = change.op === "change-system-id" ? [change] : change.items.map((item) => item.change);
     // Slice 15 Task 3: the references to the old system ids outside the set. Each one, and each place that Assist could
     // not read, blocks the save until the slice 15 task of its place. A document template gives a warning (Task 11).
     // Task 6: the rules step changes the rule test values. A reference in a rule parameter blocks (Core issue R2).
     const ruleTests = ruleTestValuePlan(base.set, applied.set, changes, input.outside);
-    issues.unshift(...outsideIssues(base.set, changes, input.outside, ruleTests));
-    outsideWrite = { renames: systemIdRenames(changes), ruleEdits: ruleTests.edits };
+    ruleEdits = ruleTests.edits;
+    renames = systemIdRenames(changes);
+    // The issue names the rules step by its number in the write plan.
+    const rulesStep = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits }).steps.find((item) => item.operation === "rules.update")?.n;
+    issues.unshift(...outsideIssues(base.set, changes, input.outside, ruleTests, rulesStep));
     // Slice 15 Task 14: the warnings of a system id change. They never block sign-off.
     issues.push(...systemIdWarnings({ set: base.set, changes, hidden: base.schemeHidden }));
   }
@@ -517,8 +515,8 @@ function act(input: SchemeEditInput): Act {
   const values = diffValues(entries);
   if (values.repeated.length > 0) issues.unshift(blocking("scheme-edit:repeated-path", TEXT.repeatedTitle, TEXT.repeatedReason));
   const insurerCheck = insurerCheckOf(change, applied.set);
-  const write = steps(input, applied.set, values, checks, outsideWrite);
-  return { evidence, issues, checks, steps: write.steps, writePlan: write.writePlan, plain, newSet: applied.set, ...(insurerCheck ? { insurerCheck } : {}) };
+  const writePlan = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits });
+  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks, writePlan), writePlan, plain, newSet: applied.set, ...(insurerCheck ? { insurerCheck } : {}) };
 }
 
 function countOf(value: number, one: string, many: string): string {

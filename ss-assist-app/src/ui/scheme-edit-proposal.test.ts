@@ -1053,7 +1053,7 @@ describe("buildSchemeEditProposal: the rule test values of a system id change", 
     expect(proposal.action.issues).toContainEqual({
       id: "scheme-edit:system-id-outside:rules-test-values",
       title: "Rules: Assist cannot change 1 test value",
-      reason: "Assist cannot find one new name for each test value below. Change the rule by hand.\nRule 34, condition 340, test value: shopname",
+      reason: "Assist cannot find one new system id for each test value below. Change the rule by hand.\nRule 34, condition 340, test value: shopname",
       blocking: true,
     });
   });

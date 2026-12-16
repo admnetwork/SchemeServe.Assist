@@ -54,12 +54,14 @@ export const OUTSIDE_TEXT = {
       ? "Assist cannot save this change until it can check this place."
       : `Assist cannot save this change until it can check this place. Slice 15 Task ${REMOVED_BY_TASK[place]} removes this block.`,
   ruleTestValuesTitle: (count: number) => `Rules: ${count} ${count === 1 ? "test value" : "test values"} to change`,
-  ruleTestValuesLead: (step: number) => `Step ${step} changes each test value below. Then Assist reads each rule back.`,
+  ruleTestValuesLead: (step: number) =>
+    `Step ${step} changes each test value below. Then Assist reads each rule back. ` +
+    "The rules use the new system ids as soon as Assist writes them. Quotes use the new system ids only after Publish.",
   ruleTestValueLine: (ruleId: number, conditionId: number, before: string, after: string) => `Rule ${ruleId}, condition ${conditionId}, test value: ${before} to ${after}`,
   ruleParametersTitle: (count: number) => `Rules: ${count} ${count === 1 ? "reference in a rule parameter" : "references in rule parameters"}`,
   ruleParametersLead: "Core cannot change a rule parameter yet (Core issue R2). Change the rule by hand, or wait for R2.",
   ruleProblemsTitle: (count: number) => `Rules: Assist cannot change ${count} ${count === 1 ? "test value" : "test values"}`,
-  ruleProblemsLead: "Assist cannot find one new name for each test value below. Change the rule by hand.",
+  ruleProblemsLead: "Assist cannot find one new system id for each test value below. Change the rule by hand.",
   ruleProblemLine: (ruleId: number, conditionId: number, text: string) => `Rule ${ruleId}, condition ${conditionId}, test value: ${text}`,
   templatesLead: "Assist does not change document templates. Change each token below by hand. This warning does not stop the save.",
   templatesNotReadLead: "Assist could not read these templates. Check each template by hand for a token with an old system id. This warning does not stop the save.",
@@ -180,19 +182,17 @@ export function ruleTestValuePlan(set: QuestionSet, after: QuestionSet, changes:
   return planRuleTestValues(set, after, outside.rules.records, found.references);
 }
 
-// The number of the rules step in the write plan (write-steps.ts).
-export const RULES_STEP = 3;
-
 // The issues of the rules: the test values that the rules step changes, the references in rule parameters (Core issue
 // R2), and the test values that Assist cannot change.
-function ruleIssues(own: readonly SystemIdReference[], ruleTests: RuleTestValuePlan): Issue[] {
+// rulesStep is the number of the rules step in the write plan, when the plan has one.
+function ruleIssues(own: readonly SystemIdReference[], ruleTests: RuleTestValuePlan, rulesStep: number | undefined): Issue[] {
   const issues: Issue[] = [];
   const { edits, problems } = ruleTests;
-  if (edits.length > 0) {
+  if (edits.length > 0 && rulesStep !== undefined) {
     issues.push({
       id: "scheme-edit:system-id-outside:rules",
       title: OUTSIDE_TEXT.ruleTestValuesTitle(edits.length),
-      reason: [OUTSIDE_TEXT.ruleTestValuesLead(RULES_STEP), ...edits.map((edit) => OUTSIDE_TEXT.ruleTestValueLine(edit.ruleId, edit.conditionId, edit.before, edit.after))].join("\n"),
+      reason: [OUTSIDE_TEXT.ruleTestValuesLead(rulesStep), ...edits.map((edit) => OUTSIDE_TEXT.ruleTestValueLine(edit.ruleId, edit.conditionId, edit.before, edit.after))].join("\n"),
       blocking: false,
     });
   }
@@ -217,9 +217,15 @@ function ruleIssues(own: readonly SystemIdReference[], ruleTests: RuleTestValueP
 }
 
 // The issues for the system id changes. set is the set before the changes. outside is undefined when Assist did not read
-// the places. ruleTests is the plan of the rule test values (rule-test-values.ts). The summary comes first, then for
-// each place its references and what Assist could not read.
-export function outsideIssues(set: QuestionSet, changes: readonly ChangeSystemId[], outside: OutsideReads | undefined, ruleTests: RuleTestValuePlan): Issue[] {
+// the places. ruleTests is the plan of the rule test values (rule-test-values.ts), and rulesStep the number of its step
+// in the write plan. The summary comes first, then for each place its references and what Assist could not read.
+export function outsideIssues(
+  set: QuestionSet,
+  changes: readonly ChangeSystemId[],
+  outside: OutsideReads | undefined,
+  ruleTests: RuleTestValuePlan,
+  rulesStep: number | undefined,
+): Issue[] {
   const systemIds = changes.map(oldSystemId);
   const finals = finalSystemIds(changes);
   const found = findSystemIdReferences(set, systemIds, outside ?? notReadReads(OUTSIDE_TEXT.noRead));
@@ -254,7 +260,7 @@ export function outsideIssues(set: QuestionSet, changes: readonly ChangeSystemId
       }
       continue;
     }
-    if (place === "rules") issues.push(...ruleIssues(own, ruleTests));
+    if (place === "rules") issues.push(...ruleIssues(own, ruleTests, rulesStep));
     else if (own.length > 0) {
       issues.push({
         id: `scheme-edit:system-id-outside:${place}`,

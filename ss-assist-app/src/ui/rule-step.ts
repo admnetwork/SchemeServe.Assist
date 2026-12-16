@@ -13,19 +13,22 @@ import type { StepOutcome } from "./useConfirm";
 // 1. Read the rule with GET /rules/{id}.
 // 2. Compare each condition of the plan with the record. A test value that has the new value already is skipped. A
 //    test value that is not the value of the proposal stops the step, and Assist writes nothing to that rule.
-// 3. Send one PATCH /rules/{id} with a replace of each changed test value. The index of a condition is its place in the
-//    conditions of the read. The read can hold a deleted condition, so the index counts it too.
-// 4. Read the rule again, and compare each value with the plan and with the first read.
+// 3. Send one PATCH /rules/{id} with a test of the value before and a replace of each changed test value. The index of a
+//    condition is its place in the conditions of the read. The read can hold a deleted condition, so the index counts it
+//    too. Core reads the conditions with no ORDER BY, so the test makes Core refuse the patch, with no write, when
+//    another condition is at the index (client/rules.ts, patchRuleTestValues).
+// 4. Read the rule again, and compare each value with the plan and with the first read. The compare matches the
+//    conditions, the actions, and the parameters by their ids, so a different order is not a difference.
 // A failure stops the step. The message says which rules Assist wrote and which it did not write. Nothing here sends a
 // PATCH twice.
 
 type RuleRecord = Extract<WriteRecord, { kind: "rule" }>;
 
 export const RULE_STEP_TEXT = {
-  done: "Assist changed the test values of the rules. Each rule reads back with the new names.",
+  done: "Assist changed the test values of the rules. Each rule reads back with the new system ids.",
   stopped: "Assist stopped the rules step at the first rule that failed. It did not write the rules after that rule.",
-  written: (ruleId: number) => `Rule ${ruleId}: Assist changed the test values. The rule reads back with the new names.`,
-  skipped: (ruleId: number) => `Rule ${ruleId}: the rule has the new names already, so Assist did not write it.`,
+  written: (ruleId: number) => `Rule ${ruleId}: Assist changed the test values. The rule reads back with the new system ids.`,
+  skipped: (ruleId: number) => `Rule ${ruleId}: the rule has the new system ids already, so Assist did not write it.`,
   notWritten: (ruleId: number) => `Rule ${ruleId}: Assist did not write this rule.`,
   readFailed: (ruleId: number) => `Rule ${ruleId}: Assist could not read the rule from SchemeServe, so it did not write the rule.`,
   missing: (ruleId: number) => `Rule ${ruleId}: the rule does not have each condition of the proposal, so Assist did not write the rule.`,
@@ -34,7 +37,7 @@ export const RULE_STEP_TEXT = {
   refused: (ruleId: number) => `Rule ${ruleId}: SchemeServe refused the change. Assist did not write this rule.`,
   unknown: (ruleId: number) => `Rule ${ruleId}: Assist did not get a clear answer from SchemeServe. SchemeServe may have changed the rule.`,
   readBackFailed: (ruleId: number) => `Rule ${ruleId}: Assist sent the change, but it could not read the rule back. SchemeServe may have changed the rule.`,
-  differs: (ruleId: number) => `Rule ${ruleId}: SchemeServe changed the rule, but the rule does not read back with the new names. Each difference is in the table below.`,
+  differs: (ruleId: number) => `Rule ${ruleId}: SchemeServe changed the rule, but the rule does not read back with the new system ids. Each difference is in the table below.`,
 } as const;
 
 // What occurred to one rule. "stop" ends the step. Its state is "not run" when Assist sent nothing to the rule, "failed"
@@ -64,6 +67,21 @@ async function readRule(api: ApiClient, ruleId: number): Promise<{ rule: Rule; r
   return { rule, raw };
 }
 
+// The rule in a fixed order: the conditions, the actions, and their parameters, each sorted by id. Core reads them with
+// no ORDER BY (RA/DAL/RulesDb.cs:209-229), so two reads can give another order.
+function sorted(rule: Rule): Rule {
+  const byId = <T>(id: (item: T) => number) => (a: T, b: T) => id(a) - id(b);
+  const parameters = <T extends { parameters: Rule["conditions"][number]["parameters"] }>(item: T): T => ({
+    ...item,
+    parameters: [...item.parameters].sort(byId((parameter) => parameter.parameterValueId)),
+  });
+  return {
+    ...rule,
+    conditions: [...rule.conditions].sort(byId((condition) => condition.conditionId)).map(parameters),
+    actions: [...rule.actions].sort(byId((action) => action.actionId)).map(parameters),
+  };
+}
+
 // The rule with the new test values of the plan.
 function withNewValues(rule: Rule, record: RuleRecord): Rule {
   const after = new Map(record.conditions.map((item) => [item.conditionId, item.after]));
@@ -90,7 +108,8 @@ async function writeRule(api: ApiClient, record: RuleRecord): Promise<RuleResult
     if (condition === undefined || index < 0) return { kind: "stop", line: RULE_STEP_TEXT.missing(ruleId), state: "not run" };
     if (condition.testValue === after) continue;
     if (condition.testValue !== before) return { kind: "stop", line: RULE_STEP_TEXT.changed(ruleId), state: "not run" };
-    ops.push({ op: "replace", path: `/conditions/${index}/testValue`, value: after });
+    const path = `/conditions/${index}/testValue`;
+    ops.push({ op: "test", path, value: before }, { op: "replace", path, value: after });
   }
   if (ops.length === 0) return { kind: "skipped" };
 
@@ -110,7 +129,7 @@ async function writeRule(api: ApiClient, record: RuleRecord): Promise<RuleResult
     if (value !== after) rows.push({ field: ruleTestValueKey(ruleId, conditionId), intended: after, readBack: value, matches: false });
   }
   // Each other value of the rule must stay as the first read gave it.
-  if (rows.length === 0 && JSON.stringify(back.rule) !== JSON.stringify(withNewValues(first.rule, record))) {
+  if (rows.length === 0 && JSON.stringify(sorted(back.rule)) !== JSON.stringify(sorted(withNewValues(first.rule, record)))) {
     rows.push({ field: `Rule ${ruleId} / other values`, intended: "no change", readBack: "changed", matches: false });
   }
   if (rows.length > 0) return { kind: "stop", line: RULE_STEP_TEXT.differs(ruleId), state: "failed", rows };

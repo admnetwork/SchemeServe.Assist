@@ -2,7 +2,7 @@ import { buildNameIndex } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
 import type { Rule } from "../rules/types";
 import { modifierNames } from "./one-change";
-import { ruleTestValueField, SUFFIX_NO_CASE, type SystemIdReference } from "./system-id-references";
+import { findSystemIdReferences, ruleTestValueField, SUFFIX_NO_CASE, type OutsideReads, type SystemIdReference } from "./system-id-references";
 
 // The rule test values of a system id change, slice 15 Task 6. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
 // Task 6. Spec: docs/specs/doing/slice-15-system-id-change.md, "References" and "The write".
@@ -110,17 +110,38 @@ function rewrite(value: string, map: NameMap): { value: string; unresolved: stri
 
 // The new test value of each rule condition that the finder found, from the record. before is the set before the
 // changes and after the set after all of them. references are the finder's references for the same old system ids.
-// A test value that Assist cannot change with certainty is a problem.
+// The old system ids that the set after the changes does not have. A swap keeps both names, so the check below cannot
+// see a stale name of a swap. It is a second check after the rewrite, not the only one.
+function goneSystemIds(after: QuestionSet, references: readonly SystemIdReference[]): string[] {
+  const index = buildNameIndex(after);
+  const names = new Set([...index.entries, ...index.addedByCore].map((entry) => caseKey(entry.name)));
+  return [...new Set(references.map((reference) => reference.systemId))].filter((systemId) => !names.has(caseKey(systemId)));
+}
+
+// True when the finder still finds an old system id in the new test value, in the set after the changes.
+function keepsOldSystemId(rule: Rule, conditionId: number, value: string, after: QuestionSet, gone: readonly string[]): boolean {
+  if (gone.length === 0) return false;
+  const condition = rule.conditions.find((item) => item.conditionId === conditionId);
+  if (condition === undefined) return true;
+  const probe: Rule = { ...rule, conditions: [{ ...condition, testValue: value, parameters: [] }], actions: [] };
+  const none = { status: "read", records: [] } as const;
+  const reads: OutsideReads = { rules: { status: "read", records: [probe] }, ratings: none, endorsements: none, emailTemplates: none, documentTemplates: none };
+  return findSystemIdReferences(after, gone, reads).references.length > 0;
+}
+
+// A test value that Assist cannot change with certainty is a problem. So is a new test value in which the finder still
+// finds an old system id that the set after the changes does not have.
 export function planRuleTestValues(before: QuestionSet, after: QuestionSet, rules: readonly Rule[], references: readonly SystemIdReference[]): RuleTestValuePlan {
   const map = systemIdNameMap(before, after);
   const fields = new Set(references.filter((reference) => reference.place === "rules").map((reference) => JSON.stringify([reference.recordId, reference.field])));
   const edits: RuleTestValueEdit[] = [];
   const problems: RuleTestValueProblem[] = [];
+  const gone = goneSystemIds(after, references.filter((reference) => reference.place === "rules"));
   for (const rule of rules) {
     for (const { conditionId, testValue } of rule.conditions) {
       if (!fields.has(JSON.stringify([rule.ruleId, ruleTestValueField(conditionId)]))) continue;
       const result = map === undefined || testValue === null ? undefined : rewrite(testValue, map);
-      if (result === undefined || result.unresolved.length > 0 || result.value === testValue) {
+      if (result === undefined || result.unresolved.length > 0 || result.value === testValue || keepsOldSystemId(rule, conditionId, result.value, after, gone)) {
         problems.push({ ruleId: rule.ruleId, conditionId, text: testValue ?? "" });
         continue;
       }

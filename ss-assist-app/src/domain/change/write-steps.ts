@@ -68,5 +68,5 @@ export function buildWritePlan({ schemeId, renames, ruleEdits }: WritePlanInput)
 
 // The key of a rule test value in the values of a step and in the read-back rows.
 export function ruleTestValueKey(ruleId: number, conditionId: number): string {
-  return `Rule ${ruleId} / condition ${conditionId} / testValue`;
+  return `Rule ${ruleId} / condition ${conditionId} / test value`;
 }
