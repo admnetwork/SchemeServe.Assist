@@ -43,7 +43,7 @@ Slice 11 builds in five phases, in the order of the spec:
 
 - **No new write route.** The endorsement load is a step of its own. It uses the step runner, the pacing, the run lock, and the `Confirm` of slice 7. The Acturis and specification builds give a bundle in memory to the slice 7 import panel.
 - **Pure domain.** `src/domain/build/` holds the endorsement file, the workbook read, the source units, the conventions, the build, coverage, and the bundle write. It makes no network call and passes `node-free.test.ts`.
-- **Conventions are data.** Each convention is a `Convention` record with its source. The build reads the list. A test fails when a convention has no source.
+- **Conventions are data, and they are defaults.** Each convention is a `Convention` record with its source. A test fails when a convention has no source. The build takes a `BuildChoices` value: one choice for each group, and an exception for each question that the person changed. The exception wins. With no choices, the build gives the defaults (Nic, 2026-12-16).
 - **Each built item names its source units.** Coverage reads these records. It never guesses from names.
 - **No new dependency.** The HTML and Markdown converter and the sheet XML reader are our own code. A need for a library is an ask-first item.
 
@@ -69,7 +69,7 @@ Task 9 built origin ──> Task 10 pages, questions, types ──> Task 11 repe
                                 │                       ──> Task 12 long lists
                                 │                       ──> Task 13 triggers + fixed pages
                                 └──> Task 14 coverage <── Tasks 10 to 13
-                                          └──> Task 15 build view + import hand-over
+                                          └──> Task 25 choices view ──> Task 15 build view + import hand-over
                                                                   Checkpoint 3
 Task 16 compare ──> Task 17 compare view
                                                                   Checkpoint 4
@@ -252,9 +252,9 @@ Status: the conventions are merged to `main` on 2026-12-16. The third acceptance
 
 Nic decided on 2026-12-16 to start from the Newsagents question set that is already in `inputs/`, and to export the full bundle later. The bundle is still necessary before a real import at Task 15. It gives the scheme record: the category, the settings, and the insurers.
 
-[Acturis Conventions](../../acturis-conventions.md) holds 29 conventions. 5 of them wait for an answer from Nic, and each one names its open question. The build must not use them before that. The page lists 13 questions for Nic. Question 1 comes before Task 10, because the reference set holds each drop-down as Text and Task 10 gives it options.
+[Acturis Conventions](../../acturis-conventions.md) holds the conventions. Nic answered its 13 open questions on 2026-12-16, so no convention waits for an answer. Nic also decided that the conventions are defaults that the person can change. Task 10 takes the choices as an input, and Task 25 shows them.
 
-**Description:** Nic exports the reference scheme of open question 1 with the slice 7 export, and keeps the bundle in `inputs/`. The agent writes `docs/acturis-conventions.md` from James's answers, in our own words, with one entry for each convention and its source. `src/domain/build/conventions.ts` holds the same list as `Convention` records. Only conventions with a source from James, Ben, or the reference scheme go in. A candidate with no source is an ask-first item.
+**Description:** Nic exports the reference scheme of open question 1 with the slice 7 export, and keeps the bundle in `inputs/`. The agent writes `docs/acturis-conventions.md` from James's answers, in our own words, with one entry for each convention and its source. `src/domain/build/conventions.ts` holds the same list as `Convention` records. Only conventions with a source from James, Nic, Ben, or the reference scheme go in. A candidate with no source is an ask-first item.
 
 **Acceptance criteria:**
 - [x] Each convention that Tasks 10 to 13 use has an entry in the doc and a record with a source.
@@ -289,25 +289,27 @@ Status: done. Merged to `main` on 2026-12-16. A manifest has `source` or `origin
 
 #### Task 10: Pages, questions, and types
 
-**Description:** `buildFromUnits` makes the built set from the units and the conventions. A top part becomes a page, unless a convention sets another split. A question row becomes a question with a form name that is unique, valid, and not reserved. The answer type maps to a control type by the conventions, with Yes/No as Text (open question 6). A drop-down gets its options. Each built item records its source units. Repeated parts, long lists, and triggers are left to Tasks 11 to 13 and show as not built with the reason "next task" until then.
+**Description:** `buildFromUnits` makes the built set from the units, the conventions, and the person's choices. Each section becomes a page, by `page-per-section`. A question row becomes a question with a form name that is unique, valid, and not reserved. The answer type maps to a control type by the choice for the question, then the choice for its group, then the default. Yes/No is Text (open question 6). A short drop-down is Text by default, and gets its options when the person chooses a DropDown. `choices.ts` holds the groups with their options and defaults, so that Task 25 can show them. Tasks 11 to 13 add their own groups. A person can also leave out one question, with a reason. Each built item records its source units. Repeated parts, long lists, and triggers are left to Tasks 11 to 13 and show as not built with the reason "next task" until then.
 
 **Acceptance criteria:**
 - [ ] Every question unit of a part that is not repeated is built, merged, or not built with a reason.
 - [ ] Every form name passes the slice 1 name checks and the reserved names.
-- [ ] The built set passes every fail check of slice 1.
+- [ ] The built set passes every fail check of slice 1, with the defaults and with each other option.
+- [ ] With no choices, the build gives the default of each convention. A choice for one question wins over the choice for its group.
+- [ ] An exception that names an unknown unit, or an option that the question cannot have, is a reported problem. It is never ignored.
 
 **Verification:**
-- [ ] Unit tests for each convention. A fixture test of Property Owners.
+- [ ] Unit tests for each convention and each choice. A fixture test of both workbooks.
 
 **Note from the Task 6 review, also for Tasks 11 and 14:** the workbooks repeat whole blocks with the same part and question text. Examples are the partner-name block of Property Owners and the Money part of Commercial Combined. Key every built item on the unit id. Never merge units by part and question text.
 
 **Dependencies:** Task 8, Task 9.
-**Files likely touched:** `src/domain/build/acturis-build.ts`, `src/domain/build/names.ts`, their tests.
+**Files likely touched:** `src/domain/build/acturis-build.ts`, `src/domain/build/choices.ts`, `src/domain/build/names.ts`, their tests.
 **Estimated scope:** M.
 
 #### Task 11: Repeated parts
 
-**Description:** A part with a repeat limit above 1 becomes a MultiPage with one column for each question, by the answer to open question 4. A nested part flattens into the columns of its parent, with its path in the column text. The build records the repeat limit. The set size is measured and shown.
+**Description:** A part with a repeat limit above 1 becomes a MultiPage with one column for each question, by the answer to open question 4. A nested part flattens into the columns of its parent, with its path in the column text. A nested repeat gets numbered columns for all its instances. The person can choose fewer instances, or a lower row limit, for each repeated part. The build records the repeat limit. The set size is measured and shown.
 
 **Acceptance criteria:**
 - [ ] The premises and commercial occupant parts of Property Owners each have a coverage state for every unit.
@@ -323,7 +325,7 @@ Status: done. Merged to `main` on 2026-12-16. A manifest has `source` or `origin
 
 #### Task 12: Long lists as lookups
 
-**Description:** A Power List becomes a lookup record in the bundle. Its question becomes a drop-down on that lookup. Both follow the answer to open question 3. The slice 7 import creates the lookup, or reuses one of the same exact name. The lookup splits into parts by the slice 7 row limit.
+**Description:** A Power List, or a Drop Down with more than 100 answers, becomes a lookup record in the bundle. The person can choose Text for all long lists, or for one question. Its question becomes a drop-down on that lookup. Both follow the answer to open question 3. The slice 7 import creates the lookup, or reuses one of the same exact name. The lookup splits into parts by the slice 7 row limit.
 
 **Acceptance criteria:**
 - [ ] The Commercial Combined Trade list gives one lookup with 1,782 rows, one for each different answer, and the bundle passes `checkBundle`.
@@ -371,9 +373,29 @@ Status: done. Merged to `main` on 2026-12-16. A manifest has `source` or `origin
 **Files likely touched:** `src/domain/build/coverage.ts`, its test.
 **Estimated scope:** S.
 
+#### Task 25: The choices view
+
+Nic added this task on 2026-12-16. It comes before Task 15.
+
+**Description:** After the read, the build panel shows each choice group with its default, the count of its questions, and the reason for the default. The person can accept all the defaults, or change a group. The person can open a group and change one question, or leave it out with a reason. The built set and the coverage change at once. The view marks each question that differs from its group, and can set it back. The page split is also a choice: the person can put two or more sections on one page. The choices stay in memory only.
+
+**Acceptance criteria:**
+- [ ] The person can go on with every default and no change.
+- [ ] A change of a group does not change a question that has its own choice. The view shows the count of those questions.
+- [ ] Each group shows its count and its reason from the conventions. A group with no question in the workbook does not show.
+- [ ] A choice that makes a check fail shows the failure before the import.
+
+**Verification:**
+- [ ] Component tests with the Property Owners fixture.
+- [ ] Manual check: Nic changes one group and one question, and sees both in the built set.
+
+**Dependencies:** Task 14.
+**Files likely touched:** `src/ui/build/ChoicesView.tsx`, `src/ui/build/BuildPanel.tsx`, their tests.
+**Estimated scope:** M.
+
 #### Task 15: Build view and import hand-over
 
-**Description:** The build panel shows the built set as pages and questions with the slice 1 check results, and the coverage view. The person sets the scheme name and the choices that the conventions leave open. Examples are the page split and how a long list is held. Then "Import as a new scheme" opens the slice 7 import panel with the built bundle in memory. "Download bundle" saves it as a zip with `summary.md`.
+**Description:** The build panel shows the built set as pages and questions with the slice 1 check results, and the coverage view. The person sets the scheme name. The choices come from Task 25. Then "Import as a new scheme" opens the slice 7 import panel with the built bundle in memory. "Download bundle" saves it as a zip with `summary.md`.
 
 **Acceptance criteria:**
 - [ ] A fail check or a failed unit disables "Import as a new scheme", with the reason.
@@ -386,7 +408,7 @@ Status: done. Merged to `main` on 2026-12-16. A manifest has `source` or `origin
 
 **Note from the Task 9 review:** give each build a new `bundleId` from `crypto.randomUUID()`. The problem texts of a damaged bundle say "Export the scheme again." Change that text for a built bundle.
 
-**Dependencies:** Task 14.
+**Dependencies:** Task 14, Task 25.
 **Files likely touched:** `src/ui/build/BuildPanel.tsx`, `src/ui/build/CoverageView.tsx`, `src/ui/bundle/ImportPanel.tsx`, `src/ui/bundle/useImport.ts`, their tests.
 **Estimated scope:** M.
 

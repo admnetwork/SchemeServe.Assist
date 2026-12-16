@@ -50,7 +50,7 @@ A client can bring about 100 endorsements, and the load by hand takes 2 to 3 day
 Slice 11 builds a new scheme from a source, and accounts for every unit of the source:
 
 1. **Endorsement load.** Assist loads endorsements in bulk from an endorsement file. The file uses the endorsement format of the slice 7 bundle, in a form that a person can read and edit. A reader of client sources comes later and writes the same file.
-2. **Acturis import.** Code reads the workbook and builds the question set by fixed conventions. No model.
+2. **Acturis import.** Code reads the workbook and builds the question set by conventions. The conventions are defaults that the person can change. No model.
 3. **Specification build.** A model plans the pages from the section titles, then builds one page in each call.
 
 The Acturis import and the specification build give a slice 7 bundle. The slice 7 import maps it, shows the proposal, and writes a new scheme after one `Confirm`.
@@ -80,7 +80,7 @@ User stories, phase 3, Acturis build:
 
 12. Assist builds the question set by the Acturis conventions. Each convention names its source.
 13. I see the built set as pages and questions, with the check results of slice 1, and the coverage of every workbook row.
-14. I can change a choice that the conventions leave open, such as the scheme name, the page split, or how a long list is held.
+14. Each choice has a default, and I can accept them all. I can also change a choice for a group of questions, or for one question, before the import. I see the count and the reason of each group, and the built set changes at once. [Defaults and choices](../../acturis-conventions.md#defaults-and-choices) lists the groups.
 15. I choose "Import as a new scheme". The slice 7 import panel opens with the built bundle. I map insurers, review the proposal, and `Confirm`.
 16. Assist writes the new scheme on dev, labs, or beta, reads it back, and shows the result.
 
@@ -110,6 +110,7 @@ Nic's answers of 2026-12-03:
 | Phase order | Nic, 2026-12-03: the endorsement load comes first, as phase 1. James named endorsements as one of his two largest costs in a new build. It does not depend on the Acturis read. It reuses the slice 7 endorsement format and the slice 7 create, with no model. So it gives James a feature on dev soonest. |
 | Endorsement format | Nic, 2026-12-03: start from the endorsement format of the slice 7 export and import. Make it readable by a person. Make it ready for a later update from natural language. The shape of a client source is not known: it can be one document or an email chain. Do not design a reader for one source shape now. |
 | Build from nothing | James said on 2026-12-03 that he wants a build of a new scheme from nothing. |
+| Choices | Nic, 2026-12-16: the conventions are defaults, not fixed rules. The person can change a group of questions or one question. A default in doubt accepts whatever Acturis sends. This goes further than the version that James signed. |
 | Sign-off | James agreed on 2026-12-03 to sign off [his version](slice-11-build-from-specification-james.md) of this spec. |
 
 ## Changes to the slice order
@@ -167,7 +168,7 @@ Source file ──▶ Read (browser) ──▶ Source units ──▶ Build ─�
 ```
 
 1. **Read.** Code turns the source into source units. For a workbook, a unit is one question row with its answers and triggers. For a specification, a unit is one section.
-2. **Build.** For a workbook, code applies the conventions. For a specification, the model proposes operations for one page, and code applies them with the slice 2 pipeline. Each built item records the source units that it came from.
+2. **Build.** For a workbook, code applies the conventions and the person's choices. For a specification, the model proposes operations for one page, and code applies them with the slice 2 pipeline. Each built item records the source units that it came from.
 3. **Check.** The slice 1 checks run on the built set. A fail check blocks the import.
 4. **Coverage.** Code checks that every source unit is built, or is listed as not built with a reason.
 5. **Bundle.** Code writes the built set as a slice 7 bundle, with `summary.md`.
@@ -298,10 +299,10 @@ The layout of [the brief](../../rewrite-brief.md#where-the-code-runs):
 
 Follow [Coding Standards](../../coding-standards.md).
 
-- A convention is data with its source, not a branch in code:
+- A convention is data with its source. It gives a default, and the build takes the person's choices as an input:
 
 ```ts
-// One Acturis convention. `source` names James, Ben, or a reference scheme, never "the experiment".
+// One Acturis convention. `source` names James, Nic, Ben, or a reference scheme, never "the experiment".
 export type Convention = {
   id: string;
   rule: string;
@@ -321,7 +322,7 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
 
 | Level | What it covers |
 |---|---|
-| Unit | The sheet read: nesting, repeats, types, follows, a missing type, a row with no question. Each convention. Coverage totals. The compare measures. The `origin` of the manifest. |
+| Unit | The sheet read: nesting, repeats, types, follows, a missing type, a row with no question. Each convention. Each choice, for a group and for one question. Coverage totals. The compare measures. The `origin` of the manifest. |
 | Fixture | Both Acturis workbooks: read every row, build the set, and check that every row has a coverage state and the totals match the row counts. The built set passes every fail check. |
 | Import | A built bundle passes `checkBundle` and the slice 7 import plan, with a fake `fetch`. |
 | Worker | The plan and page routes run with the fake AI. A bad reply, a time-out, and an operation that does not apply each give a failed page. |
@@ -339,7 +340,7 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
   - Keep the workbook and the specification in the browser, except one section for each phase 5 call.
 - Ask first:
   - A new dependency, such as an XML or spreadsheet library.
-  - A convention with no source from James, Ben, or a reference scheme.
+  - A convention with no source from James, Nic, Ben, or a reference scheme.
   - A change to the bundle format beyond the `origin` field.
   - An effort or model other than GLM 5.3 at its default for phase 5.
 - Never:
@@ -354,7 +355,7 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
 1. Phase 1: Nic exports the endorsements of a scheme, reads the file, and loads it into a new scheme on dev. Each row shows the identifier and the title. After `Confirm`, the read-back matches each identifier, title, type, and body.
 2. Phase 2: both workbooks read with every row in a source unit or a failed unit with a reason. The counts match the sheets: 190 and 3,402 rows for Property Owners, 338 and 29,199 for Commercial Combined.
 3. Phase 3: the Property Owners build has a coverage state for every unit, and no failed unit. The built set passes every fail check.
-4. Phase 3: Nic imports the Property Owners build on dev as a new scheme. The read-back matches the bundle.
+4. Phase 3: the person can accept every default, or change a group or one question, and sees the result before the import. Nic imports the Property Owners build on dev as a new scheme. The read-back matches the bundle.
 5. Phase 4: the compare of a built bundle with a reference bundle shows found, same type, and exact for every reference question. It also shows the extras of each side.
 6. Phase 5: E4 exists with an offline-tested scorer. A GLM 5.3 run keeps more than 42 of 76 questions. Nic sets the gate number.
 7. Phase 5: a specification build shows coverage for every section. A page that fails stays marked until it is run again or marked not built.

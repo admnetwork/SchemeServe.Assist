@@ -5,17 +5,21 @@
 //
 // A source starts with one of these:
 // - "James": James's own answer, or an answer of Nic that James's sign-off accepts.
+// - "Nic": Nic's answer to an open question of the doc.
 // - "Ben": an answer from Ben.
 // - "Newsagents reference scheme": a pattern that Assist read from the question set export of 2026-12-04. James did not
 //   confirm these patterns one by one. "Workbook questions" in a source are the questions of the two fixture workbooks
 //   whose text also occurs in the set. Equal text does not prove that Acturis gives both products the same type.
 // A convention with no such source does not go in this list. Ask Nic.
+//
+// The conventions are defaults. The person can change a choice for a group of questions or for one question before the
+// import (Nic, 2026-12-16). The doc lists the choices.
 
 export type Convention = {
   id: string;
   rule: string;
   source: string;
-  // Set on a convention that is not confirmed: the number of its question under "Open questions" in
+  // Set on a convention that is not confirmed: the number of its question in
   // docs/acturis-conventions.md. The build must not use the convention until Nic answers.
   openQuestion?: number;
 };
@@ -68,10 +72,24 @@ export const CONVENTIONS = [
   },
   {
     id: "nested-repeat-numbered",
-    rule: "A repeated part inside a repeated part adds one set of columns for each instance. The instance number ends the form name.",
+    rule: "A repeated part inside a repeated part adds one set of columns for each instance. The instance number ends the form name. The default is all the instances of the workbook.",
     source:
-      "Newsagents reference scheme: 5 of 5 nested repeats. James's accepted answer to question 4 conflicts: it names the commercial occupants of each premises, and it chooses a table in place of numbered copies.",
-    openQuestion: 6,
+      "Nic, 2026-12-16: SchemeServe cannot hold a table inside a MultiPage. The reference scheme agrees, with 5 of 5 nested repeats.",
+  },
+  {
+    id: "multipage-row-limit",
+    rule: "The row limit of a MultiPage is the repeat limit of the part in the workbook.",
+    source: "Nic, 2026-12-16.",
+  },
+  {
+    id: "repeated-block-numbered",
+    rule: "Build each copy of a block that the workbook repeats with the same text. A number ends the repeated name.",
+    source: "Nic, 2026-12-16.",
+  },
+  {
+    id: "row-without-question",
+    rule: 'A row with no question and no type is not built, with the reason "the row has no question".',
+    source: "Nic, 2026-12-16.",
   },
   {
     id: "form-name-style",
@@ -86,6 +104,11 @@ export const CONVENTIONS = [
       "Newsagents reference scheme: 62 of 64 questions and 1,365 of 1,386 columns. The 23 others hold the Acturis value of a question.",
   },
   {
+    id: "form-name-length",
+    rule: "A form name keeps whole words up to 60 characters. If two names are the same, a number ends the second one.",
+    source: "Nic, 2026-12-16.",
+  },
+  {
     id: "question-text",
     rule: "The text is the question text of the workbook. A column of a nested part also names its part when the text alone does not identify it.",
     source:
@@ -97,6 +120,11 @@ export const CONVENTIONS = [
     source: "Newsagents reference scheme: 0 of 64 questions and 0 of 1,426 columns on the Acturis pages are required.",
   },
   {
+    id: "no-value-copy",
+    rule: "A question gets no second Text for the Acturis value.",
+    source: "Nic, 2026-12-16.",
+  },
+  {
     id: "type-text",
     rule: "Text becomes Text.",
     source:
@@ -104,10 +132,24 @@ export const CONVENTIONS = [
   },
   {
     id: "type-drop-down",
-    rule: "Drop Down becomes a Text question with no options.",
+    rule: "Drop Down becomes a Text question with no options. A list of more than 100 answers follows long-drop-down-lookup.",
     source:
-      "Newsagents reference scheme: 26 of 26 workbook questions, without the Yes/No rows. They are 18 different questions without the numbered copies. No Acturis page has a DropDown.",
-    openQuestion: 1,
+      "Nic, 2026-12-16: Acturis is the master of these values, and the underwriters only read them. The reference scheme agrees, with 26 of 26 workbook questions.",
+  },
+  {
+    id: "long-drop-down-lookup",
+    rule: "A Drop Down with more than 100 answers is held as a lookup, as a Power List is.",
+    source: "Nic, 2026-12-16.",
+  },
+  {
+    id: "lookup-shape",
+    rule: "Make one lookup for each different list. Its name has the product and the question. It has one column, for the answer.",
+    source: "Nic, 2026-12-16.",
+  },
+  {
+    id: "type-dynamic",
+    rule: "Dynamic - Drop Down and Dynamic - Multi Ans become Text.",
+    source: "Nic, 2026-12-16.",
   },
   {
     id: "type-currency",
@@ -116,9 +158,9 @@ export const CONVENTIONS = [
   },
   {
     id: "type-currency-question",
-    rule: "Currency 0.dp outside a MultiPage becomes Money.",
-    source: "Newsagents reference scheme: weak. Only 2 of 12 amount questions are Money. The other 10 are Text, against this rule.",
-    openQuestion: 13,
+    rule: "Currency 0.dp outside a MultiPage becomes Text.",
+    source:
+      "Nic, 2026-12-16: Text cannot refuse a value that Acturis sends. In the reference scheme, 10 of 12 amount questions are Text.",
   },
   {
     id: "type-number",
@@ -127,15 +169,20 @@ export const CONVENTIONS = [
   },
   {
     id: "type-number-question",
-    rule: "Number 0.dp outside a MultiPage becomes Number.",
-    source: "Newsagents reference scheme: weak. Only 1 of 7 count questions is a Number. The other 6 are Text, against this rule.",
-    openQuestion: 13,
+    rule: "Number 0.dp outside a MultiPage becomes Text.",
+    source:
+      "Nic, 2026-12-16: Text cannot refuse a value that Acturis sends. In the reference scheme, 6 of 7 count questions are Text.",
   },
   {
     id: "type-percentage",
     rule: "Percentage 2.dp in a MultiPage becomes Percentage.",
     source:
       "Newsagents reference scheme: 5 of 6 percentage columns. The 7 of 7 workbook questions are numbered copies of 3 questions.",
+  },
+  {
+    id: "type-percentage-question",
+    rule: "Percentage 2.dp outside a MultiPage becomes Text.",
+    source: "Nic, 2026-12-16: Text cannot refuse a value that Acturis sends.",
   },
   {
     id: "type-address",
@@ -161,8 +208,8 @@ export const CONVENTIONS = [
   {
     id: "multiple-answers-hidden",
     rule: "Each CheckBox of a Multiple Answers question is off for new business, adjustment, and renewal.",
-    source: "Newsagents reference scheme: 81 of 81 CheckBoxes. All the other Acturis questions are on for the three.",
-    openQuestion: 12,
+    source:
+      "Nic, 2026-12-16: build them as in the reference scheme, where 81 of 81 CheckBoxes are off. The reason is not proved.",
   },
   {
     id: "fixed-page-list",
@@ -180,11 +227,16 @@ export const CONVENTIONS = [
     rule: "Copy the risk groups of the reference scheme with the fixed pages.",
     source: "Newsagents reference scheme: 30 of the 92 questions on the fixed pages name 12 of its 13 risk groups.",
   },
+  {
+    id: "product-columns-not-copied",
+    rule: "Do not copy the product columns and the charges of the premises MultiPage of the reference scheme. The build view names them as not copied.",
+    source: "Nic, 2026-12-16.",
+  },
 ] as const satisfies readonly Convention[];
 
 export type ConventionId = (typeof CONVENTIONS)[number]["id"];
 
-const PERMITTED_SOURCE = /^(James|Ben|Newsagents reference scheme)\b/;
+const PERMITTED_SOURCE = /^(James|Nic|Ben|Newsagents reference scheme)\b/;
 
 // The faults of a list of conventions, as fixed text with the id. An empty list means that each record has an id that
 // occurs once, a rule, and a permitted source.
@@ -199,7 +251,7 @@ export function conventionProblems(conventions: readonly Convention[]): string[]
     if (source.trim() === "") problems.push(`${id}: the source is empty.`);
     else if (/experiment/i.test(source)) problems.push(`${id}: the experiment is not a source.`);
     else if (!PERMITTED_SOURCE.test(source)) {
-      problems.push(`${id}: the source does not start with James, Ben, or the Newsagents reference scheme.`);
+      problems.push(`${id}: the source does not start with James, Nic, Ben, or the Newsagents reference scheme.`);
     }
   }
   return problems;

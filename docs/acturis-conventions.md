@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: "Acturis Conventions"
-description: The named conventions of the Acturis build, each with its source and the strength of its evidence. It also lists the open questions for Nic.
+description: The named conventions of the Acturis build, each with its source and the strength of its evidence. They are defaults that the person can change. It also lists the questions that Nic answered.
 tags: [reference, standards, slice-11, acturis]
 timestamp: 2026-12-16T00:00:00Z
 ---
@@ -9,6 +9,7 @@ timestamp: 2026-12-16T00:00:00Z
 # Acturis Conventions
 
 - [How to read this page](#how-to-read-this-page)
+- [Defaults and choices](#defaults-and-choices)
 - [What James answered or accepted](#what-james-answered-or-accepted)
 - [Pages and repeated parts](#pages-and-repeated-parts)
 - [Names, text, and flags](#names-text-and-flags)
@@ -16,7 +17,7 @@ timestamp: 2026-12-16T00:00:00Z
 - [Fixed pages](#fixed-pages)
 - [Where James and the reference set differ](#where-james-and-the-reference-set-differ)
 - [Facts about the workbooks](#facts-about-the-workbooks)
-- [Open questions](#open-questions)
+- [Answered questions](#answered-questions)
 
 ## How to read this page
 
@@ -26,18 +27,44 @@ Each heading below is the id of a record in `ss-assist-app/src/domain/build/conv
 A convention has one of these sources:
 
 - **James.** On 2026-12-16, James signed off [his version of the spec](specs/doing/slice-11-build-from-specification-james.md), as Nic reported. Questions 2 and 3 have his own answers. His sign-off accepts Nic's answers to questions 1 and 4 to 7.
+- **Nic.** Nic answered the open questions of this page on 2026-12-16. See [Answered questions](#answered-questions).
 - **Ben.** No convention has this source yet.
 - **The reference scheme.** Assist read the pattern from the Newsagents question set, exported on 2026-12-04. James did not confirm these patterns one by one.
 
 James's answer wins where it differs from the reference set.
 
-An entry with the line "Not confirmed" waits for an answer from Nic. Its record has the number of the question in `openQuestion`. The build must not use such a record until Nic answers.
+An entry with the line "Not confirmed" waits for an answer from Nic. Its record has the number of the question in `openQuestion`. The build must not use such a record until Nic answers. No entry has this line now.
 
 The reference set has 17 pages. 9 hold the questions of Acturis, and this page calls them the Acturis pages. They hold 64 questions and 3 MultiPages with 1,426 columns. 40 of those columns are product columns that Acturis does not ask, so 1,386 remain. The other 8 pages are fixed pages.
 
 The workbook of the Newsagents product is not available. So the evidence for an answer type comes from two places. "Workbook questions" are the questions of the two fixture workbooks whose text also occurs in the set. The other counts come from the words of the question, such as "sum insured". In counts of columns for an answer type, numbered copies count once. In counts of workbook questions, each numbered copy counts, unless the entry says otherwise.
 
 Equal text does not prove that Acturis gives the question the same type in both products. Trade is an example in the fixtures: it is a Drop Down in Property Owners and a Power List in Commercial Combined.
+
+## Defaults and choices
+
+Nic decided on 2026-12-16 that the conventions are defaults. The person who builds the scheme can change a choice for a group of questions, or for one question, before the import. The choice for one question wins over the choice for its group.
+
+When a default is in doubt, it accepts whatever Acturis sends and loses no data. A person can make it stricter later.
+
+| Group | Default | Other options |
+|---|---|---|
+| Short drop-downs | Text | DropDown with options |
+| Currency outside a MultiPage | Text | Money |
+| Number outside a MultiPage | Text | Number |
+| Percentage outside a MultiPage | Text | Percentage |
+| Currency, Number, and Percentage in a MultiPage | Money, Number, and Percentage | Text |
+| Multiple Answers | CheckBoxes, off for new business, adjustment, and renewal | CheckBoxes that are on, or one Text |
+| Instances of a nested repeat | All the instances of the workbook | A smaller number |
+| Row limit of a MultiPage | The limit of the workbook | A smaller number |
+| Long lists | Lookup | Text |
+| Page split | One page for each section | Two or more sections on one page |
+
+These parts are not choices, because they are SchemeServe limits or safety rules:
+
+- Each form name is unique, valid, and not reserved.
+- No table is inside a MultiPage.
+- Each row of the workbook has a coverage state.
 
 ## What James answered or accepted
 
@@ -63,7 +90,7 @@ Equal text does not prove that Acturis gives the question the same type in both 
 - Rule: The outermost part with a repeat limit above 1 becomes a MultiPage with one column for each question.
 - Source: James's sign-off accepts Nic's answer to question 4.
 - Evidence in the set: it agrees. The set has 3 MultiPages: the premises and two kinds of personal accident.
-- Limit: question 4 also names a repeat inside a repeat, the commercial occupants of each premises. See `nested-repeat-numbered`.
+- Limit: question 4 in James's version also names a repeat inside a repeat, the commercial occupants of each premises. See `nested-repeat-numbered`.
 
 ### `fixed-pages-copied`
 
@@ -103,12 +130,30 @@ Equal text does not prove that Acturis gives the question the same type in both 
 
 ### `nested-repeat-numbered`
 
-- Rule: A repeated part inside a repeated part adds one set of columns for each instance. The instance number ends the form name.
-- Source: Newsagents reference scheme.
-- Evidence: 5 of 5 nested repeats, with 3, 7, 10, 25, and 99 instances. In 3 of the 5, the column text also starts with the number, such as "1. ".
-- Conflict: question 4 in James's version names up to 280 premises, each with up to 20 commercial occupants. It asks for a table or numbered copies, and the accepted answer is the table. This rule uses numbered copies for those occupants. No MultiPage in the set is inside another one, so the set shows no table for them.
-- Not confirmed: Nic must answer [question 6](#open-questions).
+- Rule: A repeated part inside a repeated part adds one set of columns for each instance. The instance number ends the form name. The default is all the instances of the workbook.
+- Source: Nic, 2026-12-16.
+- Evidence in the set: it agrees. 5 of 5 nested repeats, with 3, 7, 10, 25, and 99 instances. In 3 of the 5, the column text also starts with the number, such as "1. ".
+- James's version: question 4 names up to 280 premises, each with up to 20 commercial occupants. It asks for a table or numbered copies, and the accepted answer is the table. This rule uses numbered copies for those occupants. No MultiPage in the set is inside another one, so the set shows no table for them. Nic confirmed the numbered columns, because SchemeServe cannot hold a table inside a MultiPage.
 - Cases: content items, commercial occupants, and residential occupants in Property Owners. Target stock items, licences, and entertainment activities in Commercial Combined.
+
+### `multipage-row-limit`
+
+- Rule: The row limit of a MultiPage is the repeat limit of the part in the workbook.
+- Source: Nic, 2026-12-16.
+- Evidence in the set: it differs. All 3 MultiPages have 10, which is also the default of the Mono editor.
+- Cases: 280 premises in Property Owners and 30 in Commercial Combined. The editor and Core both accept these limits.
+
+### `repeated-block-numbered`
+
+- Rule: Build each copy of a block that the workbook repeats with the same text. A number ends the repeated name.
+- Source: Nic, 2026-12-16.
+- Cases: the partner names in Property Owners. The Money and Legal Expenses parts in Commercial Combined.
+
+### `row-without-question`
+
+- Rule: A row with no question and no type is not built, with the reason "the row has no question".
+- Source: Nic, 2026-12-16.
+- Cases: 1 row in Property Owners and 4 in Commercial Combined.
 
 ## Names, text, and flags
 
@@ -125,6 +170,12 @@ Equal text does not prove that Acturis gives the question the same type in both 
 - Evidence: 62 of 64 questions and 1,365 of 1,386 columns. The 23 others hold the Acturis value of a question.
 - Cases: "Sum insured" and "Excess" occur in many parts of both workbooks. The prefix keeps the names different.
 
+### `form-name-length`
+
+- Rule: A form name keeps whole words up to 60 characters. If two names are the same, a number ends the second one.
+- Source: Nic, 2026-12-16.
+- Evidence in the set: the longest name has 57 characters. The question texts of the workbooks have up to 193.
+
 ### `question-text`
 
 - Rule: The text is the question text of the workbook. A column of a nested part also names its part when the text alone does not identify it.
@@ -137,6 +188,12 @@ Equal text does not prove that Acturis gives the question the same type in both 
 - Source: Newsagents reference scheme.
 - Evidence: 0 of 64 questions and 0 of 1,426 columns are required. The workbook gives a minimum for each part, and none for a question.
 
+### `no-value-copy`
+
+- Rule: A question gets no second Text for the Acturis value.
+- Source: Nic, 2026-12-16.
+- Evidence in the set: it differs. The set has 23 such questions, such as `Trade` beside `PremisesTrade`. The workbook does not mark which questions need one.
+
 ## Answer types
 
 ### `type-text`
@@ -147,11 +204,31 @@ Equal text does not prove that Acturis gives the question the same type in both 
 
 ### `type-drop-down`
 
-- Rule: Drop Down becomes a Text question with no options.
-- Source: Newsagents reference scheme.
-- Evidence: 26 of 26 workbook questions. This count excludes the Yes/No rows, which `yes-no-text` covers. Without the numbered copies, the 26 are 18 different questions. No Acturis page has a DropDown, and no question there that Acturis asks has options.
-- Conflict: Task 10 of the plan says "A drop-down gets its options". James's answers do not cover a short drop-down.
-- Not confirmed: Nic must answer [question 1](#open-questions) before Task 10.
+- Rule: Drop Down becomes a Text question with no options. A list of more than 100 answers follows `long-drop-down-lookup`.
+- Source: Nic, 2026-12-16.
+- Reason: Acturis is the master of these values, and the underwriters only read them.
+- Evidence in the set: it agrees. 26 of 26 workbook questions. This count excludes the Yes/No rows, which `yes-no-text` covers. Without the numbered copies, the 26 are 18 different questions. No Acturis page has a DropDown, and no question there that Acturis asks has options.
+- Cases: 59 questions in Property Owners and 48 in Commercial Combined.
+
+### `long-drop-down-lookup`
+
+- Rule: A Drop Down with more than 100 answers is held as a lookup, as a Power List is.
+- Source: Nic, 2026-12-16.
+- Limit: Nic agreed to a lookup for a very long list. The number 100 is from the fixtures: the longest other Drop Down has 41 answers, and the shortest Power List has 417.
+- Cases: the previous commercial occupant type in Property Owners, with 975 answers.
+
+### `lookup-shape`
+
+- Rule: Make one lookup for each different list. Its name has the product and the question. It has one column, for the answer.
+- Source: Nic, 2026-12-16.
+- Cases: 5 different Power Lists in the two workbooks.
+
+### `type-dynamic`
+
+- Rule: Dynamic - Drop Down and Dynamic - Multi Ans become Text.
+- Source: Nic, 2026-12-16.
+- Reason: Acturis makes these answers from other answers.
+- Cases: 4 Dynamic - Drop Down and 1 Dynamic - Multi Ans in Commercial Combined.
 
 ### `type-currency`
 
@@ -161,10 +238,11 @@ Equal text does not prove that Acturis gives the question the same type in both 
 
 ### `type-currency-question`
 
-- Rule: Currency 0.dp outside a MultiPage becomes Money.
-- Source: Newsagents reference scheme.
-- Evidence: weak. Only 2 of 12 amount questions are Money. The other 10 are Text, against this rule. They are on the liability, glass, transit, fidelity, and legal pages, which hold all their 22 questions as Text.
-- Not confirmed: Nic must answer [question 13](#open-questions).
+- Rule: Currency 0.dp outside a MultiPage becomes Text.
+- Source: Nic, 2026-12-16.
+- Reason: the earlier scheme used Text because a Money question could refuse a value that Acturis sends. Nic said that this was the safer choice, and possibly not the best one. A later change in bulk to Money or Number is possible after real cases show what Acturis sends.
+- Evidence in the set: 10 of 12 amount questions are Text. The other 2 are Money. They are on the liability, glass, transit, fidelity, and legal pages, which hold all their 22 questions as Text.
+- Cases: 5 questions in Property Owners and 54 in Commercial Combined.
 
 ### `type-number`
 
@@ -174,17 +252,25 @@ Equal text does not prove that Acturis gives the question the same type in both 
 
 ### `type-number-question`
 
-- Rule: Number 0.dp outside a MultiPage becomes Number.
-- Source: Newsagents reference scheme.
-- Evidence: weak. Only 1 of 7 count questions is a Number. The other 6 are Text, against this rule.
-- Not confirmed: Nic must answer [question 13](#open-questions).
+- Rule: Number 0.dp outside a MultiPage becomes Text.
+- Source: Nic, 2026-12-16.
+- Reason: the same as for `type-currency-question`.
+- Evidence in the set: 6 of 7 count questions are Text. The other one is a Number.
+- Cases: 3 questions in Commercial Combined.
 
 ### `type-percentage`
 
 - Rule: Percentage 2.dp in a MultiPage becomes Percentage.
 - Source: Newsagents reference scheme.
 - Evidence: 5 of 6 percentage columns. 7 of 7 workbook questions agree, but they are numbered copies of only 3 questions.
-- Limit: no Acturis page has a percentage question outside a MultiPage, so that case has no convention. See [question 13](#open-questions).
+
+### `type-percentage-question`
+
+- Rule: Percentage 2.dp outside a MultiPage becomes Text.
+- Source: Nic, 2026-12-16.
+- Reason: the same as for `type-currency-question`.
+- Evidence in the set: none. No Acturis page has a percentage question outside a MultiPage.
+- Cases: 4 questions in Commercial Combined, all in Products Liability.
 
 ### `type-address`
 
@@ -214,10 +300,10 @@ Equal text does not prove that Acturis gives the question the same type in both 
 ### `multiple-answers-hidden`
 
 - Rule: Each CheckBox of a Multiple Answers question is off for new business, adjustment, and renewal.
-- Source: Newsagents reference scheme.
-- Evidence: 81 of 81 CheckBoxes. All the other questions and columns of the Acturis pages are on for the three.
-- Limit: the set does not show the reason. The underwriter does not see these answers on a quote.
-- Not confirmed: Nic must answer [question 12](#open-questions).
+- Source: Nic, 2026-12-16.
+- Evidence in the set: it agrees. 81 of 81 CheckBoxes. All the other questions and columns of the Acturis pages are on for the three.
+- Limit: the reason is not proved. Nic suspects that the rating file or the rules use these answers by reference. The underwriter does not see them on a quote.
+- Cases: 11 questions in Property Owners and 19 in Commercial Combined.
 
 ## Fixed pages
 
@@ -254,12 +340,18 @@ Many of these questions are for the covers of the Newsagents product. A Property
 - Source: Newsagents reference scheme.
 - Evidence: 30 of the 92 questions name 12 of the 13 risk groups. A set with no main risk group also fails slice 1.
 
+### `product-columns-not-copied`
+
+- Rule: Do not copy the product columns and the charges of the premises MultiPage of the reference scheme. The build view names them as not copied.
+- Source: Nic, 2026-12-16.
+- Cases: 40 columns that hold excesses, requested sums insured, and calculations. 16 charges, all on the risk group Property Damage.
+
 ## Where James and the reference set differ
 
 | Subject | James | Reference set | Build |
 |---|---|---|---|
 | Long lists | A lookup | Trade and Occupancy are two Text columns each: the description and the Acturis value. The previous insurer and the safe model are Text with no value. The set has no lookup. | A lookup |
-| Repeated parts | A table with one column for each question. The question names the commercial occupants inside the premises. | One column for each question, but a nested repeat has numbered copies of its columns | A table for the outermost repeated part. The nested repeat waits for question 6. |
+| Repeated parts | A table with one column for each question. The question names the commercial occupants inside the premises. | One column for each question, but a nested repeat has numbered copies of its columns | A table for the outermost repeated part. A nested repeat gets numbered columns, as Nic confirmed. |
 
 The set agrees with James's answers on triggers and fixed pages.
 
@@ -270,24 +362,24 @@ The set agrees with James's answers on triggers and fixed pages.
 - Property Owners has 2 Power Lists: the previous insurer with 418 answers, and the commercial occupant type with 975.
 - The premises MultiPage of Property Owners gets 206 columns with one instance of each nested repeat. It gets 370 columns with all the instances of the workbook. The premises MultiPage of the reference set has 1,410 columns.
 
-## Open questions
+## Answered questions
 
-These subjects have no convention, or have a convention that is not confirmed. The build must not add or use a rule for one until Nic answers.
+Nic answered these questions on 2026-12-16. For questions 2, 4, 8, 9, and 11, Nic accepted the proposed default with no discussion. No question is open now. A new question gets the next number, and its convention gets a "Not confirmed" line.
 
-| # | Question | Workbook case | Proposed default |
+| # | Question | Answer | Convention |
 |---|---|---|---|
-| 1 | Does a short Drop Down become Text, as in the set, or a DropDown with options, as in Task 10? | 59 questions in Property Owners and 48 in Commercial Combined | Text, as in the set |
-| 2 | Is a Drop Down with a very long list a lookup? | The previous commercial occupant type has 975 answers | A lookup, as for a Power List |
-| 3 | What does a dynamic type become? Acturis makes its answers from other answers. | 4 Dynamic - Drop Down and 1 Dynamic - Multi Ans in Commercial Combined | Text |
-| 4 | What happens to a row with no question and no type? | 1 row in Property Owners and 4 in Commercial Combined | Not built, with the reason "the row has no question" |
-| 5 | What is the row limit of a MultiPage? All 3 in the set have 10, which is also the default of the Mono editor. | 280 premises in Property Owners and 30 in Commercial Combined | The limit of the workbook, such as 280 premises. The editor and Core both accept it. |
-| 6 | Are nested repeats numbered columns? How many instances does each one get? | 20 commercial and 20 residential occupants for each premises | Numbered columns, because no MultiPage in the set is inside another one. All the instances of the workbook. |
-| 7 | What happens to a block that the workbook repeats with the same text? | The partner names in Property Owners. The Money and Legal Expenses parts in Commercial Combined. | Build each copy, with a number at the end of the repeated name |
-| 8 | How does the build shorten a long form name? | Question texts of up to 193 characters. The longest name in the set has 57. | Keep whole words up to 60 characters, then add a number if two names are the same |
-| 9 | What are the name and the columns of a lookup? | 5 different Power Lists in the two workbooks | One lookup for each different list, with the product and the question in its name, and one column for the answer |
-| 10 | Does a question also get a Text for the Acturis value? The set has 23, such as `Trade` beside `PremisesTrade`. | The workbook does not mark which questions need one | No |
-| 11 | Does the build copy the 40 product columns and the 16 charges of the premises MultiPage? The columns hold excesses, requested sums insured, and calculations. All the charges are on the risk group Property Damage. | The premises of both workbooks | No. The build view names the columns and the charges as not copied. |
-| 12 | Are the CheckBoxes of a Multiple Answers question off for new business, adjustment, and renewal, as in the set? | 11 questions in Property Owners and 19 in Commercial Combined | Off, as in the set |
-| 13 | Do Currency, Number, and Percentage questions outside a MultiPage become Money, Number, and Percentage, or Text? In the set, most amount and count questions are Text. The set gives no evidence for Percentage. | Currency: 5 questions in Property Owners and 54 in Commercial Combined. Number: 0 and 3. Percentage: 0 and 4, all in Products Liability. | Money, Number, and Percentage |
+| 1 | What does a short Drop Down become? | Text. Acturis is the master of these values, and the underwriters only read them. | `type-drop-down` |
+| 2 | Is a Drop Down with a very long list a lookup? | Yes, as for a Power List | `long-drop-down-lookup` |
+| 3 | What does a dynamic type become? | Text | `type-dynamic` |
+| 4 | What happens to a row with no question and no type? | Not built, with the reason "the row has no question" | `row-without-question` |
+| 5 | What is the row limit of a MultiPage? | The limit of the workbook, such as 280 premises | `multipage-row-limit` |
+| 6 | Are nested repeats numbered columns? How many instances? | Numbered columns, with all the instances of the workbook. A table inside a MultiPage is on the SchemeServe roadmap elsewhere. | `nested-repeat-numbered` |
+| 7 | What happens to a block that the workbook repeats with the same text? | Build each copy, with a number | `repeated-block-numbered` |
+| 8 | How does the build shorten a long form name? | Whole words up to 60 characters, then a number if two names are the same | `form-name-length` |
+| 9 | What are the name and the columns of a lookup? | One lookup for each different list, with the product and the question in its name, and one column for the answer | `lookup-shape` |
+| 10 | Does a question also get a Text for the Acturis value? | No | `no-value-copy` |
+| 11 | Does the build copy the 40 product columns and the 16 charges of the premises MultiPage? | No. The build view names them as not copied. | `product-columns-not-copied` |
+| 12 | Are the CheckBoxes of a Multiple Answers question off for new business, adjustment, and renewal? | Off, as in the set | `multiple-answers-hidden` |
+| 13 | What do Currency, Number, and Percentage questions outside a MultiPage become? | Text. It is the safer choice, because Text cannot refuse a value that Acturis sends. | `type-currency-question`, `type-number-question`, `type-percentage-question` |
 
 For question 5: the maximum of 200 in the validation of the Mono editor does not apply to a MultiPage (`apps/questionseteditor/src/validations/question/index.ts:715-723`).
