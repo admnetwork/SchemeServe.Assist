@@ -95,16 +95,15 @@ describe("a request with only system id items", () => {
     expect(page.act.calls).toBe(0);
     expect(proposalPanel().getByText("Code")).toBeTruthy();
     expect(proposalPanel().queryByText(/drafted the change in/)).toBeNull();
-    // The apply of the op comes in Task 2. Until then, the first change stops at the apply.
-    // The proposal shows the issue, and the list of planned changes shows it again.
-    expect(proposalPanel().getAllByText("Assist cannot change the system id ShopName yet. Nothing changes.").length).toBeGreaterThan(0);
+    // Until Task 3 checks the references outside the set, the proposal blocks the save of a system id change.
+    expect(proposalPanel().getAllByText("Assist does not yet check the rules, ratings, and templates that name this system id. Assist cannot save this change yet.").length).toBeGreaterThan(0);
   });
 
   it("shows a blocking issue for an item whose old text is not in the system id", async () => {
     const page = await startAndOpen();
     send("ShopName - Shop => Store ShopType - Kind => Sort");
     expect(await proposalPanel().findByText("The system id ShopType does not contain Kind. Upper and lower case must match.")).toBeTruthy();
-    expect(proposalPanel().getByText("Item 2 of the list cannot change the system id")).toBeTruthy();
+    expect(proposalPanel().getAllByText("Item 2 of the list cannot change the system id").length).toBeGreaterThan(0);
     expect(page.act.calls).toBe(0);
   });
 
