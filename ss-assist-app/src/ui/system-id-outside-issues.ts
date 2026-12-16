@@ -1,8 +1,10 @@
 import { oldSystemId, type ChangeSystemId } from "../domain/change/one-change";
+import { planRuleTestValues, type RuleTestValuePlan } from "../domain/change/rule-test-values";
 import {
   findSystemIdReferences,
   OUTSIDE_PLACES,
   REMOVED_BY_TASK,
+  isRuleTestValueField,
   type BlockingPlace,
   type OutsidePlace,
   type OutsideReads,
@@ -19,6 +21,10 @@ import type { QuestionSet } from "../domain/question-set/types";
 // The document templates are different (Task 11). Assist does not write templates, so a reference in a template never
 // blocks. A warning tells the person to change each token by hand, with its new name. A template that Assist could not
 // read also gives a warning, for the same reason: the person checks that template by hand.
+// The rules are different too (Task 6). The rules step changes each test value, so a reference in a test value does not
+// block. The proposal lists each change with the values before and after from the record. Core cannot change a rule
+// parameter yet (Core issue R2, item 4), so a reference in a rule parameter blocks, and so does a test value that Assist
+// cannot change with certainty.
 
 const PLACE_LABEL: Readonly<Record<OutsidePlace, string>> = {
   rules: "Rules",
@@ -40,10 +46,21 @@ export const OUTSIDE_TEXT = {
   noRead: "Assist did not read the places outside the question set.",
   summaryTitle: (count: number) => `References outside the question set: ${count}`,
   referencesTitle: (place: OutsidePlace, count: number) => `${PLACE_LABEL[place]}: ${references(count)} to an old system id`,
-  referencesLead: (place: BlockingPlace) =>
+  referencesLead: (place: Exclude<BlockingPlace, "rules">) =>
     `Assist does not change these references yet, so it cannot save this change. Slice 15 Task ${REMOVED_BY_TASK[place]} removes this block.`,
   notReadTitle: (place: OutsidePlace) => `${PLACE_LABEL[place]}: Assist could not check the references to the old system id`,
-  notReadTail: (place: BlockingPlace) => `Assist cannot save this change until it can check this place. Slice 15 Task ${REMOVED_BY_TASK[place]} removes this block.`,
+  notReadTail: (place: BlockingPlace) =>
+    place === "rules"
+      ? "Assist cannot save this change until it can check this place."
+      : `Assist cannot save this change until it can check this place. Slice 15 Task ${REMOVED_BY_TASK[place]} removes this block.`,
+  ruleTestValuesTitle: (count: number) => `Rules: ${count} ${count === 1 ? "test value" : "test values"} to change`,
+  ruleTestValuesLead: (step: number) => `Step ${step} changes each test value below. Then Assist reads each rule back.`,
+  ruleTestValueLine: (ruleId: number, conditionId: number, before: string, after: string) => `Rule ${ruleId}, condition ${conditionId}, test value: ${before} to ${after}`,
+  ruleParametersTitle: (count: number) => `Rules: ${count} ${count === 1 ? "reference in a rule parameter" : "references in rule parameters"}`,
+  ruleParametersLead: "Core cannot change a rule parameter yet (Core issue R2). Change the rule by hand, or wait for R2.",
+  ruleProblemsTitle: (count: number) => `Rules: Assist cannot change ${count} ${count === 1 ? "test value" : "test values"}`,
+  ruleProblemsLead: "Assist cannot find one new name for each test value below. Change the rule by hand.",
+  ruleProblemLine: (ruleId: number, conditionId: number, text: string) => `Rule ${ruleId}, condition ${conditionId}, test value: ${text}`,
   templatesLead: "Assist does not change document templates. Change each token below by hand. This warning does not stop the save.",
   templatesNotReadLead: "Assist could not read these templates. Check each template by hand for a token with an old system id. This warning does not stop the save.",
   templateListNotReadLead:
@@ -149,9 +166,60 @@ function notReadLine(place: OutsidePlace, item: PlaceNotRead): string {
   return `${RECORD_LABEL[place]} ${item.recordId}: ${item.reason}`;
 }
 
+// Each old system id and its final system id, in the order of the changes, for the write plan.
+export function systemIdRenames(changes: readonly ChangeSystemId[]): { from: string; to: string }[] {
+  const finals = finalSystemIds(changes);
+  return changes.map((change) => ({ from: oldSystemId(change), to: finals.get(change) ?? change.newName }));
+}
+
+// The plan of the rule test values of the changes. set is the set before the changes and after the set after all of
+// them. With no rules read, the plan is empty, and the not-read issue blocks the save.
+export function ruleTestValuePlan(set: QuestionSet, after: QuestionSet, changes: readonly ChangeSystemId[], outside: OutsideReads | undefined): RuleTestValuePlan {
+  if (outside === undefined || outside.rules.status !== "read") return { edits: [], problems: [] };
+  const found = findSystemIdReferences(set, changes.map(oldSystemId), outside);
+  return planRuleTestValues(set, after, outside.rules.records, found.references);
+}
+
+// The number of the rules step in the write plan (write-steps.ts).
+export const RULES_STEP = 3;
+
+// The issues of the rules: the test values that the rules step changes, the references in rule parameters (Core issue
+// R2), and the test values that Assist cannot change.
+function ruleIssues(own: readonly SystemIdReference[], ruleTests: RuleTestValuePlan): Issue[] {
+  const issues: Issue[] = [];
+  const { edits, problems } = ruleTests;
+  if (edits.length > 0) {
+    issues.push({
+      id: "scheme-edit:system-id-outside:rules",
+      title: OUTSIDE_TEXT.ruleTestValuesTitle(edits.length),
+      reason: [OUTSIDE_TEXT.ruleTestValuesLead(RULES_STEP), ...edits.map((edit) => OUTSIDE_TEXT.ruleTestValueLine(edit.ruleId, edit.conditionId, edit.before, edit.after))].join("\n"),
+      blocking: false,
+    });
+  }
+  const parameters = own.filter((reference) => !isRuleTestValueField(reference.field));
+  if (parameters.length > 0) {
+    issues.push({
+      id: "scheme-edit:system-id-outside:rules-parameters",
+      title: OUTSIDE_TEXT.ruleParametersTitle(parameters.length),
+      reason: [OUTSIDE_TEXT.ruleParametersLead, ...referenceLines(parameters)].join("\n"),
+      blocking: true,
+    });
+  }
+  if (problems.length > 0) {
+    issues.push({
+      id: "scheme-edit:system-id-outside:rules-test-values",
+      title: OUTSIDE_TEXT.ruleProblemsTitle(problems.length),
+      reason: [OUTSIDE_TEXT.ruleProblemsLead, ...problems.map((problem) => OUTSIDE_TEXT.ruleProblemLine(problem.ruleId, problem.conditionId, problem.text))].join("\n"),
+      blocking: true,
+    });
+  }
+  return issues;
+}
+
 // The issues for the system id changes. set is the set before the changes. outside is undefined when Assist did not read
-// the places. The summary comes first, then for each place its references and what Assist could not read.
-export function outsideIssues(set: QuestionSet, changes: readonly ChangeSystemId[], outside: OutsideReads | undefined): Issue[] {
+// the places. ruleTests is the plan of the rule test values (rule-test-values.ts). The summary comes first, then for
+// each place its references and what Assist could not read.
+export function outsideIssues(set: QuestionSet, changes: readonly ChangeSystemId[], outside: OutsideReads | undefined, ruleTests: RuleTestValuePlan): Issue[] {
   const systemIds = changes.map(oldSystemId);
   const finals = finalSystemIds(changes);
   const found = findSystemIdReferences(set, systemIds, outside ?? notReadReads(OUTSIDE_TEXT.noRead));
@@ -186,7 +254,8 @@ export function outsideIssues(set: QuestionSet, changes: readonly ChangeSystemId
       }
       continue;
     }
-    if (own.length > 0) {
+    if (place === "rules") issues.push(...ruleIssues(own, ruleTests));
+    else if (own.length > 0) {
       issues.push({
         id: `scheme-edit:system-id-outside:${place}`,
         title: OUTSIDE_TEXT.referencesTitle(place, own.length),

@@ -8,7 +8,7 @@ import { notSchemeEditAlone, parseOneChange, type ChangeSystemId, type NotScheme
 import { requestChanges } from "../domain/change/system-id-group";
 import { isListOnly, modelRequest, readSystemIdList } from "../domain/change/system-id-list";
 import type { OutsideReads } from "../domain/change/system-id-references";
-import type { Issue, Method, Source } from "../domain/proposal";
+import type { Issue, Method, Source, StepState } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 import { droppedText, holdDecision, ORDER_NOTE_ID, ORDER_TEXT, orderNote, runDecision, savedDetail, type RunDecision } from "./change-order";
@@ -18,7 +18,8 @@ import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } fr
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
 import { listIssues, OTHER_WORDS_ISSUE, OTHER_WORDS_UNREADABLE_ISSUE } from "./system-id-list-issues";
 import { readOutsidePlaces } from "./system-id-outside-read";
-import type { ConfirmRun, RunCleanup, StepFn } from "./useConfirm";
+import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn } from "./useConfirm";
+import { ruleStep } from "./rule-step";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
 import type { ReadAgain } from "./useOpenScheme";
 
@@ -432,7 +433,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);
         return undefined;
       }
-      if (newSet && steps > 0) pending.current.set(id, { base: used, newSet, ...(built.insurerCheck ? { insurerCheck: built.insurerCheck } : {}) });
+      if (newSet && steps > 0) {
+        pending.current.set(id, {
+          base: used,
+          newSet,
+          ...(built.insurerCheck ? { insurerCheck: built.insurerCheck } : {}),
+          ...(built.writePlan ? { writePlan: built.writePlan } : {}),
+        });
+      }
       // The plain words come from the diff of the set that the save writes, never from model text.
       const line: SavedLine = {
         n,
@@ -719,6 +727,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // set with that set.
       let savedSet: QuestionSet | undefined;
       let savedBase: OpenBase | undefined;
+      // The state of step 2, Publish, when it ran.
+      let published: StepState | undefined;
       const onSaved = (set: QuestionSet, raw: unknown) => {
         savedSet = set;
         const next = replaceBase(save.base, set, raw);
@@ -762,8 +772,26 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
           // The runner runs this step only when it is included and step 1 is "done". A publish with an unclear
           // result does not retire the base: see publishStep.
           // A risk group insurer change also reads the risk group records after the publish. No other change does.
-          run: () => publishStep({ api, schemeId: save.base.schemeId, saved: savedSet, onPublished, insurerCheck: save.insurerCheck }),
+          run: async () => {
+            const outcome = await publishStep({ api, schemeId: save.base.schemeId, saved: savedSet, onPublished, insurerCheck: save.insurerCheck });
+            published = outcome.state;
+            return outcome;
+          },
         },
+        // Slice 15 Task 6: the steps of the write plan after Publish, in its order. Each one depends on step 1. A failure
+        // stops the write, so a step does not run after a Publish that ran and is not "done". A Publish that the person
+        // left out does not run, so it does not stop the write.
+        ...(save.writePlan?.steps ?? [])
+          .filter((step) => step.operation === "rules.update")
+          .map(
+            (step): StepFn => ({
+              operation: step.operation,
+              run: async () => {
+                if (published !== undefined && published !== "done") return { state: "not run", message: RUNNER_TEXT.dependsOn(2) };
+                return ruleStep({ api, step });
+              },
+            }),
+          ),
       ];
       return { steps, cleanup: lock.release };
     },

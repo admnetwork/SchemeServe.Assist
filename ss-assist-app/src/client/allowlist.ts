@@ -51,6 +51,10 @@ export const MAX_ID = 2_147_483_647;
 // (BaseApi/Controllers/CrudController.cs:188-212) on EndorsementsController (EndorsementsApi/Controllers/
 // EndorsementsController.cs:13-15). It applies the patch and writes the row (EndorsementsApi/BLL/EndorsementLibsService.cs:
 // 62-68, DAL/EndorsementLibsData.cs:67-71). Only library.ts sends it, with replace on title, body, and type only.
+// Rule update (slice 15 Task 6): PATCH /rules/{id} is the base CrudController.Patch with UpdateAuthorise
+// (BaseApi/Controllers/CrudController.cs:188-212) on RulesController (RulesApi/Controllers/RulesController.cs:16-18). It
+// writes the conditions and actions of an existing rule (RulesApi/BLL/RulesService.cs:71-76, DAL/RulesData.cs:67-78,
+// :179-195). Only rules.ts sends it, with replace on a condition test value only.
 // A route with id true captures the id in group 1, and the id must be at most MAX_ID. A route with id false has no
 // capture group. allowlist.test.ts checks that each route with a capture group has id true.
 export const WRITE_ROUTES: readonly Readonly<{ method: "POST" | "PATCH"; pattern: RegExp; id: boolean }>[] = Object.freeze([
@@ -73,6 +77,7 @@ export const WRITE_ROUTES: readonly Readonly<{ method: "POST" | "PATCH"; pattern
   Object.freeze({ method: "POST", pattern: /^\/documenttemplates\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/documenttemplates\/([1-9][0-9]{0,9}):uploaddocument$/, id: true }),
   Object.freeze({ method: "PATCH", pattern: /^\/endorsements\/([1-9][0-9]{0,9})$/, id: true }),
+  Object.freeze({ method: "PATCH", pattern: /^\/rules\/([1-9][0-9]{0,9})$/, id: true }),
 ]);
 
 // The check routes. A check is not a business write, so it is allowed on every environment, live included.

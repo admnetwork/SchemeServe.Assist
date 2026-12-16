@@ -5,6 +5,7 @@ import { listSchemeRiskGroups } from "../client/risk-groups";
 import { getQuestionSet } from "../client/schemes";
 import { sameJson } from "../domain/change/diff";
 import { compareReadBack } from "../domain/change/read-back";
+import type { WritePlan } from "../domain/change/write-steps";
 import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
 import type { RiskGroupRecord } from "../domain/change/insurers";
 import type { ReadBackRow } from "../domain/proposal";
@@ -53,7 +54,8 @@ export type InsurerCheck = { riskGroup: string; insurerId: number };
 
 // What step 1 needs to save: the open base that the proposal used, and the new set. In memory only.
 // insurerCheck is present only for a risk group insurer change. Step 2 then reads the risk group records.
-export type PendingSave = { base: OpenBase; newSet: QuestionSet; insurerCheck?: InsurerCheck };
+// writePlan is the write as a list of steps (write-steps.ts). The steps after Publish, such as the rules, come from it.
+export type PendingSave = { base: OpenBase; newSet: QuestionSet; insurerCheck?: InsurerCheck; writePlan?: WritePlan };
 
 // The edit lock of the question set editor. Spec: docs/specs/done/slice-2-scheme-edit.md, row "Edit lock".
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 21. Contract: docs/core-contract-questions.md, question 47.

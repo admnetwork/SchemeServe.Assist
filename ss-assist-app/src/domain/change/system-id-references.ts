@@ -49,9 +49,9 @@ export const OUTSIDE_PLACES: readonly OutsidePlace[] = ["rules", "ratings", "end
 // write templates (slice 15 Task 11). The proposal shows it as a warning.
 export type BlockingPlace = Exclude<OutsidePlace, "document-templates">;
 
-// The slice 15 task that removes the block of each place that blocks.
-export const REMOVED_BY_TASK: Readonly<Record<BlockingPlace, number>> = {
-  rules: 6,
+// The slice 15 task that removes the block of each place that blocks. Task 6 writes the rule test values. A rule
+// parameter still blocks until Core issue R2 ships (Task 16), so the rules have no task here.
+export const REMOVED_BY_TASK: Readonly<Record<Exclude<BlockingPlace, "rules">, number>> = {
   ratings: 8,
   endorsements: 9,
   "email-templates": 9,
@@ -102,7 +102,7 @@ function caseKey(name: string): string {
 // The suffixes after a name of an item. Each one is a whole suffix.
 const SUFFIX =
   /^_(?:Value|DateValue|Cover|Result|Rate|Fee|CoverBefore|RowCount|DeletedRowCount|Row#\d+(?:_.+)?|.+_(?:Rate|Result)|RISKGROUP_ID_\d+_SubTotal|RISKGROUP_ID_\d+_Total_Row#\d+)$/;
-const SUFFIX_NO_CASE = new RegExp(SUFFIX.source, "i");
+export const SUFFIX_NO_CASE = new RegExp(SUFFIX.source, "i");
 const ROW_CELL = /^_Row#\d+_(.+)$/;
 const ROW_CELL_NO_CASE = new RegExp(ROW_CELL.source, "i");
 
@@ -232,6 +232,16 @@ function columnIn(column: string, question: string | undefined, owners: Owners, 
   return systemIds.filter((id) => ids.has(id)).map((systemId) => ({ systemId, text: column }));
 }
 
+// The field of a reference in the test value of a rule condition. The rules step of slice 15 Task 6 writes this field.
+export function ruleTestValueField(conditionId: number): string {
+  return `condition ${conditionId}, test value`;
+}
+
+// True when the field of a rule reference is the test value of a condition.
+export function isRuleTestValueField(field: string): boolean {
+  return /^condition \d+, test value$/.test(field);
+}
+
 function ruleParts(rule: Rule, owners: Owners, systemIds: readonly string[]): { field: string; found: Found[] }[] {
   const parts: { field: string; found: Found[] }[] = [];
   const parametersOf = (label: string, parameters: readonly RuleParameter[]) => {
@@ -248,7 +258,7 @@ function ruleParts(rule: Rule, owners: Owners, systemIds: readonly string[]): { 
   for (const condition of rule.conditions) {
     parametersOf(`condition ${condition.conditionId}`, condition.parameters);
     const { testValue } = condition;
-    parts.push({ field: `condition ${condition.conditionId}, test value`, found: [...nameIn(testValue, owners, systemIds), ...tokensIn(testValue, owners, true, systemIds)] });
+    parts.push({ field: ruleTestValueField(condition.conditionId), found: [...nameIn(testValue, owners, systemIds), ...tokensIn(testValue, owners, true, systemIds)] });
   }
   for (const action of rule.actions) parametersOf(`action ${action.actionId}`, action.parameters);
   return parts;

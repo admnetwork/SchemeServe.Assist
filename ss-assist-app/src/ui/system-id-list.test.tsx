@@ -131,7 +131,7 @@ describe("a request with only system id items", () => {
   it("reads the places outside the set for a list of two items and shows the references of both items", async () => {
     const page = await startAndOpen(true);
     send("ShopName - Shop => Store StockItems_Value - Value => Amount");
-    expect((await proposalPanel().findAllByText("Rules: 1 reference to an old system id")).length).toBeGreaterThan(0);
+    expect((await proposalPanel().findAllByText("Rules: 1 reference in a rule parameter")).length).toBeGreaterThan(0);
     expect(proposalPanel().getAllByText("Endorsements: 1 reference to an old system id").length).toBeGreaterThan(0);
     expect(proposalPanel().getAllByText(/Rule 9001: ShopName in condition 1, QuestionName \(system id ShopName\)/).length).toBeGreaterThan(0);
     expect(proposalPanel().getAllByText(/Endorsement 8001: \[StockItems_Value\] in body \(system id StockItems_Value\)/).length).toBeGreaterThan(0);
@@ -258,8 +258,8 @@ describe("one proposal for the system id items of a request", () => {
     send("ShopName - Name => Type ShopType - Type => Name");
     expect(await proposalPanel().findByRole("heading", { name: /^Proposal 2:/ })).toBeTruthy();
     expect(proposalPanel().queryByText("Assist cannot apply the change")).toBeNull();
-    // The swap applies. The fake rule that tests ShopName blocks the save until Task 6.
-    expect((await proposalPanel().findAllByText("Rules: 1 reference to an old system id")).length).toBeGreaterThan(0);
+    // The swap applies. The fake rule tests ShopName in a rule parameter, so it blocks the save until Core issue R2.
+    expect((await proposalPanel().findAllByText("Rules: 1 reference in a rule parameter")).length).toBeGreaterThan(0);
   });
 
   it("names the items of a repeated system id", async () => {

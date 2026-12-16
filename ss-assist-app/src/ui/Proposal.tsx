@@ -150,6 +150,7 @@ const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
   "quote.adjust": "Create the adjustment",
   "quote.renew": "Create the renewal",
   "case.attach-file": "Attach the file",
+  "rules.update": "Change the rule test values",
 };
 
 // The reason on a blocked Confirm when no problem blocks it and Assist has no way to apply the proposal.
@@ -246,11 +247,11 @@ function PlainStepRow({ step, included, notIncluded, plain, debug, result }: Pla
       <div className="step-row__lands">
         <span className="step-row__lands-label">Lands on</span>
         <EnvTag environment={step.destination.environment} />
-        <span>{step.operation === "scheme.add-insurer" ? "Scheme insurers" : "Saved question set"}</span>
+        <span>{LANDS_ON[step.operation] ?? "Saved question set"}</span>
         {debug && <code className="step-row__target">{step.target}</code>}
       </div>
       {step.dependsOn && step.dependsOn.length > 0 && <p className="step-row__depends">Depends on step {step.dependsOn.join(", ")}</p>}
-      <PlainChangeList change={plain.change} />
+      {step.operation === "rules.update" ? <RuleValues step={step} /> : <PlainChangeList change={plain.change} />}
       {step.checks.length > 0 && (
         <span className={failedChecks === 0 ? "check-pill check-pill--passed" : "check-pill check-pill--failed"}>
           {failedChecks === 0 ? "Checks passed" : `${failedChecks} ${failedChecks === 1 ? "check did" : "checks did"} not pass`}
@@ -269,6 +270,24 @@ function PlainStepRow({ step, included, notIncluded, plain, debug, result }: Pla
         </div>
       )}
     </li>
+  );
+}
+
+// Where a step of a scheme edit lands, other than the saved question set.
+const LANDS_ON: Partial<Record<Operation, string>> = { "scheme.add-insurer": "Scheme insurers", "rules.update": "Scheme rules" };
+
+// The rule test values of a rules step (slice 15 Task 6): each rule, condition, and field, with the value before from the
+// record and the value after. Code made both from the record, never from model text.
+function RuleValues({ step }: { step: Step }) {
+  const keys = Object.keys(step.after ?? {});
+  return (
+    <ul className="step-row__comments" aria-label={`Rule changes of step ${step.n}`}>
+      {keys.map((key) => (
+        <li key={key}>
+          {key}: {String(step.before?.[key] ?? "")} to {String(step.after?.[key] ?? "")}
+        </li>
+      ))}
+    </ul>
   );
 }
 

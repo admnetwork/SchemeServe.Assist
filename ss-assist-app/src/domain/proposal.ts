@@ -86,6 +86,7 @@ export type Method =
 // case.attach-file puts a file on the case record that a quote step makes (slice 5 Task 15).
 // quote.adjust makes an adjustment of an open case, so a new case record (slice 5 Task 16).
 // quote.renew makes a renewal of an open case, so a new case record (slice 5 Task 17).
+// rules.update changes the test values of existing rules for a system id change (slice 15 Task 6).
 export type Operation =
   | "create"
   | "update"
@@ -97,7 +98,8 @@ export type Operation =
   | "quote.create"
   | "quote.adjust"
   | "quote.renew"
-  | "case.attach-file";
+  | "case.attach-file"
+  | "rules.update";
 
 export type Destination = {
   environment: EnvironmentName;

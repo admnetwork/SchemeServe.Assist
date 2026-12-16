@@ -6,7 +6,9 @@ import { diffRename, diffSets, type DiffEntry } from "../domain/change/diff";
 import { addedInsurer, type InsurerList, type SchemeInsurer } from "../domain/change/insurers";
 import { lookupIds, type DataLookup } from "../domain/change/lookups";
 import { type AddInsurer, type OneChange } from "../domain/change/one-change";
+import type { RuleTestValueEdit } from "../domain/change/rule-test-values";
 import type { OutsideReads } from "../domain/change/system-id-references";
+import { buildWritePlan, ruleTestValueKey, type WritePlan } from "../domain/change/write-steps";
 import { pageLabel } from "../domain/checks/plain-words";
 import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks";
 import type { CheckResult } from "../domain/checks/types";
@@ -19,7 +21,7 @@ import { DUPLICATE_ISSUE_ID } from "../domain/validate-proposal";
 import { removeEffects } from "../domain/change/remove-effects";
 import { orderNote } from "./change-order";
 import { problemText } from "./change-problems";
-import { outsideIssues } from "./system-id-outside-issues";
+import { outsideIssues, ruleTestValuePlan, systemIdRenames } from "./system-id-outside-issues";
 import { systemIdWarnings } from "./system-id-warnings";
 import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
 import { NO_INSURER, pageName, questionName } from "./plain-values";
@@ -230,7 +232,16 @@ export type PlainEdit = { change: PlainChange; modelReason?: string; publishRequ
 // for them. newSet is the set that step 1 saves. It is present only when the proposal has steps. It stays in memory only.
 // insurerCheck is the record check after Publish, for a risk group insurer change with steps.
 // coverage is the coverage of the request kind in plain words, present only when the request names a kind.
-export type SchemeEdit = { proposal: Proposal; contextNotes: string[]; plain?: PlainEdit; newSet?: QuestionSet; insurerCheck?: InsurerCheck; coverage?: PlainCoverage };
+// writePlan is the write as a list of steps (write-steps.ts), present only when the proposal has steps.
+export type SchemeEdit = {
+  proposal: Proposal;
+  contextNotes: string[];
+  plain?: PlainEdit;
+  newSet?: QuestionSet;
+  insurerCheck?: InsurerCheck;
+  coverage?: PlainCoverage;
+  writePlan?: WritePlan;
+};
 
 // One match of the coverage in plain words. reason is present only for a match that is not covered.
 export type PlainCoverageItem = { text: string; reason?: string };
@@ -308,8 +319,21 @@ function runAllChecks(base: EditBase, set: QuestionSet): CheckResult[] {
   );
 }
 
-// The two steps: save the new set, then publish it. Step 2 depends on step 1, and the person can leave it out.
-function steps(input: SchemeEditInput, newSet: QuestionSet, values: { before: RecordValues; after: RecordValues }, checks: readonly CheckResult[]): Step[] {
+// What the write changes outside the set: the system id renames and the rule test values (slice 15 Task 6).
+type OutsideWrite = { renames: { from: string; to: string }[]; ruleEdits: RuleTestValueEdit[] };
+
+const NO_OUTSIDE_WRITE: OutsideWrite = { renames: [], ruleEdits: [] };
+
+// The steps: save the new set, then publish it. Step 2 depends on step 1, and the person can leave it out. A system id
+// change with rule test values adds step 3, the rules, which depends on step 1 (slice 15 Task 6). Each step of the
+// proposal has the same number and operation as the step of the write plan.
+function steps(
+  input: SchemeEditInput,
+  newSet: QuestionSet,
+  values: { before: RecordValues; after: RecordValues },
+  checks: readonly CheckResult[],
+  outside: OutsideWrite,
+): { steps: Step[]; writePlan: WritePlan } {
   const { identity, base, reply } = input;
   const destination: Destination = {
     environment: identity.environment,
@@ -342,10 +366,34 @@ function steps(input: SchemeEditInput, newSet: QuestionSet, values: { before: Re
     dependsOn: [1],
     comment: reply.change?.op === "risk-group.set-insurer" ? `${PUBLISH_COMMENT}\n${PUBLISH_REQUIRED}` : PUBLISH_COMMENT,
   };
-  return [save, publish];
+  const writePlan = buildWritePlan({ schemeId: base.schemeId, renames: outside.renames, ruleEdits: outside.ruleEdits });
+  const rulesStep = writePlan.steps.find((item) => item.operation === "rules.update");
+  if (rulesStep === undefined) return { steps: [save, publish], writePlan };
+  const { ruleEdits } = outside;
+  const rules: Step = {
+    n: rulesStep.n,
+    operation: "rules.update",
+    target: `scheme ${base.schemeId}, rules ${[...new Set(ruleEdits.map((edit) => edit.ruleId))].join(", ")}`,
+    destination,
+    before: Object.fromEntries(ruleEdits.map((edit) => [ruleTestValueKey(edit.ruleId, edit.conditionId), edit.before])),
+    after: Object.fromEntries(ruleEdits.map((edit) => [ruleTestValueKey(edit.ruleId, edit.conditionId), edit.after])),
+    checks: [],
+    included: true,
+    dependsOn: rulesStep.dependsOn,
+  };
+  return { steps: [save, publish, rules], writePlan };
 }
 
-type Act = { evidence: Evidence[]; issues: Issue[]; checks?: CheckResult[]; steps: Step[]; plain?: PlainEdit; newSet?: QuestionSet; insurerCheck?: InsurerCheck };
+type Act = {
+  evidence: Evidence[];
+  issues: Issue[];
+  checks?: CheckResult[];
+  steps: Step[];
+  plain?: PlainEdit;
+  newSet?: QuestionSet;
+  insurerCheck?: InsurerCheck;
+  writePlan?: WritePlan;
+};
 
 // The insurer names of a loaded list, in its order.
 function insurerNames(insurers: InsurersRead | undefined): string[] {
@@ -434,13 +482,16 @@ function act(input: SchemeEditInput): Act {
 
   const checks = runAllChecks(base, applied.set);
   const issues = checkIssues(checks);
-  // Slice 15 Task 3: the references to the old system ids outside the set. Each one, and each place that Assist could
-  // not read, blocks the save until the slice 15 task of its place. A document template gives a warning (Task 11).
-  if (change.op === "change-system-id") issues.unshift(...outsideIssues(base.set, [change], input.outside));
-  if (change.op === "change-system-ids") issues.unshift(...outsideIssues(base.set, change.items.map((item) => item.change), input.outside));
-  // Slice 15 Task 14: the warnings of a system id change. They never block sign-off.
+  let outsideWrite = NO_OUTSIDE_WRITE;
   if (change.op === "change-system-id" || change.op === "change-system-ids") {
     const changes = change.op === "change-system-id" ? [change] : change.items.map((item) => item.change);
+    // Slice 15 Task 3: the references to the old system ids outside the set. Each one, and each place that Assist could
+    // not read, blocks the save until the slice 15 task of its place. A document template gives a warning (Task 11).
+    // Task 6: the rules step changes the rule test values. A reference in a rule parameter blocks (Core issue R2).
+    const ruleTests = ruleTestValuePlan(base.set, applied.set, changes, input.outside);
+    issues.unshift(...outsideIssues(base.set, changes, input.outside, ruleTests));
+    outsideWrite = { renames: systemIdRenames(changes), ruleEdits: ruleTests.edits };
+    // Slice 15 Task 14: the warnings of a system id change. They never block sign-off.
     issues.push(...systemIdWarnings({ set: base.set, changes, hidden: base.schemeHidden }));
   }
   const entries = diffSets(base.set, applied.set, diffRename(change));
@@ -466,7 +517,8 @@ function act(input: SchemeEditInput): Act {
   const values = diffValues(entries);
   if (values.repeated.length > 0) issues.unshift(blocking("scheme-edit:repeated-path", TEXT.repeatedTitle, TEXT.repeatedReason));
   const insurerCheck = insurerCheckOf(change, applied.set);
-  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks), plain, newSet: applied.set, ...(insurerCheck ? { insurerCheck } : {}) };
+  const write = steps(input, applied.set, values, checks, outsideWrite);
+  return { evidence, issues, checks, steps: write.steps, writePlan: write.writePlan, plain, newSet: applied.set, ...(insurerCheck ? { insurerCheck } : {}) };
 }
 
 function countOf(value: number, one: string, many: string): string {
@@ -554,5 +606,6 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
     ...(result.newSet ? { newSet: result.newSet } : {}),
     ...(result.insurerCheck ? { insurerCheck: result.insurerCheck } : {}),
     ...(coverage ? { coverage: coverage.plain } : {}),
+    ...(result.writePlan ? { writePlan: result.writePlan } : {}),
   };
 }
