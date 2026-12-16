@@ -312,9 +312,10 @@ describe("planRatingNames: the places that hold a question name", () => {
     ["a lookup column after the first part", { name: "AnswerLookup", parameter: "Bravo|Rates[Shop]", value: "A", columnIndex: 0 }],
     ["the excess name of AddExcess", { name: "AddExcess", parameter: "Shop", value: "10", columnIndex: 0 }],
     ["the lookup name of SetNextValueFromLookupAndDelete", { name: "SetNextValueFromLookupAndDelete", parameter: "Shop", value: "Bravo", columnIndex: 0 }],
-    ["the lookup column in the value of IncludeEndorsementsFromLookup", { name: "IncludeEndorsementsFromLookup", parameter: "Bravo|Rates", value: "Shop", columnIndex: 0 }],
+    ["a placeholder in the lookup column value of IncludeEndorsementsFromLookup", { name: "IncludeEndorsementsFromLookup", parameter: "Bravo|Rates", value: "[Shop]", columnIndex: 0 }],
   ])("blocks %s that names an old system id", (_name, item) => {
-    const raw = rawRating(801, oneTable([item]));
+    const action = !["BrokerPostcodeArea", "AnswerLookup"].includes(item.name);
+    const raw = rawRating(801, action ? oneTable([], [item]) : oneTable([item]));
     expect(plan([change("Shop", "Store")], [record(raw)])).toEqual({ edits: [], problems: [{ ratingId: 801, draft: false, reasons: [RATING_LIMIT_TEXT.unhandled] }] });
   });
 });

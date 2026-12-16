@@ -2,6 +2,8 @@ import type { ApiClient, ApiResult } from "./api";
 import { MAX_PAGE_SIZE, readAllPages, type PagedListResult } from "./paged-list";
 import { isId } from "./schemes";
 import { ratingIdsOf } from "../domain/bundle/rating-lookups";
+import type { RatingBody } from "../domain/change/rating-names";
+import { postCreate, type CreateResult } from "./write-issues";
 
 // Read calls for the ratings of a scheme. Slice 10 Task 17: the export reads them for the lookups that a rating names.
 // Each function uses GET only. Administrators may read /ratings and /ratings/{id}
@@ -96,4 +98,14 @@ export async function listDraftRatingIds(api: ApiClient, schemeId: number, isCur
 export async function getDraftRating(api: ApiClient, id: number): Promise<ApiResult<unknown>> {
   if (!isId(id)) return { ok: false, kind: "bad-path" };
   return api.get(`/ratings/drafts/${id}`);
+}
+
+// POST /ratings/: make a new rating, slice 15 Task 8. Contract: docs/core-contract-questions.md, question 28. The body is
+// RatingInput with the tables under tables (RatingsApi/Models/Rating.cs:27-35). Core checks the whole rating before it
+// writes, makes the new rating, and then deletes the newest live rating of the same scheme, insurer, and risk group,
+// outside the transaction (RatingsApi/BLL/RatingsService.cs:31-60). The 200 body is the new rating, with its id in
+// ratingId (CrudController.cs:149-182). A scheme or an insurer that is not an id sends nothing.
+export function createRating(api: ApiClient, body: RatingBody): Promise<CreateResult> {
+  if (!isId(body.schemeId) || !isId(body.insurerId)) return Promise.resolve({ ok: false, kind: "bad-path" });
+  return postCreate(api, "/ratings", body, "ratingId");
 }

@@ -1,4 +1,5 @@
 import { oldSystemId, type ChangeSystemId } from "../domain/change/one-change";
+import { planRatingNames, ratingChangeKey, type RatingPlan } from "../domain/change/rating-names";
 import { planRuleTestValues, type RuleTestValuePlan } from "../domain/change/rule-test-values";
 import { planTextTokens, tokenContexts, type TextPlace, type TextTokenPlan } from "../domain/change/text-tokens";
 import {
@@ -26,6 +27,9 @@ import type { QuestionSet } from "../domain/question-set/types";
 // block. The proposal lists each change with the values before and after from the record. Core cannot change a rule
 // parameter yet (Core issue R2, item 4), so a reference in a rule parameter blocks, and so does a test value that Assist
 // cannot change with certainty.
+// The ratings are different too (Task 8). The ratings step posts each rating again with the new system ids, so a
+// reference in a rating does not block. A rating that Assist cannot rebuild exactly from the read blocks, and so does a
+// draft rating, because Assist does not post draft ratings.
 // The endorsements and the email templates are different too (Task 9). Their steps change each token in place, so a
 // token that Assist can change does not block. The proposal lists each token with a short part of the record around it,
 // before and after. A token that Assist cannot change in place blocks.
@@ -82,6 +86,14 @@ export const OUTSIDE_TEXT = {
     `Email template ${recordId}, ${field}: ${text}. This is a default template of SchemeServe. ` +
     "For a change, SchemeServe makes a new template of the account and does not change this template.",
   textProblemLine: (place: TextPlace, recordId: number, field: string, text: string) => `${RECORD_LABEL[place]} ${recordId}, ${field}: ${text}`,
+  ratingChangesTitle: (count: number) => `Ratings: ${count} ${count === 1 ? "rating" : "ratings"} to change`,
+  ratingChangesLead: (step: number) =>
+    `Step ${step} posts each rating below again with the new system ids. SchemeServe gives the new rating a new id and deletes the old rating. ` +
+    "Then Assist reads each new rating back. Quotes use the new system ids only after Publish.",
+  ratingChangeLine: (ratingId: number, place: string, before: string, after: string) => `Rating ${ratingId}, ${place}: ${before} to ${after}`,
+  ratingProblemsTitle: (count: number) => `Ratings: Assist cannot change the system ids in ${count} ${count === 1 ? "rating" : "ratings"}`,
+  ratingProblemsLead: "Assist cannot rebuild each rating below exactly from the read. Change the system ids in these ratings by hand.",
+  ratingProblemLine: (ratingId: number, draft: boolean, reasons: readonly string[]) => `${draft ? "Draft rating" : "Rating"} ${ratingId}: ${reasons.join(" ")}`,
   templatesLead: "Assist does not change document templates. Change each token below by hand. This warning does not stop the save.",
   templatesNotReadLead: "Assist could not read these templates. Check each template by hand for a token with an old system id. This warning does not stop the save.",
   templateListNotReadLead:
@@ -201,6 +213,43 @@ export function ruleTestValuePlan(set: QuestionSet, after: QuestionSet, changes:
   return planRuleTestValues(set, after, outside.rules.records, found.references);
 }
 
+// The plan of the ratings of the changes (slice 15 Task 8). set is the set before the changes and after the set after
+// all of them. With no ratings read, the plan is empty, and the not-read issue blocks the save.
+export function ratingNamePlan(set: QuestionSet, after: QuestionSet, changes: readonly ChangeSystemId[], outside: OutsideReads | undefined): RatingPlan {
+  if (outside === undefined || outside.ratings.status !== "read") return { edits: [], problems: [] };
+  const found = findSystemIdReferences(set, changes.map(oldSystemId), outside);
+  return planRatingNames(set, after, outside.ratings.records, found.references);
+}
+
+// The issues of the ratings: the ratings that the ratings step changes, and the ratings that Assist cannot change.
+// step is the number of the ratings step in the write plan, when the plan has one.
+function ratingIssues(plan: RatingPlan, step: number | undefined): Issue[] {
+  const issues: Issue[] = [];
+  if (plan.edits.length > 0 && step !== undefined) {
+    const lines = plan.edits.flatMap((edit) =>
+      edit.changes.map((change) => {
+        const place = ratingChangeKey(edit.ratingId, change).split(" / ").slice(1).join(", ");
+        return OUTSIDE_TEXT.ratingChangeLine(edit.ratingId, place, change.before, change.after);
+      }),
+    );
+    issues.push({
+      id: "scheme-edit:system-id-outside:ratings",
+      title: OUTSIDE_TEXT.ratingChangesTitle(plan.edits.length),
+      reason: [OUTSIDE_TEXT.ratingChangesLead(step), ...lines].join("\n"),
+      blocking: false,
+    });
+  }
+  if (plan.problems.length > 0) {
+    issues.push({
+      id: "scheme-edit:system-id-outside:ratings-limits",
+      title: OUTSIDE_TEXT.ratingProblemsTitle(plan.problems.length),
+      reason: [OUTSIDE_TEXT.ratingProblemsLead, ...plan.problems.map((problem) => OUTSIDE_TEXT.ratingProblemLine(problem.ratingId, problem.draft, problem.reasons))].join("\n"),
+      blocking: true,
+    });
+  }
+  return issues;
+}
+
 // The issues of the rules: the test values that the rules step changes, the references in rule parameters (Core issue
 // R2), and the test values that Assist cannot change.
 // rulesStep is the number of the rules step in the write plan, when the plan has one.
@@ -274,15 +323,16 @@ function textIssues(place: TextPlace, text: TextTokens): Issue[] {
 
 // The issues for the system id changes. set is the set before the changes. outside is undefined when Assist did not read
 // the places. ruleTests is the plan of the rule test values (rule-test-values.ts), and rulesStep the number of its step
-// in the write plan. text is the plan of the endorsement and email template tokens (text-tokens.ts), with the numbers of
-// their steps. Without it, a reference in those places blocks. The summary comes first, then for each place its
-// references and what Assist could not read.
+// in the write plan. ratings is the plan of the ratings (rating-names.ts) and the number of its step. text is the plan of
+// the endorsement and email template tokens (text-tokens.ts), with the numbers of their steps. Without it, a reference in
+// those places blocks. The summary comes first, then for each place its references and what Assist could not read.
 export function outsideIssues(
   set: QuestionSet,
   changes: readonly ChangeSystemId[],
   outside: OutsideReads | undefined,
   ruleTests: RuleTestValuePlan,
   rulesStep: number | undefined,
+  ratings: { plan: RatingPlan; step: number | undefined },
   text?: TextTokens,
 ): Issue[] {
   const systemIds = changes.map(oldSystemId);
@@ -320,6 +370,7 @@ export function outsideIssues(
       continue;
     }
     if (place === "rules") issues.push(...ruleIssues(own, ruleTests, rulesStep));
+    else if (place === "ratings") issues.push(...ratingIssues(ratings.plan, ratings.step));
     else if ((place === "endorsements" || place === "email-templates") && text !== undefined) issues.push(...textIssues(place, text));
     else if (own.length > 0) {
       issues.push({

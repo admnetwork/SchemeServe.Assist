@@ -5,6 +5,7 @@ import { getDocumentTemplates, getEndorsement, getEndorsementRecords, readTempla
 import { getDraftRating, getRating, listDraftRatingIds, listRatingIds } from "../client/ratings";
 import { getRules } from "../client/rules";
 import { ratingItemsOf } from "../domain/bundle/rating-lookups";
+import { parseRatingRead } from "../domain/change/rating-names";
 import { UNREAD_TEMPLATE_TEXT } from "../domain/bundle/templates";
 import type { QuestionSet } from "../domain/question-set/types";
 import {
@@ -93,8 +94,14 @@ async function readRatings(api: ApiClient, schemeId: number, isCurrent: () => bo
       return notRead(draft ? OUTSIDE_READ_TEXT.draftRatings : OUTSIDE_READ_TEXT.ratings, result);
     }
     const items = ratingItemsOf(result.data);
-    if (items === undefined) unread.push({ recordId: id, reason: OUTSIDE_READ_TEXT.ratingShape });
-    else records.push({ ratingId: id, draft, items });
+    if (items === undefined) {
+      unread.push({ recordId: id, reason: OUTSIDE_READ_TEXT.ratingShape });
+      continue;
+    }
+    // Slice 15 Task 8: the ratings step rebuilds a live rating from its full read. A rating with no full read blocks
+    // its change (rating-names.ts).
+    const read = draft ? undefined : parseRatingRead(result.data);
+    records.push({ ratingId: id, draft, items, ...(read && read.ratingId === id ? { read } : {}) });
   }
   return placeRead(records, unread);
 }

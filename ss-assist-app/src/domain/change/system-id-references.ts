@@ -1,5 +1,6 @@
 import { unzipSync } from "fflate";
 import type { RatingItem } from "../bundle/rating-lookups";
+import type { RatingRead } from "./rating-names";
 import { QUESTION_PARAMETER } from "../bundle/target-scheme";
 import { isMultiRow } from "../question-set/control-types";
 import { buildNameIndex, type NameEntry } from "../question-set/names";
@@ -50,14 +51,16 @@ export const OUTSIDE_PLACES: readonly OutsidePlace[] = ["rules", "ratings", "end
 export type BlockingPlace = Exclude<OutsidePlace, "document-templates">;
 
 // The slice 15 task that removes the block of each place that blocks. Task 6 writes the rule test values. A rule
-// parameter still blocks until Core issue R2 ships (Task 16), so the rules have no task here. Task 9 writes the tokens of
-// the endorsements and the email templates, so they have no task here.
+// parameter still blocks until Core issue R2 ships (Task 16), so the rules have no task here. Task 8 writes the ratings.
+// A rating that Assist cannot rebuild exactly still blocks (rating-names.ts), so the ratings have no task here. Task 9
+// writes the tokens of the endorsements and the email templates, so they have no task here.
 export const REMOVED_BY_TASK: Readonly<Partial<Record<BlockingPlace, number>>> = {
-  ratings: 8,
 };
 
-// One rating or draft rating, with its conditions and actions (ratingItemsOf in bundle/rating-lookups.ts).
-export type RatingRecord = { ratingId: number; draft: boolean; items: readonly RatingItem[] };
+// One rating or draft rating, with its conditions and actions (ratingItemsOf in bundle/rating-lookups.ts). read is the
+// full read of a live rating, for the ratings step of slice 15 Task 8 (rating-names.ts). It is absent for a draft rating
+// and for a rating that Assist could not read in full.
+export type RatingRecord = { ratingId: number; draft: boolean; items: readonly RatingItem[]; read?: RatingRead };
 export type EndorsementRecord = { endorsementLibId: number; title: string | null; body: string | null };
 // systemTemplate is true for a default email template of SchemeServe (MasterAccountId 0). A change of it makes a new
 // template of the account (EmailsApi/BLL/EmailTemplatesService.cs:99-104), so Assist does not write it (slice 15 Task 9).
@@ -279,6 +282,29 @@ function ruleParts(rule: Rule, owners: Owners, systemIds: readonly string[]): { 
   return parts;
 }
 
+// The lookup actions that name the question to set in the value, before the first "|" (RatingsApi/BLL/
+// RatingsService.cs:502-516). The match ignores case, so that the finder finds more rather than less.
+const LOOKUP_VALUE_ACTIONS: ReadonlySet<string> = new Set(
+  [
+    "SetFeeFromLookup",
+    "SetResultFromLookup",
+    "SetRateFromLookup",
+    "SetCoverFromLookup",
+    "SetNextValueFromLookupAndDelete",
+    "SetHighestRateFromLookup",
+    "SetHighestCoverFromLookup",
+    "SetHighestFeeFromLookup",
+    "SetLowestRateFromLookup",
+    "SetLowestCoverFromLookup",
+    "SetLowestFeeFromLookup",
+  ].map(caseKey),
+);
+
+// True when the item name, before the first ":", is a lookup action that names a question in its value.
+export function isLookupValueAction(name: string): boolean {
+  return LOOKUP_VALUE_ACTIONS.has(caseKey(name.split(":")[0]));
+}
+
 // A rating item: the parts of the parameter, split on "|" with the column "[...]" cut off, and the name after the first
 // ":", are names. Each part of the item can hold a "[<name>]" placeholder. The engine does not trim the parts.
 function ratingParts(rating: RatingRecord, owners: Owners, systemIds: readonly string[]): { field: string; found: Found[] }[] {
@@ -291,7 +317,8 @@ function ratingParts(rating: RatingRecord, owners: Owners, systemIds: readonly s
     const parameter = item.parameter ?? "";
     const parameterNames = parameter === "" ? [] : parameter.split("|").map((part) => part.split("[")[0]);
     parts.push({ field: `${label}, parameter`, found: [...parameterNames.flatMap((name) => nameIn(name, owners, systemIds)), ...tokensIn(item.parameter, owners, true, systemIds)] });
-    parts.push({ field: `${label}, value`, found: tokensIn(item.value, owners, true, systemIds) });
+    const lookupValue = isLookupValueAction(item.name) && item.value ? nameIn(item.value.split("|")[0], owners, systemIds) : [];
+    parts.push({ field: `${label}, value`, found: [...lookupValue, ...tokensIn(item.value, owners, true, systemIds)] });
   });
   return parts;
 }

@@ -87,6 +87,7 @@ export type Method =
 // quote.adjust makes an adjustment of an open case, so a new case record (slice 5 Task 16).
 // quote.renew makes a renewal of an open case, so a new case record (slice 5 Task 17).
 // rules.update changes the test values of existing rules for a system id change (slice 15 Task 6).
+// ratings.replace posts each rating that names an old system id again, with the new system ids (slice 15 Task 8).
 // endorsements.update and email-templates.update change the tokens of existing records for a system id change (slice 15
 // Task 9).
 export type Operation =
@@ -102,6 +103,7 @@ export type Operation =
   | "quote.renew"
   | "case.attach-file"
   | "rules.update"
+  | "ratings.replace"
   | "endorsements.update"
   | "email-templates.update";
 

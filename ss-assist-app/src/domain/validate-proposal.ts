@@ -17,6 +17,7 @@ const OPERATIONS: ReadonlySet<string> = new Set<Operation>([
   "quote.renew",
   "case.attach-file",
   "rules.update",
+  "ratings.replace",
   "endorsements.update",
   "email-templates.update",
 ]);
@@ -33,7 +34,8 @@ export const DUPLICATE_ISSUE_ID = "scheme-edit:duplicate";
 // A create makes a new record, so it has no before values. scheme.add-insurer changes the scheme's insurer list.
 // case.set-status changes the status of a case record. quote.adjust and quote.renew change answers of a case, so each
 // step holds the record's values of the answers that change. rules.update changes the test values of existing rules.
-// endorsements.update and email-templates.update change the tokens of existing records.
+// ratings.replace replaces existing ratings. endorsements.update and email-templates.update change the tokens of existing
+// records.
 const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>([
   "update",
   "delete",
@@ -42,6 +44,7 @@ const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>([
   "quote.adjust",
   "quote.renew",
   "rules.update",
+  "ratings.replace",
   "endorsements.update",
   "email-templates.update",
 ]);

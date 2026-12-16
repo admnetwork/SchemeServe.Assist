@@ -151,6 +151,7 @@ const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
   "quote.renew": "Create the renewal",
   "case.attach-file": "Attach the file",
   "rules.update": "Change the rule test values",
+  "ratings.replace": "Change the system ids in the ratings",
   "endorsements.update": "Change the endorsement tokens",
   "email-templates.update": "Change the email template tokens",
 };
@@ -279,20 +280,22 @@ function PlainStepRow({ step, included, notIncluded, plain, debug, result }: Pla
 const LANDS_ON: Partial<Record<Operation, string>> = {
   "scheme.add-insurer": "Scheme insurers",
   "rules.update": "Scheme rules",
+  "ratings.replace": "Scheme ratings",
   "endorsements.update": "Scheme endorsements",
   "email-templates.update": "Scheme email templates",
 };
 
 // The steps that show their values before and after as lines (RuleValues), not as a change of the set.
-const VALUE_LINES: ReadonlySet<Operation> = new Set<Operation>(["rules.update", "endorsements.update", "email-templates.update"]);
+const VALUE_LINES: ReadonlySet<Operation> = new Set<Operation>(["rules.update", "ratings.replace", "endorsements.update", "email-templates.update"]);
 
 // The rule test values of a rules step (slice 15 Task 6): each rule, condition, and field, with the value before from the
-// record and the value after. Code made both from the record, never from model text. The endorsement and email template
-// steps (Task 9) use it too: each token with a short part of the record around it, before and after.
+// record and the value after. Code made both from the record, never from model text. The ratings step (slice 15 Task 8)
+// shows each changed name of each rating in the same form. The endorsement and email template steps (Task 9) use it too:
+// each token with a short part of the record around it, before and after.
 function RuleValues({ step }: { step: Step }) {
   const keys = Object.keys(step.after ?? {});
   return (
-    <ul className="step-row__comments" aria-label={`Rule changes of step ${step.n}`}>
+    <ul className="step-row__comments" aria-label={`${step.operation === "ratings.replace" ? "Rating" : "Rule"} changes of step ${step.n}`}>
       {keys.map((key) => (
         <li key={key}>
           {key}: {String(step.before?.[key] ?? "")} to {String(step.after?.[key] ?? "")}

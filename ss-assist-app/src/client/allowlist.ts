@@ -61,6 +61,9 @@ export const MAX_ID = 2_147_483_647;
 // Only email-templates.ts sends it, with a test and a replace on the subject or the body only. The endorsement tokens
 // of Task 9 use PATCH /endorsements/{id} above, and only library.ts sends them, with a test and a replace on the title
 // or the body only.
+// Rating create (slice 15 Task 8): POST /ratings/ is CrudController.Post (BaseApi/Controllers/CrudController.cs:150-183)
+// on the root route of RatingsController, so the route has the slash. Core makes a new rating, then deletes the newest
+// live rating of the same scheme, insurer, and risk group (RatingsApi/BLL/RatingsService.cs:31-60). Only ratings.ts sends it.
 // A route with id true captures the id in group 1, and the id must be at most MAX_ID. A route with id false has no
 // capture group. allowlist.test.ts checks that each route with a capture group has id true.
 export const WRITE_ROUTES: readonly Readonly<{ method: "POST" | "PATCH"; pattern: RegExp; id: boolean }>[] = Object.freeze([
@@ -85,6 +88,7 @@ export const WRITE_ROUTES: readonly Readonly<{ method: "POST" | "PATCH"; pattern
   Object.freeze({ method: "PATCH", pattern: /^\/endorsements\/([1-9][0-9]{0,9})$/, id: true }),
   Object.freeze({ method: "PATCH", pattern: /^\/rules\/([1-9][0-9]{0,9})$/, id: true }),
   Object.freeze({ method: "PATCH", pattern: /^\/emails\/templates\/([1-9][0-9]{0,9})$/, id: true }),
+  Object.freeze({ method: "POST", pattern: /^\/ratings\/$/, id: false }),
 ]);
 
 // The check routes. A check is not a business write, so it is allowed on every environment, live included.

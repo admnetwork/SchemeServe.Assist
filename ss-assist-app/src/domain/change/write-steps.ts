@@ -1,3 +1,4 @@
+import { ratingContentHash, type RatingChange, type RatingEdit } from "./rating-names";
 import type { RuleTestValueEdit } from "./rule-test-values";
 import type { TextFieldEdit, TextPlace, TextRecordEdit } from "./text-tokens";
 
@@ -12,18 +13,32 @@ import type { TextFieldEdit, TextPlace, TextRecordEdit } from "./text-tokens";
 // The order: the set save of slice 2 with its read-back, then the Publish of slice 2, then the rules. The rating POST
 // checks the names against the last saved set (spec, Core fact 9), so each step outside the set depends on the save.
 // Publish stays step 2, as in slice 2, and the person can leave it out. Task 13 changes the order for a visible scheme.
-// Ratings come in Task 8. Task 9 adds the endorsements and then the email templates. Each of these steps depends on the
-// set save and on each step before it after Publish, because a failure stops the write (spec, "The write").
-// The endorsement and email template records hold the text of each changed field before and after. The text is scheme
-// configuration, not case or client data.
+// Task 8 adds the ratings after the rules. Task 9 adds the endorsements and then the email templates. Each of these
+// steps depends on the set save and on each step before it after Publish, because a failure stops the write (spec,
+// "The write"). The endorsement and email template records hold the text of each changed field before and after. The
+// text is scheme configuration, not case or client data. A rating record holds no rating body.
 
-export type WriteOperation = "question-set.save" | "question-set.publish" | "rules.update" | "endorsements.update" | "email-templates.update";
+export type WriteOperation = "question-set.save" | "question-set.publish" | "rules.update" | "ratings.replace" | "endorsements.update" | "email-templates.update";
 
 // One record of a step. A question set record names the version that the step writes. A rule record names each
 // condition whose test value the step changes, with the value from the record before and the new value.
 export type WriteRecord =
   | { kind: "question-set"; schemeId: number; version: "saved" | "published" }
   | { kind: "rule"; ruleId: number; conditions: { conditionId: number; before: string; after: string }[] }
+  // Slice 15 Task 8: a rating names the old rating id, its scheme, insurer, risk group, and record type, a hash of its
+  // content before and after the change, and each changed name. It holds no rating body, because a parameter can hold
+  // a credential (RatingsApi/BLL/RatingsService.cs:521, :525). The step reads the rating again and applies the changes.
+  | {
+      kind: "rating";
+      ratingId: number;
+      schemeId: number;
+      insurerId: number;
+      riskGroupId: number;
+      recordType: string;
+      beforeHash: string;
+      afterHash: string;
+      changes: RatingChange[];
+    }
   | { kind: "endorsement"; endorsementLibId: number; fields: TextFieldEdit[] }
   | { kind: "email-template"; emailTemplateId: number; fields: TextFieldEdit[] };
 
@@ -49,6 +64,9 @@ export const WRITE_ROUTES_OF = {
   "question-set.save": { api: "POST /questionsets/scheme/{schemeId}/", readBack: "the set that the save returns" },
   "question-set.publish": { api: "POST /questionsets/scheme/{schemeId}:publish", readBack: "GET /questionsets/scheme/{schemeId}/published" },
   "rules.update": { api: "PATCH /rules/{ruleId}", readBack: "GET /rules/{ruleId}" },
+  // Rating create: CrudController.cs:150-183 on RatingsApi/Controllers/RatingsController.cs, RatingsApi/BLL/
+  // RatingsService.cs:31-60. Read-back: CrudController.cs:48-49.
+  "ratings.replace": { api: "POST /ratings/", readBack: "GET /ratings/{newRatingId}" },
   "endorsements.update": { api: "PATCH /endorsements/{endorsementLibId}", readBack: "GET /endorsements/{endorsementLibId}" },
   "email-templates.update": { api: "PATCH /emails/templates/{emailTemplateId}", readBack: "GET /emails/templates/{emailTemplateId}" },
 } as const satisfies Record<WriteOperation, { api: string; readBack: string }>;
@@ -78,19 +96,38 @@ export type WritePlanInput = {
   schemeId: number;
   renames: readonly { from: string; to: string }[];
   ruleEdits: readonly RuleTestValueEdit[];
+  ratingEdits?: readonly RatingEdit[];
   textEdits?: readonly TextRecordEdit[];
 };
 
-// The plan of a scheme edit with a set save. The rules step is present only when a rule test value changes. The
-// endorsement step and the email template step are present only when a token of that place changes.
-export function buildWritePlan({ schemeId, renames, ruleEdits, textEdits = [] }: WritePlanInput): WritePlan {
+// The plan of a scheme edit with a set save. The rules step is present only when a rule test value changes. The ratings
+// step (slice 15 Task 8) is present only when a rating changes. The endorsement step and the email template step are
+// present only when a token of that place changes.
+export function buildWritePlan({ schemeId, renames, ruleEdits, ratingEdits = [], textEdits = [] }: WritePlanInput): WritePlan {
   const steps = [
     step(1, "question-set.save", [{ kind: "question-set", schemeId, version: "saved" }], []),
     step(2, "question-set.publish", [{ kind: "question-set", schemeId, version: "published" }], [1]),
   ];
   if (ruleEdits.length > 0) steps.push(step(3, "rules.update", ruleRecords(ruleEdits), [1]));
-  // Each text step depends on the set save and on each step before it after Publish.
+  // Each later step depends on the set save and on each step before it after Publish. The ratings come before the text
+  // steps, so a failure of the rules stops the ratings.
   const afterPublish = () => [1, ...steps.filter((item) => item.n > 2).map((item) => item.n)];
+  if (ratingEdits.length > 0) {
+    const records = ratingEdits.map(
+      ({ ratingId, before, after, changes }): WriteRecord => ({
+        kind: "rating",
+        ratingId,
+        schemeId: before.schemeId,
+        insurerId: before.insurerId,
+        riskGroupId: before.riskGroupId,
+        recordType: before.recordType,
+        beforeHash: ratingContentHash(before),
+        afterHash: ratingContentHash(after),
+        changes: changes.map((change) => ({ ...change, slot: { ...change.slot } })),
+      }),
+    );
+    steps.push(step(steps.length + 1, "ratings.replace", records, afterPublish()));
+  }
   for (const [place, operation] of [
     ["endorsements", "endorsements.update"],
     ["email-templates", "email-templates.update"],

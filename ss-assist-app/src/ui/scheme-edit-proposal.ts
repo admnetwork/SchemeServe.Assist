@@ -22,7 +22,8 @@ import { DUPLICATE_ISSUE_ID } from "../domain/validate-proposal";
 import { removeEffects } from "../domain/change/remove-effects";
 import { orderNote } from "./change-order";
 import { problemText } from "./change-problems";
-import { outsideIssues, ruleTestValuePlan, systemIdRenames, textTokenPlan } from "./system-id-outside-issues";
+import { outsideIssues, ratingNamePlan, ruleTestValuePlan, systemIdRenames, textTokenPlan } from "./system-id-outside-issues";
+import { ratingChangeKey, type RatingEdit } from "../domain/change/rating-names";
 import { systemIdWarnings } from "./system-id-warnings";
 import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
 import { NO_INSURER, pageName, questionName } from "./plain-values";
@@ -363,8 +364,10 @@ function steps(
     comment: reply.change?.op === "risk-group.set-insurer" ? `${PUBLISH_COMMENT}\n${PUBLISH_REQUIRED}` : PUBLISH_COMMENT,
   };
   const rulesStep = writePlan.steps.find((item) => item.operation === "rules.update");
+  const ratings = ratingsStepOf(writePlan, base.schemeId, destination);
   const textSteps = writePlan.steps.flatMap((item) => textStepOf(item, base.schemeId, destination));
-  if (rulesStep === undefined) return [save, publish, ...textSteps];
+  const later = [...(ratings ? [ratings] : []), ...textSteps];
+  if (rulesStep === undefined) return [save, publish, ...later];
   const ruleEdits = rulesStep.records.flatMap((record) => (record.kind === "rule" ? record.conditions.map((condition) => ({ ruleId: record.ruleId, ...condition })) : []));
   const rules: Step = {
     n: rulesStep.n,
@@ -377,7 +380,27 @@ function steps(
     included: true,
     dependsOn: rulesStep.dependsOn,
   };
-  return [save, publish, rules, ...textSteps];
+  return [save, publish, rules, ...later];
+}
+
+// The ratings step of the proposal (slice 15 Task 8): each changed name of each rating, with the value before from the
+// record and the value after.
+function ratingsStepOf(writePlan: WritePlan, schemeId: number, destination: Destination): Step | undefined {
+  const planned = writePlan.steps.find((item) => item.operation === "ratings.replace");
+  if (planned === undefined) return undefined;
+  const records = planned.records.flatMap((record) => (record.kind === "rating" ? [record] : []));
+  const fields = records.flatMap((record) => record.changes.map((change) => [ratingChangeKey(record.ratingId, change), change] as const));
+  return {
+    n: planned.n,
+    operation: "ratings.replace",
+    target: `scheme ${schemeId}, ratings ${records.map((record) => record.ratingId).join(", ")}`,
+    destination,
+    before: Object.fromEntries(fields.map(([key, change]) => [key, change.before])),
+    after: Object.fromEntries(fields.map(([key, change]) => [key, change.after])),
+    checks: [],
+    included: true,
+    dependsOn: planned.dependsOn,
+  };
 }
 
 // The proposal step of an endorsement step or an email template step of the write plan (slice 15 Task 9). Each value
@@ -517,6 +540,7 @@ function act(input: SchemeEditInput): Act {
   const issues = checkIssues(checks);
   let ruleEdits: RuleTestValueEdit[] = [];
   let renames: { from: string; to: string }[] = [];
+  let ratingEdits: RatingEdit[] = [];
   let textEdits: TextRecordEdit[] = [];
   if (change.op === "change-system-id" || change.op === "change-system-ids") {
     const changes = change.op === "change-system-id" ? [change] : change.items.map((item) => item.change);
@@ -526,15 +550,21 @@ function act(input: SchemeEditInput): Act {
     const ruleTests = ruleTestValuePlan(base.set, applied.set, changes, input.outside);
     ruleEdits = ruleTests.edits;
     renames = systemIdRenames(changes);
+    // Task 8: the ratings step posts each rating again with the new system ids. A rating that Assist cannot rebuild
+    // exactly blocks.
+    const ratingPlan = ratingNamePlan(base.set, applied.set, changes, input.outside);
+    ratingEdits = ratingPlan.edits;
     // Task 9: the endorsement and email template steps change the tokens in place.
     const textTokens = textTokenPlan(base.set, applied.set, changes, input.outside);
     textEdits = textTokens.edits;
     // The issues name the steps by their numbers in the write plan.
-    const planned = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, textEdits }).steps;
+    const planned = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, ratingEdits, textEdits }).steps;
     const numberOf = (operation: WriteStep["operation"]) => planned.find((item) => item.operation === operation)?.n;
     const rulesStep = numberOf("rules.update");
     const textSteps: Partial<Record<TextPlace, number>> = { endorsements: numberOf("endorsements.update"), "email-templates": numberOf("email-templates.update") };
-    issues.unshift(...outsideIssues(base.set, changes, input.outside, ruleTests, rulesStep, { plan: textTokens, steps: textSteps }));
+    issues.unshift(
+      ...outsideIssues(base.set, changes, input.outside, ruleTests, rulesStep, { plan: ratingPlan, step: numberOf("ratings.replace") }, { plan: textTokens, steps: textSteps }),
+    );
     // Slice 15 Task 14: the warnings of a system id change. They never block sign-off.
     issues.push(...systemIdWarnings({ set: base.set, changes, hidden: base.schemeHidden }));
   }
@@ -561,7 +591,7 @@ function act(input: SchemeEditInput): Act {
   const values = diffValues(entries);
   if (values.repeated.length > 0) issues.unshift(blocking("scheme-edit:repeated-path", TEXT.repeatedTitle, TEXT.repeatedReason));
   const insurerCheck = insurerCheckOf(change, applied.set);
-  const writePlan = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, textEdits });
+  const writePlan = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, ratingEdits, textEdits });
   return { evidence, issues, checks, steps: steps(input, applied.set, values, checks, writePlan), writePlan, plain, newSet: applied.set, ...(insurerCheck ? { insurerCheck } : {}) };
 }
 

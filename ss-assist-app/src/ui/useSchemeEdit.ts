@@ -20,6 +20,7 @@ import { listIssues, OTHER_WORDS_ISSUE, OTHER_WORDS_UNREADABLE_ISSUE } from "./s
 import { readFlaggedEndorsements, readOutsidePlaces } from "./system-id-outside-read";
 import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn } from "./useConfirm";
 import { ruleStep } from "./rule-step";
+import { ratingStep } from "./rating-step";
 import { textStep } from "./text-step";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
 import type { ReadAgain } from "./useOpenScheme";
@@ -788,14 +789,15 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         // Slice 15 Task 6: the steps of the write plan after Publish, in its order. Each one depends on step 1. A failure
         // stops the write, so a step does not run after a Publish that ran and is not "done". A Publish that the person
         // left out does not run, so it does not stop the write.
+        // Task 8 adds the ratings step. It depends on the rules step too, when the plan has one.
         ...(save.writePlan?.steps ?? [])
-          .filter((step) => step.operation === "rules.update")
+          .filter((step) => step.operation === "rules.update" || step.operation === "ratings.replace")
           .map(
             (step): StepFn => ({
               operation: step.operation,
               run: async () => {
                 if (published !== undefined && published !== "done") return { state: "not run", message: RUNNER_TEXT.dependsOn(2) };
-                return ruleStep({ api, step });
+                return step.operation === "rules.update" ? ruleStep({ api, step }) : ratingStep({ api, step });
               },
             }),
           ),
