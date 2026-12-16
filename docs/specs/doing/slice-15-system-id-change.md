@@ -105,11 +105,13 @@ Code finds each reference to an old system id and to each derived name. The deri
 - the column names `<Name>_<Column>`
 - `<Name>_RowCount`, `<Name>_DeletedRowCount`, and `<Name>_<Column>_Row#n`
 
+A trigger, a page trigger, or a validator can name a column by its own form name. The quote takes the first multi-row column `<Q>_<C>` whose name ends with `_<C>` (`QuoteApi/DAL/ValidationData.cs:798-808`). Each question with that form name is also a match.
+
 A risk group modifier name `<Modifier>_<RiskGroup>` is not a derived name. It belongs to the modifier, not to a question (`QSD:683-685`, `SER:1352-1357`). Code never changes it.
 
 | Place | Field | Update |
 |---|---|---|
-| Question set | `QuestionTriggers[].TargetQuestion`, the `TestQuestionName` of triggers, page triggers, and validators, `CoverSourceColumnName`, `PercentageOf` | In the set save |
+| Question set | `QuestionTriggers[].TargetQuestion`, the `TestQuestionName` of triggers, page triggers, and validators, the `TestValue` of a rule whose `TestValueType` is `Field`, `CoverSourceColumnName`, `PercentageOf` | In the set save. A plain column name changes only when it names one column before and after the change. Otherwise it is a blocking issue that names the reference |
 | Rules | `QuestionName`, `QuestionName1`, `QuestionName2`, `ColumnName`, the tokens in `FormulaOne` | `PATCH /rules`, one rule at a time |
 | Ratings and draft ratings | row `Parameter` and `Name`, `[Name]` placeholders in `Formula`, `TableFormula`, and `DATA` | A new rating by `POST` |
 | Rates | the rate of a question with rates, under its `QuestionNameId` | No write. A rate that is not the default blocks sign-off |

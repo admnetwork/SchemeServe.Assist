@@ -77,15 +77,16 @@ function systemIdRenamer(set: QuestionSet, change: ChangeSystemId, pageIndex: nu
   const namesByCase = byCase(names);
   const columnNamesByCase = byCase(columnNames);
 
-  // The own form name of the column, for a column change, and the number of items that a plain reference to it can
-  // name: each multi-row column whose name ends with "_<column>", and each question with that form name.
+  // The own form name of the column, for a column change. A plain name can name each multi-row column whose name ends
+  // with "_<plain name>", and each question with that form name. A plain reference changes only when its old name names
+  // one item in the set before the change, and its new name names one item in the set after the change.
   const oldColumn = columnIndex === null ? null : question.columns[columnIndex].formName;
-  const plainMatches =
-    oldColumn === null
-      ? 0
-      : index.entries.filter(
-          (entry) => (entry.kind === "column" && entry.multiRow && entry.name.endsWith(`_${oldColumn}`)) || (entry.kind === "question" && entry.name === oldColumn),
-        ).length;
+  const plainMatchCount = (plain: string, entries: readonly NameEntry[]) =>
+    entries.filter((entry) => (entry.kind === "column" && entry.multiRow && entry.name.endsWith(`_${plain}`)) || (entry.kind === "question" && entry.name === plain)).length;
+  const plainMatches = oldColumn === null ? 0 : plainMatchCount(oldColumn, index.entries);
+  // The set after the change has the entries of the other items, and the changed column under <Q>_<new>, which
+  // always ends with "_<new>".
+  const newPlainMatches = oldColumn === null ? 0 : plainMatchCount(change.newName, index.entries.filter((entry) => !owns(entry))) + 1;
   const problems: SystemIdReferenceProblem[] = [];
 
   const rename = (reference: SetReference): string => {
@@ -96,7 +97,7 @@ function systemIdRenamer(set: QuestionSet, change: ChangeSystemId, pageIndex: nu
         return own ? change.newName : name;
       }
       if (PLAIN_COLUMN_PLACES.has(place) && name === oldColumn) {
-        if (plainMatches === 1) return change.newName;
+        if (plainMatches === 1 && newPlainMatches === 1) return change.newName;
         if (!problems.some((problem) => problem.reference === name)) problems.push({ kind: "system-id-reference-ambiguous", systemId: oldName, reference: name });
         return name;
       }
