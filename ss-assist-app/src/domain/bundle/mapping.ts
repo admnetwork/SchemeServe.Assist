@@ -213,7 +213,7 @@ export function bundleRecords(files: { get(name: string): Uint8Array | undefined
 }
 
 // The same text with no case and no extra spaces, to find a case or space variant.
-function folded(name: string): string {
+export function folded(name: string): string {
   return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
