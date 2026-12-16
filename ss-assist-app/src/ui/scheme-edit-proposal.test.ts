@@ -641,7 +641,8 @@ describe("buildSchemeEditProposal: change-system-id", () => {
     });
   });
 
-  it("blocks the save for each place that names the old system id, and names the task that removes the block", () => {
+  // Slice 15 Task 9: the endorsement step changes each token, so a token in an endorsement does not block.
+  it("lists each endorsement token that the endorsement step changes, and does not block", () => {
     const outside = noOutside();
     outside.endorsements = READ([
       { endorsementLibId: 41, title: "Clause", body: "<p>[ShopName] [Amount] [ShopName_Value]</p>" },
@@ -650,14 +651,17 @@ describe("buildSchemeEditProposal: change-system-id", () => {
     const { proposal } = withOutside(outside);
     expect(proposal.action.issues).toContainEqual({
       id: "scheme-edit:system-id-outside:endorsements",
-      title: "Endorsements: 3 references to an old system id",
+      title: "Endorsements: 3 tokens to change",
       reason:
-        "Assist does not change these references yet, so it cannot save this change. Slice 15 Task 9 removes this block.\n" +
-        "Endorsement 41: [ShopName] in body (system id ShopName), [ShopName_Value] in body (system id ShopName)\n" +
-        "Endorsement 42: [ShopName] in title (system id ShopName)",
-      blocking: true,
+        "Step 3 changes each token below. Then Assist reads each endorsement back. " +
+        "Assist changes the token text only. The text around each token stays the same. " +
+        "Each line shows a short part of the record around the token, before and after the change.\n" +
+        "Endorsement 41, body, token 1: <p>[ShopName] [Amount] [ShopName_Value]</p> to <p>[TradingName] [Amount] [TradingName_Value]</p>\n" +
+        "Endorsement 41, body, token 2: <p>[ShopName] [Amount] [ShopName_Value]</p> to <p>[TradingName] [Amount] [TradingName_Value]</p>\n" +
+        "Endorsement 42, title, token 1: Clause [ShopName] to Clause [TradingName]",
+      blocking: false,
     });
-    expect(validateProposal(proposal).map((issue) => issue.id)).toContain("scheme-edit:system-id-outside:endorsements");
+    expect(validateProposal(proposal)).toEqual([]);
   });
 
   it("blocks the save for each place that Assist did not read", () => {

@@ -132,9 +132,9 @@ describe("a request with only system id items", () => {
     const page = await startAndOpen(true);
     send("ShopName - Shop => Store StockItems_Value - Value => Amount");
     expect((await proposalPanel().findAllByText("Rules: 1 reference in a rule parameter")).length).toBeGreaterThan(0);
-    expect(proposalPanel().getAllByText("Endorsements: 1 reference to an old system id").length).toBeGreaterThan(0);
+    expect(proposalPanel().getAllByText("Endorsements: 1 token to change").length).toBeGreaterThan(0);
     expect(proposalPanel().getAllByText(/Rule 9001: ShopName in condition 1, QuestionName \(system id ShopName\)/).length).toBeGreaterThan(0);
-    expect(proposalPanel().getAllByText(/Endorsement 8001: \[StockItems_Value\] in body \(system id StockItems_Value\)/).length).toBeGreaterThan(0);
+    expect(proposalPanel().getAllByText(/Endorsement 8001, body, token 1: <p>\[StockItems_Value\]<\/p> to <p>\[StockItems_Amount\]<\/p>/).length).toBeGreaterThan(0);
     expect(proposalPanel().queryByText("Rules: Assist could not check the references to the old system id")).toBeNull();
     expect(page.calls.some(({ url }) => url.startsWith(`${DEV}/rules/`))).toBe(true);
   });
