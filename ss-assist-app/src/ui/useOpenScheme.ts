@@ -16,7 +16,6 @@ import type { QuestionSet } from "../domain/question-set/types";
 import type { SchemeChoice } from "./FindScheme";
 import type { InsurersRead, LookupsRead, OpenBase } from "./scheme-edit-proposal";
 import { failureReason } from "./text";
-import { schemeHidden } from "./system-id-warnings";
 import { fieldNames, loopIssue, type Loop, type OpenSchemeRef, type OtherProposal } from "./useLoop";
 
 // The loop for "open a scheme". Load reads the scheme and the chosen version of the question set.
@@ -56,6 +55,13 @@ export function schemeInsurerIds(scheme: Record<string, unknown>): number[] | nu
 // The Renewable flag of the scheme record (SchemesApi/Models/Schemes/Scheme.cs:75), or null when it is not a boolean.
 export function schemeRenewable(scheme: Record<string, unknown>): boolean | null {
   return typeof scheme.renewable === "boolean" ? scheme.renewable : null;
+}
+
+// The Disabled flag of the scheme record: true when the scheme is hidden (slice 15 Task 14). Scheme.cs:45-46 sets
+// DefaultValueHandling.Ignore, so Core leaves out a false value. No field means visible. Null when the field is not a boolean.
+export function schemeHidden(scheme: Record<string, unknown>): boolean | null {
+  if (!("disabled" in scheme)) return false;
+  return typeof scheme.disabled === "boolean" ? scheme.disabled : null;
 }
 
 export function schemeTitle(choice: SchemeChoice): string {
