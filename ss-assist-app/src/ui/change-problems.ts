@@ -21,6 +21,12 @@ function columnName(problem: { formName: string; column: string }): string {
   return shown(`${problem.formName}_${problem.column}`);
 }
 
+// "2 and 5", or "1, 3, and 4", for the item numbers of a list.
+export function itemList(items: readonly number[]): string {
+  if (items.length <= 2) return items.join(" and ");
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+}
+
 const TABLE_LOAD_DISCOUNT = "A table, load, or discount question needs more than one change.";
 
 export function problemText(problem: ApplyProblem): string {
@@ -157,6 +163,13 @@ export function problemText(problem: ApplyProblem): string {
       return `Assist does not change the system id ${shown(problem.systemId)} to ${shown(problem.newName)}. Publish finds IPT and PolicyFee by their names.`;
     case "system-id-reference-ambiguous":
       return `A trigger or a validator names ${shown(problem.reference)}, and that name can mean more than one column. Assist cannot tell if it means the system id ${shown(problem.systemId)}. Nothing changes.`;
+    case "system-id-items-same-system-id":
+      return `Items ${itemList(problem.items)} change the same system id ${shown(problem.systemId)}. Each system id can have one item only.`;
+    case "system-id-items-same-new-name":
+      return `Items ${itemList(problem.items)} give the same new system id ${shown(problem.newName)}. Each new system id must be different.`;
+    case "system-id-item":
+      // The issue title names the item.
+      return problemText(problem.problem);
     case "apply-failed":
       return "Assist stopped while it applied the change. Nothing changes.";
   }

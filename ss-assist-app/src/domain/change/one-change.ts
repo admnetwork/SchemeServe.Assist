@@ -10,6 +10,7 @@ import { hasWhiteSpace } from "../question-set/whitespace";
 import { sameJson } from "./diff";
 import { insurerById, resolveInsurer, type InsurerList } from "./insurers";
 import { isLookupType } from "./lookups";
+import type { SystemIdReferenceProblem } from "./system-id-apply";
 
 // One change to a question set, as the model proposes it for E1 and slice 2.
 // Spec: docs/specs/done/slice-1-domain-library.md, "The one-change shape", and
@@ -154,6 +155,16 @@ export function notSchemeEditAlone(changes: readonly OneChange[]): boolean {
 // Task 5 adds it to the schema and the prompt.
 export type ChangeSystemId = { op: "change-system-id"; formName: string; column?: string; newName: string };
 
+// One change of a system id in a group. item is the number of the item in the request, from 1. The issues of the item
+// name it by this number.
+export type SystemIdItem = { item: number; change: ChangeSystemId };
+
+// All the changes of a system id of one request, as one change. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
+// Task 15. Each item names a system id of the set as the request read it. Code applies all the items together to one
+// copy of the set, and the checks run on the set after all the changes. So the proposal has one diff and one Confirm.
+// Code makes this op from the changes of a request (system-id-group.ts). It is never in OPS, and the model never gives it.
+export type ChangeSystemIds = { op: "change-system-ids"; items: SystemIdItem[] };
+
 export type OneChange =
   | AddQuestion
   | UpdateQuestion
@@ -167,7 +178,8 @@ export type OneChange =
   | ClearInsurer
   | AddInsurer
   | NotSchemeEdit
-  | ChangeSystemId;
+  | ChangeSystemId
+  | ChangeSystemIds;
 
 export const OPS = [
   "add-question",
@@ -553,7 +565,12 @@ export type ChangeProblem =
   // A change of IPT or PolicyFee. systemId is the system id before the change.
   | { kind: "system-id-calculation-change"; systemId: string }
   // A change that gives the name IPT or PolicyFee to another item. newName is the new system id.
-  | { kind: "system-id-calculation-target"; systemId: string; newName: string };
+  | { kind: "system-id-calculation-target"; systemId: string; newName: string }
+  // change-system-ids. items are the item numbers, in order. See checkChangeSystemIds.
+  | { kind: "system-id-items-same-system-id"; items: number[]; systemId: string }
+  | { kind: "system-id-items-same-new-name"; items: number[]; newName: string }
+  // A problem of one item of the group. item is the number of the item.
+  | { kind: "system-id-item"; item: number; problem: ChangeProblem | SystemIdReferenceProblem };
 
 // The types whose options a person chooses from. The read turns YesNo and YesNoDropDown into Radio and DropDown
 // (QSA/BLL/QuestionSetSerializerService.cs:589-603), so a read set holds only these two.
@@ -790,6 +807,7 @@ export function checkOneChange(
   if (change.op === "scheme.add-insurer") return checkAddInsurer(change, insurers, accountInsurers);
   if (change.op === "not-scheme-edit") return [];
   if (change.op === "change-system-id") return checkChangeSystemId(change, set);
+  if (change.op === "change-system-ids") return checkChangeSystemIds(change, set);
   const found = findQuestion(set, change.formName);
   if (found === undefined) return [{ kind: "question-not-found", formName: change.formName }];
   const { question, page } = found;
@@ -918,74 +936,154 @@ function findQuestionPlace(set: QuestionSet, formName: string): { question: Ques
 }
 
 // The problems of a change of a system id. Spec: docs/specs/doing/slice-15-system-id-change.md, "Checks before the
-// proposal is ready". Source: ../SchemeServe.Core at 247c7db46. QSS is QSA/BLL/QuestionSetsService.cs.
-// The check changes the name in a copy of the set and indexes the copy. The entries of the changed question, or of the
-// changed column, are the new names. A change of a question also gives new names to its columns and its parts.
+// proposal is ready". See systemIdProblems.
+function checkChangeSystemId(change: ChangeSystemId, set: QuestionSet): ChangeProblem[] {
+  return systemIdProblems([change], set)[0] ?? [];
+}
+
+// The place of the item that a change of a system id names: the question, and the column for a column change.
+export type SystemIdPlace = { pageIndex: number; questionIndex: number; columnIndex: number | null };
+
+// The place of the item that the change names, as findQuestion and findColumn find it, or undefined.
+export function systemIdPlace(set: QuestionSet, change: ChangeSystemId): SystemIdPlace | undefined {
+  const place = findQuestionPlace(set, change.formName);
+  if (place === undefined) return undefined;
+  const { question, pageIndex, questionIndex } = place;
+  if (change.column === undefined) return { pageIndex, questionIndex, columnIndex: null };
+  const column = findColumn(question, change.column);
+  return column === undefined ? undefined : { pageIndex, questionIndex, columnIndex: question.columns.indexOf(column) };
+}
+
+// The problems of each change of a system id in a list, in the order of the list. The changes apply together. Source:
+// ../SchemeServe.Core at 247c7db46. QSS is QSA/BLL/QuestionSetsService.cs.
+// The check changes the names in a copy of the set and indexes the copy. The entries of each changed question, or of
+// each changed column, are the new names. A change of a question also gives new names to its columns and its parts.
 // - Each new name must pass Core's save check (QSS:341-472): no white space and no reserved name for a question name
 //   and for a column name of a multi-row question, and no name that Core holds already. The save check and the
 //   serializer each refuse a name that occurs twice (name-collisions.ts). A new name is not in the last saved set, so
 //   Core's exemption for saved names does not apply.
 // - Core compares names with case, but the answer match ignores case. So no new name may differ only in case from
-//   another name. A change of the case of the item's own name is allowed.
+//   another name of the copy. A change of the case of the item's own name is allowed.
 // - The change must not touch IPT or PolicyFee, as the old system id or the new one. The match ignores case.
 // - The new system id must differ from the old one. A change of case only is allowed.
-// The copy is for the check only. The apply (slice 15 Task 2) also changes the references.
-function checkChangeSystemId(change: ChangeSystemId, set: QuestionSet): ChangeProblem[] {
-  const { formName, column: columnName, newName } = change;
-  const systemId = oldSystemId(change);
-  const place = findQuestionPlace(set, formName);
-  if (place === undefined) return [{ kind: "system-id-not-found", systemId }];
-  const { question, pageIndex, questionIndex } = place;
-  let columnIndex: number | null = null;
-  if (columnName !== undefined) {
-    const column = findColumn(question, columnName);
-    if (column === undefined) return [{ kind: "system-id-not-found", systemId }];
-    columnIndex = question.columns.indexOf(column);
+// A change that names no item, changes nothing, or has an empty name does not go into the copy.
+// The copy is for the check only. The apply (system-id-apply.ts) also changes the references.
+function systemIdProblems(changes: readonly ChangeSystemId[], set: QuestionSet): ChangeProblem[][] {
+  const problems = changes.map((): ChangeProblem[] => []);
+  const valid: { index: number; place: SystemIdPlace }[] = [];
+  for (const [index, change] of changes.entries()) {
+    const own = problems[index];
+    const systemId = oldSystemId(change);
+    const place = systemIdPlace(set, change);
+    if (place === undefined) {
+      own.push({ kind: "system-id-not-found", systemId });
+      continue;
+    }
+    // A change of the case of the own name is a change. The same name is not.
+    if (newSystemId(change) === systemId) {
+      own.push({ kind: "system-id-unchanged", systemId });
+      continue;
+    }
+    if (isPublishName(systemId)) own.push({ kind: "system-id-calculation-change", systemId });
+    if (isPublishName(newSystemId(change))) own.push({ kind: "system-id-calculation-target", systemId, newName: newSystemId(change) });
+    if (change.newName.length === 0) {
+      own.push({ kind: "system-id-empty", systemId });
+      continue;
+    }
+    valid.push({ index, place });
   }
-  // A change of the case of the own name is a change. The same name is not.
-  if (newSystemId(change) === systemId) return [{ kind: "system-id-unchanged", systemId }];
-  const problems: ChangeProblem[] = [];
-  if (isPublishName(systemId)) problems.push({ kind: "system-id-calculation-change", systemId });
-  if (isPublishName(newSystemId(change))) problems.push({ kind: "system-id-calculation-target", systemId, newName: newSystemId(change) });
-  if (newName.length === 0) return [...problems, { kind: "system-id-empty", systemId }];
+  if (valid.length === 0) return problems;
 
   const copy = structuredClone(set);
-  const copyQuestion = copy.questionPages[pageIndex]?.questions[questionIndex];
-  const copyColumn = columnIndex === null ? undefined : copyQuestion?.columns[columnIndex];
-  if (copyColumn) copyColumn.formName = newName;
-  else if (copyQuestion) copyQuestion.formName = newName;
-  const index = buildNameIndex(copy);
-  // An entry that Core adds has a page index after the last page, so it never matches.
-  const isNew = (entry: NameEntry) =>
-    entry.pageIndex === pageIndex && entry.questionIndex === questionIndex && (columnIndex === null || entry.columnIndex === columnIndex);
-  const newEntries = index.entries.filter(isNew);
+  for (const { index, place } of valid) {
+    const copyQuestion = copy.questionPages[place.pageIndex]?.questions[place.questionIndex];
+    const copyColumn = place.columnIndex === null ? undefined : copyQuestion?.columns[place.columnIndex];
+    if (copyColumn) copyColumn.formName = changes[index].newName;
+    else if (copyQuestion) copyQuestion.formName = changes[index].newName;
+  }
+  const nameIndex = buildNameIndex(copy);
+  // The change that gives the entry its new name: the change of its column, else the change of its question. An entry
+  // that Core adds has a page index after the last page, so it has no change.
+  const changeOf = (entry: NameEntry): number | undefined => {
+    let byQuestion: number | undefined;
+    for (const { index, place } of valid) {
+      if (entry.pageIndex !== place.pageIndex || entry.questionIndex !== place.questionIndex) continue;
+      if (place.columnIndex === null) byQuestion ??= index;
+      else if (entry.columnIndex === place.columnIndex) return index;
+    }
+    return byQuestion;
+  };
+  const add = (index: number, problem: ChangeProblem) => problems[index].push(problem);
+  const systemIdOf = (index: number) => oldSystemId(changes[index]);
 
-  for (const entry of newEntries) {
+  for (const entry of nameIndex.entries) {
+    const index = changeOf(entry);
     // Core checks a column name only for a multi-row question, and never checks a part name (QSS:376-401, :417-444).
-    if (entry.kind === "composite" || (entry.kind === "column" && !entry.multiRow)) continue;
-    if (hasWhiteSpace(entry.name)) problems.push({ kind: "system-id-has-whitespace", systemId, newName: entry.name });
-    if (isReservedName(entry.name)) problems.push({ kind: "system-id-reserved", systemId, newName: entry.name });
+    if (index === undefined || entry.kind === "composite" || (entry.kind === "column" && !entry.multiRow)) continue;
+    if (hasWhiteSpace(entry.name)) add(index, { kind: "system-id-has-whitespace", systemId: systemIdOf(index), newName: entry.name });
+    if (isReservedName(entry.name)) add(index, { kind: "system-id-reserved", systemId: systemIdOf(index), newName: entry.name });
   }
 
   const taken = new Set<string>();
-  for (const { entry, first } of [...saveCheckCollisions(index), ...serializerCollisions(index)]) {
-    const name = entry.name;
-    if ((isNew(entry) || isNew(first)) && !taken.has(name)) {
-      taken.add(name);
-      problems.push({ kind: "system-id-exists", systemId, newName: name });
+  for (const { entry, first } of [...saveCheckCollisions(nameIndex), ...serializerCollisions(nameIndex)]) {
+    const index = changeOf(entry) ?? changeOf(first);
+    if (index !== undefined && !taken.has(entry.name)) {
+      taken.add(entry.name);
+      add(index, { kind: "system-id-exists", systemId: systemIdOf(index), newName: entry.name });
     }
   }
 
-  const others = new Map<string, string>();
-  for (const entry of [...index.entries, ...index.addedByCore]) {
-    if (!isNew(entry) && !others.has(caseKey(entry.name))) others.set(caseKey(entry.name), entry.name);
+  // Each name of the copy by its key with no case, with the change that gave it, if any.
+  const byKey = new Map<string, { name: string; index: number | undefined }[]>();
+  for (const entry of [...nameIndex.entries, ...nameIndex.addedByCore]) {
+    const key = caseKey(entry.name);
+    const list = byKey.get(key) ?? [];
+    list.push({ name: entry.name, index: changeOf(entry) });
+    byKey.set(key, list);
   }
   const caseOnly = new Set<string>();
-  for (const entry of newEntries) {
-    const existing = others.get(caseKey(entry.name));
-    if (existing === undefined || existing === entry.name || caseOnly.has(entry.name)) continue;
+  for (const entry of nameIndex.entries) {
+    const index = changeOf(entry);
+    if (index === undefined || caseOnly.has(entry.name)) continue;
+    const existing = byKey.get(caseKey(entry.name))?.find((other) => other.index !== index && other.name !== entry.name);
+    if (existing === undefined) continue;
     caseOnly.add(entry.name);
-    problems.push({ kind: "system-id-case-only", systemId, newName: entry.name, existing });
+    add(index, { kind: "system-id-case-only", systemId: systemIdOf(index), newName: entry.name, existing: existing.name });
   }
+  return problems;
+}
+
+// The item numbers of each group of items with the same key, for each key that more than one item has.
+function repeatedKeys(items: readonly SystemIdItem[], keyOf: (item: SystemIdItem) => string): { key: string; items: number[] }[] {
+  const byKey = new Map<string, number[]>();
+  for (const item of items) byKey.set(keyOf(item), [...(byKey.get(keyOf(item)) ?? []), item.item]);
+  return [...byKey].filter(([, numbers]) => numbers.length > 1).map(([key, numbers]) => ({ key, items: numbers }));
+}
+
+// The problems of a group of changes of a system id. Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 15.
+// - Two items for the same system id, or two items that give the same new system id, block the group. Such items do
+//   not go into the checks of the names. The new system id of a column item has the new name of its question when
+//   another item changes that question.
+// - systemIdProblems checks the other items together, on the set after all their changes. Each problem names its item.
+function checkChangeSystemIds(change: ChangeSystemIds, set: QuestionSet): ChangeProblem[] {
+  const questionNames = new Map<string, string>();
+  for (const { change: item } of change.items) if (item.column === undefined && !questionNames.has(item.formName)) questionNames.set(item.formName, item.newName);
+  const finalSystemId = (item: ChangeSystemId) => (item.column === undefined ? item.newName : `${questionNames.get(item.formName) ?? item.formName}_${item.newName}`);
+
+  const problems: ChangeProblem[] = [];
+  const repeated = new Set<number>();
+  for (const group of repeatedKeys(change.items, (item) => oldSystemId(item.change))) {
+    problems.push({ kind: "system-id-items-same-system-id", items: group.items, systemId: group.key });
+    for (const n of group.items) repeated.add(n);
+  }
+  for (const group of repeatedKeys(change.items, (item) => finalSystemId(item.change))) {
+    problems.push({ kind: "system-id-items-same-new-name", items: group.items, newName: group.key });
+    for (const n of group.items) repeated.add(n);
+  }
+  const checked = change.items.filter((item) => !repeated.has(item.item));
+  const itemProblems = systemIdProblems(checked.map((item) => item.change), set);
+  checked.forEach((item, index) => {
+    for (const problem of itemProblems[index] ?? []) problems.push({ kind: "system-id-item", item: item.item, problem });
+  });
   return problems;
 }

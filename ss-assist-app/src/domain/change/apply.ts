@@ -21,7 +21,7 @@ import {
   type UpdateColumn,
   type UpdateQuestion,
 } from "./one-change";
-import { applySystemIdChange, type SystemIdReferenceProblem } from "./system-id-apply";
+import { applySystemIdChange, applySystemIdItems, type SystemIdReferenceProblem } from "./system-id-apply";
 
 // Apply one change to a copy of a question set. Spec: docs/specs/done/slice-2-scheme-edit.md, "domain/change".
 // Source: ../SchemeServe.Core at 247c7db46. QSA is SchemeServe.QuestionSetsApi.
@@ -284,6 +284,7 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
       // The add writes the scheme, not the question set. The set stays the same.
       return set;
     case "change-system-id":
+    case "change-system-ids":
       // applyChange applies this change, because the apply can give a problem.
       throw new Error("A change of a system id needs applyChange.");
   }
@@ -300,6 +301,10 @@ export function applyChange(set: QuestionSet, change: OneChange, lookups?: Loade
     if (problems.length > 0) return { ok: false, problems };
     if (change.op === "change-system-id") {
       const result = applySystemIdChange(structuredClone(set), change);
+      return result.problems.length > 0 ? { ok: false, problems: result.problems } : { ok: true, set: result.set };
+    }
+    if (change.op === "change-system-ids") {
+      const result = applySystemIdItems(structuredClone(set), change.items);
       return result.problems.length > 0 ? { ok: false, problems: result.problems } : { ok: true, set: result.set };
     }
     if (change.op === "risk-group.set-insurer") {

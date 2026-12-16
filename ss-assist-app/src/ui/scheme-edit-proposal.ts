@@ -20,6 +20,7 @@ import { orderNote } from "./change-order";
 import { problemText } from "./change-problems";
 import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
 import { NO_INSURER, pageName, questionName } from "./plain-values";
+import { applyIssues } from "./system-id-list-issues";
 import type { OpenSchemeRef } from "./useLoop";
 
 // The proposal of a scheme edit. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop" and "Contracts".
@@ -410,7 +411,7 @@ function act(input: SchemeEditInput): Act {
   const evidence: Evidence[] = input.byCode ? [] : [{ kind: "model-reply", quote: JSON.stringify(change, null, 2) }];
   const applied = applyChange(base.set, change, base.lookups ? lookupIds(base.lookups) : undefined, base.insurers, base.accountInsurers);
   if (!applied.ok) {
-    const issues = applied.problems.map((problem, index) => blocking(`apply:${index + 1}:${problem.kind}`, TEXT.applyTitle, problemText(problem)));
+    const issues = applyIssues(applied.problems, (problem, index) => blocking(`apply:${index + 1}:${problem.kind}`, TEXT.applyTitle, problemText(problem)));
     return { evidence, issues, steps: [] };
   }
   if (change.op === "scheme.add-insurer") return actAddInsurer(input, change, evidence);
@@ -423,7 +424,7 @@ function act(input: SchemeEditInput): Act {
   const issues = checkIssues(checks);
   // Temporary: Assist does not check the references outside the set (rules, ratings, rates, endorsements, templates)
   // yet, so a change of a system id cannot save. Slice 15 Task 3 removes this issue when it adds that check.
-  if (change.op === "change-system-id") issues.unshift(blocking("scheme-edit:system-id-outside-not-checked", TEXT.systemIdOutsideTitle, TEXT.systemIdOutsideReason));
+  if (change.op === "change-system-id" || change.op === "change-system-ids") issues.unshift(blocking("scheme-edit:system-id-outside-not-checked", TEXT.systemIdOutsideTitle, TEXT.systemIdOutsideReason));
   const entries = diffSets(base.set, applied.set, diffRename(change));
   if (entries.length === 0) {
     issues.unshift({ id: "scheme-edit:no-difference", title: TEXT.noDifferenceTitle, reason: TEXT.noDifferenceReason, blocking: false });

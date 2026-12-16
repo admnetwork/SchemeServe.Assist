@@ -1,7 +1,7 @@
 import { isMultiRow } from "../question-set/control-types";
 import { buildNameIndex, type NameEntry } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
-import { newSystemId, oldSystemId, type ChangeSystemId } from "./one-change";
+import { newSystemId, oldSystemId, systemIdPlace, type ChangeSystemId, type SystemIdItem, type SystemIdPlace } from "./one-change";
 import { mapSetReferences, type SetReference } from "./remove-effects";
 
 // The apply of a change of a system id, and the change of each reference inside the set. Spec:
@@ -50,7 +50,10 @@ function modifierNames(set: QuestionSet): string[] {
 // it. Otherwise the renamer keeps it and records a problem.
 type Renamer = { rename: (reference: SetReference) => string; problems: SystemIdReferenceProblem[] };
 
-function systemIdRenamer(set: QuestionSet, change: ChangeSystemId, pageIndex: number, questionIndex: number, columnIndex: number | null): Renamer {
+// finalEntries are the name entries of the set after all the changes that apply together. The plain column rule
+// counts the items that a plain name names in that set.
+function systemIdRenamer(set: QuestionSet, change: ChangeSystemId, place: SystemIdPlace, finalEntries: readonly NameEntry[]): Renamer {
+  const { pageIndex, questionIndex, columnIndex } = place;
   const oldName = oldSystemId(change);
   const newName = newSystemId(change);
   const index = buildNameIndex(set);
@@ -84,9 +87,9 @@ function systemIdRenamer(set: QuestionSet, change: ChangeSystemId, pageIndex: nu
   const plainMatchCount = (plain: string, entries: readonly NameEntry[]) =>
     entries.filter((entry) => (entry.kind === "column" && entry.multiRow && entry.name.endsWith(`_${plain}`)) || (entry.kind === "question" && entry.name === plain)).length;
   const plainMatches = oldColumn === null ? 0 : plainMatchCount(oldColumn, index.entries);
-  // The set after the change has the entries of the other items, and the changed column under <Q>_<new>, which
+  // The set after the changes has the entries of the other items, and the changed column under <Q>_<new>, which
   // always ends with "_<new>".
-  const newPlainMatches = oldColumn === null ? 0 : plainMatchCount(change.newName, index.entries.filter((entry) => !owns(entry))) + 1;
+  const newPlainMatches = oldColumn === null ? 0 : plainMatchCount(change.newName, finalEntries.filter((entry) => !owns(entry))) + 1;
   const problems: SystemIdReferenceProblem[] = [];
 
   const rename = (reference: SetReference): string => {
@@ -116,24 +119,73 @@ function systemIdRenamer(set: QuestionSet, change: ChangeSystemId, pageIndex: nu
   return { rename, problems };
 }
 
+// A problem of a reference, with the place of its change in the list of changes that apply together.
+type IndexedProblem = { index: number; problem: SystemIdReferenceProblem };
+
+type Planned = { index: number; change: ChangeSystemId; place: SystemIdPlace };
+
+// Rename the items of one round together, then change each reference in one pass. Each renamer reads the set before the
+// round, so a reference to old A becomes new A, and a reference to old B becomes new B. A renamer changes only the
+// names of its own item, so at most one renamer changes a reference.
+function renameTogether(set: QuestionSet, round: readonly Planned[], finalEntries: readonly NameEntry[], problems: IndexedProblem[]): void {
+  if (round.length === 0) return;
+  const renamers = round.map((item) => ({ index: item.index, renamer: systemIdRenamer(set, item.change, item.place, finalEntries) }));
+  for (const { change, place } of round) {
+    const question = set.questionPages[place.pageIndex].questions[place.questionIndex];
+    if (place.columnIndex === null) question.formName = change.newName;
+    else question.columns[place.columnIndex].formName = change.newName;
+  }
+  mapSetReferences(set, (reference) => {
+    for (const { renamer } of renamers) {
+      const name = renamer.rename(reference);
+      if (name !== reference.name) return name;
+    }
+    return reference.name;
+  });
+  for (const { index, renamer } of renamers) problems.push(...renamer.problems.map((problem) => ({ index, problem })));
+}
+
+// Change the system ids of the list together in the set, and each reference inside the set. Each change names an item
+// of the set as the caller read it. The questions change first, then the columns, under the new name of their question.
+// So a reference to a column of a changed question gets both new names. It changes the set in place.
+function applyTogether(set: QuestionSet, changes: readonly ChangeSystemId[]): { set: QuestionSet; problems: IndexedProblem[] } {
+  const planned = changes.map((change, index): Planned => {
+    const place = systemIdPlace(set, change);
+    if (place === undefined) throw new Error("The question or the column is not in the set.");
+    return { index, change, place };
+  });
+  const final = structuredClone(set);
+  for (const { change, place } of planned) {
+    const question = final.questionPages[place.pageIndex].questions[place.questionIndex];
+    if (place.columnIndex === null) question.formName = change.newName;
+    else question.columns[place.columnIndex].formName = change.newName;
+  }
+  const finalEntries = buildNameIndex(final).entries;
+  const questionNames = new Map(planned.filter((item) => item.change.column === undefined).map((item) => [item.change.formName, item.change.newName]));
+  const problems: IndexedProblem[] = [];
+  renameTogether(set, planned.filter((item) => item.change.column === undefined), finalEntries, problems);
+  const columns = planned
+    .filter((item) => item.change.column !== undefined)
+    .map((item) => ({ ...item, change: { ...item.change, formName: questionNames.get(item.change.formName) ?? item.change.formName } }));
+  renameTogether(set, columns, finalEntries, problems);
+  return { set, problems };
+}
+
 // Change the system id in the set, and each reference inside the set to the old system id or a derived name. It changes
 // the set in place. checkOneChange finds the question and the column first, so the apply finds them too. problems
 // holds each reference that Assist cannot change with certainty. The caller must not use the set when it has one.
 export function applySystemIdChange(set: QuestionSet, change: ChangeSystemId): { set: QuestionSet; problems: SystemIdReferenceProblem[] } {
-  for (const [pageIndex, page] of set.questionPages.entries()) {
-    const questionIndex = page.questions.findIndex((item) => item.formName === change.formName);
-    if (questionIndex === -1) continue;
-    const question = page.questions[questionIndex];
-    let columnIndex: number | null = null;
-    if (change.column !== undefined) {
-      columnIndex = question.columns.findIndex((item) => item.formName === change.column);
-      if (columnIndex === -1) throw new Error("The column is not in the question.");
-    }
-    const renamer = systemIdRenamer(set, change, pageIndex, questionIndex, columnIndex);
-    if (columnIndex === null) question.formName = change.newName;
-    else question.columns[columnIndex].formName = change.newName;
-    mapSetReferences(set, renamer.rename);
-    return { set, problems: renamer.problems };
-  }
-  throw new Error("The question is not in the set.");
+  const result = applyTogether(set, [change]);
+  return { set: result.set, problems: result.problems.map((item) => item.problem) };
+}
+
+// A problem of a reference, with the number of its item.
+export type SystemIdItemReferenceProblem = { kind: "system-id-item"; item: number; problem: SystemIdReferenceProblem };
+
+// Change the system ids of all the items together, with one map from each old name to its new name. Plan:
+// docs/specs/doing/slice-15-system-id-change-plan.md, Task 15. It changes the set in place. checkOneChange checks the
+// group first. Each problem names its item.
+export function applySystemIdItems(set: QuestionSet, items: readonly SystemIdItem[]): { set: QuestionSet; problems: SystemIdItemReferenceProblem[] } {
+  const result = applyTogether(set, items.map((item) => item.change));
+  return { set: result.set, problems: result.problems.map(({ index, problem }) => ({ kind: "system-id-item", item: items[index].item, problem })) };
 }

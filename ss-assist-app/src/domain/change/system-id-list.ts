@@ -145,3 +145,9 @@ export function readSystemIdList(request: string, set: QuestionSet): SystemIdLis
 export function isListOnly(list: SystemIdList): boolean {
   return list.items.length > 0 && list.rest === "";
 }
+
+// The item number of each change of the list, in the order of changes. An item with a problem or a note gives no change.
+export function changeItems(list: SystemIdList): number[] {
+  const without = new Set([...list.problems, ...list.notes].map((entry) => entry.item));
+  return list.items.filter((item) => !without.has(item.n)).map((item) => item.n);
+}

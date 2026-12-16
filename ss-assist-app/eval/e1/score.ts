@@ -133,6 +133,9 @@ function sameTarget(reply: OneChange, expected: OneChange): boolean {
     case "change-system-id":
       // The question and the column. parseOneChange does not read this op yet (slice 15 Task 5), so no case has it.
       return reply.op === "change-system-id" && reply.formName === expected.formName && reply.column === expected.column;
+    case "change-system-ids":
+      // Code makes the group from the changes of a reply. The model never gives it, so no case has it.
+      return false;
   }
 }
 
@@ -239,6 +242,9 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
     case "change-system-id":
       // A system id is an identifier, so its match is exact.
       return reply.op === "change-system-id" && reply.formName === expected.formName && reply.column === expected.column && reply.newName === expected.newName;
+    case "change-system-ids":
+      // Code makes the group from the changes of a reply. The model never gives it, so no case has it.
+      return false;
   }
 }
 
@@ -280,7 +286,9 @@ function renamed(expected: OneChange, renames: Renames): OneChange {
     case "risk-group.clear-insurer":
     case "scheme.add-insurer":
     case "not-scheme-edit":
-      // No change in the list adds a risk group, and an insurer name and a reason are not renamed.
+    case "change-system-ids":
+      // No change in the list adds a risk group, and an insurer name and a reason are not renamed. The model never gives
+      // a group of system id changes.
       return expected;
     default:
       return { ...expected, formName: rename(expected.formName, renames) };

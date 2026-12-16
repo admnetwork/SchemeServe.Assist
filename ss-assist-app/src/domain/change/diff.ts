@@ -199,16 +199,41 @@ function optionEntries(before: unknown, after: unknown, question: Location): Dif
 // column change. newName is the new form name of the question, or of the column. Slice 15 Task 2.
 export type DiffRename = { formName: string; column?: string; newName: string };
 
-// The rename that diffSets needs to pair the old item with the new one, for a change of a system id. Undefined for
-// each other change.
-export function diffRename(change: OneChange): DiffRename | undefined {
-  if (change.op !== "change-system-id") return undefined;
+// One rename, or the renames of a group of system id changes that apply together (slice 15 Task 15).
+export type DiffRenames = DiffRename | readonly DiffRename[];
+
+function oneRename(change: { formName: string; column?: string; newName: string }): DiffRename {
   return { formName: change.formName, ...(change.column === undefined ? {} : { column: change.column }), newName: change.newName };
 }
 
-// The id of an item for the match: the new form name for the item that the rename names, else its own form name.
-function renamedId(formName: string | null, from: string | undefined, to: string): string | null {
-  return from !== undefined && formName === from ? to : formName;
+// The renames that diffSets needs to pair each old item with its new one, for a change of a system id or a group of
+// them. Undefined for each other change.
+export function diffRename(change: OneChange): DiffRenames | undefined {
+  if (change.op === "change-system-id") return oneRename(change);
+  if (change.op === "change-system-ids") return change.items.map((item) => oneRename(item.change));
+  return undefined;
+}
+
+// The new form names of the renamed items: the questions by their old form name, and the columns by the old form name
+// of their question, then by their old form name.
+type RenameMaps = { questions: ReadonlyMap<string, string>; columns: ReadonlyMap<string, ReadonlyMap<string, string>> };
+
+function renameMaps(renames: DiffRenames | undefined): RenameMaps {
+  const list: readonly DiffRename[] = renames === undefined ? [] : Array.isArray(renames) ? renames : [renames as DiffRename];
+  const questions = new Map<string, string>();
+  const columns = new Map<string, Map<string, string>>();
+  for (const rename of list) {
+    if (rename.column === undefined) questions.set(rename.formName, rename.newName);
+    else columns.set(rename.formName, new Map([...(columns.get(rename.formName) ?? []), [rename.column, rename.newName]]));
+  }
+  return { questions, columns };
+}
+
+// The id of an item for the match. An item of the before list that a rename names gets its new form name. An item of
+// the after list keeps its own form name, so that a swap of two names pairs each item with its own new name.
+function renamedIdOf<T extends { formName: string | null }>(before: readonly T[], map: ReadonlyMap<string, string> | undefined): (item: T) => string | null {
+  const old = new Set(before);
+  return (item) => (item.formName !== null && old.has(item) ? (map?.get(item.formName) ?? item.formName) : item.formName);
 }
 
 // The order field of the columns of a question. It differs from "order", the order of the options, so that the two
@@ -224,14 +249,13 @@ function occurrenceIn<T>(item: T, before: readonly T[], after: readonly T[], idO
 // The entries of the columns of a question, matched by form name. Each changed field of a column gives one entry at the
 // column level. The options of a column are one field. A move gives the question field columnOrder. Plan:
 // docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 4.
-function columnEntries(before: unknown, after: unknown, question: Location, rename?: DiffRename): DiffEntry[] {
+function columnEntries(before: unknown, after: unknown, question: Location, renames?: ReadonlyMap<string, string>): DiffEntry[] {
   if (!Array.isArray(before) || !Array.isArray(after)) {
     return sameJson(before, after) ? [] : [entry("changed", question, "columns", before, after)];
   }
   const a = before as TableColumn[];
   const b = after as TableColumn[];
-  const from = rename !== undefined && question.formName === rename.formName ? rename.column : undefined;
-  const idOf = (column: TableColumn) => renamedId(column.formName, from, rename?.newName ?? "");
+  const idOf = renamedIdOf(a, renames);
   return listEntries<TableColumn>(
     question,
     a,
@@ -243,8 +267,7 @@ function columnEntries(before: unknown, after: unknown, question: Location, rena
   );
 }
 
-function pageEntries(before: readonly QuestionPage[], after: readonly QuestionPage[], rename?: DiffRename): DiffEntry[] {
-  const from = rename !== undefined && rename.column === undefined ? rename.formName : undefined;
+function pageEntries(before: readonly QuestionPage[], after: readonly QuestionPage[], maps: RenameMaps): DiffEntry[] {
   return listEntries(
     SET_LOCATION,
     before,
@@ -257,12 +280,12 @@ function pageEntries(before: readonly QuestionPage[], after: readonly QuestionPa
         pageLocation,
         a.questions,
         b.questions,
-        (question) => renamedId(question.formName, from, rename?.newName ?? ""),
+        renamedIdOf(a.questions, maps.questions),
         (question) => ({ ...pageLocation, level: "question", formName: question.formName }),
         (qa, qb, location) => [
           ...fieldEntries(qa, qb, location, "options", "columns"),
           ...optionEntries(qa.options, qb.options, location),
-          ...columnEntries(qa.columns, qb.columns, location, rename),
+          ...columnEntries(qa.columns, qb.columns, location, qa.formName === null ? undefined : maps.columns.get(qa.formName)),
         ],
       ),
     ],
@@ -292,9 +315,9 @@ function riskGroupEntries(before: readonly RiskGroup[], after: readonly RiskGrou
 // entries in page order, each with its question entries in question order. The risk group entries follow, in the
 // order of the risk groups. The other set fields come last. With a rename, the renamed question or column gives a
 // changed entry for formName in place of a removed entry and an added entry.
-export function diffSets(before: QuestionSet, after: QuestionSet, rename?: DiffRename): DiffEntry[] {
+export function diffSets(before: QuestionSet, after: QuestionSet, rename?: DiffRenames): DiffEntry[] {
   return [
-    ...pageEntries(before.questionPages, after.questionPages, rename),
+    ...pageEntries(before.questionPages, after.questionPages, renameMaps(rename)),
     ...riskGroupEntries(before.riskGroups, after.riskGroups),
     ...fieldEntries(before, after, SET_LOCATION, "questionPages", "riskGroups"),
   ];

@@ -77,6 +77,10 @@ export function changeName(change: OneChange): string {
       return `Change risk group ${change.riskGroup}`;
     case "scheme.add-insurer":
       return PLANNED_TEXT.addInsurer;
+    case "change-system-id":
+      return `Change system id ${change.column === undefined ? change.formName : `${change.formName}_${change.column}`}`;
+    case "change-system-ids":
+      return `Change ${change.items.length} ${change.items.length === 1 ? "system id" : "system ids"}`;
     default:
       return "Change";
   }

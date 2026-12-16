@@ -5,7 +5,8 @@ import type { Session } from "../client/session";
 import { curatedContext, previousProposal, readPreviousProposal, type CuratedContext, type PreviousProposal } from "../domain/change/context";
 import { planCoverage } from "../domain/change/coverage";
 import { notSchemeEditAlone, parseOneChange, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
-import { isListOnly, readSystemIdList } from "../domain/change/system-id-list";
+import { groupSystemIdChanges } from "../domain/change/system-id-group";
+import { changeItems, isListOnly, readSystemIdList } from "../domain/change/system-id-list";
 import type { Issue, Method, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
@@ -578,7 +579,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         return stop("Act", loopIssue("Act", outcome.reason), base.sources);
       }
 
-      const { changes, model, durationMs, issues } = outcome.reply;
+      const { changes: replyChanges, model, durationMs, issues } = outcome.reply;
+      // All the system id changes of the request form one change, first, so they make one proposal with one Confirm
+      // (slice 15 Task 15). The other changes follow in the queue. The items of the list keep their numbers.
+      const changes = groupSystemIdChanges(replyChanges, byCode ? changeItems(list) : undefined);
       // A request that is not a scheme edit gives no proposal. parseChanges allows this item only as the one item.
       const first = changes[0];
       if (first?.op === "not-scheme-edit") {
@@ -606,14 +610,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // Code finds the matches of the request kind in the set that the request read, and compares them with every
       // change of the reply. The model text never sets the match list.
       // The view is built here, once, from the base that the request read, so later proposals show the same page names.
-      const statement = planCoverage(base.set, text, changes);
+      const statement = planCoverage(base.set, text, replyChanges);
       const coverage = statement ? requestCoverage(statement, base.set) : undefined;
       // This proposal is the previous proposal of the next request on the same subject. A reply with no change, or a
       // request that is not a scheme edit, keeps the record of the proposal before it.
       // The browser reads the record with the reader of the Worker, and keeps it only when it reads. A record above a limit
       // is not cut: Assist keeps no record, and the next request goes without one.
       if (changes.length > 0) {
-        const read = readPreviousProposal(previousProposal(base.set, text, changes));
+        const read = readPreviousProposal(previousProposal(base.set, text, replyChanges));
         previous.current = read.ok ? { subject, record: read.previous } : undefined;
       }
       // The list of planned changes is built here, once, from the same set. It is read-only.

@@ -1,5 +1,7 @@
+import type { ApplyProblem } from "../domain/change/apply";
 import type { SystemIdList, SystemIdListNote, SystemIdListProblem } from "../domain/change/system-id-list";
 import type { Issue } from "../domain/proposal";
+import { itemList, problemText } from "./change-problems";
 
 // The issues of the list reader for the proposal. Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 4.
 // A problem of an item blocks sign-off. A note does not block. The words say "system id", as the SchemeServe UI does.
@@ -40,4 +42,30 @@ export function listIssues(list: SystemIdList): Issue[] {
     })),
   ];
   return issues.sort((a, b) => a.item - b.item).map((entry) => entry.issue);
+}
+
+// The issue of a problem of a group of system id changes (plan Task 15), with the item numbers in its title. Undefined
+// for each other problem.
+function itemIssue(problem: ApplyProblem): Issue | undefined {
+  if (problem.kind === "system-id-item") {
+    const { item } = problem;
+    return { id: `apply:item-${item}:${problem.problem.kind}`, title: `Item ${item} of the list cannot change the system id`, reason: problemText(problem), blocking: true };
+  }
+  if (problem.kind === "system-id-items-same-system-id" || problem.kind === "system-id-items-same-new-name") {
+    const { items } = problem;
+    return { id: `apply:items-${items.join("-")}:${problem.kind}`, title: `Items ${itemList(items)} of the list cannot change the system id`, reason: problemText(problem), blocking: true };
+  }
+  return undefined;
+}
+
+// The issues of the problems of an apply. A problem of a system id item names the item. other gives the issue of each
+// other problem. A second issue with the same id gets a number at its end, so each id is unique.
+export function applyIssues(problems: readonly ApplyProblem[], other: (problem: ApplyProblem, index: number) => Issue): Issue[] {
+  const seen = new Map<string, number>();
+  return problems.map((problem, index) => {
+    const issue = itemIssue(problem) ?? other(problem, index);
+    const count = (seen.get(issue.id) ?? 0) + 1;
+    seen.set(issue.id, count);
+    return count === 1 ? issue : { ...issue, id: `${issue.id}:${count}` };
+  });
 }
