@@ -335,6 +335,24 @@ describe("change-system-id, a plain column name", () => {
     expect(result.problems).toContainEqual({ kind: "system-id-reference-ambiguous", systemId: "Premises_Address", reference: "Address" });
   });
 
+  it("blocks the change when a trigger target would name more than one column after the change", () => {
+    const set = plainSet(question("Annex", "MultiPage", [column("Old_Street", "Text")]));
+    const result = applyChange(set, change("Premises", "Street", "Address"));
+    expect(result).toEqual({ ok: false, problems: [{ kind: "system-id-reference-ambiguous", systemId: "Premises_Address", reference: "Address" }] });
+  });
+
+  it("blocks the change when a trigger test would name more than one column after the change", () => {
+    const set = plainSet(question("Annex", "MultiPage", [column("Old_Level", "Text")]));
+    const result = applyChange(set, change("Premises", "Level", "Floor"));
+    expect(result).toEqual({ ok: false, problems: [{ kind: "system-id-reference-ambiguous", systemId: "Premises_Floor", reference: "Floor" }] });
+  });
+
+  it("blocks the change when a question has the new plain name", () => {
+    const set = plainSet(question("Level", "Text"));
+    const result = applyChange(set, change("Premises", "Level", "Floor"));
+    expect(result).toEqual({ ok: false, problems: [{ kind: "system-id-reference-ambiguous", systemId: "Premises_Floor", reference: "Floor" }] });
+  });
+
   it("blocks the change when another column name ends with the plain name", () => {
     const set = plainSet(question("Annex", "MultiPage", [column("Site_Address", "Text")]));
     const result = applyChange(set, change("Premises", "Location", "Address"));
