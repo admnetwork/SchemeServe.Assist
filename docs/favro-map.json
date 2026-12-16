@@ -1366,7 +1366,7 @@
  },
  "task:slice-15-system-id-change-plan.md#1": {
   "cardId": "2feff0bae98f57849d5c4bbe",
-  "column": null,
+  "column": "doing",
   "deps": [],
   "hash": "74900726d3c230f3",
   "path": "docs/specs/doing/slice-15-system-id-change-plan.md",

@@ -1,7 +1,7 @@
-import { newNameCollisions } from "../checks/name-collisions";
+import { newNameCollisions, saveCheckCollisions, serializerCollisions } from "../checks/name-collisions";
 import { CALCULATION_PAGE_ID } from "../question-set/calculation-page";
 import { COLUMN_TYPES_NEED_SETUP, compositeSuffixes, isMultiRow, loadOrDiscountType, parseControlType, permittedChildren, type ControlType } from "../question-set/control-types";
-import type { NameIndex } from "../question-set/names";
+import { buildNameIndex, type NameEntry, type NameIndex } from "../question-set/names";
 import type { ParseIssue } from "../question-set/parse";
 import { isReservedName } from "../question-set/reserved-names";
 import { isBlank } from "../question-set/blank";
@@ -146,6 +146,14 @@ export function notSchemeEditAlone(changes: readonly OneChange[]): boolean {
   return changes.length <= 1 || !changes.some((change) => change.op === "not-scheme-edit");
 }
 
+// Change the system id of one question, or of one column of a multi-row question. Spec:
+// docs/specs/doing/slice-15-system-id-change.md, "Operation". formName is the system id of the question. column is the
+// form name of the column, as in update-column. newName is the new form name of the question, or of the column when
+// the change names a column. So the new system id of a column is "<formName>_<newName>".
+// Code gives this op. It is not in OPS, so parseOneChange does not read it and the model cannot give it yet. Slice 15
+// Task 5 adds it to the schema and the prompt.
+export type ChangeSystemId = { op: "change-system-id"; formName: string; column?: string; newName: string };
+
 export type OneChange =
   | AddQuestion
   | UpdateQuestion
@@ -158,7 +166,8 @@ export type OneChange =
   | SetInsurer
   | ClearInsurer
   | AddInsurer
-  | NotSchemeEdit;
+  | NotSchemeEdit
+  | ChangeSystemId;
 
 export const OPS = [
   "add-question",
@@ -531,7 +540,18 @@ export type ChangeProblem =
   // A composite type, or a type that needs a setting (COLUMN_TYPES_NEED_SETUP in control-types.ts).
   | { kind: "column-type-needs-setup"; formName: string; column: string; controlType: string }
   // A change from a composite type. controlType is the current type of the column.
-  | { kind: "column-composite-type-change"; formName: string; column: string; controlType: string };
+  | { kind: "column-composite-type-change"; formName: string; column: string; controlType: string }
+  // change-system-id. systemId is the system id before the change. newName is a full system id after the change: the
+  // new system id, or a name that SchemeServe makes from it. See checkChangeSystemId.
+  | { kind: "system-id-empty"; systemId: string }
+  | { kind: "system-id-has-whitespace"; systemId: string; newName: string }
+  | { kind: "system-id-reserved"; systemId: string; newName: string }
+  | { kind: "system-id-exists"; systemId: string; newName: string; existing: string }
+  | { kind: "system-id-case-only"; systemId: string; newName: string; existing: string }
+  // The change touches IPT or PolicyFee, as the old system id or the new one. systemId is that name.
+  | { kind: "system-id-calculation-name"; systemId: string }
+  // Two changes of one request give the same new system id, or two that differ only in case. See checkSystemIdChanges.
+  | { kind: "system-id-new-name-repeated"; newName: string };
 
 // The types whose options a person chooses from. The read turns YesNo and YesNoDropDown into Radio and DropDown
 // (QSA/BLL/QuestionSetSerializerService.cs:589-603), so a read set holds only these two.
@@ -767,6 +787,7 @@ export function checkOneChange(
   if (change.op === "risk-group.clear-insurer") return [{ kind: "insurer-clear-not-allowed", riskGroup: change.riskGroup }];
   if (change.op === "scheme.add-insurer") return checkAddInsurer(change, insurers, accountInsurers);
   if (change.op === "not-scheme-edit") return [];
+  if (change.op === "change-system-id") return checkChangeSystemId(change, set);
   const found = findQuestion(set, change.formName);
   if (found === undefined) return [{ kind: "question-not-found", formName: change.formName }];
   const { question, page } = found;
@@ -859,4 +880,122 @@ function checkTypeUpdate(formName: string, question: Question, value: string, fi
   // A change to a lookup type needs a lookup in the same change. The same type in another case is not a change, so
   // the question keeps its lookup. A change away from a lookup type needs none, and the apply clears the lookup.
   return lookupProblems(formName, value, fileLookup, changes && isLookupType(value), lookups);
+}
+
+// The system id that a change of a system id changes: the question form name, or "<question>_<column>".
+export function oldSystemId(change: ChangeSystemId): string {
+  return change.column === undefined ? change.formName : `${change.formName}_${change.column}`;
+}
+
+// The system id that a change of a system id gives: the new form name, or "<question>_<new column form name>".
+export function newSystemId(change: ChangeSystemId): string {
+  return change.column === undefined ? change.newName : `${change.formName}_${change.newName}`;
+}
+
+// Publish finds these two questions by their exact name (QSD:296-336). QSD is QSA/DAL/QuestionSetsData.cs.
+const PUBLISH_NAMES: readonly string[] = ["IPT", "PolicyFee"];
+
+// A key for a match that ignores case. Core's answer match ignores case (docs/core-contract-questions.md:195).
+function caseKey(name: string): string {
+  return name.toUpperCase();
+}
+
+// The first question with the form name, with its page index and its question index, as findQuestion finds it.
+function findQuestionPlace(set: QuestionSet, formName: string): { question: Question; pageIndex: number; questionIndex: number } | undefined {
+  for (const [pageIndex, page] of set.questionPages.entries()) {
+    const questionIndex = page.questions.findIndex((item) => item.formName === formName);
+    const question = page.questions[questionIndex];
+    if (question) return { question, pageIndex, questionIndex };
+  }
+  return undefined;
+}
+
+// The problems of a change of a system id. Spec: docs/specs/doing/slice-15-system-id-change.md, "Checks before the
+// proposal is ready". Source: ../SchemeServe.Core at 247c7db46. QSS is QSA/BLL/QuestionSetsService.cs.
+// The check changes the name in a copy of the set and indexes the copy. The entries of the changed question, or of the
+// changed column, are the new names. A change of a question also gives new names to its columns and its parts.
+// - Each new name must pass Core's save check (QSS:341-472): no white space and no reserved name for a question name
+//   and for a column name of a multi-row question, and no name that Core holds already. The save check and the
+//   serializer each refuse a name that occurs twice (name-collisions.ts). A new name is not in the last saved set, so
+//   Core's exemption for saved names does not apply.
+// - Core compares names with case, but the answer match ignores case. So no new name may differ only in case from
+//   another name. A change of the case of the item's own name is allowed.
+// - The change must not touch IPT or PolicyFee, as the old system id or the new one.
+// The copy is for the check only. The apply (slice 15 Task 2) also changes the references.
+function checkChangeSystemId(change: ChangeSystemId, set: QuestionSet): ChangeProblem[] {
+  const { formName, column: columnName, newName } = change;
+  const place = findQuestionPlace(set, formName);
+  if (place === undefined) return [{ kind: "question-not-found", formName }];
+  const { question, pageIndex, questionIndex } = place;
+  let columnIndex: number | null = null;
+  if (columnName !== undefined) {
+    const column = findColumn(question, columnName);
+    if (column === undefined) return [{ kind: "column-not-found", formName, column: columnName }];
+    columnIndex = question.columns.indexOf(column);
+  }
+  const systemId = oldSystemId(change);
+  const problems: ChangeProblem[] = [];
+  for (const name of new Set([systemId, newSystemId(change)])) {
+    if (PUBLISH_NAMES.includes(name)) problems.push({ kind: "system-id-calculation-name", systemId: name });
+  }
+  if (newName.length === 0) return [...problems, { kind: "system-id-empty", systemId }];
+
+  const copy = structuredClone(set);
+  const copyQuestion = copy.questionPages[pageIndex]?.questions[questionIndex];
+  const copyColumn = columnIndex === null ? undefined : copyQuestion?.columns[columnIndex];
+  if (copyColumn) copyColumn.formName = newName;
+  else if (copyQuestion) copyQuestion.formName = newName;
+  const index = buildNameIndex(copy);
+  // An entry that Core adds has a page index after the last page, so it never matches.
+  const isNew = (entry: NameEntry) =>
+    entry.pageIndex === pageIndex && entry.questionIndex === questionIndex && (columnIndex === null || entry.columnIndex === columnIndex);
+  const newEntries = index.entries.filter(isNew);
+
+  for (const entry of newEntries) {
+    // Core checks a column name only for a multi-row question, and never checks a part name (QSS:376-401, :417-444).
+    if (entry.kind === "composite" || (entry.kind === "column" && !entry.multiRow)) continue;
+    if (hasWhiteSpace(entry.name)) problems.push({ kind: "system-id-has-whitespace", systemId, newName: entry.name });
+    if (isReservedName(entry.name)) problems.push({ kind: "system-id-reserved", systemId, newName: entry.name });
+  }
+
+  const taken = new Set<string>();
+  for (const { entry, first } of [...saveCheckCollisions(index), ...serializerCollisions(index)]) {
+    const name = entry.name;
+    if ((isNew(entry) || isNew(first)) && !taken.has(name)) {
+      taken.add(name);
+      problems.push({ kind: "system-id-exists", systemId, newName: name, existing: name });
+    }
+  }
+
+  const others = new Map<string, string>();
+  for (const entry of [...index.entries, ...index.addedByCore]) {
+    if (!isNew(entry) && !others.has(caseKey(entry.name))) others.set(caseKey(entry.name), entry.name);
+  }
+  const caseOnly = new Set<string>();
+  for (const entry of newEntries) {
+    const existing = others.get(caseKey(entry.name));
+    if (existing === undefined || existing === entry.name || caseOnly.has(entry.name)) continue;
+    caseOnly.add(entry.name);
+    problems.push({ kind: "system-id-case-only", systemId, newName: entry.name, existing });
+  }
+  return problems;
+}
+
+// The problems of the changes of one request together. Two changes of a system id must not give the same new system
+// id, or two new system ids that differ only in case. Each change has its own check in checkOneChange.
+export function checkSystemIdChanges(changes: readonly OneChange[]): ChangeProblem[] {
+  const seen = new Set<string>();
+  const reported = new Set<string>();
+  const problems: ChangeProblem[] = [];
+  for (const change of changes) {
+    if (change.op !== "change-system-id") continue;
+    const name = newSystemId(change);
+    const key = caseKey(name);
+    if (!seen.has(key)) seen.add(key);
+    else if (!reported.has(key)) {
+      reported.add(key);
+      problems.push({ kind: "system-id-new-name-repeated", newName: name });
+    }
+  }
+  return problems;
 }

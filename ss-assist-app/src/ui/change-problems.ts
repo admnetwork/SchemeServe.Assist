@@ -136,6 +136,23 @@ export function problemText(problem: ApplyProblem): string {
     }
     case "column-text-no-form-name":
       return `A column of the question ${shown(problem.formName)} has no form name. SchemeServe takes the column text as its name, so a change of the text would rename the column.`;
+    // Slice 15 Task 1. A change of a system id. newName is a full system id after the change.
+    case "system-id-empty":
+      return `The new system id of ${shown(problem.systemId)} is empty.`;
+    case "system-id-has-whitespace":
+      return `The system id ${shown(problem.newName)} has white space. SchemeServe refuses it at save.`;
+    case "system-id-reserved":
+      return `SchemeServe keeps the system id ${shown(problem.newName)} for its own use. It refuses it at save.`;
+    case "system-id-exists":
+      return `The system id ${shown(problem.newName)} is in use, or SchemeServe makes that name for another question. The change of ${shown(problem.systemId)} would make the save fail.`;
+    case "system-id-case-only":
+      return `The system id ${shown(problem.newName)} differs only in case from ${shown(problem.existing)}. SchemeServe ignores case when it matches answers.`;
+    case "system-id-calculation-name":
+      return `Assist does not change the system id ${shown(problem.systemId)}, and does not give that name to another question. Publish finds it by its name.`;
+    case "system-id-new-name-repeated":
+      return `Two changes give the system id ${shown(problem.newName)}, or two names that differ only in case.`;
+    case "system-id-apply-not-ready":
+      return `Assist cannot change the system id ${shown(problem.systemId)} yet. Nothing changes.`;
     case "apply-failed":
       return "Assist stopped while it applied the change. Nothing changes.";
   }

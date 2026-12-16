@@ -7,6 +7,7 @@ import {
   checkOneChange,
   findColumn,
   checkRiskGroupEdit,
+  oldSystemId,
   type SetInsurer,
   type AddOption,
   type AddPage,
@@ -27,7 +28,9 @@ import {
 // SER is QSA/BLL/QuestionSetSerializerService.cs.
 
 // A problem of the change, or "apply-failed" when the apply stops on an error. "apply-failed" holds no text.
-export type ApplyProblem = ChangeProblem | { kind: "apply-failed" };
+// "system-id-apply-not-ready": a change of a system id passed its checks, but the apply of that op does not exist yet
+// (slice 15 Task 2). systemId is the system id before the change.
+export type ApplyProblem = ChangeProblem | { kind: "apply-failed" } | { kind: "system-id-apply-not-ready"; systemId: string };
 
 export type ApplyResult = { ok: true; set: QuestionSet } | { ok: false; problems: ApplyProblem[] };
 
@@ -281,6 +284,9 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
     case "scheme.add-insurer":
       // The add writes the scheme, not the question set. The set stays the same.
       return set;
+    case "change-system-id":
+      // applyChange stops this change before the apply. Slice 15 Task 2 adds the apply.
+      throw new Error("Assist cannot apply a change of a system id yet.");
   }
 }
 
@@ -293,6 +299,7 @@ export function applyChange(set: QuestionSet, change: OneChange, lookups?: Loade
   try {
     const problems = checkOneChange(change, set, buildNameIndex(set), lookups, insurers, accountInsurers);
     if (problems.length > 0) return { ok: false, problems };
+    if (change.op === "change-system-id") return { ok: false, problems: [{ kind: "system-id-apply-not-ready", systemId: oldSystemId(change) }] };
     if (change.op === "risk-group.set-insurer") {
       const match = resolveInsurer(change.insurerName, insurers);
       // checkOneChange returns a problem for a name that does not match, so the apply does not get here.

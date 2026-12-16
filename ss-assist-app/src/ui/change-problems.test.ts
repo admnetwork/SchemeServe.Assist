@@ -57,3 +57,28 @@ describe("problemText: update-column", () => {
     expect(problemText({ kind: "column-not-found", formName: long, column: "B" })).toBe(`The question ${"A".repeat(80)}… has no column with the form name B.`);
   });
 });
+
+// The reasons of the change-system-id problems. Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 1.
+// All names are synthetic.
+describe("problemText: change-system-id", () => {
+  it.each([
+    { kind: "system-id-empty", systemId: "Alpha" },
+    { kind: "system-id-has-whitespace", systemId: "Alpha", newName: "Al pha" },
+    { kind: "system-id-reserved", systemId: "Alpha", newName: "Notes" },
+    { kind: "system-id-exists", systemId: "Alpha", newName: "Bravo", existing: "Bravo" },
+    { kind: "system-id-case-only", systemId: "Alpha", newName: "BRAVO", existing: "Bravo" },
+    { kind: "system-id-calculation-name", systemId: "IPT" },
+    { kind: "system-id-new-name-repeated", newName: "Charlie" },
+    { kind: "system-id-apply-not-ready", systemId: "Alpha" },
+  ] as const)("says system id, not form name, for $kind", (problem) => {
+    const text = problemText(problem);
+    expect(text).toContain("system id");
+    expect(text).not.toContain("form name");
+  });
+
+  it("names both names of a name that differs only in case", () => {
+    expect(problemText({ kind: "system-id-case-only", systemId: "Alpha", newName: "BRAVO", existing: "Bravo" })).toBe(
+      "The system id BRAVO differs only in case from Bravo. SchemeServe ignores case when it matches answers.",
+    );
+  });
+});

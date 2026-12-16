@@ -130,6 +130,9 @@ function sameTarget(reply: OneChange, expected: OneChange): boolean {
     case "not-scheme-edit":
       // The request has no target in the set, so the op alone is the target.
       return reply.op === "not-scheme-edit";
+    case "change-system-id":
+      // The question and the column. parseOneChange does not read this op yet (slice 15 Task 5), so no case has it.
+      return reply.op === "change-system-id" && reply.formName === expected.formName && reply.column === expected.column;
   }
 }
 
@@ -233,6 +236,9 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
     case "not-scheme-edit":
       // The after value is the reason, from the closed list.
       return reply.op === "not-scheme-edit" && reply.reason === expected.reason;
+    case "change-system-id":
+      // A system id is an identifier, so its match is exact.
+      return reply.op === "change-system-id" && reply.formName === expected.formName && reply.column === expected.column && reply.newName === expected.newName;
   }
 }
 
