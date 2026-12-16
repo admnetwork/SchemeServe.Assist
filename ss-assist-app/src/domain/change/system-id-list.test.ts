@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import { column, question, setWithPages } from "../../../test/question-set-builder";
+import type { QuestionSet } from "../question-set/types";
+import { isListOnly, readSystemIdList } from "./system-id-list";
+
+// The list reader of slice 15. Spec: docs/specs/doing/slice-15-system-id-change.md, "The list reader".
+// Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 4. All names are synthetic.
+
+// Page 1: the Text questions HomeAdress and PostCde, and a MultiPage Premises with the columns FloorAera and Bilding.
+// Page 2: the Text questions VehicelMake and NoNoNumber.
+function listSet(): QuestionSet {
+  return setWithPages(
+    [question("HomeAdress", "Text"), question("PostCde", "Text"), question("Premises", "MultiPage", [column("FloorAera", "Text"), column("Bilding", "Text")])],
+    [question("VehicelMake", "Text"), question("NoNoNumber", "Text")],
+  );
+}
+
+// A request on one line, in the form of the request of 2026-12-14 ("SystemId - OldName => NewName", separated by
+// spaces), with synthetic names. Two items name a column.
+const ONE_LINE =
+  "HomeAdress - Adress => Address PostCde - Cde => Code Premises_FloorAera - Aera => Area VehicelMake - Vehicel => Vehicle Premises_Bilding - Bilding => Building";
+
+describe("readSystemIdList, the items", () => {
+  it("reads each item of a request on one line and gives one change for each item", () => {
+    const list = readSystemIdList(ONE_LINE, listSet());
+    expect(list.items).toHaveLength(5);
+    expect(list.changes).toEqual([
+      { op: "change-system-id", formName: "HomeAdress", newName: "HomeAddress" },
+      { op: "change-system-id", formName: "PostCde", newName: "PostCode" },
+      { op: "change-system-id", formName: "Premises", column: "FloorAera", newName: "FloorArea" },
+      { op: "change-system-id", formName: "VehicelMake", newName: "VehicleMake" },
+      { op: "change-system-id", formName: "Premises", column: "Bilding", newName: "Building" },
+    ]);
+    expect(list.problems).toEqual([]);
+    expect(list.notes).toEqual([]);
+    expect(list.rest).toBe("");
+  });
+
+  it("reads the items on separate lines", () => {
+    const request = "HomeAdress - Adress => Address\nPremises_Bilding - Bilding => Building\r\nPostCde - Cde => Code\n";
+    const list = readSystemIdList(request, listSet());
+    expect(list.changes).toEqual([
+      { op: "change-system-id", formName: "HomeAdress", newName: "HomeAddress" },
+      { op: "change-system-id", formName: "Premises", column: "Bilding", newName: "Building" },
+      { op: "change-system-id", formName: "PostCde", newName: "PostCode" },
+    ]);
+    expect(list.rest).toBe("");
+  });
+
+  it("gives the new system id of the column itself for a column item, not the question part", () => {
+    const list = readSystemIdList("Premises_FloorAera - FloorAera => FloorArea", listSet());
+    expect(list.changes).toEqual([{ op: "change-system-id", formName: "Premises", column: "FloorAera", newName: "FloorArea" }]);
+  });
+
+  it("gives no item and no change for a request with no item", () => {
+    const list = readSystemIdList("Make the post code optional.", listSet());
+    expect(list.items).toEqual([]);
+    expect(list.changes).toEqual([]);
+    expect(isListOnly(list)).toBe(false);
+  });
+});
+
+describe("readSystemIdList, the items that do not give a change", () => {
+  it("blocks an item whose system id is not in the set", () => {
+    const list = readSystemIdList("MissingName - Missing => Found PostCde - Cde => Code", listSet());
+    expect(list.problems).toEqual([{ kind: "system-id-list-not-found", item: 1, systemId: "MissingName" }]);
+    expect(list.changes).toEqual([{ op: "change-system-id", formName: "PostCde", newName: "PostCode" }]);
+  });
+
+  it("blocks an item whose old text is not in the system id", () => {
+    const list = readSystemIdList("PostCde - Cod => Code", listSet());
+    expect(list.problems).toEqual([{ kind: "system-id-list-old-missing", item: 1, systemId: "PostCde", old: "Cod" }]);
+    expect(list.changes).toEqual([]);
+  });
+
+  it("compares the old text with case", () => {
+    const list = readSystemIdList("PostCde - cde => Code", listSet());
+    expect(list.problems).toEqual([{ kind: "system-id-list-old-missing", item: 1, systemId: "PostCde", old: "cde" }]);
+  });
+
+  it("blocks an item whose old text occurs two times in the system id", () => {
+    const list = readSystemIdList("NoNoNumber - No => Yes", listSet());
+    expect(list.problems).toEqual([{ kind: "system-id-list-old-repeated", item: 1, systemId: "NoNoNumber", old: "No" }]);
+    expect(list.changes).toEqual([]);
+  });
+
+  it("gives a note and no change for an item whose old text equals its new text", () => {
+    const list = readSystemIdList("PostCde - Cde => Cde HomeAdress - Adress => Address", listSet());
+    expect(list.notes).toEqual([{ kind: "system-id-list-same", item: 1, systemId: "PostCde", old: "Cde" }]);
+    expect(list.problems).toEqual([]);
+    expect(list.changes).toEqual([{ op: "change-system-id", formName: "HomeAdress", newName: "HomeAddress" }]);
+  });
+
+  it("blocks a column item whose old text is in the question part of the system id", () => {
+    const list = readSystemIdList("Premises_FloorAera - Premises => Site", listSet());
+    expect(list.problems).toEqual([{ kind: "system-id-list-old-in-question", item: 1, systemId: "Premises_FloorAera", old: "Premises", question: "Premises" }]);
+    expect(list.changes).toEqual([]);
+  });
+});
+
+describe("readSystemIdList, the other words", () => {
+  it("is a request with only items when no other words stay", () => {
+    expect(isListOnly(readSystemIdList(ONE_LINE, listSet()))).toBe(true);
+  });
+
+  it("keeps the other words of a mixed request, and the request is not a request with only items", () => {
+    const list = readSystemIdList("PostCde - Cde => Code\nAlso make the post code optional.", listSet());
+    expect(list.changes).toHaveLength(1);
+    expect(list.rest).toBe("Also make the post code optional.");
+    expect(isListOnly(list)).toBe(false);
+  });
+
+  it("reads a word before an item as other words", () => {
+    const list = readSystemIdList("Rename these: PostCde - Cde => Code", listSet());
+    expect(list.items).toHaveLength(1);
+    expect(list.rest).toBe("Rename these:");
+    expect(isListOnly(list)).toBe(false);
+  });
+
+  it("is a request with only items when only list marks and separators stay", () => {
+    const list = readSystemIdList("- PostCde - Cde => Code,\n- HomeAdress - Adress => Address;", listSet());
+    expect(list.changes).toHaveLength(2);
+    expect(isListOnly(list)).toBe(true);
+  });
+
+  it("is a request with only items when all items give no change", () => {
+    const list = readSystemIdList("PostCde - Cod => Code", listSet());
+    expect(isListOnly(list)).toBe(true);
+  });
+});
