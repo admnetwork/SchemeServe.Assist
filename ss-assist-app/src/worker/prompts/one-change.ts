@@ -13,12 +13,14 @@
 // 2. The user message: the curated question set, then the risk groups with the names of their insurers, then the names
 //    of the scheme's insurers, then the names of the account's insurers (plan Task 25), then the shortlist of the data
 //    lookups for the request, then the record of the previous proposal when the body has one (slice 2a Task 9), then
-//    the request. For one set, only the shortlist, the record, and the request change.
+//    the system id changes of the list items of a mixed request (slice 15 Task 5), then the request. For one set, only
+//    the shortlist, the record, the list changes, and the request change.
 
 import { LOOKUP_TYPES } from "../../domain/change/lookups";
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import { COLUMN_TYPES_NEED_SETUP, PERMITTED_MULTI_PAGE_CHILDREN, PERMITTED_TABLE_CHILDREN } from "../../domain/question-set/control-types";
 import type { CuratedContext, PreviousProposal } from "../../domain/change/context";
+import type { ChangeSystemId } from "../../domain/change/one-change";
 import type { ChatMessage } from "../model";
 
 // The name of the schema for the response_format method, and of the tool for the tools method.
@@ -67,12 +69,14 @@ const RULES = [
   '25. If the request asks to add an insurer to the scheme and to make it the insurer of a risk group, give two changes in this order: "scheme.add-insurer", then "risk-group.set-insurer" with the same insurer name.',
   '26. If the request asks to set or add an insurer but names no insurer, give "risk-group.set-insurer" or "scheme.add-insurer" with "insurerName": "". Assist then shows a blocking issue.',
   "27. Use only the form names, column form names, page ids, option keys, lookup ids, risk group names, and control types that the set, the risk groups, the lookups, the schema, and the earlier changes in the list give.",
-  '28. If the request is not a change to the question set, the risk groups, or the insurers of the scheme, give one change with op "not-scheme-edit" as the only change in the list. Give "reason": "submission" for a request to add, attach, map, or quote from a broker submission. Give "quote" for a new business quote, an adjustment, or a renewal with no submission. Give "case" to find a case, open a case, or change the status of a case. Give "other" for any other request. Never add a page or a question for such a request.',
+  '28. If the request is not a change to the question set, the risk groups, or the insurers of the scheme, give one change with op "not-scheme-edit" as the only change in the list. Give "reason": "submission" for a request to add, attach, map, or quote from a broker submission. Give "quote" for a new business quote, an adjustment, or a renewal with no submission. Give "case" to find a case, open a case, or change the status of a case. Give "other" for any other request. Never add a page or a question for such a request. A request to change a system id is a change to the question set. Give "change-system-id" (rule 33).',
   '29. "update-column" changes one field of one column: text, helpText, infoText, required, controlType, or one quote-type flag. "formName" is the formName of the TableControl or MultiPage question. "column" is the formName of the column in its "columns". Never use "update-question" for a column.',
   `30. A column of a TableControl can change its control type only to one of: ${columnTypes(PERMITTED_TABLE_CHILDREN)}. A column of a MultiPage can change its control type only to one of: ${columnTypes(PERMITTED_MULTI_PAGE_CHILDREN)}. Never change a column to a lookup type. Each update-column changes one field of one column. Give a separate change for each column and for each field. If the request asks for a column type that its parent does not permit, give "update-column" with that type. Assist then shows a blocking issue.`,
   '31. When the request asks to change all questions of a kind, change every match in the scope of the request, the columns included: give an "update-question" for each question and an "update-column" for each column that matches. A Yes/No question or column is a YesNo or YesNoDropDown, or a Radio or DropDown with exactly the options Yes and No.',
   '32. The user message can give the previous proposal on this scheme, as names only: its request, the names that its changes changed ("changed"), and each match of its request kind with "covered" true or false. If the request does not refer to the previous proposal, ignore the record and answer the request alone. A follow-up request such as "you missed the ones on page MP" refers to the previous request: do the previous request again, limited to what the follow-up says. For such a follow-up, propose only the missing changes: the matches with "covered": false. For such a follow-up, never repeat a change to a match with "covered": true or a change that the previous changes made. A match with "covered": false can take a change even when its name is in "changed".',
-  "33. Reply with the JSON object only. Do not add text before or after it.",
+  '33. "change-system-id" changes the system id of one question or one column. The system id of a question is its formName. The system id of a column is "<question formName>_<column formName>". For a question, "formName" is its formName, and "newName" is its new formName. For a column, "formName" is the formName of its TableControl or MultiPage question, and "column" is the formName of the column in its "columns". Then "newName" is the new formName of the column only, with no question part. Give "newName" with the letters and the case that the request gives. Rule 4 does not apply to it. Give one change for each system id that the request changes. For a request to change a system id, never give "duplicate" or "not-scheme-edit".',
+  '34. The user message can give the system id changes that code reads from a list in the request. The request then holds only the other words. Code applies the listed changes first. Do not give a listed change again. Give the changes that the other words ask for. If the other words ask for no other change, give the listed changes again. Code keeps one copy of each. Name each question and column as the question set gives it.',
+  "35. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.
@@ -101,10 +105,18 @@ function previousText(previous: PreviousProposal | undefined): string {
   return previous === undefined ? "" : `The previous proposal on this scheme, as names only (rule 32):\n${JSON.stringify(previous)}\n\n`;
 }
 
+// The system id changes that code read from the list items of a mixed request (slice 15 Task 5, rule 34), or no text
+// when there are none. So a request with no list has the same user message as before.
+function listText(listChanges: readonly ChangeSystemId[] | undefined): string {
+  if (listChanges === undefined || listChanges.length === 0) return "";
+  return `The system id changes that code reads from the list in the request (rule 34):\n${JSON.stringify(listChanges)}\n\n`;
+}
+
 // The messages for one request. context is the curated context, which code builds. Only the lookup shortlist of the
 // request goes to the model. The lookup counts do not. previous is the record of the previous proposal on the same
-// scheme, which the act route read with readPreviousProposal.
-export function oneChangeMessages(context: CuratedContext, request: string, previous?: PreviousProposal): ChatMessage[] {
+// scheme, which the act route read with readPreviousProposal. listChanges are the system id changes of the list items
+// of a mixed request, which the act route read with readListChanges. The request is then the other words only.
+export function oneChangeMessages(context: CuratedContext, request: string, previous?: PreviousProposal, listChanges?: readonly ChangeSystemId[]): ChatMessage[] {
   return [
     { role: "system", content: oneChangeFixedPart() },
     {
@@ -116,6 +128,7 @@ export function oneChangeMessages(context: CuratedContext, request: string, prev
         `The insurers of the account, which Assist can add to the scheme:\n${accountInsurersText(context)}\n\n` +
         `The data lookups whose names share a word with the request:\n${JSON.stringify(context.lookups.shortlist)}\n\n` +
         previousText(previous) +
+        listText(listChanges) +
         `The request:\n${request}`,
     },
   ];

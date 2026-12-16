@@ -179,6 +179,16 @@ describe("a request with system id items and other words", () => {
     expect((await proposalPanel().findAllByText("Rules: Assist could not check the references to the old system id")).length).toBeGreaterThan(0);
   });
 
+  it("keeps the item changes and says so when the model gives no change for the other words", async () => {
+    const page = await startAndOpen(false, [{ op: "not-scheme-edit", reason: "other" }]);
+    const request = "ShopName - Shop => Store and thanks for the help.";
+    send(request);
+    expect(await proposalPanel().findByRole("heading", { name: `Proposal 2: ${request}` })).toBeTruthy();
+    expect(page.act.calls).toBe(1);
+    expect(proposalPanel().getAllByText("Assist made no change for the other words of the request").length).toBeGreaterThan(0);
+    expect(proposalPanel().queryByText(/change 1 of/i)).toBeNull();
+  });
+
   it("shows the issues of the list items beside the proposal", async () => {
     await startAndOpen();
     send("ShopType - Kind => Sort and make the shop name optional.");

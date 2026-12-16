@@ -4,9 +4,9 @@ import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { curatedContext, previousProposal, readPreviousProposal, type CuratedContext, type PreviousProposal } from "../domain/change/context";
 import { planCoverage } from "../domain/change/coverage";
-import { notSchemeEditAlone, parseOneChange, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
-import { groupSystemIdChanges } from "../domain/change/system-id-group";
-import { changeItems, isListOnly, readSystemIdList } from "../domain/change/system-id-list";
+import { notSchemeEditAlone, parseOneChange, type ChangeSystemId, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
+import { requestChanges } from "../domain/change/system-id-group";
+import { isListOnly, modelRequest, readSystemIdList } from "../domain/change/system-id-list";
 import type { OutsideReads } from "../domain/change/system-id-references";
 import type { Issue, Method, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
@@ -16,7 +16,7 @@ import { isTimeLimit, TIME_LIMIT_TEXT } from "./model-time";
 import { markChange, planChanges, type PlannedChanges } from "./planned-changes";
 import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
-import { listIssues } from "./system-id-list-issues";
+import { listIssues, OTHER_WORDS_ISSUE } from "./system-id-list-issues";
 import { readOutsidePlaces } from "./system-id-outside-read";
 import type { ConfirmRun, RunCleanup, StepFn } from "./useConfirm";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
@@ -169,8 +169,9 @@ async function failureReason(response: Response, elapsedMs: number): Promise<str
 }
 
 // One call to the act route. It carries the request, the curated context, and the record of the previous proposal on the
-// same scheme when one exists (slice 2a Task 9), and no token.
-async function runAct(send: FetchLike, request: string, context: CuratedContext, previous?: PreviousProposal): Promise<Outcome> {
+// same scheme when one exists (slice 2a Task 9), and no token. For a mixed request, request is the other words, and
+// listChanges are the system id changes of the list items (slice 15 Task 5).
+async function runAct(send: FetchLike, request: string, context: CuratedContext, previous?: PreviousProposal, listChanges?: readonly ChangeSystemId[]): Promise<Outcome> {
   let response: Response;
   const started = Date.now();
   try {
@@ -180,7 +181,7 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext,
       cache: "no-store",
       redirect: "error",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ task: "scheme-edit", request, context, ...(previous === undefined ? {} : { previous }) }),
+      body: JSON.stringify({ task: "scheme-edit", request, context, ...(previous === undefined ? {} : { previous }), ...(listChanges === undefined ? {} : { listChanges }) }),
     });
   } catch {
     return { kind: "failed", reason: TEXT.unreachable };
@@ -319,6 +320,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   // the same subject sends it. It is the record of the last proposal, not of the last save. A follow-up gives a proposal
   // too, so its record replaces the record before it. In memory only. It holds names only.
   const previous = useRef<{ subject: string; record: PreviousProposal } | undefined>(undefined);
+  // The changes of the model that each change of a request comes from, as the model gave them (slice 15 Task 5). The
+  // evidence of the proposal of the change quotes them. A change keeps its object through the queue, so the key holds.
+  // In memory only. It holds the changes of the reply, never a token.
+  const quotes = useRef(new WeakMap<OneChange, readonly OneChange[]>());
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const { begin, stop, add, say, setDraft } = loop;
   // The handler of the render now. A request that started in an earlier render reads the open scheme of now.
@@ -372,6 +377,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const { base, openBase: used, change, n, of, rest } = input;
       const id = `scheme-edit-${identity.revision}-${nextId.current++}`;
       const reply = { change, model: input.model, durationMs: input.durationMs, issues: input.issues };
+      const modelQuotes = change === null ? undefined : quotes.current.get(change);
       const order = of > 1 ? { n, of, afterSave: input.afterSave } : undefined;
       const built = buildSchemeEditProposal({
         id,
@@ -385,6 +391,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(input.byCode ? { byCode: true } : {}),
         ...(input.listIssues ? { listIssues: input.listIssues } : {}),
         ...(input.outside ? { outside: input.outside } : {}),
+        ...(modelQuotes ? { modelQuotes } : {}),
       });
       const { contextNotes, plain, newSet, coverage } = built;
       // The list marks this change as current, with the values of this proposal.
@@ -554,23 +561,24 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         again.source ? { ...edit, sources: edit.sources.map((item) => (item.id === again.source?.id ? again.source : item)) } : edit;
       let base = fromRead(withLookups(used, read, identity.environment, insurersNow, accountInsurersNow));
 
+      // Code reads the items "<SystemId> - <old> => <new>" of the request (slice 15 Task 4). A request with only items
+      // makes no model call. A mixed request sends its other words to the model, with the item changes (Task 5).
+      const list = readSystemIdList(text, base.set);
+      const byCode = isListOnly(list);
+      const sent = modelRequest(text, list);
       // The context holds the fields that the spec decision table lists, the risk group and insurer names, the account
-      // insurer names, and the lookup shortlist. No other part of the set goes out.
-      const context = curatedContext(base.set, base.lookups ?? [], text, base.insurers, base.accountInsurers);
+      // insurer names, and the lookup shortlist of the words that go to the model. No other part of the set goes out.
+      const context = curatedContext(base.set, base.lookups ?? [], sent.request, base.insurers, base.accountInsurers);
       // The record of the previous proposal goes out only for the same session and scheme (slice 2a Task 9).
       const subject = previousSubject(identity, used.schemeId);
       const prior = previous.current?.subject === subject ? previous.current.record : undefined;
-      // Code reads the items "<SystemId> - <old> => <new>" of the request (slice 15 Task 4). A request with only items
-      // makes no model call. A request with items and other words goes to the model as before.
-      const list = readSystemIdList(text, base.set);
-      const byCode = isListOnly(list);
       let outcome: Outcome;
       if (byCode) {
-        outcome = { kind: "reply", reply: { changes: list.changes, model: "", durationMs: 0, issues: [] } };
+        outcome = { kind: "reply", reply: { changes: [], model: "", durationMs: 0, issues: [] } };
         running.current = false;
       } else {
         try {
-          outcome = await runAct(fetch, text, context, prior);
+          outcome = await runAct(fetch, sent.request, context, prior, sent.listChanges);
         } catch {
           outcome = { kind: "failed", reason: TEXT.unexpected };
         } finally {
@@ -588,10 +596,20 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         return stop("Act", loopIssue("Act", outcome.reason), base.sources);
       }
 
-      const { changes: replyChanges, model, durationMs, issues } = outcome.reply;
+      const { changes: reply, model, durationMs, issues } = outcome.reply;
+      // For a mixed request, a not-scheme-edit reply is about the other words only. Assist drops it and keeps the item
+      // changes. When no change of the model is left, the proposal says so (OTHER_WORDS_ISSUE).
+      const mixed = list.items.length > 0 && !byCode;
+      const modelChanges = mixed ? reply.filter((change) => change.op !== "not-scheme-edit") : reply;
+      const otherWordsLost = mixed && modelChanges.length === 0;
       // All the system id changes of the request form one change, first, so they make one proposal with one Confirm
-      // (slice 15 Task 15). The other changes follow in the queue. The items of the list keep their numbers.
-      const changes = groupSystemIdChanges(replyChanges, byCode ? changeItems(list) : undefined);
+      // (slice 15 Task 15). The item changes of the list come first in it, then those of the model (Task 5). The other
+      // changes follow in the queue, with the new names of the request. The items of the list keep their numbers.
+      const ordered = requestChanges(list, modelChanges);
+      const { changes } = ordered;
+      changes.forEach((change, index) => quotes.current.set(change, ordered.quotes[index] ?? [change]));
+      // The changes as the list reader and the model gave them, with the names of the set that the request read.
+      const replyChanges = [...list.changes, ...modelChanges];
       // A request that is not a scheme edit gives no proposal. parseChanges allows this item only as the one item.
       const first = changes[0];
       if (first?.op === "not-scheme-edit") {
@@ -666,7 +684,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         fold: `request-${identity.revision}-${nextRequest.current++}`,
         ...(coverage ? { coverage } : {}),
         ...(planned ? { planned } : {}),
-        ...(byCode ? { byCode: true, listIssues: listIssues(list) } : {}),
+        ...(byCode ? { byCode: true } : {}),
+        // The issues of the list items show also for a mixed request.
+        ...(list.items.length > 0 ? { listIssues: [...listIssues(list), ...(otherWordsLost ? [OTHER_WORDS_ISSUE] : [])] } : {}),
         ...(outside ? { outside } : {}),
       });
     },

@@ -214,6 +214,9 @@ export type SchemeEditInput = {
   // The reads of the places outside the set, for a system id change (system-id-outside-read.ts). Undefined when Assist
   // did not read them. Each place is then not checked, and the save is blocked.
   outside?: OutsideReads;
+  // The changes of the model that the change comes from, as the model gave them (requestChanges, slice 15 Task 5). The
+  // evidence quotes them, not the group or the mapped change that code made. Absent: the evidence quotes the change.
+  modelQuotes?: readonly OneChange[];
 };
 
 // The plain words of the proposal for the view with Debug off. The proposal contract has no field for them.
@@ -414,11 +417,13 @@ function act(input: SchemeEditInput): Act {
     return { evidence: [], issues: [blocking("act:unreadable-change", TEXT.unreadableTitle, TEXT.unreadableReason)], steps: [] };
   }
 
-  // A change that code read has no model reply to show.
-  const evidence: Evidence[] = input.byCode ? [] : [{ kind: "model-reply", quote: JSON.stringify(change, null, 2) }];
+  // A change that code read has no model reply to show. Each other change quotes the changes of the model as they came.
+  const quoted = input.byCode ? [] : (input.modelQuotes ?? [change]);
+  const evidence: Evidence[] = quoted.map((item) => ({ kind: "model-reply", quote: JSON.stringify(item, null, 2) }));
   const applied = applyChange(base.set, change, base.lookups ? lookupIds(base.lookups) : undefined, base.insurers, base.accountInsurers);
   if (!applied.ok) {
-    const issues = applyIssues(applied.problems, (problem, index) => blocking(`apply:${index + 1}:${problem.kind}`, TEXT.applyTitle, problemText(problem)));
+    const group = change.op === "change-system-ids" ? change.items : undefined;
+    const issues = applyIssues(applied.problems, (problem, index) => blocking(`apply:${index + 1}:${problem.kind}`, TEXT.applyTitle, problemText(problem)), group);
     return { evidence, issues, steps: [] };
   }
   if (change.op === "scheme.add-insurer") return actAddInsurer(input, change, evidence);

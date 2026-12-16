@@ -47,9 +47,9 @@
 
 import { isEnvironmentName } from "../../domain/environments";
 import type { EnvironmentName } from "../../domain/environments";
-import { readCuratedContext, readPreviousProposal, type PreviousProposal } from "../../domain/change/context";
+import { readCuratedContext, readListChanges, readPreviousProposal, type PreviousProposal } from "../../domain/change/context";
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
-import { parseChanges, type OneChange } from "../../domain/change/one-change";
+import { parseChanges, type ChangeSystemId, type OneChange } from "../../domain/change/one-change";
 import type { Issue, Proposal, Source } from "../../domain/proposal";
 import { validateProposal } from "../../domain/validate-proposal";
 import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
@@ -554,11 +554,14 @@ function runModel(model: Model, request: ModelRequest): Promise<ModelReply | Act
   return runCall(() => model.run(request));
 }
 
-// The scheme-edit task. The body holds task, request, and context, and can hold previous: the record of the previous
-// proposal on the same scheme, with names only (slice 2a Task 9). It holds no other key.
+// The scheme-edit task. The body holds task, request, and context. It can hold previous: the record of the previous
+// proposal on the same scheme, with names only (slice 2a Task 9). It can hold listChanges: the system id changes of the
+// list items of a mixed request, with names only (slice 15 Task 5). It holds no other key.
+const SCHEME_EDIT_KEYS: readonly string[] = ["task", "request", "context", "previous", "listChanges"];
+
 async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<ActResult> {
-  if (Object.keys(body).some((key) => key !== "task" && key !== "request" && key !== "context" && key !== "previous"))
-    return bad("The scheme-edit body can hold only task, request, context, and previous.");
+  if (Object.keys(body).some((key) => !SCHEME_EDIT_KEYS.includes(key)))
+    return bad("The scheme-edit body can hold only task, request, context, previous, and listChanges.");
   const { request } = body;
   if (typeof request !== "string" || !request.trim()) return bad("request must be text that is not empty.");
   if (request.length > MAX_MESSAGE_CHARS) return bad(`request can hold no more than ${MAX_MESSAGE_CHARS} characters.`);
@@ -573,7 +576,15 @@ async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<
     previous = readPrevious.previous;
   }
 
-  const messages = oneChangeMessages(context, request, previous);
+  // The system id changes of the list are optional. When the key is there, they must read strictly.
+  let listChanges: ChangeSystemId[] | undefined;
+  if (Object.hasOwn(body, "listChanges")) {
+    const readList = readListChanges(body.listChanges);
+    if (!readList.ok) return bad(readList.message);
+    listChanges = readList.listChanges;
+  }
+
+  const messages = oneChangeMessages(context, request, previous, listChanges);
   if (estimatedTokens(messages) > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The question set is too large for one model call.");
   }

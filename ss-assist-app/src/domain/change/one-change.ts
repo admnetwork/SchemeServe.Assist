@@ -151,13 +151,14 @@ export function notSchemeEditAlone(changes: readonly OneChange[]): boolean {
 // docs/specs/doing/slice-15-system-id-change.md, "Operation". formName is the system id of the question. column is the
 // form name of the column, as in update-column. newName is the new form name of the question, or of the column when
 // the change names a column. So the new system id of a column is "<formName>_<newName>".
-// Code gives this op. It is not in OPS, so parseOneChange does not read it and the model cannot give it yet. Slice 15
-// Task 5 adds it to the schema and the prompt.
+// The list reader gives this op, and the model gives it for a request in words (slice 15 Task 5).
 export type ChangeSystemId = { op: "change-system-id"; formName: string; column?: string; newName: string };
 
-// One change of a system id in a group. item is the number of the item in the request, from 1. The issues of the item
-// name it by this number.
-export type SystemIdItem = { item: number; change: ChangeSystemId };
+// One change of a system id in a group. item is the number of the item in the request, from 1. It is unique in the
+// group, and the problems of the item name it by this number. modelChange is the place of the change in the reply of
+// the model, from 1, for a change that the model gave. It is absent for an item of the list. The issues name an item
+// of the list as "Item n of the list", and a change of the model as "Change n" (slice 15 Task 5).
+export type SystemIdItem = { item: number; change: ChangeSystemId; modelChange?: number };
 
 // All the changes of a system id of one request, as one change. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
 // Task 15. Each item names a system id of the set as the request read it. Code applies all the items together to one
@@ -194,6 +195,7 @@ export const OPS = [
   "risk-group.clear-insurer",
   "scheme.add-insurer",
   "not-scheme-edit",
+  "change-system-id",
 ] as const;
 export const UPDATE_FIELDS: readonly UpdateField[] = ["text", "helpText", "infoText", "required", "controlType", ...QUOTE_TYPE_FLAGS, "fileLookup"];
 export const COLUMN_FIELDS: readonly ColumnField[] = ["text", "helpText", "infoText", "required", "controlType", ...QUOTE_TYPE_FLAGS];
@@ -419,6 +421,15 @@ class Reader {
         const fields = this.object(json, "$", ["op", "insurerName"]);
         if (fields === null) return null;
         return { op, insurerName: this.string(fields.insurerName, "$.insurerName") };
+      }
+      case "change-system-id": {
+        // column is present only for a column. checkOneChange checks the names against the set.
+        const fields = this.object(json, "$", ["op", "formName", "column", "newName"]);
+        if (fields === null) return null;
+        const formName = this.string(fields.formName, "$.formName", true);
+        const newName = this.string(fields.newName, "$.newName", true);
+        if (!("column" in fields)) return { op, formName, newName };
+        return { op, formName, column: this.string(fields.column, "$.column", true), newName };
       }
     }
   }

@@ -723,7 +723,7 @@ describe("scoreRun", () => {
   });
 
   it("scores the expected change of each of the 48 cases before add-page as correct, as before", () => {
-    const old = cases.filter((c) => !/^e1-(page|order|insurer|add-insurer|no-insurer|not-edit|near|column|followup|not-followup)-/.test(c.id));
+    const old = cases.filter((c) => !/^e1-(page|order|insurer|add-insurer|no-insurer|not-edit|near|column|followup|not-followup|system-id|mixed)-/.test(c.id));
     expect(old).toHaveLength(48);
     const { totals } = scoreRun(old, new Map(old.map((c) => [c.id, correct(c)] as const)), set, nameIndex, lookups, insurers, accountInsurers);
     const all = { count: 48, of: 48, rate: 1 };
@@ -733,7 +733,7 @@ describe("scoreRun", () => {
   });
 
   it("scores the expected change of each of the 52 cases before changes in order as correct, with a reply of one change", () => {
-    const old = cases.filter((c) => !/^e1-(order|insurer|add-insurer|no-insurer|not-edit|near|column|followup|not-followup)-/.test(c.id));
+    const old = cases.filter((c) => !/^e1-(order|insurer|add-insurer|no-insurer|not-edit|near|column|followup|not-followup|system-id|mixed)-/.test(c.id));
     expect(old).toHaveLength(52);
     const replies = new Map(old.map((c) => [c.id, { value: { changes: [c.expected] } }] as const));
     const { totals } = scoreRun(old, replies, set, nameIndex, lookups, insurers, accountInsurers);

@@ -151,6 +151,15 @@ export const ONE_CHANGE_SCHEMA = {
       { op: op("not-scheme-edit"), reason: field(...NOT_SCHEME_EDIT_REASONS) },
       "The request is not a change to the question set. reason says what the request is: submission, quote, case, or other. Make no change.",
     ),
+    // Slice 15 Task 5. A strict mode has no optional field, so a question and a column each have a variant.
+    object(
+      { op: op("change-system-id"), formName: name, newName: name },
+      "Change the system id of one question. formName is its system id. newName is its new system id.",
+    ),
+    object(
+      { op: op("change-system-id"), formName: name, column: name, newName: name },
+      "Change the system id of one column of a TableControl or MultiPage question. column is the formName of the column. newName is the new formName of the column only, with no question part.",
+    ),
   ],
 } as const satisfies Record<string, unknown>;
 

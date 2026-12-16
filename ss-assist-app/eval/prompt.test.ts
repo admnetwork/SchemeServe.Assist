@@ -193,9 +193,11 @@ describe("e1PromptHash", () => {
     // E1 76/76 on 2026-12-04. Slice 2a Task 9 adds rule 32, which says how to use the record of the previous proposal
     // for a follow-up request. The rule for a JSON reply only is now rule 33: hash b1395324…37c4, E1 77/77. The
     // Task 9 review puts first in rule 32 that a request that does not refer to the record ignores it, limits the rest
-    // to a follow-up, and lets a match with covered false take a change when its name is in changed. E1 78/78 on
-    // 2026-12-04.
-    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("8d0cab8ae32661011e22f966c1e38027e54a4b22c9220332743432a78ab831c3");
+    // to a follow-up, and lets a match with covered false take a change when its name is in changed: hash
+    // 8d0cab8a…31c3, E1 78/78 on 2026-12-04. Slice 15 Task 5 adds the op change-system-id with two schema variants, a
+    // sentence in rule 28, rule 33 for a system id change, and rule 34 for the system id changes of a list. The rule for
+    // a JSON reply only is now rule 35.
+    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("1d86db37b77dbb7479a8f4b8d0cbd513463e5d3084ef196585d67ef390756b2d");
   });
 
   it("changes when the insurer list changes", async () => {

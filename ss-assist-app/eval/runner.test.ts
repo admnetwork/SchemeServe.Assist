@@ -436,8 +436,8 @@ describe("summarize", () => {
       expect(totals?.duplicateCheck.duplicateCases.overAll).toEqual({ count: 4, of: 4, rate: 1 });
       // The summary that run-e1.mjs writes holds the totals of each case group.
       expect(totals?.groups["e1-lookup"]?.valid).toEqual({ count: 4, of: 4, rate: 1 });
-      // Slice 2a Task 9 adds the groups e1-followup and e1-not-followup.
-      expect(Object.keys(totals?.groups ?? {})).toHaveLength(19);
+      // Slice 2a Task 9 adds the groups e1-followup and e1-not-followup. Slice 15 Task 5 adds e1-system-id and e1-mixed.
+      expect(Object.keys(totals?.groups ?? {})).toHaveLength(21);
       // Slice 2a Task 5: the summary also holds the coverage of the one case whose request names a kind.
       expect(totals?.coverage).toEqual({ cases: 1, matches: { count: 11, of: 11, rate: 1 } });
     }

@@ -151,3 +151,11 @@ export function changeItems(list: SystemIdList): number[] {
   const without = new Set([...list.problems, ...list.notes].map((entry) => entry.item));
   return list.items.filter((item) => !without.has(item.n)).map((item) => item.n);
 }
+
+// The part of a request that goes to the model (slice 15 Task 5). A request with no item goes whole. A mixed request
+// sends its other words, with the changes of its items as listChanges, so that the model does not give them again.
+// A request with only items makes no model call. The browser and E1 (eval/prompt.ts) both use this function.
+export function modelRequest(request: string, list: SystemIdList): { request: string; listChanges?: ChangeSystemId[] } {
+  if (list.items.length === 0) return { request };
+  return list.changes.length === 0 ? { request: list.rest } : { request: list.rest, listChanges: list.changes };
+}

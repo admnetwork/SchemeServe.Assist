@@ -17,6 +17,7 @@
 
 import { contextInsurance, contextLookups, curatedContext, type PreviousProposal } from "../src/domain/change/context";
 import type { InsurerList } from "../src/domain/change/insurers";
+import { modelRequest, readSystemIdList } from "../src/domain/change/system-id-list";
 import type { DataLookup } from "../src/domain/change/lookups";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import type { ChatMessage, ReasoningEffort } from "../src/worker/model";
@@ -50,7 +51,8 @@ function pagesText(set: QuestionSet): string {
 // The messages for one request. lookups is the full loaded list. Only its shortlist for the request goes to the model.
 // insurers is the E1 insurer list of the scheme (e1/insurers.json), and accountInsurers the E1 insurer list of the
 // account (e1/account-insurers.json). previous is the record of the previous proposal of a follow-up case (slice 2a
-// Task 9), as the act route sends it.
+// Task 9), as the act route sends it. The list reader reads the request first, as the browser does (slice 15 Task 5).
+// A mixed request then sends its other words, with the item changes. Each other request goes whole.
 export function e1Messages(
   set: QuestionSet,
   lookups: readonly DataLookup[],
@@ -59,7 +61,8 @@ export function e1Messages(
   accountInsurers: InsurerList,
   previous?: PreviousProposal,
 ): ChatMessage[] {
-  return oneChangeMessages(curatedContext(set, lookups, request, insurers, accountInsurers), request, previous);
+  const sent = modelRequest(request, readSystemIdList(request, set));
+  return oneChangeMessages(curatedContext(set, lookups, sent.request, insurers, accountInsurers), sent.request, previous, sent.listChanges);
 }
 
 // The SHA-256, as hex, of the fixed part (which holds the schema), the curated pages, the risk groups and the insurer

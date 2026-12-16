@@ -1298,5 +1298,37 @@
       "field": "required",
       "value": false
     }
+  },
+  {
+    "id": "e1-system-id-01",
+    "kind": "change-system-id",
+    "request": "Change the system id YearsTrading to YearsInBusiness.",
+    "expected": {
+      "op": "change-system-id",
+      "formName": "YearsTrading",
+      "newName": "YearsInBusiness"
+    }
+  },
+  {
+    "id": "e1-system-id-02",
+    "kind": "change-system-id",
+    "request": "In OtherPremises, change the system id of the OtherFloorArea column to OtherFloorSize.",
+    "expected": {
+      "op": "change-system-id",
+      "formName": "OtherPremises",
+      "column": "OtherFloorArea",
+      "newName": "OtherFloorSize"
+    }
+  },
+  {
+    "id": "e1-mixed-01",
+    "kind": "update-question",
+    "request": "ContactPhone - Phone => Telephone. Also change the text of ContactEmail to \"Email address for documents\".",
+    "expected": {
+      "op": "update-question",
+      "formName": "ContactEmail",
+      "field": "text",
+      "value": "Email address for documents"
+    }
   }
 ]

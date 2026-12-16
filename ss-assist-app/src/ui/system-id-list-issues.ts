@@ -1,7 +1,8 @@
 import type { ApplyProblem } from "../domain/change/apply";
+import type { SystemIdItem } from "../domain/change/one-change";
 import type { SystemIdList, SystemIdListNote, SystemIdListProblem } from "../domain/change/system-id-list";
 import type { Issue } from "../domain/proposal";
-import { itemList, problemText } from "./change-problems";
+import { itemList, problemText, shown } from "./change-problems";
 
 // The issues of the list reader for the proposal. Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 4.
 // A problem of an item blocks sign-off. A note does not block. The words say "system id", as the SchemeServe UI does.
@@ -44,26 +45,73 @@ export function listIssues(list: SystemIdList): Issue[] {
   return issues.sort((a, b) => a.item - b.item).map((entry) => entry.issue);
 }
 
-// The issue of a problem of a group of system id changes (plan Task 15), with the item numbers in its title. Undefined
-// for each other problem.
-function itemIssue(problem: ApplyProblem): Issue | undefined {
+// The name of each item of a group in plain words. An item of the list is "item n of the list". A change from the model
+// has no list, so it is "change n", where n is its place in the reply of the model (slice 15 Task 5).
+// names gives the words for the item numbers, with a capital letter at the start, and fromModel is true when one item
+// is a change from the model.
+type ItemNames = { names: (items: readonly number[]) => string; fromModel: (items: readonly number[]) => boolean };
+
+function capital(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function itemNames(group: readonly SystemIdItem[] | undefined): ItemNames {
+  const model = new Map((group ?? []).flatMap((entry) => (entry.modelChange === undefined ? [] : [[entry.item, entry.modelChange] as const])));
+  const fromModel = (items: readonly number[]) => items.some((item) => model.has(item));
+  const names = (items: readonly number[]): string => {
+    const listed = items.filter((item) => !model.has(item));
+    const changes = items.flatMap((item) => {
+      const place = model.get(item);
+      return place === undefined ? [] : [place];
+    });
+    const parts = [
+      ...(listed.length === 0 ? [] : [`${listed.length === 1 ? "item" : "items"} ${itemList(listed)} of the list`]),
+      ...(changes.length === 0 ? [] : [`${changes.length === 1 ? "change" : "changes"} ${itemList(changes)}`]),
+    ];
+    return capital(parts.join(" and "));
+  };
+  return { names, fromModel };
+}
+
+// The reason of a problem of two or more items that names a change from the model. The words of the list say "item".
+function modelItemsReason(problem: Extract<ApplyProblem, { items: number[] }>, names: string): string {
+  if (problem.kind === "system-id-items-same-system-id") return `${names} change the same system id ${shown(problem.systemId)}. Each system id can have one change only.`;
+  return `${names} give the same new system id ${shown(problem.newName)}. Each new system id must be different.`;
+}
+
+// The issue of a mixed request whose model reply holds no change that Assist can use for the other words (slice 15
+// Task 5). The proposal keeps the item changes of the list. The issue does not block, because the item changes are
+// complete without the other words. The person sends the other words again.
+export const OTHER_WORDS_ISSUE: Issue = {
+  id: "system-id-list:other-words",
+  title: "Assist made no change for the other words of the request",
+  reason: "The model gave no change that Assist can use for the words of the request outside the list. This proposal holds the changes of the list only. Send the other words again as a new request.",
+  blocking: false,
+};
+
+// The issue of a problem of a group of system id changes (plan Task 15), with the names of the items in its title.
+// Undefined for each other problem.
+function itemIssue(problem: ApplyProblem, names: ItemNames): Issue | undefined {
   if (problem.kind === "system-id-item") {
     const { item } = problem;
-    return { id: `apply:item-${item}:${problem.problem.kind}`, title: `Item ${item} of the list cannot change the system id`, reason: problemText(problem), blocking: true };
+    return { id: `apply:item-${item}:${problem.problem.kind}`, title: `${names.names([item])} cannot change the system id`, reason: problemText(problem), blocking: true };
   }
   if (problem.kind === "system-id-items-same-system-id" || problem.kind === "system-id-items-same-new-name") {
     const { items } = problem;
-    return { id: `apply:items-${items.join("-")}:${problem.kind}`, title: `Items ${itemList(items)} of the list cannot change the system id`, reason: problemText(problem), blocking: true };
+    const reason = names.fromModel(items) ? modelItemsReason(problem, names.names(items)) : problemText(problem);
+    return { id: `apply:items-${items.join("-")}:${problem.kind}`, title: `${names.names(items)} cannot change the system id`, reason, blocking: true };
   }
   return undefined;
 }
 
 // The issues of the problems of an apply. A problem of a system id item names the item. other gives the issue of each
-// other problem. A second issue with the same id gets a number at its end, so each id is unique.
-export function applyIssues(problems: readonly ApplyProblem[], other: (problem: ApplyProblem, index: number) => Issue): Issue[] {
+// other problem. group holds the items of a change-system-ids change, so that each issue names a change from the model
+// as "Change n". A second issue with the same id gets a number at its end, so each id is unique.
+export function applyIssues(problems: readonly ApplyProblem[], other: (problem: ApplyProblem, index: number) => Issue, group?: readonly SystemIdItem[]): Issue[] {
   const seen = new Map<string, number>();
+  const names = itemNames(group);
   return problems.map((problem, index) => {
-    const issue = itemIssue(problem) ?? other(problem, index);
+    const issue = itemIssue(problem, names) ?? other(problem, index);
     const count = (seen.get(issue.id) ?? 0) + 1;
     seen.set(issue.id, count);
     return count === 1 ? issue : { ...issue, id: `${issue.id}:${count}` };

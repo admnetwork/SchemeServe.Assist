@@ -3,7 +3,7 @@ import type { QuestionSet, TableColumn } from "../question-set/types";
 import { planCoverage } from "./coverage";
 import { insurerById, type InsurerList } from "./insurers";
 import { shortlistLookups, type DataLookup } from "./lookups";
-import type { OneChange } from "./one-change";
+import type { ChangeSystemId, OneChange } from "./one-change";
 
 // The curated context: the part of a question set and of the data lookups that the act route sends to the model.
 // Spec: docs/specs/done/slice-2-scheme-edit.md, "Decisions for this slice" (context sent to the Worker) and
@@ -461,5 +461,34 @@ export function readPreviousProposal(value: unknown): ReadPreviousResult {
   } catch (caught) {
     if (caught instanceof Refusal) return { ok: false, message: caught.message };
     return { ok: false, message: "previous could not be read." };
+  }
+}
+
+// The system id changes of the list items of a mixed request (slice 15 Task 5). The browser reads the items with code
+// and sends the other words of the request to the model, with these changes, so that the model does not give them
+// again. They hold names only. The reader is strict, as readPreviousProposal is: each change has exactly the keys of
+// change-system-id, each name is text that is not empty, and the count and the name length are within PREVIOUS_LIMITS.
+// A message is fixed text with a position, and never holds a value from the input.
+export type ReadListChangesResult = { ok: true; listChanges: ChangeSystemId[] } | { ok: false; message: string };
+
+const LIST_CHANGE_KEYS = ["op", "formName", "newName"] as const;
+const LIST_COLUMN_CHANGE_KEYS = ["op", "formName", "column", "newName"] as const;
+
+function readListChange(value: unknown, at: string): ChangeSystemId {
+  const column = isRecord(value) && Object.hasOwn(value, "column");
+  const fields = exact(value, column ? LIST_COLUMN_CHANGE_KEYS : LIST_CHANGE_KEYS, at);
+  if (fields.op !== "change-system-id") throw new Refusal(`${at} op must be change-system-id.`);
+  const formName = previousName(fields.formName, `${at} formName`);
+  const newName = previousName(fields.newName, `${at} newName`);
+  return column ? { op: "change-system-id", formName, column: previousName(fields.column, `${at} column`), newName } : { op: "change-system-id", formName, newName };
+}
+
+export function readListChanges(value: unknown): ReadListChangesResult {
+  try {
+    const items = limitedList(value, PREVIOUS_LIMITS.names, "listChanges");
+    return { ok: true, listChanges: items.map((item, index) => readListChange(item, `listChanges change ${index + 1}`)) };
+  } catch (caught) {
+    if (caught instanceof Refusal) return { ok: false, message: caught.message };
+    return { ok: false, message: "listChanges could not be read." };
   }
 }

@@ -11,7 +11,7 @@ import { compositeSuffixes } from "../domain/question-set/control-types";
 // The most characters of an identifier that a reason shows. A longer identifier is cut and ends with a mark.
 export const MAX_IDENTIFIER_CHARS = 80;
 
-function shown(identifier: string | null): string {
+export function shown(identifier: string | null): string {
   const text = identifier ?? "";
   return text.length <= MAX_IDENTIFIER_CHARS ? text : `${text.slice(0, MAX_IDENTIFIER_CHARS)}…`;
 }

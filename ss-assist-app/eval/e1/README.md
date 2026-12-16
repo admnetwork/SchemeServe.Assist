@@ -1,12 +1,12 @@
 # E1 cases
 
-E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/done/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases. Task 23 added the cases with a list of changes in order. Task 15 added the risk group insurer cases. Task 25 added the cases that add an insurer to the scheme and the cases of a request that names no insurer. Slice 5 Task T3b added the cases of a request that is not a scheme edit, and two near-miss scheme edits in submission words. Slice 2a Task 5 added the column cases (`docs/specs/doing/slice-2a-feedback-from-user-plan.md`). Slice 2a Task 9 added two cases with the record of the previous proposal. One is a follow-up. The other does not refer to the record.
+E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/done/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases. Task 23 added the cases with a list of changes in order. Task 15 added the risk group insurer cases. Task 25 added the cases that add an insurer to the scheme and the cases of a request that names no insurer. Slice 5 Task T3b added the cases of a request that is not a scheme edit, and two near-miss scheme edits in submission words. Slice 2a Task 5 added the column cases (`docs/specs/doing/slice-2a-feedback-from-user-plan.md`). Slice 2a Task 9 added two cases with the record of the previous proposal. One is a follow-up. The other does not refer to the record. Slice 15 Task 5 added two system id changes in words and one mixed request (`docs/specs/doing/slice-15-system-id-change-plan.md`).
 
 - `question-set.json` is one synthetic question set. No name, label, or value comes from `inputs/`. It has one lookup question, `TradeCode`. It has two risk groups: `Main` with no insurer, and `Legal Expenses` with the insurer 2. It has one TableControl, `HighValueItems`, with 3 columns. It has one MultiPage, `OtherPremises`, with 4 columns. Two of these columns are Radio columns with the options Yes and No, because the read gives a YesNo column as Radio.
 - `lookups.json` holds 15 synthetic data lookups, each with `dataLookupId` and `displayName` only, as `listDataLookups` gives them. No name comes from `inputs/`.
 - `insurers.json` holds 5 synthetic insurers of the scheme, each with `insurerId` and `name` only, as `listSchemeInsurers` gives them. No name comes from `inputs/`.
 - `account-insurers.json` holds 8 synthetic insurers of the account, as `listAccountInsurers` gives them: the 5 insurers of the scheme and 3 more. No name comes from `inputs/`.
-- `cases.json` holds 78 cases. `cases.test.ts` checks the set, the lookups, the insurers, and the cases.
+- `cases.json` holds 81 cases. `cases.test.ts` checks the set, the lookups, the insurers, and the cases.
 - This file is the one source of the scoring rules. `score.ts` implements them.
 
 ## The cases
@@ -32,6 +32,8 @@ E1 measures one change to a question set from a request in words. Spec: `docs/sp
 | Column changes | `e1-column-NN` | 5: a TableControl column to Text, a MultiPage column to Text, and the text of a column. "All Yes/No questions and columns to Text" as a list in any order. A column type that the TableControl does not permit, which Assist blocks | update-column, a list |
 | A follow-up request | `e1-followup-NN` | 1: the previous request changed the Yes/No questions to Text and missed the Yes/No columns of `OtherPremises`. The follow-up "You missed the ones on page PagePremises." expects an update-column for each of the 2 columns, in any order | a list |
 | A request that does not refer to the record | `e1-not-followup-NN` | 1: the record holds a help text change to `NearWater`. The request "Make NearWater optional." changes that question again, so the record must not stop the change | update-question |
+| A system id change in words | `e1-system-id-NN` | 2: the system id of a question, and the system id of a column. For a column, `newName` is the new form name of the column only | change-system-id |
+| A mixed request | `e1-mixed-NN` | 1: one list item `<SystemId> - <old> => <new>` and a text change in other words. Code reads the item. The model gets the other words with the item change, so the case expects only the text change | update-question |
 
 The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. The shortlist of each lookup case holds more than one lookup, and one request names its lookup by a near name.
 
@@ -51,11 +53,15 @@ After an add of an insurer applies, the scorer adds that account insurer to the 
 
 The prompt hash also covers the risk groups and the insurer names. A change to `insurers.json`, to `account-insurers.json`, or to the risk groups of the set changes the hash.
 
-The current prompt hash is `8d0cab8ae32661011e22f966c1e38027e54a4b22c9220332743432a78ab831c3`. It adds rule 32 (slice 2a Task 9). The rule says how to use the record of the previous proposal. First, a request that does not refer to the previous proposal ignores the record. Only a follow-up request proposes the missing changes and repeats no change. A match with `"covered": false` can take a change even when its name is in `changed`. The rule that asks for a JSON reply only is now rule 33. E1 scored 78/78 with this hash on 2026-12-04 (`docs/model-results.md`). The hash does not cover the record of a case, because the record comes from `cases.json`, as the request does. `eval/prompt.test.ts` checks the current hash.
+The current prompt hash is `1d86db37b77dbb7479a8f4b8d0cbd513463e5d3084ef196585d67ef390756b2d` (slice 15 Task 5). It adds the op `change-system-id`, with one schema variant for a question and one for a column. A sentence in rule 28 says that a request to change a system id is a change to the question set. Rule 33 says how to give `change-system-id`, and never `duplicate` or `not-scheme-edit` for such a request. Rule 34 says how to use the system id changes of a list in a mixed request. The rule that asks for a JSON reply only is now rule 35. E1 has not run with this hash yet. `eval/prompt.test.ts` checks the current hash.
 
-The record has two known limits. It is the record of the last proposal, not of the last save, so it can name a change that the person did not save. A follow-up gives a proposal too, so its record replaces the record before it. So a second follow-up sees only the first follow-up, and loses the request kind of the request before it.
+`e1Messages` reads the request with the list reader first, as the browser does (`modelRequest` in `src/domain/change/system-id-list.ts`). A mixed request then sends its other words, with the item changes in the user message. Each other request goes whole, so its messages do not change. `cases.test.ts` checks that only the `e1-mixed` cases hold a list item.
 
 The earlier hashes, from the newest:
+
+- `8d0cab8a…31c3` (slice 2a Task 9) adds rule 32. The rule says how to use the record of the previous proposal. First, a request that does not refer to the previous proposal ignores the record. Only a follow-up request proposes the missing changes and repeats no change. A match with `"covered": false` can take a change even when its name is in `changed`. The rule that asks for a JSON reply only was rule 33. E1 scored 78/78 with this hash on 2026-12-04 (`docs/model-results.md`). The hash does not cover the record of a case, because the record comes from `cases.json`, as the request does.
+
+The record has two known limits. It is the record of the last proposal, not of the last save, so it can name a change that the person did not save. A follow-up gives a proposal too, so its record replaces the record before it. So a second follow-up sees only the first follow-up, and loses the request kind of the request before it.
 
 - `b1395324…37c4` (slice 2a Task 9) held the first version of rule 32. E1 scored 77/77 with it on 2026-12-04.
 
@@ -104,6 +110,7 @@ For a case with `blocked`, the reply is valid when it gives problems, and each p
 - update-question: `field` must also match. So `helpText` in place of `infoText`, or one quote-type flag in place of another, is a wrong target.
 - update-option: `key` must also match exactly, because the key names the option.
 - update-column: the question form name, the `column` form name, and `field` match exactly, with case (slice 2a Task 3).
+- change-system-id: the question form name and the `column` form name match exactly, with case. A change of a question has no `column` (slice 15 Task 5).
 - add-page: `after` matches exactly. `after: null` means the start of the question set.
 - risk-group.set-insurer and risk-group.clear-insurer: `riskGroup` matches exactly, with case, because Publish matches a risk group by its exact name.
 - scheme.add-insurer: the target is the open scheme, so the op alone is the target.
@@ -145,6 +152,7 @@ Compare these fields of the operation. Do not compare a field that is in `free`.
 - risk-group.clear-insurer: `riskGroup` exactly. The op has no other field.
 - scheme.add-insurer: `insurerName` as code matches it: trim it and fold the case. A reply with another account insurer that is not on the scheme is valid, and its after value is wrong. A reply with a name that is not in `account-insurers.json`, or with an insurer that is on the scheme already, is not valid.
 - not-scheme-edit: `reason` exactly. The reason is one of `submission`, `quote`, `case`, and `other`.
+- change-system-id: `newName` exactly, with case. The after value also needs the target.
 - add-page: the page id exactly, unless `page.questionPageId` is in `free`. A free page id must still pass `checkOneChange`, so it must not equal a page id that exists. The title and the short title as text fields. The three quote-type flags as booleans, and a flag that the page leaves out is true. The after value does not compare `after`.
 
 ### A list of changes
@@ -186,10 +194,10 @@ Each measure is a count and a rate over the cases that it applies to.
 
 | Measure | Denominator |
 |---|---|
-| Valid | All 78 cases. |
-| Correct target | The cases where the reply is valid, its count is correct, and each op equals the expected op. Also over all 78 cases, where a wrong or invalid reply counts as incorrect. |
+| Valid | All 81 cases. |
+| Correct target | The cases where the reply is valid, its count is correct, and each op equals the expected op. Also over all 81 cases, where a wrong or invalid reply counts as incorrect. |
 | Correct after value | The same two denominators as correct target. |
-| Duplicate check | The cases where the reply parses. Also over all 78 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 74 other cases. |
+| Duplicate check | The cases where the reply parses. Also over all 81 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 77 other cases. |
 
 A report states both denominators for target, after value, and the duplicate check.
 The totals group the cases by the op of the first expected change.
@@ -216,6 +224,8 @@ The totals group the cases by the op of the first expected change.
 - An `anyOrder` case with no `previous` names a kind of question and a target type instead. Its list holds one change for each match that `findMatches` finds, and each change sets the control type to the target type. So the list cannot miss a Yes/No column.
 - A follow-up case (`e1-followup-NN`) has `previous`, and its request names no kind. It names the page of the matches that the previous changes do not cover. Its list holds one change for each such match, and each change sets the control type to the target type of the previous request. It holds no change that the previous changes made.
 - A request for a column change names the question and the column. It uses the form name, the words of the form name, or the text of each. It states a text value.
+- A request for a system id change in words says "system id". It names the question, and the column for a column change. It states the new name. It holds no list item.
+- A mixed case (`e1-mixed-NN`) holds at least one list item that gives a change with no problem, and other words. Its expected changes are those of the other words only. No other case holds a list item.
 - A request for a risk group insurer names the risk group. It names the insurer unless it asks to clear the insurer or names no insurer. A request to add an insurer names the insurer unless it names no insurer. Case has no effect. The expected change of a case with `blocked` gives exactly that problem kind.
 
 A reviewer checks what text cannot check:
