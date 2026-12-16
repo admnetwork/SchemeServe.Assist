@@ -585,4 +585,13 @@ describe("the origin of a built bundle", () => {
     const { files } = await builtBundle("b-built-1");
     expect(await checkBundle(withManifest(files, (manifest) => ({ ...manifest, ...change })))).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
   });
+
+  // The scheme key of the import map is the bundle id of a built bundle.
+  it.each([
+    ["an empty", ""],
+    ["a blank", "  "],
+  ])("refuses %s bundle id", async (_label, bundleId) => {
+    const { files } = await builtBundle(bundleId);
+    expect(await checkBundle(files)).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
+  });
 });

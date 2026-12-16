@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ReviewedMapping } from "../../domain/bundle/mapping";
+import { BUILT_SCHEME, builtBundle } from "../../../test/built-bundle";
+import { TARGET } from "../../../test/import-plan";
+import { buildMappings, reviewMappings, type ReviewedMapping } from "../../domain/bundle/mapping";
 import { MappingReview } from "./MappingReview";
 
 // Slice 7 Task 7: the review names each rule and question that uses a lookup (Nic, 2026-11-29). A long list shows its
@@ -175,5 +177,14 @@ describe("The source id of a mapping of a built bundle", () => {
       />,
     );
     expect(within(screen.getByRole("listitem", { name: "Lookup Synth Flood" })).getByText(`source ${String(lookupRow(1).sourceId)}`)).toBeTruthy();
+  });
+
+  it("does not show on the scheme row, because the bundle id is not a source scheme id", async () => {
+    const { manifest, records } = await builtBundle("b-built-1");
+    const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(), TARGET);
+    render(<MappingReview schemeName={BUILT_SCHEME} environment="dev" review={review} insurers={[]} lookups={[]} onChoose={() => {}} />);
+    const row = within(screen.getByRole("listitem", { name: `Scheme ${BUILT_SCHEME}` }));
+    expect(row.queryByText(/^source /)).toBeNull();
+    expect(screen.getByText("source 8103")).toBeTruthy();
   });
 });
