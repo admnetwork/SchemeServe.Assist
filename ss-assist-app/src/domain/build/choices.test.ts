@@ -133,6 +133,15 @@ describe("resolveChoices", () => {
     });
   });
 
+  it("gives a needs-answers text that is true for a default, a choice, and a question in a repeated part", () => {
+    const rows = makeUnits({ question: "Which", type: "Multiple Answers" }, { part: ["Premises"], max: 5, ...dropDown([]) });
+    const { problems } = resolveChoices(rows, { groups: { "short-drop-down": "drop-down" }, questions: {} });
+    expect(problems.map((problem) => problem.message)).toEqual([
+      "The source gives no answers for the question risk-capture:2, and the option check-boxes-off needs answers. The option text applies to this question.",
+      "The source gives no answers for the question risk-capture:3, and the option drop-down needs answers. The option text applies to this question.",
+    ]);
+  });
+
   it("gives each problem a text that names its unit, group, or option", () => {
     const { problems } = resolveChoices(units, { groups: {}, questions: { "risk-capture:999": { kind: "option", option: "text" } } });
     expect(problems[0].message).toBe("A choice names the question risk-capture:999, which is not in the source.");

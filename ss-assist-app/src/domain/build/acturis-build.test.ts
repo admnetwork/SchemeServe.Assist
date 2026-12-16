@@ -37,6 +37,11 @@ describe("page-per-section", () => {
     expect(set.questionPages[0].questionPageId).toBe("Page2");
   });
 
+  it("gives a page its title as the short title, and shows it on each quote type", () => {
+    const { set } = build([{ part: ["Directors & Officers"], question: "Excess" }]);
+    expect(set.questionPages[0]).toMatchObject({ pageTitle: "Directors & Officers", stubTitle: "Directors & Officers", showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true });
+  });
+
   it("makes no page for a section with no built question, and keeps the page ids of the others", () => {
     const { set, sections } = build([{ part: ["Premises"], max: 5, question: "Name" }, { part: ["Money"], question: "Excess" }]);
     expect(set.questionPages.map((page) => page.questionPageId)).toEqual(["Page3"]);
@@ -67,6 +72,21 @@ describe("names", () => {
     base.questionPages[0].questions.push(question("MoneyExcess"), question("GlassAddress_Postcode"));
     const { set } = build([{ part: ["Money"], question: "Excess" }, { part: ["Glass"], question: "Address", type: "Address" }], NO_CHOICES, base);
     expect(questions(set).map((item) => item.formName)).toEqual(["MoneyExcess2", "GlassAddress2"]);
+  });
+
+  it("numbers a question and an answer whose names differ from another name only in case", () => {
+    const { set } = build([
+      { part: ["Cover"], question: "IT risks" },
+      { part: ["Cover"], question: "It risks" },
+      { part: ["Client"], question: "ID" },
+      { part: ["Price"], question: "Basis", type: "Multiple Answers", answers: ["Ex VAT", "Ex Vat"] },
+    ]);
+    expect(questions(set).map((item) => item.formName)).toEqual(["CoverITRisks", "CoverItRisks2", "ClientID2", "PriceBasisExVAT", "PriceBasisExVat2"]);
+  });
+
+  it("keeps the question in the name of each of two questions with one very long word", () => {
+    const { set } = build([{ question: "a".repeat(70) }, { question: "a".repeat(71) }]);
+    expect(questions(set).map((item) => item.formName)).toEqual([`SynthProductA${"a".repeat(47)}`, `SynthProductA${"a".repeat(46)}2`]);
   });
 
   it("does not rename another question when a choice changes", () => {
@@ -178,6 +198,13 @@ describe("the state of each unit", () => {
     expect(records.map((record) => record.state)).toEqual(["built", "built"]);
   });
 
+  it("takes the largest repeat limit that the rows of a part give", () => {
+    for (const [first, second] of [[5, 1], [1, 5]]) {
+      const { records } = build([{ part: ["Premises"], max: first, question: "Name" }, { part: ["Premises"], max: second, question: "Use" }]);
+      expect(records.map((record) => record.reason)).toEqual([BUILD_REASONS.nextTask, BUILD_REASONS.nextTask]);
+    }
+  });
+
   it("gives the problems of the choices", () => {
     const { problems } = build([{ question: "Name" }], { groups: {}, questions: { "risk-capture:99": { kind: "leave-out", reason: "x" } } });
     expect(problems.map((problem) => problem.kind)).toEqual(["unknown-unit"]);
@@ -187,6 +214,7 @@ describe("the state of each unit", () => {
 describe("the built set", () => {
   it("keeps the risk groups and the ids of the base set, and none of its pages or page triggers", () => {
     const base = baseSet();
+    expect(base.pageTriggers).toHaveLength(1);
     const { set } = build([{ question: "Trade" }], NO_CHOICES, base);
     expect(set).toMatchObject({ schemeId: base.schemeId, masterAccountId: base.masterAccountId, riskGroups: base.riskGroups, pageTriggers: [] });
     expect(set.questionPages.map((page) => page.pageTitle)).toEqual(["Client Details"]);

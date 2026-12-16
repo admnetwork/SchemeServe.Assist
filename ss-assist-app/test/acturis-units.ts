@@ -51,8 +51,11 @@ export function makeUnits(...rows: UnitFields[]): QuestionUnit[] {
   });
 }
 
-// A synthetic reference set: one page with a Text question and an Address. The risk groups hold "Main".
+// A synthetic reference set: one page with a Text question and an Address, and a page trigger that hides the page. The
+// risk groups hold "Main".
 export function baseSet(): QuestionSet {
   const base = setWithPages([question("SynthReferenceNumber"), question("SynthReferenceAddress", "Address")]);
-  return { ...base, pageTriggers: [] };
+  const [trigger] = base.pageTriggers;
+  const rules = trigger.rules.map((rule) => ({ ...rule, testQuestionName: "SynthReferenceNumber" }));
+  return { ...base, pageTriggers: [{ ...trigger, rules, pageName: base.questionPages[0].questionPageId }] };
 }
