@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ratingContentHash, type RatingBody } from "./rating-names";
 import { buildWritePlan, type WritePlan } from "./write-steps";
 
 // The write as a list of steps, slice 15 Task 6. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
@@ -82,9 +83,10 @@ describe("buildWritePlan", () => {
 });
 
 // Slice 15 Task 8: the ratings step. The rating POST checks the names against the last saved set (spec, Core fact 9), so
-// the step depends on the set save. It comes after the rules, as in the spec, "The write".
+// the step depends on the set save. It comes after the rules, as in the spec, "The write", and it depends on the rules
+// step too, so that a failure stops the write.
 describe("buildWritePlan: the ratings step", () => {
-  const BODY = {
+  const BODY: RatingBody = {
     schemeId: 55,
     insurerId: 3,
     riskGroupId: 0,
@@ -93,16 +95,10 @@ describe("buildWritePlan: the ratings step", () => {
   };
   const AFTER = structuredClone(BODY);
   AFTER.tables[0].rows[0].conditions[0].parameter = "Trading|Yes";
-  const RATING_EDITS = [
-    {
-      ratingId: 801,
-      before: BODY,
-      after: AFTER,
-      changes: [{ table: 0, row: 0, item: "condition" as const, index: 0, field: "parameter" as const, before: "Shop|Yes", after: "Trading|Yes" }],
-    },
-  ];
+  const CHANGES = [{ table: 0, row: 0, item: "condition" as const, index: 0, field: "parameter" as const, slot: { kind: "part" as const, part: 0 }, before: "Shop", after: "Trading" }];
+  const RATING_EDITS = [{ ratingId: 801, before: BODY, after: AFTER, changes: CHANGES }];
 
-  it("adds the ratings step after the set save when no rule changes, with one record for each rating", () => {
+  it("adds the ratings step after the set save when no rule changes, with the ids, the content hashes, and the changes of each rating", () => {
     const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: [], ratingEdits: RATING_EDITS });
     expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
       [1, "question-set.save", []],
@@ -114,23 +110,37 @@ describe("buildWritePlan: the ratings step", () => {
       operation: "ratings.replace",
       api: "POST /ratings/",
       readBack: "GET /ratings/{newRatingId}",
-      records: [{ kind: "rating", ratingId: 801, before: BODY, after: AFTER, changes: RATING_EDITS[0].changes }],
+      records: [
+        {
+          kind: "rating",
+          ratingId: 801,
+          schemeId: 55,
+          insurerId: 3,
+          riskGroupId: 0,
+          recordType: "FirstPremium",
+          beforeHash: ratingContentHash(BODY),
+          afterHash: ratingContentHash(AFTER),
+          changes: CHANGES,
+        },
+      ],
       dependsOn: [1],
     });
+    expect(ratingContentHash(BODY)).not.toBe(ratingContentHash(AFTER));
   });
 
-  it("puts the ratings step after the rules step", () => {
+  it("puts the ratings step after the rules step, and makes it depend on the rules step", () => {
     const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: EDITS, ratingEdits: RATING_EDITS });
     expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
       [3, "rules.update", [1]],
-      [4, "ratings.replace", [1]],
+      [4, "ratings.replace", [1, 3]],
     ]);
   });
 
-  it("holds ids, names, and the scheme configuration of the ratings only, so that the plan can be stored as JSON", () => {
+  it("holds no rating body, so that the plan can be stored as JSON", () => {
     const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: [], ratingEdits: RATING_EDITS });
     expect(JSON.parse(JSON.stringify(plan))).toEqual(plan);
+    expect(JSON.stringify(plan)).not.toContain("tables");
   });
 });

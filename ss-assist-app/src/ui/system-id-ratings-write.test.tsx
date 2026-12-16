@@ -42,7 +42,8 @@ type Rating = { ratingId: number; schemeId: number; insurerId: number; riskGroup
 
 // A SchemeServe double. The rating tests the question ShopName in a condition parameter. saveStatus and publishStatus
 // give the save or the Publish that status, with no write. A rating post makes a new rating and deletes the old one.
-function server(options: { saveStatus?: number; publishStatus?: number } = {}) {
+// ruleStatus adds a rule whose test value names ShopName, and answers its PATCH with that status, with no write.
+function server(options: { saveStatus?: number; publishStatus?: number; ruleStatus?: number } = {}) {
   let saved: QuestionSetJson = savedSet();
   let published: QuestionSetJson = { ...savedSet(), questionSetId: 2001 };
   let nextId = 3002;
@@ -62,6 +63,20 @@ function server(options: { saveStatus?: number; publishStatus?: number } = {}) {
       },
     ],
   ]);
+  const rule = {
+    ruleId: 9002,
+    schemeId: SCHEME_ID,
+    insurerId: 0,
+    enabled: true,
+    priority: 1,
+    caseRecordType: null,
+    caseRecordStatus: null,
+    masterAccountId: 7,
+    conditions: [
+      { conditionId: 71, conditionTypeId: 1, conditionTypeName: "Get Answer", operator: "Equal_To", testValue: "ShopName", parameters: [{ parameterValueId: 1, name: "QuestionName", value: "ShopType" }] },
+    ],
+    actions: [],
+  };
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
@@ -86,7 +101,8 @@ function server(options: { saveStatus?: number; publishStatus?: number } = {}) {
     ...lockRoutes(DEV),
     [`${DEV}/insurers/`]: () => json(200, page([], 100)),
     [`${DEV}/riskgroups/scheme/${SCHEME_ID}`]: () => json(200, records),
-    [`${DEV}/rules/`]: () => json(200, []),
+    [`${DEV}/rules/`]: () => json(200, options.ruleStatus === undefined ? [] : [structuredClone(rule)]),
+    [`${DEV}/rules/${rule.ruleId}`]: (_url, init) => ((init.method ?? "GET") === "GET" ? json(200, structuredClone(rule)) : json(options.ruleStatus ?? 405, {})),
     [RATINGS_URL]: (_url, init) => {
       if ((init.method ?? "GET") === "GET") {
         const ids = [...ratings.keys()].map((ratingId) => ({ ratingId }));
@@ -169,7 +185,7 @@ describe("the write of a system id change with a rating", () => {
 
     const ratings = within(part("Change").getByRole("listitem", { name: "Step 3: Change the system ids in the ratings" }));
     expect(ratings.getByText("Scheme ratings")).toBeTruthy();
-    expect(ratings.getByText(`Rating ${RATING_ID} / table 1 / row 1 / condition 1 / parameter: ShopName|Yes to StoreName|Yes`)).toBeTruthy();
+    expect(ratings.getByText(`Rating ${RATING_ID} / table 1 / row 1 / condition 1 / parameter part 1: ShopName to StoreName`)).toBeTruthy();
 
     expect(confirmButton().disabled).toBe(false);
     fireEvent.click(confirmButton());
@@ -207,6 +223,16 @@ describe("the write of a system id change with a rating", () => {
     await propose(api);
     fireEvent.click(confirmButton());
     expect((await stepResult(3)).getByText("Step 2 did not finish, so this step did not run.")).toBeTruthy();
+    expect(api.calls.some((call) => call.url === RATINGS_URL && call.init.method === "POST")).toBe(false);
+    expect([...api.ratings.keys()]).toEqual([RATING_ID]);
+  });
+
+  it("makes no rating write when the rules step did not finish", async () => {
+    const api = server({ ruleStatus: 400 });
+    await propose(api);
+    expect(part("Change").getByRole("listitem", { name: "Step 4: Change the system ids in the ratings" })).toBeTruthy();
+    fireEvent.click(confirmButton());
+    expect((await stepResult(4)).getByText("Step 3 did not finish, so this step did not run.")).toBeTruthy();
     expect(api.calls.some((call) => call.url === RATINGS_URL && call.init.method === "POST")).toBe(false);
     expect([...api.ratings.keys()]).toEqual([RATING_ID]);
   });

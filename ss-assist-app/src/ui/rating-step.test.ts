@@ -44,19 +44,32 @@ function bodyOf(raw: Raw): RatingBody {
 
 type Ratings = Map<number, Raw>;
 
-// A fake Core. postStatus answers each POST with that status and writes nothing. keepOld makes the delete after the
-// create fail, so the old rating stays live. corrupt changes the value of the action of each new rating.
-function core(ratings: Ratings, options: { postStatus?: number; keepOld?: boolean; corrupt?: boolean } = {}) {
+// A fake Core. postStatus answers each POST with that status and writes nothing. postThrows makes the POST fail with no
+// answer. keepOld makes the delete after the create fail, so the old rating stays live. corrupt changes the value of the
+// action of each new rating. failNew answers the read of each new rating with 500. failOld answers each read of an old
+// rating after a post with 500.
+type Options = { postStatus?: number; postThrows?: boolean; keepOld?: boolean; corrupt?: boolean; failNew?: boolean; failOld?: boolean };
+
+function core(ratings: Ratings, options: Options = {}, hostname = "acme.dev.schemeserve.com") {
   let nextId = 900;
+  let posted = false;
   const fake = fakeFetch(async (url, init) => {
     const { pathname } = new URL(url);
     const method = init.method ?? "GET";
+    const one = /^\/ratings\/(\d+)$/.exec(pathname);
+    if (one && method === "GET" && posted) {
+      const id = Number(one[1]);
+      if (options.failNew && id >= 900) return json(500, {});
+      if (options.failOld && id < 900) return json(500, {});
+    }
     if (pathname === "/ratings/" && method === "GET") {
       const ids = [...ratings.keys()].map((ratingId) => ({ ratingId }));
       return json(200, { skip: 0, size: 100, totalItemCount: 1, items: [{ schemeId: SCHEME, recordTypes: { FirstPremium: { main: ids, riskGroups: {} } } }] });
     }
     if (pathname === "/ratings/" && method === "POST") {
+      if (options.postThrows) throw new TypeError("Synthetic network failure");
       if (options.postStatus !== undefined) return json(options.postStatus, { title: "Synthetic refusal" });
+      posted = true;
       const body = JSON.parse(String(init.body)) as RatingBody;
       // Core finds the newest live rating of the same scheme, insurer, and risk group before the create.
       const previous = [...ratings.values()]
@@ -83,12 +96,12 @@ function core(ratings: Ratings, options: { postStatus?: number; keepOld?: boolea
     if (method !== "GET") return json(405, {});
     return record ? json(200, structuredClone(record)) : json(404, {});
   });
-  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname });
   if (!opened.ok) throw new Error("no session");
   return { api: createApiClient(opened.session, { fetch: fake.fetch }), fake };
 }
 
-const CHANGE: RatingChange = { table: 0, row: 0, item: "condition", index: 0, field: "parameter", before: "Shop|Yes", after: "Trading|Yes" };
+const CHANGE: RatingChange = { table: 0, row: 0, item: "condition", index: 0, field: "parameter", slot: { kind: "part", part: 0 }, before: "Shop", after: "Trading" };
 
 function ratingsStep(ids: number[]): WriteStep {
   const ratingEdits = ids.map((ratingId) => ({ ratingId, before: bodyOf(rawRating(ratingId, "Shop|Yes")), after: bodyOf(rawRating(ratingId, "Trading|Yes")), changes: [CHANGE] }));
@@ -183,10 +196,7 @@ describe("ratingStep", () => {
     const { api } = core(ratings, { postStatus: 400 });
     const step = ratingsStep([801, 802]);
     const second = step.records[1];
-    if (second.kind === "rating") {
-      second.before = bodyOf(rawRating(802, "Shop|Yes", { insurerId: 4 }));
-      second.after = bodyOf(rawRating(802, "Trading|Yes", { insurerId: 4 }));
-    }
+    if (second.kind === "rating") second.insurerId = 4;
     const outcome = await ratingStep({ api, step });
     expect(outcome.state).toBe("failed");
     expect(outcome.message).toBe([RATING_STEP_TEXT.stopped, `${RATING_STEP_TEXT.refused(801)} Synthetic refusal`, RATING_STEP_TEXT.notWritten(802)].join("\n"));
@@ -199,5 +209,73 @@ describe("ratingStep", () => {
     expect(outcome).toMatchObject({ state: "failed", check: "differs" });
     expect(outcome.message).toBe([RATING_STEP_TEXT.stopped, RATING_STEP_TEXT.differs(801, 900)].join("\n"));
     expect(outcome.readBack).toEqual([{ field: "Rating 801 / other values", intended: "no change", readBack: "changed", matches: false }]);
+  });
+
+  it("does not post a rating that is not live when no newer rating has the planned content", async () => {
+    const ratings: Ratings = new Map([[905, rawRating(905, "Other|Yes")]]);
+    const { api, fake } = core(ratings);
+    const outcome = await ratingStep({ api, step: ratingsStep([801]) });
+    expect(outcome.state).toBe("not run");
+    expect(outcome.message).toBe([RATING_STEP_TEXT.stopped, RATING_STEP_TEXT.gone(801)].join("\n"));
+    expect(calls(fake)).not.toContain("POST /ratings/");
+  });
+
+  it("does not send the rating when this session cannot write", async () => {
+    const ratings: Ratings = new Map([[801, rawRating(801, "Shop|Yes")]]);
+    const { api, fake } = core(ratings, {}, "acme.schemeserve.com");
+    const outcome = await ratingStep({ api, step: ratingsStep([801]) });
+    expect(outcome.state).toBe("not run");
+    expect(outcome.message).toBe([RATING_STEP_TEXT.stopped, RATING_STEP_TEXT.notSent(801)].join("\n"));
+    expect(calls(fake)).not.toContain("POST /ratings/");
+  });
+
+  it.each([
+    ["a 500", { postStatus: 500 }],
+    ["no answer", { postThrows: true }],
+  ])("gives outcome unknown when the post gets %s", async (_name, options: Options) => {
+    const ratings: Ratings = new Map([[801, rawRating(801, "Shop|Yes")]]);
+    const { api } = core(ratings, options);
+    const outcome = await ratingStep({ api, step: ratingsStep([801]) });
+    expect(outcome.state).toBe("outcome unknown");
+    expect(outcome.message).toBe([RATING_STEP_TEXT.stopped, RATING_STEP_TEXT.unknown(801)].join("\n"));
+  });
+
+  it("gives outcome unknown when Assist cannot read the new rating back", async () => {
+    const ratings: Ratings = new Map([[801, rawRating(801, "Shop|Yes")]]);
+    const { api } = core(ratings, { failNew: true });
+    const outcome = await ratingStep({ api, step: ratingsStep([801]) });
+    expect(outcome.state).toBe("outcome unknown");
+    expect(outcome.message).toBe([RATING_STEP_TEXT.stopped, RATING_STEP_TEXT.readBackFailed(801, 900)].join("\n"));
+  });
+
+  it("gives outcome unknown when Assist cannot read the old rating after the post", async () => {
+    const ratings: Ratings = new Map([[801, rawRating(801, "Shop|Yes")]]);
+    const { api } = core(ratings, { failOld: true });
+    const outcome = await ratingStep({ api, step: ratingsStep([801]) });
+    expect(outcome.state).toBe("outcome unknown");
+    expect(outcome.message).toBe([RATING_STEP_TEXT.stopped, RATING_STEP_TEXT.oldNotChecked(801, 900)].join("\n"));
+  });
+
+  it("checks the limits of question 28 again at write time", async () => {
+    const ratings: Ratings = new Map([[801, { ...rawRating(801, "Shop|Yes"), isMainRiskGroup: false }]]);
+    const { api, fake } = core(ratings);
+    const outcome = await ratingStep({ api, step: ratingsStep([801]) });
+    expect(outcome.state).toBe("not run");
+    expect(outcome.message).toBe([RATING_STEP_TEXT.stopped, RATING_STEP_TEXT.limits(801)].join("\n"));
+    expect(calls(fake)).not.toContain("POST /ratings/");
+  });
+
+  it("counts a rating that an earlier run wrote, so a later stop does not read as nothing written", async () => {
+    const ratings: Ratings = new Map([
+      [802, rawRating(802, "Other|Yes", { insurerId: 4 })],
+      [905, rawRating(905, "Trading|Yes")],
+    ]);
+    const { api } = core(ratings);
+    const step = ratingsStep([801, 802]);
+    const second = step.records[1];
+    if (second.kind === "rating") second.insurerId = 4;
+    const outcome = await ratingStep({ api, step });
+    expect(outcome.state).toBe("failed");
+    expect(outcome.message).toBe([RATING_STEP_TEXT.stopped, RATING_STEP_TEXT.alreadyWritten(801, 905), RATING_STEP_TEXT.changed(802)].join("\n"));
   });
 });

@@ -1108,8 +1108,8 @@ describe("buildSchemeEditProposal: change-system-id with ratings", () => {
       [3, "ratings.replace", [1]],
     ]);
     const ratings = step(proposal, 3);
-    expect(ratings.before).toEqual({ "Rating 801 / table 1 / row 1 / condition 1 / parameter": "ShopName|Yes" });
-    expect(ratings.after).toEqual({ "Rating 801 / table 1 / row 1 / condition 1 / parameter": "TradingName|Yes" });
+    expect(ratings.before).toEqual({ "Rating 801 / table 1 / row 1 / condition 1 / parameter part 1": "ShopName" });
+    expect(ratings.after).toEqual({ "Rating 801 / table 1 / row 1 / condition 1 / parameter part 1": "TradingName" });
     expect(writePlan?.steps.map((item) => [item.n, item.operation])).toEqual(proposal.change.steps.map((item) => [item.n, item.operation]));
     expect(proposal.action.issues).toContainEqual({
       id: "scheme-edit:system-id-outside:ratings",
@@ -1117,7 +1117,7 @@ describe("buildSchemeEditProposal: change-system-id with ratings", () => {
       reason:
         "Step 3 posts each rating below again with the new system ids. SchemeServe gives the new rating a new id and deletes the old rating. " +
         "Then Assist reads each new rating back. Quotes use the new system ids only after Publish.\n" +
-        "Rating 801, table 1, row 1, condition 1, parameter: ShopName|Yes to TradingName|Yes",
+        "Rating 801, table 1, row 1, condition 1, parameter part 1: ShopName to TradingName",
       blocking: false,
     });
   });

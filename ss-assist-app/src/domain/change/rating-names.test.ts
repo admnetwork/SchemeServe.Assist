@@ -3,7 +3,9 @@ import { column, question, setWithPages } from "../../../test/question-set-build
 import type { QuestionSet } from "../question-set/types";
 import { applyChange } from "./apply";
 import type { ChangeSystemId, OneChange } from "./one-change";
+import { buildWritePlan } from "./write-steps";
 import {
+  applyRatingChanges,
   parseRatingRead,
   planRatingNames,
   RATING_LIMIT_TEXT,
@@ -127,6 +129,7 @@ describe("parseRatingRead", () => {
     ["no tables list", { ...rawRating(801, []), tables: "x" }],
     ["no rating id", { ...rawRating(801, oneTable([])), ratingId: undefined }],
     ["a table with no run index", rawRating(801, [{ rows: [] } as unknown as RawTable])],
+    ["a record type that is not a string", { ...rawRating(801, oneTable([])), recordType: 1 }],
     ["an item with no column index", rawRating(801, oneTable([{ name: "Answer", parameter: "Shop", value: "Yes" } as RawItem]))],
   ])("gives undefined for a rating with %s", (_name, raw) => {
     expect(parseRatingRead(raw)).toBeUndefined();
@@ -210,6 +213,10 @@ describe("sameRatingContent", () => {
   });
 });
 
+const part = (n: number) => ({ kind: "part", part: n }) as const;
+const placeholder = (n: number) => ({ kind: "placeholder", n }) as const;
+const AFTER_COLON = { kind: "after-colon" } as const;
+
 describe("planRatingNames", () => {
   it("changes the parameter part before the first |, the name after the colon, the placeholders, and the question in a lookup value", () => {
     const raw = rawRating(801, [
@@ -236,11 +243,11 @@ describe("planRatingNames", () => {
     expect(edit.ratingId).toBe(801);
     expect(edit.before).toEqual(read(raw).body);
     expect(edit.changes).toEqual([
-      { table: 0, row: 0, item: "condition", index: 0, field: "parameter", before: "shop|Yes", after: "Store|Yes" },
-      { table: 0, row: 0, item: "condition", index: 1, field: "name", before: "Result:Shop", after: "Result:Store" },
-      { table: 0, row: 0, item: "action", index: 0, field: "value", before: "[Shop_Value] * 2 + [Amount]", after: "[Store_Value] * 2 + [Amount]" },
-      { table: 0, row: 0, item: "action", index: 1, field: "parameter", before: "Premises_Floor|Synthetic rates[Rate]", after: "Premises_Floor2|Synthetic rates[Rate]" },
-      { table: 0, row: 0, item: "action", index: 1, field: "value", before: "Shop|Rate", after: "Store|Rate" },
+      { table: 0, row: 0, item: "condition", index: 0, field: "parameter", slot: part(0), before: "shop", after: "Store" },
+      { table: 0, row: 0, item: "condition", index: 1, field: "name", slot: AFTER_COLON, before: "Shop", after: "Store" },
+      { table: 0, row: 0, item: "action", index: 0, field: "value", slot: placeholder(0), before: "[Shop_Value]", after: "[Store_Value]" },
+      { table: 0, row: 0, item: "action", index: 1, field: "parameter", slot: part(0), before: "Premises_Floor", after: "Premises_Floor2" },
+      { table: 0, row: 0, item: "action", index: 1, field: "value", slot: part(0), before: "Shop", after: "Store" },
     ]);
     // Nothing else in the rating changes.
     const expected = structuredClone(read(raw).body);
@@ -251,11 +258,19 @@ describe("planRatingNames", () => {
     items.actions[1].parameter = "Premises_Floor2|Synthetic rates[Rate]";
     items.actions[1].value = "Store|Rate";
     expect(edit.after).toEqual(expected);
+    expect(applyRatingChanges(read(raw).body, edit.changes)).toEqual(expected);
   });
 
   it("gives no edit and no problem for a rating that names no old system id", () => {
     const raw = rawRating(801, oneTable([{ name: "Answer", parameter: "Bravo", value: "Yes", columnIndex: 0 }]));
     expect(plan([change("Shop", "Store")], [record(raw)])).toEqual({ edits: [], problems: [] });
+  });
+
+  it("changes both question parts of a date difference", () => {
+    const raw = rawRating(801, oneTable([{ name: "YearDiff", parameter: "Bravo|Shop", value: "1", columnIndex: 0 }]));
+    const result = plan([change("Shop", "Store")], [record(raw)]);
+    expect(result.problems).toEqual([]);
+    expect(result.edits[0].changes).toEqual([{ table: 0, row: 0, item: "condition", index: 0, field: "parameter", slot: part(1), before: "Shop", after: "Store" }]);
   });
 
   it("blocks a rating when another live rating has the same scheme, insurer, and risk group, of any record type", () => {
@@ -283,19 +298,141 @@ describe("planRatingNames", () => {
     expect(plan([change("Shop", "Store")], [record(one), otherWithNoRead]).problems).toEqual([{ ratingId: 801, draft: false, reasons: [RATING_LIMIT_TEXT.duplicatesUnknown(802)] }]);
   });
 
-  it("blocks a reference that Assist does not change, such as a later part of the parameter", () => {
-    const raw = rawRating(801, oneTable([{ name: "YearDiff", parameter: "Bravo|Shop", value: "1", columnIndex: 0 }]));
-    expect(plan([change("Shop", "Store")], [record(raw)]).problems).toEqual([{ ratingId: 801, draft: false, reasons: [RATING_LIMIT_TEXT.keepsOld] }]);
-  });
-
   it("blocks a draft rating, because Assist does not change draft ratings", () => {
     const draft = rawRating(901, oneTable([{ name: "Answer", parameter: "Shop", value: "Yes", columnIndex: 0 }]));
     expect(plan([change("Shop", "Store")], [record(draft, true)])).toEqual({ edits: [], problems: [{ ratingId: 901, draft: true, reasons: [RATING_LIMIT_TEXT.draft] }] });
   });
 });
 
+// The review of Task 8, R2: Assist changes a name only where the item grammar holds a question name or a placeholder
+// (RatingsApi/BLL/RatingsService.cs:462-543). Every other match blocks the rating.
+describe("planRatingNames: the places that hold a question name", () => {
+  it.each([
+    ["a lookup name of BrokerPostcodeArea", { name: "BrokerPostcodeArea", parameter: "Shop", value: "A", columnIndex: 0 }],
+    ["a lookup column after the first part", { name: "AnswerLookup", parameter: "Bravo|Rates[Shop]", value: "A", columnIndex: 0 }],
+    ["the excess name of AddExcess", { name: "AddExcess", parameter: "Shop", value: "10", columnIndex: 0 }],
+    ["the lookup name of SetNextValueFromLookupAndDelete", { name: "SetNextValueFromLookupAndDelete", parameter: "Shop", value: "Bravo", columnIndex: 0 }],
+    ["the lookup column in the value of IncludeEndorsementsFromLookup", { name: "IncludeEndorsementsFromLookup", parameter: "Bravo|Rates", value: "Shop", columnIndex: 0 }],
+  ])("blocks %s that names an old system id", (_name, item) => {
+    const raw = rawRating(801, oneTable([item]));
+    expect(plan([change("Shop", "Store")], [record(raw)])).toEqual({ edits: [], problems: [{ ratingId: 801, draft: false, reasons: [RATING_LIMIT_TEXT.unhandled] }] });
+  });
+});
+
+// The review of Task 8, C1: in a swap or a chain, the old name of one change is the new name of another. So a name that
+// Assist does not change still names a question of the set after the change, but the wrong one. Each position that the
+// finder finds in the set before the change must be one that Assist changes, or the rating blocks.
+describe("planRatingNames: a swap and a chain", () => {
+  function swapSet(): QuestionSet {
+    return setWithPages([question("Shop", "Text"), question("Bravo", "Text"), question("Occupation", "Text")]);
+  }
+
+  it("changes each question name of a swap", () => {
+    const raw = rawRating(801, oneTable([
+      { name: "Answer", parameter: "Shop", value: "Yes", columnIndex: 0 },
+      { name: "YearDiff", parameter: "Occupation|Shop", value: "1", columnIndex: 1 },
+    ], [{ name: "SetRate", parameter: "Bravo", value: "1", columnIndex: 2 }]));
+    const result = plan([change("Shop", "Bravo"), change("Bravo", "Shop")], [record(raw)], swapSet());
+    expect(result.problems).toEqual([]);
+    const row = result.edits[0].after.tables[0].rows[0];
+    expect(row.conditions.map((item) => item.parameter)).toEqual(["Bravo", "Occupation|Bravo"]);
+    expect(row.actions[0].parameter).toBe("Shop");
+  });
+
+  it("blocks a swap when an old name sits in a place that Assist does not change", () => {
+    const raw = rawRating(801, oneTable([
+      { name: "Answer", parameter: "Shop", value: "Yes", columnIndex: 0 },
+      { name: "AnswerLookup", parameter: "Occupation|Shop", value: "A", columnIndex: 1 },
+    ]));
+    expect(plan([change("Shop", "Bravo"), change("Bravo", "Shop")], [record(raw)], swapSet()).problems).toEqual([
+      { ratingId: 801, draft: false, reasons: [RATING_LIMIT_TEXT.unhandled] },
+    ]);
+  });
+
+  it("changes each question name of a chain", () => {
+    const raw = rawRating(801, oneTable([
+      { name: "Answer", parameter: "Shop", value: "Yes", columnIndex: 0 },
+      { name: "Answer", parameter: "Bravo", value: "Yes", columnIndex: 1 },
+    ], [{ name: "SetRate", parameter: "Occupation", value: "[Bravo_Value]", columnIndex: 2 }]));
+    const result = plan([change("Shop", "Bravo"), change("Bravo", "Charlie")], [record(raw)], swapSet());
+    expect(result.problems).toEqual([]);
+    const row = result.edits[0].after.tables[0].rows[0];
+    expect(row.conditions.map((item) => item.parameter)).toEqual(["Bravo", "Charlie"]);
+    expect(row.actions[0].value).toBe("[Charlie_Value]");
+  });
+
+  it("blocks a chain when an old name sits in a place that Assist does not change", () => {
+    const raw = rawRating(801, oneTable([
+      { name: "Answer", parameter: "Shop", value: "Yes", columnIndex: 0 },
+      { name: "TableRowLookup", parameter: "Occupation|1|Bravo", value: "A", columnIndex: 1 },
+    ]));
+    expect(plan([change("Shop", "Bravo"), change("Bravo", "Charlie")], [record(raw)], swapSet()).problems).toEqual([
+      { ratingId: 801, draft: false, reasons: [RATING_LIMIT_TEXT.unhandled] },
+    ]);
+  });
+});
+
+// The review of Task 8, R1: the post checks the parameter part before the first | of each item that refers to a
+// question against the last saved set, with no case (RatingsService.cs:83-119, :133-140, :151-158, :432-460).
+describe("planRatingNames: the question names of the set after the change", () => {
+  it("blocks a rating with a question reference that the set after the change does not have", () => {
+    const raw = rawRating(801, oneTable([
+      { name: "Answer", parameter: "Shop", value: "Yes", columnIndex: 0 },
+      { name: "Answer", parameter: "Ghost|Yes", value: "Yes", columnIndex: 1 },
+    ]));
+    expect(plan([change("Shop", "Store")], [record(raw)]).problems).toEqual([{ ratingId: 801, draft: false, reasons: [RATING_LIMIT_TEXT.missingQuestion("Ghost")] }]);
+  });
+
+  it("accepts the names that Core adds: a column, the risk group rate names, and a risk group modifier, with no case", () => {
+    const raw = rawRating(801, oneTable([
+      { name: "Answer", parameter: "Shop", value: "Yes", columnIndex: 0 },
+      { name: "Answer", parameter: "premises_floor", value: "Yes", columnIndex: 1 },
+      { name: "Result", parameter: "Basic_11", value: "1", columnIndex: 2 },
+      { name: "Result", parameter: "CommissionFromInsurer_12", value: "1", columnIndex: 3 },
+      { name: "Modifier", parameter: "ClaimsFreeDiscount", value: "1", columnIndex: 4 },
+    ]));
+    expect(plan([change("Shop", "Store")], [record(raw)]).problems).toEqual([]);
+  });
+
+  it("does not check an item that Core does not check, such as a date difference", () => {
+    const raw = rawRating(801, oneTable([
+      { name: "Answer", parameter: "Shop", value: "Yes", columnIndex: 0 },
+      { name: "YearDiff", parameter: "Ghost", value: "1", columnIndex: 1 },
+    ]));
+    expect(plan([change("Shop", "Store")], [record(raw)]).problems).toEqual([]);
+  });
+});
+
+// The review of Task 8, O2: some parameters hold credentials (RatingsService.cs:521, :525). The plan holds the ids,
+// the content hashes, and the changed names only. A change shows only the changed name.
+describe("planRatingNames: credentials", () => {
+  it("keeps the credential parts of a parameter out of the changes and the stored write plan", () => {
+    const raw = rawRating(801, oneTable([{ name: "Answer", parameter: "Shop", value: "Yes", columnIndex: 0 }], [
+      { name: "GetApiResponse", parameter: "Shop|https|example.invalid|synthetic-user|synthetic-secret", value: "x", columnIndex: 1 },
+      { name: "PostcodePerilsInsurerLookup", parameter: "Shop|other-user|other-secret", value: "[Shop_Value]", columnIndex: 2 },
+    ]));
+    const result = plan([change("Shop", "Store")], [record(raw)]);
+    expect(result.problems).toEqual([]);
+    const text = JSON.stringify(result.edits[0].changes);
+    const stored = JSON.stringify(buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Store" }], ruleEdits: [], ratingEdits: result.edits }));
+    for (const secret of ["synthetic-user", "synthetic-secret", "other-user", "other-secret", "example.invalid"]) {
+      expect(text).not.toContain(secret);
+      expect(stored).not.toContain(secret);
+    }
+  });
+});
+
 describe("ratingChangeKey", () => {
-  it("names the rating, the table, the row, the item, and the field from 1", () => {
-    expect(ratingChangeKey(801, { table: 0, row: 1, item: "action", index: 2, field: "value", before: "a", after: "b" })).toBe("Rating 801 / table 1 / row 2 / action 3 / value");
+  it("names the rating, the table, the row, the item, the field, and the place from 1", () => {
+    expect(ratingChangeKey(801, { table: 0, row: 1, item: "action", index: 2, field: "value", slot: part(0), before: "a", after: "b" })).toBe("Rating 801 / table 1 / row 2 / action 3 / value part 1");
+    expect(ratingChangeKey(801, { table: 0, row: 0, item: "condition", index: 0, field: "value", slot: placeholder(1), before: "[a]", after: "[b]" })).toBe("Rating 801 / table 1 / row 1 / condition 1 / value placeholder 2");
+    expect(ratingChangeKey(801, { table: 0, row: 0, item: "condition", index: 0, field: "name", slot: AFTER_COLON, before: "a", after: "b" })).toBe("Rating 801 / table 1 / row 1 / condition 1 / name after the colon");
+  });
+});
+
+describe("applyRatingChanges", () => {
+  it("gives undefined when a place does not hold the name before", () => {
+    const body = read(rawRating(801, oneTable([{ name: "Answer", parameter: "Other|Yes", value: "Yes", columnIndex: 0 }]))).body;
+    expect(applyRatingChanges(body, [{ table: 0, row: 0, item: "condition", index: 0, field: "parameter", slot: part(0), before: "Shop", after: "Store" }])).toBeUndefined();
   });
 });
