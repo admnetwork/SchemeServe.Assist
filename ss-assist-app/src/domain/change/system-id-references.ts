@@ -9,7 +9,7 @@ import type { Rule, RuleParameter } from "../rules/types";
 // The reference finder of slice 15 Task 3. Spec: docs/specs/doing/slice-15-system-id-change.md, "References".
 // Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 3, the "Tokens" decision, and "One reference finder".
 // One pure function finds each reference to each old system id in the places outside the question set: the rules, the
-// ratings and draft ratings, the rates, the endorsements, the email templates, and the document templates. It gives
+// ratings and draft ratings, the endorsements, the email templates, and the document templates. It gives
 // each reference by place, with its record id and its field. The caller reads the places. This module sends no request.
 //
 // The finder takes a list of old system ids, so it serves one change and a list of changes. A system id is a question
@@ -26,24 +26,27 @@ import type { Rule, RuleParameter } from "../rules/types";
 // are such names (QSA/DAL/QuestionSetsData.cs:683-685).
 //
 // Matching:
-// - A name field holds a name: QuestionName, QuestionName1, QuestionName2, and ColumnName of a rule, the parameter parts
-//   and the name of a rating item, and the question of a rate. The match ignores case, because the rating check and
-//   the answer match of Core ignore case (docs/core-contract-questions.md:270, :195).
-// - A formula holds tokens "[<name>]": the other rule parameters, the test value of a condition, and each part of a
-//   rating item. The match ignores case for the same reason.
-// - A text holds tokens "[<name>]": endorsements, email templates, and document templates. The match is exact, as the
-//   "Tokens" decision says. A fill-in token such as [Amount] is not a system id, so the finder ignores it.
+// - A name field holds a name: QuestionName, QuestionName1, QuestionName2, and ColumnName of a rule, and the parameter
+//   parts and the name of a rating item. The match ignores case, because the rating check and the answer match of Core
+//   ignore case (docs/core-contract-questions.md:270, :195).
+// - The other rule parameters and the test value of a condition can hold a name or tokens "[<name>]". Each part of a
+//   rating item can hold tokens. The match ignores case for the same reason.
+// - A text holds tokens "[<name>]": endorsements, email templates, and document templates, as the "Tokens" decision
+//   says. The match ignores case (Nic, 2026-12-16). A fill-in token such as [Amount] is not a system id, so the finder
+//   ignores it. Endorsement and email bodies are HTML, and a DOCX part is XML. So the finder reads the text as it is, and
+//   the text with no tags and with the entities decoded. A token that a tag splits, or that an entity writes, is found.
 // The finder gives a reference that can be wrong rather than miss one, because each reference blocks the save.
+// Rates are not a place: Core makes a rate only for IPT, PolicyFee, the risk group totals, and the risk group modifiers,
+// never for an ordinary question (QSA/DAL/QuestionSetsData.cs:573-800). Slice 15 Task 10 adds a name check.
 
-export type OutsidePlace = "rules" | "ratings" | "rates" | "endorsements" | "email-templates" | "document-templates";
+export type OutsidePlace = "rules" | "ratings" | "endorsements" | "email-templates" | "document-templates";
 
-export const OUTSIDE_PLACES: readonly OutsidePlace[] = ["rules", "ratings", "rates", "endorsements", "email-templates", "document-templates"];
+export const OUTSIDE_PLACES: readonly OutsidePlace[] = ["rules", "ratings", "endorsements", "email-templates", "document-templates"];
 
 // The slice 15 task that removes the block of each place.
 export const REMOVED_BY_TASK: Readonly<Record<OutsidePlace, number>> = {
   rules: 6,
   ratings: 8,
-  rates: 10,
   endorsements: 9,
   "email-templates": 9,
   "document-templates": 11,
@@ -51,12 +54,9 @@ export const REMOVED_BY_TASK: Readonly<Record<OutsidePlace, number>> = {
 
 // One rating or draft rating, with its conditions and actions (ratingItemsOf in bundle/rating-lookups.ts).
 export type RatingRecord = { ratingId: number; draft: boolean; items: readonly RatingItem[] };
-// One rate, with the system id of its question. The rates list of Core gives a QuestionNameId only, so the caller must
-// find the name.
-export type RateRecord = { rateId: number; questionName: string };
 export type EndorsementRecord = { endorsementLibId: number; title: string | null; body: string | null };
 export type EmailTemplateRecord = { emailTemplateId: number; subject: string | null; body: string | null; bodyJson: string | null };
-// One document template, with the text of each part of its file (templateFileTexts).
+// One document template, with the text of each part of its file (templateFileTexts). The text of a DOCX part is its XML.
 export type DocumentTemplateRecord = { documentTemplateId: number; name: string | null; texts: readonly FileText[] };
 export type FileText = { part: string; text: string };
 
@@ -68,7 +68,6 @@ export type PlaceRead<T> =
 export type OutsideReads = {
   rules: PlaceRead<Rule>;
   ratings: PlaceRead<RatingRecord>;
-  rates: PlaceRead<RateRecord>;
   endorsements: PlaceRead<EndorsementRecord>;
   emailTemplates: PlaceRead<EmailTemplateRecord>;
   documentTemplates: PlaceRead<DocumentTemplateRecord>;
@@ -187,6 +186,42 @@ function tokensIn(text: string | null, owners: Owners, ignoreCase: boolean, syst
   return found;
 }
 
+const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", lsqb: "[", rsqb: "]", lbrack: "[", rbrack: "]" };
+
+function codePoint(value: number): string {
+  return Number.isInteger(value) && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : "";
+}
+
+// The text of HTML or XML with no tags and with the entities decoded. A paragraph end and a line break give a line
+// break, so a token never joins across two paragraphs.
+export function plainText(markup: string): string {
+  return markup
+    .replace(/<\/(?:w:)?p>|<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (all: string, name: string) => {
+      if (name.startsWith("#x") || name.startsWith("#X")) return codePoint(Number.parseInt(name.slice(2), 16));
+      if (name.startsWith("#")) return codePoint(Number.parseInt(name.slice(1), 10));
+      return ENTITIES[name.toLowerCase()] ?? all;
+    });
+}
+
+// The tokens of a text: the text as it is, then the text with no tags. The match ignores case.
+function textTokensIn(text: string | null, owners: Owners, systemIds: readonly string[]): Found[] {
+  if (!text) return [];
+  return [...tokensIn(text, owners, true, systemIds), ...tokensIn(plainText(text), owners, true, systemIds)];
+}
+
+// Each found name once for each field, in the order of first find.
+function unique(found: readonly Found[]): Found[] {
+  const seen = new Set<string>();
+  return found.filter((item) => {
+    const key = JSON.stringify([item.systemId, item.text]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function nameIn(name: string | null, owners: Owners, systemIds: readonly string[]): Found[] {
   if (!name) return [];
   return namedBy(name, owners, true, systemIds).map((systemId) => ({ systemId, text: name }));
@@ -210,12 +245,13 @@ function ruleParts(rule: Rule, owners: Owners, systemIds: readonly string[]): { 
       const field = `${label}, ${name ?? "parameter"}`;
       if (name !== null && QUESTION_PARAMETER.test(name)) parts.push({ field, found: nameIn(value, owners, systemIds) });
       else if (name === "ColumnName") parts.push({ field, found: columnIn(value, question, owners, systemIds) });
-      else parts.push({ field, found: tokensIn(value, owners, true, systemIds) });
+      else parts.push({ field, found: [...nameIn(value, owners, systemIds), ...tokensIn(value, owners, true, systemIds)] });
     }
   };
   for (const condition of rule.conditions) {
     parametersOf(`condition ${condition.conditionId}`, condition.parameters);
-    parts.push({ field: `condition ${condition.conditionId}, test value`, found: tokensIn(condition.testValue, owners, true, systemIds) });
+    const { testValue } = condition;
+    parts.push({ field: `condition ${condition.conditionId}, test value`, found: [...nameIn(testValue, owners, systemIds), ...tokensIn(testValue, owners, true, systemIds)] });
   }
   for (const action of rule.actions) parametersOf(`action ${action.actionId}`, action.parameters);
   return parts;
@@ -242,12 +278,11 @@ type Part = { field: string; found: Found[] };
 
 // Each place with its records: the record id and the parts of each record.
 function placeParts(reads: OutsideReads, owners: Owners, systemIds: readonly string[]): { place: OutsidePlace; read: PlaceRead<unknown>; records: () => { recordId: number; parts: Part[] }[] }[] {
-  const text = (value: string | null) => tokensIn(value, owners, false, systemIds);
+  const text = (value: string | null) => textTokensIn(value, owners, systemIds);
   const records = <T>(read: PlaceRead<T>, of: (record: T) => { recordId: number; parts: Part[] }) => () => (read.status === "read" ? read.records.map(of) : []);
   return [
     { place: "rules", read: reads.rules, records: records(reads.rules, (rule) => ({ recordId: rule.ruleId, parts: ruleParts(rule, owners, systemIds) })) },
     { place: "ratings", read: reads.ratings, records: records(reads.ratings, (rating) => ({ recordId: rating.ratingId, parts: ratingParts(rating, owners, systemIds) })) },
-    { place: "rates", read: reads.rates, records: records(reads.rates, (rate) => ({ recordId: rate.rateId, parts: [{ field: "question", found: nameIn(rate.questionName, owners, systemIds) }] })) },
     {
       place: "endorsements",
       read: reads.endorsements,
@@ -292,7 +327,7 @@ export function findSystemIdReferences(set: QuestionSet, systemIds: readonly str
     for (const record of read.notRead ?? []) notRead.push({ place, recordId: record.recordId, reason: record.reason });
     for (const { recordId, parts } of records()) {
       for (const { field, found } of parts) {
-        for (const item of found) references.push({ place, recordId, field, systemId: item.systemId, text: item.text });
+        for (const item of unique(found)) references.push({ place, recordId, field, systemId: item.systemId, text: item.text });
       }
     }
   }
@@ -307,8 +342,6 @@ export const TEMPLATE_FILE_TEXT = {
 } as const;
 
 const XML_PART = /\.(?:xml|rels)$/i;
-const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-
 function decode(bytes: Uint8Array): string | undefined {
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -317,18 +350,10 @@ function decode(bytes: Uint8Array): string | undefined {
   }
 }
 
-// The text of an XML part with no tags, so that a token that Word split across text runs joins again. Each paragraph
-// ends with a line break, so a token never joins across two paragraphs.
-function xmlText(xml: string): string {
-  return xml
-    .replace(/<\/w:p>/g, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&(amp|lt|gt|quot|apos);/g, (_all, name: string) => ENTITIES[name] ?? "")
-    .trimEnd();
-}
-
-// The text of each part of a template file: each XML part of a DOCX file, or the whole text of a QSD file (as
-// bundle/template-ids.ts reads them). Assist does not read a DOC or a PDF file.
+// The text of each part of a template file: the XML of each XML part of a DOCX file, or the whole text of a QSD file (as
+// bundle/template-ids.ts reads them). The finder reads the XML as it is, so a token in an attribute, such as the
+// instruction of a w:fldSimple field, is found. It also reads the XML with no tags, so a token that Word split across
+// text runs is found. Assist does not read a DOC or a PDF file.
 export function templateFileTexts(extension: string, bytes: Uint8Array): { ok: true; texts: FileText[] } | { ok: false; reason: string } {
   const kind = extension.toLowerCase();
   if (kind === "qsd") {
@@ -346,7 +371,7 @@ export function templateFileTexts(extension: string, bytes: Uint8Array): { ok: t
   for (const [part, data] of Object.entries(entries)) {
     const text = decode(data);
     if (text === undefined) return { ok: false, reason: TEMPLATE_FILE_TEXT.notText };
-    texts.push({ part, text: xmlText(text) });
+    texts.push({ part, text });
   }
   return { ok: true, texts };
 }

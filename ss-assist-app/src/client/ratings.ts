@@ -1,6 +1,5 @@
 import type { ApiClient, ApiResult } from "./api";
 import { MAX_PAGE_SIZE, readAllPages, type PagedListResult } from "./paged-list";
-import { readEveryPage, type PagedResult } from "./library";
 import { isId } from "./schemes";
 import { ratingIdsOf } from "../domain/bundle/rating-lookups";
 
@@ -76,18 +75,20 @@ function draftRatingIdsOf(value: unknown): { schemeId: number; ids: number[] } |
   return { schemeId: item.schemeId, ids };
 }
 
-// The route is not the root route of the service, so the path has no slash before the query. Core sets totalItemCount
-// to the count of schemes on the page, as for the ratings list, so the walk ends at a short page.
-export async function listDraftRatingIds(api: ApiClient, schemeId: number, isCurrent: () => boolean = () => true): Promise<PagedResult<number>> {
+// The route is not the root route of the service, so the path has no slash before the query. A list item in another
+// form makes the whole read fail ("bad-json"), as for listRatingIds, so no draft rating is left out.
+export async function listDraftRatingIds(api: ApiClient, schemeId: number, isCurrent?: () => boolean): Promise<PagedListResult<number>> {
   if (!isId(schemeId)) return { ok: false, kind: "bad-path" };
-  const result = await readEveryPage(
-    api,
-    { route: "/ratings/drafts", filter: `schemes=${schemeId}&`, collection: false, totalIsPageCount: true, toItem: draftRatingIdsOf, idOf: (item) => item.schemeId },
+  const result = await readAllPages(api, {
+    path: (skip) => `/ratings/drafts?schemes=${schemeId}&size=${MAX_PAGE_SIZE}&skip=${skip}&sortDirection=ASC`,
+    toItem: draftRatingIdsOf,
+    idOf: (item) => item.schemeId,
     isCurrent,
-  );
+    collection: false,
+  });
   if (!result.ok) return result;
-  const ids = new Set(result.data.items.filter((item) => item.schemeId === schemeId).flatMap((item) => item.ids));
-  return { ok: true, status: result.status, data: { items: [...ids], reported: result.data.reported } };
+  const ids = new Set(result.data.filter((item) => item.schemeId === schemeId).flatMap((item) => item.ids));
+  return { ok: true, status: result.status, data: [...ids] };
 }
 
 // GET /ratings/drafts/{id}: one DraftRating with its tables, in the form of a rating (CrudController.GetSingle on

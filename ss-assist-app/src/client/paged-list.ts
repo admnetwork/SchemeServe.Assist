@@ -24,6 +24,9 @@ export type PagedListOptions<T> = {
   idOf: (item: T) => number;
   // False when the caller no longer needs the list. The read checks it before each page.
   isCurrent?: () => boolean;
+  // False for a route that is not the root route of its service, so the path gets no slash before the query.
+  // See CallOptions in api.ts. True when absent.
+  collection?: boolean;
 };
 
 type Page<T> = { totalItemCount: number; items: T[] };
@@ -66,7 +69,7 @@ export async function readAllPages<T>(api: ApiClient, options: PagedListOptions<
   let status = 200;
   for (;;) {
     if (!isCurrent()) return { ok: false, kind: "stopped" };
-    const result = await api.get(path(all.length), { collection: true });
+    const result = await api.get(path(all.length), { collection: options.collection ?? true });
     if (!result.ok) return result;
     status = result.status;
     const page = toPage(result.data, toItem);
@@ -88,7 +91,7 @@ export async function readAllPages<T>(api: ApiClient, options: PagedListOptions<
 
   // The list has more than one page. Read the first page again and compare it with the first read.
   if (!isCurrent()) return { ok: false, kind: "stopped" };
-  const again = await api.get(path(0), { collection: true });
+  const again = await api.get(path(0), { collection: options.collection ?? true });
   if (!again.ok) return again;
   const page = toPage(again.data, toItem);
   if (!page) return { ok: false, kind: "bad-json", status: again.status };

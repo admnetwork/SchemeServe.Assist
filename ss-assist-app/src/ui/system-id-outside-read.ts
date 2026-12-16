@@ -36,18 +36,13 @@ export const OUTSIDE_READ_TEXT = {
   ratingShape: "SchemeServe sent the rating in a form that Assist does not expect.",
   endorsements: "Assist could not read the endorsement library of the scheme from SchemeServe.",
   endorsementsIncomplete: "Assist could not read every endorsement of the scheme. SchemeServe reported more endorsements than Assist could read.",
-  emailTemplates: "Assist could not read the email templates of the scheme from SchemeServe.",
+  // Administrators can probably not read the email templates (Nic, 2026-12-16). The block then stays.
+  emailTemplates: "Assist could not read the email templates. Your role may not have access to email templates.",
   emailTemplatesIncomplete: "Assist could not read every email template of the scheme. SchemeServe reported more email templates than Assist could read.",
   templates: "Assist could not read the document templates of the scheme from SchemeServe.",
   templatesIncomplete: "Assist could not read every document template of the scheme. SchemeServe reported more templates than Assist could read.",
   stopped: "The read stopped before it was complete.",
 } as const;
-
-// Core's rates list gives the QuestionNameId of each rate, and no name (RatesApi/Models/Rate.cs:23,
-// RatesApi/DAL/RatesDb.cs:96-122). No route that an administrator can read gives the name of a QuestionNameId. So Assist
-// cannot find the rate of a system id. Slice 15 Task 10 must answer this.
-export const RATES_NOT_MATCHED =
-  "The rates list of SchemeServe gives the id of a question name, not the system id. So Assist cannot find the rate of a system id.";
 
 type Failure = { ok: false; kind: ApiFailureKind | "dropped" | "stopped" | "incomplete"; status?: number };
 
@@ -85,7 +80,7 @@ async function readRatings(api: ApiClient, schemeId: number, isCurrent: () => bo
   if (!live.ok) return notRead(OUTSIDE_READ_TEXT.ratings, live);
   const drafts = await listDraftRatingIds(api, schemeId, isCurrent);
   if (!drafts.ok) return notRead(OUTSIDE_READ_TEXT.draftRatings, drafts);
-  const all = [...live.data.map((id) => ({ id, draft: false })), ...drafts.data.items.map((id) => ({ id, draft: true }))];
+  const all = [...live.data.map((id) => ({ id, draft: false })), ...drafts.data.map((id) => ({ id, draft: true }))];
   for (const { id, draft } of all) {
     if (!isCurrent()) return notRead(OUTSIDE_READ_TEXT.ratings, { ok: false, kind: "stopped" });
     const result = draft ? await getDraftRating(api, id) : await getRating(api, id);
@@ -150,7 +145,7 @@ async function readDocumentTemplates(api: ApiClient, send: FetchLike, schemeId: 
   return placeRead(records, unread);
 }
 
-// Read each place outside the set, one read at a time. The rates are not read: see RATES_NOT_MATCHED.
+// Read each place outside the set, one read at a time. Assist reads no rates: see system-id-references.ts.
 export async function readOutsidePlaces(
   api: ApiClient,
   send: FetchLike,
@@ -163,5 +158,5 @@ export async function readOutsidePlaces(
   const endorsements = await readEndorsements(api, schemeId, isCurrent);
   const emailTemplates = await readEmailTemplates(api, schemeId, isCurrent);
   const documentTemplates = await readDocumentTemplates(api, send, schemeId, environment, isCurrent);
-  return { rules, ratings, rates: { status: "not-read", reason: RATES_NOT_MATCHED }, endorsements, emailTemplates, documentTemplates };
+  return { rules, ratings, endorsements, emailTemplates, documentTemplates };
 }

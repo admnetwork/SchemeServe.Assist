@@ -17,7 +17,6 @@ import type { QuestionSet } from "../domain/question-set/types";
 const PLACE_LABEL: Readonly<Record<OutsidePlace, string>> = {
   rules: "Rules",
   ratings: "Ratings",
-  rates: "Rates",
   endorsements: "Endorsements",
   "email-templates": "Email templates",
   "document-templates": "Document templates",
@@ -26,7 +25,6 @@ const PLACE_LABEL: Readonly<Record<OutsidePlace, string>> = {
 const RECORD_LABEL: Readonly<Record<OutsidePlace, string>> = {
   rules: "Rule",
   ratings: "Rating",
-  rates: "Rate",
   endorsements: "Endorsement",
   "email-templates": "Email template",
   "document-templates": "Document template",
@@ -46,13 +44,19 @@ function references(count: number): string {
   return `${count} ${count === 1 ? "reference" : "references"}`;
 }
 
-function referenceLine(reference: SystemIdReference): string {
-  return `${RECORD_LABEL[reference.place]} ${reference.recordId}, ${reference.field}: ${reference.text} (system id ${reference.systemId})`;
+// One line for each record: each name or token that it holds, with its field and its system id.
+function referenceLines(references: readonly SystemIdReference[]): string[] {
+  const byRecord = new Map<number, SystemIdReference[]>();
+  for (const reference of references) byRecord.set(reference.recordId, [...(byRecord.get(reference.recordId) ?? []), reference]);
+  return [...byRecord].map(([recordId, own]) => {
+    const names = own.map((reference) => `${reference.text} in ${reference.field} (system id ${reference.systemId})`);
+    return `${RECORD_LABEL[own[0].place]} ${recordId}: ${names.join(", ")}`;
+  });
 }
 
 function notReadReads(reason: string): OutsideReads {
   const notRead = { status: "not-read", reason } as const;
-  return { rules: notRead, ratings: notRead, rates: notRead, endorsements: notRead, emailTemplates: notRead, documentTemplates: notRead };
+  return { rules: notRead, ratings: notRead, endorsements: notRead, emailTemplates: notRead, documentTemplates: notRead };
 }
 
 // The issues for the old system ids. set is the set before the changes. outside is undefined when Assist did not read the
@@ -71,7 +75,7 @@ export function outsideIssues(set: QuestionSet, systemIds: readonly string[], ou
       issues.push({
         id: `scheme-edit:system-id-outside:${place}`,
         title: OUTSIDE_TEXT.referencesTitle(place, own.length),
-        reason: [OUTSIDE_TEXT.referencesLead(place), ...own.map(referenceLine)].join("\n"),
+        reason: [OUTSIDE_TEXT.referencesLead(place), ...referenceLines(own)].join("\n"),
         blocking: true,
       });
     }

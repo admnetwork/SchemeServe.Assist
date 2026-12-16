@@ -633,13 +633,19 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const planned = planChanges(base, changes);
       // A system id change needs the places outside the set (slice 15 Task 3). The composer stays busy during the read.
       let outside: OutsideReads | undefined;
-      if (changes.some((change) => change.op === "change-system-id")) {
+      if (changes.some((change) => change.op === "change-system-id" || change.op === "change-system-ids")) {
         running.current = true;
         setBusy(true);
-        outside = await readOutsidePlaces(api, fetch, used.schemeId, identity.environment, () => current() && isOpenBase(used));
-        running.current = false;
+        try {
+          outside = await readOutsidePlaces(api, fetch, used.schemeId, identity.environment, () => current() && isOpenBase(used));
+        } catch {
+          // An unexpected error leaves the reads undefined. The proposal then blocks the save for each place.
+          outside = undefined;
+        } finally {
+          running.current = false;
+          if (mounted.current) setBusy(false);
+        }
         if (!mounted.current) return;
-        setBusy(false);
         if (!current()) return;
         if (!isOpenBase(used)) return drop();
       }
