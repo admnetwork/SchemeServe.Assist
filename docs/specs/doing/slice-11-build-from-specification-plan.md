@@ -252,7 +252,7 @@ Status: the conventions are written. The third acceptance criterion is open.
 
 Nic decided on 2026-12-16 to start from the Newsagents question set that is already in `inputs/`, and to export the full bundle later. The bundle is still necessary before a real import at Task 15. It gives the scheme record: the category, the settings, and the insurers.
 
-[Acturis Conventions](../../acturis-conventions.md) holds 27 conventions. It also lists 11 questions for Nic. Question 1 comes before Task 10, because the reference set holds each drop-down as Text and Task 10 gives it options. The Trade list of Task 12 has 1,782 different answers, not about 15,500.
+[Acturis Conventions](../../acturis-conventions.md) holds 29 conventions. 5 of them wait for an answer from Nic, and each one names its open question. The build must not use them before that. The page lists 13 questions for Nic. Question 1 comes before Task 10, because the reference set holds each drop-down as Text and Task 10 gives it options.
 
 **Description:** Nic exports the reference scheme of open question 1 with the slice 7 export, and keeps the bundle in `inputs/`. The agent writes `docs/acturis-conventions.md` from James's answers, in our own words, with one entry for each convention and its source. `src/domain/build/conventions.ts` holds the same list as `Convention` records. Only conventions with a source from James, Ben, or the reference scheme go in. A candidate with no source is an ask-first item.
 
@@ -326,7 +326,7 @@ Status: done. Merged to `main` on 2026-12-16. A manifest has `source` or `origin
 **Description:** A Power List becomes a lookup record in the bundle. Its question becomes a drop-down on that lookup. Both follow the answer to open question 3. The slice 7 import creates the lookup, or reuses one of the same exact name. The lookup splits into parts by the slice 7 row limit.
 
 **Acceptance criteria:**
-- [ ] The Commercial Combined Trade list gives one lookup with about 15,500 rows, and the bundle passes `checkBundle`.
+- [ ] The Commercial Combined Trade list gives one lookup with 1,782 rows, one for each different answer, and the bundle passes `checkBundle`.
 - [ ] The question names the lookup through its slot, as an exported question does.
 - [ ] Each answer row is a built option of the lookup in coverage.
 

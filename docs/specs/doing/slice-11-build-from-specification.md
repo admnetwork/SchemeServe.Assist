@@ -151,7 +151,7 @@ The columns are `PART_MIN_INSTANCES`, `PART_MAX_INSTANCES`, `PART`, `QUESTION`, 
 - **Repeats.** `PART_MAX_INSTANCES` gives the repeat limit of a part, such as 280 premises, 20 commercial occupants, or 10 employee groups.
 - **Answer types.** Drop Down, Text, Currency 0.dp, Number 0.dp, Percentage 2.dp, Multiple Answers, Power List, Address, Year, Date. Commercial Combined also has Dynamic - Drop Down and Dynamic - Multi Ans. A few rows have no type.
 - **Follows.** `FOLLOWS` holds a trigger such as `Status of entity = Charity`. It is on the "with answers" sheet only.
-- **Long lists.** Most of the rows are Power List answers. In Commercial Combined, the Trade part has about 15,500 rows and the Money in Locked Safe Out of Hours part has about 12,300.
+- **Long lists.** Many of the rows are Power List answers. In Commercial Combined, the Trade list has 1,782 different answers. The Trades section has about 15,600 rows, because the sheet repeats the follow-on questions for each trigger. The safe list has 3,063 different answers, and the workbook holds it 4 times, in about 12,300 rows.
 - **Repeated text.** A question text such as "Title 1" or "Sum insured" occurs in many parts.
 
 The read must use both sheets: "Risk capture" gives the question order, and "with answers" gives the answers and the triggers.
@@ -306,6 +306,8 @@ export type Convention = {
   id: string;
   rule: string;
   source: string;
+  // Set on a convention that is not confirmed: its question in docs/acturis-conventions.md. The build must not use it.
+  openQuestion?: number;
 };
 ```
 
@@ -365,7 +367,7 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
 |---|---|
 | The conventions are wrong for James's schemes. | Agree each one with James before phase 3 is built. Measure with the compare against a finished Acturis-fed scheme. |
 | A large repeated part gives a very large page. Property Owners has 280 premises with nested parts. The experiment's spec had one MultiPage with 407 columns. | Measure the size of the set before import. Check Core's limits on a question set save. The slice 7 batches do not split a question set. |
-| A Power List of 15,500 answers makes the set too large if each answer is an option. | Hold it as a lookup that the import creates (James, 2026-12-16, open question 3). The slice 7 limit of 250,000 rows for each lookup part is far above the largest list. |
+| A Power List of up to 3,063 answers makes the set too large if each answer is an option. | Hold it as a lookup that the import creates (James, 2026-12-16, open question 3). The slice 7 limit of 250,000 rows for each lookup part is far above the largest list. |
 | Triggers from `FOLLOWS` conflict with how Acturis sends answers. | The build makes no triggers. Acturis decides which questions it sends (James, 2026-12-16, open question 2). |
 | A phase 5 page call passes the time limit of about 230 seconds. | One page in each call. Split a page by its sections if E4 shows a time-out. Never cut a section silently. |
 | The conversion between HTML and Markdown changes a body. | Test the round trip on each body of a real export. Keep HTML that Markdown cannot hold as HTML. The read-back compares the body. |

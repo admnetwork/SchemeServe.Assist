@@ -1,19 +1,23 @@
 // The conventions of the Acturis build (slice 11 Task 8). Plan:
 // docs/specs/doing/slice-11-build-from-specification-plan.md. docs/acturis-conventions.md gives the evidence and the
-// limits of each one, under the same id and in the same order. Change the two together. conventions.test.ts checks this.
+// limits of each one, in the same order. Change the two together. conventions.test.ts compares the ids, the kind of
+// each source, and the open questions. It does not compare the rules or the evidence.
 //
 // A source starts with one of these:
 // - "James": James's own answer, or an answer of Nic that James's sign-off accepts.
 // - "Ben": an answer from Ben.
 // - "Newsagents reference scheme": a pattern that Assist read from the question set export of 2026-12-04. James did not
 //   confirm these patterns one by one. "Workbook questions" in a source are the questions of the two fixture workbooks
-//   whose text also occurs in the set.
+//   whose text also occurs in the set. Equal text does not prove that Acturis gives both products the same type.
 // A convention with no such source does not go in this list. Ask Nic.
 
 export type Convention = {
   id: string;
   rule: string;
   source: string;
+  // Set on a convention that is not confirmed: the number of its question under "Open questions" in
+  // docs/acturis-conventions.md. The build must not use the convention until Nic answers.
+  openQuestion?: number;
 };
 
 export const CONVENTIONS = [
@@ -34,7 +38,7 @@ export const CONVENTIONS = [
   },
   {
     id: "repeated-part-multipage",
-    rule: "A part with a repeat limit above 1 becomes a MultiPage with one column for each question.",
+    rule: "The outermost part with a repeat limit above 1 becomes a MultiPage with one column for each question.",
     source: "James, 2026-12-16: his sign-off accepts Nic's answer to question 4.",
   },
   {
@@ -65,7 +69,9 @@ export const CONVENTIONS = [
   {
     id: "nested-repeat-numbered",
     rule: "A repeated part inside a repeated part adds one set of columns for each instance. The instance number ends the form name.",
-    source: 'Newsagents reference scheme: 5 of 5 nested repeats. In 3 of the 5, the column text also starts with the number, such as "1. ".',
+    source:
+      "Newsagents reference scheme: 5 of 5 nested repeats. James's accepted answer to question 4 conflicts: it names the commercial occupants of each premises, and it chooses a table in place of numbered copies.",
+    openQuestion: 6,
   },
   {
     id: "form-name-style",
@@ -93,27 +99,43 @@ export const CONVENTIONS = [
   {
     id: "type-text",
     rule: "Text becomes Text.",
-    source: "Newsagents reference scheme: 15 of 16 workbook questions. The other one is a TextArea.",
+    source:
+      "Newsagents reference scheme: 15 of 16 workbook questions, which are 8 different questions without the numbered copies. The other one is a TextArea.",
   },
   {
     id: "type-drop-down",
     rule: "Drop Down becomes a Text question with no options.",
-    source: "Newsagents reference scheme: 26 of 26 workbook questions. No Acturis page has a DropDown.",
+    source:
+      "Newsagents reference scheme: 26 of 26 workbook questions, without the Yes/No rows. They are 18 different questions without the numbered copies. No Acturis page has a DropDown.",
+    openQuestion: 1,
   },
   {
     id: "type-currency",
-    rule: "Currency 0.dp becomes Money.",
-    source: "Newsagents reference scheme: 24 of 28 amount columns and 2 of 12 amount questions. The other 14 are Text.",
+    rule: "Currency 0.dp in a MultiPage becomes Money.",
+    source: "Newsagents reference scheme: 24 of 28 amount columns. The other 4 are Text.",
+  },
+  {
+    id: "type-currency-question",
+    rule: "Currency 0.dp outside a MultiPage becomes Money.",
+    source: "Newsagents reference scheme: weak. Only 2 of 12 amount questions are Money. The other 10 are Text, against this rule.",
+    openQuestion: 13,
   },
   {
     id: "type-number",
-    rule: "Number 0.dp becomes Number.",
-    source: "Newsagents reference scheme: 122 of 124 count and period columns, but 1 of 7 such questions. The other 8 are Text.",
+    rule: "Number 0.dp in a MultiPage becomes Number.",
+    source: "Newsagents reference scheme: 122 of 124 count and period columns. The other 2 are Text.",
+  },
+  {
+    id: "type-number-question",
+    rule: "Number 0.dp outside a MultiPage becomes Number.",
+    source: "Newsagents reference scheme: weak. Only 1 of 7 count questions is a Number. The other 6 are Text, against this rule.",
+    openQuestion: 13,
   },
   {
     id: "type-percentage",
     rule: "Percentage 2.dp becomes Percentage.",
-    source: "Newsagents reference scheme: 7 of 7 workbook questions, and 5 of 6 percentage columns. The other column is Text.",
+    source:
+      "Newsagents reference scheme: 5 of 6 percentage columns. The 7 of 7 workbook questions are numbered copies of 3 questions.",
   },
   {
     id: "type-address",
@@ -123,12 +145,12 @@ export const CONVENTIONS = [
   {
     id: "type-year",
     rule: "Year becomes Text.",
-    source: "Newsagents reference scheme: 1 of 1 question that asks for a year. The evidence is weak.",
+    source: "Newsagents reference scheme: weak. 1 of 1 column that asks for a year.",
   },
   {
     id: "type-date",
     rule: "Date becomes DatePicker.",
-    source: "Newsagents reference scheme: 2 of 2 questions that ask for a date. The evidence is weak.",
+    source: "Newsagents reference scheme: weak. 1 question and 1 column that ask for a date.",
   },
   {
     id: "type-multiple-answers",
@@ -140,6 +162,7 @@ export const CONVENTIONS = [
     id: "multiple-answers-hidden",
     rule: "Each CheckBox of a Multiple Answers question is off for new business, adjustment, and renewal.",
     source: "Newsagents reference scheme: 81 of 81 CheckBoxes. All the other Acturis questions are on for the three.",
+    openQuestion: 12,
   },
   {
     id: "fixed-page-list",
@@ -150,7 +173,7 @@ export const CONVENTIONS = [
     id: "fixed-pages-hidden",
     rule: 'Copy the page triggers of the fixed pages. Each one shows its page only for an answer that never occurs. Point each one at a built question of "Client Details".',
     source:
-      "Newsagents reference scheme: 6 page triggers on 6 of the 8 fixed pages. Each one tests a question of the first page. Cover Details and Endorsements have none.",
+      "Newsagents reference scheme: 6 page triggers on 6 of the 8 fixed pages. Each one tests a question of the first page. 5 of the 6 test a name that starts with the product name. Cover Details and Endorsements have none.",
   },
   {
     id: "fixed-page-risk-groups",
