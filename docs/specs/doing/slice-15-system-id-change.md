@@ -48,7 +48,7 @@ Nic's answers of 2026-12-14:
 | Input | Code reads a list of changes in the form `SystemId - old => new`. The model reads a request in other words. |
 | Columns | In scope. A change can name a question or a column. |
 | Frequency | Often. Mostly during the build, and also on schemes in use. |
-| Rates | Nic first chose a copy of the rates. The person's token cannot write a rate, so on 2026-12-14 he changed the decision. Now a change of a question whose rate is the default can go ahead. A rate that is not the default blocks sign-off. A Core request asks Publish to carry the rates. Until then, builders change the ratings file and upload it by hand. |
+| Rates | On 2026-12-16 Nic chose a name check and no rates read. Publish makes a rate only for the rate names of Core fact 10, never for an ordinary question. Assist blocks a change of a rate name, and a change to a rate name. The rates list gives no name, so Assist does not read it. No Core request is necessary. |
 | In use | `Disabled` false (visible in the scheme settings) means in use. Publish then runs in the same write, directly after the set save. `Disabled` true (hidden) means Publish stays a separate step. |
 | Documents | Assist updates the references in email templates and endorsements. For a DOCX template, Assist shows a warning that names the template and the token. A DOCX reference does not block sign-off. |
 | Mixed request | One proposal covers the list items and the other words of the request. |
@@ -68,7 +68,7 @@ A sub-agent read Core on 2026-12-14. These facts change the design. `SER` is `Qu
 7. Rules: `PATCH /rules` writes a rule. The parameters `QuestionName`, `QuestionName1`, `QuestionName2`, and `ColumnName` hold a name (`docs/core-contract-questions.md:517-536`). `FormulaOne` holds tokens such as `[Name_Value]`.
 8. Ratings: `PATCH` throws `NotImplementedException` (`RatingsService.cs:207-210`, `DraftRatingsService.cs:214-217`). Only `POST` writes a rating. The row `Parameter` and `Name` and the formula placeholders `[Name]` hold names.
 9. Rating `POST` checks the names against the last saved set (`RatingsService.cs:83`). So the set save must come first.
-10. Publish finds rates by `QuestionNameId` (`QSD:850-866`). A new name gets a new `QuestionNameId`. At Publish, a question with rates gets a new default rate (`QSD:699-720`). A modifier is such a question. No code moves the old rate.
+10. Publish finds rates by `QuestionNameId` (`QSD:850-866`). Publish makes a rate only for these names: `IPT` and `PolicyFee` (`QSD:579-639`), `Basic_<riskGroupId>` (`:652-677`), each risk group modifier (`:680-746`), `Net_<riskGroupId>` (`:748-773`), `Commission_<riskGroupId>` (`:774-809`), and `CommissionFromInsurer_<riskGroupId>` (`:810-846`). An ordinary question or column never has a rate. Only Publish writes a rate in Core (`RatesController.cs:73`, `:91`). The rates list gives `QuestionNameId` and no name (`RatesApi/DAL/RatesDb.cs:96-116`). `QuestionNames` is one global table keyed by name (`QuestionsDb.cs:157-168`), so a question named `Basic_12` shares the rate of the Publish name `Basic_12`.
 11. Acturis stores no mapping. The mappers match system ids by name pattern (`ActurisRequestInputMapper.cs:186-199`, `ActurisResponseOutputMapper.cs:372-402`). A change can break the match.
 12. Report columns take the name from the global `QuestionNames` table. They are account configuration, not scheme configuration.
 13. Not found in Core: the token syntax of document templates, email templates, and endorsements. Also not found: the parent link of a `DataLookupCascade`, and whether an automation `SendTo` can name a question.
@@ -115,8 +115,8 @@ A risk group modifier name `<Modifier>_<RiskGroup>` is not a derived name. It be
 | Question set | `QuestionTriggers[].TargetQuestion`, the `TestQuestionName` of triggers, page triggers, and validators, the `TestValue` of a rule whose `TestValueType` is `Field`, `CoverSourceColumnName`, `PercentageOf` | In the set save. A plain column name changes only when it names one column before and after the change. Otherwise it is a blocking issue that names the reference |
 | Rules | `QuestionName`, `QuestionName1`, `QuestionName2`, `ColumnName`, the tokens in `FormulaOne` | `PATCH /rules`, one rule at a time |
 | Ratings and draft ratings | row `Parameter` and `Name`, `[Name]` placeholders in `Formula`, `TableFormula`, and `DATA` | A new rating by `POST` |
-| Rates | the rate of a question with rates, under its `QuestionNameId` | No write. A rate that is not the default blocks sign-off |
-| Email templates and endorsements | name tokens in the text, in the formula forms | `PATCH`, one record at a time |
+| Rates | a rate name of Core fact 10, as the old name or the new name | No read and no write. A change of a rate name, or to a rate name, blocks sign-off |
+| Email templates and endorsements | name tokens in the text, in the formula forms, with no case. The finder also reads the HTML with the tags removed and the entities decoded | `PATCH`, one record at a time |
 | DOCX templates | name tokens in the file | A warning that names the template and the token |
 | Acturis | the name pattern | A warning on a scheme with Acturis pages |
 | Report columns | account configuration | A warning |
@@ -196,7 +196,7 @@ As in the repo. Pure functions in `src/domain/`. No request and no model in `src
 - The formula rewrite: each token form, and a refused formula.
 - The checks: a reserved name, whitespace, a duplicate, a case-only duplicate.
 - The write: the order, the read-back, a stop at each step, and a continue from each step. A step that runs a second time writes nothing new.
-- The rates copy, and the email template and endorsement rewrite.
+- The rate name check, and the email template and endorsement rewrite.
 - A mixed request: the items and the model's changes in one proposal.
 - A change of `IPT` or `PolicyFee`, and a change to either name.
 - E1 runs again after the prompt change.
@@ -223,6 +223,9 @@ As in the repo. Pure functions in `src/domain/`. No request and no model in `src
 - The write touches five APIs and is not atomic. A failure leaves the scheme in a part-changed state until the person continues the write.
 - A reference in a place that Core does not show, such as a document template, can break with no error.
 - A rating `POST` makes a new rating. The effect on a scheme with many rating versions is not known.
+- Administrators.json gives `/emails` and `/emails/{id}`, but not `/emails/templates`. An Administrator probably gets 403 on the email templates read. Then Assist blocks the change. Nic accepts this for now (2026-12-16). The Task 9 card holds the note.
+- Assist reads only the email templates of the scheme. A template of the account (scheme id 0) can name a question of the scheme, and Assist does not read it.
+- Legacy code outside Core can write `SchemeRates` directly (`QSD:276-279`). Query R in the plan checks that no ordinary question has a rate.
 
 ## Open questions
 

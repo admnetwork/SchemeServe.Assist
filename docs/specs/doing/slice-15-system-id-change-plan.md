@@ -42,9 +42,9 @@ Nic's answers of 2026-12-14:
 
 | Topic | Decision |
 |---|---|
-| Rates | Assist allows a change of a question whose rate is the default. A rate that is not the default blocks sign-off, with the question and the rate named. A Core request asks Publish to carry the rates to the new name. Until then, builders change the ratings file and upload it by hand. |
+| Rates | Changed on 2026-12-16. Assist does not read the rates. Assist blocks a change of a rate name, and a change to a rate name (spec, Core fact 10). No Core request is necessary. |
 | In use | `Disabled` false (visible) means in use. The write then runs set save, Publish, rules, and ratings in one go. `Disabled` true (hidden) means Publish stays a separate step, as in slice 2. |
-| Tokens | Email templates and endorsements use the formula token forms. The finder matches `[`, an exact system id of the set with an optional known suffix, and `]`. A fill-in token such as `[Amount]` is not a system id, so the finder ignores it. |
+| Tokens | Email templates and endorsements use the formula token forms. The finder matches `[`, a system id of the set with an optional known suffix, and `]`, with no case (Nic, 2026-12-16). A fill-in token such as `[Amount]` is not a system id, so the finder ignores it. |
 
 ## Architecture decisions
 
@@ -221,18 +221,32 @@ Status: done. Commit: `9feb51f2`. Query E in `docs/core-contract-questions.md` i
 **Files likely touched:** `src/domain/change/text-tokens.ts` (new), `src/domain/change/write-steps.ts`, `src/client/allowlist.ts`, tests.
 **Estimated scope:** M.
 
-#### Task 10: The rates check and the Core request
+#### Task 10: The rate name check
 
-**Description:** Read the rates of the scheme. A question whose rate is the default can change. A rate that is not the default stays a blocking issue, with the question and the rate named. Write the Core request: Publish carries the rates of the old name to the new name. Add it under `docs/core-issues/` and run `tools/favro_sync.py`.
+**Description:** Nic changed this task on 2026-12-16. Assist does not read the rates. Add a check to the system id checks. A change of a rate name, or a change to a rate name, is a blocking issue. The rate names are in the spec, Core fact 10: `Basic_N`, `Net_N`, `Commission_N`, `CommissionFromInsurer_N`, `RISKGROUP_ID_N_*`, and each risk group modifier name. `IPT` and `PolicyFee` are blocked already (Task 1). Match the names with no case. Give Nic Query R to run on dev.
 
 **Acceptance criteria:**
-- [ ] The check compares each rate with the default that Publish makes (`QSD:699-720`).
-- [ ] The Core request names the files, the change, and the reason.
+- [ ] A change of a rate name, and a change to a rate name, is a blocking issue that names the rate name.
+- [ ] A change of an ordinary question or column passes this check.
 
-**Verification:** `pnpm test`, `pnpm build`.
+**Verification:** `pnpm test`, `pnpm build`. Nic runs Query R.
 **Dependencies:** Task 3.
-**Files likely touched:** `src/domain/change/system-id-references.ts`, `docs/core-issues/` (new file), `docs/favro-map.json`, tests.
+**Files likely touched:** `src/domain/change/one-change.ts`, `src/ui/change-problems.ts`, tests.
 **Estimated scope:** S.
+
+Query R must give no row. If it gives a row, an ordinary question has a rate, and the decision must change. Before you run it, check the value of `QuestionGroup` for the calculation page.
+
+```sql
+SELECT sr.SchemeId, qn.Name, COUNT(*) AS Rates
+FROM dbo.SchemeRates sr JOIN dbo.QuestionNames qn ON qn.QuestionNameId = sr.QuestionNameId
+WHERE sr.DeletedById = 0
+  AND qn.Name NOT IN ('IPT','PolicyFee')
+  AND qn.Name NOT LIKE 'Basic[_]%' AND qn.Name NOT LIKE 'Net[_]%'
+  AND qn.Name NOT LIKE 'Commission[_]%' AND qn.Name NOT LIKE 'CommissionFromInsurer[_]%'
+  AND EXISTS (SELECT 1 FROM dbo.Questions q
+              WHERE q.QuestionNameId = sr.QuestionNameId AND q.QuestionGroup <> 'Calculation')
+GROUP BY sr.SchemeId, qn.Name;
+```
 
 #### Task 11: The DOCX warning
 
