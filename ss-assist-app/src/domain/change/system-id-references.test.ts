@@ -5,7 +5,6 @@ import type { QuestionSet } from "../question-set/types";
 import type { Rule, RuleParameter } from "../rules/types";
 import {
   findSystemIdReferences,
-  OUTSIDE_PLACES,
   REMOVED_BY_TASK,
   templateFileTexts,
   type OutsideReads,
@@ -261,11 +260,11 @@ describe("findSystemIdReferences: places that Assist did not read", () => {
   it("gives each place and each record that Assist did not read", () => {
     const result = find(["Alpha"], {
       rules: { status: "not-read", reason: "SchemeServe returned status 500." },
-      documentTemplates: { status: "read", records: [], notRead: [{ recordId: 17, reason: "The file is a PDF." }] },
+      documentTemplates: { status: "read", records: [], notRead: [{ recordId: 17, name: "Certificate", reason: "The file is a PDF." }] },
     });
     expect(result.notRead).toEqual([
       { place: "rules", reason: "SchemeServe returned status 500." },
-      { place: "document-templates", recordId: 17, reason: "The file is a PDF." },
+      { place: "document-templates", recordId: 17, name: "Certificate", reason: "The file is a PDF." },
     ]);
   });
 
@@ -276,13 +275,12 @@ describe("findSystemIdReferences: places that Assist did not read", () => {
 });
 
 describe("REMOVED_BY_TASK", () => {
-  it("names the slice 15 task that removes the block of each place", () => {
-    expect(OUTSIDE_PLACES.map((place) => [place, REMOVED_BY_TASK[place]])).toEqual([
+  it("names the slice 15 task that removes the block of each place that blocks", () => {
+    expect(Object.entries(REMOVED_BY_TASK)).toEqual([
       ["rules", 6],
       ["ratings", 8],
       ["endorsements", 9],
       ["email-templates", 9],
-      ["document-templates", 11],
     ]);
   });
 });

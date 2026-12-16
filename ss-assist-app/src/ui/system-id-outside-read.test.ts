@@ -96,7 +96,7 @@ describe("readOutsidePlaces", () => {
     expect(reads.documentTemplates).toEqual({
       status: "read",
       records: [],
-      notRead: [{ recordId: 501, reason: "Assist does not read a file of the type pdf." }],
+      notRead: [{ recordId: 501, name: "Schedule", reason: "Assist does not read a file of the type pdf." }],
     });
     expect(reads.ratings).toMatchObject({ status: "read", notRead: [{ recordId: 801, reason: "SchemeServe sent the rating in a form that Assist does not expect." }] });
   });
