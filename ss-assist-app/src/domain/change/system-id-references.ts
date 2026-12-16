@@ -59,7 +59,9 @@ export const REMOVED_BY_TASK: Readonly<Partial<Record<BlockingPlace, number>>> =
 // One rating or draft rating, with its conditions and actions (ratingItemsOf in bundle/rating-lookups.ts).
 export type RatingRecord = { ratingId: number; draft: boolean; items: readonly RatingItem[] };
 export type EndorsementRecord = { endorsementLibId: number; title: string | null; body: string | null };
-export type EmailTemplateRecord = { emailTemplateId: number; subject: string | null; body: string | null; bodyJson: string | null };
+// systemTemplate is true for a default email template of SchemeServe (MasterAccountId 0). A change of it makes a new
+// template of the account (EmailsApi/BLL/EmailTemplatesService.cs:99-104), so Assist does not write it (slice 15 Task 9).
+export type EmailTemplateRecord = { emailTemplateId: number; subject: string | null; body: string | null; bodyJson: string | null; systemTemplate?: boolean };
 // One document template, with the text of each part of its file (templateFileTexts). The text of a DOCX part is its XML.
 export type DocumentTemplateRecord = { documentTemplateId: number; name: string | null; texts: readonly FileText[] };
 export type FileText = { part: string; text: string };

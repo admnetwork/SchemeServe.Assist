@@ -77,7 +77,10 @@ export const OUTSIDE_TEXT = {
   textTokenLine: (place: TextPlace, recordId: number, field: string, n: number, before: string, after: string) =>
     `${RECORD_LABEL[place]} ${recordId}, ${field}, token ${n}: ${before} to ${after}`,
   textProblemsTitle: (place: TextPlace, count: number) => `${PLACE_LABEL[place]}: Assist cannot change ${count} ${count === 1 ? "token" : "tokens"}`,
-  textProblemsLead: "Assist cannot change each token below in place. Change the record by hand, then send the request again.",
+  textProblemsLead: "Assist cannot change the tokens below in place. Change the record by hand, then send the request again.",
+  systemTemplateLine: (recordId: number, field: string, text: string) =>
+    `Email template ${recordId}, ${field}: ${text}. This is a default template of SchemeServe. ` +
+    "For a change, SchemeServe makes a new template of the account and does not change this template.",
   textProblemLine: (place: TextPlace, recordId: number, field: string, text: string) => `${RECORD_LABEL[place]} ${recordId}, ${field}: ${text}`,
   templatesLead: "Assist does not change document templates. Change each token below by hand. This warning does not stop the save.",
   templatesNotReadLead: "Assist could not read these templates. Check each template by hand for a token with an old system id. This warning does not stop the save.",
@@ -260,7 +263,9 @@ function textIssues(place: TextPlace, text: TextTokens): Issue[] {
     issues.push({
       id: `scheme-edit:system-id-outside:${place}-problems`,
       title: OUTSIDE_TEXT.textProblemsTitle(place, problems.length),
-      reason: [OUTSIDE_TEXT.textProblemsLead, ...problems.map((problem) => OUTSIDE_TEXT.textProblemLine(place, problem.recordId, problem.field, problem.text))].join("\n"),
+      reason: [OUTSIDE_TEXT.textProblemsLead, ...problems.map((problem) =>
+          problem.systemTemplate ? OUTSIDE_TEXT.systemTemplateLine(problem.recordId, problem.field, problem.text) : OUTSIDE_TEXT.textProblemLine(place, problem.recordId, problem.field, problem.text),
+        )].join("\n"),
       blocking: true,
     });
   }

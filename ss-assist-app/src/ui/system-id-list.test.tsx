@@ -70,6 +70,8 @@ function routes(outside = false, reply: OneChange[] = [UPDATE_REQUIRED], issues:
           [`${DEV}/ratings/`]: () => json(200, page([])),
           [`${DEV}/ratings/drafts`]: () => json(200, page([])),
           [`${DEV}/endorsements/`]: () => json(200, page([{ endorsementLibId: 8001, schemeId: SCHEME_ID, insurerId: 0, identifier: "E1", title: "Clause", body: "<p>[StockItems_Value]</p>", type: "Conditions" }])),
+          // Slice 15 Task 9: the single read of an endorsement that names an old system id.
+          [`${DEV}/endorsements/8001`]: () => json(200, { endorsementLibId: 8001, schemeId: SCHEME_ID, insurerId: 0, identifier: "E1", title: "Clause", body: "<p>[StockItems_Value]</p>", type: "Conditions" }),
           [`${DEV}/emails/templates`]: () => json(200, page([])),
           [`${DEV}/documenttemplates/`]: () => json(200, page([])),
         }

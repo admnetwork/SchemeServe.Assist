@@ -1,12 +1,14 @@
 import type { ApiClient, ApiFailureKind } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { getEmailTemplate, getEmailTemplateIds } from "../client/email-templates";
-import { getDocumentTemplates, getEndorsementRecords, readTemplate } from "../client/library";
+import { getDocumentTemplates, getEndorsement, getEndorsementRecords, readTemplate } from "../client/library";
 import { getDraftRating, getRating, listDraftRatingIds, listRatingIds } from "../client/ratings";
 import { getRules } from "../client/rules";
 import { ratingItemsOf } from "../domain/bundle/rating-lookups";
 import { UNREAD_TEMPLATE_TEXT } from "../domain/bundle/templates";
+import type { QuestionSet } from "../domain/question-set/types";
 import {
+  findSystemIdReferences,
   templateFileTexts,
   type DocumentTemplateRecord,
   type EmailTemplateRecord,
@@ -117,7 +119,15 @@ async function readEmailTemplates(api: ApiClient, schemeId: number, isCurrent: (
       if (isNotFound(result)) continue;
       return notRead(OUTSIDE_READ_TEXT.emailTemplates, result);
     }
-    records.push({ emailTemplateId: id, subject: textOf(result.data.subject), body: textOf(result.data.body), bodyJson: textOf(result.data.bodyJson) });
+    // A default template of SchemeServe has MasterAccountId 0 (EA/BLL/EmailTemplateTranslationService.cs:18, :35).
+    const systemTemplate = result.data.masterAccountId === 0 || result.data.isDefaultSystemTemplate === true;
+    records.push({
+      emailTemplateId: id,
+      subject: textOf(result.data.subject),
+      body: textOf(result.data.body),
+      bodyJson: textOf(result.data.bodyJson),
+      ...(systemTemplate ? { systemTemplate: true } : {}),
+    });
   }
   return { status: "read", records };
 }
@@ -161,4 +171,40 @@ export async function readOutsidePlaces(
   const emailTemplates = await readEmailTemplates(api, schemeId, isCurrent);
   const documentTemplates = await readDocumentTemplates(api, send, schemeId, environment, isCurrent);
   return { rules, ratings, endorsements, emailTemplates, documentTemplates };
+}
+
+// The single read of each endorsement that names an old system id, slice 15 Task 9. The endorsement step compares
+// GET /endorsements/{id} with the planned text before. The list read goes through a table with Title VARCHAR(4000)
+// (EndorsementsApi/DAL/EndorsementLibsDb.cs:141-160), so its text can differ from the single read. So the plan takes
+// the title and the body of each endorsement that the finder flags from the single read. set is the set before the
+// changes, and systemIds the old system ids. Assist reads no other endorsement. A failed single read gives the
+// endorsements as not read, so the proposal blocks the save. An endorsement that SchemeServe no longer has is dropped.
+export async function readFlaggedEndorsements(
+  api: ApiClient,
+  set: QuestionSet,
+  systemIds: readonly string[],
+  outside: OutsideReads,
+  isCurrent: () => boolean = () => true,
+): Promise<OutsideReads> {
+  const read = outside.endorsements;
+  if (read.status !== "read") return outside;
+  const none = { status: "read", records: [] } as const;
+  const found = findSystemIdReferences(set, systemIds, { rules: none, ratings: none, endorsements: read, emailTemplates: none, documentTemplates: none });
+  const flagged = new Set(found.references.map((reference) => reference.recordId));
+  if (flagged.size === 0) return outside;
+  const records: EndorsementRecord[] = [];
+  for (const record of read.records) {
+    if (!flagged.has(record.endorsementLibId)) {
+      records.push(record);
+      continue;
+    }
+    if (!isCurrent()) return { ...outside, endorsements: notRead(OUTSIDE_READ_TEXT.endorsements, { ok: false, kind: "stopped" }) };
+    const result = await getEndorsement(api, record.endorsementLibId);
+    if (!result.ok) {
+      if (isNotFound(result)) continue;
+      return { ...outside, endorsements: notRead(OUTSIDE_READ_TEXT.endorsements, result) };
+    }
+    records.push({ endorsementLibId: record.endorsementLibId, title: textOf(result.data.title), body: textOf(result.data.body) });
+  }
+  return { ...outside, endorsements: { ...read, records } };
 }

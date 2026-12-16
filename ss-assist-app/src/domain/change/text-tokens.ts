@@ -15,7 +15,9 @@ import { findSystemIdReferences, textTokenPositions, type OutsideReads, type Sys
 // - the finder still finds an old system id in the text after Assist takes out each token that it changes. Such a token
 //   is split by a tag or written with an entity, so Assist cannot change it in place, or
 // - an email template names an old system id in its body JSON. Assist does not write the body JSON, so the template
-//   editor could give the old name back.
+//   editor could give the old name back, or
+// - the record is a default email template of SchemeServe. A change of it makes a new template of the account and does
+//   not change this template (EmailsApi/BLL/EmailTemplatesService.cs:99-104).
 // A record with a problem gets no change. Pure functions. No request, no model.
 
 export type TextPlace = "endorsements" | "email-templates";
@@ -25,8 +27,9 @@ export type TokenEdit = { at: number; before: string; after: string };
 // One changed field, with the whole text before (from the record) and after.
 export type TextFieldEdit = { field: TextField; before: string; after: string; tokens: TokenEdit[] };
 export type TextRecordEdit = { place: TextPlace; recordId: number; fields: TextFieldEdit[] };
-// text is the token as the finder found it.
-export type TextTokenProblem = { place: TextPlace; recordId: number; field: string; text: string };
+// text is the token as the finder found it. systemTemplate is true for a token of a default email template of
+// SchemeServe.
+export type TextTokenProblem = { place: TextPlace; recordId: number; field: string; text: string; systemTemplate?: true };
 export type TextTokenPlan = { edits: TextRecordEdit[]; problems: TextTokenProblem[] };
 
 // The fields that Assist writes, in their order in the record. The finder names the email template body JSON
@@ -39,13 +42,13 @@ const WRITTEN: Readonly<Record<TextPlace, readonly TextField[]>> = {
 // A new name with one of these characters could change the HTML around it, so Assist does not write it.
 const UNSAFE = /[\s<>&"'\\[\]]/;
 
-type Texts = { recordId: number; fields: Partial<Record<TextField, string | null>> };
+type Texts = { recordId: number; fields: Partial<Record<TextField, string | null>>; systemTemplate?: boolean };
 
 function recordsOf(reads: Pick<OutsideReads, "endorsements" | "emailTemplates">, place: TextPlace): Texts[] {
   if (place === "endorsements") {
     return reads.endorsements.status === "read" ? reads.endorsements.records.map((item) => ({ recordId: item.endorsementLibId, fields: { title: item.title, body: item.body } })) : [];
   }
-  return reads.emailTemplates.status === "read" ? reads.emailTemplates.records.map((item) => ({ recordId: item.emailTemplateId, fields: { subject: item.subject, body: item.body } })) : [];
+  return reads.emailTemplates.status === "read" ? reads.emailTemplates.records.map((item) => ({ recordId: item.emailTemplateId, fields: { subject: item.subject, body: item.body }, systemTemplate: item.systemTemplate === true })) : [];
 }
 
 // The text with each token at the given positions replaced by "[]". "[]" names nothing.
@@ -108,6 +111,10 @@ export function planTextTokens(
     for (const record of recordsOf(reads, place)) {
       const mine = own.filter((reference) => reference.recordId === record.recordId);
       if (mine.length === 0) continue;
+      if (record.systemTemplate) {
+        plan.problems.push(...mine.map((reference): TextTokenProblem => ({ place, recordId: record.recordId, field: reference.field, text: reference.text, systemTemplate: true })));
+        continue;
+      }
       const fields: TextFieldEdit[] = [];
       const problems: TextTokenProblem[] = [];
       // Each reference in a field that Assist does not write is a problem.

@@ -4,7 +4,7 @@ import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { curatedContext, previousProposal, readPreviousProposal, type CuratedContext, type PreviousProposal } from "../domain/change/context";
 import { planCoverage } from "../domain/change/coverage";
-import { notSchemeEditAlone, parseOneChange, type ChangeSystemId, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
+import { notSchemeEditAlone, oldSystemId, parseOneChange, type ChangeSystemId, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
 import { requestChanges } from "../domain/change/system-id-group";
 import { isListOnly, modelRequest, readSystemIdList } from "../domain/change/system-id-list";
 import type { OutsideReads } from "../domain/change/system-id-references";
@@ -17,7 +17,7 @@ import { markChange, planChanges, type PlannedChanges } from "./planned-changes"
 import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
 import { listIssues, OTHER_WORDS_ISSUE, OTHER_WORDS_UNREADABLE_ISSUE } from "./system-id-list-issues";
-import { readOutsidePlaces } from "./system-id-outside-read";
+import { readFlaggedEndorsements, readOutsidePlaces } from "./system-id-outside-read";
 import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn } from "./useConfirm";
 import { ruleStep } from "./rule-step";
 import { textStep } from "./text-step";
@@ -670,6 +670,12 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         setBusy(true);
         try {
           outside = await readOutsidePlaces(api, fetch, used.schemeId, identity.environment, () => current() && isOpenBase(used));
+          // Slice 15 Task 9: the endorsement step plans from the single read of each endorsement that names an old
+          // system id.
+          const systemIds = changes.flatMap((change) =>
+            change.op === "change-system-id" ? [oldSystemId(change)] : change.op === "change-system-ids" ? change.items.map((item) => oldSystemId(item.change)) : [],
+          );
+          outside = await readFlaggedEndorsements(api, base.set, systemIds, outside, () => current() && isOpenBase(used));
         } catch {
           // An unexpected error leaves the reads undefined. The proposal then blocks the save for each place.
           outside = undefined;

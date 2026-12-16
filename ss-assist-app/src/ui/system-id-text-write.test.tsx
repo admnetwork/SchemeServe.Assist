@@ -141,8 +141,9 @@ async function stepResult(n: number) {
   return within(await part("Result").findByRole("listitem", { name: new RegExp(`^Step ${n}: `) }));
 }
 
+// The calls to the endorsement after the proposal. The proposal reads the endorsement once to plan the step.
 function endorsementCalls(api: ReturnType<typeof server>) {
-  return api.calls.filter((call) => call.url === ENDORSEMENT_URL);
+  return api.calls.filter((call) => call.url === ENDORSEMENT_URL).slice(1);
 }
 
 describe("the write of a system id change with an endorsement token", () => {
@@ -164,6 +165,8 @@ describe("the write of a system id change with an endorsement token", () => {
       .map((call) => `${call.init.method ?? "GET"} ${call.url.slice(DEV.length)}`)
       .filter((call) => !call.startsWith("GET") || call.endsWith(`/endorsements/${ENDORSEMENT_ID}`));
     expect(writes).toEqual([
+      // The single read that plans the step.
+      `GET /endorsements/${ENDORSEMENT_ID}`,
       `POST /questionsets/scheme/${SCHEME_ID}/`,
       `POST /questionsets/scheme/${SCHEME_ID}:publish`,
       `GET /endorsements/${ENDORSEMENT_ID}`,
