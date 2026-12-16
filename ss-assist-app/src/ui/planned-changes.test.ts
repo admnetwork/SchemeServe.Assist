@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
+import { column, question, setWithPages } from "../../test/question-set-builder";
 import type { OneChange } from "../domain/change/one-change";
 import { parseQuestionSet } from "../domain/question-set/parse";
 import type { QuestionSet } from "../domain/question-set/types";
@@ -112,5 +113,45 @@ describe("markChange", () => {
     if (!list) throw new Error("no list");
     const marked = markChange(list, 2, "saved");
     expect(marked.changes[1]).toEqual({ ...list.changes[1], state: "saved" });
+  });
+});
+
+// Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 2. planChanges applies each change to the set of the
+// change before it, so the checks of each change see the names of the changes before it. All names are synthetic.
+describe("planChanges: change-system-id", () => {
+  function systemIdSet(): QuestionSet {
+    return setWithPages([question("Alpha", "Text"), question("Premises", "MultiPage", [column("Address", "Text")]), question("Bravo", "Text")]);
+  }
+
+  function rename(formName: string, newName: string, columnName?: string): OneChange {
+    return { op: "change-system-id", formName, ...(columnName === undefined ? {} : { column: columnName }), newName };
+  }
+
+  it("shows each change of a system id with its values from the set", () => {
+    const list = planChanges({ set: systemIdSet() }, [rename("Alpha", "Charlie"), rename("Premises", "Location", "Address")]);
+    expect(list?.changes.map((row) => row.state)).toEqual(["planned", "planned"]);
+    expect(list?.changes[0]?.items[0]?.rows).toContainEqual(expect.objectContaining({ label: "System id", before: "Alpha", after: "Charlie" }));
+    expect(list?.changes[1]?.items[0]?.rows).toContainEqual(expect.objectContaining({ label: "Column Location: System id", before: "Address", after: "Location" }));
+  });
+
+  it("blocks a second change to the same new system id", () => {
+    const list = planChanges({ set: systemIdSet() }, [rename("Alpha", "Charlie"), rename("Bravo", "Charlie")]);
+    expect(list?.changes[0]?.state).toBe("planned");
+    expect(list?.changes[1]).toMatchObject({ state: "cannot-apply" });
+    expect(list?.changes[1]?.note).toContain("Charlie");
+  });
+
+  it("blocks a second change of the same system id", () => {
+    const list = planChanges({ set: systemIdSet() }, [rename("Alpha", "Charlie"), rename("Alpha", "Delta")]);
+    expect(list?.changes[0]?.state).toBe("planned");
+    expect(list?.changes[1]).toMatchObject({ state: "cannot-apply" });
+    expect(list?.changes[1]?.note).toContain("Alpha");
+  });
+
+  it("blocks a change to a name that an earlier change derives", () => {
+    const list = planChanges({ set: systemIdSet() }, [rename("Premises", "Site"), rename("Bravo", "Site_Address")]);
+    expect(list?.changes[0]?.state).toBe("planned");
+    expect(list?.changes[1]).toMatchObject({ state: "cannot-apply" });
+    expect(list?.changes[1]?.note).toContain("Site_Address");
   });
 });

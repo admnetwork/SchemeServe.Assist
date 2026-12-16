@@ -71,7 +71,6 @@ describe("problemText: change-system-id", () => {
     { kind: "system-id-case-only", systemId: "Alpha", newName: "BRAVO", existing: "Bravo" },
     { kind: "system-id-calculation-change", systemId: "IPT" },
     { kind: "system-id-calculation-target", systemId: "Alpha", newName: "IPT" },
-    { kind: "system-id-apply-not-ready", systemId: "Alpha" },
   ] as const)("says system id, not form name, for $kind", (problem) => {
     const text = problemText(problem);
     expect(text).toContain("system id");

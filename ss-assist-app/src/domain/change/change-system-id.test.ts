@@ -136,9 +136,13 @@ describe("change-system-id, IPT and PolicyFee", () => {
 });
 
 describe("change-system-id, the apply", () => {
-  // Task 2 adds the apply. Until then a change that passes the checks gets a blocking issue, and the set stays the same.
-  it("does not apply the change yet", () => {
-    const set = systemIdSet();
-    expect(applyChange(set, change("Alpha", "Charlie"))).toEqual({ ok: false, problems: [{ kind: "system-id-apply-not-ready", systemId: "Alpha" }] });
+  // system-id-apply.test.ts holds the tests of the apply and the references.
+  it("applies a change that passes the checks", () => {
+    const result = applyChange(systemIdSet(), change("Alpha", "Charlie"));
+    expect(result.ok).toBe(true);
+  });
+
+  it("applies nothing for a change that fails the checks", () => {
+    expect(applyChange(systemIdSet(), change("Alpha", "Bravo"))).toEqual({ ok: false, problems: [{ kind: "system-id-exists", systemId: "Alpha", newName: "Bravo" }] });
   });
 });
