@@ -264,6 +264,31 @@ Needed by slices 3, 7, 8, and 10.
 Needed by slices 8, 10, and 12.
 
 28. What is the body of `POST /ratings/`: parsed tables inline, or under `tables`? What does `POST /ratings/convert` return on 200? Does a main rating use risk group 0?
+    - **Answer from slice 15 Task 7, 2026-12-16. Implemented.** The answer cites Core at `66035be9b`. `RA` is `SchemeServe.RatingsApi`. `RS` is `RA/BLL/RatingsService.cs`. `RM` is `RA/Models/Rating.cs`. `RDB` is `RA/DAL/RatingsDb.cs`. `RTS` is `RA/BLL/RatingTranslationService.cs`.
+    - The body is `RatingInput`, with the tables under `tables` (`RM:27-35`). Each table has `rows` (`RM:69-76`). Each row has `conditions` and `actions` (`RM:93-102`). Each item has `name`, `parameter`, `value`, and `columnIndex` (`RM:180-186`). A condition also has `rangeMin` and `rangeMax` (`RM:163-167`). The top level has `schemeId`, `insurerId`, `riskGroupId`, `recordType`, `effectiveFromDate`, and `effectiveToDate` (`RM:15-25`, `:33`). `tables` needs one table or more, and each table needs one row or more (`RM:34`, `:75`).
+    - The post gives 200 with the new rating, read again (`SchemeServe.BaseApi/Controllers/CrudController.cs:149-182`, `RS:60`). It does not replace a rating in place. It makes a new rating with a new id. Then it deletes the newest live rating with the same scheme, insurer, and risk group (`RS:35`, `:55-58`, `RDB:309-345`).
+    - The post checks the whole rating before it writes (`RS:33`, `:63-164`). The insurer must be on the scheme. A risk group above 0 must be on the scheme. Each `name`, up to the first `:`, must be a known condition or action name, with case (`RS:127-131`, `:145-149`, `:462-543`). For the names that refer to a question, the part of `parameter` before the first `|` must be a name of the last saved set. This check ignores case (`RS:83-119`, `:133-140`, `:151-158`, `:432-460`). The post does not check `value` or the `[Name]` placeholders of a formula. An error gives 400 and writes nothing.
+    - `POST /ratings/convert` takes the CSV text with `Content-Type: text/csv` (`RA/Controllers/RatingsController.cs:68-74`). On 200 it gives a `RatingInput` with `tables` only (`RS:220-342`). `schemeId`, `insurerId`, and `riskGroupId` are 0, and `recordType` is `FirstPremium`, the default. The caller must set these four fields before the post. The convert does not check names against the set. A bad cell gives 400 (`RS:267-270`, `:329-332`).
+    - Convert limits: it removes each `"` and drops each empty cell (`RS:239`). So an empty cell moves the next cells to the wrong columns. A header keeps only the text between the first and the second `:` as `parameter` (`RS:295-301`).
+    - Yes, a main rating uses risk group 0. The post sets the main flag only from `riskGroupId` 0 (`RA/DAL/RatingsData.cs:42`, `RTS:369`). The post skips the risk group check for 0 (`RS:74`). The list puts risk group 0 under `main` (`RTS:399`, `:453-456`). A list filter by risk group always adds 0 (`RDB:105-110`). `GET /ratings/{id}` gives `isMainRiskGroup` from the stored flag only (`RTS:388`).
+    - From a read to a post body, for `GET /ratings/{id}` (`RA/DAL/RatingsData.cs:72-87`):
+      - Keep `schemeId`, `insurerId`, `riskGroupId`, `recordType`, `effectiveFromDate`, and `effectiveToDate` (`RM:15-25`, `:47`). The read gives `recordType` as the enum name, for example `FirstPremium`. The post accepts this name.
+      - Keep `name`, `parameter`, `value`, and `columnIndex` of each condition and action. Keep `rangeMin` and `rangeMax` of each condition. The read leaves out a range of 0, and the post then uses 0 (`RM:174-177`).
+      - Drop `ratingId`, `isMainRiskGroup`, `masterAccountId`, and each audit field (`RM:44-65`). Drop `runIndex` of each table (`RM:88`). The post gives each table its `runIndex` from its place in the list, from 0 (`RA/DAL/RateTableSubRecordDataService.cs:226-237`).
+      - Sort the tables by `runIndex` first. The read lists the tables in the order of their table ids, not by `runIndex` (`RDB:295-297`, `RTS:404-421`). The read lists the rows in the order of their row ids. The post writes them in the list order (`RA/DAL/RateTableRowSubRecordDataService.cs:296-305`).
+      - No field that the post needs is missing from the read.
+    - The post can rebuild the rating content exactly from the read, with these limits. Assist must block a rating that fails one of them:
+      - The `runIndex` values must be 0 to n-1, with no gap. Otherwise the post changes them.
+      - `isMainRiskGroup` must be true only when `riskGroupId` is 0. Otherwise the post changes the flag.
+      - The scheme must have no other live rating with the same scheme, insurer, and risk group, of any record type. The delete step does not compare the record type (`RDB:341-345`). So with two such ratings, a post can delete the wrong one. Two posts in sequence delete the first new rating.
+      - Each `name` must be a known name, and each question reference must be in the last saved set. Otherwise the post gives 400. So a rating with an old reference to a missing question cannot post until that reference changes too.
+      - `rangeMin` and `rangeMax` come back with 4 decimal places (`RDB:245-246`). A stored value with more decimal places changes.
+      - A table or a row with no condition and no action does not come back in the read (`RDB:251-297`). The post cannot rebuild it.
+    - Other points for Task 8:
+      - The rating id changes. A record that holds the old id must use the new id from the post response.
+      - The delete runs after the commit, outside the transaction (`RS:40-58`). If the delete fails, the old rating and the new rating both stay live. Before a second attempt, Assist must read the ratings list again.
+      - A question name can also be in `value`, for example in the lookup actions (`RS:502-516`). A `name` can also hold text after `:`, because the post splits it (`RS:127`, `:145`).
+    - Open: the code cannot show if stored ratings meet the first three limits. Query E below counts them.
 29. Does a rating upload refuse an unknown question name? Does `NOT_USED` rate as any?
 
 Note from slice 5, quote request input plan Task 24: a rate has the key `SchemeId` (`SchemeServe.RatesApi/Models/Rate.cs:13`). So a rate change does not publish a new question set, and "Run again" can keep the same question set.
@@ -554,3 +579,35 @@ D3, conditions and actions for each live rule:
 - 488 rules have 2 conditions and 1 action. 229 have 1 and 1. 187 have 3 and 1. Together these are 904 of 1,003 rules.
 - The most conditions on one rule is 6. The most actions is 9.
 - 1 rule has no condition and no action.
+
+**Query E: ratings that a post cannot rebuild exactly.** Found by slice 15 Task 7, 2026-12-16. It must prove how many live ratings fail each limit of question 28. It gives counts only.
+
+It reads the tables that `RA/DAL/RatingsDb.cs:220-300` reads. Check the column names against `RA/Models/Dbo.cs:13-100` before you run it. Run it as one statement.
+
+```sql
+SELECT 'Scheme, insurer, and risk group with more than one live rating' AS Finding, COUNT(*) AS Ratings
+FROM (
+    SELECT SchemeId, InsurerId, RiskGroupId
+    FROM dbo.RateTableCollections
+    WHERE DeletedById = 0
+    GROUP BY SchemeId, InsurerId, RiskGroupId
+    HAVING COUNT(*) > 1
+) dup
+UNION ALL
+SELECT 'Main flag does not match risk group 0', COUNT(*)
+FROM dbo.RateTableCollections
+WHERE DeletedById = 0
+  AND MainRiskGroupsOnly <> CASE WHEN RiskGroupId = 0 THEN 1 ELSE 0 END
+UNION ALL
+SELECT 'Run index is not 0 to n-1 in table id order', COUNT(DISTINCT rt.RateTableCollectionId)
+FROM (
+    SELECT RateTableCollectionId, RunIndex,
+           ROW_NUMBER() OVER (PARTITION BY RateTableCollectionId ORDER BY RateTableId) - 1 AS Expected
+    FROM dbo.RateTables
+) rt
+JOIN dbo.RateTableCollections c
+    ON c.RateTableCollectionId = rt.RateTableCollectionId AND c.DeletedById = 0
+WHERE rt.RunIndex <> rt.Expected;
+```
+
+If all three counts are 0, the limits do not occur. Otherwise, Nic adds the scheme ids to find the schemes.
