@@ -236,6 +236,8 @@ Status: done. Commit: `9feb51f2`. Query E in `docs/core-contract-questions.md` i
 **Files likely touched:** `src/domain/change/one-change.ts`, `src/ui/change-problems.ts`, tests.
 **Estimated scope:** S.
 
+Status: done. Commit: `0e470923`. The check covers each name that follows from the item, such as a column name. `RISKGROUP_ID_N_*` comes from `QSD:496-515`. Query R is open for Nic.
+
 Query R must give no row. If it gives a row, an ordinary question has a rate, and the decision must change. Before you run it, check the value of `QuestionGroup` for the calculation page.
 
 ```sql
