@@ -315,6 +315,8 @@ Status: done. Commit: `8e37b726`. A template that Assist cannot read, and a fail
 **Files likely touched:** `src/domain/change/system-id-references.ts`, the proposal view, tests.
 **Estimated scope:** S.
 
+Status: done. Commit: `8f025125`. The cases warning shows for each change, with text by the hidden flag. The Acturis warning names only the changes with an Acturis section name. Assist does not read the report columns.
+
 #### Checkpoint C
 
 - [ ] All tests pass. The build succeeds.
