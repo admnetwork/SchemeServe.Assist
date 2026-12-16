@@ -163,6 +163,8 @@ Nic's answers of 2026-12-14:
 **Files likely touched:** `docs/core-contract-questions.md`.
 **Estimated scope:** S.
 
+Status: done. Commit: `9feb51f2`. Query E in `docs/core-contract-questions.md` is open for Nic.
+
 #### Task 8: The ratings step
 
 **Description:** Change the row `Parameter` and `Name` and the `[Name]` placeholders of each rating that names an old name. Post the rating after the set save. Add `POST /ratings/` to the write allowlist. Remove the ratings block.
