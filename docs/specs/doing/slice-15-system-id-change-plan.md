@@ -159,6 +159,8 @@ Notes for Task 5 from the review:
 **Files likely touched:** `src/worker/prompts/one-change.ts`, `eval/prompt.test.ts`, `docs/model-results.md`.
 **Estimated scope:** S.
 
+Status: done. Commit: `8909a665`. E1 scored 83/83 with the prompt hash `d4f1adfa` (2026-12-16). A mixed request sends only the other words to the model.
+
 #### Checkpoint A
 
 - [ ] All tests pass. The build succeeds.
