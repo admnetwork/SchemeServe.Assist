@@ -150,7 +150,7 @@ The order follows fact 9:
 On a visible scheme, Publish runs in the write, directly after step 2. Rules and ratings take effect when Assist writes them, and the new names take effect at Publish. This order keeps the time with mixed names short.
 
 A failure stops the write. Assist shows what it wrote and what it did not write.
-The person can continue the write from the failed step. Assist keeps the plan and the completed steps in browser storage, so a reload does not lose them. The plan holds names and ids only, no case data.
+The person can continue the write from the failed step. Assist keeps the plan and the state of each step in browser storage, so a reload does not lose them. The plan holds names, ids, content hashes, and the changed names and test values. It holds no case or client data.
 Each step must be safe to run a second time. Before a step writes, it reads the record. It skips a record that already has the new names.
 Assist never undoes a completed step. Assist never writes a rollback without the person's sign-off.
 

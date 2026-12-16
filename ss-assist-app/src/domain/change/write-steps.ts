@@ -1,22 +1,25 @@
+import { contentHash } from "./content-hash";
 import { ratingContentHash, type RatingChange, type RatingEdit } from "./rating-names";
 import type { RuleTestValueEdit } from "./rule-test-values";
-import type { TextFieldEdit, TextPlace, TextRecordEdit } from "./text-tokens";
+import type { TextField, TextFieldEdit, TextPlace, TextRecordEdit, TokenEdit } from "./text-tokens";
 
 // The write of a scheme edit as a list of steps, slice 15 Task 6. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
 // "Architecture decisions" ("The write is a list of steps") and Task 6. Spec: docs/specs/doing/slice-15-system-id-change.md,
 // "The write".
 // Each step names its API, its records, and its read-back. A step reads its records before it writes, and it skips a
 // record that already has the new values, so a step can run a second time.
-// The plan holds names, ids, and rule test values only. It holds no question set and no case or client data, so slice 15
-// Task 12 can keep it in browser storage as JSON. The set that the save writes stays in memory (PendingSave).
+// The plan holds no question set and no case or client data. The set that the save writes stays in memory (PendingSave).
+// Slice 15 Task 12 keeps the stored form of the plan in browser storage (write-plan-store.ts). The stored form holds
+// names, ids, content hashes, and the changed names and test values: each text field becomes a hash before and after,
+// with its token edits (storedWriteRecord).
 //
 // The order: the set save of slice 2 with its read-back, then the Publish of slice 2, then the rules. The rating POST
 // checks the names against the last saved set (spec, Core fact 9), so each step outside the set depends on the save.
 // Publish stays step 2, as in slice 2, and the person can leave it out. Task 13 changes the order for a visible scheme.
 // Task 8 adds the ratings after the rules. Task 9 adds the endorsements and then the email templates. Each of these
 // steps depends on the set save and on each step before it after Publish, because a failure stops the write (spec,
-// "The write"). The endorsement and email template records hold the text of each changed field before and after. The
-// text is scheme configuration, not case or client data. A rating record holds no rating body.
+// "The write"). The endorsement and email template records of the plan in memory hold the text of each changed field
+// before and after, for the proposal. Their stored form holds hashes only. A rating record holds no rating body.
 
 export type WriteOperation = "question-set.save" | "question-set.publish" | "rules.update" | "ratings.replace" | "endorsements.update" | "email-templates.update";
 
@@ -154,3 +157,61 @@ export function textTokenKey(place: TextPlace, recordId: number, field: string, 
 export function textFieldKey(place: TextPlace, recordId: number, field: string): string {
   return `${TEXT_RECORD_LABEL[place]} ${recordId} / ${field}`;
 }
+
+// Slice 15 Task 12: one changed text field in the stored form. It holds a hash of the field before and after, and the
+// token edits, never the field text. A step reads the record fresh, checks the hash, and applies the token edits.
+export type HashedTextField = { field: TextField; beforeHash: string; afterHash: string; tokens: TokenEdit[] };
+
+// A record in the stored form. Rules and ratings keep their form. The rule test values are short names, and a rating
+// record holds ids, hashes, and the changed names only.
+export type StoredWriteRecord =
+  | Extract<WriteRecord, { kind: "question-set" | "rule" | "rating" }>
+  | { kind: "endorsement"; endorsementLibId: number; fields: HashedTextField[] }
+  | { kind: "email-template"; emailTemplateId: number; fields: HashedTextField[] };
+
+export type StoredWriteStep = Omit<WriteStep, "records"> & { records: StoredWriteRecord[] };
+
+function hashedField(field: TextFieldEdit | HashedTextField): HashedTextField {
+  const tokens = field.tokens.map(({ at, before, after }) => ({ at, before, after }));
+  if ("beforeHash" in field) return { field: field.field, beforeHash: field.beforeHash, afterHash: field.afterHash, tokens };
+  return { field: field.field, beforeHash: contentHash(field.before), afterHash: contentHash(field.after), tokens };
+}
+
+// The stored form of a record: a copy, with a hash in place of each text field. A stored record gives a copy of itself.
+export function storedWriteRecord(record: WriteRecord | StoredWriteRecord): StoredWriteRecord {
+  switch (record.kind) {
+    case "question-set":
+      return { ...record };
+    case "rule":
+      return { kind: "rule", ruleId: record.ruleId, conditions: record.conditions.map(({ conditionId, before, after }) => ({ conditionId, before, after })) };
+    case "rating":
+      return { ...record, changes: record.changes.map((change) => ({ ...change, slot: { ...change.slot } })) };
+    case "endorsement":
+      return { kind: "endorsement", endorsementLibId: record.endorsementLibId, fields: record.fields.map(hashedField) };
+    case "email-template":
+      return { kind: "email-template", emailTemplateId: record.emailTemplateId, fields: record.fields.map(hashedField) };
+  }
+}
+
+export function storedWriteStep(step: WriteStep | StoredWriteStep): StoredWriteStep {
+  return { n: step.n, operation: step.operation, api: step.api, readBack: step.readBack, records: step.records.map(storedWriteRecord), dependsOn: [...step.dependsOn] };
+}
+
+// The text with each token edit applied at its position, in the order of the positions. Undefined when the text does not
+// hold the token before at a position, or the edits overlap.
+export function applyTokenEdits(text: string, tokens: readonly TokenEdit[]): string | undefined {
+  let result = "";
+  let from = 0;
+  for (const token of [...tokens].sort((a, b) => a.at - b.at)) {
+    if (token.at < from || text.slice(token.at, token.at + token.before.length) !== token.before) return undefined;
+    result += text.slice(from, token.at) + token.after;
+    from = token.at + token.before.length;
+  }
+  return result + text.slice(from);
+}
+
+// Slice 15 Task 12: what a step did to one record. "new names" is a record that had the new names already, so the step
+// did not write it. "unknown" is a record that SchemeServe may have written. "differs" is a record that SchemeServe
+// wrote, but that does not read back as the plan says.
+export type RecordWrite = "written" | "new names" | "not written" | "unknown" | "differs";
+export type RecordResult = { id: number; write: RecordWrite };

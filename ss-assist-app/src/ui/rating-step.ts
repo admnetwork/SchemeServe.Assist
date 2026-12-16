@@ -10,8 +10,9 @@ import {
   type RatingChange,
   type RatingRead,
 } from "../domain/change/rating-names";
-import type { WriteRecord, WriteStep } from "../domain/change/write-steps";
+import type { RecordResult, RecordWrite, StoredWriteStep, WriteRecord, WriteStep } from "../domain/change/write-steps";
 import type { ReadBackRow } from "../domain/proposal";
+import { stopWrite } from "./step-records";
 import type { StepOutcome } from "./useConfirm";
 
 // The ratings step of a scheme edit, slice 15 Task 8. Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 8.
@@ -62,7 +63,7 @@ export const RATING_STEP_TEXT = {
 type RatingResult =
   | { kind: "written"; line: string }
   | { kind: "skipped"; line: string; written: boolean }
-  | { kind: "stop"; line: string; state: "not run" | "failed" | "outcome unknown"; rows?: ReadBackRow[] };
+  | { kind: "stop"; line: string; state: "not run" | "failed" | "outcome unknown"; rows?: ReadBackRow[]; write?: RecordWrite };
 
 type Read = { kind: "read"; read: RatingRead } | { kind: "gone" } | { kind: "failed" };
 
@@ -153,7 +154,7 @@ async function writeRating(api: ApiClient, record: RatingRecord): Promise<Rating
   const newer = await newerSameKey(api, record);
   if (newer === undefined) return { kind: "stop", line: RATING_STEP_TEXT.listFailed(ratingId), state: "not run" };
   const written = newer.find((read) => isPlanned(read, record));
-  if (written) return { kind: "stop", line: RATING_STEP_TEXT.writtenOldLive(ratingId, written.ratingId), state: "failed" };
+  if (written) return { kind: "stop", line: RATING_STEP_TEXT.writtenOldLive(ratingId, written.ratingId), state: "failed", write: "differs" };
   if (newer.length > 0) return { kind: "stop", line: RATING_STEP_TEXT.otherLive(ratingId, newer[0].ratingId), state: "not run" };
 
   let sent: Awaited<ReturnType<typeof createRating>>;
@@ -182,7 +183,7 @@ async function writeRating(api: ApiClient, record: RatingRecord): Promise<Rating
   }
 
   const old = await readRating(api, ratingId);
-  if (old.kind === "read") return { kind: "stop", line: RATING_STEP_TEXT.writtenOldLive(ratingId, newId), state: "failed" };
+  if (old.kind === "read") return { kind: "stop", line: RATING_STEP_TEXT.writtenOldLive(ratingId, newId), state: "failed", write: "differs" };
   if (old.kind === "failed") return { kind: "stop", line: RATING_STEP_TEXT.oldNotChecked(ratingId, newId), state: "outcome unknown" };
   return { kind: "written", line: RATING_STEP_TEXT.written(ratingId, newId) };
 }
@@ -190,9 +191,12 @@ async function writeRating(api: ApiClient, record: RatingRecord): Promise<Rating
 // Run the ratings step of the plan. The step runner gives "not run" when nothing was written, "failed" when Core refused
 // a rating, a rating does not read back, or an old rating is still live, and "outcome unknown" when Assist cannot tell
 // if Core wrote a rating.
-export async function ratingStep({ api, step }: { api: ApiClient; step: WriteStep }): Promise<StepOutcome> {
+// The step can come from the plan in memory or from the stored plan (slice 15 Task 12). Both hold the same rating
+// records. The outcome gives what the step did to each rating.
+export async function ratingStep({ api, step }: { api: ApiClient; step: WriteStep | StoredWriteStep }): Promise<StepOutcome> {
   const records = step.records.filter((record): record is RatingRecord => record.kind === "rating");
   const lines: string[] = [];
+  const results: RecordResult[] = [];
   let written = 0;
   for (const [index, record] of records.entries()) {
     const result = await writeRating(api, record);
@@ -200,13 +204,15 @@ export async function ratingStep({ api, step }: { api: ApiClient; step: WriteSte
       // A rating that an earlier run wrote counts as written, so that a later stop does not read as "nothing written".
       if (result.kind === "written" || result.written) written += 1;
       lines.push(result.line);
+      results.push({ id: record.ratingId, write: result.kind === "written" ? "written" : "new names" });
       continue;
     }
     lines.push(result.line, ...records.slice(index + 1).map((item) => RATING_STEP_TEXT.notWritten(item.ratingId)));
+    results.push({ id: record.ratingId, write: stopWrite(result) }, ...records.slice(index + 1).map((item): RecordResult => ({ id: item.ratingId, write: "not written" })));
     const message = [RATING_STEP_TEXT.stopped, ...lines].join("\n");
-    if (result.rows) return { state: "failed", message, check: "differs", readBack: result.rows };
+    if (result.rows) return { state: "failed", message, check: "differs", readBack: result.rows, records: results };
     // A stop before any write is "not run" only when no earlier rating was written.
-    return { state: result.state === "not run" && written > 0 ? "failed" : result.state, message };
+    return { state: result.state === "not run" && written > 0 ? "failed" : result.state, message, records: results };
   }
-  return { state: "done", message: [RATING_STEP_TEXT.done, ...lines].join("\n"), check: "matches" };
+  return { state: "done", message: [RATING_STEP_TEXT.done, ...lines].join("\n"), check: "matches", records: results };
 }

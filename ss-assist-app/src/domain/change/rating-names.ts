@@ -2,6 +2,7 @@ import { buildNameIndex } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
 import { systemIdNameMap } from "./rule-test-values";
 import { findSystemIdReferences, type OutsideReads, type RatingRecord, type SystemIdReference } from "./system-id-references";
+import { contentHash } from "./content-hash";
 
 // The ratings of a system id change, slice 15 Task 8. Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 8.
 // Contract: docs/core-contract-questions.md, question 28. RA is SchemeServe.RatingsApi. RS is RA/BLL/RatingsService.cs.
@@ -391,17 +392,7 @@ export function applyRatingChanges(body: RatingBody, changes: readonly RatingCha
 // A content hash of a rating, for the write plan: the step compares the rating that it reads with the plan. It uses
 // the fixed form of sameRatingContent. It is not a security hash.
 export function ratingContentHash(body: RatingBody): string {
-  const text = normal(body);
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    h1 = Math.imul(h1 ^ code, 2654435761);
-    h2 = Math.imul(h2 ^ code, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return `${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}-${text.length}`;
+  return contentHash(normal(body));
 }
 
 function caseKey(name: string): string {

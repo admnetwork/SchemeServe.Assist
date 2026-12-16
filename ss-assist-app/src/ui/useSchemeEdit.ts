@@ -18,7 +18,9 @@ import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } fr
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
 import { listIssues, OTHER_WORDS_ISSUE, OTHER_WORDS_UNREADABLE_ISSUE } from "./system-id-list-issues";
 import { readFlaggedEndorsements, readOutsidePlaces } from "./system-id-outside-read";
-import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn } from "./useConfirm";
+import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn, type StepRun } from "./useConfirm";
+import type { WriteRecorder } from "./useWriteResume";
+import { questionSetHash, storedWritePlan } from "../domain/change/write-plan-store";
 import { ruleStep } from "./rule-step";
 import { ratingStep } from "./rating-step";
 import { textStep } from "./text-step";
@@ -28,7 +30,7 @@ import type { ReadAgain } from "./useOpenScheme";
 // The scheme-edit loop. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Load and Act.
 // Load is the open of the Saved set. Act sends the request and the curated context to the Worker, which returns one
 // change. The browser parses no before or after value from model text: it applies the change to the base set, runs
-// the checks, and diffs. Nothing here writes to browser storage.
+// the checks, and diffs. Only the recorder of the write plan writes to browser storage (slice 15 Task 12).
 // Apply gives the step functions of a proposal to the step runner in useConfirm. Only the person's Confirm runs them.
 //
 // Changes in order (docs/specs/done/slice-2-scheme-edit-plan.md, Task 23). The reply can hold more than one change.
@@ -291,9 +293,11 @@ type SchemeEditOptions = {
   // of the run, from begin. The handler ends the run view: it opens the drop, or it shows the view from before the run
   // with a fixed reply.
   onNotSchemeEdit: (reason: NotSchemeEditReason, run: { token: number; sources: Source[]; method: Method }) => void;
+  // Slice 15 Task 12: keeps the write plan and the state of each step in browser storage (useWriteResume).
+  writes?: WriteRecorder;
 };
 
-export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBase, isOpenBase, replaceBase, retireBase, isRetired, freshBase, onNotSchemeEdit }: SchemeEditOptions) {
+export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBase, isOpenBase, replaceBase, retireBase, isRetired, freshBase, onNotSchemeEdit, writes }: SchemeEditOptions) {
   const [busy, setBusy] = useState(false);
   // The set that each proposal saved, for the tree. In memory only.
   const [savedSets, setSavedSets] = useState<ReadonlyMap<string, QuestionSet>>(() => new Map());
@@ -723,13 +727,45 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     [session],
   );
 
+  // Slice 15 Task 12: true when the scheme of the proposal has a write that did not finish and can continue. The person
+  // continues or dismisses it before a new write, so that Assist does not lose the steps that are not done.
+  const isBlockedByWrite = useCallback(
+    (id: string) => {
+      const save = pending.current.get(id);
+      return save !== undefined && writes !== undefined && writes.blocks(save.base.schemeId);
+    },
+    [writes],
+  );
+
   // The step functions of a proposal, in the order of its steps, and the cleanup of the run. Only the Confirm handler
   // calls this, once for each Confirm. Each Confirm has its own edit lock: step 1 takes it, and the cleanup releases it
-  // after the last step (plan Task 21).
+  // after the last step (plan Task 21). included tells which steps the person included, for the stored plan.
   const stepRuns = useCallback(
-    (id: string): { steps: StepFn[]; cleanup: RunCleanup } | undefined => {
+    (id: string, included: (n: number) => boolean = () => true): { steps: StepFn[]; cleanup: RunCleanup } | undefined => {
       const save = pending.current.get(id);
-      if (!save || !canConfirm(id)) return undefined;
+      if (!save || !canConfirm(id) || isBlockedByWrite(id)) return undefined;
+      // Slice 15 Task 12: a plan with a step outside the set goes to browser storage. Step 1 stores it before it runs,
+      // and each step stores its state before and after it runs. A plan with the set save and Publish only does not
+      // go to storage: it has no step to continue after a reload, as in slice 2.
+      const schemeId = save.base.schemeId;
+      const plan = save.writePlan;
+      const recorder = plan !== undefined && plan.steps.some((step) => step.n > 2) ? writes : undefined;
+      const recorded = (n: number, run: StepRun): StepRun => {
+        if (!recorder || !plan) return run;
+        return async () => {
+          if (n === 1) recorder.start(storedWritePlan(plan, session.identity.environment, included));
+          recorder.step(schemeId, n, "running");
+          let outcome: Awaited<ReturnType<StepRun>>;
+          try {
+            outcome = await run();
+          } catch (error) {
+            recorder.step(schemeId, n, "outcome unknown");
+            throw error;
+          }
+          recorder.step(schemeId, n, outcome.state, outcome.records);
+          return outcome;
+        };
+      };
       const lock = createEditLock(api, { schemeId: save.base.schemeId, userId: session.identity.userId });
       // What step 1 gave: the set that the save returned, and the base that it became. Step 2 compares the published
       // set with that set.
@@ -739,6 +775,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       let published: StepState | undefined;
       const onSaved = (set: QuestionSet, raw: unknown) => {
         savedSet = set;
+        recorder?.savedHash(schemeId, questionSetHash(set));
         const next = replaceBase(save.base, set, raw);
         savedBase = next;
         if (next) savedBases.current.set(id, next);
@@ -762,7 +799,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         {
           operation: "question-set.save",
           // An unclear save may still land at Core, so it retires the base. A throw is unclear too.
-          run: async () => {
+          run: recorded(1, async () => {
             const queue = queues.current.get(id);
             if (queue) queue.saving = true;
             try {
@@ -773,18 +810,18 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
               retireBase(save.base);
               throw error;
             }
-          },
+          }),
         },
         {
           operation: "question-set.publish",
           // The runner runs this step only when it is included and step 1 is "done". A publish with an unclear
           // result does not retire the base: see publishStep.
           // A risk group insurer change also reads the risk group records after the publish. No other change does.
-          run: async () => {
+          run: recorded(2, async () => {
             const outcome = await publishStep({ api, schemeId: save.base.schemeId, saved: savedSet, onPublished, insurerCheck: save.insurerCheck });
             published = outcome.state;
             return outcome;
-          },
+          }),
         },
         // Slice 15 Task 6: the steps of the write plan after Publish, in its order. Each one depends on step 1. A failure
         // stops the write, so a step does not run after a Publish that ran and is not "done". A Publish that the person
@@ -795,10 +832,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
           .map(
             (step): StepFn => ({
               operation: step.operation,
-              run: async () => {
+              run: recorded(step.n, async () => {
                 if (published !== undefined && published !== "done") return { state: "not run", message: RUNNER_TEXT.dependsOn(2) };
                 return step.operation === "rules.update" ? ruleStep({ api, step }) : ratingStep({ api, step });
-              },
+              }),
             }),
           ),
         // Slice 15 Task 9: the endorsement step and the email template step, after the steps above. The plan makes each
@@ -809,16 +846,16 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
           .map(
             (step): StepFn => ({
               operation: step.operation,
-              run: async () => {
+              run: recorded(step.n, async () => {
                 if (published !== undefined && published !== "done") return { state: "not run", message: RUNNER_TEXT.dependsOn(2) };
                 return textStep({ api, step });
-              },
+              }),
             }),
           ),
       ];
       return { steps, cleanup: lock.release };
     },
-    [api, session, canConfirm, replaceBase, isOpenBase, retireBase],
+    [api, session, canConfirm, isBlockedByWrite, writes, replaceBase, isOpenBase, retireBase],
   );
 
   // After the last save of a request, read the Saved set from Core again (plan Task 8 of slice 2a). The context pane of
@@ -943,5 +980,5 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     [isOpenBase],
   );
 
-  return { busy, send, canConfirm, isCurrent, isRetired: isRetiredProposal, stepRuns, afterRun, savedSets, savedReads };
+  return { busy, send, canConfirm, isCurrent, isRetired: isRetiredProposal, isBlockedByWrite, stepRuns, afterRun, savedSets, savedReads };
 }

@@ -72,6 +72,10 @@ import { useConfirm } from "./useConfirm";
 import { useLoop, type OpenSchemeRef } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
 import { useSchemeEdit } from "./useSchemeEdit";
+import { useWriteResume } from "./useWriteResume";
+import { WriteResume } from "./WriteResume";
+import { WRITE_RESUME_TEXT } from "./write-resume";
+import { writeFinished } from "../domain/change/write-plan-store";
 import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
 import { Workspace, type PanelStorage } from "./Workspace";
 
@@ -117,7 +121,21 @@ function joinContext(a: FindReads, b: FindReads): FindReads {
 export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width, storage }: LoopWorkspaceProps) {
   const loop = useLoop({ session, fetch, onSessionEnded });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
+  // Browser storage of the import and of the write plan: the import map, the kept choices of the mapping review, and
+  // the stored write plan of a scheme edit. Ids, names, hashes, and scheme configuration only.
+  const mapStorage = useMemo(() => {
+    if (storage !== undefined) return storage;
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  }, [storage]);
+  // The stored write plan of the open scheme (slice 15 Task 12). After a failure or a reload, it shows what Assist wrote
+  // and what it did not write, and the person can continue the write.
+  const resume = useWriteResume({ session, fetch, storage: mapStorage, schemeId: scheme.subject?.schemeId });
   const edit = useSchemeEdit({
+    writes: resume.recorder,
     session,
     fetch,
     loop,
@@ -219,16 +237,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only on dev, labs, and
   // beta, with no scheme open.
   const importer = useImport();
-  // Browser storage of the import: the import map, and the kept choices of the mapping review. Ids, names, and scheme
-  // configuration only.
-  const mapStorage = useMemo(() => {
-    if (storage !== undefined) return storage;
-    try {
-      return window.localStorage;
-    } catch {
-      return null;
-    }
-  }, [storage]);
   // The mapping review of the loaded bundle (slice 7 Task 7). It reads the target with GET only. The mappings and the
   // choices hold ids and names. Slice 2a Task 13: the choices and the edits stay in browser storage until the import
   // closes or completes.
@@ -967,7 +975,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     // Only the Confirm button runs the steps. The step functions are made when the person selects it.
     const onConfirm = edit.canConfirm(proposalId)
       ? () => {
-          const runs = edit.stepRuns(proposalId);
+          const included = (n: number) => {
+            const step = shownProposal.change.steps.find((item) => item.n === n);
+            return step === undefined || isStepIncluded(step, leftOut, shown.plain);
+          };
+          const runs = edit.stepRuns(proposalId, included);
           if (!runs) return;
           // After the run, the next change of the request shows, or the conversation says why it does not.
           // A publish step that the change requires runs whatever the include control holds.
@@ -986,7 +998,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           ? SAVE_TEXT.reload
           : !edit.isCurrent(proposalId)
             ? SAVE_TEXT.olderBase
-            : undefined;
+            : edit.isBlockedByWrite(proposalId) || resume.continuing
+              ? WRITE_RESUME_TEXT.blocked
+              : undefined;
     // The read-back rows name a field by its path. The set of the proposal gives each page title and question text.
     const labelSet = questionSet;
     const fieldLabel = labelSet ? (field: string) => readBackFieldLabel(field, labelSet) : undefined;
@@ -1022,6 +1036,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       />
     );
   }
+
+  // The write of the open scheme that did not finish. It hides while a Confirm run goes, because the run records its steps.
+  const resumeEntry = resume.entry;
+  const resumePanel =
+    resumeEntry && !confirmer.running ? (
+      <WriteResume
+        entry={resumeEntry}
+        messages={resume.messages}
+        continuing={resume.continuing}
+        off={readOnly}
+        onContinue={() => {
+          void resume.continueRun().then((plan) => {
+            if (plan && writeFinished(plan)) loop.say("assist", WRITE_RESUME_TEXT.finished);
+          });
+        }}
+        onDismiss={resume.dismiss}
+      />
+    ) : null;
 
   return (
     <>
@@ -1084,7 +1116,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           </SourceReaderProvider>
         }
         contextRail={contextRail}
-        proposal={<div ref={panel}>{proposal}</div>}
+        proposal={
+          <div ref={panel}>
+            {resumePanel}
+            {proposal}
+          </div>
+        }
       />
     </>
   );

@@ -1793,3 +1793,33 @@ button.session-chip:focus-visible {
   background: var(--blocked-surface);
   color: var(--muted);
 }
+
+/* Slice 15 Task 12: a write of the open scheme that did not finish. */
+.write-resume {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.write-resume h3,
+.write-resume p {
+  margin: 0;
+}
+
+.write-resume__steps {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.write-resume__message {
+  white-space: pre-line;
+}
+
+.write-resume__actions {
+  display: flex;
+  gap: 8px;
+}

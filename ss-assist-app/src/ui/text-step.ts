@@ -3,9 +3,11 @@ import { coreMessage } from "../client/core-message";
 import { getEmailTemplate, patchEmailTemplateTokens } from "../client/email-templates";
 import { getEndorsement, patchEndorsementTokens } from "../client/library";
 import type { TextPatchOp } from "../client/text-patch";
-import type { TextFieldEdit, TextPlace } from "../domain/change/text-tokens";
-import { textFieldKey, type WriteStep } from "../domain/change/write-steps";
+import type { TextPlace } from "../domain/change/text-tokens";
+import { contentHash } from "../domain/change/content-hash";
+import { applyTokenEdits, storedWriteStep, textFieldKey, type HashedTextField, type RecordResult, type StoredWriteStep, type WriteStep } from "../domain/change/write-steps";
 import type { ReadBackRow } from "../domain/proposal";
+import { stopWrite } from "./step-records";
 import type { StepOutcome } from "./useConfirm";
 
 // The endorsement step and the email template step of a scheme edit, slice 15 Task 9. Plan:
@@ -13,17 +15,21 @@ import type { StepOutcome } from "./useConfirm";
 // after the set save. It has the shape of the rules step (rule-step.ts).
 // For each record of the step, one at a time:
 // 1. Read the record with GET /endorsements/{id} or GET /emails/templates/{id}.
-// 2. Compare each field of the plan with the record. A field that has the new text already is skipped. A field that is
-//    not the text of the proposal stops the step, and Assist writes nothing to that record. Assist does not write a
-//    default email template of SchemeServe, because Core makes a new template for it (client/email-templates.ts).
-// 3. Send one PATCH with a test of the text before and a replace with the new text, for each changed field. When the
-//    record changed after the read, the test fails, and Core writes nothing.
+// 2. Compare each field of the plan with the record, by a content hash (slice 15 Task 12). A field with the hash after
+//    has the new text already, and is skipped. A field without the hash before is not the text of the proposal. It
+//    stops the step, and Assist writes nothing to that record. Assist applies the token edits to the text that it read,
+//    and the result must have the hash after. Assist does not write a default email template of SchemeServe, because
+//    Core makes a new template for it (client/email-templates.ts).
+// 3. Send one PATCH with a test of the text that it read and a replace with the new text, for each changed field. When
+//    the record changed after the read, the test fails, and Core writes nothing.
 // 4. Read the record again. Each field of the plan must have the new text, and each other field must stay as the first
 //    read gave it.
 // A failure stops the step. The message says which records Assist wrote and which it did not write. Nothing here sends
 // a PATCH twice.
 
-type TextRecord = { recordId: number; fields: TextFieldEdit[] };
+// The step works on the stored form of the plan: a hash of each field before and after, and the token edits. A step of
+// the plan in memory gets the same form, so one path serves the first run and a continue after a reload.
+type TextRecord = { recordId: number; fields: HashedTextField[] };
 
 const PLACE = {
   endorsements: {
@@ -75,7 +81,7 @@ export const TEXT_STEP_TEXT = {
 } as const;
 
 // What occurred to one record, as in the rules step.
-type RecordResult =
+type RecordOutcome =
   | { kind: "written" }
   | { kind: "skipped" }
   | { kind: "stop"; line: string; state: "not run" | "failed" | "outcome unknown"; rows?: ReadBackRow[] };
@@ -89,7 +95,7 @@ async function readRecord(api: ApiClient, place: TextPlace, id: number): Promise
   }
 }
 
-function patchFailure(place: TextPlace, id: number, result: Exclude<ErrorTextResult<unknown>, { ok: true }>): RecordResult {
+function patchFailure(place: TextPlace, id: number, result: Exclude<ErrorTextResult<unknown>, { ok: true }>): RecordOutcome {
   if (NOT_SENT_FAILURES.has(result.kind)) return { kind: "stop", line: TEXT_STEP_TEXT.notSent(place, id), state: "not run" };
   if (result.kind === "http" && result.status !== undefined && result.status >= 400 && result.status < 500) {
     const message = "body" in result ? coreMessage(result.body) : null;
@@ -98,7 +104,7 @@ function patchFailure(place: TextPlace, id: number, result: Exclude<ErrorTextRes
   return { kind: "stop", line: TEXT_STEP_TEXT.unknown(place, id), state: "outcome unknown" };
 }
 
-async function writeRecord(api: ApiClient, place: TextPlace, record: TextRecord): Promise<RecordResult> {
+async function writeRecord(api: ApiClient, place: TextPlace, record: TextRecord): Promise<RecordOutcome> {
   const { recordId: id } = record;
   const first = await readRecord(api, place, id);
   if (first === undefined) return { kind: "stop", line: TEXT_STEP_TEXT.readFailed(place, id), state: "not run" };
@@ -106,11 +112,18 @@ async function writeRecord(api: ApiClient, place: TextPlace, record: TextRecord)
     return { kind: "stop", line: TEXT_STEP_TEXT.systemTemplate(id), state: "not run" };
   }
   const ops: TextPatchOp[] = [];
-  for (const { field, before, after } of record.fields) {
+  // The new text of each field that the step writes.
+  const planned = new Map<string, string>();
+  for (const { field, beforeHash, afterHash, tokens } of record.fields) {
     const current = first[field];
-    if (current === after) continue;
-    if (current !== before) return { kind: "stop", line: TEXT_STEP_TEXT.changed(place, id), state: "not run" };
-    ops.push({ op: "test", path: `/${field}`, value: before }, { op: "replace", path: `/${field}`, value: after });
+    if (typeof current !== "string") return { kind: "stop", line: TEXT_STEP_TEXT.changed(place, id), state: "not run" };
+    const hash = contentHash(current);
+    if (hash === afterHash) continue;
+    if (hash !== beforeHash) return { kind: "stop", line: TEXT_STEP_TEXT.changed(place, id), state: "not run" };
+    const after = applyTokenEdits(current, tokens);
+    if (after === undefined || contentHash(after) !== afterHash) return { kind: "stop", line: TEXT_STEP_TEXT.changed(place, id), state: "not run" };
+    planned.set(field, after);
+    ops.push({ op: "test", path: `/${field}`, value: current }, { op: "replace", path: `/${field}`, value: after });
   }
   if (ops.length === 0) return { kind: "skipped" };
 
@@ -125,11 +138,11 @@ async function writeRecord(api: ApiClient, place: TextPlace, record: TextRecord)
   const back = await readRecord(api, place, id);
   if (back === undefined) return { kind: "stop", line: TEXT_STEP_TEXT.readBackFailed(place, id), state: "outcome unknown" };
   const rows: ReadBackRow[] = [];
-  const planned = new Map(record.fields.map((field) => [field.field as string, field.after]));
   for (const [field, after] of planned) {
     if (back[field] !== after) rows.push({ field: textFieldKey(place, id, field), intended: after, readBack: back[field], matches: false });
   }
-  // Each other field of the record must stay as the first read gave it.
+  // Each other field of the record must stay as the first read gave it. A field of the plan that had the new text
+  // already must keep it too.
   for (const field of PLACE[place].others) {
     if (planned.has(field)) continue;
     if (JSON.stringify(back[field]) !== JSON.stringify(first[field])) rows.push({ field: textFieldKey(place, id, field), intended: first[field], readBack: back[field], matches: false });
@@ -139,7 +152,8 @@ async function writeRecord(api: ApiClient, place: TextPlace, record: TextRecord)
 }
 
 // The records of the step, with the place of the step.
-function recordsOf(step: WriteStep): { place: TextPlace; records: TextRecord[] } {
+function recordsOf(given: WriteStep | StoredWriteStep): { place: TextPlace; records: TextRecord[] } {
+  const step = storedWriteStep(given);
   if (step.operation === "endorsements.update") {
     return { place: "endorsements", records: step.records.flatMap((record) => (record.kind === "endorsement" ? [{ recordId: record.endorsementLibId, fields: record.fields }] : [])) };
   }
@@ -149,26 +163,31 @@ function recordsOf(step: WriteStep): { place: TextPlace; records: TextRecord[] }
 // Run the endorsement step or the email template step of the plan. The states are those of the rules step: "not run"
 // when nothing was written, "failed" when Core refused a change or a record does not read back, and "outcome unknown"
 // when Assist cannot tell if Core changed a record.
-export async function textStep({ api, step }: { api: ApiClient; step: WriteStep }): Promise<StepOutcome> {
+// The outcome gives what the step did to each record.
+export async function textStep({ api, step }: { api: ApiClient; step: WriteStep | StoredWriteStep }): Promise<StepOutcome> {
   const { place, records } = recordsOf(step);
   const lines: string[] = [];
+  const results: RecordResult[] = [];
   let written = 0;
   for (const [index, record] of records.entries()) {
     const result = await writeRecord(api, place, record);
     if (result.kind === "written") {
       written += 1;
       lines.push(TEXT_STEP_TEXT.written(place, record.recordId));
+      results.push({ id: record.recordId, write: "written" });
       continue;
     }
     if (result.kind === "skipped") {
       lines.push(TEXT_STEP_TEXT.skipped(place, record.recordId));
+      results.push({ id: record.recordId, write: "new names" });
       continue;
     }
     lines.push(result.line, ...records.slice(index + 1).map((item) => TEXT_STEP_TEXT.notWritten(place, item.recordId)));
+    results.push({ id: record.recordId, write: stopWrite(result) }, ...records.slice(index + 1).map((item): RecordResult => ({ id: item.recordId, write: "not written" })));
     const message = [TEXT_STEP_TEXT.stopped(place), ...lines].join("\n");
-    if (result.rows) return { state: "failed", message, check: "differs", readBack: result.rows };
+    if (result.rows) return { state: "failed", message, check: "differs", readBack: result.rows, records: results };
     // A stop before any write is "not run" only when no earlier record was written.
-    return { state: result.state === "not run" && written > 0 ? "failed" : result.state, message };
+    return { state: result.state === "not run" && written > 0 ? "failed" : result.state, message, records: results };
   }
-  return { state: "done", message: [TEXT_STEP_TEXT.done(place), ...lines].join("\n"), check: "matches" };
+  return { state: "done", message: [TEXT_STEP_TEXT.done(place), ...lines].join("\n"), check: "matches", records: results };
 }

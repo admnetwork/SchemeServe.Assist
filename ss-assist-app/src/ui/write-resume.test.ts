@@ -107,7 +107,7 @@ function core(options: { failOnce?: Kind } = {}) {
       }
       return failNow("rules") ? json(500, {}) : json(200, structuredClone(state.rule));
     }
-    if (pathname === "/ratings" && method === "GET") {
+    if (pathname === "/ratings/" && method === "GET") {
       const ids = [...state.ratings.keys()].map((ratingId) => ({ ratingId }));
       return json(200, { skip: 0, size: 100, totalItemCount: 1, items: [{ schemeId: SCHEME, recordTypes: { FirstPremium: { main: ids, riskGroups: {} } } }] });
     }

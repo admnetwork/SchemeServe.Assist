@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Operation, Proposal, ReadBackRow, Step, StepResult, StepState } from "../domain/proposal";
+import type { RecordResult } from "../domain/change/write-steps";
 import { validateProposal } from "../domain/validate-proposal";
 
 // The step runner of Apply. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, "Architecture decisions".
@@ -27,6 +28,9 @@ export type StepOutcome = {
   readBack?: ReadBackRow[];
   // True when the person must load the scheme again before a new request.
   loadAgain?: boolean;
+  // What the step did to each of its records (slice 15 Task 12). The stored write plan keeps them. The runner ignores
+  // them.
+  records?: RecordResult[];
 };
 
 export type StepRun = () => Promise<StepOutcome>;

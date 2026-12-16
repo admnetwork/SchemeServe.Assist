@@ -1,10 +1,11 @@
 import { NOT_SENT_FAILURES, type ApiClient, type ErrorTextResult } from "../client/api";
 import { coreMessage } from "../client/core-message";
 import { getRule, patchRuleTestValues, type RuleTestValuePatchOp } from "../client/rules";
-import { ruleTestValueKey, type WriteRecord, type WriteStep } from "../domain/change/write-steps";
+import { ruleTestValueKey, type RecordResult, type StoredWriteStep, type WriteRecord, type WriteStep } from "../domain/change/write-steps";
 import type { ReadBackRow } from "../domain/proposal";
 import { parseRules } from "../domain/rules/parse";
 import type { Rule } from "../domain/rules/types";
+import { stopWrite } from "./step-records";
 import type { StepOutcome } from "./useConfirm";
 
 // The rules step of a scheme edit, slice 15 Task 6. Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 6.
@@ -138,26 +139,32 @@ async function writeRule(api: ApiClient, record: RuleRecord): Promise<RuleResult
 
 // Run the rules step of the plan. The step runner gives "not run" when nothing was written, "failed" when Core refused a
 // change or a rule does not read back, and "outcome unknown" when Assist cannot tell if Core changed a rule.
-export async function ruleStep({ api, step }: { api: ApiClient; step: WriteStep }): Promise<StepOutcome> {
+// The step can come from the plan in memory or from the stored plan (slice 15 Task 12). Both hold the same rule records.
+// The outcome gives what the step did to each rule.
+export async function ruleStep({ api, step }: { api: ApiClient; step: WriteStep | StoredWriteStep }): Promise<StepOutcome> {
   const records = step.records.filter((record): record is RuleRecord => record.kind === "rule");
   const lines: string[] = [];
+  const results: RecordResult[] = [];
   let written = 0;
   for (const [index, record] of records.entries()) {
     const result = await writeRule(api, record);
     if (result.kind === "written") {
       written += 1;
       lines.push(RULE_STEP_TEXT.written(record.ruleId));
+      results.push({ id: record.ruleId, write: "written" });
       continue;
     }
     if (result.kind === "skipped") {
       lines.push(RULE_STEP_TEXT.skipped(record.ruleId));
+      results.push({ id: record.ruleId, write: "new names" });
       continue;
     }
     lines.push(result.line, ...records.slice(index + 1).map((item) => RULE_STEP_TEXT.notWritten(item.ruleId)));
+    results.push({ id: record.ruleId, write: stopWrite(result) }, ...records.slice(index + 1).map((item): RecordResult => ({ id: item.ruleId, write: "not written" })));
     const message = [RULE_STEP_TEXT.stopped, ...lines].join("\n");
-    if (result.rows) return { state: "failed", message, check: "differs", readBack: result.rows };
+    if (result.rows) return { state: "failed", message, check: "differs", readBack: result.rows, records: results };
     // A stop before any write is "not run" only when no earlier rule was written.
-    return { state: result.state === "not run" && written > 0 ? "failed" : result.state, message };
+    return { state: result.state === "not run" && written > 0 ? "failed" : result.state, message, records: results };
   }
-  return { state: "done", message: [RULE_STEP_TEXT.done, ...lines].join("\n"), check: "matches" };
+  return { state: "done", message: [RULE_STEP_TEXT.done, ...lines].join("\n"), check: "matches", records: results };
 }
