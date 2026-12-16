@@ -103,8 +103,8 @@ describe("a request with only system id items", () => {
   it("shows a blocking issue for an item whose old text is not in the system id", async () => {
     const page = await startAndOpen();
     send("ShopName - Shop => Store ShopType - Kind => Sort");
-    expect(await proposalPanel().findByText("The system id ShopType does not contain Kind. Assist compares the text with case.")).toBeTruthy();
-    expect(proposalPanel().getByText("Assist cannot read item 2 of the list")).toBeTruthy();
+    expect(await proposalPanel().findByText("The system id ShopType does not contain Kind. Upper and lower case must match.")).toBeTruthy();
+    expect(proposalPanel().getByText("Item 2 of the list cannot change the system id")).toBeTruthy();
     expect(page.act.calls).toBe(0);
   });
 

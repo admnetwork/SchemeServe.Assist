@@ -7,11 +7,12 @@ import { isListOnly, readSystemIdList } from "./system-id-list";
 // Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 4. All names are synthetic.
 
 // Page 1: the Text questions HomeAdress and PostCde, and a MultiPage Premises with the columns FloorAera and Bilding.
-// Page 2: the Text questions VehicelMake and NoNoNumber.
+// Page 2: the Text questions VehicelMake and NoNoNumber, and a DvlaLookup Car with its part names, such as
+// Car_Registration.
 function listSet(): QuestionSet {
   return setWithPages(
     [question("HomeAdress", "Text"), question("PostCde", "Text"), question("Premises", "MultiPage", [column("FloorAera", "Text"), column("Bilding", "Text")])],
-    [question("VehicelMake", "Text"), question("NoNoNumber", "Text")],
+    [question("VehicelMake", "Text"), question("NoNoNumber", "Text"), question("Car", "DvlaLookup")],
   );
 }
 
@@ -84,6 +85,29 @@ describe("readSystemIdList, the items that do not give a change", () => {
     expect(list.changes).toEqual([]);
   });
 
+  it("blocks an item whose old text equals its new text but is not in the system id", () => {
+    const list = readSystemIdList("PostCde - Cod => Cod", listSet());
+    expect(list.problems).toEqual([{ kind: "system-id-list-old-missing", item: 1, systemId: "PostCde", old: "Cod" }]);
+    expect(list.notes).toEqual([]);
+  });
+
+  it("blocks an item whose new system id has a character that is not a letter, a digit, or an underscore", () => {
+    const list = readSystemIdList("PostCde - Cde => Co-de", listSet());
+    expect(list.problems).toEqual([{ kind: "system-id-list-bad-character", item: 1, systemId: "PostCde", newSystemId: "PostCo-de" }]);
+    expect(list.changes).toEqual([]);
+  });
+
+  it("blocks a column item whose new system id has a character that is not allowed", () => {
+    const list = readSystemIdList("Premises_FloorAera - Aera => Ar.ea", listSet());
+    expect(list.problems).toEqual([{ kind: "system-id-list-bad-character", item: 1, systemId: "Premises_FloorAera", newSystemId: "Premises_FloorAr.ea" }]);
+  });
+
+  it("blocks an item on a part name that SchemeServe makes, and names the system id that it comes from", () => {
+    const list = readSystemIdList("Car_Registration - Registration => Plate", listSet());
+    expect(list.problems).toEqual([{ kind: "system-id-list-generated", item: 1, systemId: "Car_Registration", owner: "Car" }]);
+    expect(list.changes).toEqual([]);
+  });
+
   it("gives a note and no change for an item whose old text equals its new text", () => {
     const list = readSystemIdList("PostCde - Cde => Cde HomeAdress - Adress => Address", listSet());
     expect(list.notes).toEqual([{ kind: "system-id-list-same", item: 1, systemId: "PostCde", old: "Cde" }]);
@@ -95,6 +119,47 @@ describe("readSystemIdList, the items that do not give a change", () => {
     const list = readSystemIdList("Premises_FloorAera - Premises => Site", listSet());
     expect(list.problems).toEqual([{ kind: "system-id-list-old-in-question", item: 1, systemId: "Premises_FloorAera", old: "Premises", question: "Premises" }]);
     expect(list.changes).toEqual([]);
+  });
+});
+
+describe("readSystemIdList, the forms of an item", () => {
+  it("does not put a full stop at the end of an item into the new system id", () => {
+    const list = readSystemIdList("PostCde - Cde => Code.", listSet());
+    expect(list.changes).toEqual([{ op: "change-system-id", formName: "PostCde", newName: "PostCode" }]);
+    expect(isListOnly(list)).toBe(true);
+  });
+
+  it("does not put a full stop at the end of an item on one line into the new system id", () => {
+    const list = readSystemIdList("PostCde - Cde => Code. HomeAdress - Adress => Address.", listSet());
+    expect(list.changes).toEqual([
+      { op: "change-system-id", formName: "PostCde", newName: "PostCode" },
+      { op: "change-system-id", formName: "HomeAdress", newName: "HomeAddress" },
+    ]);
+  });
+
+  it.each(["->", "→", "=>"])("reads the arrow %s", (arrow) => {
+    const list = readSystemIdList(`PostCde - Cde ${arrow} Code`, listSet());
+    expect(list.changes).toEqual([{ op: "change-system-id", formName: "PostCde", newName: "PostCode" }]);
+  });
+
+  it.each(["-", "–", "—"])("reads the dash %s", (dash) => {
+    const list = readSystemIdList(`PostCde ${dash} Cde => Code`, listSet());
+    expect(list.changes).toEqual([{ op: "change-system-id", formName: "PostCde", newName: "PostCode" }]);
+  });
+
+  it("removes the backticks around the names", () => {
+    const list = readSystemIdList("`Premises_FloorAera` - `Aera` => `Area`", listSet());
+    expect(list.changes).toEqual([{ op: "change-system-id", formName: "Premises", column: "FloorAera", newName: "FloorArea" }]);
+    expect(isListOnly(list)).toBe(true);
+  });
+
+  it("reads items with numbered list marks, on separate lines and on one line", () => {
+    const lines = readSystemIdList("1. PostCde - Cde => Code\n2) HomeAdress - Adress => Address", listSet());
+    expect(lines.changes).toHaveLength(2);
+    expect(isListOnly(lines)).toBe(true);
+    const oneLine = readSystemIdList("1. PostCde - Cde => Code 2. HomeAdress - Adress => Address", listSet());
+    expect(oneLine.changes).toHaveLength(2);
+    expect(isListOnly(oneLine)).toBe(true);
   });
 });
 
