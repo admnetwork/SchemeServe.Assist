@@ -3,7 +3,7 @@ import { column, question, setWithPages } from "../../../test/question-set-build
 import { buildNameIndex } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
 import { applyChange } from "./apply";
-import { checkOneChange, checkSystemIdChanges, type ChangeSystemId, type OneChange } from "./one-change";
+import { checkOneChange, type ChangeSystemId, type OneChange } from "./one-change";
 
 // The op change-system-id and its checks. Spec: docs/specs/doing/slice-15-system-id-change.md, "Checks before the
 // proposal is ready". Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 1.
@@ -43,11 +43,19 @@ describe("change-system-id, the system id to change", () => {
   });
 
   it("blocks a change of a question that the set does not have", () => {
-    expect(problems(change("Missing", "Charlie"))).toEqual([{ kind: "question-not-found", formName: "Missing" }]);
+    expect(problems(change("Missing", "Charlie"))).toEqual([{ kind: "system-id-not-found", systemId: "Missing" }]);
   });
 
   it("blocks a change of a column that the question does not have", () => {
-    expect(problems(change("Premises", "Location", "Missing"))).toEqual([{ kind: "column-not-found", formName: "Premises", column: "Missing" }]);
+    expect(problems(change("Premises", "Location", "Missing"))).toEqual([{ kind: "system-id-not-found", systemId: "Premises_Missing" }]);
+  });
+
+  it("blocks a change to the same system id", () => {
+    expect(problems(change("Alpha", "Alpha"))).toEqual([{ kind: "system-id-unchanged", systemId: "Alpha" }]);
+  });
+
+  it("blocks a change of a column to the same system id", () => {
+    expect(problems(change("Premises", "Address", "Address"))).toEqual([{ kind: "system-id-unchanged", systemId: "Premises_Address" }]);
   });
 
   it("blocks an empty new system id", () => {
@@ -70,7 +78,7 @@ describe("change-system-id, the new system id", () => {
   });
 
   it("blocks a name that another question has", () => {
-    expect(problems(change("Alpha", "Bravo"))).toContainEqual({ kind: "system-id-exists", systemId: "Alpha", newName: "Bravo", existing: "Bravo" });
+    expect(problems(change("Alpha", "Bravo"))).toContainEqual({ kind: "system-id-exists", systemId: "Alpha", newName: "Bravo" });
   });
 
   it("blocks a name that a column of the set has", () => {
@@ -86,7 +94,6 @@ describe("change-system-id, the new system id", () => {
       kind: "system-id-exists",
       systemId: "Premises_Address",
       newName: "Premises_Floor",
-      existing: "Premises_Floor",
     });
   });
 
@@ -106,40 +113,25 @@ describe("change-system-id, the new system id", () => {
 
 describe("change-system-id, IPT and PolicyFee", () => {
   it.each(["IPT", "PolicyFee"])("blocks a change of %s", (name) => {
-    expect(problems(change(name, `${name}Renamed`))).toContainEqual({ kind: "system-id-calculation-name", systemId: name });
+    expect(problems(change(name, `${name}Renamed`))).toContainEqual({ kind: "system-id-calculation-change", systemId: name });
   });
 
   it.each(["IPT", "PolicyFee"])("blocks a change that gives the name %s to another question", (name) => {
-    expect(problems(change("Alpha", name))).toContainEqual({ kind: "system-id-calculation-name", systemId: name });
+    expect(problems(change("Alpha", name))).toContainEqual({ kind: "system-id-calculation-target", systemId: "Alpha", newName: name });
+  });
+
+  it.each(["ipt", "POLICYFEE"])("blocks a change to %s, because the match ignores case", (name) => {
+    expect(problems(change("Alpha", name))).toContainEqual({ kind: "system-id-calculation-target", systemId: "Alpha", newName: name });
+  });
+
+  it("blocks a change of a question whose name differs only in case from PolicyFee", () => {
+    const set = setWithPages([question("policyfee", "Text")]);
+    expect(problems(change("policyfee", "Charge"), set)).toContainEqual({ kind: "system-id-calculation-change", systemId: "policyfee" });
   });
 
   it("blocks a change that gives the name IPT to a question when the set has no IPT question", () => {
     const set = setWithPages([question("Alpha", "Text")]);
-    expect(problems(change("Alpha", "IPT"), set).map((problem) => problem.kind)).toContain("system-id-calculation-name");
-  });
-});
-
-describe("checkSystemIdChanges, the changes of one request", () => {
-  it("gives no problem for changes to different names", () => {
-    expect(checkSystemIdChanges([change("Alpha", "Charlie"), change("Bravo", "Delta"), change("Premises", "Location", "Address")])).toEqual([]);
-  });
-
-  it("blocks two changes to the same new name", () => {
-    expect(checkSystemIdChanges([change("Alpha", "Charlie"), change("Bravo", "Charlie")])).toEqual([{ kind: "system-id-new-name-repeated", newName: "Charlie" }]);
-  });
-
-  it("blocks two changes to new names that differ only in case", () => {
-    expect(checkSystemIdChanges([change("Alpha", "Charlie"), change("Bravo", "CHARLIE")])).toEqual([{ kind: "system-id-new-name-repeated", newName: "CHARLIE" }]);
-  });
-
-  it("compares the full system id of a column change", () => {
-    expect(checkSystemIdChanges([change("Alpha", "Premises_Location"), change("Premises", "Location", "Address")])).toEqual([
-      { kind: "system-id-new-name-repeated", newName: "Premises_Location" },
-    ]);
-  });
-
-  it("ignores the changes of other ops", () => {
-    expect(checkSystemIdChanges([{ op: "remove-question", formName: "Alpha" }, change("Bravo", "Alpha")])).toEqual([]);
+    expect(problems(change("Alpha", "IPT"), set).map((problem) => problem.kind)).toContain("system-id-calculation-target");
   });
 });
 

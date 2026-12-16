@@ -62,18 +62,44 @@ describe("problemText: update-column", () => {
 // All names are synthetic.
 describe("problemText: change-system-id", () => {
   it.each([
+    { kind: "system-id-not-found", systemId: "Alpha" },
+    { kind: "system-id-unchanged", systemId: "Alpha" },
     { kind: "system-id-empty", systemId: "Alpha" },
     { kind: "system-id-has-whitespace", systemId: "Alpha", newName: "Al pha" },
     { kind: "system-id-reserved", systemId: "Alpha", newName: "Notes" },
-    { kind: "system-id-exists", systemId: "Alpha", newName: "Bravo", existing: "Bravo" },
+    { kind: "system-id-exists", systemId: "Alpha", newName: "Bravo" },
     { kind: "system-id-case-only", systemId: "Alpha", newName: "BRAVO", existing: "Bravo" },
-    { kind: "system-id-calculation-name", systemId: "IPT" },
-    { kind: "system-id-new-name-repeated", newName: "Charlie" },
+    { kind: "system-id-calculation-change", systemId: "IPT" },
+    { kind: "system-id-calculation-target", systemId: "Alpha", newName: "IPT" },
     { kind: "system-id-apply-not-ready", systemId: "Alpha" },
   ] as const)("says system id, not form name, for $kind", (problem) => {
     const text = problemText(problem);
     expect(text).toContain("system id");
     expect(text).not.toContain("form name");
+  });
+
+  it("names the system id that the set does not have", () => {
+    expect(problemText({ kind: "system-id-not-found", systemId: "Premises_Missing" })).toBe("The question set has no system id Premises_Missing.");
+  });
+
+  it("says that a change to the same system id changes nothing", () => {
+    expect(problemText({ kind: "system-id-unchanged", systemId: "Alpha" })).toBe("The system id Alpha is already Alpha. Nothing changes.");
+  });
+
+  it("says has a space for a name with white space", () => {
+    expect(problemText({ kind: "system-id-has-whitespace", systemId: "Alpha", newName: "Al pha" })).toBe("The system id Al pha has a space. SchemeServe refuses it at save.");
+  });
+
+  it("names the item that changes for a change of IPT or PolicyFee", () => {
+    expect(problemText({ kind: "system-id-calculation-change", systemId: "IPT" })).toBe(
+      "Assist does not change the system id IPT. Publish finds IPT and PolicyFee by their names.",
+    );
+  });
+
+  it("names the item that changes for a change to IPT or PolicyFee", () => {
+    expect(problemText({ kind: "system-id-calculation-target", systemId: "Alpha", newName: "IPT" })).toBe(
+      "Assist does not change the system id Alpha to IPT. Publish finds IPT and PolicyFee by their names.",
+    );
   });
 
   it("names both names of a name that differs only in case", () => {
