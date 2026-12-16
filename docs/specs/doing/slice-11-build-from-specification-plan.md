@@ -248,11 +248,17 @@ Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card sho
 
 #### Task 8: The reference bundle and the conventions
 
+Status: the conventions are written. The third acceptance criterion is open.
+
+Nic decided on 2026-12-16 to start from the Newsagents question set that is already in `inputs/`, and to export the full bundle later. The bundle is still necessary before a real import at Task 15. It gives the scheme record: the category, the settings, and the insurers.
+
+[Acturis Conventions](../../acturis-conventions.md) holds 27 conventions. It also lists 11 questions for Nic. Question 1 comes before Task 10, because the reference set holds each drop-down as Text and Task 10 gives it options. The Trade list of Task 12 has 1,782 different answers, not about 15,500.
+
 **Description:** Nic exports the reference scheme of open question 1 with the slice 7 export, and keeps the bundle in `inputs/`. The agent writes `docs/acturis-conventions.md` from James's answers, in our own words, with one entry for each convention and its source. `src/domain/build/conventions.ts` holds the same list as `Convention` records. Only conventions with a source from James, Ben, or the reference scheme go in. A candidate with no source is an ask-first item.
 
 **Acceptance criteria:**
-- [ ] Each convention that Tasks 10 to 13 use has an entry in the doc and a record with a source.
-- [ ] A test fails when a record has an empty source, or a source of "the experiment".
+- [x] Each convention that Tasks 10 to 13 use has an entry in the doc and a record with a source.
+- [x] A test fails when a record has an empty source, or a source of "the experiment".
 - [ ] The reference bundle is in `inputs/` and not committed.
 
 **Verification:**
