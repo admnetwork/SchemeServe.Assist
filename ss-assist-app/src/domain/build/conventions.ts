@@ -133,7 +133,7 @@ export const CONVENTIONS = [
   },
   {
     id: "type-percentage",
-    rule: "Percentage 2.dp becomes Percentage.",
+    rule: "Percentage 2.dp in a MultiPage becomes Percentage.",
     source:
       "Newsagents reference scheme: 5 of 6 percentage columns. The 7 of 7 workbook questions are numbered copies of 3 questions.",
   },

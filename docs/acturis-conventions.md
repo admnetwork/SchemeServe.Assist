@@ -181,9 +181,10 @@ Equal text does not prove that Acturis gives the question the same type in both 
 
 ### `type-percentage`
 
-- Rule: Percentage 2.dp becomes Percentage.
+- Rule: Percentage 2.dp in a MultiPage becomes Percentage.
 - Source: Newsagents reference scheme.
 - Evidence: 5 of 6 percentage columns. 7 of 7 workbook questions agree, but they are numbered copies of only 3 questions.
+- Limit: no Acturis page has a percentage question outside a MultiPage, so that case has no convention. See [question 13](#open-questions).
 
 ### `type-address`
 
@@ -261,7 +262,6 @@ Many of these questions are for the covers of the Newsagents product. A Property
 | Repeated parts | A table with one column for each question. The question names the commercial occupants inside the premises. | One column for each question, but a nested repeat has numbered copies of its columns | A table for the outermost repeated part. The nested repeat waits for question 6. |
 
 The set agrees with James's answers on triggers and fixed pages.
-The spec says that the set has five page triggers. The set has 6.
 
 ## Facts about the workbooks
 
@@ -280,7 +280,7 @@ These subjects have no convention, or have a convention that is not confirmed. T
 | 2 | Is a Drop Down with a very long list a lookup? | The previous commercial occupant type has 975 answers | A lookup, as for a Power List |
 | 3 | What does a dynamic type become? Acturis makes its answers from other answers. | 4 Dynamic - Drop Down and 1 Dynamic - Multi Ans in Commercial Combined | Text |
 | 4 | What happens to a row with no question and no type? | 1 row in Property Owners and 4 in Commercial Combined | Not built, with the reason "the row has no question" |
-| 5 | What is the row limit of a MultiPage? All 3 in the set have 10, which is also the default of the Mono editor. | 280 premises in Property Owners and 30 in Commercial Combined | The limit of the workbook, up to 200. The build view shows the difference for a part above 200. |
+| 5 | What is the row limit of a MultiPage? All 3 in the set have 10, which is also the default of the Mono editor. | 280 premises in Property Owners and 30 in Commercial Combined | The limit of the workbook, such as 280 premises. The editor and Core both accept it. |
 | 6 | Are nested repeats numbered columns? How many instances does each one get? | 20 commercial and 20 residential occupants for each premises | Numbered columns, because no MultiPage in the set is inside another one. All the instances of the workbook. |
 | 7 | What happens to a block that the workbook repeats with the same text? | The partner names in Property Owners. The Money and Legal Expenses parts in Commercial Combined. | Build each copy, with a number at the end of the repeated name |
 | 8 | How does the build shorten a long form name? | Question texts of up to 193 characters. The longest name in the set has 57. | Keep whole words up to 60 characters, then add a number if two names are the same |
@@ -288,6 +288,6 @@ These subjects have no convention, or have a convention that is not confirmed. T
 | 10 | Does a question also get a Text for the Acturis value? The set has 23, such as `Trade` beside `PremisesTrade`. | The workbook does not mark which questions need one | No |
 | 11 | Does the build copy the 40 product columns and the 16 charges of the premises MultiPage? The columns hold excesses, requested sums insured, and calculations. All the charges are on the risk group Property Damage. | The premises of both workbooks | No. The build view names the columns and the charges as not copied. |
 | 12 | Are the CheckBoxes of a Multiple Answers question off for new business, adjustment, and renewal, as in the set? | 11 questions in Property Owners and 19 in Commercial Combined | Off, as in the set |
-| 13 | Do Currency and Number questions outside a MultiPage become Money and Number, or Text as in most of the set? | The limits of indemnity and the excesses of the sections that do not repeat | Money and Number |
+| 13 | Do Currency, Number, and Percentage questions outside a MultiPage become Money, Number, and Percentage, or Text? In the set, most amount and count questions are Text. The set gives no evidence for Percentage. | Currency: 5 questions in Property Owners and 54 in Commercial Combined. Number: 0 and 3. Percentage: 0 and 4, all in Products Liability. | Money, Number, and Percentage |
 
-The limit of 200 in question 5 comes from the Mono editor. Its validation has a maximum of 200 for `maxPageLimit` (`apps/questionseteditor/src/validations/question/index.ts:715-723`). But the rule for a MultiPage in the same lines replaces the maximum, so the editor accepts 280 for a MultiPage. A run of the same schema with yup 1.7.1, the version of the editor, showed this. Core has a plain `int` with no limit (`SchemeServe.QuestionSetsApi/Models/QuestionSets/Question.cs:144`). So 200 is a careful choice and not a limit that stops a save.
+For question 5: the maximum of 200 in the validation of the Mono editor does not apply to a MultiPage (`apps/questionseteditor/src/validations/question/index.ts:715-723`).
