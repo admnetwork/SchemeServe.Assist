@@ -1,4 +1,4 @@
-import { applyChange } from "../domain/change/apply";
+import { applyChange, diffRename } from "../domain/change/apply";
 import { diffSets } from "../domain/change/diff";
 import { addedInsurer } from "../domain/change/insurers";
 import { lookupIds } from "../domain/change/lookups";
@@ -160,7 +160,7 @@ export function planChanges(base: PlanBase, changes: readonly OneChange[]): Plan
       rows.push({ n, pageId: null, page: PLANNED_TEXT.scheme, summary, items: [], state });
       return;
     }
-    const entries = diffSets(set, applied.set);
+    const entries = diffSets(set, applied.set, diffRename(change));
     const plain = describeChange({ entries, before: set, after: applied.set, lookups: base.lookups, insurers: base.insurers });
     const pageId = entries.find((entry) => entry.path.page !== null)?.path.page ?? null;
     rows.push({ n, pageId, ...fromPlain(plain, change), state });

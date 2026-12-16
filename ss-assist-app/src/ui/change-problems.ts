@@ -155,8 +155,6 @@ export function problemText(problem: ApplyProblem): string {
       return `Assist does not change the system id ${shown(problem.systemId)}. Publish finds IPT and PolicyFee by their names.`;
     case "system-id-calculation-target":
       return `Assist does not change the system id ${shown(problem.systemId)} to ${shown(problem.newName)}. Publish finds IPT and PolicyFee by their names.`;
-    case "system-id-apply-not-ready":
-      return `Assist cannot change the system id ${shown(problem.systemId)} yet. Nothing changes.`;
     case "apply-failed":
       return "Assist stopped while it applied the change. Nothing changes.";
   }

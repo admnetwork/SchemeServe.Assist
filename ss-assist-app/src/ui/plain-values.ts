@@ -26,6 +26,8 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   showOnFirstPremiumQuote: "Shown on new business",
   showOnMtaQuote: "Shown on adjustments",
   showOnRenewalQuote: "Shown on renewals",
+  // A change of a system id (slice 15). The column rows use the same label.
+  formName: "System id",
 };
 
 // The plain label of each risk group field that a scheme edit can change (QSA/Models/QuestionSets/RiskGroup.cs).

@@ -2,12 +2,12 @@ import { loadOrDiscountType, parseControlType, usesOptions } from "../question-s
 import { buildNameIndex } from "../question-set/names";
 import type { Question, QuestionPage, QuestionSet } from "../question-set/types";
 import { resolveInsurer, type InsurerList } from "./insurers";
+import type { DiffRename } from "./diff";
 import { isLookupType } from "./lookups";
 import {
   checkOneChange,
   findColumn,
   checkRiskGroupEdit,
-  oldSystemId,
   type SetInsurer,
   type AddOption,
   type AddPage,
@@ -22,15 +22,14 @@ import {
   type UpdateColumn,
   type UpdateQuestion,
 } from "./one-change";
+import { applySystemIdChange } from "./system-id-apply";
 
 // Apply one change to a copy of a question set. Spec: docs/specs/done/slice-2-scheme-edit.md, "domain/change".
 // Source: ../SchemeServe.Core at 247c7db46. QSA is SchemeServe.QuestionSetsApi.
 // SER is QSA/BLL/QuestionSetSerializerService.cs.
 
 // A problem of the change, or "apply-failed" when the apply stops on an error. "apply-failed" holds no text.
-// "system-id-apply-not-ready": a change of a system id passed its checks, but the apply of that op does not exist yet
-// (slice 15 Task 2). systemId is the system id before the change.
-export type ApplyProblem = ChangeProblem | { kind: "apply-failed" } | { kind: "system-id-apply-not-ready"; systemId: string };
+export type ApplyProblem = ChangeProblem | { kind: "apply-failed" };
 
 export type ApplyResult = { ok: true; set: QuestionSet } | { ok: false; problems: ApplyProblem[] };
 
@@ -285,8 +284,7 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
       // The add writes the scheme, not the question set. The set stays the same.
       return set;
     case "change-system-id":
-      // applyChange stops this change before the apply. Slice 15 Task 2 adds the apply.
-      throw new Error("Assist cannot apply a change of a system id yet.");
+      return applySystemIdChange(set, change);
   }
 }
 
@@ -299,7 +297,6 @@ export function applyChange(set: QuestionSet, change: OneChange, lookups?: Loade
   try {
     const problems = checkOneChange(change, set, buildNameIndex(set), lookups, insurers, accountInsurers);
     if (problems.length > 0) return { ok: false, problems };
-    if (change.op === "change-system-id") return { ok: false, problems: [{ kind: "system-id-apply-not-ready", systemId: oldSystemId(change) }] };
     if (change.op === "risk-group.set-insurer") {
       const match = resolveInsurer(change.insurerName, insurers);
       // checkOneChange returns a problem for a name that does not match, so the apply does not get here.
@@ -312,4 +309,11 @@ export function applyChange(set: QuestionSet, change: OneChange, lookups?: Loade
   } catch {
     return { ok: false, problems: [{ kind: "apply-failed" }] };
   }
+}
+
+// The rename that diffSets needs to pair the old item with the new one, for a change of a system id. Undefined for
+// each other change.
+export function diffRename(change: OneChange): DiffRename | undefined {
+  if (change.op !== "change-system-id") return undefined;
+  return { formName: change.formName, ...(change.column === undefined ? {} : { column: change.column }), newName: change.newName };
 }

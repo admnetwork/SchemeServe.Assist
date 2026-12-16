@@ -1,5 +1,5 @@
 import type { SessionIdentity } from "../client/session";
-import { applyChange } from "../domain/change/apply";
+import { applyChange, diffRename } from "../domain/change/apply";
 import type { CuratedContext } from "../domain/change/context";
 import { kindLabel, type CoverageEntry, type CoverageStatement } from "../domain/change/coverage";
 import { diffSets, type DiffEntry } from "../domain/change/diff";
@@ -408,7 +408,7 @@ function act(input: SchemeEditInput): Act {
 
   const checks = runAllChecks(base, applied.set);
   const issues = checkIssues(checks);
-  const entries = diffSets(base.set, applied.set);
+  const entries = diffSets(base.set, applied.set, diffRename(change));
   if (entries.length === 0) {
     issues.unshift({ id: "scheme-edit:no-difference", title: TEXT.noDifferenceTitle, reason: TEXT.noDifferenceReason, blocking: false });
     return { evidence, issues, checks, steps: [] };
