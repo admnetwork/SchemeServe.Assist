@@ -25,9 +25,15 @@ describe("listIssues", () => {
     expect(issue?.reason).toBe("The system id Alpha does not contain alp. Upper and lower case must match.");
   });
 
-  it("names the character rule for a new system id with a character that is not allowed", () => {
-    const [issue] = listIssues(list({ problems: [{ kind: "system-id-list-bad-character", item: 1, systemId: "Alpha", newSystemId: "Al-pha" }] }));
-    expect(issue?.reason).toBe("The new system id Al-pha can contain only letters, digits, and underscores.");
+  it("names the new text and the item for new text with a character that is not allowed", () => {
+    const [issue] = listIssues(list({ problems: [{ kind: "system-id-list-bad-new-text", item: 2, systemId: "Alpha", replacement: "Be-ta" }] }));
+    expect(issue?.reason).toBe("The new text Be-ta of item 2 has a character that is not a letter, a digit, or an underscore. Check the item.");
+    expect(issue?.blocking).toBe(true);
+  });
+
+  it("says that the new text is empty", () => {
+    const [issue] = listIssues(list({ problems: [{ kind: "system-id-list-empty-new-text", item: 1, systemId: "Alpha" }] }));
+    expect(issue?.reason).toBe("Item 1 has no new text for the system id Alpha. Check the item.");
     expect(issue?.blocking).toBe(true);
   });
 

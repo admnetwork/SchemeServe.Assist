@@ -7,12 +7,12 @@ import { isListOnly, readSystemIdList } from "./system-id-list";
 // Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 4. All names are synthetic.
 
 // Page 1: the Text questions HomeAdress and PostCde, and a MultiPage Premises with the columns FloorAera and Bilding.
-// Page 2: the Text questions VehicelMake and NoNoNumber, and a DvlaLookup Car with its part names, such as
+// Page 2: the Text questions VehicelMake, NoNoNumber, and Post-Code, and a DvlaLookup Car with its part names, such as
 // Car_Registration.
 function listSet(): QuestionSet {
   return setWithPages(
     [question("HomeAdress", "Text"), question("PostCde", "Text"), question("Premises", "MultiPage", [column("FloorAera", "Text"), column("Bilding", "Text")])],
-    [question("VehicelMake", "Text"), question("NoNoNumber", "Text"), question("Car", "DvlaLookup")],
+    [question("VehicelMake", "Text"), question("NoNoNumber", "Text"), question("Post-Code", "Text"), question("Car", "DvlaLookup")],
   );
 }
 
@@ -91,15 +91,27 @@ describe("readSystemIdList, the items that do not give a change", () => {
     expect(list.notes).toEqual([]);
   });
 
-  it("blocks an item whose new system id has a character that is not a letter, a digit, or an underscore", () => {
+  it("blocks an item whose new text has a character that is not a letter, a digit, or an underscore", () => {
     const list = readSystemIdList("PostCde - Cde => Co-de", listSet());
-    expect(list.problems).toEqual([{ kind: "system-id-list-bad-character", item: 1, systemId: "PostCde", newSystemId: "PostCo-de" }]);
+    expect(list.problems).toEqual([{ kind: "system-id-list-bad-new-text", item: 1, systemId: "PostCde", replacement: "Co-de" }]);
     expect(list.changes).toEqual([]);
   });
 
-  it("blocks a column item whose new system id has a character that is not allowed", () => {
+  it("blocks a column item whose new text has a character that is not allowed", () => {
     const list = readSystemIdList("Premises_FloorAera - Aera => Ar.ea", listSet());
-    expect(list.problems).toEqual([{ kind: "system-id-list-bad-character", item: 1, systemId: "Premises_FloorAera", newSystemId: "Premises_FloorAr.ea" }]);
+    expect(list.problems).toEqual([{ kind: "system-id-list-bad-new-text", item: 1, systemId: "Premises_FloorAera", replacement: "Ar.ea" }]);
+  });
+
+  it("does not block an existing system id with another character when the new text has only allowed characters", () => {
+    const list = readSystemIdList("Post-Code - Code => Zip", listSet());
+    expect(list.problems).toEqual([]);
+    expect(list.changes).toEqual([{ op: "change-system-id", formName: "Post-Code", newName: "Post-Zip" }]);
+  });
+
+  it("blocks an item whose new text is empty after the full stop is removed", () => {
+    const list = readSystemIdList("PostCde - Cde => .", listSet());
+    expect(list.problems).toEqual([{ kind: "system-id-list-empty-new-text", item: 1, systemId: "PostCde" }]);
+    expect(list.changes).toEqual([]);
   });
 
   it("blocks an item on a part name that SchemeServe makes, and names the system id that it comes from", () => {
