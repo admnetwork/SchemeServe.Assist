@@ -27,7 +27,7 @@ Slice 11 builds in five phases, in the order of the spec:
 
 **Start condition.** Build on `main`. Slice 10 and slice 2a can be open at the same time. Slice 10 Task 2 and Task 9 touch the endorsement rows of `mapping.ts` and `import-steps.ts`. Phase 1 of this slice puts its logic in new modules and only reads those files. If both slices change `src/client/library.ts`, the second to merge resolves the conflict.
 
-**Gate before phase 3.** James signs off [his version](slice-11-build-from-specification-james.md) of the spec. Phases 1 and 2 do not need his answers. Task 8 records the conventions from his answers. Tasks 10 to 13 follow Task 8.
+**Gate before phase 3.** James signs off [his version](slice-11-build-from-specification-james.md) of the spec. James signed off on 2026-12-16, so phase 3 can start. Phases 1 and 2 do not need his answers. Task 8 records the conventions from his answers. Tasks 10 to 13 follow Task 8.
 
 ## Facts found while planning
 
@@ -242,7 +242,7 @@ Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card sho
 ### Checkpoint 2: Acturis read
 - [ ] Tests pass, the build is clean.
 - [ ] Success criterion 2 of the spec.
-- [ ] James has signed off his version, with his answers to questions 1 to 9. Phase 3 does not start before this.
+- [x] James has signed off his version (2026-12-16, reported by Nic). Questions 8 and 9 have no recorded answer. Phase 3 does not need them.
 
 ### Phase 3: Acturis build
 
@@ -331,11 +331,11 @@ Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card sho
 
 #### Task 13: Triggers and fixed pages
 
-**Description:** `FOLLOWS` triggers follow James's answer to open question 2: built as SchemeServe triggers, or not built with the reason "trigger left to Acturis". The pages and questions that the workbook does not hold are copied from the reference bundle's question set, by the answer to open question 5. Each copied page names the reference as its source.
+**Description:** `FOLLOWS` triggers are not built, by James's answer to open question 2. Each one has the reason "trigger left to Acturis". The pages and questions that the workbook does not hold are copied from the reference bundle's question set, by the answer to open question 5. Each copied page names the reference as its source.
 
 **Acceptance criteria:**
 - [ ] Every trigger of both fixtures has a coverage state.
-- [ ] A built trigger names a question and an option that the built set holds.
+- [ ] The built set holds no trigger from `FOLLOWS`.
 - [ ] Copied pages keep their slots, and their names do not clash with built names. A clash is a failed unit.
 
 **Verification:**
@@ -569,4 +569,4 @@ Status: done. Merged to `main` on 2026-12-04. The page call builds pages, questi
 
 1. Answered by Nic on 2026-12-04: the endorsement export and load are actions on the open scheme for now.
 2. Answered by Nic on 2026-12-04: the E4 specification (`inputs/Property Owners Spec - fake.txt`) and its expected set (`inputs/ai-property-owners-test-questionset-2026-10-12-113946+0100.json`) are both fake, and Task 18 may commit them to `eval/e4/`.
-3. James: questions 1 to 9 of his version. Phase 3 waits for them.
+3. Answered by James's sign-off on 2026-12-16: questions 1 to 7 of his version. Questions 8 and 9 are open, and phase 3 does not wait for them.

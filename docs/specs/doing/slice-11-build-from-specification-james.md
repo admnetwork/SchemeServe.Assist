@@ -8,7 +8,7 @@ timestamp: 2026-12-03T00:00:00Z
 
 # Assist for James: build a scheme, load endorsements, copy rules, and the fixes from your session
 
-Status: draft, 2026-12-03. Nic reviews it first. Then James signs it off, as he agreed on 3 December.
+Status: signed off by James, 2026-12-16.
 This page tells you, in plain words, all the work that comes from your sessions of 23 November and 3 December. The build team works from three specs: [Slice 11, build from specification](slice-11-build-from-specification.md), [Slice 10, copy gaps](slice-10-copy-gaps.md), and [Slice 2a, feedback from user](slice-2a-feedback-from-user.md).
 
 - [What it is for](#what-it-is-for)
@@ -160,11 +160,11 @@ The endorsement load comes first in the build. You named endorsements as one of 
 ## What we need from you
 
 These answers decide how Assist turns a workbook into questions. Your answers become the named rules.
-Nic has given a first answer to some of them. Please confirm or change each one.
+Nic gave a first answer to some of them. James signed off on 16 December 2026, and that accepts those answers. His own answers to questions 2 and 3 are below. No answer to questions 8 and 9 is recorded yet, and the build does not wait for them.
 
 1. **Reference scheme.** Which finished Acturis scheme is the best example of how you build one? We have a question set export of a Newsagents scheme from the Shops and Salons framework. *Nic's answer, for you to confirm: the Newsagents scheme.*
-2. **Follow-on questions.** The workbook says when a question follows an answer, such as "Status of entity = Charity". Should Assist add those as triggers? Or does Acturis decide which questions it sends, so the set shows them all? *What the Newsagents set shows: it has no question triggers, and its only page triggers hide fixed pages. That suggests Acturis decides.*
-3. **Long lists.** Some answers are very long lists. Commercial Combined has about 15,500 trade answers. Should a long list be a text box that keeps the answer Acturis sends, a drop-down, or a lookup? *Nic's view, for you to decide: the Newsagents set holds Trade and Occupancy as two text boxes each, the description and the Acturis value. It has no lookup. Nic thinks the reason is that Acturis is the master of these lists, so a lookup in SchemeServe needs upkeep. Assist can now update the rows of a lookup. A lookup linked to the Acturis lists could then serve the whole integration. Which do you want?*
+2. **Follow-on questions.** The workbook says when a question follows an answer, such as "Status of entity = Charity". Should Assist add those as triggers? Or does Acturis decide which questions it sends, so the set shows them all? *What the Newsagents set shows: it has no question triggers, and its only page triggers hide fixed pages. That suggests Acturis decides.* **James's answer: Acturis decides which questions it sends. Assist adds no triggers.**
+3. **Long lists.** Some answers are very long lists. Commercial Combined has about 15,500 trade answers. Should a long list be a text box that keeps the answer Acturis sends, a drop-down, or a lookup? *Nic's view, for you to decide: the Newsagents set holds Trade and Occupancy as two text boxes each, the description and the Acturis value. It has no lookup. Nic thinks the reason is that Acturis is the master of these lists, so a lookup in SchemeServe needs upkeep. Assist can now update the rows of a lookup. A lookup linked to the Acturis lists could then serve the whole integration. Which do you want?* **James's answer: Nic is right. Assist holds a long list as a lookup.**
 4. **Repeated parts.** The workbook allows up to 280 premises, each with up to 20 commercial occupants. How do you hold a repeated part: as a table with one column for each question, or as numbered copies? *Nic's answer, for you to confirm: a table, with one column for each question. The Newsagents set holds its premises this way, with up to 10 rows.*
 5. **What the workbook leaves out.** Which pages and questions does every Acturis scheme have that the workbook does not show? For example, the underwriting pages, the commercial adjustments, and the Acturis reference. Should Assist copy them from the reference scheme? *Nic's answer, for you to confirm: copy them from the reference scheme.*
 6. **Yes/No answers.** Acturis can send a Yes/No answer as 1 or 0, not as Yes or No. That is why some Acturis sets hold Yes/No questions as text boxes. Must a Yes/No row of the workbook become a text question? *Nic's answer, for you to confirm: a text question.*
