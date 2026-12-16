@@ -89,6 +89,8 @@ Status: done. Commit: `2bfc634e`. The op is not in `OPS` or the model schema yet
 **Files likely touched:** `src/domain/change/apply.ts`, `src/domain/change/remove-effects.ts`, `src/domain/change/diff.ts`, `src/domain/change/read-back.ts`, `src/ui/planned-changes.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. Commit: `146281d8`. A temporary block, `system-id-outside-not-checked`, stops the save of a system id change. Task 3 removes it.
+
 #### Task 3: The reference finder and the blocks
 
 **Description:** Read the rules, the ratings, the rates, the endorsements, the email templates, and the document templates of the scheme. Find each reference to each old name. Show the references in the proposal, by place, with a count. In this phase, each reference outside the set is a blocking issue that says which slice 15 task removes it.
