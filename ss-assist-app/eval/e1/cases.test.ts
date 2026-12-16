@@ -218,12 +218,12 @@ describe("the E1 insurers", () => {
 });
 
 describe("the E1 cases", () => {
-  it("has 81 cases with unique ids", () => {
-    expect(cases).toHaveLength(81);
-    expect(new Set(cases.map((c) => c.id)).size).toBe(81);
+  it("has 83 cases with unique ids", () => {
+    expect(cases).toHaveLength(83);
+    expect(new Set(cases.map((c) => c.id)).size).toBe(83);
   });
 
-  it("has 17 add-question, 16 update-question, 4 update-column, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 5 add-page, 6 in-order, 4 risk-group.set-insurer, 1 risk-group.clear-insurer, 3 scheme.add-insurer, 5 not-scheme-edit, and 2 change-system-id cases", () => {
+  it("has 17 add-question, 16 update-question, 4 update-column, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 5 add-page, 7 in-order, 4 risk-group.set-insurer, 1 risk-group.clear-insurer, 3 scheme.add-insurer, 6 not-scheme-edit, and 2 change-system-id cases", () => {
     const count = (kind: string) => cases.filter((c) => c.kind === kind).length;
     const kinds = [
       "add-question",
@@ -241,7 +241,7 @@ describe("the E1 cases", () => {
       "not-scheme-edit",
       "change-system-id",
     ];
-    expect(kinds.map(count)).toEqual([17, 16, 4, 4, 6, 4, 4, 5, 6, 4, 1, 3, 5, 2]);
+    expect(kinds.map(count)).toEqual([17, 16, 4, 4, 6, 4, 4, 5, 7, 4, 1, 3, 6, 2]);
   });
 
   // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25.
@@ -322,7 +322,7 @@ describe("the E1 cases", () => {
     expect(close.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("has the 30 slice 1 cases, 34 slice 2 cases, 7 slice 5 cases, 7 slice 2a cases, and 3 slice 15 cases, grouped by the id", () => {
+  it("has the 30 slice 1 cases, 34 slice 2 cases, 7 slice 5 cases, 7 slice 2a cases, and 5 slice 15 cases, grouped by the id", () => {
     const count = (prefix: string) => cases.filter((c) => new RegExp(`^${prefix}-\\d+$`).test(c.id)).length;
     const groups = [
       "e1-add",
@@ -347,7 +347,7 @@ describe("the E1 cases", () => {
       "e1-system-id",
       "e1-mixed",
     ];
-    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3, 4, 3, 2, 5, 2, 5, 1, 1, 2, 1]);
+    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3, 4, 3, 2, 5, 2, 5, 1, 1, 2, 3]);
   });
 
   it("covers each field of update-question except showOnRenewalQuote, which an add covers", () => {
@@ -523,7 +523,8 @@ describe("the E1 cases", () => {
   // Task T3b: requests that are not a scheme edit, one case for each reason and two for a broker submission.
   it("has not-scheme-edit cases for each reason of the closed list", () => {
     const reasons = cases.filter((c) => c.kind === "not-scheme-edit").map((c) => (c.expected as { reason: string }).reason);
-    expect(reasons).toEqual(["submission", "submission", "case", "quote", "other"]);
+    // Slice 15 Task 5 adds e1-mixed-03: a list item and other words that ask to attach a broker submission.
+    expect(reasons).toEqual(["submission", "submission", "case", "quote", "other", "submission"]);
     expect(cases.find((c) => c.id === "e1-not-edit-01")?.request).toBe("Add a submission");
   });
 
@@ -631,7 +632,8 @@ describe("the E1 cases", () => {
         expect(says(c.request, expected.insurerName), c.id).toBe(true);
       }
       // A system id change in words says "system id", names the question and the column, and states the new name.
-      if (expected.op === "change-system-id") {
+      // The change of a list item in a mixed case comes from the list. The mixed case test checks it.
+      if (expected.op === "change-system-id" && !/^e1-mixed-\d+$/.test(c.id)) {
         expect(says(c.request, "system id"), c.id).toBe(true);
         expect(statesQuestion(c.request, set, expected.formName), c.id).toBe(true);
         if (expected.column !== undefined) expect(statesColumn(c.request, set, expected.formName, expected.column), c.id).toBe(true);
@@ -642,21 +644,26 @@ describe("the E1 cases", () => {
 
   // Slice 15 Task 5. Code reads the list items of a mixed request, and the model gets the other words. So the expected
   // changes are those of the other words only.
-  it("has system id cases for a question and a column in words, and a mixed case with a list item and other words", () => {
+  it("has system id cases in words, and mixed cases: a change in other words, no other change, and other words that are not a scheme edit", () => {
     const set = e1Set();
     const inWords = cases.filter((c) => /^e1-system-id-\d+$/.test(c.id));
     for (const c of inWords) expect(readSystemIdList(c.request, set).items, c.id).toEqual([]);
     const changes = inWords.flatMap(changesOf).flatMap((item) => (item.op === "change-system-id" ? [item] : []));
     expect(changes.map((item) => item.column !== undefined)).toEqual([false, true]);
     const mixed = cases.filter((c) => /^e1-mixed-\d+$/.test(c.id));
-    expect(mixed).toHaveLength(1);
+    expect(mixed.map((c) => c.id)).toEqual(["e1-mixed-01", "e1-mixed-02", "e1-mixed-03"]);
     for (const c of mixed) {
       const list = readSystemIdList(c.request, set);
       expect(list.changes.length, c.id).toBeGreaterThan(0);
       expect(list.problems, c.id).toEqual([]);
       expect(isListOnly(list), c.id).toBe(false);
-      expect(changesOf(c).some((item) => item.op === "change-system-id"), c.id).toBe(false);
+      // The model gives a system id change only to repeat the whole list, when the other words ask for no other change
+      // (prompt rule 34). Code keeps one copy of each.
+      const systemIds = changesOf(c).filter((item) => item.op === "change-system-id");
+      if (systemIds.length > 0) expect(changesOf(c), c.id).toEqual(list.changes);
     }
+    const kinds = mixed.map((c) => changesOf(c).map((item) => item.op).join(","));
+    expect(kinds).toEqual(["update-question", "change-system-id,change-system-id", "not-scheme-edit"]);
     // No other case has a list item, so its messages are the same as before.
     for (const c of cases.filter((item) => !/^e1-mixed-\d+$/.test(item.id))) expect(readSystemIdList(c.request, set).items, c.id).toEqual([]);
   });

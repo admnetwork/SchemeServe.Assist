@@ -336,6 +336,20 @@ describe("the rule for a system id change", () => {
     expect(rule(34)).toMatch(/system id changes that code reads from a list in the request/);
     expect(rule(34)).toMatch(/Do not give a listed change again/);
   });
+
+  // The Task 5 review: rule 28 and rule 34 must not conflict when the other words are not a scheme edit.
+  it("says that rule 28 wins when the other words are not a scheme edit", () => {
+    expect(rule(34)).toMatch(/If the other words are not a change to the question set, the risk groups, or the insurers, give only one "not-scheme-edit" change \(rule 28\)\. Code keeps the listed changes\./);
+  });
+
+  it("names the questions and columns of a later change in rule 33, for each request with a system id change", () => {
+    expect(rule(33)).toMatch(/In each other change of the same request, name each question and column by the system id that the question set gives it\./);
+    expect(rule(34)).not.toMatch(/Name each question and column/);
+  });
+
+  it("says that rule 5 does not apply to the new names of a swap, and that the checks decide", () => {
+    expect(rule(33)).toMatch(/Rule 5 does not apply to "newName" when the request changes two or more system ids, for example a swap of two names\. The checks on the set after all the changes decide\./);
+  });
 });
 
 describe("the system id changes of the list in the user message", () => {

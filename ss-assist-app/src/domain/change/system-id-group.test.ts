@@ -323,6 +323,13 @@ describe("requestChanges", () => {
     expect(changes).toEqual([{ op: "change-system-ids", items: [{ item: 1, change: rename("Alpha", "Charlie") }] }]);
   });
 
+  it("gives the changes as the list and the model gave them, with no exact repeat of a list change", () => {
+    const list = readSystemIdList("Alpha - Alpha => Charlie and make Bravo optional.", swapSet());
+    const update: OneChange = { op: "update-question", formName: "Bravo", field: "required", value: false };
+    const { given } = requestChanges(list, [rename("Alpha", "Charlie"), update, rename("Bravo", "Delta")]);
+    expect(given).toEqual([rename("Alpha", "Charlie"), update, rename("Bravo", "Delta")]);
+  });
+
   it("quotes the changes of the model as they came, not the group or the mapped change", () => {
     const list = readSystemIdList("Alpha - Alpha => Charlie and change Bravo to Delta and make Alpha optional.", swapSet());
     const update: OneChange = { op: "update-question", formName: "Alpha", field: "required", value: false };

@@ -34,12 +34,13 @@ function page(items: unknown[], size = SEARCH_SIZE) {
 // With outside, the fake Core also has the places outside the set: one rule that tests ShopName, and one endorsement
 // that names StockItems_Value. Each other place is empty.
 // reply is the list of changes of the fake model. act.bodies holds the body of each act call.
-function routes(outside = false, reply: OneChange[] = [UPDATE_REQUIRED]) {
+// issues are the issues of the reply of the act route, such as the issue of a reply that the Worker cannot read.
+function routes(outside = false, reply: OneChange[] = [UPDATE_REQUIRED], issues: unknown[] = []) {
   const act = { calls: 0, bodies: [] as Record<string, unknown>[] };
   const actHandler: FetchHandler = (_url, init) => {
     act.calls += 1;
     act.bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-    return json(200, { changes: reply, model: MODEL, durationMs: 1_000, issues: [] });
+    return json(200, { changes: reply, model: MODEL, durationMs: 1_000, issues });
   };
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
@@ -87,8 +88,8 @@ function proposalPanel() {
   return within(screen.getByRole("region", { name: "Proposal" }));
 }
 
-async function startAndOpen(outside = false, reply?: OneChange[]) {
-  const page = routes(outside, reply);
+async function startAndOpen(outside = false, reply?: OneChange[], issues?: unknown[]) {
+  const page = routes(outside, reply, issues);
   render(<App fetch={page.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
@@ -187,6 +188,23 @@ describe("a request with system id items and other words", () => {
     expect(page.act.calls).toBe(1);
     expect(proposalPanel().getAllByText("Assist made no change for the other words of the request").length).toBeGreaterThan(0);
     expect(proposalPanel().queryByText(/change 1 of/i)).toBeNull();
+  });
+
+  // The Task 5 review: an unreadable reply blocks nothing in a mixed request. One warning says what occurred.
+  it("keeps the item changes with one warning that does not block when Assist cannot read the model reply", async () => {
+    const unreadable = {
+      id: "act:unreadable-change",
+      title: "The model did not give a change that Assist can read",
+      reason: "The reply of the model is not a list of changes in the expected form. Nothing changes. Send the request again, or say it in other words.",
+      blocking: true,
+    };
+    await startAndOpen(false, [], [unreadable]);
+    const request = "ShopName - Shop => Store and make the shop name optional.";
+    send(request);
+    expect(await proposalPanel().findByRole("heading", { name: `Proposal 2: ${request}` })).toBeTruthy();
+    expect(proposalPanel().getAllByText("Assist could not read the model reply for the other words of the request").length).toBeGreaterThan(0);
+    expect(proposalPanel().queryByText("The model did not give a change that Assist can read")).toBeNull();
+    expect(proposalPanel().queryByText("Assist made no change for the other words of the request")).toBeNull();
   });
 
   it("shows the issues of the list items beside the proposal", async () => {

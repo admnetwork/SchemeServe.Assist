@@ -664,17 +664,17 @@ describe("scoreRun", () => {
   it("scores the expected change of each case as correct on every measure", () => {
     const replies = new Map(cases.map((c) => [c.id, correct(c)] as const));
     const { totals, cases: scores } = scoreRun(cases, replies, set, nameIndex, lookups, insurers, accountInsurers);
-    expect(scores).toHaveLength(81);
-    const all = { count: 81, of: 81, rate: 1 };
+    expect(scores).toHaveLength(83);
+    const all = { count: 83, of: 83, rate: 1 };
     expect(totals).toEqual({
-      cases: 81,
+      cases: 83,
       valid: all,
       target: { whereOpMatches: all, overAll: all },
       afterValue: { whereOpMatches: all, overAll: all },
       duplicateCheck: {
         all: { whereParsed: all, overAll: all },
         duplicateCases: { whereParsed: { count: 4, of: 4, rate: 1 }, overAll: { count: 4, of: 4, rate: 1 } },
-        otherCases: { whereParsed: { count: 77, of: 77, rate: 1 }, overAll: { count: 77, of: 77, rate: 1 } },
+        otherCases: { whereParsed: { count: 79, of: 79, rate: 1 }, overAll: { count: 79, of: 79, rate: 1 } },
       },
       errors: {},
       groups: expect.any(Object),
@@ -685,7 +685,7 @@ describe("scoreRun", () => {
   it("gives the valid rate, the target, and the after value for each case group", () => {
     const replies = new Map(cases.map((c) => [c.id, correct(c)] as const));
     const { totals } = scoreRun(cases, replies, set, nameIndex, lookups, insurers, accountInsurers);
-    const sizes = { "e1-add": 12, "e1-update": 8, "e1-option": 6, "e1-duplicate": 4, "e1-remove": 4, "e1-update-option": 4, "e1-info": 2, "e1-flag": 4, "e1-lookup": 4, "e1-page": 4, "e1-order": 3, "e1-insurer": 4, "e1-add-insurer": 3, "e1-no-insurer": 2, "e1-not-edit": 5, "e1-near": 2, "e1-column": 5, "e1-followup": 1, "e1-not-followup": 1, "e1-system-id": 2, "e1-mixed": 1 };
+    const sizes = { "e1-add": 12, "e1-update": 8, "e1-option": 6, "e1-duplicate": 4, "e1-remove": 4, "e1-update-option": 4, "e1-info": 2, "e1-flag": 4, "e1-lookup": 4, "e1-page": 4, "e1-order": 3, "e1-insurer": 4, "e1-add-insurer": 3, "e1-no-insurer": 2, "e1-not-edit": 5, "e1-near": 2, "e1-column": 5, "e1-followup": 1, "e1-not-followup": 1, "e1-system-id": 2, "e1-mixed": 3 };
     expect(Object.keys(totals.groups).sort()).toEqual(Object.keys(sizes).sort());
     for (const [group, size] of Object.entries(sizes)) {
       const all = { count: size, of: size, rate: 1 };
