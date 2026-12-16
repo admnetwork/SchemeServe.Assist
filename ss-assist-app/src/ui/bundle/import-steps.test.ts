@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { BLOCKED_UNITS, COLUMNS, extraRule, MANIFEST, OFFSET, RECORDS, RESOLVING, SCHEME_10A, SCHEME_FIELDS_10A, SCHEME_SETTINGS_10A, TARGET, TEMPLATE_31_BODY, TEMPLATE_BYTES } from "../../../test/import-plan";
+import { BUILT_SCHEME, builtBundle, SOURCE_ID_TEXT } from "../../../test/built-bundle";
 import { createApiClient, type ApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
@@ -2200,5 +2201,38 @@ describe("importRuns: a picked held template in the same run (slice 10 Task 11)"
     const set = core.posts.find(({ path }) => path.startsWith("/questionsets/"))?.body as { questionPages: { name: string; questions: Row[] }[] };
     expect(set.questionPages.find(({ name }) => name === "Wording")?.questions[0].downloadDocumentTemplateId).toBe(String(templateId));
     expect(JSON.stringify(set)).not.toContain("777");
+  });
+});
+
+// Slice 11 Task 9: a built bundle runs through the same steps. Every source id of the fixture matches SOURCE_ID_TEXT, so
+// the test reads the whole text of each write body, not only the id keys.
+describe("importRuns: a built bundle", () => {
+  it("creates the scheme, the lookup, and the question set, with no source id in any write body", async () => {
+    const { manifest, records } = await builtBundle("b-built-1");
+    const core = fakeCore();
+    const { result, map } = await run(core, setup({ leftOutUnits: [] }, records, manifest), emptyImportMap("b-built-1", "dev"));
+    expect(result.steps.map(({ state }) => state)).toEqual(["done", "done", "done", "done"]);
+    const schemeId = entryOf(map, mappingKey("scheme", "b-built-1"))?.targetId;
+    const lookupId = entryOf(map, mappingKey("lookup", 8103))?.targetId;
+    // Publish sends no body, so the fake does not record it.
+    expect(core.posts.map(({ path }) => path)).toEqual(["/schemes/", "/datalookups/", `/questionsets/scheme/${schemeId}/`]);
+    for (const { path, body } of core.posts) expect(JSON.stringify(body), path).not.toMatch(SOURCE_ID_TEXT);
+    expect(core.posts[0].body).toMatchObject({ name: BUILT_SCHEME, primaryCategoryId: 4, insurers: [7 + OFFSET] });
+    const set = core.posts[2].body as { questionPages: { questions: Row[] }[]; riskGroups: Row[] };
+    expect(set.questionPages[0].questions[0].fileLookup).toBe(String(lookupId));
+    expect(set.riskGroups[0].defaultInsurer).toBe(7 + OFFSET);
+  });
+
+  it("keeps the scheme of each built bundle of one workbook under its own key", async () => {
+    const schemes: (number | undefined)[] = [];
+    const core = fakeCore();
+    for (const [bundleId, schemeName] of [["b-built-1", "Synth One"], ["b-built-2", "Synth Two"]]) {
+      const { manifest, records } = await builtBundle(bundleId);
+      const left = [planUnitKey({ kind: "lookup", sourceId: 8103 })];
+      const { map } = await run(core, setup({ schemeName, leftOutUnits: left }, records, manifest), emptyImportMap(bundleId, "dev"));
+      expect(map.entries.filter(({ idKind }) => idKind === "scheme").map(({ key }) => key)).toEqual([mappingKey("scheme", bundleId)]);
+      schemes.push(entryOf(map, mappingKey("scheme", bundleId))?.targetId);
+    }
+    expect(new Set(schemes).size).toBe(2);
   });
 });

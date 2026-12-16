@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BUILT_ORIGIN, builtBundle } from "../../../test/built-bundle";
 import { checkBundle } from "./check";
 import { sha256Hex } from "./hash";
 import { buildManifest, MANIFEST_FILE } from "./manifest";
@@ -550,5 +551,38 @@ describe("the insurers of held templates", () => {
     ["a list that is not a list", { templateInsurers: OTHER }],
   ])("refuses %s", async (_label, scheme) => {
     expect(await checkBundle(await withScheme(scheme))).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
+  });
+});
+
+// Slice 11 Task 9: a built bundle has an origin in place of the source.
+describe("the origin of a built bundle", () => {
+  it("accepts a built bundle, with its origin and no source", async () => {
+    const { files } = await builtBundle();
+    const result = await checkBundle(files);
+    expect(result.problems).toEqual([]);
+    expect(result.manifest?.origin).toEqual(BUILT_ORIGIN);
+    expect(result.manifest).not.toHaveProperty("source");
+  });
+
+  it("accepts a bundle from before the origin, which has a source only", async () => {
+    const result = await checkBundle(await wholeBundle());
+    expect(result.problems).toEqual([]);
+    expect(result.manifest).not.toHaveProperty("origin");
+  });
+
+  it.each([
+    ["a source and an origin", { source: { environment: "labs", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "saved", readAt: "2026-12-16T10:00:00Z" } }],
+    ["no source and no origin", { origin: undefined }],
+    ["an origin of an unknown kind", { origin: { ...BUILT_ORIGIN, kind: "copied" } }],
+    ["an origin with no file name", { origin: { ...BUILT_ORIGIN, file: "" } }],
+    ["an origin with an unknown file kind", { origin: { ...BUILT_ORIGIN, fileKind: "email" } }],
+    ["an origin with no scheme name", { origin: { ...BUILT_ORIGIN, schemeName: undefined } }],
+    ["an origin with no build time", { origin: { ...BUILT_ORIGIN, builtAt: undefined } }],
+    ["an origin with no reference bundle", { origin: { ...BUILT_ORIGIN, reference: undefined } }],
+    ["an origin with no scheme id of the reference bundle", { origin: { ...BUILT_ORIGIN, reference: { bundleId: "b-reference-1" } } }],
+    ["a bundle id that is the id of its reference bundle", { origin: { ...BUILT_ORIGIN, reference: { ...BUILT_ORIGIN.reference, bundleId: "b-built-1" } } }],
+  ])("refuses %s", async (_label, change) => {
+    const { files } = await builtBundle("b-built-1");
+    expect(await checkBundle(withManifest(files, (manifest) => ({ ...manifest, ...change })))).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
   });
 });

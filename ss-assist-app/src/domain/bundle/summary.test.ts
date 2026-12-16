@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BUILT_ORIGIN, builtBundle } from "../../../test/built-bundle";
 import { bundleSummary, SUMMARY_TEXT } from "./summary";
 import type { Manifest } from "./types";
 import { HISTORIC_TEXT } from "./historic";
@@ -204,5 +205,22 @@ describe("bundleSummary scheme fields and settings (Task 10a)", () => {
     const text = bundleSummary(manifest());
     expect(text).toContain("## Scheme");
     expect(text).toContain(SUMMARY_TEXT.noSchemeSettings);
+  });
+});
+
+// Slice 11 Task 9.
+describe("bundleSummary of a built bundle", () => {
+  it("names the file, the file kind, the build time, and the reference bundle in place of the source", async () => {
+    const { manifest } = await builtBundle();
+    const text = bundleSummary(manifest);
+    expect(text).toContain("# Bundle of Synth Property");
+    expect(text).toContain("Built from Synth Property.xlsx, an Acturis workbook, at 2026-12-16T10:00:00.000Z. The reference bundle is b-reference-1, scheme 8501.");
+    expect(text).not.toContain("Source:");
+  });
+
+  it("escapes the file name, and names a specification", async () => {
+    const { manifest } = await builtBundle();
+    const text = bundleSummary({ ...manifest, origin: { ...BUILT_ORIGIN, file: "Synth *A*.docx", fileKind: "specification" } } as Manifest);
+    expect(text).toContain("Built from Synth \\*A\\*.docx, a specification, at ");
   });
 });

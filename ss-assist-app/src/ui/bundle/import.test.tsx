@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUNDLE_ID, BUNDLE_SCHEME, changedJson, syntheticBundle } from "../../../test/bundle";
+import { BUILT_FILE, BUILT_SCHEME, builtBundle } from "../../../test/built-bundle";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { addDoneBatch, addEntry, emptyImportMap, importMapFile, importMapStorageKey, type ImportMap } from "../../domain/bundle/import-map";
 import type { Manifest } from "../../domain/bundle/types";
@@ -122,6 +123,23 @@ describe("Load a bundle and check it", () => {
     const next = panel.getByRole("button", { name: "Map to dev" });
     expect(next.hasAttribute("disabled")).toBe(false);
     expect(await screen.findByText(/^The bundle is whole: 4 batch files, 5 units, from labs\./)).toBeTruthy();
+  });
+
+  // Slice 11 Task 9.
+  it("shows the file of a built bundle in place of the source environment", async () => {
+    await start("dev");
+    await openImport();
+    const { files } = await builtBundle();
+    load([new File([zipBundle(files).slice()], "built.zip", { type: "application/zip" })]);
+    await proposalPanel().findByRole("heading", { name: `Bundle of ${BUILT_SCHEME}` });
+    const panel = proposalPanel();
+    expect(panel.getByText(`Built from ${BUILT_FILE}`)).toBeTruthy();
+    expect(panel.getByText("Acturis workbook")).toBeTruthy();
+    expect(panel.getByText("b-reference-1")).toBeTruthy();
+    for (const term of ["Source environment", "Source scheme", "Question-set version", "Exported"]) expect(panel.queryByText(term)).toBeNull();
+    expect(panel.getByRole("button", { name: "Map to dev" }).hasAttribute("disabled")).toBe(false);
+    expect(await screen.findByText(`The bundle is whole: 2 batch files, 3 units, built from ${BUILT_FILE}.`, { exact: false })).toBeTruthy();
+    expect(screen.getByText(`Bundle b-built-1, built from ${BUILT_FILE}`)).toBeTruthy();
   });
 
   it("shows the summary of the separate JSON files, with summary.md", async () => {

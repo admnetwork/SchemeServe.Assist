@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BUILT_SCHEME, builtBundle, REFERENCE_SCHEME_ID } from "../../../test/built-bundle";
 import { MANIFEST, OFFSET, RECORDS } from "../../../test/import-plan";
 import { addEntry, emptyImportMap } from "./import-map";
 import { mappingKey } from "./mapping";
@@ -83,5 +84,15 @@ describe("checkWriteBody", () => {
     const sent = { actions: [{ actionTypeId: 9, parameters: [{ name: "Formula", value: `Commission_${11 + OFFSET}` }] }] };
     expect(checkWriteBody(sent, { index, map, record: rule })).toEqual([]);
     expect(checkWriteBody({ formula: "RISKGROUP_ID_11_MinCommission" }, { index, map }).map(({ idKind, value }) => `${idKind} ${value}`)).toEqual(["risk-group 11"]);
+  });
+});
+
+// Slice 11 Task 9: the scheme id of the reference bundle is a source id of a built bundle, also when no slot holds it.
+describe("checkWriteBody: a built bundle", () => {
+  it("refuses the scheme id of the reference bundle in a write body", async () => {
+    const { manifest } = await builtBundle();
+    const context = { index: sourceIdIndex({ ...manifest, units: [] }, []), map: emptyImportMap(manifest.bundleId, "dev") };
+    expect(checkWriteBody({ schemeId: REFERENCE_SCHEME_ID }, context)).toEqual([{ path: "schemeId", idKind: "scheme", value: String(REFERENCE_SCHEME_ID), name: BUILT_SCHEME }]);
+    expect(checkWriteBody({ schemeId: REFERENCE_SCHEME_ID + OFFSET }, context)).toEqual([]);
   });
 });

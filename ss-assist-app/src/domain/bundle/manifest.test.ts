@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BUILT_ORIGIN, builtInput } from "../../../test/built-bundle";
 import { sha256Hex } from "./hash";
 import { buildManifest, MANIFEST_FILE, type BuildManifestInput } from "./manifest";
 import { SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
@@ -374,5 +375,30 @@ describe("buildManifest", () => {
     const result = await buildManifest(input({ limits }));
     if (!result.ok) throw new Error("expected a manifest");
     expect(result.manifest.limits).toEqual(limits);
+  });
+});
+
+// Slice 11 Task 9: a built bundle has an origin in place of the source. An export keeps its manifest.
+describe("buildManifest: the origin", () => {
+  it("writes the origin of a built bundle and no source", async () => {
+    const result = await buildManifest(builtInput());
+    if (!result.ok) throw new Error("expected a manifest");
+    expect(result.manifest.origin).toEqual(BUILT_ORIGIN);
+    expect(result.manifest).not.toHaveProperty("source");
+  });
+
+  it("copies only the known fields of the origin", async () => {
+    const extra = { userName: "synth.user", token: "synth-token" };
+    const origin = { ...BUILT_ORIGIN, ...extra, reference: { ...BUILT_ORIGIN.reference, ...extra } };
+    const result = await buildManifest({ ...builtInput(), origin } as BuildManifestInput);
+    if (!result.ok) throw new Error("expected a manifest");
+    expect(result.manifest.origin).toEqual(BUILT_ORIGIN);
+  });
+
+  it("keeps the fields of an export in their order, with no origin", async () => {
+    const result = await buildManifest(input());
+    if (!result.ok) throw new Error("expected a manifest");
+    const written = JSON.parse(new TextDecoder().decode(result.files.get(MANIFEST_FILE))) as Record<string, unknown>;
+    expect(Object.keys(written)).toEqual(["format", "bundleId", "source", "scheme", "cut", "units", "batches", "references", "unmoved"]);
   });
 });

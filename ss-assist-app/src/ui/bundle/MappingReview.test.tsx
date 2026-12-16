@@ -160,3 +160,20 @@ describe("The create of a held lookup", () => {
     expect(row.queryByRole("button", { name: "Create it from the bundle" })).toBeNull();
   });
 });
+
+// Slice 11 Task 9: the ids of a built bundle come from no single environment.
+describe("The source id of a mapping of a built bundle", () => {
+  it("shows with no environment", () => {
+    render(
+      <MappingReview
+        schemeName="Synth Property"
+        environment="dev"
+        review={{ mappings: [lookupRow(1)], counts: { matched: 0, choice: 0, create: 1, unresolved: 0, broken: 0 } }}
+        insurers={[]}
+        lookups={[]}
+        onChoose={() => {}}
+      />,
+    );
+    expect(within(screen.getByRole("listitem", { name: "Lookup Synth Flood" })).getByText(`source ${String(lookupRow(1).sourceId)}`)).toBeTruthy();
+  });
+});

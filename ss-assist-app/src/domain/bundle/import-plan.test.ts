@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BLOCKED_UNITS, extraRule, keyOf, MANIFEST, OFFSET, plan, RESOLVING, TEMPLATE_31_BODY, variantPlan } from "../../../test/import-plan";
+import { BUILT_SCHEME, builtBundle } from "../../../test/built-bundle";
+import { TARGET_SCHEME } from "../../../test/target-scheme";
 import { validateProposal } from "../validate-proposal";
 import { importProposal, planUnitKey, type ImportPlan } from "./import-plan";
 import { mappingKey, SAME_ID_KINDS, type MappingChoice } from "./mapping";
@@ -698,5 +700,42 @@ describe("buildImportPlan: a new scheme without its settings (slice 10 Task 3)",
     expect(built.scheme.settings).toHaveLength(3);
     expect(built.scheme.leftOutSettings).toBeUndefined();
     expect(built.issues.map(({ id }) => id)).not.toContain("import:settings-access");
+  });
+});
+
+// Slice 11 Task 9: the plan of a built bundle. Its question-set unit keeps the scheme id of the reference bundle in its
+// own slot, as in any export.
+describe("buildImportPlan: a built bundle", () => {
+  async function planBuilt(bundleId?: string, input: Partial<Parameters<typeof buildImportPlan>[0]> = {}) {
+    const { manifest, records } = await builtBundle(bundleId);
+    const mappings = buildMappings(manifest, records, TARGET);
+    const review = reviewMappings(mappings, new Map(), TARGET);
+    const built = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: NO_EDITS, ...input });
+    return { manifest, built, scheme: mappings.find(({ idKind }) => idKind === "scheme") };
+  }
+
+  it("is ready, with the scheme, the lookup, the question set, and Publish, and no blocked unit", async () => {
+    const { manifest, built } = await planBuilt();
+    expect(built.blocked).toEqual([]);
+    expect(built.ready).toBe(true);
+    expect(built.steps.map(({ key }) => key)).toEqual(["scheme", "lookups:lookups-1.json", "question-set:question-set-1.json", "publish"]);
+    expect(built.schemeName).toBe(BUILT_SCHEME);
+    const proposal = importProposal(built, { manifest, accountId: 4471, sources: [], notRead: [] });
+    expect(proposal.title).toBe(`Import ${BUILT_SCHEME}`);
+    expect(validateProposal(proposal).filter(({ blocking }) => blocking)).toEqual([]);
+  });
+
+  it("gives each built bundle of one workbook its own scheme key", async () => {
+    const first = await planBuilt("b-built-1");
+    const second = await planBuilt("b-built-2");
+    expect(first.scheme?.key).toBe(mappingKey("scheme", "b-built-1"));
+    expect(second.scheme?.key).toBe(mappingKey("scheme", "b-built-2"));
+    expect(first.scheme?.name).toBe(BUILT_SCHEME);
+  });
+
+  it("takes an existing scheme of the target, and then leaves out the question set", async () => {
+    const { built } = await planBuilt("b-built-1", { targetScheme: TARGET_SCHEME });
+    expect(built.later).toMatchObject({ existing: true, schemeId: TARGET_SCHEME.schemeId });
+    expect(built.leftOut.map(({ by }) => by)).toEqual(["target", "target"]);
   });
 });
