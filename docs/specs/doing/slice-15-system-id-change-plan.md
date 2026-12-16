@@ -184,6 +184,8 @@ Status: done. Commit: `8909a665`. E1 scored 83/83 with the prompt hash `d4f1adfa
 **Files likely touched:** `src/domain/change/write-steps.ts` (new), `src/domain/bundle/question-map.ts`, `src/domain/formula/`, `src/client/allowlist.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. Commits: `7ece1714`, `c39bfe24`. Each rule patch holds a `test` op on the old test value before its replace, because Core reads the conditions with no order. The first write on dev is the proof of the patch path. The manual check in the rules view is open for Nic.
+
 #### Task 7: The rating body
 
 **Description:** Find the body of `POST /ratings` (contract question 28). Read the Core create path and its input model. If the code does not answer it, write one probe for Nic to run on dev. Record the answer in `docs/core-contract-questions.md`.
