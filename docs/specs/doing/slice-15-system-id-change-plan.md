@@ -72,6 +72,8 @@ Nic's answers of 2026-12-14:
 **Files likely touched:** `src/domain/change/one-change-schema.ts`, `src/domain/change/one-change.ts`, `src/domain/question-set/names.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. Commit: `2bfc634e`. The op is not in `OPS` or the model schema yet: Task 5 adds it, because the schema is part of the prompt.
+
 #### Task 2: The apply and the references inside the set
 
 **Description:** Apply the op to the set: the question `formName` or the column `formName`. Change each reference inside the set: `TargetQuestion`, `TestQuestionName`, `CoverSourceColumnName`, `PercentageOf`, and each derived name. Build on the reference search of `remove-effects.ts`. The diff and the read-back show each change.
@@ -84,7 +86,7 @@ Nic's answers of 2026-12-14:
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 1.
-**Files likely touched:** `src/domain/change/apply.ts`, `src/domain/change/remove-effects.ts`, `src/domain/change/diff.ts`, `src/domain/change/read-back.ts`, tests.
+**Files likely touched:** `src/domain/change/apply.ts`, `src/domain/change/remove-effects.ts`, `src/domain/change/diff.ts`, `src/domain/change/read-back.ts`, `src/ui/planned-changes.ts`, tests.
 **Estimated scope:** M.
 
 #### Task 3: The reference finder and the blocks
