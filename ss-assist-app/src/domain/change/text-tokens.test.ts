@@ -79,11 +79,11 @@ describe("planTextTokens", () => {
     expect(outside(field.after, ["[Trading]", "[Trading_Value]"])).toBe(outside(field.before, ["[Shop]", "[Shop_Value]"]));
   });
 
-  it("matches a token with no case and gives it the new system id", () => {
+  it("matches a token with no case, gives it the new system id, and keeps the suffix as the record has it", () => {
     const result = plan([change("Shop", "Trading")], [endorsement(41, "Clause [shop_value]", "<p>[SHOP]</p>")]);
     expect(result.problems).toEqual([]);
     expect(result.edits[0].fields).toEqual([
-      { field: "title", before: "Clause [shop_value]", after: "Clause [Trading_Value]", tokens: [{ at: 7, before: "[shop_value]", after: "[Trading_Value]" }] },
+      { field: "title", before: "Clause [shop_value]", after: "Clause [Trading_value]", tokens: [{ at: 7, before: "[shop_value]", after: "[Trading_value]" }] },
       { field: "body", before: "<p>[SHOP]</p>", after: "<p>[Trading]</p>", tokens: [{ at: 3, before: "[SHOP]", after: "[Trading]" }] },
     ]);
   });

@@ -209,11 +209,11 @@ describe("textStep for the email templates", () => {
     const patched = await textStep({
       api: {
         ...api,
-        get: async (path, options) => {
+        get: (async (path: string, options?: Parameters<typeof api.get>[1]) => {
           const result = await api.get(path, options);
           if (result.ok && records.get("/emails/templates/61")?.subject === "Quote [Trading]") return { ...result, data: { ...(result.data as Raw), displayName: "Changed" } };
           return result;
-        },
+        }) as typeof api.get,
       },
       step,
     });

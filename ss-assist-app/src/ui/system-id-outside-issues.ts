@@ -1,5 +1,6 @@
 import { oldSystemId, type ChangeSystemId } from "../domain/change/one-change";
 import { planRuleTestValues, type RuleTestValuePlan } from "../domain/change/rule-test-values";
+import { planTextTokens, tokenContexts, type TextPlace, type TextTokenPlan } from "../domain/change/text-tokens";
 import {
   findSystemIdReferences,
   OUTSIDE_PLACES,
@@ -25,6 +26,9 @@ import type { QuestionSet } from "../domain/question-set/types";
 // block. The proposal lists each change with the values before and after from the record. Core cannot change a rule
 // parameter yet (Core issue R2, item 4), so a reference in a rule parameter blocks, and so does a test value that Assist
 // cannot change with certainty.
+// The endorsements and the email templates are different too (Task 9). Their steps change each token in place, so a
+// token that Assist can change does not block. The proposal lists each token with a short part of the record around it,
+// before and after. A token that Assist cannot change in place blocks.
 
 const PLACE_LABEL: Readonly<Record<OutsidePlace, string>> = {
   rules: "Rules",
@@ -47,10 +51,12 @@ export const OUTSIDE_TEXT = {
   summaryTitle: (count: number) => `References outside the question set: ${count}`,
   referencesTitle: (place: OutsidePlace, count: number) => `${PLACE_LABEL[place]}: ${references(count)} to an old system id`,
   referencesLead: (place: Exclude<BlockingPlace, "rules">) =>
-    `Assist does not change these references yet, so it cannot save this change. Slice 15 Task ${REMOVED_BY_TASK[place]} removes this block.`,
+    REMOVED_BY_TASK[place] === undefined
+      ? "Assist cannot change these references, so it cannot save this change."
+      : `Assist does not change these references yet, so it cannot save this change. Slice 15 Task ${REMOVED_BY_TASK[place]} removes this block.`,
   notReadTitle: (place: OutsidePlace) => `${PLACE_LABEL[place]}: Assist could not check the references to the old system id`,
   notReadTail: (place: BlockingPlace) =>
-    place === "rules"
+    REMOVED_BY_TASK[place] === undefined
       ? "Assist cannot save this change until it can check this place."
       : `Assist cannot save this change until it can check this place. Slice 15 Task ${REMOVED_BY_TASK[place]} removes this block.`,
   ruleTestValuesTitle: (count: number) => `Rules: ${count} ${count === 1 ? "test value" : "test values"} to change`,
@@ -63,6 +69,16 @@ export const OUTSIDE_TEXT = {
   ruleProblemsTitle: (count: number) => `Rules: Assist cannot change ${count} ${count === 1 ? "test value" : "test values"}`,
   ruleProblemsLead: "Assist cannot find one new system id for each test value below. Change the rule by hand.",
   ruleProblemLine: (ruleId: number, conditionId: number, text: string) => `Rule ${ruleId}, condition ${conditionId}, test value: ${text}`,
+  textTokensTitle: (place: TextPlace, count: number) => `${PLACE_LABEL[place]}: ${count} ${count === 1 ? "token" : "tokens"} to change`,
+  textTokensLead: (place: TextPlace, step: number) =>
+    `Step ${step} changes each token below. Then Assist reads each ${RECORD_LABEL[place].toLowerCase()} back. ` +
+    "Assist changes the token text only. The text around each token stays the same. " +
+    "Each line shows a short part of the record around the token, before and after the change.",
+  textTokenLine: (place: TextPlace, recordId: number, field: string, n: number, before: string, after: string) =>
+    `${RECORD_LABEL[place]} ${recordId}, ${field}, token ${n}: ${before} to ${after}`,
+  textProblemsTitle: (place: TextPlace, count: number) => `${PLACE_LABEL[place]}: Assist cannot change ${count} ${count === 1 ? "token" : "tokens"}`,
+  textProblemsLead: "Assist cannot change each token below in place. Change the record by hand, then send the request again.",
+  textProblemLine: (place: TextPlace, recordId: number, field: string, text: string) => `${RECORD_LABEL[place]} ${recordId}, ${field}: ${text}`,
   templatesLead: "Assist does not change document templates. Change each token below by hand. This warning does not stop the save.",
   templatesNotReadLead: "Assist could not read these templates. Check each template by hand for a token with an old system id. This warning does not stop the save.",
   templateListNotReadLead:
@@ -216,15 +232,53 @@ function ruleIssues(own: readonly SystemIdReference[], ruleTests: RuleTestValueP
   return issues;
 }
 
+// The plan of the endorsement and email template tokens of the changes. set is the set before the changes and after the
+// set after all of them. With no place read, the plan is empty, and the not-read issue blocks the save.
+export function textTokenPlan(set: QuestionSet, after: QuestionSet, changes: readonly ChangeSystemId[], outside: OutsideReads | undefined): TextTokenPlan {
+  if (outside === undefined) return { edits: [], problems: [] };
+  const found = findSystemIdReferences(set, changes.map(oldSystemId), outside);
+  return planTextTokens(set, after, outside, found.references);
+}
+
+// The text steps of the plan and their numbers in the write plan.
+export type TextTokens = { plan: TextTokenPlan; steps: Partial<Record<TextPlace, number>> };
+
+// The issues of the endorsements or the email templates: the tokens that the step changes, and the tokens that Assist
+// cannot change. A reference that is in neither list needs no change.
+function textIssues(place: TextPlace, text: TextTokens): Issue[] {
+  const issues: Issue[] = [];
+  const edits = text.plan.edits.filter((edit) => edit.place === place);
+  const step = text.steps[place];
+  const lines = edits.flatMap((edit) =>
+    edit.fields.flatMap((field) => tokenContexts(field).map((context, index) => OUTSIDE_TEXT.textTokenLine(place, edit.recordId, field.field, index + 1, context.before, context.after))),
+  );
+  if (lines.length > 0 && step !== undefined) {
+    issues.push({ id: `scheme-edit:system-id-outside:${place}`, title: OUTSIDE_TEXT.textTokensTitle(place, lines.length), reason: [OUTSIDE_TEXT.textTokensLead(place, step), ...lines].join("\n"), blocking: false });
+  }
+  const problems = text.plan.problems.filter((problem) => problem.place === place);
+  if (problems.length > 0) {
+    issues.push({
+      id: `scheme-edit:system-id-outside:${place}-problems`,
+      title: OUTSIDE_TEXT.textProblemsTitle(place, problems.length),
+      reason: [OUTSIDE_TEXT.textProblemsLead, ...problems.map((problem) => OUTSIDE_TEXT.textProblemLine(place, problem.recordId, problem.field, problem.text))].join("\n"),
+      blocking: true,
+    });
+  }
+  return issues;
+}
+
 // The issues for the system id changes. set is the set before the changes. outside is undefined when Assist did not read
 // the places. ruleTests is the plan of the rule test values (rule-test-values.ts), and rulesStep the number of its step
-// in the write plan. The summary comes first, then for each place its references and what Assist could not read.
+// in the write plan. text is the plan of the endorsement and email template tokens (text-tokens.ts), with the numbers of
+// their steps. Without it, a reference in those places blocks. The summary comes first, then for each place its
+// references and what Assist could not read.
 export function outsideIssues(
   set: QuestionSet,
   changes: readonly ChangeSystemId[],
   outside: OutsideReads | undefined,
   ruleTests: RuleTestValuePlan,
   rulesStep: number | undefined,
+  text?: TextTokens,
 ): Issue[] {
   const systemIds = changes.map(oldSystemId);
   const finals = finalSystemIds(changes);
@@ -261,6 +315,7 @@ export function outsideIssues(
       continue;
     }
     if (place === "rules") issues.push(...ruleIssues(own, ruleTests, rulesStep));
+    else if ((place === "endorsements" || place === "email-templates") && text !== undefined) issues.push(...textIssues(place, text));
     else if (own.length > 0) {
       issues.push({
         id: `scheme-edit:system-id-outside:${place}`,

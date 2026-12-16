@@ -50,11 +50,10 @@ export const OUTSIDE_PLACES: readonly OutsidePlace[] = ["rules", "ratings", "end
 export type BlockingPlace = Exclude<OutsidePlace, "document-templates">;
 
 // The slice 15 task that removes the block of each place that blocks. Task 6 writes the rule test values. A rule
-// parameter still blocks until Core issue R2 ships (Task 16), so the rules have no task here.
-export const REMOVED_BY_TASK: Readonly<Record<Exclude<BlockingPlace, "rules">, number>> = {
+// parameter still blocks until Core issue R2 ships (Task 16), so the rules have no task here. Task 9 writes the tokens of
+// the endorsements and the email templates, so they have no task here.
+export const REMOVED_BY_TASK: Readonly<Partial<Record<BlockingPlace, number>>> = {
   ratings: 8,
-  endorsements: 9,
-  "email-templates": 9,
 };
 
 // One rating or draft rating, with its conditions and actions (ratingItemsOf in bundle/rating-lookups.ts).
@@ -206,6 +205,20 @@ export function plainText(markup: string): string {
 function textTokensIn(text: string | null, owners: Owners, systemIds: readonly string[]): Found[] {
   if (!text) return [];
   return [...tokensIn(text, owners, true, systemIds), ...tokensIn(plainText(text), owners, true, systemIds)];
+}
+
+// The tokens "[<name>]" of a text as it is, each with its position, that name an old system id (slice 15 Task 9). The
+// match ignores case. The text with no tags is not read here, so a token that a tag splits or that an entity writes is
+// not in the list. The endorsement and email template steps change the token text at these positions only.
+export function textTokenPositions(set: QuestionSet, systemIds: readonly string[], text: string): { at: number; text: string; systemIds: string[] }[] {
+  const ids = [...new Set(systemIds)];
+  const owners = ownersOf(set, ids);
+  const found: { at: number; text: string; systemIds: string[] }[] = [];
+  for (const match of text.matchAll(TOKEN)) {
+    const named = namedBy(match[1], owners, true, ids);
+    if (named.length > 0) found.push({ at: match.index ?? 0, text: match[0], systemIds: named });
+  }
+  return found;
 }
 
 // Each found name once for each field, in the order of first find.

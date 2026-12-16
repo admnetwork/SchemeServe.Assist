@@ -17,6 +17,8 @@ const OPERATIONS: ReadonlySet<string> = new Set<Operation>([
   "quote.renew",
   "case.attach-file",
   "rules.update",
+  "endorsements.update",
+  "email-templates.update",
 ]);
 
 // "create, update, ..., or case.attach-file", for the reason of an unknown operation.
@@ -31,7 +33,18 @@ export const DUPLICATE_ISSUE_ID = "scheme-edit:duplicate";
 // A create makes a new record, so it has no before values. scheme.add-insurer changes the scheme's insurer list.
 // case.set-status changes the status of a case record. quote.adjust and quote.renew change answers of a case, so each
 // step holds the record's values of the answers that change. rules.update changes the test values of existing rules.
-const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete", "scheme.add-insurer", "case.set-status", "quote.adjust", "quote.renew", "rules.update"]);
+// endorsements.update and email-templates.update change the tokens of existing records.
+const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>([
+  "update",
+  "delete",
+  "scheme.add-insurer",
+  "case.set-status",
+  "quote.adjust",
+  "quote.renew",
+  "rules.update",
+  "endorsements.update",
+  "email-templates.update",
+]);
 
 function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };

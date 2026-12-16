@@ -8,7 +8,8 @@ import { lookupIds, type DataLookup } from "../domain/change/lookups";
 import { type AddInsurer, type OneChange } from "../domain/change/one-change";
 import type { RuleTestValueEdit } from "../domain/change/rule-test-values";
 import type { OutsideReads } from "../domain/change/system-id-references";
-import { buildWritePlan, ruleTestValueKey, type WritePlan } from "../domain/change/write-steps";
+import { buildWritePlan, ruleTestValueKey, textTokenKey, type WritePlan, type WriteStep } from "../domain/change/write-steps";
+import { tokenContexts, type TextPlace, type TextRecordEdit } from "../domain/change/text-tokens";
 import { pageLabel } from "../domain/checks/plain-words";
 import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks";
 import type { CheckResult } from "../domain/checks/types";
@@ -21,7 +22,7 @@ import { DUPLICATE_ISSUE_ID } from "../domain/validate-proposal";
 import { removeEffects } from "../domain/change/remove-effects";
 import { orderNote } from "./change-order";
 import { problemText } from "./change-problems";
-import { outsideIssues, ruleTestValuePlan, systemIdRenames } from "./system-id-outside-issues";
+import { outsideIssues, ruleTestValuePlan, systemIdRenames, textTokenPlan } from "./system-id-outside-issues";
 import { systemIdWarnings } from "./system-id-warnings";
 import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
 import { NO_INSURER, pageName, questionName } from "./plain-values";
@@ -362,7 +363,8 @@ function steps(
     comment: reply.change?.op === "risk-group.set-insurer" ? `${PUBLISH_COMMENT}\n${PUBLISH_REQUIRED}` : PUBLISH_COMMENT,
   };
   const rulesStep = writePlan.steps.find((item) => item.operation === "rules.update");
-  if (rulesStep === undefined) return [save, publish];
+  const textSteps = writePlan.steps.flatMap((item) => textStepOf(item, base.schemeId, destination));
+  if (rulesStep === undefined) return [save, publish, ...textSteps];
   const ruleEdits = rulesStep.records.flatMap((record) => (record.kind === "rule" ? record.conditions.map((condition) => ({ ruleId: record.ruleId, ...condition })) : []));
   const rules: Step = {
     n: rulesStep.n,
@@ -375,7 +377,44 @@ function steps(
     included: true,
     dependsOn: rulesStep.dependsOn,
   };
-  return [save, publish, rules];
+  return [save, publish, rules, ...textSteps];
+}
+
+// The proposal step of an endorsement step or an email template step of the write plan (slice 15 Task 9). Each value
+// is a short part of the record around one token, before and after, keyed by the record, the field, and the token.
+function textStepOf(planned: WriteStep, schemeId: number, destination: Destination): Step[] {
+  if (planned.operation !== "endorsements.update" && planned.operation !== "email-templates.update") return [];
+  const place: TextPlace = planned.operation === "endorsements.update" ? "endorsements" : "email-templates";
+  const records = planned.records.flatMap((record) => {
+    if (record.kind === "endorsement") return [{ recordId: record.endorsementLibId, fields: record.fields }];
+    if (record.kind === "email-template") return [{ recordId: record.emailTemplateId, fields: record.fields }];
+    return [];
+  });
+  const before: Record<string, string> = {};
+  const after: Record<string, string> = {};
+  for (const { recordId, fields } of records) {
+    for (const field of fields) {
+      tokenContexts(field).forEach((context, index) => {
+        const key = textTokenKey(place, recordId, field.field, index + 1);
+        before[key] = context.before;
+        after[key] = context.after;
+      });
+    }
+  }
+  const label = place === "endorsements" ? "endorsements" : "email templates";
+  return [
+    {
+      n: planned.n,
+      operation: planned.operation,
+      target: `scheme ${schemeId}, ${label} ${records.map((record) => record.recordId).join(", ")}`,
+      destination,
+      before,
+      after,
+      checks: [],
+      included: true,
+      dependsOn: planned.dependsOn,
+    },
+  ];
 }
 
 type Act = {
@@ -478,6 +517,7 @@ function act(input: SchemeEditInput): Act {
   const issues = checkIssues(checks);
   let ruleEdits: RuleTestValueEdit[] = [];
   let renames: { from: string; to: string }[] = [];
+  let textEdits: TextRecordEdit[] = [];
   if (change.op === "change-system-id" || change.op === "change-system-ids") {
     const changes = change.op === "change-system-id" ? [change] : change.items.map((item) => item.change);
     // Slice 15 Task 3: the references to the old system ids outside the set. Each one, and each place that Assist could
@@ -486,9 +526,15 @@ function act(input: SchemeEditInput): Act {
     const ruleTests = ruleTestValuePlan(base.set, applied.set, changes, input.outside);
     ruleEdits = ruleTests.edits;
     renames = systemIdRenames(changes);
-    // The issue names the rules step by its number in the write plan.
-    const rulesStep = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits }).steps.find((item) => item.operation === "rules.update")?.n;
-    issues.unshift(...outsideIssues(base.set, changes, input.outside, ruleTests, rulesStep));
+    // Task 9: the endorsement and email template steps change the tokens in place.
+    const textTokens = textTokenPlan(base.set, applied.set, changes, input.outside);
+    textEdits = textTokens.edits;
+    // The issues name the steps by their numbers in the write plan.
+    const planned = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, textEdits }).steps;
+    const numberOf = (operation: WriteStep["operation"]) => planned.find((item) => item.operation === operation)?.n;
+    const rulesStep = numberOf("rules.update");
+    const textSteps: Partial<Record<TextPlace, number>> = { endorsements: numberOf("endorsements.update"), "email-templates": numberOf("email-templates.update") };
+    issues.unshift(...outsideIssues(base.set, changes, input.outside, ruleTests, rulesStep, { plan: textTokens, steps: textSteps }));
     // Slice 15 Task 14: the warnings of a system id change. They never block sign-off.
     issues.push(...systemIdWarnings({ set: base.set, changes, hidden: base.schemeHidden }));
   }
@@ -515,7 +561,7 @@ function act(input: SchemeEditInput): Act {
   const values = diffValues(entries);
   if (values.repeated.length > 0) issues.unshift(blocking("scheme-edit:repeated-path", TEXT.repeatedTitle, TEXT.repeatedReason));
   const insurerCheck = insurerCheckOf(change, applied.set);
-  const writePlan = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits });
+  const writePlan = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, textEdits });
   return { evidence, issues, checks, steps: steps(input, applied.set, values, checks, writePlan), writePlan, plain, newSet: applied.set, ...(insurerCheck ? { insurerCheck } : {}) };
 }
 

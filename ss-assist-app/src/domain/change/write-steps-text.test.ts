@@ -24,7 +24,7 @@ describe("buildWritePlan with the endorsements and the email templates", () => {
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
       [3, "endorsements.update", [1]],
-      [4, "email-templates.update", [1]],
+      [4, "email-templates.update", [1, 3]],
     ]);
     expect(plan.steps[2]).toMatchObject({
       api: "PATCH /endorsements/{endorsementLibId}",

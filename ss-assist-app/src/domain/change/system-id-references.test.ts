@@ -278,8 +278,6 @@ describe("REMOVED_BY_TASK", () => {
   it("names the slice 15 task that removes the block of each place that blocks", () => {
     expect(Object.entries(REMOVED_BY_TASK)).toEqual([
       ["ratings", 8],
-      ["endorsements", 9],
-      ["email-templates", 9],
     ]);
   });
 });

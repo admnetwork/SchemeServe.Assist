@@ -1,4 +1,5 @@
 import type { RuleTestValueEdit } from "./rule-test-values";
+import type { TextFieldEdit, TextPlace, TextRecordEdit } from "./text-tokens";
 
 // The write of a scheme edit as a list of steps, slice 15 Task 6. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
 // "Architecture decisions" ("The write is a list of steps") and Task 6. Spec: docs/specs/doing/slice-15-system-id-change.md,
@@ -11,15 +12,20 @@ import type { RuleTestValueEdit } from "./rule-test-values";
 // The order: the set save of slice 2 with its read-back, then the Publish of slice 2, then the rules. The rating POST
 // checks the names against the last saved set (spec, Core fact 9), so each step outside the set depends on the save.
 // Publish stays step 2, as in slice 2, and the person can leave it out. Task 13 changes the order for a visible scheme.
-// Ratings, endorsements, and email templates come in Tasks 8 and 9.
+// Ratings come in Task 8. Task 9 adds the endorsements and then the email templates. Each of these steps depends on the
+// set save and on each step before it after Publish, because a failure stops the write (spec, "The write").
+// The endorsement and email template records hold the text of each changed field before and after. The text is scheme
+// configuration, not case or client data.
 
-export type WriteOperation = "question-set.save" | "question-set.publish" | "rules.update";
+export type WriteOperation = "question-set.save" | "question-set.publish" | "rules.update" | "endorsements.update" | "email-templates.update";
 
 // One record of a step. A question set record names the version that the step writes. A rule record names each
 // condition whose test value the step changes, with the value from the record before and the new value.
 export type WriteRecord =
   | { kind: "question-set"; schemeId: number; version: "saved" | "published" }
-  | { kind: "rule"; ruleId: number; conditions: { conditionId: number; before: string; after: string }[] };
+  | { kind: "rule"; ruleId: number; conditions: { conditionId: number; before: string; after: string }[] }
+  | { kind: "endorsement"; endorsementLibId: number; fields: TextFieldEdit[] }
+  | { kind: "email-template"; emailTemplateId: number; fields: TextFieldEdit[] };
 
 // api and readBack name the method and the route with the names of their ids. records give the ids.
 export type WriteStep = {
@@ -36,11 +42,15 @@ export type WritePlan = { schemeId: number; renames: { from: string; to: string 
 
 // The routes of each step. Save: QSA/Controllers/QuestionSetsController.cs:164-184. Publish: :192-221, read-back :39-54.
 // Rule update: BaseApi/Controllers/CrudController.cs:188-212 on RulesApi/Controllers/RulesController.cs:16-18, read-back
-// CrudController.cs:48-49.
+// CrudController.cs:48-49. Endorsement update: the same CrudController.Patch on EndorsementsApi/Controllers/
+// EndorsementsController.cs:13-15. Email template update: EmailsApi/Controllers/EmailTemplatesController.cs:131-136,
+// read-back :61-85.
 export const WRITE_ROUTES_OF = {
   "question-set.save": { api: "POST /questionsets/scheme/{schemeId}/", readBack: "the set that the save returns" },
   "question-set.publish": { api: "POST /questionsets/scheme/{schemeId}:publish", readBack: "GET /questionsets/scheme/{schemeId}/published" },
   "rules.update": { api: "PATCH /rules/{ruleId}", readBack: "GET /rules/{ruleId}" },
+  "endorsements.update": { api: "PATCH /endorsements/{endorsementLibId}", readBack: "GET /endorsements/{endorsementLibId}" },
+  "email-templates.update": { api: "PATCH /emails/templates/{emailTemplateId}", readBack: "GET /emails/templates/{emailTemplateId}" },
 } as const satisfies Record<WriteOperation, { api: string; readBack: string }>;
 
 function step(n: number, operation: WriteOperation, records: WriteRecord[], dependsOn: number[]): WriteStep {
@@ -54,19 +64,56 @@ function ruleRecords(edits: readonly RuleTestValueEdit[]): WriteRecord[] {
   return [...byRule].map(([ruleId, conditions]) => ({ kind: "rule", ruleId, conditions }));
 }
 
-export type WritePlanInput = { schemeId: number; renames: readonly { from: string; to: string }[]; ruleEdits: readonly RuleTestValueEdit[] };
+// One record for each endorsement or email template of the place, in the order of the edits.
+function textRecords(edits: readonly TextRecordEdit[], place: TextPlace): WriteRecord[] {
+  return edits
+    .filter((edit) => edit.place === place)
+    .map((edit): WriteRecord => {
+      const fields = edit.fields.map((field) => ({ ...field, tokens: field.tokens.map((token) => ({ ...token })) }));
+      return place === "endorsements" ? { kind: "endorsement", endorsementLibId: edit.recordId, fields } : { kind: "email-template", emailTemplateId: edit.recordId, fields };
+    });
+}
 
-// The plan of a scheme edit with a set save. The rules step is present only when a rule test value changes.
-export function buildWritePlan({ schemeId, renames, ruleEdits }: WritePlanInput): WritePlan {
+export type WritePlanInput = {
+  schemeId: number;
+  renames: readonly { from: string; to: string }[];
+  ruleEdits: readonly RuleTestValueEdit[];
+  textEdits?: readonly TextRecordEdit[];
+};
+
+// The plan of a scheme edit with a set save. The rules step is present only when a rule test value changes. The
+// endorsement step and the email template step are present only when a token of that place changes.
+export function buildWritePlan({ schemeId, renames, ruleEdits, textEdits = [] }: WritePlanInput): WritePlan {
   const steps = [
     step(1, "question-set.save", [{ kind: "question-set", schemeId, version: "saved" }], []),
     step(2, "question-set.publish", [{ kind: "question-set", schemeId, version: "published" }], [1]),
   ];
   if (ruleEdits.length > 0) steps.push(step(3, "rules.update", ruleRecords(ruleEdits), [1]));
+  // Each text step depends on the set save and on each step before it after Publish.
+  const afterPublish = () => [1, ...steps.filter((item) => item.n > 2).map((item) => item.n)];
+  for (const [place, operation] of [
+    ["endorsements", "endorsements.update"],
+    ["email-templates", "email-templates.update"],
+  ] as const) {
+    const records = textRecords(textEdits, place);
+    if (records.length > 0) steps.push(step(steps.length + 1, operation, records, afterPublish()));
+  }
   return { schemeId, renames: renames.map(({ from, to }) => ({ from, to })), steps };
 }
 
 // The key of a rule test value in the values of a step and in the read-back rows.
 export function ruleTestValueKey(ruleId: number, conditionId: number): string {
   return `Rule ${ruleId} / condition ${conditionId} / test value`;
+}
+
+const TEXT_RECORD_LABEL: Readonly<Record<TextPlace, string>> = { endorsements: "Endorsement", "email-templates": "Email template" };
+
+// The key of a token change in the values of a step: the record, the field, and the number of the token in the field.
+export function textTokenKey(place: TextPlace, recordId: number, field: string, n: number): string {
+  return `${TEXT_RECORD_LABEL[place]} ${recordId} / ${field} / token ${n}`;
+}
+
+// The key of a field in the read-back rows of a text step.
+export function textFieldKey(place: TextPlace, recordId: number, field: string): string {
+  return `${TEXT_RECORD_LABEL[place]} ${recordId} / ${field}`;
 }

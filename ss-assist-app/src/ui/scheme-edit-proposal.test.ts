@@ -765,12 +765,13 @@ describe("buildSchemeEditProposal: change-system-id", () => {
   it("keeps the block of the other places when a document template also names the old system id", () => {
     const outside = noOutside();
     outside.rules = { status: "not-read", reason: "Assist could not read the rules of the scheme from SchemeServe." };
-    outside.endorsements = READ([{ endorsementLibId: 41, title: "Clause", body: "<p>[ShopName]</p>" }]);
+    // Slice 15 Task 9: a token that Assist cannot change in place still blocks.
+    outside.endorsements = READ([{ endorsementLibId: 41, title: "Clause", body: "<p>[Shop<b>Name</b>]</p>" }]);
     outside.documentTemplates = READ([{ documentTemplateId: 51, name: "Policy schedule", texts: [{ part: "word/document.xml", text: "[ShopName]" }] }]);
     const { proposal } = withOutside(outside);
     expect(proposal.action.issues.filter((issue) => issue.blocking).map((issue) => issue.id)).toEqual([
       "scheme-edit:system-id-not-read:rules",
-      "scheme-edit:system-id-outside:endorsements",
+      "scheme-edit:system-id-outside:endorsements-problems",
     ]);
   });
 
@@ -837,8 +838,9 @@ describe("buildSchemeEditProposal: change-system-ids", () => {
     outside.endorsements = READ([{ endorsementLibId: 43, title: "Clause", body: "<p>[ShopName] and [ShopType_Value]</p>" }]);
     const { proposal } = buildWithOutside(two, outside);
     const issue = proposal.action.issues.find((item) => item.id === "scheme-edit:system-id-outside:endorsements");
-    expect(issue?.reason).toContain("Endorsement 43: [ShopName] in body (system id ShopName), [ShopType_Value] in body (system id ShopType)");
-    expect(issue?.blocking).toBe(true);
+    expect(issue?.reason).toContain("Endorsement 43, body, token 1: <p>[ShopName] and [ShopType_Value]</p> to <p>[Store] and [Kind_Value]</p>");
+    expect(issue?.reason).toContain("Endorsement 43, body, token 2: <p>[ShopName] and [ShopType_Value]</p> to <p>[Store] and [Kind_Value]</p>");
+    expect(issue?.blocking).toBe(false);
   });
 
   it("gives one token with the final name when the group changes a question and one of its columns", () => {

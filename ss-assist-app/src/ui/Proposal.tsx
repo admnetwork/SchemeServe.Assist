@@ -151,6 +151,8 @@ const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
   "quote.renew": "Create the renewal",
   "case.attach-file": "Attach the file",
   "rules.update": "Change the rule test values",
+  "endorsements.update": "Change the endorsement tokens",
+  "email-templates.update": "Change the email template tokens",
 };
 
 // The reason on a blocked Confirm when no problem blocks it and Assist has no way to apply the proposal.
@@ -251,7 +253,7 @@ function PlainStepRow({ step, included, notIncluded, plain, debug, result }: Pla
         {debug && <code className="step-row__target">{step.target}</code>}
       </div>
       {step.dependsOn && step.dependsOn.length > 0 && <p className="step-row__depends">Depends on step {step.dependsOn.join(", ")}</p>}
-      {step.operation === "rules.update" ? <RuleValues step={step} /> : <PlainChangeList change={plain.change} />}
+      {VALUE_LINES.has(step.operation) ? <RuleValues step={step} /> : <PlainChangeList change={plain.change} />}
       {step.checks.length > 0 && (
         <span className={failedChecks === 0 ? "check-pill check-pill--passed" : "check-pill check-pill--failed"}>
           {failedChecks === 0 ? "Checks passed" : `${failedChecks} ${failedChecks === 1 ? "check did" : "checks did"} not pass`}
@@ -274,10 +276,19 @@ function PlainStepRow({ step, included, notIncluded, plain, debug, result }: Pla
 }
 
 // Where a step of a scheme edit lands, other than the saved question set.
-const LANDS_ON: Partial<Record<Operation, string>> = { "scheme.add-insurer": "Scheme insurers", "rules.update": "Scheme rules" };
+const LANDS_ON: Partial<Record<Operation, string>> = {
+  "scheme.add-insurer": "Scheme insurers",
+  "rules.update": "Scheme rules",
+  "endorsements.update": "Scheme endorsements",
+  "email-templates.update": "Scheme email templates",
+};
+
+// The steps that show their values before and after as lines (RuleValues), not as a change of the set.
+const VALUE_LINES: ReadonlySet<Operation> = new Set<Operation>(["rules.update", "endorsements.update", "email-templates.update"]);
 
 // The rule test values of a rules step (slice 15 Task 6): each rule, condition, and field, with the value before from the
-// record and the value after. Code made both from the record, never from model text.
+// record and the value after. Code made both from the record, never from model text. The endorsement and email template
+// steps (Task 9) use it too: each token with a short part of the record around it, before and after.
 function RuleValues({ step }: { step: Step }) {
   const keys = Object.keys(step.after ?? {});
   return (

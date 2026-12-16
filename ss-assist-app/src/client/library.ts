@@ -8,6 +8,7 @@ import { readListPage, type ListPage } from "./paged-list";
 import { isId } from "./schemes";
 import { REQUEST_ID } from "../domain/quote/quote-answers";
 import { isInsurerIdOrAny, postCreate, saveIssuesOf, type CreateResult, type SaveRefused } from "./write-issues";
+import { isTextPatch, type TextPatchOp } from "./text-patch";
 
 // Read the endorsement library and the document templates of one scheme, with GET only.
 // Source: ../SchemeServe.Core at 247c7db46.
@@ -361,6 +362,18 @@ export function patchEndorsement(api: ApiClient, id: number, ops: readonly Endor
       return Promise.resolve({ ok: false, kind: "bad-path" });
     }
   }
+  return api.patch(`/endorsements/${id}`, ops.map(({ op, path, value }) => ({ op, path, value })), { errorText: true });
+}
+
+const ENDORSEMENT_TOKEN_PATHS: ReadonlySet<string> = new Set(["/title", "/body"]);
+
+// PATCH /endorsements/{id} for the tokens of a system id change, slice 15 Task 9: pairs of a test of the text before and
+// a replace with the new text, on the title or the body. The route is the one of patchEndorsement above
+// (BaseApi/Controllers/CrudController.cs:188-212, EndorsementsApi/BLL/EndorsementLibsService.cs:62-68). Title and Body
+// are fields of EndorsementLibsInput (EndorsementsApi/Models/EndorsementLibs.cs:47, :50), so Core accepts both paths.
+// A patch with another operation or path, an empty patch, or an id that is not an id sends nothing.
+export function patchEndorsementTokens(api: ApiClient, id: number, ops: readonly TextPatchOp[]): Promise<ErrorTextResult<unknown>> {
+  if (!isId(id) || !isTextPatch(ops, ENDORSEMENT_TOKEN_PATHS)) return Promise.resolve({ ok: false, kind: "bad-path" });
   return api.patch(`/endorsements/${id}`, ops.map(({ op, path, value }) => ({ op, path, value })), { errorText: true });
 }
 
