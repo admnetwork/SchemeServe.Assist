@@ -395,6 +395,14 @@ describe("planRatingNames: the question names of the set after the change", () =
     expect(plan([change("Shop", "Store")], [record(raw)]).problems).toEqual([]);
   });
 
+  it("blocks a risk group modifier name with the risk group suffix, because Core accepts the form name only", () => {
+    const raw = rawRating(801, oneTable([
+      { name: "Answer", parameter: "Shop", value: "Yes", columnIndex: 0 },
+      { name: "Modifier", parameter: "ClaimsFreeDiscount_Main", value: "1", columnIndex: 1 },
+    ]));
+    expect(plan([change("Shop", "Store")], [record(raw)]).problems).toEqual([{ ratingId: 801, draft: false, reasons: [RATING_LIMIT_TEXT.missingQuestion("ClaimsFreeDiscount_Main")] }]);
+  });
+
   it("does not check an item that Core does not check, such as a date difference", () => {
     const raw = rawRating(801, oneTable([
       { name: "Answer", parameter: "Shop", value: "Yes", columnIndex: 0 },

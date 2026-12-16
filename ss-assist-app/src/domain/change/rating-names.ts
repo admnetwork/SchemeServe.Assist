@@ -1,6 +1,5 @@
 import { buildNameIndex } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
-import { modifierNames } from "./one-change";
 import { systemIdNameMap } from "./rule-test-values";
 import { findSystemIdReferences, type OutsideReads, type RatingRecord, type SystemIdReference } from "./system-id-references";
 
@@ -411,7 +410,8 @@ function caseKey(name: string): string {
 
 // The names that the post accepts as a question reference, from the set after the change: each question, column,
 // charge, and modifier name, and the names of each risk group (RS:83-119). Core reads the risk group modifier names from
-// its model. Assist accepts the form name, and the form name with the risk group suffix (one-change.ts, modifierNames).
+// its model, as the form name only (RS:111-114). Assist accepts the same form name and no suffixed form, so a reference
+// that Core can refuse blocks before the set save.
 // A risk group with no id gives no rate names, so a reference to one of them blocks. That is the safe side.
 function savedSetNames(set: QuestionSet): Set<string> {
   const names = new Set<string>();
@@ -430,7 +430,6 @@ function savedSetNames(set: QuestionSet): Set<string> {
     if (group.id === undefined) continue;
     for (const prefix of ["Basic", "Net", "Commission", "CommissionFromInsurer"]) add(`${prefix}_${group.id}`);
   }
-  for (const name of modifierNames(set)) add(name);
   return names;
 }
 
