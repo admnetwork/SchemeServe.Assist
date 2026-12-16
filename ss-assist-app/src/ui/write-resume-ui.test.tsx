@@ -32,8 +32,9 @@ function savedSet(): QuestionSetJson {
   return set;
 }
 
-function scheme() {
-  return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 };
+// A hidden scheme has Disabled true. Core leaves out a false value, so a visible scheme has no field.
+function scheme(hidden = false) {
+  return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, ...(hidden ? { disabled: true } : {}) };
 }
 
 function page(items: unknown[], size = SEARCH_SIZE) {
@@ -41,8 +42,9 @@ function page(items: unknown[], size = SEARCH_SIZE) {
 }
 
 // A SchemeServe double. The rule tests the question ShopType, and its test value names ShopName. saveStatus gives the
-// save that status, with no write. ruleFailsOnce makes the first rule PATCH land, and then answer 500.
-function server(options: { saveStatus?: number; publishStatus?: number; ruleFailsOnce?: boolean } = {}) {
+// save that status, with no write. ruleFailsOnce makes the first rule PATCH land, and then answer 500. hidden gives a
+// hidden scheme.
+function server(options: { saveStatus?: number; publishStatus?: number; ruleFailsOnce?: boolean; hidden?: boolean } = {}) {
   let ruleFailed = false;
   let saved: QuestionSetJson = savedSet();
   let published: QuestionSetJson = { ...savedSet(), questionSetId: 2001 };
@@ -65,8 +67,8 @@ function server(options: { saveStatus?: number; publishStatus?: number; ruleFail
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
-    [`${DEV}/schemes/`]: () => json(200, page([scheme()])),
-    [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
+    [`${DEV}/schemes/`]: () => json(200, page([scheme(options.hidden)])),
+    [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme(options.hidden)),
     [SAVED_URL]: (_url, init) => (init.method === "GET" ? json(200, saved) : json(405, {})),
     [PUBLISHED_URL]: (_url, init) => (init.method === "GET" ? json(200, published) : json(405, {})),
     [SAVE_URL]: (_url, init) => {
@@ -206,6 +208,28 @@ describe("the stored write plan in the workspace", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: WRITE_RESUME_TEXT.heading })).toBeNull());
     // The continue reads the rule, finds the new system ids, and writes nothing.
     expect(ruleCalls(api).slice(before).map((call) => call.init.method ?? "GET")).toEqual(["GET"]);
+    expect(await screen.findByText(WRITE_RESUME_TEXT.finished)).toBeTruthy();
+  });
+
+  // Slice 15 Task 13: on a hidden scheme, Publish is the last step. A stop at the rules step leaves Publish not run, and
+  // the continue runs the rules step and then Publish.
+  it("on a hidden scheme, continues from the rules step and then publishes", async () => {
+    const api = server({ ruleFailsOnce: true, hidden: true });
+    await propose(api);
+    fireEvent.click(confirmButton());
+    await stepResult(3);
+    await waitFor(() => expect(storedPlan()?.steps.map((step) => step.state)).toEqual(["done", "outcome unknown", "not run"]));
+    expect(api.calls.some((call) => call.url === PUBLISH_URL)).toBe(false);
+
+    // The reload.
+    cleanup();
+    await openScheme(api);
+    const panel = earlierWrite();
+    const changes = within(panel.getByRole("region", { name: WRITE_RESUME_TEXT.changesHeading }));
+    expect(changes.getByText(WRITE_RESUME_TEXT.publishLine)).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: WRITE_RESUME_TEXT.continue }));
+    await waitFor(() => expect(storedPlan()).toBeNull());
+    expect(api.calls.filter((call) => call.url === PUBLISH_URL && call.init.method === "POST")).toHaveLength(1);
     expect(await screen.findByText(WRITE_RESUME_TEXT.finished)).toBeTruthy();
   });
 

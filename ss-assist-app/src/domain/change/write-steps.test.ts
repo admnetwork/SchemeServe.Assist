@@ -163,3 +163,68 @@ describe("buildWritePlan: the ratings step", () => {
     expect(JSON.stringify(plan)).not.toContain("tables");
   });
 });
+
+// Slice 15 Task 13: the place of Publish in the write. Spec: docs/specs/doing/slice-15-system-id-change.md, "The write".
+// On a visible scheme, Publish runs in the write, directly after the set save, and each later step depends on it. On a
+// hidden scheme, Publish stays a separate step after the other steps, and no other step depends on it.
+describe("buildWritePlan: Publish in the write", () => {
+  const endorsement: TextRecordEdit = {
+    place: "endorsements",
+    recordId: 41,
+    fields: [{ field: "body", before: "[Shop]", after: "[Trading]", tokens: [{ at: 0, before: "[Shop]", after: "[Trading]" }] }],
+  };
+  const email: TextRecordEdit = { ...endorsement, place: "email-templates", recordId: 61 };
+  const BODY: RatingBody = {
+    schemeId: 55,
+    insurerId: 3,
+    riskGroupId: 0,
+    recordType: "FirstPremium",
+    tables: [{ rows: [{ conditions: [{ name: "Answer", parameter: "Shop|Yes", value: "Yes", columnIndex: 0 }], actions: [] }] }],
+  };
+  const AFTER = structuredClone(BODY);
+  AFTER.tables[0].rows[0].conditions[0].parameter = "Trading|Yes";
+  const RATING_EDITS = [
+    { ratingId: 801, before: BODY, after: AFTER, changes: [{ table: 0, row: 0, item: "condition" as const, index: 0, field: "parameter" as const, slot: { kind: "part" as const, part: 0 }, before: "Shop", after: "Trading" }] },
+  ];
+  const input = { schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: EDITS, ratingEdits: RATING_EDITS, textEdits: [endorsement, email] };
+
+  it("on a visible scheme, publishes directly after the set save, before the rules, and each later step depends on Publish", () => {
+    const plan = buildWritePlan({ ...input, publish: "in-write" });
+    expect(plan.publish).toBe("in-write");
+    expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
+      [1, "question-set.save", []],
+      [2, "question-set.publish", [1]],
+      [3, "rules.update", [1, 2]],
+      [4, "ratings.replace", [1, 2, 3]],
+      [5, "endorsements.update", [1, 2, 3, 4]],
+      [6, "email-templates.update", [1, 2, 3, 4, 5]],
+    ]);
+  });
+
+  it("on a hidden scheme, puts Publish after the other steps, and no other step depends on Publish", () => {
+    const plan = buildWritePlan({ ...input, publish: "separate" });
+    expect(plan.publish).toBe("separate");
+    expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
+      [1, "question-set.save", []],
+      [2, "rules.update", [1]],
+      [3, "ratings.replace", [1, 2]],
+      [4, "endorsements.update", [1, 2, 3]],
+      [5, "email-templates.update", [1, 2, 3, 4]],
+      [6, "question-set.publish", [1, 2, 3, 4, 5]],
+    ]);
+  });
+
+  it("keeps the set save and the Publish of slice 2 for a change with no step outside the set", () => {
+    for (const publish of ["in-write", "separate"] as const) {
+      const plan = buildWritePlan({ schemeId: 55, renames: [], ruleEdits: [], publish });
+      expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
+        [1, "question-set.save", []],
+        [2, "question-set.publish", [1]],
+      ]);
+    }
+  });
+
+  it("gives a separate Publish when the input does not name the place of Publish, as in slice 2", () => {
+    expect(buildWritePlan({ schemeId: 55, renames: [], ruleEdits: [] }).publish).toBe("separate");
+  });
+});

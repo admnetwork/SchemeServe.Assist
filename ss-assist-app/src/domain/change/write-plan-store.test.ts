@@ -236,3 +236,40 @@ describe("the hashes of the question set", () => {
     expect(parsedSetHash({ ...set, questionSetId: 9 })).toBe(parsedSetHash(set));
   });
 });
+
+// Slice 15 Task 13 moves Publish in the write. The stored format does not change: each stored step keeps its number, its
+// operation, and its dependsOn. So a plan stored before Task 13, with Publish as step 2 and the rules step that depends
+// on step 1 only, still parses, and a plan with Publish as the last step parses too.
+describe("the stored format and the place of Publish", () => {
+  const step = (n: number, operation: string, dependsOn: number[], state: string, records: unknown[]) => ({
+    n,
+    operation,
+    api: "synthetic",
+    readBack: "synthetic",
+    records,
+    dependsOn,
+    included: true,
+    state,
+  });
+  const SAVE = [{ kind: "question-set", schemeId: SCHEME, version: "saved" }];
+  const PUBLISH = [{ kind: "question-set", schemeId: SCHEME, version: "published" }];
+  const RULE = [{ kind: "rule", ruleId: 12, conditions: [{ conditionId: 120, before: "Shop", after: "Trading" }] }];
+  const plan = (steps: unknown[]) =>
+    JSON.stringify({ format: { name: "assist-write-plan", version: 1 }, environment: "dev", userId: USER, schemeId: SCHEME, renames: [{ from: "Shop", to: "Trading" }], steps, savedHash: "h" });
+
+  it("parses a plan stored before Task 13, with Publish as step 2 and a rules step that depends on step 1 only", () => {
+    const parsed = parseStoredWritePlan(plan([step(1, "question-set.save", [], "done", SAVE), step(2, "question-set.publish", [1], "done", PUBLISH), step(3, "rules.update", [1], "failed", RULE)]));
+    expect(parsed?.steps.map((item) => [item.n, item.operation, item.dependsOn])).toEqual([
+      [1, "question-set.save", []],
+      [2, "question-set.publish", [1]],
+      [3, "rules.update", [1]],
+    ]);
+    expect(parsed && continueKind(parsed)).toBe("continue");
+  });
+
+  it("parses a plan of a hidden scheme, with Publish as the last step", () => {
+    const parsed = parseStoredWritePlan(plan([step(1, "question-set.save", [], "done", SAVE), step(2, "rules.update", [1], "failed", RULE), step(3, "question-set.publish", [1, 2], "not run", PUBLISH)]));
+    expect(parsed?.steps.map((item) => item.operation)).toEqual(["question-set.save", "rules.update", "question-set.publish"]);
+    expect(parsed && continueKind(parsed)).toBe("continue");
+  });
+});
