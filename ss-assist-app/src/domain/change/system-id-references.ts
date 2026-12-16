@@ -36,7 +36,8 @@ import { modifierNames } from "./one-change";
 //   says. The match ignores case (Nic, 2026-12-16). A fill-in token such as [Amount] is not a system id, so the finder
 //   ignores it. Endorsement and email bodies are HTML, and a DOCX part is XML. So the finder reads the text as it is, and
 //   the text with no tags and with the entities decoded. A token that a tag splits, or that an entity writes, is found.
-// The finder gives a reference that can be wrong rather than miss one, because each reference blocks the save.
+// The finder gives a reference that can be wrong rather than miss one, because a reference blocks the save or gives a
+// warning.
 // Rates are not a place: Core makes a rate only for IPT, PolicyFee, the risk group totals, and the risk group modifiers,
 // never for an ordinary question (QSA/DAL/QuestionSetsData.cs:573-800). Slice 15 Task 10 adds a name check.
 
@@ -44,13 +45,16 @@ export type OutsidePlace = "rules" | "ratings" | "endorsements" | "email-templat
 
 export const OUTSIDE_PLACES: readonly OutsidePlace[] = ["rules", "ratings", "endorsements", "email-templates", "document-templates"];
 
-// The slice 15 task that removes the block of each place.
-export const REMOVED_BY_TASK: Readonly<Record<OutsidePlace, number>> = {
+// The places where a reference blocks the save. A document template reference never blocks, because Assist does not
+// write templates (slice 15 Task 11). The proposal shows it as a warning.
+export type BlockingPlace = Exclude<OutsidePlace, "document-templates">;
+
+// The slice 15 task that removes the block of each place that blocks.
+export const REMOVED_BY_TASK: Readonly<Record<BlockingPlace, number>> = {
   rules: 6,
   ratings: 8,
   endorsements: 9,
   "email-templates": 9,
-  "document-templates": 11,
 };
 
 // One rating or draft rating, with its conditions and actions (ratingItemsOf in bundle/rating-lookups.ts).
@@ -61,9 +65,11 @@ export type EmailTemplateRecord = { emailTemplateId: number; subject: string | n
 export type DocumentTemplateRecord = { documentTemplateId: number; name: string | null; texts: readonly FileText[] };
 export type FileText = { part: string; text: string };
 
-// The read of one place. A read place can hold records that Assist could not read, each with the reason.
+// The read of one place. A read place can hold records that Assist could not read, each with the reason, and the name
+// of the record when the read has it.
+export type RecordNotRead = { recordId: number; name?: string | null; reason: string };
 export type PlaceRead<T> =
-  | { status: "read"; records: readonly T[]; notRead?: readonly { recordId: number; reason: string }[] }
+  | { status: "read"; records: readonly T[]; notRead?: readonly RecordNotRead[] }
   | { status: "not-read"; reason: string };
 
 export type OutsideReads = {
@@ -79,7 +85,7 @@ export type OutsideReads = {
 export type SystemIdReference = { place: OutsidePlace; recordId: number; field: string; systemId: string; text: string };
 
 // A place, or a record of a place, that Assist could not read. Assist cannot check it.
-export type PlaceNotRead = { place: OutsidePlace; recordId?: number; reason: string };
+export type PlaceNotRead = { place: OutsidePlace; recordId?: number; name?: string | null; reason: string };
 
 // records is the count of records read in each place, or null for a place that Assist did not read.
 export type SystemIdReferences = {
@@ -315,7 +321,9 @@ export function findSystemIdReferences(set: QuestionSet, systemIds: readonly str
       continue;
     }
     counts[place] = read.records.length;
-    for (const record of read.notRead ?? []) notRead.push({ place, recordId: record.recordId, reason: record.reason });
+    for (const record of read.notRead ?? []) {
+      notRead.push({ place, recordId: record.recordId, ...(record.name === undefined ? {} : { name: record.name }), reason: record.reason });
+    }
     for (const { recordId, parts } of records()) {
       for (const { field, found } of parts) {
         for (const item of unique(found)) references.push({ place, recordId, field, systemId: item.systemId, text: item.text });

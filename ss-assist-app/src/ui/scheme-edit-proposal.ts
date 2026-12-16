@@ -5,7 +5,7 @@ import { kindLabel, type CoverageEntry, type CoverageStatement } from "../domain
 import { diffRename, diffSets, type DiffEntry } from "../domain/change/diff";
 import { addedInsurer, type InsurerList, type SchemeInsurer } from "../domain/change/insurers";
 import { lookupIds, type DataLookup } from "../domain/change/lookups";
-import { oldSystemId, type AddInsurer, type OneChange } from "../domain/change/one-change";
+import { type AddInsurer, type OneChange } from "../domain/change/one-change";
 import type { OutsideReads } from "../domain/change/system-id-references";
 import { pageLabel } from "../domain/checks/plain-words";
 import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks";
@@ -426,9 +426,9 @@ function act(input: SchemeEditInput): Act {
   const checks = runAllChecks(base, applied.set);
   const issues = checkIssues(checks);
   // Slice 15 Task 3: the references to the old system ids outside the set. Each one, and each place that Assist could
-  // not read, blocks the save until the slice 15 task of its place.
-  if (change.op === "change-system-id") issues.unshift(...outsideIssues(base.set, [oldSystemId(change)], input.outside));
-  if (change.op === "change-system-ids") issues.unshift(...outsideIssues(base.set, change.items.map((item) => oldSystemId(item.change)), input.outside));
+  // not read, blocks the save until the slice 15 task of its place. A document template gives a warning (Task 11).
+  if (change.op === "change-system-id") issues.unshift(...outsideIssues(base.set, [change], input.outside));
+  if (change.op === "change-system-ids") issues.unshift(...outsideIssues(base.set, change.items.map((item) => item.change), input.outside));
   const entries = diffSets(base.set, applied.set, diffRename(change));
   if (entries.length === 0) {
     issues.unshift({ id: "scheme-edit:no-difference", title: TEXT.noDifferenceTitle, reason: TEXT.noDifferenceReason, blocking: false });

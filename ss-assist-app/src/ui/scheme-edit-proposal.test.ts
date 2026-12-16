@@ -700,7 +700,7 @@ describe("buildSchemeEditProposal: change-system-id", () => {
         "Old system id to new system id: ShopName to TradingName.\n" +
         'Change the token [ShopName] to [TradingName] in the template "Policy schedule" (document template 51) by hand.\n' +
         'Change the token [shopname_Value] to [TradingName_Value] in the template "Policy schedule" (document template 51) by hand.\n' +
-        "Change the token [ShopName] to [TradingName] in the template document template 52 by hand.",
+        "Change the token [ShopName] to [TradingName] in the document template 52 by hand.",
       blocking: false,
     });
     expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);

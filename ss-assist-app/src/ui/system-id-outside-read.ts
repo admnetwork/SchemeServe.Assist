@@ -14,6 +14,7 @@ import {
   type OutsideReads,
   type PlaceRead,
   type RatingRecord,
+  type RecordNotRead,
 } from "../domain/change/system-id-references";
 import type { EnvironmentName } from "../domain/environments";
 import { parseRules } from "../domain/rules/parse";
@@ -26,7 +27,7 @@ import { failureReason } from "./text";
 // draft ratings and the email templates. Each call is a GET with the session of the browser. The template file read goes
 // to Azure storage with no token and no cookie (client/library.ts, readTemplate).
 // A failed read gives the place as not read, with the reason. The finder then reports it, and the proposal blocks the
-// save, because Assist cannot check that place. The reads stay in memory only. Nothing here writes to browser storage.
+// save, because Assist cannot check that place. For the document templates, the proposal gives a warning (Task 11). The reads stay in memory only. Nothing here writes to browser storage.
 
 export const OUTSIDE_READ_TEXT = {
   rules: "Assist could not read the rules of the scheme from SchemeServe.",
@@ -52,7 +53,7 @@ function notRead<T>(base: string, failure: Failure): PlaceRead<T> {
   return { status: "not-read", reason: failureReason(base, failure.kind, failure.status) };
 }
 
-function placeRead<T>(records: T[], unread: { recordId: number; reason: string }[]): PlaceRead<T> {
+function placeRead<T>(records: T[], unread: RecordNotRead[]): PlaceRead<T> {
   return unread.length === 0 ? { status: "read", records } : { status: "read", records, notRead: unread };
 }
 
@@ -127,7 +128,7 @@ async function readDocumentTemplates(api: ApiClient, send: FetchLike, schemeId: 
   if (!list.ok) return notRead(OUTSIDE_READ_TEXT.templates, list);
   if (list.data.items.length !== list.data.reported) return { status: "not-read", reason: OUTSIDE_READ_TEXT.templatesIncomplete };
   const records: DocumentTemplateRecord[] = [];
-  const unread: { recordId: number; reason: string }[] = [];
+  const unread: RecordNotRead[] = [];
   for (const item of list.data.items) {
     const id = item.documentTemplateId;
     const result = await readTemplate(api, send, id, environment, isCurrent);
@@ -135,12 +136,12 @@ async function readDocumentTemplates(api: ApiClient, send: FetchLike, schemeId: 
     const { data } = result;
     if (data === "not-found" || data === "no-file") continue;
     if (typeof data === "string") {
-      unread.push({ recordId: id, reason: UNREAD_TEMPLATE_TEXT[data] });
+      unread.push({ recordId: id, name: item.name, reason: UNREAD_TEMPLATE_TEXT[data] });
       continue;
     }
     const file = templateFileTexts(data.file.fileExtension, data.file.bytes);
     if (file.ok) records.push({ documentTemplateId: id, name: item.name, texts: file.texts });
-    else unread.push({ recordId: id, reason: file.reason });
+    else unread.push({ recordId: id, name: item.name, reason: file.reason });
   }
   return placeRead(records, unread);
 }
