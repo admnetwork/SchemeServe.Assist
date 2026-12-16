@@ -215,6 +215,14 @@ Status: done. Commit: `9feb51f2`. Query E in `docs/core-contract-questions.md` i
 **Files likely touched:** `src/domain/change/rating-names.ts` (new), `src/domain/change/write-steps.ts`, `src/client/allowlist.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. Commits: `99c3a510`, `f362df98`. The step posts a new rating and reads it back. Then it checks that Core removed the old rating. It never posts twice. The write plan holds the ids, two content hashes, and the changed names only, because some rating parameters hold credentials. These ratings still block:
+- A draft rating. No draft write route is in scope. This differs from the References table of the spec.
+- A rating that has another live rating with the same scheme, insurer, and risk group. The Core removal ignores the record type.
+- A reference in a place that is not a question slot of the item. Examples are a lookup name, a lookup column, and a later parameter part.
+- A reference to a name that is not in the set after the change.
+
+The read cannot show a range with more than 4 decimal places, or an empty table or row. Query E counts them. The first post on dev is the proof of the post path.
+
 #### Task 9: Endorsements and email templates
 
 **Description:** Change the tokens in the endorsement body and title, and in the email template subject and body. Change the token text only, inside the HTML. Add `PATCH /emails/templates/{id}` to the write allowlist. Remove the two blocks.
