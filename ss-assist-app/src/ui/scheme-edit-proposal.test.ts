@@ -582,3 +582,33 @@ describe("buildSchemeEditProposal: coverage", () => {
     expect(proposal.action.coverage).toEqual([]);
   });
 });
+
+// Slice 15 Task 2. Task 3 checks the references outside the set. Until then a change of a system id cannot save.
+// All names are synthetic.
+describe("buildSchemeEditProposal: change-system-id", () => {
+  const RENAME: OneChange = { op: "change-system-id", formName: "ShopName", newName: "TradingName" };
+
+  it("shows the change of the system id and each reference in the diff", () => {
+    const { proposal } = build(RENAME);
+    const save = step(proposal, 1);
+    expect(save.before).toMatchObject({ "Page1 / TradingName / formName": "ShopName" });
+    expect(save.after).toMatchObject({ "Page1 / TradingName / formName": "TradingName" });
+    expect(Object.keys(save.after)).toContain("Page1 / validators");
+  });
+
+  it("runs every check on the new set", () => {
+    const { proposal } = build(RENAME);
+    expect(proposal.action.checks?.length).toBe(14);
+    expect(proposal.action.checks?.filter((check) => check.state !== "passed")).toEqual([]);
+  });
+
+  it("blocks the save until Assist checks the references outside the set", () => {
+    const { proposal } = build(RENAME);
+    expect(proposal.action.issues).toContainEqual({
+      id: "scheme-edit:system-id-outside-not-checked",
+      title: "Assist cannot save the change of a system id yet",
+      reason: "Assist does not yet check the rules, ratings, and templates that name this system id. Assist cannot save this change yet.",
+      blocking: true,
+    });
+  });
+});

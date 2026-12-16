@@ -122,9 +122,36 @@ describe("change-system-id, the apply of a question", () => {
     expect(after.questionPages[0].validators[3].rules[0].testQuestionName).toBe("alpha");
   });
 
-  it("changes the name of the question for a risk group", () => {
+  it("does not change a name of the question and a risk group, because SchemeServe does not make that name", () => {
     const after = applied(change("Alpha", "Charlie"));
-    expect(after.pageTriggers[0].rules[1].testQuestionName).toBe("Charlie_Main");
+    expect(after.pageTriggers[0].rules[1].testQuestionName).toBe("Alpha_Main");
+  });
+
+  it("does not change the name of a risk group modifier", () => {
+    const set = setWithPages([question("Alpha", "MultiPage", [column("Main", "Text")])]);
+    // Core names a risk group modifier <Modifier>_<RiskGroup> (QuestionSetsData.cs:683-685, SER:1352-1357).
+    set.riskGroups[0].modifiers[0].formName = "Alpha";
+    set.questionPages[0].questionTriggers = [{ action: "Show", targetQuestion: "Alpha", rules: [rule("Alpha_Main")] }];
+    set.questionPages[0].validators = [];
+    set.pageTriggers = [];
+    const after = applyChange(set, change("Alpha", "Charlie"));
+    if (!after.ok) throw new Error(JSON.stringify(after.problems));
+    expect(after.set.questionPages[0].questionTriggers[0]).toEqual({ action: "Show", targetQuestion: "Charlie", rules: [rule("Alpha_Main")] });
+  });
+
+  it("changes a rule value of the type Field that names the question, and keeps the lookup id", () => {
+    const set = referenceSet();
+    const field: Rule = { ...rule("Bravo"), testValueType: "Field", testValue: "Alpha", testParameter: "Alpha" };
+    const text: Rule = { ...rule("Bravo"), testValueType: "String", testValue: "Alpha" };
+    set.questionPages[0].questionTriggers.push({ action: "Show", targetQuestion: "Bravo", rules: [field, text] });
+    set.questionPages[0].validators.push({ rules: [{ ...field, actionType: "Validation" }] });
+    set.pageTriggers[0].rules.push({ ...field, testValue: "Premises_Address" });
+    const after = applied(change("Alpha", "Charlie"), set);
+    const [fieldAfter, textAfter] = after.questionPages[0].questionTriggers[4].rules;
+    expect(fieldAfter).toMatchObject({ testValue: "Charlie", testParameter: "Alpha" });
+    expect(textAfter.testValue).toBe("Alpha");
+    expect(after.questionPages[0].validators[4].rules[0].testValue).toBe("Charlie");
+    expect(applied(change("Premises", "Site"), set).pageTriggers[0].rules[2].testValue).toBe("Site_Address");
   });
 
   it("changes the name of each part of a question", () => {
@@ -199,7 +226,7 @@ describe("change-system-id, the apply of a column", () => {
 
 describe("change-system-id, no old name after the apply", () => {
   const cases: { label: string; item: ChangeSystemId; old: string[] }[] = [
-    { label: "Alpha", item: change("Alpha", "Charlie"), old: ["Alpha", "Alpha_Main"] },
+    { label: "Alpha", item: change("Alpha", "Charlie"), old: ["Alpha"] },
     { label: "Premises", item: change("Premises", "Site"), old: ["Premises_Address", "Premises_Floor_Row#2", "Premises_RowCount", "Premises_DeletedRowCount"] },
     { label: "Vehicle", item: change("Vehicle", "Car"), old: ["Vehicle_Make"] },
     { label: "Premises_Address", item: change("Premises", "Location", "Address"), old: ["Address", "Premises_Address"] },
@@ -272,5 +299,43 @@ describe("change-system-id, the read-back", () => {
     saved.questionPages[0].questionTriggers[0].targetQuestion = "Alpha";
     const result = compareReadBack(after, saved);
     expect(result.rows.map((row) => row.field)).toEqual(["Page1 / questionTriggers"]);
+  });
+});
+
+// A rule or a trigger can name a column by its own form name. The quote takes the first column <Q>_<C> whose name ends
+// with "_" and the plain name (QuoteApi/DAL/ValidationData.cs:798-808). Core's read accepts a plain column name as a
+// trigger target (SER:296-301, :309).
+describe("change-system-id, a plain column name", () => {
+  function plainSet(...extra: Question[]): QuestionSet {
+    const set = setWithPages([question("Premises", "MultiPage", [column("Address", "Text"), column("Floor", "Text")]), question("Bravo", "Text"), ...extra]);
+    set.questionPages[0].questionTriggers = [{ action: "Show", targetQuestion: "Address", rules: [rule("Floor")] }];
+    set.questionPages[0].validators = [];
+    set.pageTriggers = [{ action: "Show", pageName: "Page1", rules: [rule("Address")] }];
+    return set;
+  }
+
+  it("changes a plain column name in a trigger target and a page trigger test", () => {
+    const after = applied(change("Premises", "Location", "Address"), plainSet());
+    expect(after.questionPages[0].questionTriggers[0].targetQuestion).toBe("Location");
+    expect(after.pageTriggers[0].rules[0].testQuestionName).toBe("Location");
+  });
+
+  it("changes a plain column name in a trigger test", () => {
+    const after = applied(change("Premises", "Level", "Floor"), plainSet());
+    expect(after.questionPages[0].questionTriggers[0].rules[0].testQuestionName).toBe("Level");
+  });
+
+  it("blocks the change when another column has the same plain name", () => {
+    const set = plainSet(question("Annex", "MultiPage", [column("Address", "Text")]));
+    const result = applyChange(set, change("Premises", "Location", "Address"));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.problems).toContainEqual({ kind: "system-id-reference-ambiguous", systemId: "Premises_Address", reference: "Address" });
+  });
+
+  it("blocks the change when another column name ends with the plain name", () => {
+    const set = plainSet(question("Annex", "MultiPage", [column("Site_Address", "Text")]));
+    const result = applyChange(set, change("Premises", "Location", "Address"));
+    expect(result).toEqual({ ok: false, problems: [{ kind: "system-id-reference-ambiguous", systemId: "Premises_Address", reference: "Address" }] });
   });
 });

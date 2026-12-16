@@ -71,10 +71,17 @@ describe("problemText: change-system-id", () => {
     { kind: "system-id-case-only", systemId: "Alpha", newName: "BRAVO", existing: "Bravo" },
     { kind: "system-id-calculation-change", systemId: "IPT" },
     { kind: "system-id-calculation-target", systemId: "Alpha", newName: "IPT" },
+    { kind: "system-id-reference-ambiguous", systemId: "Premises_Address", reference: "Address" },
   ] as const)("says system id, not form name, for $kind", (problem) => {
     const text = problemText(problem);
     expect(text).toContain("system id");
     expect(text).not.toContain("form name");
+  });
+
+  it("names the reference that can mean more than one column", () => {
+    expect(problemText({ kind: "system-id-reference-ambiguous", systemId: "Premises_Address", reference: "Address" })).toBe(
+      "A trigger or a validator names Address, and that name can mean more than one column. Assist cannot tell if it means the system id Premises_Address. Nothing changes.",
+    );
   });
 
   it("names the system id that the set does not have", () => {
