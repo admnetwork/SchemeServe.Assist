@@ -263,11 +263,14 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
   const createInsurer = mapping.create?.kind === "insurer" ? mapping.create.fields : undefined;
   const emptyLookup = mapping.create?.kind === "empty-lookup";
   const anyInsurer = mapping.idKind === "insurer" && mapping.sourceId === 0;
+  // The scheme of a built bundle has the bundle id as its source id, which is not the id of a source scheme.
+  const builtScheme = mapping.idKind === "scheme" && sourceEnvironment === undefined;
+  const showsSourceId = mapping.sourceId !== null && mapping.count === undefined && !builtScheme;
   return (
     <li className={`mapping-row mapping-row--${mapping.state}`} aria-label={label}>
       <div className="mapping-row__head">
         <span className="mapping-row__name">{mapping.count !== undefined ? `${KIND_LABEL[mapping.idKind]} ids` : name || label}</span>
-        {mapping.sourceId !== null && mapping.count === undefined && <span className="mono mapping-row__source">{["source", ...(sourceEnvironment ? [sourceEnvironment] : []), String(mapping.sourceId)].join(" ")}</span>}
+        {showsSourceId && <span className="mono mapping-row__source">{["source", ...(sourceEnvironment ? [sourceEnvironment] : []), String(mapping.sourceId)].join(" ")}</span>}
         {mapping.count !== undefined && <span className="mono mapping-row__source">{plural(mapping.count, "source id", "source ids")}</span>}
         {mapping.target && <span className="mono mapping-row__target">{`${environment} ${mapping.target.id}`}</span>}
         {mapping.target && targetName !== "" && targetName !== name && <span className="mapping-row__target-name">{targetName}</span>}

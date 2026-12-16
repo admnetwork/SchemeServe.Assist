@@ -166,10 +166,12 @@ function isSource(source: unknown): boolean {
   );
 }
 
-// Slice 11 Task 9. A built bundle with the id of its reference bundle would share the import map of that bundle, so the
-// check refuses it.
+// Slice 11 Task 9. The bundle id of a built bundle is its scheme key in the import map, so the check refuses a blank id.
+// A built bundle with the id of its reference bundle would share the import map of that bundle, so the check refuses it.
 function isOrigin(origin: unknown, bundleId: unknown): boolean {
   return (
+    isString(bundleId) &&
+    bundleId.trim() !== "" &&
     isObject(origin) &&
     origin.kind === "built" &&
     isString(origin.file) &&
