@@ -19,7 +19,7 @@ The spec holds the design. A task cites the spec and does not restate it. Read t
 
 Slice 15 builds in three phases. Each phase ends with a feature that Nic can use in the UI on dev.
 
-1. **Phase A, the change inside the set.** Tasks 1 to 5. Assist proposes a system id change and updates the references inside the question set. Assist finds each reference outside the set and blocks sign-off when one exists. So no task leaves a scheme broken.
+1. **Phase A, the change inside the set.** Tasks 1 to 5, and Task 15. Assist proposes a system id change and updates the references inside the question set. Assist finds each reference outside the set and blocks sign-off when one exists. So no task leaves a scheme broken.
 2. **Phase B, the references outside the set.** Tasks 6 to 11. Each task removes the block for one place: rules, ratings, endorsements and email templates. Rates and DOCX templates get their final check or warning.
 3. **Phase C, the write.** Tasks 12 to 14. The write keeps its steps in browser storage and continues from a failed step. A scheme in use publishes in the same write.
 
@@ -82,7 +82,7 @@ Status: done. Commit: `2bfc634e`. The op is not in `OPS` or the model schema yet
 - [ ] A change of a question with columns changes the derived names of each column.
 - [ ] After the apply, no reference inside the set names an old name.
 - [ ] The read-back compares the saved set with the proposal for each new name and each reference.
-- [ ] Two changes to the same new name, two changes of the same system id, and a change to a name that an earlier change derives are blocking issues in the planned changes.
+- [ ] Two changes to the same new name are a blocking issue in the planned changes. Two changes of the same system id are a blocking issue. A change to a name that an earlier change derives is a blocking issue.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 1.
@@ -119,7 +119,22 @@ Status: done. Commit: `146281d8`. A temporary block, `system-id-outside-not-chec
 **Files likely touched:** `src/domain/change/system-id-list.ts` (new), the scheme edit send path, tests.
 **Estimated scope:** M.
 
-Status: done. Commit: `a56e71d5`. An item whose old text is in the question part of a column id is blocked (Nic, 2026-12-16). `<new>` can hold only letters, digits, and underscores, as a guard of the parse.
+Status: done. Commit: `a56e71d5`. Assist blocks an item whose old text is in the question part of a column id (Nic, 2026-12-16). `<new>` can hold only letters, digits, and underscores, as a guard of the parse.
+
+#### Task 15: One proposal for the system id changes of a request
+
+**Description:** All `change-system-id` changes of one request form one proposal. Each item names a system id of the set as the request read it. Code applies all the items together to one copy of the set, with one map from each old name to its new name. The checks run on the set after all the changes. The proposal shows one diff, one list of checks, and one sign-off. One save writes the set. The issues of each list item name that item. Other ops of a request keep the queue of slice 2. Nic approved this task on 2026-12-16, because the spec asks for one proposal and one sign-off.
+
+**Acceptance criteria:**
+- [ ] A list of ten items gives one proposal with ten system id changes and one sign-off.
+- [ ] A swap of two system ids (A to B, and B to A) gives one proposal that can be signed off.
+- [ ] Two items for the same system id, or two items to the same new name, are blocking issues that name the items.
+- [ ] The read-back compares each new name and each reference of all the items.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 2, Task 4.
+**Files likely touched:** `src/domain/change/system-id-apply.ts`, `src/domain/change/apply.ts`, `src/ui/useSchemeEdit.ts`, `src/ui/scheme-edit-proposal.ts`, `src/ui/planned-changes.ts`, tests.
+**Estimated scope:** M.
 
 #### Task 5: The model path and the mixed request
 
@@ -131,7 +146,7 @@ Status: done. Commit: `a56e71d5`. An item whose old text is in the question part
 - [ ] E1 shows no drop from its last result.
 
 **Verification:** `pnpm test`, `pnpm build`, E1 (see `docs/model-results.md`).
-**Dependencies:** Task 3, Task 4.
+**Dependencies:** Task 3, Task 4, Task 15.
 **Files likely touched:** `src/worker/prompts/one-change.ts`, `eval/prompt.test.ts`, `docs/model-results.md`.
 **Estimated scope:** S.
 
