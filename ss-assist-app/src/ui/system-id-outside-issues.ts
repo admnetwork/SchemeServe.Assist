@@ -46,10 +46,12 @@ export const OUTSIDE_TEXT = {
   notReadTail: (place: BlockingPlace) => `Assist cannot save this change until it can check this place. Slice 15 Task ${REMOVED_BY_TASK[place]} removes this block.`,
   templatesLead: "Assist does not change document templates. Change each token below by hand. This warning does not stop the save.",
   templatesNotReadLead: "Assist could not read these templates. Check each template by hand for a token with an old system id. This warning does not stop the save.",
+  templateListNotReadLead:
+    "Assist could not read the list of document templates. Check each template of the scheme by hand. This warning does not stop the save.",
   renames: (pairs: readonly string[]) => `Old system id to new system id: ${pairs.join(", ")}.`,
   changeToken: (token: string, newToken: string, template: string) => `Change the token ${token} to ${newToken} in ${template} by hand.`,
-  changeTokenNoName: (token: string, systemId: string, template: string) =>
-    `Change the token ${token} in ${template} by hand. The new system id is ${systemId}.`,
+  changeTokenNoName: (token: string, systemIds: string, template: string) =>
+    `Change the token ${token} in ${template} by hand. The new system id is ${systemIds}.`,
 } as const;
 
 function references(count: number): string {
@@ -84,36 +86,56 @@ function escaped(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// The token with the new name, or undefined when Assist cannot make it. A token that starts with the old system id
-// gets the new system id in its place. A row cell token <Question>_Row#n_<Column> of a changed column gets the new column
-// form name. The match ignores case, as the finder does.
-function newToken(token: string, change: ChangeSystemId): string | undefined {
+// The final system id of each change of the group, as in checkChangeSystemIds (one-change.ts). A column change gets the
+// new name of its question when another change of the group changes that question.
+function finalSystemIds(changes: readonly ChangeSystemId[]): Map<ChangeSystemId, string> {
+  const questionNames = new Map<string, string>();
+  for (const change of changes) if (change.column === undefined && !questionNames.has(change.formName)) questionNames.set(change.formName, change.newName);
+  const questionName = (formName: string) => questionNames.get(formName) ?? formName;
+  return new Map(changes.map((change) => [change, change.column === undefined ? change.newName : `${questionName(change.formName)}_${change.newName}`]));
+}
+
+// The token with its final name, or undefined when Assist cannot make it. The changes are the changes that the token
+// names. A column token <Question>_<Column> or a row cell token <Question>_Row#n_<Column> gets the new question name and
+// the new column name together. A token that starts with the old question name gets the new question name. The match
+// ignores case, as the finder does.
+function newToken(token: string, changes: readonly ChangeSystemId[], all: readonly ChangeSystemId[]): string | undefined {
   const name = token.slice(1, -1);
-  const from = oldSystemId(change);
-  if (name.toUpperCase().startsWith(from.toUpperCase())) return `[${newSystemId(change)}${name.slice(from.length)}]`;
-  if (change.column === undefined) return undefined;
-  const cell = new RegExp(`^(${escaped(change.formName)}_Row#\\d+_)${escaped(change.column)}(_.*)?$`, "i").exec(name);
-  return cell ? `[${cell[1]}${change.newName}${cell[2] ?? ""}]` : undefined;
-}
-
-function renameLine(changes: readonly ChangeSystemId[]): string {
-  return OUTSIDE_TEXT.renames(changes.map((change) => `${oldSystemId(change)} to ${newSystemId(change)}`));
-}
-
-// One line for each token of each template, with its new name.
-function templateLines(references: readonly SystemIdReference[], names: ReadonlyMap<number, string | null>, changeOf: (systemId: string) => ChangeSystemId): string[] {
-  const seen = new Set<string>();
-  const lines: string[] = [];
-  for (const reference of references) {
-    const key = JSON.stringify([reference.recordId, reference.text, reference.systemId]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const change = changeOf(reference.systemId);
-    const template = templateLabel(reference.recordId, names.get(reference.recordId));
-    const token = newToken(reference.text, change);
-    lines.push(token === undefined ? OUTSIDE_TEXT.changeTokenNoName(reference.text, newSystemId(change), template) : OUTSIDE_TEXT.changeToken(reference.text, token, template));
+  const questionName = (formName: string) => all.find((change) => change.column === undefined && change.formName === formName)?.newName ?? formName;
+  for (const change of changes) {
+    if (change.column === undefined) continue;
+    const cell = new RegExp(`^${escaped(change.formName)}(_Row#\\d+)?_${escaped(change.column)}(_.*)?$`, "i").exec(name);
+    if (cell) return `[${questionName(change.formName)}${cell[1] ?? ""}_${change.newName}${cell[2] ?? ""}]`;
   }
-  return lines;
+  for (const change of changes) {
+    if (change.column !== undefined) continue;
+    if (name.toUpperCase().startsWith(change.formName.toUpperCase())) return `[${change.newName}${name.slice(change.formName.length)}]`;
+  }
+  return undefined;
+}
+
+function renameLine(changes: readonly ChangeSystemId[], finals: ReadonlyMap<ChangeSystemId, string>): string {
+  return OUTSIDE_TEXT.renames(changes.map((change) => `${oldSystemId(change)} to ${finals.get(change)}`));
+}
+
+// One line for each token of each template, with its final name. A token that two parts of a template hold, or that
+// names two changes of the group, gives one line.
+function templateLines(references: readonly SystemIdReference[], names: ReadonlyMap<number, string | null>, changes: readonly ChangeSystemId[]): string[] {
+  const finals = finalSystemIds(changes);
+  const tokens = new Map<string, { recordId: number; text: string; systemIds: Set<string> }>();
+  for (const reference of references) {
+    const key = JSON.stringify([reference.recordId, reference.text]);
+    const token = tokens.get(key) ?? { recordId: reference.recordId, text: reference.text, systemIds: new Set<string>() };
+    token.systemIds.add(reference.systemId);
+    tokens.set(key, token);
+  }
+  return [...tokens.values()].map(({ recordId, text, systemIds }) => {
+    const named = changes.filter((change) => systemIds.has(oldSystemId(change)));
+    const template = templateLabel(recordId, names.get(recordId));
+    const token = newToken(text, named, changes);
+    if (token !== undefined) return OUTSIDE_TEXT.changeToken(text, token, template);
+    return OUTSIDE_TEXT.changeTokenNoName(text, named.map((change) => finals.get(change)).join(" and "), template);
+  });
 }
 
 function templateNames(outside: OutsideReads | undefined): Map<number, string | null> {
@@ -131,7 +153,7 @@ function notReadLine(place: OutsidePlace, item: PlaceNotRead): string {
 // the places. The summary comes first, then for each place its references and what Assist could not read.
 export function outsideIssues(set: QuestionSet, changes: readonly ChangeSystemId[], outside: OutsideReads | undefined): Issue[] {
   const systemIds = changes.map(oldSystemId);
-  const changeOf = (systemId: string) => changes[systemIds.indexOf(systemId)];
+  const finals = finalSystemIds(changes);
   const found = findSystemIdReferences(set, systemIds, outside ?? notReadReads(OUTSIDE_TEXT.noRead));
   const summary = OUTSIDE_PLACES.map((place) => {
     const read = found.records[place];
@@ -146,10 +168,11 @@ export function outsideIssues(set: QuestionSet, changes: readonly ChangeSystemId
     if (place === "document-templates") {
       if (own.length > 0) {
         const referenced = changes.filter((change) => own.some((reference) => reference.systemId === oldSystemId(change)));
+        const lines = templateLines(own, templateNames(outside), changes);
         issues.push({
           id: `scheme-edit:system-id-outside:${place}`,
-          title: OUTSIDE_TEXT.referencesTitle(place, own.length),
-          reason: [OUTSIDE_TEXT.templatesLead, renameLine(referenced), ...templateLines(own, templateNames(outside), changeOf)].join("\n"),
+          title: OUTSIDE_TEXT.referencesTitle(place, lines.length),
+          reason: [OUTSIDE_TEXT.templatesLead, renameLine(referenced, finals), ...lines].join("\n"),
           blocking: false,
         });
       }
@@ -157,7 +180,7 @@ export function outsideIssues(set: QuestionSet, changes: readonly ChangeSystemId
         issues.push({
           id: `scheme-edit:system-id-not-read:${place}`,
           title: OUTSIDE_TEXT.notReadTitle(place),
-          reason: [OUTSIDE_TEXT.templatesNotReadLead, renameLine(changes), ...unreadLines].join("\n"),
+          reason: [unread.some((item) => item.recordId === undefined) ? OUTSIDE_TEXT.templateListNotReadLead : OUTSIDE_TEXT.templatesNotReadLead, renameLine(changes, finals), ...unreadLines].join("\n"),
           blocking: false,
         });
       }

@@ -27,7 +27,8 @@ import { failureReason } from "./text";
 // draft ratings and the email templates. Each call is a GET with the session of the browser. The template file read goes
 // to Azure storage with no token and no cookie (client/library.ts, readTemplate).
 // A failed read gives the place as not read, with the reason. The finder then reports it, and the proposal blocks the
-// save, because Assist cannot check that place. For the document templates, the proposal gives a warning (Task 11). The reads stay in memory only. Nothing here writes to browser storage.
+// save, because Assist cannot check that place. For the document templates, the proposal gives a warning (Task 11).
+// The reads stay in memory only. Nothing here writes to browser storage.
 
 export const OUTSIDE_READ_TEXT = {
   rules: "Assist could not read the rules of the scheme from SchemeServe.",
