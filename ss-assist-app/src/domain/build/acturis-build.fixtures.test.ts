@@ -113,7 +113,7 @@ describe.each([
   it.each(VARIANTS)("gives unique and valid names with %s, and does not rename a question that keeps its option", (_, choices) => {
     const result = build(choices);
     const names = result.items.map((item) => item.formName);
-    expect(new Set(names).size).toBe(names.length);
+    expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(names.length);
     for (const name of names) {
       expect(name).toMatch(/^[A-Z][A-Za-z0-9]{0,59}$/);
       expect(isReservedName(name)).toBe(false);

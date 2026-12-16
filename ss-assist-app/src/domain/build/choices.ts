@@ -22,7 +22,7 @@ export type ChoiceOption = {
   perAnswer?: boolean;
   // Off for new business, adjustment, and renewal.
   hidden?: boolean;
-  // The question needs at least one answer in the source for this option. Without one, the build uses Text.
+  // The question needs at least one answer in the source for this option. Without one, the option "text" applies.
   needsAnswers?: boolean;
 };
 
@@ -131,7 +131,7 @@ export const NO_CHOICES: BuildChoices = { groups: {}, questions: {} };
 // - option-not-allowed: the group does not have the option.
 // - no-choice: the question is in no group, so it has no options.
 // - no-reason: the choice leaves out a question and gives no reason. The question stays.
-// - needs-answers: the option needs answers, and the source gives none. The question becomes a Text.
+// - needs-answers: the option needs answers, and the source gives none. The option "text" applies.
 export type ChoiceProblemKind = "unknown-unit" | "unknown-group" | "option-not-allowed" | "no-choice" | "no-reason" | "needs-answers";
 
 export type ChoiceProblem = { kind: ChoiceProblemKind; message: string; unitId?: string; group?: string; option?: string };
@@ -209,7 +209,7 @@ export function resolveChoices(units: readonly QuestionUnit[], choices: BuildCho
         unitId: unit.id,
         group: group.id,
         option: option.id,
-        message: `The question ${unit.id} has no answers in the source, so it cannot have the option ${option.id}. Assist built it as a Text.`,
+        message: `The source gives no answers for the question ${unit.id}, and the option ${option.id} needs answers. The option ${TEXT.id} applies to this question.`,
       });
       option = TEXT;
     }

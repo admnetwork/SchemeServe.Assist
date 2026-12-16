@@ -1,13 +1,36 @@
 import { CALCULATION_PAGE_NAMES } from "../question-set/calculation-page";
 import { compositeSuffixes } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
-import { isReservedName } from "../question-set/reserved-names";
+import { RESERVED_NAMES } from "../question-set/reserved-names";
 import type { QuestionSet } from "../question-set/types";
 
 // The form names of the Acturis build (slice 11 Task 10). docs/acturis-conventions.md gives the rules:
 // form-name-style, form-name-prefix, form-name-length, and repeated-block-numbered.
 //
 // A name depends on the source and the base set only, never on a choice. So a choice renames no question.
+
+// Two names that differ only in case are the same name here. Core's save check compares with case, but a case keeps its
+// answers without case (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:499, Models/Answers.cs:60-68). So two
+// such questions would share one answer.
+
+// A set of names that ignores case.
+export class NameSet {
+  private readonly names = new Set<string>();
+
+  constructor(names: Iterable<string> = []) {
+    for (const name of names) this.add(name);
+  }
+
+  add(name: string): void {
+    this.names.add(name.toLowerCase());
+  }
+
+  has(name: string): boolean {
+    return this.names.has(name.toLowerCase());
+  }
+}
+
+const RESERVED = new NameSet(RESERVED_NAMES);
 
 // The whole name is never longer, with its number.
 export const FORM_NAME_LIMIT = 60;
@@ -48,19 +71,19 @@ function join(head: readonly string[], tail: readonly string[], limit: number): 
 }
 
 // The words of the form name of a question: the part, then the question.
-export function questionWords(part: string, question: string): string[] {
-  return join(partWords(part), orWord(wordsOf(question), "Question"), FORM_NAME_LIMIT);
+export function questionWords(part: string, question: string, limit: number = FORM_NAME_LIMIT): string[] {
+  return join(partWords(part), orWord(wordsOf(question), "Question"), limit);
 }
 
 // The words of the form name of each answer of a Multiple Answers question: the part and the question, then the answer.
 // The names of one question start with the same words, which leave space for its longest answer. An answer can always
 // use half of the limit.
-export function answerWords(part: string, question: string, answers: readonly string[]): string[][] {
+export function answerWords(part: string, question: string, answers: readonly string[], limit: number = FORM_NAME_LIMIT): string[][] {
   const head = partWords(part);
   const middle = orWord(wordsOf(question), "Question");
-  const limit = Math.max(FORM_NAME_LIMIT / 2, FORM_NAME_LIMIT - lengthOf(head) - lengthOf(middle));
-  const ends = answers.map((answer) => shorten(orWord(wordsOf(answer), "Answer"), limit));
-  const start = join(head, middle, FORM_NAME_LIMIT - Math.max(0, ...ends.map(lengthOf)));
+  const answerLimit = Math.max(Math.floor(limit / 2), limit - lengthOf(head) - lengthOf(middle));
+  const ends = answers.map((answer) => shorten(orWord(wordsOf(answer), "Answer"), answerLimit));
+  const start = join(head, middle, limit - Math.max(0, ...ends.map(lengthOf)));
   return ends.map((end) => [...start, ...end]);
 }
 
@@ -76,8 +99,8 @@ function orWord(words: string[], word: string): string[] {
 
 // The names that a built question cannot have: each name of the base set that Core counts, the names of the calculation
 // page that Core adds, and the form names of the charges, the discounts, and the risk group modifiers.
-export function takenNames(base: QuestionSet): Set<string> {
-  const taken = new Set<string>([...buildNameIndex(base).byName.keys(), ...CALCULATION_PAGE_NAMES]);
+export function takenNames(base: QuestionSet): NameSet {
+  const taken = new NameSet([...buildNameIndex(base).byName.keys(), ...CALCULATION_PAGE_NAMES]);
   const add = (items: readonly { formName: string | null }[]) => {
     for (const { formName } of items) if (formName !== null) taken.add(formName);
   };
@@ -91,26 +114,27 @@ export function takenNames(base: QuestionSet): Set<string> {
   return taken;
 }
 
-// One name to assign. controlTypes holds each type that the question can have, so that its composite names are free.
-export type NameRequest = { key: string; words: readonly string[]; controlTypes: readonly string[] };
+// One name to assign. words gives the words of the name in a limit, so that a numbered name keeps its question and its
+// answer. controlTypes holds each type that the question can have, so that its composite names are free.
+export type NameRequest = { key: string; words: (limit: number) => readonly string[]; controlTypes: readonly string[] };
 
 // A name for each request. It adds the names, with their composite names, to used.
 // A name goes to the first request that asks for it. After that, each copy gets the name with the first free number.
 // So the copy of "Title 1" never takes the name of a question "Title 12". A name that is reserved or in used is also a
 // copy.
-export function assignNames(requests: readonly NameRequest[], used: Set<string>): Map<string, string> {
+export function assignNames(requests: readonly NameRequest[], used: NameSet): Map<string, string> {
   const names = new Map<string, string>();
   const claim = ({ key, controlTypes }: NameRequest, name: string): boolean => {
     const all = [name, ...controlTypes.flatMap((type) => compositeSuffixes(type).map((suffix) => `${name}_${suffix}`))];
-    if (isReservedName(name) || all.some((item) => used.has(item))) return false;
+    if (RESERVED.has(name) || all.some((item) => used.has(item))) return false;
     for (const item of all) used.add(item);
     names.set(key, name);
     return true;
   };
-  const copies = requests.filter((request) => !claim(request, request.words.join("")));
+  const copies = requests.filter((request) => !claim(request, request.words(FORM_NAME_LIMIT).join("")));
   for (const request of copies) {
     let number = 2;
-    while (!claim(request, `${shorten(request.words, FORM_NAME_LIMIT - String(number).length).join("")}${number}`)) number += 1;
+    while (!claim(request, `${request.words(FORM_NAME_LIMIT - String(number).length).join("")}${number}`)) number += 1;
   }
   // The order of the requests, not the order of the claims.
   return new Map(requests.map(({ key }) => [key, names.get(key) ?? ""]));

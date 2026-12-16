@@ -28,7 +28,8 @@ export const BUILD_REASONS = {
 export type BuildInput = {
   units: readonly QuestionUnit[];
   // The built set gets the ids and the risk groups of this set. It gets none of its pages or page triggers. No built
-  // question or page has a name or an id of this set. So give it only the pages that the build must keep names for.
+  // question has a form name of this set, and no built page has a page id of it. A page title can be the same. Give it
+  // only the pages that the build must keep names for.
   base: QuestionSet;
   choices: BuildChoices;
 };
@@ -169,10 +170,10 @@ function buildNames(units: readonly QuestionUnit[], places: ReadonlyMap<string, 
     if (place === undefined || place.repeated !== null || unit.question === "") continue;
     const part = unit.partPath[unit.partPath.length - 1] ?? "";
     const controlTypes = [fixedOption(unit).controlType, ...singleQuestionTypes(unit, place)];
-    forUnits.push({ key: unit.id, words: questionWords(part, unit.question), controlTypes });
+    forUnits.push({ key: unit.id, words: (limit) => questionWords(part, unit.question, limit), controlTypes });
     if (unit.answerType !== "Multiple Answers") continue;
-    answerWords(part, unit.question, unit.answers).forEach((words, index) => {
-      forAnswers.push({ key: answerKey(unit, index), words, controlTypes: ["CheckBox"] });
+    unit.answers.forEach((_, index) => {
+      forAnswers.push({ key: answerKey(unit, index), words: (limit) => answerWords(part, unit.question, unit.answers, limit)[index], controlTypes: ["CheckBox"] });
     });
   }
   const used = takenNames(base);
