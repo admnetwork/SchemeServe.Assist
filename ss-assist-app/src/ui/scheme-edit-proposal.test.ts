@@ -904,3 +904,40 @@ describe("buildSchemeEditProposal: change-system-ids", () => {
     });
   });
 });
+
+// Slice 15 Task 5: the evidence of a change from the model quotes the changes of the model as they came, not the group
+// or the mapped change that code made. All names are synthetic.
+describe("buildSchemeEditProposal: the evidence of the model changes", () => {
+  const RENAME: OneChange = { op: "change-system-id", formName: "ShopName", newName: "TradingName" };
+  const GROUP: OneChange = { op: "change-system-ids", items: [{ item: 1, change: RENAME, modelChange: 1 }] };
+
+  function buildQuoted(change: OneChange, modelQuotes: OneChange[]) {
+    const editBase = base();
+    const request = "Change the system id ShopName to TradingName.";
+    return buildSchemeEditProposal({
+      id: "scheme-edit-1",
+      identity: { environment: "dev", accountId: 7 },
+      request,
+      base: editBase,
+      context: curatedContext(editBase.set, editBase.lookups ?? [], request),
+      reply: reply(change),
+      modelQuotes,
+    });
+  }
+
+  it("quotes each change of the model, not the group", () => {
+    const { proposal } = buildQuoted(GROUP, [RENAME]);
+    expect(proposal.action.evidence).toEqual([{ kind: "model-reply", quote: JSON.stringify(RENAME, null, 2) }]);
+    expect(proposal.action.method).toMatchObject({ kind: "model" });
+  });
+
+  it("quotes nothing for a group of list items only", () => {
+    const listOnly: OneChange = { op: "change-system-ids", items: [{ item: 1, change: RENAME }] };
+    expect(buildQuoted(listOnly, []).proposal.action.evidence).toEqual([]);
+  });
+
+  it("quotes the change of the model before code mapped its name", () => {
+    const asGiven: OneChange = { op: "update-question", formName: "OldName", field: "required", value: false };
+    expect(buildQuoted(UPDATE_REQUIRED, [asGiven]).proposal.action.evidence).toEqual([{ kind: "model-reply", quote: JSON.stringify(asGiven, null, 2) }]);
+  });
+});

@@ -33,11 +33,13 @@ function page(items: unknown[], size = SEARCH_SIZE) {
 // The routes of the page. act counts the calls of the act route, so a test can show that no model call occurs.
 // With outside, the fake Core also has the places outside the set: one rule that tests ShopName, and one endorsement
 // that names StockItems_Value. Each other place is empty.
-function routes(outside = false) {
-  const act = { calls: 0 };
-  const actHandler: FetchHandler = () => {
+// reply is the list of changes of the fake model. act.bodies holds the body of each act call.
+function routes(outside = false, reply: OneChange[] = [UPDATE_REQUIRED]) {
+  const act = { calls: 0, bodies: [] as Record<string, unknown>[] };
+  const actHandler: FetchHandler = (_url, init) => {
     act.calls += 1;
-    return json(200, { changes: [UPDATE_REQUIRED], model: MODEL, durationMs: 1_000, issues: [] });
+    act.bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return json(200, { changes: reply, model: MODEL, durationMs: 1_000, issues: [] });
   };
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
@@ -85,8 +87,8 @@ function proposalPanel() {
   return within(screen.getByRole("region", { name: "Proposal" }));
 }
 
-async function startAndOpen(outside = false) {
-  const page = routes(outside);
+async function startAndOpen(outside = false, reply?: OneChange[]) {
+  const page = routes(outside, reply);
   render(<App fetch={page.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
@@ -161,13 +163,50 @@ describe("a request with only system id items", () => {
   });
 });
 
+// Slice 15 Task 5: the model gets the other words of the request, with the changes of the items. One proposal holds the
+// item changes first. The change of the model follows in the queue.
 describe("a request with system id items and other words", () => {
-  it("keeps the model path", async () => {
+  it("sends the other words and the item changes to the model, and shows the item changes first", async () => {
     const page = await startAndOpen();
     const request = "ShopName - Shop => Store and make the shop name optional.";
     send(request);
     expect(await proposalPanel().findByRole("heading", { name: `Proposal 2: ${request}` })).toBeTruthy();
     expect(page.act.calls).toBe(1);
+    expect(page.act.bodies[0]?.request).toBe("and make the shop name optional.");
+    expect(page.act.bodies[0]?.listChanges).toEqual([{ op: "change-system-id", formName: "ShopName", newName: "StoreName" }]);
+    // The system id change is change 1 of 2. The change of the model waits for its save.
+    expect(within(proposalPanel().getByRole("region", { name: "Action" })).getByText("Change 1 of 2")).toBeTruthy();
+    expect((await proposalPanel().findAllByText("Rules: Assist could not check the references to the old system id")).length).toBeGreaterThan(0);
+  });
+
+  it("shows the issues of the list items beside the proposal", async () => {
+    await startAndOpen();
+    send("ShopType - Kind => Sort and make the shop name optional.");
+    expect(await proposalPanel().findByText("The system id ShopType does not contain Kind. Upper and lower case must match.")).toBeTruthy();
+  });
+});
+
+// Slice 15 Task 5: a request in words gives change-system-id from the model.
+describe("a system id change in words", () => {
+  const RENAME: OneChange = { op: "change-system-id", formName: "ShopName", newName: "StoreName" };
+
+  it("sends the whole request with no list changes and shows the change of the model as one proposal", async () => {
+    const page = await startAndOpen(false, [RENAME]);
+    const request = "Change the system id ShopName to StoreName.";
+    send(request);
+    expect(await proposalPanel().findByRole("heading", { name: `Proposal 2: ${request}` })).toBeTruthy();
+    expect(page.act.calls).toBe(1);
+    expect(page.act.bodies[0]?.request).toBe(request);
+    expect(page.act.bodies[0]).not.toHaveProperty("listChanges");
+    expect(proposalPanel().queryByText("Code")).toBeNull();
+    expect((await proposalPanel().findAllByText("Rules: Assist could not check the references to the old system id")).length).toBeGreaterThan(0);
+  });
+
+  it("says Change n, not Item n of the list, in the issue of a change from the model", async () => {
+    await startAndOpen(false, [RENAME, { op: "change-system-id", formName: "ShopType", newName: "StoreName" }]);
+    send("Change the system ids ShopName and ShopType to StoreName.");
+    expect((await proposalPanel().findAllByText("Changes 1 and 2 cannot change the system id")).length).toBeGreaterThan(0);
+    expect(proposalPanel().queryByText(/of the list/)).toBeNull();
   });
 });
 

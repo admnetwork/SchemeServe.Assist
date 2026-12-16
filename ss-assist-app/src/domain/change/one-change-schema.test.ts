@@ -106,6 +106,11 @@ describe("ONE_CHANGE_SCHEMA", () => {
     expect(keys("update-option")).toEqual([["formName", "key", "op", "value"]]);
     expect(keys("duplicate")).toEqual([["formName", "op", "reason"]]);
     expect(keys("add-page")).toEqual([["after", "op", "page"]]);
+    // Slice 15 Task 5: one variant for a question and one for a column, because a strict mode has no optional field.
+    expect(keys("change-system-id")).toEqual([
+      ["formName", "newName", "op"],
+      ["column", "formName", "newName", "op"],
+    ]);
     const page = props(props(variantsOf("add-page")[0] ?? {}).page ?? {});
     expect(Object.keys(page).sort()).toEqual(["pageTitle", "questionPageId", "stubTitle", ...QUOTE_TYPE_FLAGS].sort());
     for (const variant of variantsOf("update-question")) {
@@ -192,6 +197,13 @@ describe("ONE_CHANGE_SCHEMA", () => {
     for (const field of ["questionPageId", "pageTitle", "stubTitle"]) expect(page[field], field).toEqual({ type: "string", minLength: 1 });
     for (const flag of QUOTE_TYPE_FLAGS) expect(page[flag]?.type, flag).toBe("boolean");
     expect(props(variant ?? {}).after).toEqual({ anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] });
+  });
+
+  it("gives change-system-id a new name that is not empty, and a column that is not empty", () => {
+    for (const variant of variantsOf("change-system-id")) {
+      expect(props(variant).newName).toEqual({ type: "string", minLength: 1 });
+      if (props(variant).column !== undefined) expect(props(variant).column).toEqual({ type: "string", minLength: 1 });
+    }
   });
 
   it("gives the three text fields of update-question one variant with a string value", () => {

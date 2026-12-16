@@ -296,7 +296,7 @@ describe("the previous proposal", () => {
 
   it("keeps the rule for a JSON reply only as the last rule", () => {
     const lines = oneChangeFixedPart().split("\n").filter((line) => /^\d+\. /.test(line));
-    expect(lines.at(-1)).toBe("33. Reply with the JSON object only. Do not add text before or after it.");
+    expect(lines.at(-1)).toBe("35. Reply with the JSON object only. Do not add text before or after it.");
   });
 
   it("puts the previous proposal after the shortlist and before the request, and keeps the prefix of the set", () => {
@@ -309,5 +309,54 @@ describe("the previous proposal", () => {
     expect(withPrevious[1]?.content).toBe(
       `${before}The previous proposal on this scheme, as names only (rule 32):\n${JSON.stringify(PREVIOUS)}\n\nThe request:\n${request}`,
     );
+  });
+});
+
+// Slice 15 Task 5: a request to change a system id gives change-system-id. Spec:
+// docs/specs/doing/slice-15-system-id-change.md, "Operation". All names are synthetic.
+describe("the rule for a system id change", () => {
+  const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
+  const rule = (n: number) => rules().split("\n").find((line) => line.startsWith(`${n}. `)) ?? "";
+
+  it("tells the model to give change-system-id, never duplicate and never not-scheme-edit", () => {
+    expect(rule(33)).toMatch(/^33\. "change-system-id" changes the system id of one question or one column\./);
+    expect(rule(33)).toMatch(/never give "duplicate" or "not-scheme-edit"/i);
+  });
+
+  it("says that the new name of a column is the new formName of the column only", () => {
+    expect(rule(33)).toMatch(/"column" is the formName of the column/);
+    expect(rule(33)).toMatch(/"newName" is the new formName of the column only, with no question part/);
+  });
+
+  it("keeps a system id request out of the rule for a request that is not a scheme edit", () => {
+    expect(rule(28)).toMatch(/A request to change a system id is a change to the question set\. Give "change-system-id" \(rule 33\)\./);
+  });
+
+  it("tells the model not to give the changes of the list again", () => {
+    expect(rule(34)).toMatch(/system id changes that code reads from a list in the request/);
+    expect(rule(34)).toMatch(/Do not give a listed change again/);
+  });
+});
+
+describe("the system id changes of the list in the user message", () => {
+  const LIST = [
+    { op: "change-system-id" as const, formName: "ShopName", newName: "StoreName" },
+    { op: "change-system-id" as const, formName: "StockItems", column: "Value", newName: "Amount" },
+  ];
+
+  it("puts the changes of the list after the shortlist and before the request, and keeps the prefix of the set", () => {
+    const request = "Make the shop type optional.";
+    const context = curatedContext(validSet(), LOOKUPS, request, INSURERS, ACCOUNT);
+    const without = oneChangeMessages(context, request);
+    const withList = oneChangeMessages(context, request, undefined, LIST);
+    expect(withList[0]).toEqual(without[0]);
+    const before = (without[1]?.content ?? "").slice(0, (without[1]?.content ?? "").lastIndexOf("The request:\n"));
+    expect(withList[1]?.content).toBe(`${before}The system id changes that code reads from the list in the request (rule 34):\n${JSON.stringify(LIST)}\n\nThe request:\n${request}`);
+  });
+
+  it("gives the same user message as before for an empty list", () => {
+    const request = "Make the shop type optional.";
+    const context = curatedContext(validSet(), LOOKUPS, request, INSURERS, ACCOUNT);
+    expect(oneChangeMessages(context, request, undefined, [])).toEqual(oneChangeMessages(context, request));
   });
 });

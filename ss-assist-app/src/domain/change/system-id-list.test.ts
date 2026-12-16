@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
 import type { QuestionSet } from "../question-set/types";
-import { isListOnly, readSystemIdList } from "./system-id-list";
+import { isListOnly, modelRequest, readSystemIdList } from "./system-id-list";
 
 // The list reader of slice 15. Spec: docs/specs/doing/slice-15-system-id-change.md, "The list reader".
 // Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 4. All names are synthetic.
@@ -203,5 +203,26 @@ describe("readSystemIdList, the other words", () => {
   it("is a request with only items when all items give no change", () => {
     const list = readSystemIdList("PostCde - Cod => Code", listSet());
     expect(isListOnly(list)).toBe(true);
+  });
+});
+
+// Slice 15 Task 5: the part of a request that goes to the model.
+describe("modelRequest", () => {
+  it("sends a request with no item whole, with no list changes", () => {
+    const request = "Change the system id HomeAdress to HomeAddress.";
+    expect(modelRequest(request, readSystemIdList(request, listSet()))).toEqual({ request });
+  });
+
+  it("sends the other words of a mixed request, with the changes of the items", () => {
+    const request = "HomeAdress - Adress => Address\nAlso make PostCde optional.";
+    expect(modelRequest(request, readSystemIdList(request, listSet()))).toEqual({
+      request: "Also make PostCde optional.",
+      listChanges: [{ op: "change-system-id", formName: "HomeAdress", newName: "HomeAddress" }],
+    });
+  });
+
+  it("sends no list changes when no item of a mixed request gives a change", () => {
+    const request = "HomeAdress - Missing => Address and make PostCde optional.";
+    expect(modelRequest(request, readSystemIdList(request, listSet()))).toEqual({ request: "and make PostCde optional." });
   });
 });

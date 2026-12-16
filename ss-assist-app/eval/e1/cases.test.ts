@@ -14,6 +14,7 @@ import accountInsurersRaw from "./account-insurers.json?raw";
 import casesRaw from "./cases.json?raw";
 import insurersRaw from "./insurers.json?raw";
 import lookupsRaw from "./lookups.json?raw";
+import { isListOnly, readSystemIdList } from "../../src/domain/change/system-id-list";
 import { says, wordsOf } from "./request-text";
 import { nextInsurers } from "./score";
 import setRaw from "./question-set.json?raw";
@@ -217,12 +218,12 @@ describe("the E1 insurers", () => {
 });
 
 describe("the E1 cases", () => {
-  it("has 78 cases with unique ids", () => {
-    expect(cases).toHaveLength(78);
-    expect(new Set(cases.map((c) => c.id)).size).toBe(78);
+  it("has 81 cases with unique ids", () => {
+    expect(cases).toHaveLength(81);
+    expect(new Set(cases.map((c) => c.id)).size).toBe(81);
   });
 
-  it("has 17 add-question, 15 update-question, 4 update-column, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 5 add-page, 6 in-order, 4 risk-group.set-insurer, 1 risk-group.clear-insurer, 3 scheme.add-insurer, and 5 not-scheme-edit cases", () => {
+  it("has 17 add-question, 16 update-question, 4 update-column, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 5 add-page, 6 in-order, 4 risk-group.set-insurer, 1 risk-group.clear-insurer, 3 scheme.add-insurer, 5 not-scheme-edit, and 2 change-system-id cases", () => {
     const count = (kind: string) => cases.filter((c) => c.kind === kind).length;
     const kinds = [
       "add-question",
@@ -238,8 +239,9 @@ describe("the E1 cases", () => {
       "risk-group.clear-insurer",
       "scheme.add-insurer",
       "not-scheme-edit",
+      "change-system-id",
     ];
-    expect(kinds.map(count)).toEqual([17, 15, 4, 4, 6, 4, 4, 5, 6, 4, 1, 3, 5]);
+    expect(kinds.map(count)).toEqual([17, 16, 4, 4, 6, 4, 4, 5, 6, 4, 1, 3, 5, 2]);
   });
 
   // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25.
@@ -320,7 +322,7 @@ describe("the E1 cases", () => {
     expect(close.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("has the 30 slice 1 cases, 34 slice 2 cases, 7 slice 5 cases, and 7 slice 2a cases, grouped by the id", () => {
+  it("has the 30 slice 1 cases, 34 slice 2 cases, 7 slice 5 cases, 7 slice 2a cases, and 3 slice 15 cases, grouped by the id", () => {
     const count = (prefix: string) => cases.filter((c) => new RegExp(`^${prefix}-\\d+$`).test(c.id)).length;
     const groups = [
       "e1-add",
@@ -342,8 +344,10 @@ describe("the E1 cases", () => {
       "e1-column",
       "e1-followup",
       "e1-not-followup",
+      "e1-system-id",
+      "e1-mixed",
     ];
-    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3, 4, 3, 2, 5, 2, 5, 1, 1]);
+    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3, 4, 3, 2, 5, 2, 5, 1, 1, 2, 1]);
   });
 
   it("covers each field of update-question except showOnRenewalQuote, which an add covers", () => {
@@ -626,7 +630,35 @@ describe("the E1 cases", () => {
       if ((expected.op === "risk-group.set-insurer" || expected.op === "scheme.add-insurer") && expected.insurerName !== "") {
         expect(says(c.request, expected.insurerName), c.id).toBe(true);
       }
+      // A system id change in words says "system id", names the question and the column, and states the new name.
+      if (expected.op === "change-system-id") {
+        expect(says(c.request, "system id"), c.id).toBe(true);
+        expect(statesQuestion(c.request, set, expected.formName), c.id).toBe(true);
+        if (expected.column !== undefined) expect(statesColumn(c.request, set, expected.formName, expected.column), c.id).toBe(true);
+        expect(says(c.request, expected.newName), c.id).toBe(true);
+      }
     }
+  });
+
+  // Slice 15 Task 5. Code reads the list items of a mixed request, and the model gets the other words. So the expected
+  // changes are those of the other words only.
+  it("has system id cases for a question and a column in words, and a mixed case with a list item and other words", () => {
+    const set = e1Set();
+    const inWords = cases.filter((c) => /^e1-system-id-\d+$/.test(c.id));
+    for (const c of inWords) expect(readSystemIdList(c.request, set).items, c.id).toEqual([]);
+    const changes = inWords.flatMap(changesOf).flatMap((item) => (item.op === "change-system-id" ? [item] : []));
+    expect(changes.map((item) => item.column !== undefined)).toEqual([false, true]);
+    const mixed = cases.filter((c) => /^e1-mixed-\d+$/.test(c.id));
+    expect(mixed).toHaveLength(1);
+    for (const c of mixed) {
+      const list = readSystemIdList(c.request, set);
+      expect(list.changes.length, c.id).toBeGreaterThan(0);
+      expect(list.problems, c.id).toEqual([]);
+      expect(isListOnly(list), c.id).toBe(false);
+      expect(changesOf(c).some((item) => item.op === "change-system-id"), c.id).toBe(false);
+    }
+    // No other case has a list item, so its messages are the same as before.
+    for (const c of cases.filter((item) => !/^e1-mixed-\d+$/.test(item.id))) expect(readSystemIdList(c.request, set).items, c.id).toEqual([]);
   });
 
   it("marks the cases that the review named", () => {

@@ -51,6 +51,16 @@ describe("e1Messages sends the production prompt", () => {
     },
   );
 
+  // Slice 15 Task 5: a request with list items and other words sends the other words, with the item changes, as the
+  // browser does.
+  it("sends the other words and the item changes of a mixed request, as the browser does", () => {
+    const request = 'ContactPhone - Phone => Telephone. Also change the text of ContactEmail to "Email address for documents".';
+    const rest = 'Also change the text of ContactEmail to "Email address for documents".';
+    const context = curatedContext(set, lookups, rest, insurers, accountInsurers);
+    const listChanges = [{ op: "change-system-id" as const, formName: "ContactPhone", newName: "ContactTelephone" }];
+    expect(e1Messages(set, lookups, request, insurers, accountInsurers)).toEqual(oneChangeMessages(context, rest, undefined, listChanges));
+  });
+
   // Slice 2a Task 2 adds the columns of each multi-row question. The E1 set has one TableControl.
   it("sends the help text, the info text, the quote-type flags, the lookup, and the columns of each question", () => {
     const user = e1Messages(set, lookups, "Any request.", insurers, accountInsurers)[1]?.content ?? "";

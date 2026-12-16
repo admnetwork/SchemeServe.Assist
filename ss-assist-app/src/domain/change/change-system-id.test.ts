@@ -3,7 +3,7 @@ import { column, question, setWithPages } from "../../../test/question-set-build
 import { buildNameIndex } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
 import { applyChange } from "./apply";
-import { checkOneChange, type ChangeSystemId, type OneChange } from "./one-change";
+import { checkOneChange, parseChanges, parseOneChange, type ChangeSystemId, type OneChange } from "./one-change";
 
 // The op change-system-id and its checks. Spec: docs/specs/doing/slice-15-system-id-change.md, "Checks before the
 // proposal is ready". Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 1.
@@ -233,5 +233,38 @@ describe("change-system-id, the apply", () => {
 
   it("applies nothing for a change that fails the checks", () => {
     expect(applyChange(systemIdSet(), change("Alpha", "Bravo"))).toEqual({ ok: false, problems: [{ kind: "system-id-exists", systemId: "Alpha", newName: "Bravo" }] });
+  });
+});
+
+// Slice 15 Task 5: the model can give change-system-id. parseOneChange reads it strictly, as it reads update-column.
+describe("parseOneChange, change-system-id", () => {
+  it("reads a change of the system id of a question", () => {
+    expect(parseOneChange({ op: "change-system-id", formName: "Alpha", newName: "Charlie" })).toEqual({ ok: true, change: change("Alpha", "Charlie") });
+  });
+
+  it("reads a change of the system id of a column, with the new name of the column only", () => {
+    expect(parseOneChange({ op: "change-system-id", formName: "Premises", column: "Floor", newName: "Storey" })).toEqual({
+      ok: true,
+      change: change("Premises", "Storey", "Floor"),
+    });
+  });
+
+  it.each<[string, unknown]>([
+    ["an empty new name", { op: "change-system-id", formName: "Alpha", newName: "" }],
+    ["no new name", { op: "change-system-id", formName: "Alpha" }],
+    ["an empty column", { op: "change-system-id", formName: "Premises", column: "", newName: "Storey" }],
+    ["an extra field", { op: "change-system-id", formName: "Alpha", newName: "Charlie", reason: "x" }],
+    ["a new name that is not text", { op: "change-system-id", formName: "Alpha", newName: 7 }],
+  ])("refuses %s", (_name, json) => {
+    expect(parseOneChange(json).ok).toBe(false);
+  });
+
+  it("never reads the group change-system-ids, which only code makes", () => {
+    expect(parseOneChange({ op: "change-system-ids", items: [] }).ok).toBe(false);
+  });
+
+  it("reads a reply with a system id change and another change", () => {
+    const result = parseChanges({ changes: [{ op: "change-system-id", formName: "Alpha", newName: "Charlie" }, { op: "remove-question", formName: "Bravo" }] });
+    expect(result).toEqual({ ok: true, changes: [change("Alpha", "Charlie"), { op: "remove-question", formName: "Bravo" }] });
   });
 });

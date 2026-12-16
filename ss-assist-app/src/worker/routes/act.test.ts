@@ -700,7 +700,45 @@ describe("POST /apps/assist/api/act, task scheme-edit with the previous proposal
   it("names previous in the message for an unknown top-level key", async () => {
     const { env } = makeEnv();
     const response = await worker.fetch(post(DEV, { raw: editBody({ extra: 1 }) }), env);
-    expect(await response.json()).toEqual({ error: "bad_request", message: "The scheme-edit body can hold only task, request, context, and previous." });
+    expect(await response.json()).toEqual({ error: "bad_request", message: "The scheme-edit body can hold only task, request, context, previous, and listChanges." });
+  });
+});
+
+// Slice 15 Task 5: the model path of a system id change, and the system id changes of a list in a mixed request. The
+// AI binding is fake. All names are synthetic.
+describe("POST /apps/assist/api/act, task scheme-edit with a system id change", () => {
+  const RENAME = { op: "change-system-id", formName: "ShopName", newName: "StoreName" };
+  const LIST = [RENAME, { op: "change-system-id", formName: "StockItems", column: "Value", newName: "Amount" }];
+
+  it("gives change-system-id for a request in words", async () => {
+    const { env } = makeEnv([changeReply({ changes: [RENAME] })]);
+    const response = await worker.fetch(post(DEV, { raw: editBody({ request: "Change the system id ShopName to StoreName." }) }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ changes: [RENAME], issues: [] });
+  });
+
+  it("sends the system id changes of the list to the model before the request", async () => {
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
+    const response = await worker.fetch(post(DEV, { raw: editBody({ request: "Make the shop name optional.", listChanges: LIST }) }), env);
+    expect(response.status).toBe(200);
+    const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
+    expect(messages).toEqual(oneChangeMessages(editContext(), "Make the shop name optional.", undefined, LIST as never));
+  });
+
+  it.each<[string, unknown]>([
+    ["a list that is not a list", RENAME],
+    ["a change with another op", [{ ...RENAME, op: "update-question" }]],
+    ["a change with an extra field", [{ ...RENAME, answers: { ShopName: "Synthetic" } }]],
+    ["a change with an empty new name", [{ ...RENAME, newName: "" }]],
+    ["a change with an empty column", [{ ...RENAME, column: "" }]],
+    ["a new name longer than the limit", [{ ...RENAME, newName: "N".repeat(PREVIOUS_LIMITS.nameChars + 1) }]],
+    ["more changes than the limit", Array.from({ length: PREVIOUS_LIMITS.names + 1 }, () => RENAME)],
+  ])("gives 400 with a message for %s, and calls no model", async (_name, listChanges) => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw: editBody({ listChanges }) }), env);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "bad_request", message: expect.stringMatching(/^listChanges/) });
+    expect(ai.calls).toEqual([]);
   });
 });
 

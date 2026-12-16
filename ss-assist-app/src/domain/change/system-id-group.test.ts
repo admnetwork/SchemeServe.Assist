@@ -5,7 +5,8 @@ import { applyChange, type ApplyResult } from "./apply";
 import { diffRename, diffSets } from "./diff";
 import type { ChangeSystemId, OneChange } from "./one-change";
 import { compareReadBack } from "./read-back";
-import { groupSystemIdChanges } from "./system-id-group";
+import { groupSystemIdChanges, requestChanges } from "./system-id-group";
+import { readSystemIdList } from "./system-id-list";
 
 // One proposal for the system id changes of a request. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
 // Task 15. Code applies all the items together to one copy of the set, and the checks run on the set after all the
@@ -263,5 +264,79 @@ describe("change-system-ids, the read-back", () => {
     saved.questionPages[0].validators[8].rules[0].testQuestionName = "Q09";
     const result = compareReadBack(after, saved);
     expect(result.rows.map((row) => row.field)).toEqual(["Page1 / validators"]);
+  });
+});
+
+// Slice 15 Task 5: the changes of a request from the list reader and from the model. The changes of the list items come
+// first, then the system id changes of the model, in one group. The other changes of the model follow. Code maps a
+// later change that names an old system id of the request to the new name. All names are synthetic.
+describe("requestChanges", () => {
+  // swapSet: Alpha, Bravo, and the MultiPage Premises with the columns Address and Floor.
+  const NO_LIST = readSystemIdList("Make Alpha optional.", swapSet());
+
+  it("groups the system id changes of the model first, and names each one by its place in the reply", () => {
+    const update: OneChange = { op: "update-question", formName: "Bravo", field: "required", value: false };
+    const { changes } = requestChanges(NO_LIST, [update, rename("Alpha", "Charlie")]);
+    expect(changes).toEqual([{ op: "change-system-ids", items: [{ item: 1, change: rename("Alpha", "Charlie"), modelChange: 2 }] }, update]);
+  });
+
+  it("puts the item changes of a mixed request first, then the system id changes of the model, in one group", () => {
+    const list = readSystemIdList("Alpha - Alpha => Charlie and change the system id of Bravo to Delta.", swapSet());
+    const { changes } = requestChanges(list, [rename("Bravo", "Delta")]);
+    expect(changes).toEqual([
+      {
+        op: "change-system-ids",
+        items: [
+          { item: 1, change: rename("Alpha", "Charlie") },
+          { item: 2, change: rename("Bravo", "Delta"), modelChange: 1 },
+        ],
+      },
+    ]);
+  });
+
+  it("maps a later change that names an old system id of the request to the new name", () => {
+    const list = readSystemIdList("Alpha - Alpha => Charlie Premises_Floor - Floor => Storey and make Alpha and the floor optional.", swapSet());
+    const model: OneChange[] = [
+      { op: "update-question", formName: "Alpha", field: "required", value: false },
+      { op: "update-column", formName: "Premises", column: "Floor", field: "required", value: false },
+      { op: "add-question", page: "Page1", after: "Alpha", question: { formName: "Echo", controlType: "Text", text: "Echo", required: false } },
+      { op: "remove-question", formName: "Bravo" },
+    ];
+    const { changes } = requestChanges(list, model);
+    expect(changes.slice(1)).toEqual([
+      { op: "update-question", formName: "Charlie", field: "required", value: false },
+      { op: "update-column", formName: "Premises", column: "Storey", field: "required", value: false },
+      { op: "add-question", page: "Page1", after: "Charlie", question: { formName: "Echo", controlType: "Text", text: "Echo", required: false } },
+      { op: "remove-question", formName: "Bravo" },
+    ]);
+  });
+
+  it("maps the question and the column of a later column change when both change", () => {
+    const list = readSystemIdList("Premises - Premises => Site Premises_Address - Address => Location and make the address optional.", swapSet());
+    const { changes } = requestChanges(list, [{ op: "update-column", formName: "Premises", column: "Address", field: "required", value: false }]);
+    expect(changes[1]).toEqual({ op: "update-column", formName: "Site", column: "Location", field: "required", value: false });
+  });
+
+  it("keeps one copy of a list change that the model gives again", () => {
+    const list = readSystemIdList("Alpha - Alpha => Charlie, please.", swapSet());
+    const { changes } = requestChanges(list, [rename("Alpha", "Charlie")]);
+    expect(changes).toEqual([{ op: "change-system-ids", items: [{ item: 1, change: rename("Alpha", "Charlie") }] }]);
+  });
+
+  it("quotes the changes of the model as they came, not the group or the mapped change", () => {
+    const list = readSystemIdList("Alpha - Alpha => Charlie and change Bravo to Delta and make Alpha optional.", swapSet());
+    const update: OneChange = { op: "update-question", formName: "Alpha", field: "required", value: false };
+    const { quotes } = requestChanges(list, [rename("Bravo", "Delta"), update]);
+    expect(quotes).toEqual([[rename("Bravo", "Delta")], [update]]);
+  });
+
+  it("quotes no model change for a group of list items only", () => {
+    const list = readSystemIdList("Alpha - Alpha => Charlie", swapSet());
+    expect(requestChanges(list, [])).toEqual({ changes: [{ op: "change-system-ids", items: [{ item: 1, change: rename("Alpha", "Charlie") }] }], quotes: [[]] });
+  });
+
+  it("keeps the changes of a reply with no system id change as they are", () => {
+    const update: OneChange = { op: "update-question", formName: "Alpha", field: "required", value: false };
+    expect(requestChanges(NO_LIST, [update])).toEqual({ changes: [update], quotes: [[update]] });
   });
 });
