@@ -988,8 +988,8 @@ describe("buildSchemeEditProposal: the rule test values of a system id change", 
       [3, "rules.update", [1]],
     ]);
     const rules = step(proposal, 3);
-    expect(rules.before).toEqual({ "Rule 31 / condition 310 / testValue": "ShopName", "Rule 32 / condition 320 / testValue": "[ShopName_Value] and [Amount]" });
-    expect(rules.after).toEqual({ "Rule 31 / condition 310 / testValue": "TradingName", "Rule 32 / condition 320 / testValue": "[TradingName_Value] and [Amount]" });
+    expect(rules.before).toEqual({ "Rule 31 / condition 310 / test value": "ShopName", "Rule 32 / condition 320 / test value": "[ShopName_Value] and [Amount]" });
+    expect(rules.after).toEqual({ "Rule 31 / condition 310 / test value": "TradingName", "Rule 32 / condition 320 / test value": "[TradingName_Value] and [Amount]" });
   });
 
   it("shows each rule change with the rule id, the field, and the values before and after", () => {
@@ -997,7 +997,10 @@ describe("buildSchemeEditProposal: the rule test values of a system id change", 
     expect(proposal.action.issues).toContainEqual({
       id: "scheme-edit:system-id-outside:rules",
       title: "Rules: 1 test value to change",
-      reason: "Step 3 changes each test value below. Then Assist reads each rule back.\nRule 31, condition 310, test value: ShopName to TradingName",
+      reason:
+        "Step 3 changes each test value below. Then Assist reads each rule back. " +
+        "The rules use the new system ids as soon as Assist writes them. Quotes use the new system ids only after Publish.\n" +
+        "Rule 31, condition 310, test value: ShopName to TradingName",
       blocking: false,
     });
   });

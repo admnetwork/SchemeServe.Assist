@@ -38,8 +38,9 @@ function page(items: unknown[], size = SEARCH_SIZE) {
   return { skip: 0, size, sortBy: null, sortDirection: 0, totalItemCount: items.length, items };
 }
 
-// A SchemeServe double. The rule tests the question ShopType, and its test value names ShopName.
-function server() {
+// A SchemeServe double. The rule tests the question ShopType, and its test value names ShopName. saveStatus and
+// publishStatus give the save or the Publish that status, with no write.
+function server(options: { saveStatus?: number; publishStatus?: number } = {}) {
   let saved: QuestionSetJson = savedSet();
   let published: QuestionSetJson = { ...savedSet(), questionSetId: 2001 };
   let nextId = 3002;
@@ -66,12 +67,14 @@ function server() {
     [SAVED_URL]: (_url, init) => (init.method === "GET" ? json(200, saved) : json(405, {})),
     [PUBLISHED_URL]: (_url, init) => (init.method === "GET" ? json(200, published) : json(405, {})),
     [SAVE_URL]: (_url, init) => {
+      if (options.saveStatus !== undefined) return json(options.saveStatus, { errors: { Questions: ["Synthetic refusal"] } });
       saved = JSON.parse(String(init.body)) as QuestionSetJson;
       delete saved.questionSetId;
       return json(200, saved);
     },
     [PUBLISH_URL]: (_url, init) => {
       if (init.method !== "POST") return json(405, {});
+      if (options.publishStatus !== undefined) return json(options.publishStatus, {});
       published = { ...saved, questionSetId: nextId++ };
       saved = published;
       return json(200, published);
@@ -84,9 +87,10 @@ function server() {
     [RULE_URL]: (_url, init) => {
       if ((init.method ?? "GET") === "GET") return json(200, structuredClone(rule));
       if (init.method !== "PATCH") return json(405, {});
-      for (const op of JSON.parse(String(init.body)) as { path: string; value: string }[]) {
+      for (const op of JSON.parse(String(init.body)) as { op: string; path: string; value: string }[]) {
         const index = Number(/^\/conditions\/(\d+)\/testValue$/.exec(op.path)?.[1]);
-        rule.conditions[index].testValue = op.value;
+        if (op.op === "test" && rule.conditions[index].testValue !== op.value) return json(400, {});
+        if (op.op === "replace") rule.conditions[index].testValue = op.value;
       }
       return json(200, structuredClone(rule));
     },
@@ -125,28 +129,44 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
+// Open the scheme, send the list item, and wait for the proposal.
+async function propose(api: ReturnType<typeof server>) {
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
+  await screen.findByText("Test Person");
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+  await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+  fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "ShopName - Shop => Store" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await proposalPanel().findByRole("heading", { name: /^Proposal 2: / });
+}
+
+function confirmButton() {
+  return part("Change").getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
+}
+
+// The result line of a step in part 4, once the run shows it.
+async function stepResult(n: number) {
+  return within(await part("Result").findByRole("listitem", { name: new RegExp(`^Step ${n}: `) }));
+}
+
+function ruleCalls(api: ReturnType<typeof server>) {
+  return api.calls.filter((call) => call.url === RULE_URL);
+}
+
 describe("the write of a system id change with a rule test value", () => {
   it("shows the rules step, then saves, publishes, and changes the rule test value with a read-back", async () => {
     const api = server();
-    render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
-    await screen.findByText("Test Person");
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
-    fireEvent.click(screen.getByRole("button", { name: "Find" }));
-    fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
-    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-
-    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "ShopName - Shop => Store" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await proposalPanel().findByRole("heading", { name: /^Proposal 2: / });
+    await propose(api);
 
     const rules = within(part("Change").getByRole("listitem", { name: "Step 3: Change the rule test values" }));
     expect(rules.getByText("Scheme rules")).toBeTruthy();
-    expect(rules.getByText(`Rule ${RULE_ID} / condition 71 / testValue: ShopName to StoreName`)).toBeTruthy();
+    expect(rules.getByText(`Rule ${RULE_ID} / condition 71 / test value: ShopName to StoreName`)).toBeTruthy();
 
-    const confirm = part("Change").getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
-    expect(confirm.disabled).toBe(false);
-    fireEvent.click(confirm);
+    expect(confirmButton().disabled).toBe(false);
+    fireEvent.click(confirmButton());
     await waitFor(() => expect(api.rule.conditions[0].testValue).toBe("StoreName"));
     await waitFor(() => expect(api.calls.filter((call) => call.url === RULE_URL)).toHaveLength(3));
 
@@ -161,5 +181,36 @@ describe("the write of a system id change with a rule test value", () => {
       `PATCH /rules/${RULE_ID}`,
       `GET /rules/${RULE_ID}`,
     ]);
+  });
+
+  it("makes no rules call when the save fails", async () => {
+    const api = server({ saveStatus: 400 });
+    await propose(api);
+    fireEvent.click(confirmButton());
+    expect((await stepResult(3)).getByText("Step 1 did not finish, so this step did not run.")).toBeTruthy();
+    expect(ruleCalls(api)).toEqual([]);
+    expect(api.rule.conditions[0].testValue).toBe("ShopName");
+  });
+
+  it.each([
+    ["fails", 400],
+    ["has no clear answer", 500],
+  ])("makes no rules call when Publish %s", async (_name, status) => {
+    const api = server({ publishStatus: status });
+    await propose(api);
+    fireEvent.click(confirmButton());
+    expect((await stepResult(3)).getByText("Step 2 did not finish, so this step did not run.")).toBeTruthy();
+    expect(ruleCalls(api)).toEqual([]);
+    expect(api.rule.conditions[0].testValue).toBe("ShopName");
+  });
+
+  it("runs the rules step when the person leaves out Publish", async () => {
+    const api = server();
+    await propose(api);
+    fireEvent.click(part("Change").getByRole("checkbox", { name: "Include step 2" }));
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(api.rule.conditions[0].testValue).toBe("StoreName"));
+    expect(api.calls.some((call) => call.url === PUBLISH_URL)).toBe(false);
+    expect(ruleCalls(api).map((call) => call.init.method ?? "GET")).toEqual(["GET", "PATCH", "GET"]);
   });
 });

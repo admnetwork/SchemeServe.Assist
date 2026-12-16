@@ -35,22 +35,32 @@ type Rules = Map<number, ReturnType<typeof rawRule>>;
 
 // A fake Core. patchStatus answers each PATCH of a rule id with that status. ignore keeps the record as it is after a
 // PATCH. Each other PATCH applies the replace operations to the record.
-function core(rules: Rules, options: { patchStatus?: Record<number, number>; ignore?: number[] } = {}, hostname = "acme.dev.schemeserve.com") {
+// reorder gives the conditions in the other order after a PATCH, as a read with no ORDER BY can. moved swaps the order
+// of the conditions between the first GET and the PATCH.
+function core(rules: Rules, options: { patchStatus?: Record<number, number>; ignore?: number[]; reorder?: boolean; moved?: number } = {}, hostname = "acme.dev.schemeserve.com") {
   const fake = fakeFetch(async (url, init) => {
     const match = /^\/rules\/(\d+)$/.exec(new URL(url).pathname);
     const record = match ? rules.get(Number(match[1])) : undefined;
     if (!match || !record) return json(404, {});
     const method = init.method ?? "GET";
-    if (method === "GET") return json(200, structuredClone(record));
+    if (method === "GET") {
+      const read = structuredClone(record);
+      if (options.moved === record.ruleId) record.conditions = [...record.conditions].reverse();
+      return json(200, read);
+    }
     if (method !== "PATCH") return json(405, {});
     const status = options.patchStatus?.[record.ruleId];
     if (status !== undefined) return json(status, { message: "Synthetic refusal" });
-    if (!options.ignore?.includes(record.ruleId)) {
-      for (const op of JSON.parse(String(init.body)) as { path: string; value: string }[]) {
-        const index = Number(/^\/conditions\/(\d+)\/testValue$/.exec(op.path)?.[1]);
-        record.conditions[index].testValue = op.value;
-      }
+    // Core applies the operations in order to a copy, and a failed test gives 400 with no write.
+    const ops = JSON.parse(String(init.body)) as { op: string; path: string; value: string }[];
+    const copy = structuredClone(record);
+    for (const op of ops) {
+      const index = Number(/^\/conditions\/(\d+)\/testValue$/.exec(op.path)?.[1]);
+      if (op.op === "test" && copy.conditions[index].testValue !== op.value) return json(400, { message: "The current value is not equal to the test value." });
+      if (op.op === "replace") copy.conditions[index].testValue = op.value;
     }
+    if (!options.ignore?.includes(record.ruleId)) record.conditions = copy.conditions;
+    if (options.reorder) record.conditions = [...record.conditions].reverse();
     return json(200, structuredClone(record));
   });
   const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname });
@@ -85,7 +95,9 @@ describe("ruleStep", () => {
     expect(outcome.message).toBe([RULE_STEP_TEXT.done, RULE_STEP_TEXT.written(12), RULE_STEP_TEXT.written(15)].join("\n"));
     expect(calls(fake)).toEqual(["GET /rules/12", "PATCH /rules/12", "GET /rules/12", "GET /rules/15", "PATCH /rules/15", "GET /rules/15"]);
     expect(JSON.parse(String(fake.calls[1].init.body))).toEqual([
+      { op: "test", path: "/conditions/1/testValue", value: "Shop" },
       { op: "replace", path: "/conditions/1/testValue", value: "Trading" },
+      { op: "test", path: "/conditions/2/testValue", value: "[Shop_Value]" },
       { op: "replace", path: "/conditions/2/testValue", value: "[Trading_Value]" },
     ]);
     expect(rules.get(12)?.conditions.map((condition) => condition.testValue)).toEqual(["Old", "Trading", "[Trading_Value]"]);
@@ -123,6 +135,22 @@ describe("ruleStep", () => {
     expect(rules.get(14)?.conditions[0].testValue).toBe("Shop");
   });
 
+  it("writes nothing when the conditions move between the read and the patch, because the test fails", async () => {
+    const rules: Rules = new Map([[12, rawRule(12, [{ conditionId: 120, testValue: "Shop" }, { conditionId: 121, testValue: "Yes" }])]]);
+    const { api } = core(rules, { moved: 12 });
+    const outcome = await ruleStep({ api, step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
+    expect(outcome.state).toBe("failed");
+    expect(outcome.message).toContain(RULE_STEP_TEXT.refused(12));
+    expect(rules.get(12)?.conditions.map((condition) => condition.testValue)).toEqual(["Yes", "Shop"]);
+  });
+
+  it("accepts a read-back that gives the conditions in another order", async () => {
+    const rules: Rules = new Map([[12, rawRule(12, [{ conditionId: 120, testValue: "Shop" }, { conditionId: 121, testValue: "Yes" }])]]);
+    const { api } = core(rules, { reorder: true });
+    const outcome = await ruleStep({ api, step: rulesStep([{ ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" }]) });
+    expect(outcome).toMatchObject({ state: "done", check: "matches" });
+  });
+
   it("does not write a rule whose test value changed after the proposal", async () => {
     const rules: Rules = new Map([[12, rawRule(12, [{ conditionId: 120, testValue: "Other" }])]]);
     const { api, fake } = core(rules);
@@ -139,7 +167,7 @@ describe("ruleStep", () => {
     expect(outcome).toMatchObject({
       state: "failed",
       check: "differs",
-      readBack: [{ field: "Rule 12 / condition 120 / testValue", intended: "Trading", readBack: "Shop", matches: false }],
+      readBack: [{ field: "Rule 12 / condition 120 / test value", intended: "Trading", readBack: "Shop", matches: false }],
     });
     expect(outcome.message).toContain(RULE_STEP_TEXT.differs(12));
   });
