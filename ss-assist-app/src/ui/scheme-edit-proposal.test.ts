@@ -9,6 +9,7 @@ import { DUPLICATE_ISSUE_ID, validateProposal } from "../domain/validate-proposa
 import type { DiffEntry } from "../domain/change/diff";
 import { COVERAGE_REASON, type CoverageStatement } from "../domain/change/coverage";
 import { problemText } from "./change-problems";
+import type { OutsideReads, PlaceRead } from "../domain/change/system-id-references";
 import { buildSchemeEditProposal, diffValues, PUBLISH_COMMENT, requestCoverage, type ChangeReply, type EditBase } from "./scheme-edit-proposal";
 
 // The proposal of a scheme edit, built in the browser from the base set and the change in the act reply.
@@ -583,10 +584,33 @@ describe("buildSchemeEditProposal: coverage", () => {
   });
 });
 
-// Slice 15 Task 2. Task 3 checks the references outside the set. Until then a change of a system id cannot save.
+// Slice 15 Tasks 2 and 3. Task 3 finds the references outside the set. In this phase, each one blocks the save.
 // All names are synthetic.
 describe("buildSchemeEditProposal: change-system-id", () => {
   const RENAME: OneChange = { op: "change-system-id", formName: "ShopName", newName: "TradingName" };
+  const READ = <T,>(records: readonly T[]): PlaceRead<T> => ({ status: "read", records });
+  const noOutside = (): OutsideReads => ({
+    rules: READ([]),
+    ratings: READ([]),
+    rates: READ([]),
+    endorsements: READ([]),
+    emailTemplates: READ([]),
+    documentTemplates: READ([]),
+  });
+
+  function withOutside(outside: OutsideReads | undefined) {
+    const editBase = base();
+    const request = "ShopName - Shop => Trading";
+    return buildSchemeEditProposal({
+      id: "scheme-edit-1",
+      identity: { environment: "dev", accountId: 7 },
+      request,
+      base: editBase,
+      context: curatedContext(editBase.set, editBase.lookups ?? [], request),
+      reply: reply(RENAME),
+      ...(outside ? { outside } : {}),
+    });
+  }
 
   it("shows the change of the system id and each reference in the diff", () => {
     const { proposal } = build(RENAME);
@@ -602,14 +626,58 @@ describe("buildSchemeEditProposal: change-system-id", () => {
     expect(proposal.action.checks?.filter((check) => check.state !== "passed")).toEqual([]);
   });
 
-  it("blocks the save until Assist checks the references outside the set", () => {
-    const { proposal } = build(RENAME);
+  it("can be signed off when no place outside the set names the old system id", () => {
+    const { proposal } = withOutside(noOutside());
+    expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
+    expect(validateProposal(proposal)).toEqual([]);
     expect(proposal.action.issues).toContainEqual({
-      id: "scheme-edit:system-id-outside-not-checked",
-      title: "Assist cannot save the change of a system id yet",
-      reason: "Assist does not yet check the rules, ratings, and templates that name this system id. Assist cannot save this change yet.",
+      id: "scheme-edit:system-id-outside",
+      title: "References outside the question set: 0",
+      reason:
+        "Rules: 0 read, 0 references. Ratings: 0 read, 0 references. Rates: 0 read, 0 references. Endorsements: 0 read, 0 references. Email templates: 0 read, 0 references. Document templates: 0 read, 0 references.",
+      blocking: false,
+    });
+  });
+
+  it("blocks the save for each place that names the old system id, and names the task that removes the block", () => {
+    const outside = noOutside();
+    outside.endorsements = READ([{ endorsementLibId: 41, title: "Clause", body: "<p>[ShopName] [Amount]</p>" }, { endorsementLibId: 42, title: "Other", body: "<p>[ShopName_Value]</p>" }]);
+    const { proposal } = withOutside(outside);
+    expect(proposal.action.issues).toContainEqual({
+      id: "scheme-edit:system-id-outside:endorsements",
+      title: "Endorsements: 2 references to an old system id",
+      reason:
+        "Assist does not change these references yet, so it cannot save this change. Slice 15 Task 9 removes this block.\n" +
+        "Endorsement 41, body: [ShopName] (system id ShopName)\n" +
+        "Endorsement 42, body: [ShopName_Value] (system id ShopName)",
       blocking: true,
     });
+    expect(validateProposal(proposal).map((issue) => issue.id)).toContain("scheme-edit:system-id-outside:endorsements");
+  });
+
+  it("blocks the save for each place that Assist did not read", () => {
+    const outside = noOutside();
+    outside.rules = { status: "not-read", reason: "Assist could not read the rules of the scheme from SchemeServe." };
+    const { proposal } = withOutside(outside);
+    expect(proposal.action.issues).toContainEqual({
+      id: "scheme-edit:system-id-not-read:rules",
+      title: "Rules: Assist could not check the references to the old system id",
+      reason: "Assist could not read the rules of the scheme from SchemeServe. Assist cannot save this change until it can check this place. Slice 15 Task 6 removes this block.",
+      blocking: true,
+    });
+  });
+
+  it("blocks the save for each place when Assist read no place outside the set", () => {
+    const { proposal } = withOutside(undefined);
+    const ids = proposal.action.issues.filter((issue) => issue.blocking).map((issue) => issue.id);
+    expect(ids).toEqual([
+      "scheme-edit:system-id-not-read:rules",
+      "scheme-edit:system-id-not-read:ratings",
+      "scheme-edit:system-id-not-read:rates",
+      "scheme-edit:system-id-not-read:endorsements",
+      "scheme-edit:system-id-not-read:email-templates",
+      "scheme-edit:system-id-not-read:document-templates",
+    ]);
   });
 });
 

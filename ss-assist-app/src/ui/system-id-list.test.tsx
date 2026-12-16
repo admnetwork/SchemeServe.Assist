@@ -9,8 +9,8 @@ import { App } from "./App";
 
 // The send path of the list reader. Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 4.
 // A request with only items of the form "<SystemId> - <old> => <new>" gives a proposal with no model call. A request
-// with items and other words keeps the model path until Task 5. The apply of the op comes in Task 2, so a proposal
-// from the list shows that Assist cannot change the system id yet. All names are synthetic.
+// with items and other words keeps the model path until Task 5. The fake Core has no route for the places outside the
+// set, so a proposal from the list shows that Assist cannot check them (Task 3). All names are synthetic.
 // The fixture set has the questions ShopName, ShopType, StockItems with the columns Description and Value, CoverTerm,
 // and BasicPremiumTotal.
 
@@ -95,8 +95,8 @@ describe("a request with only system id items", () => {
     expect(page.act.calls).toBe(0);
     expect(proposalPanel().getByText("Code")).toBeTruthy();
     expect(proposalPanel().queryByText(/drafted the change in/)).toBeNull();
-    // Until Task 3 checks the references outside the set, the proposal blocks the save of a system id change.
-    expect(proposalPanel().getAllByText("Assist does not yet check the rules, ratings, and templates that name this system id. Assist cannot save this change yet.").length).toBeGreaterThan(0);
+    // The fake Core has no rules route, so Assist cannot check the rules, and the proposal blocks the save (Task 3).
+    expect((await proposalPanel().findAllByText("Rules: Assist could not check the references to the old system id")).length).toBeGreaterThan(0);
   });
 
   it("shows a blocking issue for an item whose old text is not in the system id", async () => {
