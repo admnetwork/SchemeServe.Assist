@@ -64,7 +64,7 @@ Nic's answers of 2026-12-14:
 **Acceptance criteria:**
 - [ ] A change of an unknown system id is a blocking issue.
 - [ ] A change to a reserved name, to a name with whitespace, or to a name that exists is a blocking issue.
-- [ ] A new name that differs only in case from another name of the set is a blocking issue. Two changes to the same new name are a blocking issue.
+- [ ] A new name that differs only in case from another name of the set is a blocking issue.
 - [ ] A change of `IPT` or `PolicyFee`, and a change to either name, is a blocking issue.
 
 **Verification:** `pnpm test`, `pnpm build`.
@@ -80,6 +80,7 @@ Nic's answers of 2026-12-14:
 - [ ] A change of a question with columns changes the derived names of each column.
 - [ ] After the apply, no reference inside the set names an old name.
 - [ ] The read-back compares the saved set with the proposal for each new name and each reference.
+- [ ] Two changes to the same new name, two changes of the same system id, and a change to a name that an earlier change derives are blocking issues in the planned changes.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 1.
