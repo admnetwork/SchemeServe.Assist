@@ -265,6 +265,8 @@ GROUP BY sr.SchemeId, qn.Name;
 **Files likely touched:** `src/domain/change/system-id-references.ts`, the DOCX read of slice 7, tests.
 **Estimated scope:** S.
 
+Status: done. Commit: `8e37b726`. A template that Assist cannot read, and a failed read of the template list, also give a warning that does not block. Each warning line gives the new token.
+
 #### Checkpoint B
 
 - [ ] All tests pass. The build succeeds.
