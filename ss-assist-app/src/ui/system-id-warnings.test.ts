@@ -10,8 +10,8 @@ import type { Issue } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 import { buildSchemeEditProposal, withLookups, type EditBase, type OpenBase } from "./scheme-edit-proposal";
-import { buildSchemeProposal } from "./useOpenScheme";
-import { schemeHidden, systemIdWarnings, WARNING_IDS } from "./system-id-warnings";
+import { buildSchemeProposal, schemeHidden } from "./useOpenScheme";
+import { systemIdWarnings, WARNING_IDS } from "./system-id-warnings";
 
 // Slice 15 Task 14: the warnings of a system id change. Spec: docs/specs/doing/slice-15-system-id-change.md, "Warnings".
 // A warning shows when it applies, and it does not block sign-off. All names are synthetic.
@@ -66,9 +66,13 @@ describe("systemIdWarnings: existing cases", () => {
     );
   });
 
-  it("gives no existing cases warning on a hidden scheme", () => {
+  it("warns with a may text on a hidden scheme, because it can have cases from the time when it was visible", () => {
     const issues = systemIdWarnings({ set: validSet(), changes: [rename("ShopName", "TradingName")], hidden: true });
-    expect(ids(issues)).not.toContain(WARNING_IDS.existingCases);
+    const issue = find(issues, WARNING_IDS.existingCases);
+    expect(issue.blocking).toBe(false);
+    expect(issue.reason).toBe(
+      "This scheme is hidden. It may have cases from the time when it was visible. Assist changes no case. A case keeps its answer under the old system id: ShopName.",
+    );
   });
 
   it("warns with a may text when Assist did not read if the scheme is visible", () => {
@@ -82,9 +86,9 @@ describe("systemIdWarnings: existing cases", () => {
 });
 
 describe("systemIdWarnings: Acturis", () => {
-  it("warns on a scheme with the Acturis questions, and names each change", () => {
+  it("warns on a scheme with the Acturis questions, and names only the changes with an Acturis section name", () => {
     const set = withQuestions("ActurisReference", "ActurisRFQId");
-    const issues = systemIdWarnings({ set, changes: [rename("ShopName", "TradingName"), rename("ShopType", "Kind")], hidden: true });
+    const issues = systemIdWarnings({ set, changes: [rename("ShopName", "ShopFrontName"), rename("ShopType", "Kind"), rename("ShopKind", "StockKind")], hidden: true });
     const issue = find(issues, WARNING_IDS.acturis);
     expect(issue.blocking).toBe(false);
     expect(issue.title).toBe("Acturis: a changed system id can break the Acturis name match");
@@ -92,13 +96,19 @@ describe("systemIdWarnings: Acturis", () => {
       "This scheme has Acturis pages, because it has the question ActurisReference or ActurisRFQId. " +
         "Acturis finds each question by a part of its system id. Assist does not change the Acturis match. " +
         "After the change, Acturis can find no question, or a different question.\n" +
-        "Changed system ids: ShopName to TradingName, ShopType to Kind",
+        "System ids with an Acturis section name: ShopName to ShopFrontName, ShopKind to StockKind",
     );
   });
 
   it("finds the Acturis question with a different case", () => {
     const set = withQuestions("acturisrfqid");
-    expect(ids(systemIdWarnings({ set, changes: [rename("ShopName", "TradingName")], hidden: true }))).toContain(WARNING_IDS.acturis);
+    const issue = find(systemIdWarnings({ set, changes: [rename("ShopName", "ShopFrontName")], hidden: true }), WARNING_IDS.acturis);
+    expect(issue.title).toBe("Acturis: a changed system id can break the Acturis name match");
+  });
+
+  it("gives no Acturis warning on a scheme with the Acturis questions when no system id holds an Acturis section name", () => {
+    const set = withQuestions("ActurisReference");
+    expect(ids(systemIdWarnings({ set, changes: [rename("ShopName", "TradingName")], hidden: true }))).not.toContain(WARNING_IDS.acturis);
   });
 
   it("warns with a may text when a system id holds an Acturis section name on a scheme with no Acturis question", () => {
@@ -126,7 +136,7 @@ describe("systemIdWarnings: report columns", () => {
     expect(issue.blocking).toBe(false);
     expect(issue.title).toBe("Report columns that name an old system id do not change");
     expect(issue.reason).toBe(
-      "Report columns belong to the account, not to the scheme. Assist cannot read them, so it cannot find the columns that name an old system id. " +
+      "Report columns belong to the account, not to the scheme. Assist does not read them, so it cannot find the columns that name an old system id. " +
         "Assist does not change a report column. Examine the report columns for each old system id: ShopName, ShopType.",
     );
   });
@@ -164,7 +174,7 @@ function proposalOf(change: OneChange, base: EditBase) {
 describe("buildSchemeEditProposal: the system id warnings", () => {
   it("shows the three warnings on a visible scheme with Acturis pages, and the proposal can be signed off", () => {
     const base = editBase({ set: withQuestions("ActurisReference"), schemeHidden: false });
-    const proposal = proposalOf(rename("ShopName", "TradingName"), base);
+    const proposal = proposalOf(rename("ShopName", "ShopFrontName"), base);
     expect(ids(proposal.action.issues)).toEqual(expect.arrayContaining([WARNING_IDS.existingCases, WARNING_IDS.acturis, WARNING_IDS.reportColumns]));
     expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
     expect(validateProposal(proposal)).toEqual([]);
@@ -186,9 +196,9 @@ describe("buildSchemeEditProposal: the system id warnings", () => {
     expect(validateProposal(proposal)).toEqual([]);
   });
 
-  it("shows only the report columns warning on a hidden scheme with no Acturis pages", () => {
+  it("shows the existing cases and report columns warnings on a hidden scheme with no Acturis pages", () => {
     const proposal = proposalOf(rename("ShopName", "TradingName"), editBase({ schemeHidden: true }));
-    expect(warningIds(proposal.action.issues)).toEqual([WARNING_IDS.reportColumns]);
+    expect(warningIds(proposal.action.issues)).toEqual([WARNING_IDS.existingCases, WARNING_IDS.reportColumns]);
   });
 
   it("shows no system id warning for a change of another kind", () => {
