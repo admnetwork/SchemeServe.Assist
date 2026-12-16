@@ -21,11 +21,15 @@ import { readFlaggedEndorsements, readOutsidePlaces } from "./system-id-outside-
 import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn, type StepRun } from "./useConfirm";
 import type { WriteRecorder } from "./useWriteResume";
 import { parsedSetHash, rawSetHash, storedWritePlan } from "../domain/change/write-plan-store";
+import { publishStepNumber, type WriteOperation, type WriteStep } from "../domain/change/write-steps";
 import { ruleStep } from "./rule-step";
 import { ratingStep } from "./rating-step";
 import { textStep } from "./text-step";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
 import type { ReadAgain } from "./useOpenScheme";
+
+// The operations of the set itself. A plan with another step goes to browser storage (slice 15 Task 12).
+const SET_OPERATIONS: ReadonlySet<WriteOperation> = new Set<WriteOperation>(["question-set.save", "question-set.publish"]);
 
 // The scheme-edit loop. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Load and Act.
 // Load is the open of the Saved set. Act sends the request and the curated context to the Worker, which returns one
@@ -749,7 +753,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // go to storage: it has no step to continue after a reload, as in slice 2.
       const schemeId = save.base.schemeId;
       const plan = save.writePlan;
-      const recorder = plan !== undefined && plan.steps.some((step) => step.n > 2) ? writes : undefined;
+      const recorder = plan !== undefined && plan.steps.some((step) => !SET_OPERATIONS.has(step.operation)) ? writes : undefined;
       const recorded = (n: number, run: StepRun): StepRun => {
         if (!recorder || !plan) return run;
         return async () => {
@@ -772,8 +776,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // set with that set.
       let savedSet: QuestionSet | undefined;
       let savedBase: OpenBase | undefined;
-      // The state of step 2, Publish, when it ran.
+      // The state of the Publish step when it ran, and its number. Slice 15 Task 13: Publish is step 2, or the last
+      // step on a hidden scheme.
       let published: StepState | undefined;
+      const publishN = (plan && publishStepNumber(plan)) ?? 2;
       const onSaved = (set: QuestionSet, raw: unknown) => {
         savedSet = set;
         recorder?.savedHash(schemeId, rawSetHash(raw));
@@ -796,64 +802,50 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         const queue = queues.current.get(id);
         if (queue && next) queue.next = next;
       };
-      const steps: StepFn[] = [
-        {
-          operation: "question-set.save",
-          // An unclear save may still land at Core, so it retires the base. A throw is unclear too.
-          run: recorded(1, async () => {
-            const queue = queues.current.get(id);
-            if (queue) queue.saving = true;
-            try {
-              const outcome = await saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved, lock });
-              if (outcome.state === "outcome unknown") retireBase(save.base);
-              return outcome;
-            } catch (error) {
-              retireBase(save.base);
-              throw error;
-            }
-          }),
-        },
-        {
-          operation: "question-set.publish",
-          // The runner runs this step only when it is included and step 1 is "done". A publish with an unclear
-          // result does not retire the base: see publishStep.
-          // A risk group insurer change also reads the risk group records after the publish. No other change does.
-          run: recorded(2, async () => {
-            const outcome = await publishStep({ api, schemeId: save.base.schemeId, saved: savedSet, onPublished, insurerCheck: save.insurerCheck });
-            published = outcome.state;
+      const saveRun: StepFn = {
+        operation: "question-set.save",
+        // An unclear save may still land at Core, so it retires the base. A throw is unclear too.
+        run: recorded(1, async () => {
+          const queue = queues.current.get(id);
+          if (queue) queue.saving = true;
+          try {
+            const outcome = await saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved, lock });
+            if (outcome.state === "outcome unknown") retireBase(save.base);
             return outcome;
-          }),
-        },
-        // Slice 15 Task 6: the steps of the write plan after Publish, in its order. Each one depends on step 1. A failure
-        // stops the write, so a step does not run after a Publish that ran and is not "done". A Publish that the person
-        // left out does not run, so it does not stop the write.
-        // Task 8 adds the ratings step. It depends on the rules step too, when the plan has one.
-        ...(save.writePlan?.steps ?? [])
-          .filter((step) => step.operation === "rules.update" || step.operation === "ratings.replace")
-          .map(
-            (step): StepFn => ({
-              operation: step.operation,
-              run: recorded(step.n, async () => {
-                if (published !== undefined && published !== "done") return { state: "not run", message: RUNNER_TEXT.dependsOn(2) };
-                return step.operation === "rules.update" ? ruleStep({ api, step }) : ratingStep({ api, step });
-              }),
-            }),
-          ),
-        // Slice 15 Task 9: the endorsement step and the email template step, after the steps above. The plan makes each
-        // one depend on step 1 and on each step before it after Publish. Like the rules step, it does not run after a
-        // Publish that ran and is not "done".
-        ...(save.writePlan?.steps ?? [])
-          .filter((step) => step.operation === "endorsements.update" || step.operation === "email-templates.update")
-          .map(
-            (step): StepFn => ({
-              operation: step.operation,
-              run: recorded(step.n, async () => {
-                if (published !== undefined && published !== "done") return { state: "not run", message: RUNNER_TEXT.dependsOn(2) };
-                return textStep({ api, step });
-              }),
-            }),
-          ),
-      ];
+          } catch (error) {
+            retireBase(save.base);
+            throw error;
+          }
+        }),
+      };
+      const publishRun: StepFn = {
+        operation: "question-set.publish",
+        // The runner runs this step only when it is included and each step that it depends on is "done". A publish
+        // with an unclear result does not retire the base: see publishStep.
+        // A risk group insurer change also reads the risk group records after the publish. No other change does.
+        run: recorded(publishN, async () => {
+          const outcome = await publishStep({ api, schemeId: save.base.schemeId, saved: savedSet, onPublished, insurerCheck: save.insurerCheck });
+          published = outcome.state;
+          return outcome;
+        }),
+      };
+      // Slice 15 Tasks 6, 8, and 9: a step outside the set. The plan makes it depend on each step before it, so the
+      // runner stops it after a failure. On a visible scheme, Publish comes before it (Task 13). A Publish that ran and
+      // is not "done" stops it here too.
+      const outsideRun = (step: WriteStep): StepFn => ({
+        operation: step.operation,
+        run: recorded(step.n, async () => {
+          if (published !== undefined && published !== "done") return { state: "not run", message: RUNNER_TEXT.dependsOn(publishN) };
+          if (step.operation === "rules.update") return ruleStep({ api, step });
+          if (step.operation === "ratings.replace") return ratingStep({ api, step });
+          return textStep({ api, step });
+        }),
+      });
+      // The functions in the order of the plan, so that they match the steps of the proposal. A save with no plan has
+      // the set save and the Publish of slice 2.
+      const steps: StepFn[] = plan
+        ? plan.steps.map((step) => (step.operation === "question-set.save" ? saveRun : step.operation === "question-set.publish" ? publishRun : outsideRun(step)))
+        : [saveRun, publishRun];
       return { steps, cleanup: lock.release };
     },
     [api, session, canConfirm, isBlockedByWrite, writes, replaceBase, isOpenBase, retireBase],
@@ -898,7 +890,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       }
       queues.current.delete(id);
       const { n, of } = queue;
-      const publish = run.result.steps.find((result) => result.n === 2);
+      // Slice 15 Task 13: Publish is step 2, or the last step on a hidden scheme.
+      const plan = pending.current.get(id)?.writePlan;
+      const publishN = (plan && publishStepNumber(plan)) ?? 2;
+      const publish = run.result.steps.find((result) => result.n === publishN);
       const next = queue.next;
       // The decision reads the open base now, each time that it runs.
       const decide = (): RunDecision =>

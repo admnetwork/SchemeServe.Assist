@@ -46,6 +46,8 @@ function base(overrides: Partial<EditBase> = {}): EditBase {
     raw: undefined,
     unknownFields: [],
     lookups: LOOKUPS,
+    // A visible scheme. Core leaves out Disabled false (slice 15 Task 13).
+    schemeHidden: false,
     ...overrides,
   };
 }
@@ -985,14 +987,14 @@ describe("buildSchemeEditProposal: the rule test values of a system id change", 
     return buildWithOutside(change, outside);
   }
 
-  it("does not block a reference in a test value, and adds the rules step after the set save", () => {
+  it("does not block a reference in a test value, and adds the rules step after the set save and Publish", () => {
     const { proposal } = withRules([rule(31, "ShopName"), rule(32, "[ShopName_Value] and [Amount]")]);
     expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
     expect(validateProposal(proposal)).toEqual([]);
     expect(proposal.change.steps.map((item) => [item.n, item.operation, item.dependsOn ?? []])).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
-      [3, "rules.update", [1]],
+      [3, "rules.update", [1, 2]],
     ]);
     const rules = step(proposal, 3);
     expect(rules.before).toEqual({ "Rule 31 / condition 310 / test value": "ShopName", "Rule 32 / condition 320 / test value": "[ShopName_Value] and [Amount]" });
@@ -1006,7 +1008,7 @@ describe("buildSchemeEditProposal: the rule test values of a system id change", 
       title: "Rules: 1 test value to change",
       reason:
         "Step 3 changes each test value below. Then Assist reads each rule back. " +
-        "The rules use the new system ids as soon as Assist writes them. Quotes use the new system ids only after Publish.\n" +
+        "The rules use the new system ids as soon as Assist writes them.\n" +
         "Rule 31, condition 310, test value: ShopName to TradingName",
       blocking: false,
     });
@@ -1098,14 +1100,14 @@ describe("buildSchemeEditProposal: change-system-id with ratings", () => {
     return buildWithOutside(RENAME, outside);
   }
 
-  it("does not block a rating that Assist can rebuild, and adds the ratings step after the set save", () => {
+  it("does not block a rating that Assist can rebuild, and adds the ratings step after the set save and Publish", () => {
     const { proposal, writePlan } = withRatings([rating(801, "ShopName|Yes")]);
     expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
     expect(validateProposal(proposal)).toEqual([]);
     expect(proposal.change.steps.map((item) => [item.n, item.operation, item.dependsOn ?? []])).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
-      [3, "ratings.replace", [1]],
+      [3, "ratings.replace", [1, 2]],
     ]);
     const ratings = step(proposal, 3);
     expect(ratings.before).toEqual({ "Rating 801 / table 1 / row 1 / condition 1 / parameter part 1": "ShopName" });
@@ -1116,7 +1118,7 @@ describe("buildSchemeEditProposal: change-system-id with ratings", () => {
       title: "Ratings: 1 rating to change",
       reason:
         "Step 3 posts each rating below again with the new system ids. SchemeServe gives the new rating a new id and deletes the old rating. " +
-        "Then Assist reads each new rating back. Quotes use the new system ids only after Publish.\n" +
+        "Then Assist reads each new rating back.\n" +
         "Rating 801, table 1, row 1, condition 1, parameter part 1: ShopName to TradingName",
       blocking: false,
     });

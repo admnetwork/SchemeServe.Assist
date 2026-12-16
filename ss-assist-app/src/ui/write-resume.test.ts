@@ -7,7 +7,7 @@ import { createApiClient } from "../client/api";
 import { openCookieSession } from "../client/cookie-session";
 import { parseRatingRead, type RatingBody, type RatingChange } from "../domain/change/rating-names";
 import { continueKind, loadWritePlan, parsedSetHash, rawSetHash, saveWritePlan, storedWritePlan, withStepResult, writeFinished, type StoredWritePlan } from "../domain/change/write-plan-store";
-import { buildWritePlan } from "../domain/change/write-steps";
+import { buildWritePlan, type PublishPlace } from "../domain/change/write-steps";
 import { parseQuestionSet } from "../domain/question-set/parse";
 import { continueWrite, WRITE_RESUME_TEXT } from "./write-resume";
 
@@ -168,9 +168,11 @@ function core(options: { failOnce?: Kind; lockHeld?: boolean } = {}) {
 
 const CHANGE: RatingChange = { table: 0, row: 0, item: "condition", index: 0, field: "parameter", slot: { kind: "part", part: 0 }, before: "Shop", after: "Trading" };
 
-// The stored plan after step 1: the set save is done, and each later step waits.
-function afterSave(included: (n: number) => boolean = () => true): StoredWritePlan {
+// The stored plan after step 1: the set save is done, and each later step waits. The default is the plan of a visible
+// scheme, with Publish as step 2 (slice 15 Task 13). "separate" gives the plan of a hidden scheme, with Publish last.
+function afterSave(included: (n: number) => boolean = () => true, publish: PublishPlace = "in-write"): StoredWritePlan {
   const plan = buildWritePlan({
+    publish,
     schemeId: SCHEME,
     renames: [{ from: "Shop", to: "Trading" }],
     ruleEdits: [{ ruleId: RULE, conditionId: 71, before: "Shop", after: "Trading" }],
@@ -279,9 +281,16 @@ describe("continueWrite", () => {
     expect(fake.writes()).toEqual([]);
   });
 
-  it("does not publish when the person left out Publish, and runs the later steps", async () => {
+  it("on a hidden scheme, runs the other steps and then publishes last", async () => {
     const fake = core();
-    const result = await continueWrite({ api: fake.api, plan: afterSave((n) => n !== 2), onChange: () => {} });
+    const result = await continueWrite({ api: fake.api, plan: afterSave(() => true, "separate"), onChange: () => {} });
+    expect(writeFinished(result.plan)).toBe(true);
+    expect(fake.writes()).toEqual([...ALL_WRITES.slice(1), ALL_WRITES[0]]);
+  });
+
+  it("on a hidden scheme, does not publish when the person left out Publish, and runs the other steps", async () => {
+    const fake = core();
+    const result = await continueWrite({ api: fake.api, plan: afterSave((n) => n !== 6, "separate"), onChange: () => {} });
     expect(writeFinished(result.plan)).toBe(true);
     expect(fake.writes()).toEqual(ALL_WRITES.slice(1));
   });

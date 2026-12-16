@@ -15,7 +15,7 @@ const SCHEME_ID = 55;
 const RENAME: OneChange = { op: "change-system-id", formName: "ShopName", newName: "TradingName" };
 
 function base(): EditBase {
-  return { schemeId: SCHEME_ID, name: "Synthetic cargo", set: validSet(), sources: [], notRead: [], riskGroupsRead: true, raw: undefined, unknownFields: [], lookups: [] };
+  return { schemeId: SCHEME_ID, name: "Synthetic cargo", set: validSet(), sources: [], notRead: [], riskGroupsRead: true, raw: undefined, unknownFields: [], lookups: [], schemeHidden: false };
 }
 
 const READ = <T,>(records: readonly T[]): PlaceRead<T> => ({ status: "read", records });
@@ -51,8 +51,8 @@ describe("buildSchemeEditProposal: the endorsement and email template tokens of 
     expect(proposal.change.steps.map((item) => [item.n, item.operation, item.dependsOn ?? []])).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
-      [3, "endorsements.update", [1]],
-      [4, "email-templates.update", [1, 3]],
+      [3, "endorsements.update", [1, 2]],
+      [4, "email-templates.update", [1, 2, 3]],
     ]);
     expect(step(proposal, 3)).toMatchObject({
       target: `scheme ${SCHEME_ID}, endorsements 41`,

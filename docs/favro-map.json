@@ -1411,7 +1411,7 @@
  },
  "task:slice-15-system-id-change-plan.md#13": {
   "cardId": "9d438e876d74aa603f5676a2",
-  "column": null,
+  "column": "doing",
   "deps": [
    "task:slice-15-system-id-change-plan.md#12"
   ],

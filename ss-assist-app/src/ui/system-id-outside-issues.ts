@@ -66,7 +66,7 @@ export const OUTSIDE_TEXT = {
   ruleTestValuesTitle: (count: number) => `Rules: ${count} ${count === 1 ? "test value" : "test values"} to change`,
   ruleTestValuesLead: (step: number) =>
     `Step ${step} changes each test value below. Then Assist reads each rule back. ` +
-    "The rules use the new system ids as soon as Assist writes them. Quotes use the new system ids only after Publish.",
+    "The rules use the new system ids as soon as Assist writes them.",
   ruleTestValueLine: (ruleId: number, conditionId: number, before: string, after: string) => `Rule ${ruleId}, condition ${conditionId}, test value: ${before} to ${after}`,
   ruleParametersTitle: (count: number) => `Rules: ${count} ${count === 1 ? "reference in a rule parameter" : "references in rule parameters"}`,
   ruleParametersLead: "Core cannot change a rule parameter yet (Core issue R2). Change the rule by hand, or wait for R2.",
@@ -89,7 +89,7 @@ export const OUTSIDE_TEXT = {
   ratingChangesTitle: (count: number) => `Ratings: ${count} ${count === 1 ? "rating" : "ratings"} to change`,
   ratingChangesLead: (step: number) =>
     `Step ${step} posts each rating below again with the new system ids. SchemeServe gives the new rating a new id and deletes the old rating. ` +
-    "Then Assist reads each new rating back. Quotes use the new system ids only after Publish.",
+    "Then Assist reads each new rating back.",
   ratingChangeLine: (ratingId: number, place: string, before: string, after: string) => `Rating ${ratingId}, ${place}: ${before} to ${after}`,
   ratingProblemsTitle: (count: number) => `Ratings: Assist cannot change the system ids in ${count} ${count === 1 ? "rating" : "ratings"}`,
   ratingProblemsLead: "Assist cannot rebuild each rating below exactly from the read. Change the system ids in these ratings by hand.",

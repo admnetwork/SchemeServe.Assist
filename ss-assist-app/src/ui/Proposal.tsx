@@ -449,14 +449,16 @@ export function ProposalView({
   // A scheme edit keeps the model reply, the change as JSON, for Debug.
   const evidence = plain && !debug ? proposal.action.evidence.filter((item) => item.kind !== "model-reply") : proposal.action.evidence;
   const stepByN = new Map(steps.map((step) => [step.n, step]));
-  // In the plain view of a scheme edit, step 2, Publish, sits in the Confirm box, as design A02 shows. Debug adds its
-  // target, risk groups, and notes there.
+  // In the plain view of a scheme edit, the Publish step sits in the Confirm box, as design A02 shows. Debug adds its
+  // target, risk groups, and notes there. Publish is step 2, or the last step on a hidden scheme (slice 15 Task 13).
   const publishStep = plain ? steps.find((step) => step.operation === "question-set.publish") : undefined;
   const publishResult = publishStep ? result?.steps.find((item) => item.n === publishStep.n) : undefined;
   const publishIncluded = publishStep !== undefined && isIncluded(publishStep);
   const publishRequired = plain?.publishRequired;
   const publishBox: PublishInBox | undefined = publishStep && {
-    text: `${publishText(publishStep)} ${publishRequired === undefined ? PUBLISH_ORDER : PUBLISH_AFTER_SAVE}`,
+    text: `${publishText(publishStep)} ${plain?.publishOrder ?? (publishRequired === undefined ? PUBLISH_ORDER : PUBLISH_AFTER_SAVE)}`,
+    n: publishStep.n,
+    of: steps.length,
     included: publishIncluded,
     locked: progress !== undefined,
     ...(publishRequired === undefined ? {} : { required: publishRequired }),

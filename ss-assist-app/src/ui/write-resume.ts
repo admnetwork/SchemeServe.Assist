@@ -25,10 +25,11 @@ import { RUNNER_TEXT, type StepOutcome } from "./useConfirm";
 // cannot tell. The plan stays, and the person checks the scheme. The raw hash is not possible here, because the plan
 // gets the raw hash from the save response, and this save gave none.
 //
-// Publish (step 2) with no set in memory: Assist takes the edit lock of the question set editor, as step 1 does. Then
-// it reads the saved set, refuses a set with a field that it does not know, and compares the hash of the raw set with
-// the hash of the raw set that step 1 saved. A different set stops the step, and Assist publishes nothing. Then Assist
-// reads the published set. When it matches the saved set, an earlier Publish landed, and Assist does not publish again.
+// Publish with no set in memory (step 2, or the last step on a hidden scheme): Assist takes the edit lock of the
+// question set editor, as step 1 does. Then it reads the saved set, refuses a set with a field that it does not know,
+// and compares the hash of the raw set with the hash of the raw set that step 1 saved. A different set stops the step,
+// and Assist publishes nothing. Then Assist reads the published set. When it matches the saved set, an earlier Publish
+// landed, and Assist does not publish again.
 // Else Assist publishes the saved file, as the Publish of slice 2 does, and compares the published set with the saved set
 // that it read. Assist releases the lock after the publish and its read-back.
 

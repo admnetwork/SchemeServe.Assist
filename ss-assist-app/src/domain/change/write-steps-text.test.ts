@@ -19,12 +19,12 @@ const RULE = { ruleId: 12, conditionId: 120, before: "Shop", after: "Trading" };
 
 describe("buildWritePlan with the endorsements and the email templates", () => {
   it("adds the endorsement step and then the email template step after the set save, with the routes and the records", () => {
-    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: [], textEdits: [EMAIL, ENDORSEMENT] });
+    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: [], textEdits: [EMAIL, ENDORSEMENT], publish: "in-write" });
     expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
-      [3, "endorsements.update", [1]],
-      [4, "email-templates.update", [1, 3]],
+      [3, "endorsements.update", [1, 2]],
+      [4, "email-templates.update", [1, 2, 3]],
     ]);
     expect(plan.steps[2]).toMatchObject({
       api: "PATCH /endorsements/{endorsementLibId}",
@@ -38,14 +38,14 @@ describe("buildWritePlan with the endorsements and the email templates", () => {
     });
   });
 
-  it("puts the steps after the rules step, and each one depends on the set save and on each step before it after Publish", () => {
-    const plan = buildWritePlan({ schemeId: 55, renames: [], ruleEdits: [RULE], textEdits: [ENDORSEMENT, EMAIL] });
+  it("puts the steps after the rules step, and each one depends on each step before it", () => {
+    const plan = buildWritePlan({ schemeId: 55, renames: [], ruleEdits: [RULE], textEdits: [ENDORSEMENT, EMAIL], publish: "in-write" });
     expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
-      [3, "rules.update", [1]],
-      [4, "endorsements.update", [1, 3]],
-      [5, "email-templates.update", [1, 3, 4]],
+      [3, "rules.update", [1, 2]],
+      [4, "endorsements.update", [1, 2, 3]],
+      [5, "email-templates.update", [1, 2, 3, 4]],
     ]);
   });
 
@@ -83,6 +83,7 @@ describe("buildWritePlan with the endorsements and the email templates", () => {
         "kind",
         "n",
         "operation",
+        "publish",
         "readBack",
         "records",
         "renames",

@@ -18,6 +18,7 @@ describe("buildWritePlan", () => {
     expect(plan).toEqual<WritePlan>({
       schemeId: 55,
       renames: [],
+      publish: "separate",
       steps: [
         {
           n: 1,
@@ -39,8 +40,8 @@ describe("buildWritePlan", () => {
     });
   });
 
-  it("adds the rules step after the set save, with one record for each rule and its conditions", () => {
-    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: EDITS });
+  it("adds the rules step after the set save and Publish, with one record for each rule and its conditions", () => {
+    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: EDITS, publish: "in-write" });
     expect(plan.renames).toEqual([{ from: "Shop", to: "Trading" }]);
     expect(plan.steps.map((step) => step.operation)).toEqual(["question-set.save", "question-set.publish", "rules.update"]);
     expect(plan.steps[2]).toEqual({
@@ -59,7 +60,7 @@ describe("buildWritePlan", () => {
         },
         { kind: "rule", ruleId: 15, conditions: [{ conditionId: 150, before: "Shop", after: "Trading" }] },
       ],
-      dependsOn: [1],
+      dependsOn: [1, 2],
     });
   });
 
@@ -78,7 +79,7 @@ describe("buildWritePlan", () => {
     };
     visit(plan);
     expect([...keys].sort()).toEqual(
-      ["after", "api", "before", "conditionId", "conditions", "dependsOn", "from", "kind", "n", "operation", "readBack", "records", "renames", "ruleId", "schemeId", "steps", "to", "version"].sort(),
+      ["after", "api", "before", "conditionId", "conditions", "dependsOn", "from", "kind", "n", "operation", "publish", "readBack", "records", "renames", "ruleId", "schemeId", "steps", "to", "version"].sort(),
     );
   });
 });
@@ -100,11 +101,11 @@ describe("buildWritePlan: the ratings step", () => {
   const RATING_EDITS = [{ ratingId: 801, before: BODY, after: AFTER, changes: CHANGES }];
 
   it("adds the ratings step after the set save when no rule changes, with the ids, the content hashes, and the changes of each rating", () => {
-    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: [], ratingEdits: RATING_EDITS });
+    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: [], ratingEdits: RATING_EDITS, publish: "in-write" });
     expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
-      [3, "ratings.replace", [1]],
+      [3, "ratings.replace", [1, 2]],
     ]);
     expect(plan.steps[2]).toEqual({
       n: 3,
@@ -124,18 +125,18 @@ describe("buildWritePlan: the ratings step", () => {
           changes: CHANGES,
         },
       ],
-      dependsOn: [1],
+      dependsOn: [1, 2],
     });
     expect(ratingContentHash(BODY)).not.toBe(ratingContentHash(AFTER));
   });
 
   it("puts the ratings step after the rules step, and makes it depend on the rules step", () => {
-    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: EDITS, ratingEdits: RATING_EDITS });
+    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: EDITS, ratingEdits: RATING_EDITS, publish: "in-write" });
     expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
-      [3, "rules.update", [1]],
-      [4, "ratings.replace", [1, 3]],
+      [3, "rules.update", [1, 2]],
+      [4, "ratings.replace", [1, 2, 3]],
     ]);
   });
 
@@ -146,14 +147,14 @@ describe("buildWritePlan: the ratings step", () => {
       fields: [{ field: "body", before: "[Shop]", after: "[Trading]", tokens: [{ at: 0, before: "[Shop]", after: "[Trading]" }] }],
     };
     const email: TextRecordEdit = { ...endorsement, place: "email-templates", recordId: 61 };
-    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: EDITS, ratingEdits: RATING_EDITS, textEdits: [endorsement, email] });
+    const plan = buildWritePlan({ schemeId: 55, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: EDITS, ratingEdits: RATING_EDITS, textEdits: [endorsement, email], publish: "in-write" });
     expect(plan.steps.map((step) => [step.n, step.operation, step.dependsOn])).toEqual([
       [1, "question-set.save", []],
       [2, "question-set.publish", [1]],
-      [3, "rules.update", [1]],
-      [4, "ratings.replace", [1, 3]],
-      [5, "endorsements.update", [1, 3, 4]],
-      [6, "email-templates.update", [1, 3, 4, 5]],
+      [3, "rules.update", [1, 2]],
+      [4, "ratings.replace", [1, 2, 3]],
+      [5, "endorsements.update", [1, 2, 3, 4]],
+      [6, "email-templates.update", [1, 2, 3, 4, 5]],
     ]);
   });
 

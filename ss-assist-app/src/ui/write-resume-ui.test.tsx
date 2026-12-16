@@ -218,7 +218,7 @@ describe("the stored write plan in the workspace", () => {
     await propose(api);
     fireEvent.click(confirmButton());
     await stepResult(3);
-    await waitFor(() => expect(storedPlan()?.steps.map((step) => step.state)).toEqual(["done", "outcome unknown", "not run"]));
+    await waitFor(() => expect(storedPlan()?.steps.map((step) => step.state)).toEqual(["done", "outcome unknown", "pending"]));
     expect(api.calls.some((call) => call.url === PUBLISH_URL)).toBe(false);
 
     // The reload.

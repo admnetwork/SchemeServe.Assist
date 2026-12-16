@@ -13,13 +13,16 @@ import type { TextField, TextFieldEdit, TextPlace, TextRecordEdit, TokenEdit } f
 // names, ids, content hashes, and the changed names and test values: each text field becomes a hash before and after,
 // with its token edits (storedWriteRecord).
 //
-// The order: the set save of slice 2 with its read-back, then the Publish of slice 2, then the rules. The rating POST
-// checks the names against the last saved set (spec, Core fact 9), so each step outside the set depends on the save.
-// Publish stays step 2, as in slice 2, and the person can leave it out. Task 13 changes the order for a visible scheme.
-// Task 8 adds the ratings after the rules. Task 9 adds the endorsements and then the email templates. Each of these
-// steps depends on the set save and on each step before it after Publish, because a failure stops the write (spec,
-// "The write"). The endorsement and email template records of the plan in memory hold the text of each changed field
-// before and after, for the proposal. Their stored form holds hashes only. A rating record holds no rating body.
+// The order: the set save of slice 2 with its read-back, then the rules, the ratings (Task 8), the endorsements, and the
+// email templates (Task 9). The rating POST checks the names against the last saved set (spec, Core fact 9), so each
+// step outside the set comes after the save. Task 13 gives the place of Publish (spec, "The write"):
+// - "in-write", for a visible scheme: Publish runs directly after the set save, before the other steps.
+// - "separate", for a hidden scheme and for each change that is not a system id change: Publish is the last step, as
+//   step 6 of the spec says. The person can leave it out, as in slice 2.
+// Each step depends on each step before it, because a failure stops the write. So on a visible scheme each step after
+// Publish depends on Publish, and on a hidden scheme no other step depends on Publish.
+// The endorsement and email template records of the plan in memory hold the text of each changed field before and
+// after, for the proposal. Their stored form holds hashes only. A rating record holds no rating body.
 
 export type WriteOperation = "question-set.save" | "question-set.publish" | "rules.update" | "ratings.replace" | "endorsements.update" | "email-templates.update";
 
@@ -55,8 +58,11 @@ export type WriteStep = {
   dependsOn: number[];
 };
 
+// The place of Publish in the write (slice 15 Task 13). See the order above.
+export type PublishPlace = "in-write" | "separate";
+
 // renames gives each old system id and its final system id. It is empty for an edit that changes no system id.
-export type WritePlan = { schemeId: number; renames: { from: string; to: string }[]; steps: WriteStep[] };
+export type WritePlan = { schemeId: number; renames: { from: string; to: string }[]; publish: PublishPlace; steps: WriteStep[] };
 
 // The routes of each step. Save: QSA/Controllers/QuestionSetsController.cs:164-184. Publish: :192-221, read-back :39-54.
 // Rule update: BaseApi/Controllers/CrudController.cs:188-212 on RulesApi/Controllers/RulesController.cs:16-18, read-back
@@ -101,44 +107,46 @@ export type WritePlanInput = {
   ruleEdits: readonly RuleTestValueEdit[];
   ratingEdits?: readonly RatingEdit[];
   textEdits?: readonly TextRecordEdit[];
+  // The default is "separate", the Publish of slice 2.
+  publish?: PublishPlace;
 };
+
+function ratingRecord({ ratingId, before, after, changes }: RatingEdit): WriteRecord {
+  return {
+    kind: "rating",
+    ratingId,
+    schemeId: before.schemeId,
+    insurerId: before.insurerId,
+    riskGroupId: before.riskGroupId,
+    recordType: before.recordType,
+    beforeHash: ratingContentHash(before),
+    afterHash: ratingContentHash(after),
+    changes: changes.map((change) => ({ ...change, slot: { ...change.slot } })),
+  };
+}
 
 // The plan of a scheme edit with a set save. The rules step is present only when a rule test value changes. The ratings
 // step (slice 15 Task 8) is present only when a rating changes. The endorsement step and the email template step are
-// present only when a token of that place changes.
-export function buildWritePlan({ schemeId, renames, ruleEdits, ratingEdits = [], textEdits = [] }: WritePlanInput): WritePlan {
-  const steps = [
-    step(1, "question-set.save", [{ kind: "question-set", schemeId, version: "saved" }], []),
-    step(2, "question-set.publish", [{ kind: "question-set", schemeId, version: "published" }], [1]),
+// present only when a token of that place changes. Each step depends on each step before it.
+export function buildWritePlan({ schemeId, renames, ruleEdits, ratingEdits = [], textEdits = [], publish = "separate" }: WritePlanInput): WritePlan {
+  const outside: [WriteOperation, WriteRecord[]][] = [
+    ["rules.update", ruleRecords(ruleEdits)],
+    ["ratings.replace", ratingEdits.map(ratingRecord)],
+    ["endorsements.update", textRecords(textEdits, "endorsements")],
+    ["email-templates.update", textRecords(textEdits, "email-templates")],
   ];
-  if (ruleEdits.length > 0) steps.push(step(3, "rules.update", ruleRecords(ruleEdits), [1]));
-  // Each later step depends on the set save and on each step before it after Publish. The ratings come before the text
-  // steps, so a failure of the rules stops the ratings.
-  const afterPublish = () => [1, ...steps.filter((item) => item.n > 2).map((item) => item.n)];
-  if (ratingEdits.length > 0) {
-    const records = ratingEdits.map(
-      ({ ratingId, before, after, changes }): WriteRecord => ({
-        kind: "rating",
-        ratingId,
-        schemeId: before.schemeId,
-        insurerId: before.insurerId,
-        riskGroupId: before.riskGroupId,
-        recordType: before.recordType,
-        beforeHash: ratingContentHash(before),
-        afterHash: ratingContentHash(after),
-        changes: changes.map((change) => ({ ...change, slot: { ...change.slot } })),
-      }),
-    );
-    steps.push(step(steps.length + 1, "ratings.replace", records, afterPublish()));
+  const published: [WriteOperation, WriteRecord[]] = ["question-set.publish", [{ kind: "question-set", schemeId, version: "published" }]];
+  const later = outside.filter(([, records]) => records.length > 0);
+  const steps = [step(1, "question-set.save", [{ kind: "question-set", schemeId, version: "saved" }], [])];
+  for (const [operation, records] of publish === "in-write" ? [published, ...later] : [...later, published]) {
+    steps.push(step(steps.length + 1, operation, records, steps.map((item) => item.n)));
   }
-  for (const [place, operation] of [
-    ["endorsements", "endorsements.update"],
-    ["email-templates", "email-templates.update"],
-  ] as const) {
-    const records = textRecords(textEdits, place);
-    if (records.length > 0) steps.push(step(steps.length + 1, operation, records, afterPublish()));
-  }
-  return { schemeId, renames: renames.map(({ from, to }) => ({ from, to })), steps };
+  return { schemeId, renames: renames.map(({ from, to }) => ({ from, to })), publish, steps };
+}
+
+// The number of the Publish step of the plan. Undefined when the plan has no Publish step.
+export function publishStepNumber(plan: Pick<WritePlan, "steps">): number | undefined {
+  return plan.steps.find((item) => item.operation === "question-set.publish")?.n;
 }
 
 // The key of a rule test value in the values of a step and in the read-back rows.

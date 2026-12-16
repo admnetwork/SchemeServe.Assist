@@ -71,6 +71,7 @@ function writePlan() {
     ruleEdits: [{ ruleId: 9002, conditionId: 71, before: "Shop", after: "Trading" }],
     ratingEdits: [{ ratingId: 800, before: rating(800, "Shop|Yes"), after: rating(800, "Trading|Yes"), changes: [CHANGE] }],
     textEdits: TEXT_EDITS,
+    publish: "in-write",
   });
 }
 

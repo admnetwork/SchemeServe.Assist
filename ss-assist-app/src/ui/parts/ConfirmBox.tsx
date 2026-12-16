@@ -19,8 +19,12 @@ export type ConfirmState =
   | { kind: "blocked"; reason: string }
   | { kind: "confirmed" };
 
-// Step 2 of a scheme edit, Publish, inside the box. It has no button: the one Confirm runs save, then publish.
+// The Publish step of a scheme edit inside the box. It has no button: the one Confirm runs save, then publish.
 export type PublishInBox = {
+  // The number of the Publish step and the count of steps. The default is step 2 of 2, as in slice 2. A system id change
+  // can have more steps, and on a hidden scheme Publish is the last step (slice 15 Task 13).
+  n?: number;
+  of?: number;
   // What Publish does, in plain words.
   text: string;
   included: boolean;
@@ -77,7 +81,7 @@ export function ConfirmBox({ count, environment, state, unit = "change", save, p
       <div className="confirm-box__row">
         {save !== undefined && (
           <div className="confirm-box__step">
-            <p className="confirm-box__step-title">{publish ? "Step 1 of 2: save" : "Save"}</p>
+            <p className="confirm-box__step-title">{publish ? `Step 1 of ${publish.of ?? 2}: save` : "Save"}</p>
             <p className="confirm-box__step-text">{save}</p>
           </div>
         )}
@@ -110,11 +114,12 @@ export function ConfirmBox({ count, environment, state, unit = "change", save, p
 }
 
 function PublishStep({ publish }: { publish: PublishInBox }) {
+  const { n = 2, of = 2 } = publish;
   return (
-    <div role="group" aria-label="Step 2: Publish the saved set" className="confirm-box__publish">
+    <div role="group" aria-label={`Step ${n}: Publish the saved set`} className="confirm-box__publish">
       <div className="confirm-box__publish-row">
         <div className="confirm-box__step">
-          <p className="confirm-box__step-title">Step 2 of 2: publish</p>
+          <p className="confirm-box__step-title">{`Step ${n} of ${of}: publish`}</p>
           <p className="confirm-box__step-text">{publish.text}</p>
           {publish.required !== undefined && <p className="confirm-box__step-text">{publish.required}</p>}
         </div>
@@ -122,7 +127,7 @@ function PublishStep({ publish }: { publish: PublishInBox }) {
           <label className="step-row__include">
             <input
               type="checkbox"
-              aria-label="Include step 2"
+              aria-label={`Include step ${n}`}
               checked={publish.required !== undefined || publish.included}
               disabled={publish.locked || publish.required !== undefined}
               onChange={(event) => publish.onInclude(event.target.checked)}
