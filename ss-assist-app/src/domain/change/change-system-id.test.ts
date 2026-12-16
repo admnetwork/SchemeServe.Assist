@@ -135,6 +135,75 @@ describe("change-system-id, IPT and PolicyFee", () => {
   });
 });
 
+// Publish makes a rate only for a rate name. Spec: docs/specs/doing/slice-15-system-id-change.md, Core fact 10.
+// Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 10. The fixture has the risk groups Main and Contents,
+// with the modifiers ClaimsFreeDiscount and SecurityLoad.
+describe("change-system-id, rate names", () => {
+  const RATE_NAMES = ["Basic_12", "Net_7", "Commission_3", "CommissionFromInsurer_45", "RISKGROUP_ID_12_Total"];
+
+  it.each(RATE_NAMES)("blocks a change of the rate name %s", (name) => {
+    const set = setWithPages([question(name, "Text")]);
+    expect(problems(change(name, "Charlie"), set)).toContainEqual({ kind: "system-id-rate-name-change", systemId: name, rateName: name });
+  });
+
+  it.each(RATE_NAMES)("blocks a change to the rate name %s", (name) => {
+    expect(problems(change("Alpha", name))).toContainEqual({ kind: "system-id-rate-name-target", systemId: "Alpha", newName: name });
+  });
+
+  it.each(["basic_12", "COMMISSIONFROMINSURER_3", "riskgroup_id_4_net"])("blocks a change to %s, because the match ignores case", (name) => {
+    expect(problems(change("Alpha", name))).toContainEqual({ kind: "system-id-rate-name-target", systemId: "Alpha", newName: name });
+  });
+
+  it("blocks a change to the name of a risk group modifier", () => {
+    expect(problems(change("Alpha", "claimsfreediscount_main"))).toContainEqual({
+      kind: "system-id-rate-name-target",
+      systemId: "Alpha",
+      newName: "claimsfreediscount_main",
+    });
+  });
+
+  it("blocks a change of a question that has the name of a risk group modifier", () => {
+    const set = setWithPages([question("SecurityLoad_Contents", "Text")]);
+    expect(problems(change("SecurityLoad_Contents", "Charlie"), set)).toContainEqual({
+      kind: "system-id-rate-name-change",
+      systemId: "SecurityLoad_Contents",
+      rateName: "SecurityLoad_Contents",
+    });
+  });
+
+  it("blocks a change to a modifier name that already ends with the risk group name", () => {
+    const set = systemIdSet();
+    set.riskGroups[0].modifiers[0].formName = "Excess_Main";
+    expect(problems(change("Alpha", "Excess_Main"), set)).toContainEqual({ kind: "system-id-rate-name-target", systemId: "Alpha", newName: "Excess_Main" });
+  });
+
+  it("blocks a column change that makes the full rate name <question>_<column>", () => {
+    const set = setWithPages([question("Basic", "MultiPage", [column("Floor", "Text")])]);
+    expect(problems(change("Basic", "12", "Floor"), set)).toContainEqual({ kind: "system-id-rate-name-target", systemId: "Basic_Floor", newName: "Basic_12" });
+  });
+
+  it("blocks a change of a column whose full name is a rate name", () => {
+    const set = setWithPages([question("Net", "MultiPage", [column("9", "Text")])]);
+    expect(problems(change("Net", "Floor", "9"), set)).toContainEqual({ kind: "system-id-rate-name-change", systemId: "Net_9", rateName: "Net_9" });
+  });
+
+  it("blocks a question change that gives a rate name to a column of the question", () => {
+    const set = setWithPages([question("Premises", "MultiPage", [column("12", "Text")])]);
+    expect(problems(change("Premises", "Basic"), set)).toContainEqual({ kind: "system-id-rate-name-target", systemId: "Premises", newName: "Basic_12" });
+  });
+
+  it.each(["Basic", "Basic_Cover", "Net_12_Extra", "MyBasic_12", "RISKGROUP_ID_12", "ClaimsFreeDiscount"])(
+    "gives no problem for the ordinary name %s",
+    (name) => {
+      expect(problems(change("Alpha", name))).toEqual([]);
+    },
+  );
+
+  it("gives no problem for a change of an ordinary column", () => {
+    expect(problems(change("Premises", "Location", "Address"))).toEqual([]);
+  });
+});
+
 describe("change-system-id, the apply", () => {
   // system-id-apply.test.ts holds the tests of the apply and the references.
   it("applies a change that passes the checks", () => {

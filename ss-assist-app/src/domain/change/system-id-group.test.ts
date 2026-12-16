@@ -199,6 +199,13 @@ describe("change-system-ids, the checks", () => {
     expect(problems).toContainEqual({ kind: "system-id-item", item: 2, problem: { kind: "system-id-exists", systemId: "Alpha", newName: "Premises" } });
   });
 
+  it("blocks a column item that gets a rate name under the new name of its question", () => {
+    const problems = problemsOf(applyChange(swapSet(), group(rename("Premises", "Basic"), rename("Premises", "7", "Floor"))));
+    expect(problems).toEqual([
+      { kind: "system-id-item", item: 2, problem: { kind: "system-id-rate-name-target", systemId: "Premises_Floor", newName: "Basic_7" } },
+    ]);
+  });
+
   it("blocks a new system id that differs only in case from the new system id of another item", () => {
     const problems = problemsOf(applyChange(swapSet(), group(rename("Alpha", "Delta"), rename("Bravo", "DELTA"))));
     expect(problems).toContainEqual(expect.objectContaining({ kind: "system-id-item", problem: expect.objectContaining({ kind: "system-id-case-only" }) }));

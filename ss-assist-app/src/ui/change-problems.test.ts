@@ -72,6 +72,8 @@ describe("problemText: change-system-id", () => {
     { kind: "system-id-calculation-change", systemId: "IPT" },
     { kind: "system-id-calculation-target", systemId: "Alpha", newName: "IPT" },
     { kind: "system-id-reference-ambiguous", systemId: "Premises_Address", reference: "Address" },
+    { kind: "system-id-rate-name-change", systemId: "Basic_12", rateName: "Basic_12" },
+    { kind: "system-id-rate-name-target", systemId: "Alpha", newName: "Basic_12" },
   ] as const)("says system id, not form name, for $kind", (problem) => {
     const text = problemText(problem);
     expect(text).toContain("system id");
@@ -106,6 +108,23 @@ describe("problemText: change-system-id", () => {
     expect(problemText({ kind: "system-id-calculation-target", systemId: "Alpha", newName: "IPT" })).toBe(
       "Assist does not change the system id Alpha to IPT. Publish finds IPT and PolicyFee by their names.",
     );
+  });
+
+  it("names the rate name and says why for a change of a rate name", () => {
+    expect(problemText({ kind: "system-id-rate-name-change", systemId: "Premises", rateName: "Basic_12" })).toBe(
+      "Publish makes a rate for the name Basic_12. Assist does not change a system id to or from a rate name, so it does not change Premises.",
+    );
+  });
+
+  it("names the rate name and says why for a change to a rate name", () => {
+    expect(problemText({ kind: "system-id-rate-name-target", systemId: "Alpha", newName: "Basic_12" })).toBe(
+      "Publish makes a rate for the name Basic_12. Assist does not change a system id to or from a rate name, so it does not change Alpha to Basic_12.",
+    );
+  });
+
+  it("wraps a rate name problem with its item number", () => {
+    const problem = { kind: "system-id-rate-name-target", systemId: "Alpha", newName: "Basic_12" } as const;
+    expect(problemText({ kind: "system-id-item", item: 3, problem })).toBe(problemText(problem));
   });
 
   it("names both names of a name that differs only in case", () => {
