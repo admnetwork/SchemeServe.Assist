@@ -33,7 +33,7 @@ The interview of 2026-12-14 and a Core read closed the open questions of the spe
 | `POST /ratings` makes a new rating, then removes the previous rating of the same scheme, insurer, and risk group. No old version stays. | `RatingsApi/BLL/RatingsService.cs:31-60` |
 | `Administrators` has create and read on `/ratings`, and read and remove on `/ratings/{id}`. | `Administrators.json:1151-1200` |
 | The rating check reads the last saved set. Quotes read the published set. | `RatingsService.cs:84` |
-| `PATCH /rules/{id}` writes the existing parameters. It never writes the rule row (Core issue R2). A system id change needs parameter values only. | `docs/specs/doing/slice-10-copy-gaps.md:102` |
+| `PATCH /rules/{id}` cannot change a parameter value. The read gives the parameters as a lazy query, and the save makes new objects. Only a condition `testValue` can change. Slice 15 found this on 2026-12-16 (Core issue R2, item 4). | `RulesApi/DAL/RulesData.cs:67-78`, `:179-212`, `:257-265`, `docs/core-issues/r2-rule-patch-skips-row.md` |
 | The scheme record has `Disabled`. The scheme settings show it as hidden or visible. | `SchemesApi/Models/Schemes/Scheme.cs:46` |
 | The email template route is `emails/templates`, with `PATCH /emails/templates/{id}` and `UpdateAuthorise`. | `EmailsApi/Controllers/EmailTemplatesController.cs:18`, `:131` |
 | Scheme 14709 on labs has no email template. Its 134 endorsements name no system id. Their only bracket tokens are fill-in text, such as `[Amount]`. The endorsement body is HTML. | ss-query run `20261214T215821-05bf91`, approved by Nic on 2026-12-14 |
@@ -169,16 +169,17 @@ Status: done. Commit: `8909a665`. E1 scored 83/83 with the prompt hash `d4f1adfa
 
 ### Phase B: the references outside the set
 
-#### Task 6: The write steps and the rules
+#### Task 6: The write steps and the rule test values
 
-**Description:** Make the write a list of steps, as in "Architecture decisions". Add the rules step: change the name parameters and the formula tokens through the parser. Add `PATCH /rules/{id}` to the write allowlist. Remove the rules block.
+**Description:** Nic split this task on 2026-12-16, because Core cannot patch a parameter value (R2, item 4). Make the write a list of steps, as in "Architecture decisions". Put the set save, its read-back, and the Publish of slice 2 in the step model. Add the rules step for the condition `testValue` only. Add `PATCH /rules/{id}` to the write allowlist. A reference in a rule parameter stays a blocking issue. Its text names Core issue R2, not a slice 15 task. Task 16 rewrites the parameters after R2.
 
 **Acceptance criteria:**
-- [ ] Each rule reference changes, and each rule reads back with the new names.
-- [ ] A formula that the parser refuses stays a blocking issue.
+- [ ] The write runs as a list of steps. Each step names its API, its records, and its read-back.
+- [ ] Each `testValue` reference changes, and each rule reads back with the new names.
+- [ ] A reference in a rule parameter blocks sign-off, and the issue names R2.
 - [ ] `PATCH /rules/{id}` stays refused on live.
 
-**Verification:** `pnpm test`, `pnpm build`. Manual: a rule that tests a changed question still runs in the rules view.
+**Verification:** `pnpm test`, `pnpm build`. Manual: a rule that tests a changed question in its `testValue` still runs in the rules view.
 **Dependencies:** Task 5 (Checkpoint A).
 **Files likely touched:** `src/domain/change/write-steps.ts` (new), `src/domain/bundle/question-map.ts`, `src/domain/formula/`, `src/client/allowlist.ts`, tests.
 **Estimated scope:** M.
@@ -269,10 +270,25 @@ GROUP BY sr.SchemeId, qn.Name;
 
 Status: done. Commit: `8e37b726`. A template that Assist cannot read, and a failed read of the template list, also give a warning that does not block. Each warning line gives the new token.
 
+#### Task 16: The rule parameters
+
+**Description:** Change the name parameters (`QuestionName`, `QuestionName1`, `QuestionName2`, `ColumnName`) and the formula tokens of each rule, through the parser. Write each rule with `PATCH /rules/{id}`, and read it back. Remove the block that names R2. This task waits for Core issue R2, item 4.
+
+**Acceptance criteria:**
+- [ ] Each rule parameter reference changes, and each rule reads back with the new names.
+- [ ] A formula that the parser refuses stays a blocking issue.
+
+**Verification:** `pnpm test`, `pnpm build`. A probe on dev after the R2 change.
+**Dependencies:** Task 6.
+**Files likely touched:** `src/domain/change/write-steps.ts`, `src/domain/bundle/question-map.ts`, `src/domain/formula/`, tests.
+**Estimated scope:** M.
+
+Status: blocked on Core R2, item 4 (Nic, 2026-12-16).
+
 #### Checkpoint B
 
 - [ ] All tests pass. The build succeeds.
-- [ ] On a copy of a scheme with rules and ratings on dev, Nic changes a system id. The rules, the ratings, and the endorsements read back with the new name.
+- [ ] On a copy of a scheme with ratings on dev, Nic changes a system id. The rule test values, the ratings, and the endorsements read back with the new name. A rule parameter that names the old system id blocks the change until Task 16.
 - [ ] A quote after Publish gives the same premium as before the change.
 
 ### Phase C: the write

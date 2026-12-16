@@ -113,7 +113,7 @@ A risk group modifier name `<Modifier>_<RiskGroup>` is not a derived name. It be
 | Place | Field | Update |
 |---|---|---|
 | Question set | `QuestionTriggers[].TargetQuestion`, the `TestQuestionName` of triggers, page triggers, and validators, the `TestValue` of a rule whose `TestValueType` is `Field`, `CoverSourceColumnName`, `PercentageOf` | In the set save. A plain column name changes only when it names one column before and after the change. Otherwise it is a blocking issue that names the reference |
-| Rules | `QuestionName`, `QuestionName1`, `QuestionName2`, `ColumnName`, the tokens in `FormulaOne` | `PATCH /rules`, one rule at a time |
+| Rules | the condition `testValue`, and the parameters `QuestionName`, `QuestionName1`, `QuestionName2`, `ColumnName`, and the tokens in `FormulaOne` | `PATCH /rules`, one rule at a time. Core can patch only the `testValue` today. A reference in a parameter blocks sign-off until Core issue R2, item 4 |
 | Ratings and draft ratings | row `Parameter` and `Name`, `[Name]` placeholders in `Formula`, `TableFormula`, and `DATA` | A new rating by `POST` |
 | Rates | a rate name of Core fact 10, as the old name or the new name | No read and no write. A change of a rate name, or to a rate name, blocks sign-off |
 | Email templates and endorsements | name tokens in the text, in the formula forms, with no case. The finder also reads the HTML with the tags removed and the entities decoded | `PATCH`, one record at a time |
