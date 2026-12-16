@@ -393,6 +393,8 @@ Status: done. Merged to `main` on 2026-12-16. A manifest has `source` or `origin
 
 #### Task 16: The bundle compare
 
+Status: done. Merged to `main` on 2026-12-16. Each column of a table counts as a question. "Exact" means that every field is equal, as in the experiment. Nic can still change that meaning. The header comment of `compare.ts` holds the match rules.
+
 **Description:** `compareBundles(reference, built)` in `src/domain/bundle/compare.ts`. It matches questions by form name, then by text inside the same page. For each reference question it gives found, same control type, and exact. It lists the extra questions of each side, and counts pages, risk groups, and triggers. E4 uses the same function.
 
 **Acceptance criteria:**
@@ -419,6 +421,8 @@ Status: done. Merged to `main` on 2026-12-16. A manifest has `source` or `origin
 - [ ] Component test.
 - [ ] Manual check: Nic compares the Property Owners build with the reference bundle.
 
+**Note from the Task 16 review:** `exact` does not compare the value of a source id. The view must show `idsNotCompared` for each row that has it. On a renamed page, a question matches by form name only, so it can show as missing. A page with no id, or with a repeated id, is not in the batch. The compare cannot count it.
+
 **Dependencies:** Task 15, Task 16.
 **Files likely touched:** `src/ui/build/CompareView.tsx`, its test.
 **Estimated scope:** M.
@@ -440,6 +444,8 @@ Status: done. Merged to `main` on 2026-12-16. A manifest has `source` or `origin
 
 **Verification:**
 - [ ] `pnpm test` covers the scorer.
+
+**Note from the Task 16 review:** the compare counts 85 items in the expected set. Leave out the 9 questions of `PageCalculation` to get 76. The 20 triggers are `questionTriggers`. The compare only counts risk groups. The experiment matched them by name, so the scorer must match the names.
 
 **Dependencies:** Task 16.
 **Files likely touched:** `eval/e4/`, `eval/runner.ts`, `package.json`, their tests.
@@ -530,6 +536,8 @@ Status: done. Merged to `main` on 2026-12-04. The page call builds pages, questi
 **Note from the Task 21 review:** E4 has 20 triggers and 8 risk groups. Record how many E4 sections go to `notBuilt` for a trigger or a MultiPage column. Each operation that E4 needs is a task of its own.
 
 **Note from the Task 20 review:** run the plan call on the largest real specification. Record the section count, the size of the schema, and the call time. Set `MAX_PLAN_SECTIONS` from that result.
+
+**Note from the Task 16 review:** the 42 of the experiment counts matches by form name only. Compare `byFormName` with 42, not `found`.
 
 **Dependencies:** Task 18, Task 21.
 **Files likely touched:** `docs/model-results.md`.
