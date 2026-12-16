@@ -16,6 +16,7 @@ import type { QuestionSet } from "../domain/question-set/types";
 import type { SchemeChoice } from "./FindScheme";
 import type { InsurersRead, LookupsRead, OpenBase } from "./scheme-edit-proposal";
 import { failureReason } from "./text";
+import { schemeHidden } from "./system-id-warnings";
 import { fieldNames, loopIssue, type Loop, type OpenSchemeRef, type OtherProposal } from "./useLoop";
 
 // The loop for "open a scheme". Load reads the scheme and the chosen version of the question set.
@@ -211,6 +212,7 @@ export function buildSchemeProposal(input: {
       insurerIds: schemeInsurerIds(scheme),
       openId: input.id,
       renewable: schemeRenewable(scheme),
+      hidden: schemeHidden(scheme),
     },
   };
   if (parsed.ok) opened.questionSet = parsed.set;

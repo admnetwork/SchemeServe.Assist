@@ -20,6 +20,7 @@ import { removeEffects } from "../domain/change/remove-effects";
 import { orderNote } from "./change-order";
 import { problemText } from "./change-problems";
 import { outsideIssues } from "./system-id-outside-issues";
+import { systemIdWarnings } from "./system-id-warnings";
 import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
 import { NO_INSURER, pageName, questionName } from "./plain-values";
 import { applyIssues } from "./system-id-list-issues";
@@ -150,6 +151,7 @@ export function withLookups(open: OpenBase, read: LookupsRead, environment: Sour
     ...rest,
     sources,
     notRead,
+    schemeHidden: open.scheme.hidden ?? null,
     ...(read.ok ? { lookups: read.list } : {}),
     ...(insurers === undefined ? {} : { insurers }),
     ...(accountInsurers === undefined ? {} : { accountInsurers }),
@@ -176,6 +178,8 @@ export type EditBase = {
   // The read of the account's insurers. Undefined when it did not finish. An add of an insurer is refused unless the
   // list is loaded.
   accountInsurers?: InsurersRead;
+  // The Disabled flag of the scheme record: true for a hidden scheme. Null or undefined when Assist did not read it.
+  schemeHidden?: boolean | null;
 };
 
 // The reply of the act route for the scheme-edit task: the changes in the order that they must apply. See
@@ -429,6 +433,11 @@ function act(input: SchemeEditInput): Act {
   // not read, blocks the save until the slice 15 task of its place. A document template gives a warning (Task 11).
   if (change.op === "change-system-id") issues.unshift(...outsideIssues(base.set, [change], input.outside));
   if (change.op === "change-system-ids") issues.unshift(...outsideIssues(base.set, change.items.map((item) => item.change), input.outside));
+  // Slice 15 Task 14: the warnings of a system id change. They never block sign-off.
+  if (change.op === "change-system-id" || change.op === "change-system-ids") {
+    const changes = change.op === "change-system-id" ? [change] : change.items.map((item) => item.change);
+    issues.push(...systemIdWarnings({ set: base.set, changes, hidden: base.schemeHidden }));
+  }
   const entries = diffSets(base.set, applied.set, diffRename(change));
   if (entries.length === 0) {
     issues.unshift({ id: "scheme-edit:no-difference", title: TEXT.noDifferenceTitle, reason: TEXT.noDifferenceReason, blocking: false });

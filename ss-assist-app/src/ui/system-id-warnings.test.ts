@@ -28,6 +28,12 @@ function ids(issues: readonly Issue[]): string[] {
   return issues.map((issue) => issue.id);
 }
 
+// The ids of the system id warnings in the issues, in their order.
+function warningIds(issues: readonly Issue[]): string[] {
+  const known: readonly string[] = Object.values(WARNING_IDS);
+  return ids(issues).filter((id) => known.includes(id));
+}
+
 function find(issues: readonly Issue[], id: string): Issue {
   const found = issues.find((issue) => issue.id === id);
   if (!found) throw new Error(`No issue ${id}.`);
@@ -174,7 +180,7 @@ describe("buildSchemeEditProposal: the system id warnings", () => {
       ],
     };
     const proposal = proposalOf(group, editBase({ schemeHidden: false }));
-    const warnings = ids(proposal.action.issues).filter((id) => Object.values(WARNING_IDS).includes(id));
+    const warnings = warningIds(proposal.action.issues);
     expect(warnings.sort()).toEqual([WARNING_IDS.existingCases, WARNING_IDS.reportColumns].sort());
     expect(find(proposal.action.issues, WARNING_IDS.reportColumns).reason).toContain("ShopName, ShopType.");
     expect(validateProposal(proposal)).toEqual([]);
@@ -182,12 +188,12 @@ describe("buildSchemeEditProposal: the system id warnings", () => {
 
   it("shows only the report columns warning on a hidden scheme with no Acturis pages", () => {
     const proposal = proposalOf(rename("ShopName", "TradingName"), editBase({ schemeHidden: true }));
-    expect(ids(proposal.action.issues).filter((id) => Object.values(WARNING_IDS).includes(id))).toEqual([WARNING_IDS.reportColumns]);
+    expect(warningIds(proposal.action.issues)).toEqual([WARNING_IDS.reportColumns]);
   });
 
   it("shows no system id warning for a change of another kind", () => {
     const proposal = proposalOf({ op: "update-question", formName: "ShopName", field: "text", value: "Trading name" }, editBase({ schemeHidden: false }));
-    expect(ids(proposal.action.issues).filter((id) => Object.values(WARNING_IDS).includes(id))).toEqual([]);
+    expect(warningIds(proposal.action.issues)).toEqual([]);
   });
 });
 
