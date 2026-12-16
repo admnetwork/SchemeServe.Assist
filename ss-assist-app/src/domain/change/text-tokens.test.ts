@@ -138,6 +138,16 @@ describe("planTextTokens", () => {
     expect(result.edits).toEqual([]);
   });
 
+  it("blocks each token of a default email template of SchemeServe, because a change makes a new template", () => {
+    const template: EmailTemplateRecord = { ...emailTemplate(61, "Quote [Shop]", "<p>[Shop]</p>"), systemTemplate: true };
+    const result = plan([change("Shop", "Trading")], [], [template]);
+    expect(result.edits).toEqual([]);
+    expect(result.problems).toEqual([
+      { place: "email-templates", recordId: 61, field: "subject", text: "[Shop]", systemTemplate: true },
+      { place: "email-templates", recordId: 61, field: "body", text: "[Shop]", systemTemplate: true },
+    ]);
+  });
+
   it("blocks a token that can get two new names", () => {
     const set = textSet();
     set.questionPages[0].questions.push(question("SHOP", "Text"));

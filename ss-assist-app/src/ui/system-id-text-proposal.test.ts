@@ -100,7 +100,7 @@ describe("buildSchemeEditProposal: the endorsement and email template tokens of 
     expect(proposal.action.issues).toContainEqual({
       id: "scheme-edit:system-id-outside:endorsements-problems",
       title: "Endorsements: Assist cannot change 1 token",
-      reason: "Assist cannot change each token below in place. Change the record by hand, then send the request again.\nEndorsement 41, body: [ShopName]",
+      reason: "Assist cannot change the tokens below in place. Change the record by hand, then send the request again.\nEndorsement 41, body: [ShopName]",
       blocking: true,
     });
     expect(validateProposal(proposal).map((issue) => issue.id)).toContain("scheme-edit:system-id-outside:endorsements-problems");
@@ -112,6 +112,20 @@ describe("buildSchemeEditProposal: the endorsement and email template tokens of 
     const issue = proposal.action.issues.find((item) => item.id === "scheme-edit:system-id-outside:email-templates-problems");
     expect(issue).toMatchObject({ title: "Email templates: Assist cannot change 1 token", blocking: true });
     expect(issue?.reason).toContain("Email template 61, body JSON: [ShopName]");
+  });
+
+  it("blocks a default email template of SchemeServe, and says that SchemeServe makes a new template and does not change this one", () => {
+    const { proposal } = build([], [{ emailTemplateId: 61, subject: "Quote [ShopName]", body: "<p>x</p>", bodyJson: "", systemTemplate: true }]);
+    expect(proposal.action.issues).toContainEqual({
+      id: "scheme-edit:system-id-outside:email-templates-problems",
+      title: "Email templates: Assist cannot change 1 token",
+      reason:
+        "Assist cannot change the tokens below in place. Change the record by hand, then send the request again.\n" +
+        "Email template 61, subject: [ShopName]. This is a default template of SchemeServe. " +
+        "For a change, SchemeServe makes a new template of the account and does not change this template.",
+      blocking: true,
+    });
+    expect(proposal.change.steps.map((item) => item.operation)).toEqual(["question-set.save", "question-set.publish"]);
   });
 
   it("still blocks the save when Assist could not read the endorsements, with no task number", () => {

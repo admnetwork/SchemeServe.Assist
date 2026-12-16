@@ -41,7 +41,8 @@ function page(items: unknown[], size = SEARCH_SIZE) {
 
 // A SchemeServe double. The endorsement body names ShopName in a token. saveStatus and
 // publishStatus give the save or the Publish that status, with no write.
-function server(options: { saveStatus?: number; publishStatus?: number } = {}) {
+// listBody gives the endorsement list another body than the single read, as the list read of Core can.
+function server(options: { saveStatus?: number; publishStatus?: number; listBody?: string } = {}) {
   let saved: QuestionSetJson = savedSet();
   let published: QuestionSetJson = { ...savedSet(), questionSetId: 2001 };
   let nextId = 3002;
@@ -74,7 +75,7 @@ function server(options: { saveStatus?: number; publishStatus?: number } = {}) {
     [`${DEV}/rules/`]: () => json(200, []),
     [`${DEV}/ratings/`]: () => json(200, page([])),
     [`${DEV}/ratings/drafts`]: () => json(200, page([])),
-    [`${DEV}/endorsements/`]: () => json(200, page([structuredClone(endorsement)], 100)),
+    [`${DEV}/endorsements/`]: () => json(200, page([{ ...structuredClone(endorsement), ...(options.listBody === undefined ? {} : { body: options.listBody }) }], 100)),
     [ENDORSEMENT_URL]: (_url, init) => {
       if ((init.method ?? "GET") === "GET") return json(200, structuredClone(endorsement));
       if (init.method !== "PATCH") return json(405, {});
@@ -170,6 +171,17 @@ describe("the write of a system id change with an endorsement token", () => {
       `GET /endorsements/${ENDORSEMENT_ID}`,
     ]);
     expect((await stepResult(3)).getByText(/Assist changed the system id tokens of the endorsements/)).toBeTruthy();
+  });
+
+  // Review item 1: the plan takes the text before from the single read, so a list read with another text does not stop
+  // the step.
+  it("plans from the single read of the endorsement when the list gives another text", async () => {
+    const api = server({ listBody: "<p>[ShopName]</p>" });
+    await propose(api);
+    const item = within(part("Change").getByRole("listitem", { name: "Step 3: Change the endorsement tokens" }));
+    expect(item.getByText(`Endorsement ${ENDORSEMENT_ID} / body / token 1: ${BODY} to ${BODY.replace("[ShopName]", "[StoreName]")}`)).toBeTruthy();
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(api.endorsement.body).toBe(BODY.replace("[ShopName]", "[StoreName]")));
   });
 
   it("makes no endorsement call when the save fails", async () => {

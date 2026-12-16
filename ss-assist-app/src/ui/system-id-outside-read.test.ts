@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
 import { createApiClient } from "../client/api";
 import { openCookieSession } from "../client/cookie-session";
-import { readOutsidePlaces } from "./system-id-outside-read";
+import { setWithPages, question } from "../../test/question-set-builder";
+import type { OutsideReads } from "../domain/change/system-id-references";
+import { readFlaggedEndorsements, readOutsidePlaces } from "./system-id-outside-read";
 
 // The read of the places outside the question set for a system id change, slice 15 Task 3. Each read is a GET. A fake
 // Core on dev holds scheme 77. Every value is synthetic.
@@ -99,5 +101,82 @@ describe("readOutsidePlaces", () => {
       notRead: [{ recordId: 501, name: "Schedule", reason: "Assist does not read a file of the type pdf." }],
     });
     expect(reads.ratings).toMatchObject({ status: "read", notRead: [{ recordId: 801, reason: "SchemeServe sent the rating in a form that Assist does not expect." }] });
+  });
+});
+
+// Slice 15 Task 9, review item 1: the endorsement step compares the single read GET /endorsements/{id} with the planned
+// text before. The list read can give another text (EndorsementsApi/DAL/EndorsementLibsDb.cs:141-160). So Assist takes
+// the text before of each endorsement that the finder flags from the single read.
+describe("readFlaggedEndorsements", () => {
+  const SET = setWithPages([question("Alpha", "Text"), question("Bravo", "Text")]);
+  const none = { status: "read", records: [] } as const;
+  const reads = (records: { endorsementLibId: number; title: string | null; body: string | null }[]): OutsideReads => ({
+    rules: none,
+    ratings: none,
+    endorsements: { status: "read", records },
+    emailTemplates: none,
+    documentTemplates: none,
+  });
+
+  function single(answers: Record<number, Response>) {
+    const fake = fakeFetch(async (url, init) => {
+      if ((init.method ?? "GET") !== "GET") return json(405, {});
+      const match = /^\/endorsements\/(\d+)$/.exec(new URL(url).pathname);
+      return (match && answers[Number(match[1])]) ?? json(404, {});
+    });
+    const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+    if (!opened.ok) throw new Error("no session");
+    return { api: createApiClient(opened.session, { fetch: fake.fetch }), fake };
+  }
+
+  it("takes the title and the body of each flagged endorsement from the single read, and reads no other endorsement", async () => {
+    const { api, fake } = single({ 701: json(200, { endorsementLibId: 701, title: "Clause", body: "<p>[Alpha] full text</p>" }) });
+    const result = await readFlaggedEndorsements(api, SET, ["Alpha"], reads([
+      { endorsementLibId: 701, title: "Clause", body: "<p>[Alpha] cut</p>" },
+      { endorsementLibId: 702, title: "Other", body: "<p>[Bravo]</p>" },
+    ]));
+    expect(result.endorsements).toEqual({
+      status: "read",
+      records: [
+        { endorsementLibId: 701, title: "Clause", body: "<p>[Alpha] full text</p>" },
+        { endorsementLibId: 702, title: "Other", body: "<p>[Bravo]</p>" },
+      ],
+    });
+    expect(fake.calls.map(({ url }) => new URL(url).pathname)).toEqual(["/endorsements/701"]);
+  });
+
+  it("gives the endorsements as not read when a single read fails", async () => {
+    const { api } = single({ 701: json(500, {}) });
+    const result = await readFlaggedEndorsements(api, SET, ["Alpha"], reads([{ endorsementLibId: 701, title: "Clause", body: "<p>[Alpha]</p>" }]));
+    expect(result.endorsements).toEqual({
+      status: "not-read",
+      reason: "Assist could not read the endorsement library of the scheme from SchemeServe. SchemeServe returned status 500.",
+    });
+  });
+
+  it("drops a flagged endorsement that SchemeServe no longer has", async () => {
+    const { api } = single({});
+    const result = await readFlaggedEndorsements(api, SET, ["Alpha"], reads([{ endorsementLibId: 701, title: "Clause", body: "<p>[Alpha]</p>" }]));
+    expect(result.endorsements).toEqual({ status: "read", records: [] });
+  });
+
+  it("changes nothing when the endorsements were not read", async () => {
+    const { api, fake } = single({});
+    const before: OutsideReads = { ...reads([]), endorsements: { status: "not-read", reason: "Synthetic reason." } };
+    expect(await readFlaggedEndorsements(api, SET, ["Alpha"], before)).toEqual(before);
+    expect(fake.calls).toEqual([]);
+  });
+});
+
+// Slice 15 Task 9, review item 2: a default email template of SchemeServe has MasterAccountId 0. A PATCH makes a new
+// template of the account (EmailsApi/BLL/EmailTemplatesService.cs:99-104).
+describe("readOutsidePlaces: a default email template", () => {
+  it.each([
+    ["masterAccountId 0", { masterAccountId: 0 }],
+    ["isDefaultSystemTemplate", { masterAccountId: 7, isDefaultSystemTemplate: true }],
+  ])("marks the template as a default template for %s", async (_name, extra) => {
+    const { api, send } = core({ email: json(200, { emailTemplateId: 601, subject: "Quote [Alpha]", body: "<p>x</p>", bodyJson: "", ...extra }) });
+    const reads = await readOutsidePlaces(api, send, SCHEME, "dev");
+    expect(reads.emailTemplates).toEqual({ status: "read", records: [{ emailTemplateId: 601, subject: "Quote [Alpha]", body: "<p>x</p>", bodyJson: "", systemTemplate: true }] });
   });
 });
