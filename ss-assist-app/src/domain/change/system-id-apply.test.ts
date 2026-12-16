@@ -5,6 +5,7 @@ import { applyChange } from "./apply";
 import { diffSets } from "./diff";
 import type { ChangeSystemId } from "./one-change";
 import { compareReadBack } from "./read-back";
+import { applySystemIdChange } from "./system-id-apply";
 
 // The apply of change-system-id and the references inside the set. Spec: docs/specs/doing/slice-15-system-id-change.md,
 // "References". Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 2. All names are synthetic.
@@ -134,8 +135,10 @@ describe("change-system-id, the apply of a question", () => {
     set.questionPages[0].questionTriggers = [{ action: "Show", targetQuestion: "Alpha", rules: [rule("Alpha_Main")] }];
     set.questionPages[0].validators = [];
     set.pageTriggers = [];
-    const after = applyChange(set, change("Alpha", "Charlie"));
-    if (!after.ok) throw new Error(JSON.stringify(after.problems));
+    // The column name Alpha_Main is a rate name, so the checks block this change (slice 15 Task 10). The apply runs
+    // without the checks here.
+    const after = applySystemIdChange(set, change("Alpha", "Charlie"));
+    expect(after.problems).toEqual([]);
     expect(after.set.questionPages[0].questionTriggers[0]).toEqual({ action: "Show", targetQuestion: "Charlie", rules: [rule("Alpha_Main")] });
   });
 

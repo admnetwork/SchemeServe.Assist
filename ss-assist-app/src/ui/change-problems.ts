@@ -161,6 +161,11 @@ export function problemText(problem: ApplyProblem): string {
       return `Assist does not change the system id ${shown(problem.systemId)}. Publish finds IPT and PolicyFee by their names.`;
     case "system-id-calculation-target":
       return `Assist does not change the system id ${shown(problem.systemId)} to ${shown(problem.newName)}. Publish finds IPT and PolicyFee by their names.`;
+    // Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 10.
+    case "system-id-rate-name-change":
+      return `Publish makes a rate for the name ${shown(problem.rateName)}. Assist does not change a system id to or from a rate name, so it does not change ${shown(problem.systemId)}.`;
+    case "system-id-rate-name-target":
+      return `Publish makes a rate for the name ${shown(problem.newName)}. Assist does not change a system id to or from a rate name, so it does not change ${shown(problem.systemId)} to ${shown(problem.newName)}.`;
     case "system-id-reference-ambiguous":
       return `A trigger or a validator names ${shown(problem.reference)}, and that name can mean more than one column. Assist cannot tell if it means the system id ${shown(problem.systemId)}. Nothing changes.`;
     case "system-id-items-same-system-id":

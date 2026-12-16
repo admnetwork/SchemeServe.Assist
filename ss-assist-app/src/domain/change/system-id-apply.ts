@@ -1,7 +1,7 @@
 import { isMultiRow } from "../question-set/control-types";
 import { buildNameIndex, type NameEntry } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
-import { newSystemId, oldSystemId, systemIdPlace, type ChangeSystemId, type SystemIdItem, type SystemIdPlace } from "./one-change";
+import { modifierNames, newSystemId, oldSystemId, systemIdPlace, type ChangeSystemId, type SystemIdItem, type SystemIdPlace } from "./one-change";
 import { mapSetReferences, type SetReference } from "./remove-effects";
 
 // The apply of a change of a system id, and the change of each reference inside the set. Spec:
@@ -26,19 +26,6 @@ export type SystemIdReferenceProblem = { kind: "system-id-reference-ambiguous"; 
 // first multi-row column <Q>_<C> whose name ends with "_" and the plain name, for the test question of a trigger, a
 // page trigger, or a validator (QuoteApi/DAL/ValidationData.cs:798-808). That match is with case.
 const PLAIN_COLUMN_PLACES: ReadonlySet<SetReference["place"]> = new Set(["trigger-target", "trigger-test", "page-trigger-test", "validator-test"]);
-
-// The names that Core makes for the risk group modifiers: <Modifier>_<RiskGroup>, or the modifier form name when it
-// ends with "_<RiskGroup>" (QSA/DAL/QuestionSetsData.cs:683-685, SER:1352-1357). These names belong to the modifier,
-// not to a question.
-function modifierNames(set: QuestionSet): string[] {
-  return set.riskGroups.flatMap((group) =>
-    group.modifiers.flatMap((modifier) => {
-      if (!modifier.formName || !group.name) return [];
-      const suffix = `_${group.name}`;
-      return [modifier.formName.endsWith(suffix) ? modifier.formName : `${modifier.formName}${suffix}`];
-    }),
-  );
-}
 
 // The old names and the new names that a change gives. A derived name is a name that SchemeServe makes from the system
 // id. For a question: each part name <Name>_<Part>, each column name <Name>_<Column> and its part names, and

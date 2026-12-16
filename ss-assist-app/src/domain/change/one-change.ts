@@ -566,6 +566,10 @@ export type ChangeProblem =
   | { kind: "system-id-calculation-change"; systemId: string }
   // A change that gives the name IPT or PolicyFee to another item. newName is the new system id.
   | { kind: "system-id-calculation-target"; systemId: string; newName: string }
+  // A change of a rate name. rateName is the rate name before the change: the system id, or a name that follows it.
+  | { kind: "system-id-rate-name-change"; systemId: string; rateName: string }
+  // A change that gives a rate name. newName is the rate name after the change.
+  | { kind: "system-id-rate-name-target"; systemId: string; newName: string }
   // change-system-ids. items are the item numbers, in order. See checkChangeSystemIds.
   | { kind: "system-id-items-same-system-id"; items: number[]; systemId: string }
   | { kind: "system-id-items-same-new-name"; items: number[]; newName: string }
@@ -925,6 +929,31 @@ function isPublishName(name: string): boolean {
   return PUBLISH_NAME_KEYS.has(caseKey(name));
 }
 
+// The names that Core makes for the risk group modifiers: <Modifier>_<RiskGroup>, or the modifier form name when it
+// ends with "_<RiskGroup>" (QSA/DAL/QuestionSetsData.cs:683-685, SER:1352-1357). SER is
+// QSA/BLL/QuestionSetSerializerService.cs. These names belong to the modifier, not to a question.
+export function modifierNames(set: QuestionSet): string[] {
+  return set.riskGroups.flatMap((group) =>
+    group.modifiers.flatMap((modifier) => {
+      if (!modifier.formName || !group.name) return [];
+      const suffix = `_${group.name}`;
+      return [modifier.formName.endsWith(suffix) ? modifier.formName : `${modifier.formName}${suffix}`];
+    }),
+  );
+}
+
+// The rate names of Core fact 10 that Publish makes from a risk group id, and the names RISKGROUP_ID_<id>_*.
+// docs/specs/doing/slice-15-system-id-change.md, Core fact 10. Core reads the rate name through the database, so the
+// match ignores case.
+const RISK_GROUP_RATE_NAME = /^(?:(?:Basic|Net|Commission|CommissionFromInsurer)_\d+|RISKGROUP_ID_\d+_.*)$/i;
+
+// A test for a rate name: a risk group rate name, or the name of a risk group modifier of the set. Plan:
+// docs/specs/doing/slice-15-system-id-change-plan.md, Task 10. IPT and PolicyFee have their own check.
+function rateNameTest(set: QuestionSet): (name: string) => boolean {
+  const modifierKeys = new Set(modifierNames(set).map(caseKey));
+  return (name) => RISK_GROUP_RATE_NAME.test(name) || modifierKeys.has(caseKey(name));
+}
+
 // The first question with the form name, with its page index and its question index, as findQuestion finds it.
 function findQuestionPlace(set: QuestionSet, formName: string): { question: Question; pageIndex: number; questionIndex: number } | undefined {
   for (const [pageIndex, page] of set.questionPages.entries()) {
@@ -965,6 +994,7 @@ export function systemIdPlace(set: QuestionSet, change: ChangeSystemId): SystemI
 // - Core compares names with case, but the answer match ignores case. So no new name may differ only in case from
 //   another name of the copy. A change of the case of the item's own name is allowed.
 // - The change must not touch IPT or PolicyFee, as the old system id or the new one. The match ignores case.
+// - The change must not touch a rate name of Core fact 10, as an old name or a new name (rateNameTest).
 // - The new system id must differ from the old one. A change of case only is allowed.
 // A change that names no item, changes nothing, or has an empty name does not go into the copy.
 // The copy is for the check only. The apply (system-id-apply.ts) also changes the references.
@@ -1015,6 +1045,24 @@ function systemIdProblems(changes: readonly ChangeSystemId[], set: QuestionSet):
   };
   const add = (index: number, problem: ChangeProblem) => problems[index].push(problem);
   const systemIdOf = (index: number) => oldSystemId(changes[index]);
+
+  // A rate name before or after the change, of the item or of a name that follows it, such as a column of a question.
+  // A column item has the full name <Q>_<C>. Each name gives one problem.
+  const isRateName = rateNameTest(set);
+  const before = buildNameIndex(set).entries;
+  for (const { index, place } of valid) {
+    const owned = before.filter(
+      (entry) => entry.pageIndex === place.pageIndex && entry.questionIndex === place.questionIndex && (place.columnIndex === null || entry.columnIndex === place.columnIndex),
+    );
+    for (const rateName of new Set(owned.map((entry) => entry.name).filter(isRateName))) add(index, { kind: "system-id-rate-name-change", systemId: systemIdOf(index), rateName });
+  }
+  const rateTargets = new Set<string>();
+  for (const entry of nameIndex.entries) {
+    const index = changeOf(entry);
+    if (index === undefined || !isRateName(entry.name) || rateTargets.has(entry.name)) continue;
+    rateTargets.add(entry.name);
+    add(index, { kind: "system-id-rate-name-target", systemId: systemIdOf(index), newName: entry.name });
+  }
 
   for (const entry of nameIndex.entries) {
     const index = changeOf(entry);
