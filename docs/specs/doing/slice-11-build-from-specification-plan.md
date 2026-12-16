@@ -248,7 +248,7 @@ Status: done. Merged to `main` on 2026-12-04. The "Build from a source" card sho
 
 #### Task 8: The reference bundle and the conventions
 
-Status: the conventions are written. The third acceptance criterion is open.
+Status: the conventions are merged to `main` on 2026-12-16. The third acceptance criterion is open.
 
 Nic decided on 2026-12-16 to start from the Newsagents question set that is already in `inputs/`, and to export the full bundle later. The bundle is still necessary before a real import at Task 15. It gives the scheme record: the category, the settings, and the insurers.
 
