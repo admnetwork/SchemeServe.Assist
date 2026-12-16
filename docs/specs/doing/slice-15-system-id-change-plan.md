@@ -136,6 +136,13 @@ Status: done. Commit: `a56e71d5`. Assist blocks an item whose old text is in the
 **Files likely touched:** `src/domain/change/system-id-apply.ts`, `src/domain/change/apply.ts`, `src/ui/useSchemeEdit.ts`, `src/ui/scheme-edit-proposal.ts`, `src/ui/planned-changes.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. Commit: `b3e1ebd7`. Code groups the changes as the op `change-system-ids`. The op is not in `OPS`.
+
+Notes for Task 5 from the review:
+- The system id changes come before the other ops of a request. A later change that names an old system id then fails. The model must name the new names, or code must map the later changes.
+- The evidence of a model change quotes the group that code made. Quote the changes of the model as they came.
+- The issue titles say "Item n of the list". Use other words for changes from the model.
+
 #### Task 5: The model path and the mixed request
 
 **Description:** Add a prompt rule: a request to change a system id gives `change-system-id`, never `duplicate`. For a mixed request, the model gets the other words, with the item changes in its context. One proposal holds both. Run E1 again, because the prompt hash changes.
