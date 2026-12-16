@@ -227,7 +227,7 @@ function isEmpty(value: unknown): boolean {
   return value === undefined || value === null || value === false || value === 0 || (Array.isArray(value) && value.length === 0);
 }
 
-// The value with no empty field and no field that Core sets. A list keeps each of its items.
+// The value with no empty field and no field of SERVER_FIELDS. A list keeps each of its items.
 function comparable(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(comparable);
   if (!isObject(value)) return value;
