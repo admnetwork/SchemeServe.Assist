@@ -6,6 +6,7 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/
 import { lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import { App } from "./App";
+import { WRITE_RESUME_TEXT } from "./write-resume";
 
 // The write of a system id change with a rule test value, slice 15 Task 6. The person sends a list item. The proposal
 // shows the rules step. After Confirm, Assist saves the set, publishes it, and then changes the rule test value with
@@ -40,8 +41,11 @@ function page(items: unknown[], size = SEARCH_SIZE) {
 }
 
 // A SchemeServe double. The rule tests the question ShopType, and its test value names ShopName. saveStatus and
-// publishStatus give the save or the Publish that status, with no write. hidden gives a hidden scheme.
-function server(options: { saveStatus?: number; publishStatus?: number; hidden?: boolean } = {}) {
+// publishStatus give the save or the Publish that status, with no write. hidden gives a hidden scheme. setHidden changes
+// the Disabled flag of the scheme record after the open. savedChangesAtRule changes the saved set when the rule PATCH
+// lands, as another user can.
+function server(options: { saveStatus?: number; publishStatus?: number; hidden?: boolean; savedChangesAtRule?: boolean } = {}) {
+  let hidden = options.hidden ?? false;
   let saved: QuestionSetJson = savedSet();
   let published: QuestionSetJson = { ...savedSet(), questionSetId: 2001 };
   let nextId = 3002;
@@ -63,8 +67,8 @@ function server(options: { saveStatus?: number; publishStatus?: number; hidden?:
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
-    [`${DEV}/schemes/`]: () => json(200, page([scheme(options.hidden)])),
-    [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme(options.hidden)),
+    [`${DEV}/schemes/`]: () => json(200, page([scheme(hidden)])),
+    [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme(hidden)),
     [SAVED_URL]: (_url, init) => (init.method === "GET" ? json(200, saved) : json(405, {})),
     [PUBLISHED_URL]: (_url, init) => (init.method === "GET" ? json(200, published) : json(405, {})),
     [SAVE_URL]: (_url, init) => {
@@ -93,6 +97,10 @@ function server(options: { saveStatus?: number; publishStatus?: number; hidden?:
         if (op.op === "test" && rule.conditions[index].testValue !== op.value) return json(400, {});
         if (op.op === "replace") rule.conditions[index].testValue = op.value;
       }
+      if (options.savedChangesAtRule) {
+        saved = structuredClone(saved);
+        saved.riskGroups[0].defaultInsurer += 1000;
+      }
       return json(200, structuredClone(rule));
     },
     [`${DEV}/ratings/`]: () => json(200, page([])),
@@ -107,7 +115,10 @@ function server(options: { saveStatus?: number; publishStatus?: number; hidden?:
     const handler = table[key];
     return handler ? handler(url, init) : json(404, { error: "not_found" });
   });
-  return { ...fake, rule };
+  const setHidden = (value: boolean) => {
+    hidden = value;
+  };
+  return { ...fake, rule, setHidden };
 }
 
 function proposalPanel() {
@@ -249,5 +260,51 @@ describe("the write of a system id change with a rule test value on a hidden sch
     expect((await stepResult(3)).getByText("You left out this step.")).toBeTruthy();
     expect(api.calls.some((call) => call.url === PUBLISH_URL)).toBe(false);
     expect(ruleCalls(api).map((call) => call.init.method ?? "GET")).toEqual(["GET", "PATCH", "GET"]);
+  });
+});
+
+// Review O1 of slice 15 Task 13: Assist reads the Disabled flag only at the open. Step 1 reads the scheme record again
+// before the save. A changed flag stops step 1, so the place of Publish never comes from a stale flag.
+describe("a change of the visibility of the scheme after the open", () => {
+  it.each([
+    ["hidden to visible", true],
+    ["visible to hidden", false],
+  ])("stops step 1 with no save when the scheme changed from %s", async (_name, hiddenAtOpen) => {
+    const api = server({ hidden: hiddenAtOpen });
+    await propose(api);
+    api.setHidden(!hiddenAtOpen);
+    fireEvent.click(confirmButton());
+    const save = await stepResult(1);
+    expect(save.getByText(/The visibility of the scheme changed after the open\. Open the scheme again/)).toBeTruthy();
+    expect(api.calls.some((call) => call.url === SAVE_URL && call.init.method === "POST")).toBe(false);
+    expect(api.calls.some((call) => call.url === PUBLISH_URL)).toBe(false);
+    expect(ruleCalls(api)).toEqual([]);
+  });
+});
+
+// Review O3 of slice 15 Task 13: on a hidden scheme, Publish runs after the other steps. It publishes only the set that
+// step 1 saved, as the continue does.
+describe("the Publish of a hidden scheme after the other steps", () => {
+  it("does not publish when the saved set changed after step 1", async () => {
+    const api = server({ hidden: true, savedChangesAtRule: true });
+    await propose(api);
+    fireEvent.click(confirmButton());
+    const publish = await stepResult(3);
+    expect(publish.getByText(WRITE_RESUME_TEXT.savedChanged)).toBeTruthy();
+    expect(api.rule.conditions[0].testValue).toBe("StoreName");
+    expect(api.calls.some((call) => call.url === PUBLISH_URL)).toBe(false);
+  });
+});
+
+// Review O4 of slice 15 Task 13: on a visible scheme, the step list shows the run order. Publish is step 2, and its
+// control is in the Confirm box.
+describe("the step list of a visible scheme", () => {
+  it("shows Publish as step 2, between the set save and the rules", async () => {
+    const api = server();
+    await propose(api);
+    const list = within(part("Change").getByRole("list", { name: "Changes" }));
+    const names = list.getAllByRole("listitem").map((item) => item.getAttribute("aria-label") ?? "");
+    expect(names.filter((name) => /^Step \d+: /.test(name)).map((name) => name.split(":")[0])).toEqual(["Step 1", "Step 2", "Step 3"]);
+    expect(list.getByRole("listitem", { name: "Step 2: Publish" }).textContent).toBe("Step 2: publish (in the Confirm box below)");
   });
 });

@@ -101,6 +101,7 @@ describe("buildSchemeEditProposal: Publish in the write of a system id change", 
     const issue = proposal.action.issues.find((item) => item.id === PUBLISH_KIND_IDS.hidden);
     expect(issue?.blocking).toBe(false);
     expect(issue?.title).toBe("This scheme is hidden: Publish is a separate step");
+    expect(issue?.reason).toBe("This scheme is hidden. Publish is the last step. It runs only after each other step is done. You can leave out Publish and publish later.");
     expect(proposal.action.issues.map((item) => item.id)).not.toContain(PUBLISH_KIND_IDS.visible);
   });
 

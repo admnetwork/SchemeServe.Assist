@@ -124,6 +124,17 @@ describe("runDecision", () => {
     expect(runDecision({ ...base, save: { state: "done" }, publish })).toEqual({ kind: "drop", saved: true, reason });
   });
 
+  // Slice 15 Task 13: on a hidden scheme, Publish is the last step. A failed step before it stops Publish, and the reason
+  // names that step.
+  it("names the step that did not finish when a step before Publish stopped it", () => {
+    const publish = { state: "not run" as const, message: RUNNER_TEXT.dependsOn(2) };
+    expect(runDecision({ ...base, save: { state: "done" }, publish, stoppedAt: { step: 2, name: "rules" } })).toEqual({
+      kind: "drop",
+      saved: true,
+      reason: "Step 2, rules, of change 1 of 2 did not finish, so Assist did not publish.",
+    });
+  });
+
   it("says that the save passed, then why, when the open base changed during the save", () => {
     expect(runDecision({ ...base, next: "none", save: { state: "done" } })).toEqual({ kind: "drop", saved: true, reason: "BASE" });
     expect(runDecision({ ...base, next: "replaced", save: { state: "done" } })).toEqual({ kind: "drop", saved: true, reason: "BASE" });
