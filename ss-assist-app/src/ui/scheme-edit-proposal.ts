@@ -200,6 +200,12 @@ export type SchemeEditInput = {
   // The coverage of the request kind, built once by requestCoverage from the set that the request read and every change of the
   // reply. Absent when the request names no kind. Each proposal of one request gets the same statement.
   coverage?: RequestCoverage;
+  // True when code read the change from the request with no model call, as the list reader of slice 15 does. The
+  // proposal then has the method "code", no model time, and no note about the context that went to the model.
+  byCode?: boolean;
+  // The issues of the list reader for the items of the request (system-id-list-issues.ts). Only the first proposal of
+  // the request holds them.
+  listIssues?: Issue[];
 };
 
 // The plain words of the proposal for the view with Debug off. The proposal contract has no field for them.
@@ -394,9 +400,14 @@ function insurerCheckOf(change: OneChange, set: QuestionSet): InsurerCheck | und
 function act(input: SchemeEditInput): Act {
   const { base, reply, identity } = input;
   const change = reply.change;
-  if (change === null) return { evidence: [], issues: [blocking("act:unreadable-change", TEXT.unreadableTitle, TEXT.unreadableReason)], steps: [] };
+  if (change === null) {
+    // A list whose items give no change has its own issues, so the proposal needs no issue about the model reply.
+    if (input.listIssues !== undefined && input.listIssues.length > 0) return { evidence: [], issues: [], steps: [] };
+    return { evidence: [], issues: [blocking("act:unreadable-change", TEXT.unreadableTitle, TEXT.unreadableReason)], steps: [] };
+  }
 
-  const evidence: Evidence[] = [{ kind: "model-reply", quote: JSON.stringify(change, null, 2) }];
+  // A change that code read has no model reply to show.
+  const evidence: Evidence[] = input.byCode ? [] : [{ kind: "model-reply", quote: JSON.stringify(change, null, 2) }];
   const applied = applyChange(base.set, change, base.lookups ? lookupIds(base.lookups) : undefined, base.insurers, base.accountInsurers);
   if (!applied.ok) {
     const issues = applied.problems.map((problem, index) => blocking(`apply:${index + 1}:${problem.kind}`, TEXT.applyTitle, problemText(problem)));
@@ -494,7 +505,7 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
   const { order } = input;
   const note = order ? orderNote(order.n, order.of, order.afterSave) : undefined;
   const suffix = order && order.n > 1 ? ` (change ${order.n} of ${order.of})` : "";
-  const issues = note ? [...result.issues, note] : result.issues;
+  const issues = [...(input.listIssues ?? []), ...result.issues, ...(note ? [note] : [])];
   // The coverage comes from code only: the set that the request read and the changes of the reply. No model text.
   // It does not use base.set, which is the set after the earlier saves for a later proposal of the request.
   const { coverage } = input;
@@ -505,7 +516,7 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
     accountId: String(identity.accountId),
     context: { sources: base.sources, notRead: base.notRead },
     action: {
-      method: { kind: "model", model: reply.model, task: "scheme-edit", durationMs: reply.durationMs },
+      method: input.byCode ? { kind: "code" } : { kind: "model", model: reply.model, task: "scheme-edit", durationMs: reply.durationMs },
       coverage: coverage?.units ?? [],
       evidence: result.evidence,
       questions: [],
@@ -516,7 +527,7 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
     result: null,
   };
   const { sent, total } = context.lookups;
-  const contextNotes = base.lookups ? [`${count(sent)} of ${count(total)} data lookups sent to the model, matched by words in the request`] : [];
+  const contextNotes = base.lookups && !input.byCode ? [`${count(sent)} of ${count(total)} data lookups sent to the model, matched by words in the request`] : [];
   return {
     proposal,
     contextNotes,

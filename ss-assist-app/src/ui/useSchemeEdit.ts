@@ -5,6 +5,7 @@ import type { Session } from "../client/session";
 import { curatedContext, previousProposal, readPreviousProposal, type CuratedContext, type PreviousProposal } from "../domain/change/context";
 import { planCoverage } from "../domain/change/coverage";
 import { notSchemeEditAlone, parseOneChange, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
+import { isListOnly, readSystemIdList } from "../domain/change/system-id-list";
 import type { Issue, Method, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
@@ -13,6 +14,7 @@ import { isTimeLimit, TIME_LIMIT_TEXT } from "./model-time";
 import { markChange, planChanges, type PlannedChanges } from "./planned-changes";
 import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
+import { listIssues } from "./system-id-list-issues";
 import type { ConfirmRun, RunCleanup, StepFn } from "./useConfirm";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
 import type { ReadAgain } from "./useOpenScheme";
@@ -214,6 +216,8 @@ type Queue = {
   planned?: PlannedChanges;
   // The saved line of change n, said after its save passes the read-back.
   line: SavedLine;
+  // True when code read the changes from the request with no model call (Present.byCode).
+  byCode?: boolean;
 };
 
 // The saved line of a change of a request with more than one change (plan Task 7). proposal is the number of its
@@ -246,6 +250,11 @@ type Present = {
   // The fold key of the history lines of the request. The conversation shows the latest saved line of a request and
   // folds the older lines (plan Task 7).
   fold: string;
+  // True when code read the changes from the request with no model call: a request with only items of the list reader
+  // (slice 15 Task 4). Each proposal of the request then has the method "code".
+  byCode?: boolean;
+  // The issues of the list reader. Only the first proposal of the request holds them.
+  listIssues?: Issue[];
 };
 
 type SchemeEditOptions = {
@@ -365,6 +374,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         reply,
         order,
         ...(input.coverage ? { coverage: input.coverage } : {}),
+        ...(input.byCode ? { byCode: true } : {}),
+        ...(input.listIssues ? { listIssues: input.listIssues } : {}),
       });
       const { contextNotes, plain, newSet, coverage } = built;
       // The list marks this change as current, with the values of this proposal.
@@ -426,8 +437,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         // The change needs no save, so the open base is still the saved set. The next change applies to it now.
         say("assist", ORDER_TEXT.noSave(n, of));
         const [next, ...after] = rest;
+        // The issues of the list show on the first proposal only.
+        const { listIssues: _shown, ...same } = input;
         return {
-          ...input,
+          ...same,
           change: next ?? null,
           n: n + 1,
           rest: after,
@@ -449,6 +462,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(input.coverage ? { coverage: input.coverage } : {}),
         ...(planned ? { planned } : {}),
         line,
+        ...(input.byCode ? { byCode: true } : {}),
       });
       return undefined;
     },
@@ -536,13 +550,22 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // The record of the previous proposal goes out only for the same session and scheme (slice 2a Task 9).
       const subject = previousSubject(identity, used.schemeId);
       const prior = previous.current?.subject === subject ? previous.current.record : undefined;
+      // Code reads the items "<SystemId> - <old> => <new>" of the request (slice 15 Task 4). A request with only items
+      // makes no model call. A request with items and other words goes to the model as before.
+      const list = readSystemIdList(text, base.set);
+      const byCode = isListOnly(list);
       let outcome: Outcome;
-      try {
-        outcome = await runAct(fetch, text, context, prior);
-      } catch {
-        outcome = { kind: "failed", reason: TEXT.unexpected };
-      } finally {
+      if (byCode) {
+        outcome = { kind: "reply", reply: { changes: list.changes, model: "", durationMs: 0, issues: [] } };
         running.current = false;
+      } else {
+        try {
+          outcome = await runAct(fetch, text, context, prior);
+        } catch {
+          outcome = { kind: "failed", reason: TEXT.unexpected };
+        } finally {
+          running.current = false;
+        }
       }
 
       if (!mounted.current) return;
@@ -612,6 +635,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         fold: `request-${identity.revision}-${nextRequest.current++}`,
         ...(coverage ? { coverage } : {}),
         ...(planned ? { planned } : {}),
+        ...(byCode ? { byCode: true, listIssues: listIssues(list) } : {}),
       });
     },
     [session, fetch, openBase, isOpenBase, freshBase, baseReason, begin, stop, say, setDraft, present],
@@ -784,6 +808,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         afterSave: true,
         fold: queue.line.fold,
         ...(queue.coverage ? { coverage: queue.coverage } : {}),
+        ...(queue.byCode ? { byCode: true } : {}),
         // The save of change n passed its read-back.
         ...(queue.planned ? { planned: markChange(queue.planned, n, "saved") } : {}),
       });

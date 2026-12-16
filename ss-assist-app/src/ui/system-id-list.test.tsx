@@ -96,7 +96,8 @@ describe("a request with only system id items", () => {
     expect(proposalPanel().getByText("Code")).toBeTruthy();
     expect(proposalPanel().queryByText(/drafted the change in/)).toBeNull();
     // The apply of the op comes in Task 2. Until then, the first change stops at the apply.
-    expect(proposalPanel().getByText("Assist cannot change the system id ShopName yet. Nothing changes.")).toBeTruthy();
+    // The proposal shows the issue, and the list of planned changes shows it again.
+    expect(proposalPanel().getAllByText("Assist cannot change the system id ShopName yet. Nothing changes.").length).toBeGreaterThan(0);
   });
 
   it("shows a blocking issue for an item whose old text is not in the system id", async () => {
