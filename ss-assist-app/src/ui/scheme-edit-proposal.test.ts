@@ -10,6 +10,7 @@ import type { DiffEntry } from "../domain/change/diff";
 import { COVERAGE_REASON, type CoverageStatement } from "../domain/change/coverage";
 import { problemText } from "./change-problems";
 import type { OutsideReads, PlaceRead } from "../domain/change/system-id-references";
+import type { Rule } from "../domain/rules/types";
 import { buildSchemeEditProposal, diffValues, PUBLISH_COMMENT, requestCoverage, type ChangeReply, type EditBase } from "./scheme-edit-proposal";
 
 // The proposal of a scheme edit, built in the browser from the base set and the change in the act reply.
@@ -666,7 +667,7 @@ describe("buildSchemeEditProposal: change-system-id", () => {
     expect(proposal.action.issues).toContainEqual({
       id: "scheme-edit:system-id-not-read:rules",
       title: "Rules: Assist could not check the references to the old system id",
-      reason: "Assist could not read the rules of the scheme from SchemeServe. Assist cannot save this change until it can check this place. Slice 15 Task 6 removes this block.",
+      reason: "Assist could not read the rules of the scheme from SchemeServe. Assist cannot save this change until it can check this place.",
       blocking: true,
     });
   });
@@ -939,5 +940,118 @@ describe("buildSchemeEditProposal: the evidence of the model changes", () => {
   it("quotes the change of the model before code mapped its name", () => {
     const asGiven: OneChange = { op: "update-question", formName: "OldName", field: "required", value: false };
     expect(buildQuoted(UPDATE_REQUIRED, [asGiven]).proposal.action.evidence).toEqual([{ kind: "model-reply", quote: JSON.stringify(asGiven, null, 2) }]);
+  });
+});
+
+// Slice 15 Task 6: the write steps and the rule test values. Core can patch the condition testValue only (Core issue
+// R2). All names are synthetic.
+describe("buildSchemeEditProposal: the rule test values of a system id change", () => {
+  const RENAME: OneChange = { op: "change-system-id", formName: "ShopName", newName: "TradingName" };
+
+  function rule(ruleId: number, testValue: string, questionName = "ShopType"): Rule {
+    return {
+      ruleId,
+      schemeId: SCHEME_ID,
+      insurerId: 0,
+      enabled: true,
+      priority: 1,
+      caseRecordType: null,
+      caseRecordStatus: null,
+      masterAccountId: 7,
+      conditions: [
+        {
+          conditionId: ruleId * 10,
+          conditionTypeId: 1,
+          conditionTypeName: "Get Answer",
+          operator: { known: true, name: "Equal_To" },
+          testValue,
+          parameters: [{ parameterValueId: ruleId * 100, name: "QuestionName", value: questionName }],
+        },
+      ],
+      actions: [],
+    };
+  }
+
+  function withRules(rules: Rule[], change: OneChange = RENAME) {
+    const outside = noOutside();
+    outside.rules = READ(rules);
+    return buildWithOutside(change, outside);
+  }
+
+  it("does not block a reference in a test value, and adds the rules step after the set save", () => {
+    const { proposal } = withRules([rule(31, "ShopName"), rule(32, "[ShopName_Value] and [Amount]")]);
+    expect(proposal.action.issues.filter((issue) => issue.blocking)).toEqual([]);
+    expect(validateProposal(proposal)).toEqual([]);
+    expect(proposal.change.steps.map((item) => [item.n, item.operation, item.dependsOn ?? []])).toEqual([
+      [1, "question-set.save", []],
+      [2, "question-set.publish", [1]],
+      [3, "rules.update", [1]],
+    ]);
+    const rules = step(proposal, 3);
+    expect(rules.before).toEqual({ "Rule 31 / condition 310 / testValue": "ShopName", "Rule 32 / condition 320 / testValue": "[ShopName_Value] and [Amount]" });
+    expect(rules.after).toEqual({ "Rule 31 / condition 310 / testValue": "TradingName", "Rule 32 / condition 320 / testValue": "[TradingName_Value] and [Amount]" });
+  });
+
+  it("shows each rule change with the rule id, the field, and the values before and after", () => {
+    const { proposal } = withRules([rule(31, "ShopName")]);
+    expect(proposal.action.issues).toContainEqual({
+      id: "scheme-edit:system-id-outside:rules",
+      title: "Rules: 1 test value to change",
+      reason: "Step 3 changes each test value below. Then Assist reads each rule back.\nRule 31, condition 310, test value: ShopName to TradingName",
+      blocking: false,
+    });
+  });
+
+  it("gives the write plan with the same steps as the proposal", () => {
+    const { proposal, writePlan } = withRules([rule(31, "ShopName")]);
+    expect(writePlan?.steps.map((item) => [item.n, item.operation])).toEqual(proposal.change.steps.map((item) => [item.n, item.operation]));
+    expect(writePlan?.renames).toEqual([{ from: "ShopName", to: "TradingName" }]);
+    expect(writePlan?.steps[2].records).toEqual([{ kind: "rule", ruleId: 31, conditions: [{ conditionId: 310, before: "ShopName", after: "TradingName" }] }]);
+  });
+
+  it("blocks a reference in a rule parameter, and the issue names Core issue R2", () => {
+    const { proposal } = withRules([rule(33, "Yes", "ShopName")]);
+    expect(proposal.action.issues).toContainEqual({
+      id: "scheme-edit:system-id-outside:rules-parameters",
+      title: "Rules: 1 reference in a rule parameter",
+      reason:
+        "Core cannot change a rule parameter yet (Core issue R2). Change the rule by hand, or wait for R2.\n" +
+        "Rule 33: ShopName in condition 330, QuestionName (system id ShopName)",
+      blocking: true,
+    });
+    expect(validateProposal(proposal).map((issue) => issue.id)).toContain("scheme-edit:system-id-outside:rules-parameters");
+    expect(proposal.change.steps.map((item) => item.operation)).toEqual(["question-set.save", "question-set.publish"]);
+  });
+
+  it("blocks a test value that Assist cannot change", () => {
+    const set = validSet();
+    const template = set.questionPages[0].questions[0];
+    set.questionPages[0].questions.push({ ...template, formName: "SHOPNAME" });
+    const group: OneChange = {
+      op: "change-system-ids",
+      items: [
+        { item: 1, change: { op: "change-system-id", formName: "ShopName", newName: "TradingName" } },
+        { item: 2, change: { op: "change-system-id", formName: "SHOPNAME", newName: "MarketName" } },
+      ],
+    };
+    const outside = noOutside();
+    outside.rules = READ([rule(34, "shopname")]);
+    const request = "Change two system ids.";
+    const editBase = base({ set });
+    const { proposal } = buildSchemeEditProposal({
+      id: "scheme-edit-1",
+      identity: { environment: "dev", accountId: 7 },
+      request,
+      base: editBase,
+      context: curatedContext(editBase.set, editBase.lookups ?? [], request),
+      reply: reply(group),
+      outside,
+    });
+    expect(proposal.action.issues).toContainEqual({
+      id: "scheme-edit:system-id-outside:rules-test-values",
+      title: "Rules: Assist cannot change 1 test value",
+      reason: "Assist cannot find one new name for each test value below. Change the rule by hand.\nRule 34, condition 340, test value: shopname",
+      blocking: true,
+    });
   });
 });

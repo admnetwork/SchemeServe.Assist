@@ -799,8 +799,44 @@ describe("canSend with the endorsement update", () => {
   });
 
   it("still refuses PATCH to the other routes on dev", () => {
-    expect(canSend(dev, "PATCH", "/rules/12")).toBe(false);
     expect(canSend(dev, "PATCH", "/schemes/12")).toBe(false);
     expect(canSend(dev, "PATCH", "/documenttemplates/12")).toBe(false);
   });
+});
+
+// Slice 15 Task 6: PATCH /rules/{id} changes the test value of a rule condition for a system id change. It is the base
+// CrudController.Patch with UpdateAuthorise (BaseApi/Controllers/CrudController.cs:188-212) on RulesController
+// (RulesApi/Controllers/RulesController.cs:16-18). It is a business write, so it needs canWrite.
+describe("canSend with the rule update", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTE = "/rules/31001";
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("allows PATCH on %s", (_name, session) => {
+    expect(canSend(session, "PATCH", ROUTE)).toBe(true);
+    expect(canSend(session, "PATCH", "/rules/2147483647")).toBe(true);
+  });
+
+  it("refuses PATCH on live, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...live, readOnly: false }, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "PATCH", ROUTE)).toBe(false);
+  });
+
+  it.each(["PUT", "DELETE", "patch"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, ROUTE)).toBe(false);
+  });
+
+  it.each(["/rules/", "/rules", "/rules/0", "/rules/031001", "/rules/2147483648", "/rules/31001/", "/rules/31001?x=1", "/rules/deleted/31001", "/Rules/31001", "/rules/x"])(
+    "refuses PATCH %s on dev",
+    (path) => {
+      expect(canSend(dev, "PATCH", path)).toBe(false);
+    },
+  );
 });
