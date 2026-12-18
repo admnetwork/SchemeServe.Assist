@@ -4,7 +4,7 @@ import { checkBundle } from "./check";
 import { sha256Hex } from "./hash";
 import { buildManifest, MANIFEST_FILE } from "./manifest";
 import { SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
-import { BUNDLE_FORMAT, KIND_OF_UNIT, type BatchFile, type BundleRecord, type Manifest } from "./types";
+import { BUNDLE_FORMAT, KIND_OF_UNIT, type BatchFile, type BundleRecord, type Manifest, type ManifestRating } from "./types";
 
 // Synthetic bundle. No value comes from inputs/.
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -593,5 +593,70 @@ describe("the origin of a built bundle", () => {
   ])("refuses %s bundle id", async (_label, bundleId) => {
     const { files } = await builtBundle(bundleId);
     expect(await checkBundle(files)).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
+  });
+});
+
+describe("ratings (slice 12 Task 1)", () => {
+  const rating: ManifestRating = {
+    sourceId: 6101,
+    insurerId: 7,
+    riskGroupId: 11,
+    recordType: "Renewal",
+    effectiveToDate: "2026-01-01T00:00:00",
+    tables: 1,
+    rows: 2,
+    expired: true,
+  };
+
+  async function ratingBundle(ratings: ManifestRating[] = [rating]): Promise<Map<string, Uint8Array>> {
+    const result = await buildManifest({
+      bundleId: "b-r",
+      source: { environment: "labs", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "published", readAt: "2026-12-18T10:00:00Z" },
+      scheme: { primaryCategory: { sourceId: 4, name: "Synth Category" }, insurers: [] },
+      cut: { kinds: ["ratings"], riskGroups: [], insurers: [] },
+      batches: [
+        {
+          file: "ratings-1.json",
+          dependsOn: [],
+          records: [
+            {
+              unit: { kind: "rating", sourceId: 6101 },
+              sourceIds: [
+                { path: "insurerId", idKind: "insurer", sourceId: 7 },
+                { path: "riskGroupId", idKind: "risk-group", sourceId: 11 },
+              ],
+              body: { ratingId: 6101, insurerId: 7, riskGroupId: 11, tables: [] },
+            },
+          ],
+        },
+      ],
+      references: [],
+      unmoved: [],
+      ratings,
+    });
+    if (!result.ok) throw new Error("expected a manifest");
+    return new Map(result.files);
+  }
+
+  it("accepts a bundle with ratings, and the manifest lists each rating", async () => {
+    const check = await checkBundle(await ratingBundle());
+    expect(check.problems).toEqual([]);
+    expect(check.manifest?.ratings).toEqual([rating]);
+    expect(check.manifest?.batches.map((batch) => batch.kinds)).toEqual([["ratings"]]);
+  });
+
+  it("writes no ratings list when the bundle has no ratings", async () => {
+    const files = await wholeBundle();
+    expect(manifestOf(files)).not.toHaveProperty("ratings");
+    expect((await checkBundle(files)).problems).toEqual([]);
+  });
+
+  it("refuses a rating entry with a missing field or the same rating twice", async () => {
+    const files = await ratingBundle();
+    const { expired: _expired, ...noMark } = rating;
+    for (const ratings of [[noMark], [{ ...rating, tables: -1 }], [rating, rating]]) {
+      const changed = withManifest(files, (manifest) => ({ ...manifest, ratings }));
+      expect((await checkBundle(changed)).problems).toEqual([{ kind: "malformed-manifest" }]);
+    }
   });
 });

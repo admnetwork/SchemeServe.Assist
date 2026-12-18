@@ -468,3 +468,59 @@ describe("planBatches and templates", () => {
     }
   });
 });
+
+describe("planBatches and ratings (slice 12 Task 1)", () => {
+  // A rating with a slot for a lookup and a risk group, so that its batch depends on the lookup and the set batches.
+  function ratingRecord(id: number, value: string): BundleRecord {
+    return {
+      unit: { kind: "rating", sourceId: id },
+      sourceIds: [
+        { path: "riskGroupId", idKind: "risk-group", sourceId: 11 },
+        { path: "tables.0.rows.0.actions.0.parameter", idKind: "lookup", sourceId: 3301, match: "3301", at: 5 },
+      ],
+      body: { ratingId: id, riskGroupId: 11, tables: [{ runIndex: 0, rows: [{ conditions: [], actions: [{ name: "SetRateFromLookup", parameter: "Area|3301", value }] }] }] },
+    };
+  }
+
+  const set = { records: [{ unit: { kind: "question-set" as const, sourceId: 101 }, sourceIds: [], body: {} }], riskGroups: [11] };
+
+  it("puts the ratings last, after the rules, and each rating batch depends on the lookups and the set that it names", () => {
+    const batches = planBatches({
+      bundleId: BUNDLE_ID,
+      limits: DEFAULT_BATCH_LIMITS,
+      lookups: [lookupRecord(3301, [{ rowNumber: 1, items: ["A"] }])],
+      endorsements: [],
+      questionSet: set,
+      rules: [{ record: { unit: { kind: "rule", sourceId: 4001 }, sourceIds: [], body: {} }, endorsements: [] }],
+      ratings: [ratingRecord(6101, "1"), ratingRecord(6102, "2")],
+    });
+    expect(batches.map((batch) => [batch.file, batch.dependsOn])).toEqual([
+      ["lookups-1.json", []],
+      ["question-set-1.json", []],
+      ["rules-1.json", []],
+      ["ratings-1.json", ["lookups-1.json", "question-set-1.json"]],
+    ]);
+  });
+
+  it("gives a rating larger than the size limit its own batch, whole, with no parts", async () => {
+    const big = "9".repeat(5000);
+    const input: BatchPlanInput = {
+      bundleId: BUNDLE_ID,
+      limits: { ...DEFAULT_BATCH_LIMITS, maxBytes: 2000, maxLookupRows: 1 },
+      lookups: [],
+      endorsements: [],
+      rules: [],
+      ratings: [ratingRecord(6101, "1"), ratingRecord(6102, big), ratingRecord(6103, "1")],
+    };
+    const batches = planBatches(input);
+    expect(batches.map((batch) => [batch.file, batch.records.map((record) => record.unit)])).toEqual([
+      ["ratings-1.json", [{ kind: "rating", sourceId: 6101 }]],
+      ["ratings-2.json", [{ kind: "rating", sourceId: 6102 }]],
+      ["ratings-3.json", [{ kind: "rating", sourceId: 6103 }]],
+    ]);
+    expect(batches[1].records[0].body).toEqual(ratingRecord(6102, big).body);
+    const { manifest, files } = await manifestOf(input);
+    expect(manifest.batches.map((batch) => batchOverLimit(batch, input.limits))).toEqual([false, true, false]);
+    expect((await checkBundle(files)).problems).toEqual([]);
+  });
+});
