@@ -53,6 +53,7 @@ export const KIND_TEXT: Readonly<Record<BundleKind, string>> = {
   endorsements: "endorsements",
   lookups: "lookups",
   templates: "templates",
+  ratings: "ratings",
 };
 
 export const UNIT_TEXT: Readonly<Record<UnitKind, [string, string]>> = {
@@ -62,6 +63,7 @@ export const UNIT_TEXT: Readonly<Record<UnitKind, [string, string]>> = {
   endorsement: ["endorsement", "endorsements"],
   lookup: ["lookup", "lookups"],
   template: ["template", "templates"],
+  rating: ["rating", "ratings"],
 };
 
 const UNMOVED_LABEL: Readonly<Record<UnitKind, string>> = {
@@ -71,6 +73,7 @@ const UNMOVED_LABEL: Readonly<Record<UnitKind, string>> = {
   endorsement: "Endorsement",
   lookup: "Lookup",
   template: "Template",
+  rating: "Rating",
 };
 
 const ITEM_LABEL: Readonly<Record<UnmovedItem, string>> = {

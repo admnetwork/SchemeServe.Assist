@@ -48,19 +48,39 @@ const LOOKUP_PART: ReadonlyMap<string, number> = new Map([
 
 const NOT_USED = "NOT_USED";
 
-// The lookup that one item reads, or undefined.
-function lookupRefOf(item: RatingItem): LookupRef | undefined {
+// The name of the lookup that one item reads, with its offset in the parameter, or undefined.
+function lookupNameOf(item: RatingItem): { name: string; at: number } | undefined {
   const part = LOOKUP_PART.get(item.name.toLowerCase());
   if (part === undefined || item.parameter === null || item.parameter === NOT_USED || item.value === NOT_USED) return undefined;
-  const text = item.parameter.split("|")[part];
+  const parts = item.parameter.split("|");
+  const text = parts[part];
   if (text === undefined) return undefined;
   const name = text.split("[")[0];
   if (name === "") return undefined;
+  // Each earlier part and its "|".
+  const at = parts.slice(0, part).reduce((sum, earlier) => sum + earlier.length + 1, 0);
+  return { name, at };
+}
+
+// The lookup that one item reads, or undefined.
+function lookupRefOf(item: RatingItem): LookupRef | undefined {
+  const found = lookupNameOf(item);
+  if (found === undefined) return undefined;
+  const { name } = found;
   if (/^[0-9]+$/.test(name)) {
     const id = Number(name);
     return Number.isSafeInteger(id) && id > 0 ? { kind: "id", id } : undefined;
   }
   return { kind: "name", name };
+}
+
+// Slice 12 Task 1: the lookup that one item names by its id, with the digits as `match` and their offset in the
+// parameter as `at`. Undefined when the item reads no lookup, or names it by name.
+export function lookupIdOf(item: RatingItem): { id: number; match: string; at: number } | undefined {
+  const ref = lookupRefOf(item);
+  const found = lookupNameOf(item);
+  if (ref?.kind !== "id" || found === undefined) return undefined;
+  return { id: ref.id, match: found.name, at: found.at };
 }
 
 // Each lookup that the items read, once each, in the order of first use.

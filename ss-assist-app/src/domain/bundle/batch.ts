@@ -7,11 +7,14 @@ export type { BatchLimits };
 // The split of a cut into batches. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 5.
 // Spec: "Cuts and batches". The code is pure.
 //
-// - The batches go in the order of import: lookups, endorsements, templates, the question set, then rules. Templates
+// - The batches go in the order of import: lookups, endorsements, templates, the question set, rules, then ratings
+//   (slice 12). A rating names lookups and risk groups, and import posts it after Publish. Templates
 //   come before the question set and the rules, because both name templates (Task 13). Import creates each template
 //   before it maps the template ids in the set and the rules (Task 14).
 // - Each kind fills its batches in the order of its units. A batch closes when the next unit would take it over the
 //   byte limit, or, for rules, over the rule limit. So a unit larger than the byte limit alone gets its own batch.
+//   A rating never splits, because a post holds the whole rating. So a rating over the byte limit gets its own batch,
+//   and that batch is over the limit (batchOverLimit).
 //   The size of a template counts its file as the base64 text in the record, a third larger than the bytes.
 // - The question set never splits, because SchemeServe saves the whole set at once
 //   (`POST /questionsets/scheme/{id}/`, QuestionSetsController.cs:164). Its one batch can be over the byte limit.
@@ -75,6 +78,8 @@ export type BatchPlanInput = {
   // The records of the question set, with the risk groups that it holds. None when the cut has no question set.
   questionSet?: { records: readonly BundleRecord[]; riskGroups: readonly SourceId[] };
   rules: readonly RuleItem[];
+  // Slice 12 Task 1: each rating whole. None when the cut has no ratings.
+  ratings?: readonly BundleRecord[];
 };
 
 type Json = Record<string, unknown>;
@@ -203,6 +208,7 @@ export function planBatches(input: BatchPlanInput): BatchInput[] {
   const templateBatches = fill("templates", sized(input.templates ?? []), bundleId, limits.maxBytes, Number.POSITIVE_INFINITY);
   const setBatches: BatchInput[] = input.questionSet ? [{ file: QUESTION_SET_BATCH, dependsOn: [], records: [...input.questionSet.records] }] : [];
   const ruleBatches = fill("rules", sized(input.rules.map(({ record }) => record)), bundleId, limits.maxBytes, limits.maxRules);
+  const ratingBatches = fill("ratings", sized(input.ratings ?? []), bundleId, limits.maxBytes, Number.POSITIVE_INFINITY);
 
   // The batches that hold each item, by kind and source id. A split lookup is in each batch of its parts.
   const holders = new Map<string, string[]>();
@@ -217,7 +223,7 @@ export function planBatches(input: BatchPlanInput): BatchInput[] {
   for (const batch of setBatches) for (const id of input.questionSet?.riskGroups ?? []) hold(idKey("risk-group", id), batch.file);
 
   const namedOf = new Map(input.rules.map(({ record, endorsements, templates }) => [record, { endorsements, templates: templates ?? [] }]));
-  const order: BatchInput[] = [...lookupBatches, ...endorsementBatches, ...templateBatches, ...setBatches, ...ruleBatches];
+  const order: BatchInput[] = [...lookupBatches, ...endorsementBatches, ...templateBatches, ...setBatches, ...ruleBatches, ...ratingBatches];
   const indexOf = new Map(order.map((batch, index) => [batch.file, index]));
   return order.map((batch, index) => {
     // Each need, with true when a later batch may hold it: the later parts of the record's own lookup.

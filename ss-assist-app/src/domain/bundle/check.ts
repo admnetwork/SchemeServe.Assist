@@ -155,6 +155,25 @@ function isLookupSources(value: unknown): boolean {
   return new Set(ids).size === ids.length;
 }
 
+// Slice 12 Task 1. Each rating entry has its ids, its record type, its counts, and its expired mark, once for each
+// rating. A date is optional.
+function isRatings(value: unknown): boolean {
+  const isRating = (item: unknown) =>
+    isObject(item) &&
+    isSourceId(item.sourceId) &&
+    isSourceId(item.insurerId) &&
+    isSourceId(item.riskGroupId) &&
+    isString(item.recordType) &&
+    (item.effectiveFromDate === undefined || isString(item.effectiveFromDate)) &&
+    (item.effectiveToDate === undefined || isString(item.effectiveToDate)) &&
+    isCount(item.tables) &&
+    isCount(item.rows) &&
+    typeof item.expired === "boolean";
+  if (!isArrayOf(value, isRating)) return false;
+  const keys = value.map((item) => JSON.stringify([typeof (item as Fields).sourceId, (item as Fields).sourceId]));
+  return new Set(keys).size === keys.length;
+}
+
 function isSource(source: unknown): boolean {
   return (
     isObject(source) &&
@@ -199,6 +218,7 @@ function isManifest(value: Fields): value is Manifest {
     isArrayOf(cut.insurers, isCutItem) &&
     (value.limits === undefined || isLimits(value.limits)) &&
     (value.lookupSources === undefined || isLookupSources(value.lookupSources)) &&
+    (value.ratings === undefined || isRatings(value.ratings)) &&
     isArrayOf(value.units, (unit) => isObject(unit) && isString(unit.batch) && isUnitKey(unit)) &&
     isArrayOf(
       value.batches,

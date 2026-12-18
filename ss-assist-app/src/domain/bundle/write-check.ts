@@ -2,7 +2,7 @@ import { declaresEqual, type ImportMap } from "./import-map";
 import { SAME_ID_KINDS } from "./mapping";
 import { sourceSchemeId, sourceSchemeName } from "./origin";
 import { CORE_SET_IDS } from "./slots";
-import type { BundleRecord, IdKind, Manifest, SourceId } from "./types";
+import { ID_KINDS, type BundleRecord, type IdKind, type Manifest, type SourceId, type UnitKind } from "./types";
 
 // Rule 4 of "Id switching, for every task" (plan slice 7), slice 7 Task 10: check every write body before it goes. No
 // source id of the bundle may appear in it, unless the import map says that the target id is equal. The kinds of
@@ -72,6 +72,10 @@ function isIdKey(key: string): boolean {
   return key === "insurers" || key === "id" || /(?:Id|Ids|ID)$/.test(key);
 }
 
+function isIdKind(kind: UnitKind): kind is UnitKind & IdKind {
+  return (ID_KINDS as readonly string[]).includes(kind);
+}
+
 // Every source id of the bundle: the source scheme, the insurers of the scheme, the references, the units, and the
 // slots of each record.
 export function sourceIdIndex(manifest: Manifest, records: readonly BundleRecord[]): SourceIdIndex {
@@ -92,7 +96,8 @@ export function sourceIdIndex(manifest: Manifest, records: readonly BundleRecord
   if (manifest.scheme.secondaryCategory) add("secondary-category", manifest.scheme.secondaryCategory.sourceId, manifest.scheme.secondaryCategory.name);
   for (const insurer of manifest.scheme.insurers) add("insurer", insurer.sourceId, insurer.name);
   for (const reference of manifest.references) add(reference.kind, reference.sourceId, reference.name);
-  for (const unit of manifest.units) add(unit.kind, unit.sourceId);
+  // A rating unit (slice 12) has no id kind. Its id is not in the index.
+  for (const unit of manifest.units) if (isIdKind(unit.kind)) add(unit.kind, unit.sourceId);
   for (const record of records) for (const slot of record.sourceIds) add(slot.idKind, slot.sourceId, slot.name ?? "");
   return index;
 }

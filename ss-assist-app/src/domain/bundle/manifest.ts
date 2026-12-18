@@ -23,6 +23,7 @@ import {
   type CutItem,
   type Manifest,
   type ManifestBatch,
+  type ManifestRating,
   type ManifestUnit,
   type NamedSourceId,
   type Reference,
@@ -52,6 +53,8 @@ export type BuildManifestInput = BundleFrom & {
   limits?: BatchLimits;
   // Slice 10 Task 17: the lookups that a rating names or that the person picked.
   lookupSources?: LookupSources;
+  // Slice 12 Task 1: the manifest entry of each rating. None or empty when the bundle has no ratings.
+  ratings?: ManifestRating[];
 };
 
 // `files` holds the manifest first, then each batch file in order. It keeps the bytes of the manifest only. It makes
@@ -236,6 +239,21 @@ function copyLookupSources({ ratings, lookups }: LookupSources): LookupSources {
   return { ratings, lookups: lookups.map(({ sourceId, from }) => ({ sourceId, from: [...from] })) };
 }
 
+function copyRating(rating: ManifestRating): ManifestRating {
+  const { sourceId, insurerId, riskGroupId, recordType, effectiveFromDate, effectiveToDate, tables, rows, expired } = rating;
+  return {
+    sourceId,
+    insurerId,
+    riskGroupId,
+    recordType,
+    ...(effectiveFromDate === undefined ? {} : { effectiveFromDate }),
+    ...(effectiveToDate === undefined ? {} : { effectiveToDate }),
+    tables,
+    rows,
+    expired,
+  };
+}
+
 function copyUnmoved({ kind, sourceId, item, name, reason, code }: Unmoved): Unmoved {
   return {
     kind,
@@ -342,6 +360,7 @@ export async function buildManifest(input: BuildManifestInput): Promise<BuildMan
     unmoved: input.unmoved.map(copyUnmoved),
     ...(input.limits === undefined ? {} : { limits: copyLimits(input.limits) }),
     ...(input.lookupSources === undefined ? {} : { lookupSources: copyLookupSources(input.lookupSources) }),
+    ...(input.ratings === undefined || input.ratings.length === 0 ? {} : { ratings: input.ratings.map(copyRating) }),
   };
   return { ok: true, manifest, files: new BundleFileSet(encode(manifest), batchFiles) };
 }

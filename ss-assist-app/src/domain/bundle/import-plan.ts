@@ -295,6 +295,8 @@ function unitLabel(record: BundleRecord): string {
       return `Lookup ${textOf(value.displayName) ?? String(unit.sourceId)}`;
     case "template":
       return `Template ${textOf(value.name) ?? String(unit.sourceId)}`;
+    case "rating":
+      return `Rating ${String(unit.sourceId)}`;
   }
 }
 

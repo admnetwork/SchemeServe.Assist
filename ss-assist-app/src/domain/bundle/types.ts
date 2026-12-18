@@ -9,12 +9,13 @@ export const BUNDLE_FORMAT = { name: "schemeserve-assist-bundle", version: 1 } a
 export type BundleFormat = { name: string; version: number };
 
 // The kinds that a person can choose for a cut.
-export const BUNDLE_KINDS = ["question-set", "rules", "endorsements", "lookups", "templates"] as const;
+export const BUNDLE_KINDS = ["question-set", "rules", "endorsements", "lookups", "templates", "ratings"] as const;
 export type BundleKind = (typeof BUNDLE_KINDS)[number];
 
 // The kinds of unit. A unit is the smallest item that the manifest lists.
 // "question-set" holds the settings of the set. "page" holds one page and its questions.
-export const UNIT_KINDS = ["question-set", "page", "rule", "endorsement", "lookup", "template"] as const;
+// "rating" holds one rating, GET /ratings/{id}. A rating is one unit. It never splits over batches (slice 12).
+export const UNIT_KINDS = ["question-set", "page", "rule", "endorsement", "lookup", "template", "rating"] as const;
 export type UnitKind = (typeof UNIT_KINDS)[number];
 
 export const KIND_OF_UNIT: Readonly<Record<UnitKind, BundleKind>> = {
@@ -24,6 +25,7 @@ export const KIND_OF_UNIT: Readonly<Record<UnitKind, BundleKind>> = {
   endorsement: "endorsements",
   lookup: "lookups",
   template: "templates",
+  rating: "ratings",
 };
 
 // A source id as Core gave it. A number and the same digits as text are different ids.
@@ -295,6 +297,21 @@ export type LookupFrom = (typeof LOOKUP_FROM)[number];
 // can then miss a lookup that only a rating names. The references give the name of each lookup.
 export type LookupSources = { ratings: "read" | "unread"; lookups: { sourceId: number; from: LookupFrom[] }[] };
 
+// Slice 12 Task 1: the manifest entry of one rating. The ids are source ids. Risk group 0 is the main rating.
+// The dates are as the read gave them. A rating with no date has no date field. `tables` counts the tables, and `rows`
+// counts the rows of all tables. `expired` is true when the effective end date is before the export date.
+export type ManifestRating = {
+  sourceId: SourceId;
+  insurerId: SourceId;
+  riskGroupId: SourceId;
+  recordType: string;
+  effectiveFromDate?: string;
+  effectiveToDate?: string;
+  tables: number;
+  rows: number;
+  expired: boolean;
+};
+
 export type Manifest = BundleFrom & {
   format: BundleFormat;
   bundleId: string;
@@ -308,6 +325,8 @@ export type Manifest = BundleFrom & {
   limits?: BatchLimits;
   // Set with the Lookups kind. Absent in a bundle from before slice 10 Task 17.
   lookupSources?: LookupSources;
+  // Slice 12 Task 1: each rating of the bundle. Absent in a bundle with no ratings.
+  ratings?: ManifestRating[];
 };
 
 // The manifest of an export.

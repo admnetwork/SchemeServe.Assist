@@ -103,6 +103,7 @@ const KIND_LABELS: Readonly<Record<BundleKind, string>> = {
   endorsements: "Endorsements",
   lookups: "Lookups",
   templates: "Templates",
+  ratings: "Ratings",
 };
 
 const ITEM_LABELS: Readonly<Record<ExclusionChoice["kind"], string>> = { lookup: "Lookup", endorsement: "Endorsement", template: "Template" };
