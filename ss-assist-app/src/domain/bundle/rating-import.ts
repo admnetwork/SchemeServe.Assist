@@ -17,6 +17,8 @@ import type { BundleRecord, IdKind, SourceId } from "./types";
 //    - a question name that the post checks and that the target set does not hold after the import. See Core fact 7.
 //    - a header parameter that holds ":". The engine's reader keeps only the part after the first ":" up to the next ":"
 //      (rating-lookups.ts, ratingCsvItems). So a rating file cannot hold the parameter (Core fact 13).
+//    - an item name that holds ":". The reader takes the name from the part before the first ":" of the header, so a
+//      rating file cannot hold the name.
 //    - a name, a parameter, or a value with a line break. The engine's reader splits the file at each line break.
 
 export type MappedRatingInput = {
@@ -46,6 +48,8 @@ export const RATING_IMPORT_TEXT = {
   missingQuestion: (name: string) => `The rating refers to the question ${name}, but the target question set after the import does not have it. So SchemeServe refuses the post.`,
   colon: (name: string, parameter: string) =>
     `The parameter ${parameter} of ${name} holds ":". The rating file reader keeps only the part after the first ":" up to the next ":", so a rating file cannot hold this parameter.`,
+  nameColon: (name: string) =>
+    `The item name ${name} holds ":". The rating file reader takes the name from the part before the first ":" of the header, so a rating file cannot hold this name.`,
   lineBreak: "A name, a parameter, or a value holds a line break. The rating file reader splits the file at each line break, so a rating file cannot hold the rating.",
 } as const;
 
@@ -61,6 +65,7 @@ function csvReasons(body: RatingBody): string[] {
   for (const table of body.tables) {
     for (const row of table.rows) {
       for (const item of [...row.conditions, ...row.actions]) {
+        if (item.name.includes(":")) reasons.push(RATING_IMPORT_TEXT.nameColon(item.name));
         if (item.parameter !== null && item.parameter.includes(":")) reasons.push(RATING_IMPORT_TEXT.colon(item.name, item.parameter));
         if ([item.name, item.parameter, item.value].some((text) => text !== null && LINE_BREAK.test(text))) reasons.push(RATING_IMPORT_TEXT.lineBreak);
       }
