@@ -34,7 +34,14 @@ export type RatingFileEntry = {
   recordType: string;
   effectiveFromDate: string | null;
   effectiveToDate: string | null;
+  // Slice 12 Task 9: the names of the target insurer and risk group, for the upload form. Null when the caller does not
+  // know the name.
+  insurerName: string | null;
+  riskGroupName: string | null;
 };
+
+// The names of the target insurers and risk groups, by target id. Undefined when the caller does not know the name.
+export type RatingFileNames = { insurer: (id: number) => string | undefined; riskGroup: (id: number) => string | undefined };
 
 // Fixed text from code. Tables and rows count from 1.
 export const RATING_CSV_TEXT = {
@@ -125,7 +132,7 @@ export function ratingFileName(body: RatingBody): string {
 }
 
 // One entry for each rating, in order. When two ratings get the same name, the later one gets "-2", "-3", and so on.
-export function ratingFileList(bodies: readonly RatingBody[]): RatingFileEntry[] {
+export function ratingFileList(bodies: readonly RatingBody[], names?: RatingFileNames): RatingFileEntry[] {
   const used = new Set<string>();
   return bodies.map((body) => {
     const name = ratingFileName(body);
@@ -140,11 +147,13 @@ export function ratingFileList(bodies: readonly RatingBody[]): RatingFileEntry[]
       recordType: body.recordType,
       effectiveFromDate: body.effectiveFromDate ?? null,
       effectiveToDate: body.effectiveToDate ?? null,
+      insurerName: names?.insurer(body.insurerId) ?? null,
+      riskGroupName: names?.riskGroup(body.riskGroupId) ?? null,
     };
   });
 }
 
-const LIST_HEADER = ["File", "Scheme", "Insurer", "Risk group", "Record type", "Effective from", "Effective to"];
+const LIST_HEADER = ["File", "Scheme", "Insurer", "Insurer name", "Risk group", "Risk group name", "Record type", "Effective from", "Effective to"];
 
 // The list of files as CSV text: a header row, then one row for each file. Each cell is quoted.
 export function ratingFileListCsv(entries: readonly RatingFileEntry[]): string {
@@ -152,7 +161,9 @@ export function ratingFileListCsv(entries: readonly RatingFileEntry[]): string {
     entry.fileName,
     String(entry.schemeId),
     String(entry.insurerId),
+    entry.insurerName ?? "",
     String(entry.riskGroupId),
+    entry.riskGroupName ?? "",
     entry.recordType,
     entry.effectiveFromDate ?? "",
     entry.effectiveToDate ?? "",

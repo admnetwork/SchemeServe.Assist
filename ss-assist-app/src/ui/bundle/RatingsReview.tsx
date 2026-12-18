@@ -10,12 +10,12 @@ import { plural } from "../text";
 // plan (planRatings) with its target insurer and risk group, its record type, dates, and size, its marks, its state,
 // and the live ratings of its target group. The person can leave out one rating, or each expired rating in one action.
 // A leave-out goes to leftOutUnits of the edits, so the plan lists the rating with the other units left out. The step
-// makes no write yet: Task 9 adds the rating files, and Task 10 adds the First Premium post.
+// makes no write. Task 9 gives the rating files when the import runs, and Task 10 adds the First Premium post.
 
 export const RATINGS_REVIEW_TEXT = {
   heading: "Ratings",
   noWrite:
-    "This step makes no write and gives no rating files now. Until Core request R21 is fixed, a later version of Assist will post a First Premium rating only under one rule. That post must delete no rating that the import needs. The later version will also give a mapped rating file for each rating that passes the checks and that Assist does not post.",
+    "This step makes no SchemeServe write. When the import runs, it builds a mapped rating file for each rating that passes the checks. It gives the files and a list of the files in one download. Upload each file in the admin site. The ratings screen of an insurer has one upload for each record type and risk group. Until Core request R21 is fixed, Assist does not post a rating. A later version of Assist will post a First Premium rating only under one rule. That post must delete no rating that the import needs.",
   counts: (total: number, mapped: number, pending: number, blocked: number) => `${plural(total, "rating", "ratings")}: ${mapped} mapped, ${pending} pending, ${blocked} blocked.`,
   expired: "Expired",
   group: (size: number) =>

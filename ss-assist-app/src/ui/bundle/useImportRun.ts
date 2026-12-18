@@ -14,6 +14,7 @@ import type { ConfirmRun, useConfirm } from "../useConfirm";
 import { downloadFile } from "./download";
 import { importResultMarkdown } from "./import-result";
 import { importRuns, readSchemeInsurers, type ImportProgress, type MissingItem } from "./import-steps";
+import type { RatingFiles } from "./rating-files-step";
 import { browserLocks, withRunLock, type LockManagerLike } from "./run-lock";
 
 // The run of an import proposal, slice 7 Task 10. Only the person's Confirm calls start. It loads the import map of
@@ -94,6 +95,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const [saved, setSaved] = useState(true);
   const [mapFile, setMapFile] = useState<MapFileNote | undefined>(undefined);
   const [later, setLater] = useState<LaterRead | undefined>(undefined);
+  // Slice 12 Task 9: the zip of the rating files of the last run. It stays in memory only, never in storage.
+  const [ratingFiles, setRatingFiles] = useState<RatingFiles | undefined>(undefined);
   const runs = useRef(0);
   const savedRef = useRef(true);
   // A ref, so that a second click before the next render finds the first run (review O6).
@@ -206,6 +209,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
           const stored = loadImportMap(storage, manifest.bundleId, plan.environment);
           const current = (savedRef.current ? (stored ?? own) : (own ?? stored)) ?? emptyImportMap(manifest.bundleId, plan.environment);
           const found: MissingItem[] = [];
+          // A run that creates one item again builds no rating file, so it keeps the files of the last run.
+          if (!only) setRatingFiles(undefined);
           const built = importRuns({
             writes,
             // The reads go on when the person leaves the view. Each write still needs the session: after a sign-out the
@@ -232,6 +237,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
               setState({ status: "running", progress });
             },
             onMissing: (item) => found.push(item),
+            onRatingFiles: setRatingFiles,
             // Core shows the scheme settings to AdmSuperUsers only (Task 10a). The claim decides a message, never access.
             settingsReadable: isAdmSuperUser(session.identity.accessGroup),
             ...(only ? { only } : {}),
@@ -295,6 +301,11 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     downloadFile(`import-result-${plan.bundleId.replace(/[^A-Za-z0-9_-]/g, "_")}-${plan.environment}.md`, new TextEncoder().encode(text), "text/markdown");
   }, [state, map]);
 
+  const downloadRatingFiles = useCallback(() => {
+    if (state.status !== "finished" || !ratingFiles) return;
+    downloadFile(ratingFiles.name, ratingFiles.bytes);
+  }, [state, ratingFiles]);
+
   // Start a new import map for the bundle and the environment: the stored map becomes empty. The panel asks for a
   // download first, and calls it only after the person's own Confirm (re-review 2).
   const forget = useCallback(() => {
@@ -304,6 +315,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     mapRef.current = next;
     setMap(next);
     setMissing([]);
+    setRatingFiles(undefined);
     const ok = saveImportMap(storage, next);
     savedRef.current = ok;
     setSaved(ok);
@@ -317,11 +329,12 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     setSaved(true);
     setMapFile(undefined);
     setLater(undefined);
+    setRatingFiles(undefined);
     savedRef.current = true;
     last.current = undefined;
   }, []);
 
-  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear };
+  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear, ratingFiles, downloadRatingFiles };
 }
 
 export type ImportRunner = ReturnType<typeof useImportRun>;

@@ -46,6 +46,7 @@ import { leftOutSettingNote } from "../../domain/bundle/settings-access";
 import type { ReadBackRow, StepState } from "../../domain/proposal";
 import type { StepFn, StepOutcome } from "../useConfirm";
 import { failureText, notSent } from "../step-failure";
+import { RATING_FILES_TEXT, ratingFilesOf, type RatingFiles } from "./rating-files-step";
 
 // The import steps for insurers, the scheme, lookups, and endorsements, slice 7 Task 10, and for templates, Task 14.
 // Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 10 and 14, "Id switching, for every task", and
@@ -215,6 +216,9 @@ export type ImportRunInput = {
   // Slice 10 Task 10: a lookup create body over this size goes as a file. The default is LOOKUP_POST_MAX_BYTES. Tests
   // set a small limit.
   lookupPostMaxBytes?: number;
+  // Slice 12 Task 9: called with the zip of the rating files when the ratings step builds at least one file. The caller
+  // keeps it in memory for the download.
+  onRatingFiles?: (files: RatingFiles) => void;
 };
 
 export type ImportRuns = { ok: true; runs: StepFn[]; map: () => ImportMap } | { ok: false; reason: string };
@@ -1497,6 +1501,42 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     });
   };
 
+  // Slice 12 Task 9: the rating files (rating-files-step.ts). The step makes no write. It reads the insurers and the saved
+  // set of the target scheme, then maps each kept rating of its batch with the import map. Task 10 adds the post.
+  const ratingsStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
+    save();
+    if (only) return { state: "done", message: STEP_TEXT.onlyOther };
+    const scheme = entryOf(map, schemeKey);
+    if (!scheme) return { state: "failed", message: RATING_FILES_TEXT.noScheme };
+    const list = stepRecords(step, "rating");
+    progress(step, 0, list.length);
+    const insurers = await readSchemeInsurers(reads, scheme.targetId);
+    if (!insurers.ok) return { state: "failed", message: `${insurers.reason} ${RATING_FILES_TEXT.noFiles}` };
+    const set = await getQuestionSet(reads, scheme.targetId, "saved");
+    if (!set.ok) return { state: "failed", message: `${RATING_FILES_TEXT.setUnreadable} ${failureText(set.kind, "status" in set ? set.status : undefined)}` };
+    const labels = new Map((plan.ratings ?? []).map(({ key, label }) => [key, label]));
+    const inBatch = new Set(manifest.units.filter((unit) => unit.batch === step.batch && unit.kind === "rating").map((unit) => planUnitKey(unit)));
+    const built = ratingFilesOf({
+      ratings: list.map((record) => {
+        const key = planUnitKey(record.unit);
+        return { key, label: labels.get(key) ?? `Rating ${String(record.unit.sourceId)}`, record };
+      }),
+      leftOut: plan.leftOut.filter(({ key }) => inBatch.has(key)).map(({ label, reason }) => ({ label, reason })),
+      entries: manifest.ratings ?? [],
+      resolve: pickResolver(map, review.mappings),
+      questionNames: plan.questions?.map ?? {},
+      schemeId: scheme.targetId,
+      environment: plan.environment,
+      insurers: insurers.ids,
+      set: set.data,
+      // The name on the target: from the mapping review for a matched insurer, else from the import map.
+      insurerName: (id) => input.target.insurers.find((item) => item.id === id)?.name ?? map.entries.find((entry) => entry.idKind === "insurer" && entry.targetId === id)?.name,
+    });
+    progress(step, list.length, list.length);
+    if (built.files) input.onRatingFiles?.(built.files);
+    return built.outcome;
+  };
+
   const laterTask = async (): Promise<StepOutcome> => ({ state: "not run", message: STEP_TEXT.laterTask });
 
   // Task 12: record each loaded batch as done when the run completed it. A run that creates one item again records none.
@@ -1527,6 +1567,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         return { operation, run: publishStep(step) };
       case "rules":
         return { operation, run: rulesStep(step) };
+      case "ratings":
+        return { operation, run: ratingsStep(step) };
       default:
         return { operation, run: laterTask };
     }

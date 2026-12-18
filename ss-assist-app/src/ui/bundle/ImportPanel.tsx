@@ -564,7 +564,8 @@ export type ImportPanelProps = {
   // settings blocks Confirm unless the person leaves out the scheme step.
   settingsReadable?: boolean;
   // The run of the proposal (Task 10). Without it, Confirm stays off.
-  runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "mapFile" | "later" | "show" | "readLater" | "start" | "recreate" | "download" | "downloadResult" | "forget">;
+  runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "mapFile" | "later" | "show" | "readLater" | "start" | "recreate" | "download" | "downloadResult" | "forget"> &
+    Partial<Pick<ImportRunner, "ratingFiles" | "downloadRatingFiles">>;
   // Load the import map file of an earlier session (Task 12).
   onLoadMap?: (file: File) => void;
   // The choice and the read of an existing target scheme (slice 10 Task 4). Without it, the import creates a new scheme.
@@ -1082,6 +1083,7 @@ export function ImportPanel({
                     onDownload: runner.download,
                     onRecreate: (key: string) => void runner.recreate(key),
                     onDownloadResult: runner.downloadResult,
+                    ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
                     onForget: runner.forget,
                   },
                 }

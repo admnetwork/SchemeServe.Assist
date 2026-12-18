@@ -23,6 +23,10 @@ import type { ImportRunState } from "./useImportRun";
 // Without a run, Confirm stays off and the text says that it writes nothing.
 
 export const IMPORT_PROPOSAL_TEXT = {
+  // Slice 12 Task 9: the download of the rating files after a run.
+  ratingFiles: "Download the rating files",
+  ratingFilesNote: (files: number, environment: string) =>
+    `The zip holds ${plural(files, "rating file", "rating files")} and the list of files. Upload each file in the admin site of ${environment}. The ratings screen of an insurer has one upload for each record type and risk group. The browser built the zip, and Assist did not store it.`,
   noWrite: "Confirm writes nothing yet. The import steps come in a later task. Assist sends no write.",
   ready: "Ready. Every id that a kept unit needs has a mapping, and every check passed.",
   brokenByName: "It moves as the source text, with no id mapped for it. It does not block.",
@@ -56,6 +60,9 @@ export type ImportRunView = {
   onDownloadResult?: () => void;
   // Start a new import map: the stored map becomes empty (re-review 2).
   onForget?: () => void;
+  // Slice 12 Task 9: the rating files of the last run, and their download.
+  ratingFiles?: { files: number };
+  onDownloadRatingFiles?: () => void;
 };
 
 export type ImportProposalProps = {
@@ -398,6 +405,16 @@ function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run
             Download the result
           </button>
         </div>
+      )}
+      {state.status === "finished" && run.ratingFiles && run.onDownloadRatingFiles && (
+        <>
+          <p className="compare__note">{IMPORT_PROPOSAL_TEXT.ratingFilesNote(run.ratingFiles.files, environment)}</p>
+          <div className="export-row">
+            <button type="button" className="small-button" onClick={run.onDownloadRatingFiles}>
+              {IMPORT_PROPOSAL_TEXT.ratingFiles}
+            </button>
+          </div>
+        </>
       )}
       {!mapApart && map && map.entries.length > 0 && (
         <>
