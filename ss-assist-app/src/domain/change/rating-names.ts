@@ -424,17 +424,18 @@ function savedSetNames(set: QuestionSet): Set<string> {
   return names;
 }
 
-// Each question reference of the rating that the post refuses: the parameter part before the first "|" of each item that
-// the post checks, matched with no case (RS:133-140, :151-158).
+// Each question reference that the post checks: the parameter part before the first "|" of each item that the post
+// checks (RS:133-140, :151-158). The order of the rating, each name once.
+export function checkedQuestionNames(body: RatingBody): string[] {
+  const names = new Set<string>();
+  for (const { item } of itemsOf(body)) if (item.parameter !== null && CHECKED_BY_CORE.has(head(item.name))) names.add(item.parameter.split("|")[0]);
+  return [...names];
+}
+
+// Each question reference of the rating that the post refuses, matched with no case.
 function missingQuestions(body: RatingBody, set: QuestionSet): string[] {
   const names = savedSetNames(set);
-  const missing = new Set<string>();
-  for (const { item } of itemsOf(body)) {
-    if (item.parameter === null || !CHECKED_BY_CORE.has(head(item.name))) continue;
-    const name = item.parameter.split("|")[0];
-    if (!names.has(caseKey(name))) missing.add(name);
-  }
-  return [...missing];
+  return checkedQuestionNames(body).filter((name) => !names.has(caseKey(name)));
 }
 
 // One place of the rating with its address.
@@ -474,6 +475,36 @@ function probesWithReferences(set: QuestionSet, systemIds: readonly string[], pr
   return new Set(findSystemIdReferences(set, systemIds, reads).references.map((reference) => reference.recordId - 1));
 }
 
+// The number of placeholders of the field before a place. A placeholder has its number in the whole field.
+function placeholdersBefore(body: RatingBody, located: Located): number {
+  const field = body.tables[located.table].rows[located.row][located.item === "condition" ? "conditions" : "actions"][located.index][located.field] ?? "";
+  const offset = located.slot?.kind === "part" ? field.split("|").slice(0, located.slot.part).join("|").length + (located.slot.part > 0 ? 1 : 0) : 0;
+  return [...field.slice(0, offset).matchAll(TOKEN)].length;
+}
+
+// The changes of the question name choices of an import, slice 12 Task 4. targetOf gives the target name of a source
+// name, or undefined when the name does not change. A question place changes when it holds the whole source name. A
+// placeholder of a formula place changes when it holds the whole source name. Each other place stays, as in a rule
+// (question-map.ts). The check of the names that the post checks finds a name that stays and that the target set does not
+// hold. Give the changes to applyRatingChanges.
+export function ratingNameChanges(body: RatingBody, targetOf: (name: string) => string | undefined): RatingChange[] {
+  const changes: RatingChange[] = [];
+  for (const located of placesOf(body)) {
+    const { table, row, item, index, field } = located;
+    if (located.kind === "question" && located.slot !== null) {
+      const target = targetOf(located.text);
+      if (target !== undefined && target !== located.text) changes.push({ table, row, item, index, field, slot: located.slot, before: located.text, after: target });
+    } else if (located.kind === "formula") {
+      const before = placeholdersBefore(body, located);
+      [...located.text.matchAll(TOKEN)].forEach((match, n) => {
+        const target = targetOf(match[1]);
+        if (target !== undefined && target !== match[1]) changes.push({ table, row, item, index, field, slot: { kind: "placeholder", n: before + n }, before: match[0], after: `[${target}]` });
+      });
+    }
+  }
+  return changes;
+}
+
 // The changes of a rating, or the reason that blocks it. A question place and each placeholder of a formula place that
 // names an old system id get the new name. Each other place that names an old system id blocks.
 function renameRating(body: RatingBody, before: QuestionSet, systemIds: readonly string[], map: NameMap): { changes: RatingChange[] } | { reason: string } {
@@ -487,9 +518,7 @@ function renameRating(body: RatingBody, before: QuestionSet, systemIds: readonly
     } else if (located.kind === "formula") {
       // Each placeholder has its number in the whole field. The finder reads the text around the placeholders as it
       // reads the field: a parameter for names, a value for placeholders only.
-      const field = body.tables[located.table].rows[located.row][located.item === "condition" ? "conditions" : "actions"][located.index][located.field] ?? "";
-      const offset = located.slot?.kind === "part" ? field.split("|").slice(0, located.slot.part).join("|").length + (located.slot.part > 0 ? 1 : 0) : 0;
-      const before = [...field.slice(0, offset).matchAll(TOKEN)].length;
+      const before = placeholdersBefore(body, located);
       [...located.text.matchAll(TOKEN)].forEach((match, n) => {
         candidates.push({ located, slot: { kind: "placeholder", n: before + n }, text: match[0] });
         probes.push({ text: match[1], probe: "names" });

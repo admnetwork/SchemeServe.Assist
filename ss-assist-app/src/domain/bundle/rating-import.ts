@@ -1,0 +1,94 @@
+import { applyRatingChanges, checkedQuestionNames, parseRatingRead, ratingLimits, ratingNameChanges, type RatingBody } from "../change/rating-names";
+import type { QuestionTargets } from "./question-map";
+import { remapRecord, type RemapBlock, type Resolve } from "./remap";
+import type { BundleRecord, IdKind, SourceId } from "./types";
+
+// The mapped rating, slice 12 Task 4. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 4. Spec:
+// docs/specs/doing/slice-12-ratings.md, "Part A, Import plan", steps 3 to 5. RA is SchemeServe.RatingsApi.
+// Pure functions. No request, no model.
+//
+// mappedRating gives the post body of one rating record of the bundle (ratings.ts) for the target:
+// 1. remapRecord changes each id slot to its target id. An id with no target blocks the rating.
+// 2. The question name choices (slice 10 Task 5) of the import change each name in a condition, an action, and a
+//    formula (ratingNameChanges, applyRatingChanges).
+// 3. Each check below blocks the rating with its reason:
+//    - a limit of ratingLimits: the post cannot rebuild the rating exactly.
+//    - an insurer that is not on the target scheme. The post refuses it (Core fact 7). Insurer 0 is any insurer.
+//    - a question name that the post checks and that the target set does not hold after the import. See Core fact 7.
+//    - a header parameter that holds ":". The engine's reader keeps only the part after the first ":" up to the next ":"
+//      (rating-lookups.ts, ratingCsvItems). So a rating file cannot hold the parameter (Core fact 13).
+//    - a name, a parameter, or a value with a line break. The engine's reader splits the file at each line break.
+
+export type MappedRatingInput = {
+  // The target id of each source id. Use mapResolver of the import map.
+  resolve: Resolve;
+  // The question name choices of the person: source name to target name (questionTargetsOf).
+  questionNames: QuestionTargets;
+  // The insurers of the target scheme.
+  targetInsurers: ReadonlySet<number>;
+  // The names that the post accepts as a question reference in the target set after the import: each question,
+  // column, charge, and modifier name, each risk group modifier name, and the rate names of each target risk group
+  // (RA/BLL/RatingsService.cs:83-119). The check ignores the case, as Core does.
+  targetNames: readonly string[];
+};
+
+export type MappedRatingResult = { ok: true; body: RatingBody } | { ok: false; reasons: string[] };
+
+const ID_KIND_TEXT: Partial<Record<IdKind, string>> = { "risk-group": "risk group" };
+
+// Fixed text from code. Names and ids come from the bundle and the import map.
+export const RATING_IMPORT_TEXT = {
+  noTarget: (idKind: IdKind, sourceId: SourceId) => `The ${ID_KIND_TEXT[idKind] ?? idKind} ${sourceId} of the bundle has no target id, so Assist cannot map the rating.`,
+  slotMismatch: (path: string) => `The rating does not hold the id of the bundle at ${path}, so Assist cannot map the rating.`,
+  unreadable: "The mapped rating does not have the form of a rating.",
+  nameChoice: "A question name choice does not fit the rating, so Assist cannot change the name.",
+  insurer: (insurerId: number) => `Insurer ${insurerId} is not on the target scheme, so SchemeServe refuses the post.`,
+  missingQuestion: (name: string) => `The rating refers to the question ${name}, but the target question set after the import does not have it. So SchemeServe refuses the post.`,
+  colon: (name: string, parameter: string) =>
+    `The parameter ${parameter} of ${name} holds ":". The rating file reader keeps only the part after the first ":" up to the next ":", so a rating file cannot hold this parameter.`,
+  lineBreak: "A name, a parameter, or a value holds a line break. The rating file reader splits the file at each line break, so a rating file cannot hold the rating.",
+} as const;
+
+function blockText(block: RemapBlock): string {
+  return block.why === "no-target" ? RATING_IMPORT_TEXT.noTarget(block.idKind, block.sourceId) : RATING_IMPORT_TEXT.slotMismatch(block.path);
+}
+
+const LINE_BREAK = /[\r\n]/;
+
+// The reasons of the CSV checks. The header of a column is "Name" or "Name:Parameter".
+function csvReasons(body: RatingBody): string[] {
+  const reasons: string[] = [];
+  for (const table of body.tables) {
+    for (const row of table.rows) {
+      for (const item of [...row.conditions, ...row.actions]) {
+        if (item.parameter !== null && item.parameter.includes(":")) reasons.push(RATING_IMPORT_TEXT.colon(item.name, item.parameter));
+        if ([item.name, item.parameter, item.value].some((text) => text !== null && LINE_BREAK.test(text))) reasons.push(RATING_IMPORT_TEXT.lineBreak);
+      }
+    }
+  }
+  return reasons;
+}
+
+// The post body of one rating record for the target, or each reason that blocks it.
+export function mappedRating(record: BundleRecord, input: MappedRatingInput): MappedRatingResult {
+  const remapped = remapRecord(record, input.resolve);
+  if (!remapped.ok) return { ok: false, reasons: [...new Set(remapped.blocked.map(blockText))] };
+  // The body of a rating record has no rating id (ratings.ts). The parser needs one, and the post body does not use it.
+  const read = parseRatingRead({ ...(remapped.body as object), ratingId: 0 });
+  if (read === undefined) return { ok: false, reasons: [RATING_IMPORT_TEXT.unreadable] };
+
+  const targetOf = (name: string) => (Object.hasOwn(input.questionNames, name) ? input.questionNames[name] : undefined);
+  const body = applyRatingChanges(read.body, ratingNameChanges(read.body, targetOf));
+  if (body === undefined) return { ok: false, reasons: [RATING_IMPORT_TEXT.nameChoice] };
+
+  const names = new Set(input.targetNames.map((name) => name.toUpperCase()));
+  const reasons = [
+    ...ratingLimits(read),
+    ...(body.insurerId !== 0 && !input.targetInsurers.has(body.insurerId) ? [RATING_IMPORT_TEXT.insurer(body.insurerId)] : []),
+    ...checkedQuestionNames(body)
+      .filter((name) => !names.has(name.toUpperCase()))
+      .map(RATING_IMPORT_TEXT.missingQuestion),
+    ...csvReasons(body),
+  ];
+  return reasons.length > 0 ? { ok: false, reasons: [...new Set(reasons)] } : { ok: true, body };
+}
