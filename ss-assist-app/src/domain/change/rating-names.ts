@@ -395,7 +395,9 @@ export function ratingContentHash(body: RatingBody): string {
   return contentHash(normal(body));
 }
 
-function caseKey(name: string): string {
+// The key of a name with no case, as the post matches a question reference. The import check of slice 12 uses it too,
+// so that both match the same names.
+export function ratingNameKey(name: string): string {
   return name.toUpperCase();
 }
 
@@ -407,7 +409,7 @@ function caseKey(name: string): string {
 function savedSetNames(set: QuestionSet): Set<string> {
   const names = new Set<string>();
   const add = (name: string | null | undefined) => {
-    if (name) names.add(caseKey(name));
+    if (name) names.add(ratingNameKey(name));
   };
   for (const page of set.questionPages) {
     for (const question of page.questions) {
@@ -435,7 +437,7 @@ export function checkedQuestionNames(body: RatingBody): string[] {
 // Each question reference of the rating that the post refuses, matched with no case.
 function missingQuestions(body: RatingBody, set: QuestionSet): string[] {
   const names = savedSetNames(set);
-  return checkedQuestionNames(body).filter((name) => !names.has(caseKey(name)));
+  return checkedQuestionNames(body).filter((name) => !names.has(ratingNameKey(name)));
 }
 
 // One place of the rating with its address.
@@ -548,8 +550,8 @@ function renameRating(body: RatingBody, before: QuestionSet, systemIds: readonly
 // The old system ids that the set after the changes does not have.
 function goneSystemIds(after: QuestionSet, systemIds: readonly string[]): string[] {
   const index = buildNameIndex(after);
-  const names = new Set([...index.entries, ...index.addedByCore].map((entry) => caseKey(entry.name)));
-  return systemIds.filter((systemId) => !names.has(caseKey(systemId)));
+  const names = new Set([...index.entries, ...index.addedByCore].map((entry) => ratingNameKey(entry.name)));
+  return systemIds.filter((systemId) => !names.has(ratingNameKey(systemId)));
 }
 
 // True when the finder still finds an old system id that the set after the change does not have. A second check after

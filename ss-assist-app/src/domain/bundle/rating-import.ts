@@ -1,4 +1,4 @@
-import { applyRatingChanges, checkedQuestionNames, parseRatingRead, ratingLimits, ratingNameChanges, type RatingBody } from "../change/rating-names";
+import { applyRatingChanges, checkedQuestionNames, parseRatingRead, ratingLimits, ratingNameChanges, ratingNameKey, type RatingBody } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
 import { remapRecord, type RemapBlock, type Resolve } from "./remap";
 import type { BundleRecord, IdKind, SourceId } from "./types";
@@ -13,7 +13,11 @@ import type { BundleRecord, IdKind, SourceId } from "./types";
 //    formula (ratingNameChanges, applyRatingChanges).
 // 3. Each check below blocks the rating with its reason:
 //    - a limit of ratingLimits: the post cannot rebuild the rating exactly.
-//    - an insurer that is not on the target scheme. The post refuses it (Core fact 7). Insurer 0 is any insurer.
+//    - insurer 0, or an insurer that is not on the target scheme. The post refuses both: InsurerId is 1 or more
+//      (RA/Models/Rating.cs:18), and it must be an insurer of the scheme (RA/BLL/RatingsService.cs:68-71, Core fact 7).
+//      Insurer 0 means any insurer in a rule, not in a rating. A main rating has risk group 0 and a real insurer.
+//    - The risk group of another scheme (RA/BLL/RatingsService.cs:74-80) is not checked here. The import map gives a
+//      risk group of the target scheme.
 //    - a question name that the post checks and that the target set does not hold after the import. See Core fact 7.
 //    - a header parameter that holds ":". The engine's reader keeps only the part after the first ":" up to the next ":"
 //      (rating-lookups.ts, ratingCsvItems). So a rating file cannot hold the parameter (Core fact 13).
@@ -44,6 +48,7 @@ export const RATING_IMPORT_TEXT = {
   slotMismatch: (path: string) => `The rating does not hold the id of the bundle at ${path}, so Assist cannot map the rating.`,
   unreadable: "The mapped rating does not have the form of a rating.",
   nameChoice: "A question name choice does not fit the rating, so Assist cannot change the name.",
+  noInsurer: "The rating has insurer 0. SchemeServe needs an insurer of the scheme, so it refuses the post.",
   insurer: (insurerId: number) => `Insurer ${insurerId} is not on the target scheme, so SchemeServe refuses the post.`,
   missingQuestion: (name: string) => `The rating refers to the question ${name}, but the target question set after the import does not have it. So SchemeServe refuses the post.`,
   colon: (name: string, parameter: string) =>
@@ -86,12 +91,13 @@ export function mappedRating(record: BundleRecord, input: MappedRatingInput): Ma
   const body = applyRatingChanges(read.body, ratingNameChanges(read.body, targetOf));
   if (body === undefined) return { ok: false, reasons: [RATING_IMPORT_TEXT.nameChoice] };
 
-  const names = new Set(input.targetNames.map((name) => name.toUpperCase()));
+  const names = new Set(input.targetNames.map(ratingNameKey));
   const reasons = [
     ...ratingLimits(read),
-    ...(body.insurerId !== 0 && !input.targetInsurers.has(body.insurerId) ? [RATING_IMPORT_TEXT.insurer(body.insurerId)] : []),
+    ...(body.insurerId === 0 ? [RATING_IMPORT_TEXT.noInsurer] : input.targetInsurers.has(body.insurerId) ? [] : [RATING_IMPORT_TEXT.insurer(body.insurerId)]),
+    // The risk group of another scheme is not checked here: the import map gives a risk group of the target scheme.
     ...checkedQuestionNames(body)
-      .filter((name) => !names.has(name.toUpperCase()))
+      .filter((name) => !names.has(ratingNameKey(name)))
       .map(RATING_IMPORT_TEXT.missingQuestion),
     ...csvReasons(body),
   ];
