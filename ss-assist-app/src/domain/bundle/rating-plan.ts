@@ -1,0 +1,192 @@
+import { parseRatingRead, type RatingBody } from "../change/rating-names";
+import type { QuestionTargets } from "./question-map";
+import { mappedRating } from "./rating-import";
+import type { Resolve } from "./remap";
+import type { TargetScheme } from "./target-scheme";
+import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
+
+// The ratings of the import plan, slice 12 Task 5. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 5. Spec:
+// docs/specs/doing/slice-12-ratings.md, "Part A, Import plan", steps 1 to 6 and 8. Pure functions. No request, no write.
+//
+// planRatings gives each kept rating of the plan with its target ids, its marks, its group, and its mapping:
+// - mapped: each id has a target id now, and the plan knows the target names. The body is the post body of mappedRating.
+// - pending: the import creates an id that the rating needs, such as the scheme, an insurer, a lookup, or a risk group
+//   that Publish creates. Or the plan does not know the target names or the insurers of the target scheme. The rules
+//   step does the same: it maps each id at run time, after the step that creates it. The run maps the rating again.
+// - blocked: a check of mappedRating fails, with each reason.
+// A pending rating still gets each check that needs no target id. A placeholder id stands in for each id that the
+// import creates. A placeholder is 2^31 or more, so it is never a SchemeServe id, which is an int. The body of a pending
+// rating is not kept, so no placeholder leaves this module.
+// The group of a rating is its target scheme, insurer, and risk group. A post deletes the newest live rating of its group
+// (Core facts 4 and 5), so a group with more than one rating needs a mark.
+
+// The target of an id: the target id, the label of the item that the import creates, or no target.
+export type RatingTarget = { id: number } | { pending: string } | { missing: true };
+
+export type RatingMapping = { state: "mapped"; body: RatingBody } | { state: "pending"; waitsFor: string[] } | { state: "blocked"; reasons: string[] };
+
+export type PlannedRating = {
+  // The unit key of the plan (planUnitKey) and the label of the unit.
+  key: string;
+  label: string;
+  sourceId: SourceId;
+  insurer: RatingTarget;
+  // Risk group 0 is the main rating.
+  riskGroup: RatingTarget;
+  recordType: string;
+  effectiveFromDate?: string;
+  effectiveToDate?: string;
+  tables: number;
+  rows: number;
+  expired: boolean;
+  // The same text for each rating with the same target scheme, insurer, and risk group.
+  group: string;
+  // The count of the kept ratings of the group.
+  groupSize: number;
+  mapping: RatingMapping;
+};
+
+export type RatingPlanInput = {
+  // The kept ratings of the plan, in plan order.
+  records: readonly { key: string; label: string; record: BundleRecord }[];
+  // The manifest entries of the ratings.
+  entries: readonly ManifestRating[];
+  // The target id of each id that has one before the run: from the import map, then from a matched mapping.
+  resolve: Resolve;
+  // The label of an item that the import creates, for an id with no target id before the run. Undefined otherwise.
+  pending: (idKind: IdKind, sourceId: SourceId) => string | undefined;
+  // The insurers of the target scheme. Undefined when the plan does not know them.
+  targetInsurers?: ReadonlySet<number>;
+  // The names that the post accepts in the target set after the import, as for MappedRatingInput. Undefined when the
+  // plan does not know them before the run.
+  targetNames?: readonly string[];
+  questionNames: QuestionTargets;
+};
+
+// Fixed text from code: what a pending rating waits for, apart from the items that the import creates.
+export const RATING_PLAN_TEXT = {
+  names: "The question names of the target set after the import",
+  insurers: "The insurers of the target scheme",
+} as const;
+
+// Publish makes these rates for each risk group id (spec, Core fact 18). The post accepts them as a question reference.
+const RATE_PREFIXES = ["Basic", "Net", "Commission", "CommissionFromInsurer"] as const;
+
+export function rateNames(riskGroupIds: readonly number[]): string[] {
+  return riskGroupIds.flatMap((id) => RATE_PREFIXES.map((prefix) => `${prefix}_${id}`));
+}
+
+// The target insurers and names of the import mode:
+// - existing: the scheme that Assist read, or undefined when it has not read it. The post checks the names against the
+//   last saved set (spec, Core fact 7), so the names are the form names of the saved set and the rate names of each
+//   target risk group. The charge and modifier names are not in the read of the target, so a rating that names one blocks
+//   until the read gives them.
+// - later: the insurers of the scheme that an earlier run created, when the plan read them. The plan does not know the
+//   names of that set.
+// - insurers: a new scheme, with the target ids of its insurers. The scheme does not exist before the run.
+export function ratingTargets(mode: { existing: TargetScheme | undefined } | { later: readonly number[] | undefined } | { insurers: ReadonlySet<number> }): Pick<RatingPlanInput, "targetInsurers" | "targetNames"> {
+  if ("insurers" in mode) return { targetInsurers: mode.insurers };
+  if ("later" in mode) return mode.later ? { targetInsurers: new Set(mode.later) } : {};
+  const scheme = mode.existing;
+  if (!scheme) return {};
+  return { targetInsurers: new Set(scheme.insurers), targetNames: [...(scheme.saved ?? []), ...rateNames(scheme.riskGroups.map(({ id }) => id))] };
+}
+
+const PLACEHOLDER_FROM = 2 ** 31;
+
+function idKey(idKind: IdKind, sourceId: SourceId): string {
+  return JSON.stringify([idKind, typeof sourceId, sourceId]);
+}
+
+type Size = Pick<PlannedRating, "recordType" | "effectiveFromDate" | "effectiveToDate" | "tables" | "rows" | "expired">;
+
+function datesOf(dated: { effectiveFromDate?: string; effectiveToDate?: string }): Pick<Size, "effectiveFromDate" | "effectiveToDate"> {
+  return {
+    ...(dated.effectiveFromDate === undefined ? {} : { effectiveFromDate: dated.effectiveFromDate }),
+    ...(dated.effectiveToDate === undefined ? {} : { effectiveToDate: dated.effectiveToDate }),
+  };
+}
+
+// The marks and the size of a rating, from its manifest entry. checkBundle makes sure that each rating unit has one.
+// Without one, they come from the body, with no expired mark.
+function sizeOf(record: BundleRecord, entry: ManifestRating | undefined): Size {
+  if (entry) return { recordType: entry.recordType, ...datesOf(entry), tables: entry.tables, rows: entry.rows, expired: entry.expired };
+  const body = parseRatingRead({ ...(record.body as object), ratingId: 0 })?.body;
+  if (body === undefined) return { recordType: "", tables: 0, rows: 0, expired: false };
+  return { recordType: body.recordType, ...datesOf(body), tables: body.tables.length, rows: body.tables.reduce((sum, table) => sum + table.rows.length, 0), expired: false };
+}
+
+export function planRatings(input: RatingPlanInput): PlannedRating[] {
+  const placeholders = new Map<string, number>();
+  const placeholderOf = (idKind: IdKind, sourceId: SourceId): number => {
+    const key = idKey(idKind, sourceId);
+    const found = placeholders.get(key);
+    if (found !== undefined) return found;
+    const next = PLACEHOLDER_FROM + placeholders.size;
+    placeholders.set(key, next);
+    return next;
+  };
+
+  // The target of the id at a path that holds the whole id. A path with no slot holds 0: the main risk group, or no
+  // insurer.
+  const targetAt = (record: BundleRecord, path: string): { target: RatingTarget; part: string } => {
+    const slot = record.sourceIds.find((item) => item.path === path && item.match === undefined);
+    if (!slot) return { target: { id: 0 }, part: "0" };
+    const id = input.resolve(slot.idKind, slot.sourceId);
+    if (id !== undefined) return { target: { id }, part: String(id) };
+    const label = input.pending(slot.idKind, slot.sourceId);
+    const part = `${label === undefined ? "none" : "new"}:${idKey(slot.idKind, slot.sourceId)}`;
+    return { target: label === undefined ? { missing: true } : { pending: label }, part };
+  };
+
+  const mappingOf = (record: BundleRecord, insurer: RatingTarget): RatingMapping => {
+    const waitsFor: string[] = [];
+    const insurers = new Set(input.targetInsurers ?? []);
+    const names = input.targetNames === undefined ? undefined : [...input.targetNames];
+    const resolve: Resolve = (idKind, sourceId) => {
+      const id = input.resolve(idKind, sourceId);
+      if (id !== undefined) return id;
+      const label = input.pending(idKind, sourceId);
+      if (label === undefined) return undefined;
+      if (!waitsFor.includes(label)) waitsFor.push(label);
+      return placeholderOf(idKind, sourceId);
+    };
+    // Each placeholder insurer is on the target scheme, and each placeholder risk group has its rate names.
+    for (const slot of record.sourceIds) {
+      if (input.resolve(slot.idKind, slot.sourceId) !== undefined) continue;
+      const id = resolve(slot.idKind, slot.sourceId);
+      if (id === undefined) continue;
+      if (slot.idKind === "insurer") insurers.add(id);
+      if (slot.idKind === "risk-group") names?.push(...rateNames([id]));
+    }
+    if (names === undefined) waitsFor.push(RATING_PLAN_TEXT.names);
+    if (input.targetInsurers === undefined) {
+      waitsFor.push(RATING_PLAN_TEXT.insurers);
+      if ("id" in insurer) insurers.add(insurer.id);
+    }
+    const result = mappedRating(record, { resolve, questionNames: input.questionNames, targetInsurers: insurers, ...(names ? { targetNames: names } : {}) });
+    if (!result.ok) return { state: "blocked", reasons: result.reasons };
+    return waitsFor.length > 0 ? { state: "pending", waitsFor } : { state: "mapped", body: result.body };
+  };
+
+  const planned = input.records.map(({ key, label, record }) => {
+    const scheme = targetAt(record, "schemeId");
+    const insurer = targetAt(record, "insurerId");
+    const riskGroup = targetAt(record, "riskGroupId");
+    const entry = input.entries.find((item) => item.sourceId === record.unit.sourceId);
+    return {
+      key,
+      label,
+      sourceId: record.unit.sourceId,
+      insurer: insurer.target,
+      riskGroup: riskGroup.target,
+      ...sizeOf(record, entry),
+      group: JSON.stringify([scheme.part, insurer.part, riskGroup.part]),
+      groupSize: 0,
+      mapping: mappingOf(record, insurer.target),
+    };
+  });
+  const sizes = new Map<string, number>();
+  for (const { group } of planned) sizes.set(group, (sizes.get(group) ?? 0) + 1);
+  return planned.map((rating) => ({ ...rating, groupSize: sizes.get(rating.group) ?? 1 }));
+}

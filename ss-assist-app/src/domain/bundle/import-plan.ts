@@ -14,6 +14,7 @@ import { mapResolver } from "./remap";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
+import { planRatings, ratingTargets, type PlannedRating } from "./rating-plan";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
@@ -81,7 +82,7 @@ export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], l
 // Core's check of the scheme name: [Required][MaxLength(64)] (SchemesApi/Models/Schemes/Scheme.cs:62-63).
 export const SCHEME_NAME_MAX = 64;
 
-export type ImportStepKind = "insurers" | "scheme" | "empty-lookups" | "lookups" | "endorsements" | "endorsement-updates" | "templates" | "question-set" | "publish" | "rules";
+export type ImportStepKind = "insurers" | "scheme" | "empty-lookups" | "lookups" | "endorsements" | "endorsement-updates" | "templates" | "question-set" | "publish" | "rules" | "ratings";
 
 // A source id that a step needs, with its mapping. `open` is true when it has no mapping that the import can use.
 export type NeededId = {
@@ -189,6 +190,9 @@ export type ImportPlan = {
   questions?: { rows: QuestionNameRow[]; map: Record<string, string>; cleared?: string[] };
   // Slice 10 Task 9: each kept held endorsement that maps to an endorsement of the existing target scheme.
   endorsementMatches?: EndorsementMatch[];
+  // Slice 12 Task 5: each kept rating, with its targets, its group, and its mapping (rating-plan.ts). Absent when the
+  // loaded batches hold no rating.
+  ratings?: PlannedRating[];
 };
 
 export type TemplateTypeOffer = { key: string; name: string; from: string; to: string; set: boolean };
@@ -419,7 +423,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       if (isOwnSlot(record, slot.idKind, slot.sourceId)) continue;
       const mapping = mappingKey(slot.idKind, slot.sourceId);
       need(mapping);
-      if (slot.idKind === "risk-group" && slot.match !== undefined) {
+      // Slice 12 Task 5: the risk group of a rating counts too. The post needs its target id, which Publish gives.
+      if (slot.idKind === "risk-group" && (slot.match !== undefined || record.unit.kind === "rating")) {
         unit.riskGroupText ??= [];
         if (!unit.riskGroupText.includes(mapping)) unit.riskGroupText.push(mapping);
       }
@@ -548,6 +553,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     ["templates", ["template"]],
     ["question-set", ["question-set", "page"]],
     ["rules", ["rule"]],
+    // Slice 12 Task 5: after Publish, which gives the risk group ids (spec, Core fact 14).
+    ["ratings", ["rating"]],
   ];
   for (const [kind, unitKinds] of stepKinds) {
     // An import into an existing scheme has no question-set step and no Publish (slice 10 Task 4).
@@ -628,6 +635,12 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   // Slice 10 Task 16: the choices that the import map saved for this scheme apply, unless the person changed them.
   const earlierQuestions = existing?.read ? savedQuestionNames(ownMap, existing.schemeId) : {};
   const questionTargets = existing?.read && targetScheme ? questionTargetsOf(chosenQuestionNames(edits.questionNames, earlierQuestions), targetScheme.published) : {};
+  const knownTarget = (idKind: IdKind, sourceId: SourceId): number | undefined => {
+    const found = mapResolver(ownMap ?? emptyImportMap(manifest.bundleId, environment))(idKind, sourceId);
+    if (found !== undefined) return found;
+    const mapping = byKey.get(mappingKey(idKind, sourceId));
+    return mapping?.state === "matched" ? mapping.target?.id : undefined;
+  };
   const ruleMatch =
     existing?.read && targetScheme
       ? planRuleMatch({
@@ -636,12 +649,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           labelOf: unitLabel,
           inMap: (record) => inMap(mappingKey("rule", record.unit.sourceId)) !== undefined,
           leftOut: (key) => leftUnits.has(key),
-          resolve: (idKind, sourceId) => {
-            const found = mapResolver(ownMap ?? emptyImportMap(manifest.bundleId, environment))(idKind, sourceId);
-            if (found !== undefined) return found;
-            const mapping = byKey.get(mappingKey(idKind, sourceId));
-            return mapping?.state === "matched" ? mapping.target?.id : undefined;
-          },
+          resolve: knownTarget,
           schemeId: existing.schemeId,
           questions: questionTargets,
           targets: targetScheme.rules,
@@ -869,8 +877,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       for (const key of unit.units) for (const step of units.get(key)?.steps ?? []) if (step !== index) depends.add(step + 1);
       // A later part of a split lookup needs the earlier parts.
       for (const step of unit.steps) if (step < index) depends.add(step + 1);
-      // A rule that names a held risk group by id waits for Publish, which gives the id (Task 11).
-      if (unit.kind === "rule" && publishIndex >= 0 && heldRiskGroupText(unit).length > 0) depends.add(publishIndex + 1);
+      // A rule or a rating that names a held risk group by id waits for Publish, which gives the id (Task 11).
+      if ((unit.kind === "rule" || unit.kind === "rating") && publishIndex >= 0 && heldRiskGroupText(unit).length > 0) depends.add(publishIndex + 1);
     }
     if (draft.kind === "publish" && qsIndex >= 0) depends.add(qsIndex + 1);
     let leftOut: ImportStep["leftOut"];
@@ -996,6 +1004,10 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       case "publish":
         step.title = "Publish the saved question set";
         step.after = { published: true };
+        break;
+      case "ratings":
+        step.title = `Move ${plural(step.count, "rating", "ratings")}${from}`;
+        step.after = { ratings: step.count };
         break;
       case "rules":
         step.title = `Create ${plural(step.count, "rule", "rules")}${from}`;
@@ -1179,6 +1191,27 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     });
   }
 
+  // Slice 12 Task 5: the kept ratings (rating-plan.ts). An item that a kept unit of this plan creates gets its target id
+  // only at run time.
+  const ratingRecords = records.filter(({ unit }) => unit.kind === "rating");
+  const ratings =
+    ratingRecords.length > 0
+      ? planRatings({
+          records: ratingRecords.filter((record) => !left.has(planUnitKey(record.unit))).map((record) => ({ key: planUnitKey(record.unit), label: unitLabel(record), record })),
+          entries: manifest.ratings ?? [],
+          resolve: knownTarget,
+          pending: (idKind, sourceId) => {
+            // In an existing scheme, an insurer that the import creates never joins the scheme (R12), so it is no target.
+            if (existing && idKind === "insurer") return undefined;
+            const mapping = byKey.get(mappingKey(idKind, sourceId));
+            const creator = mapping ? creatorOf(mapping) : undefined;
+            return mapping && creator !== undefined && units.has(creator) ? mappingLabel(mapping) : undefined;
+          },
+          ...ratingTargets(existing ? { existing: existing.read ? targetScheme : undefined } : later ? { later: schemeInsurers } : { insurers: targetIds }),
+          questionNames: questionTargets,
+        })
+      : undefined;
+
   const issues: Issue[] = [];
   if (map && !mapOfBundle) issues.push({ id: "import:other-map", title: "Import map of another bundle", reason: PLAN_TEXT.otherMap, blocking: true });
   if (schemeEntry && schemeNotCreated) issues.push({ id: "import:map-scheme", title: "The scheme of the import map", reason: PLAN_TEXT.mapScheme(schemeEntry.targetId), blocking: true });
@@ -1220,6 +1253,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     templateIds: templateIds.map(({ result }) => result),
     ...(questions ? { questions: { rows: questions.rows, map: questionTargets, cleared: clearedQuestionNames(edits.questionNames) } } : {}),
     ...(endorsementMatches.length > 0 ? { endorsementMatches: endorsementMatches.filter(({ key }) => !left.has(key)) } : {}),
+    ...(ratings ? { ratings } : {}),
     ...(ruleMatch ? { ruleMatch: { rows: ruleMatch.rows, unverified: ruleMatch.unverified, targetRuleIds: ruleMatch.targetRuleIds, priorities: ruleMatch.priorities, setByYou: ruleMatch.setByYou } } : {}),
   };
 }
@@ -1337,6 +1371,7 @@ export const IMPORT_OPERATION: Readonly<Record<ImportStepKind, Step["operation"]
   "question-set": "question-set.save",
   publish: "question-set.publish",
   rules: "create",
+  ratings: "create",
 };
 
 // The plan as a proposal of the loop. Each step names its count in its target and its dependencies. No step runs in

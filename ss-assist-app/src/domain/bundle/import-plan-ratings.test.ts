@@ -42,7 +42,9 @@ function rawRating(ratingId: number, insurerId: number, riskGroupId: number, rec
 // A main rating: risk group 0 and no risk group token.
 const MAIN_TABLES = [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Town", "A", 0)], actions: [item("SetValue", "Zone", "2", 1)] }] }];
 
-function recordOf(raw: Json): { record: BundleRecord; entry: ManifestRating } {
+type Rating = { record: BundleRecord; entry: ManifestRating };
+
+function recordOf(raw: Json): Rating {
   const result = ratingRecord(raw, new Set([11]), EXPORT_DATE);
   if (!result.ok) throw new Error("expected a rating record");
   return result;
@@ -58,7 +60,7 @@ const ALL = [R1, R2, R3, R4];
 
 const key = (id: number) => planUnitKey({ kind: "rating", sourceId: id });
 
-function bundleWith(ratings: readonly { record: BundleRecord; entry: ManifestRating }[]): { manifest: Manifest; records: BundleRecord[] } {
+function bundleWith(ratings: readonly Rating[]): { manifest: Manifest; records: BundleRecord[] } {
   return {
     manifest: {
       ...MANIFEST,
@@ -82,7 +84,7 @@ const RESOLVE: Choices = (keyOf) => [
 
 // The plan of the fixture with the ratings. With a target scheme, the plan imports into that existing scheme, and the
 // mapping review has its risk groups.
-function planOf(ratings = ALL, edits: Partial<ImportEdits> = {}, choices: Choices = RESOLVE, scheme?: TargetScheme): ImportPlan {
+function planOf(ratings: readonly Rating[] = ALL, edits: Partial<ImportEdits> = {}, choices: Choices = RESOLVE, scheme?: TargetScheme): ImportPlan {
   const { manifest, records } = bundleWith(ratings);
   const target = scheme ? { ...TARGET, riskGroups: riskGroupItems(scheme) } : TARGET;
   const mappings = buildMappings(manifest, records, target);
@@ -103,7 +105,7 @@ function planOf(ratings = ALL, edits: Partial<ImportEdits> = {}, choices: Choice
   });
 }
 
-const newPlan = (ratings = ALL, edits: Partial<ImportEdits> = {}, choices: Choices = RESOLVE) => planOf(ratings, edits, choices);
+const newPlan = (ratings: readonly Rating[] = ALL, edits: Partial<ImportEdits> = {}, choices: Choices = RESOLVE) => planOf(ratings, edits, choices);
 
 const ratingsStep = (plan: ImportPlan) => plan.steps.find(({ kind }) => kind === "ratings");
 const publishStep = (plan: ImportPlan) => plan.steps.find(({ kind }) => kind === "publish");
@@ -209,7 +211,7 @@ describe("buildImportPlan: the ratings step", () => {
 });
 
 describe("buildImportPlan: the ratings step of an existing scheme", () => {
-  const existing = (ratings: readonly { record: BundleRecord; entry: ManifestRating }[], choices: Choices = () => []) => planOf(ratings, {}, choices, TARGET_SCHEME);
+  const existing = (ratings: readonly Rating[], choices: Choices = () => []) => planOf(ratings, {}, choices, TARGET_SCHEME);
 
   it("gives the mapped body with the target ids, and no Publish", () => {
     const plan = existing([R1]);
@@ -237,6 +239,12 @@ describe("buildImportPlan: the ratings step of an existing scheme", () => {
   it("blocks a rating whose insurer is not on the target scheme", () => {
     const plan = existing([R4], (keyOf) => [[keyOf("insurer", 9), { kind: "use", target: { id: 50 + OFFSET, name: "Other Re" } }]]);
     expect(planned(plan, 6104)?.mapping).toEqual({ state: "blocked", reasons: [RATING_IMPORT_TEXT.insurer(50 + OFFSET)] });
+  });
+
+  it("blocks a rating whose insurer the import creates, because a created insurer never joins an existing scheme", () => {
+    // Endorsement 22 is under insurer 9, so the plan creates insurer 9 for it (slice 10, R12).
+    const plan = existing([R4], (keyOf) => [[keyOf("insurer", 9), { kind: "create" }]]);
+    expect(planned(plan, 6104)?.mapping).toEqual({ state: "blocked", reasons: [RATING_IMPORT_TEXT.noTarget("insurer", 9)] });
   });
 
   it("keeps the mapping pending when the import creates a lookup that the rating names", () => {

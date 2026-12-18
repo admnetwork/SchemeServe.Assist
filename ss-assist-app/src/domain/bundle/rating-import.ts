@@ -35,7 +35,9 @@ export type MappedRatingInput = {
   // The names that the post accepts as a question reference in the target set after the import: each question,
   // column, charge, and modifier name, each risk group modifier name, and the rate names of each target risk group
   // (RA/BLL/RatingsService.cs:83-119). The check ignores the case, as Core does.
-  targetNames: readonly string[];
+  // Slice 12 Task 5: undefined when the import plan does not know the names before the run. The name check then does
+  // not run, and the plan keeps the rating pending.
+  targetNames?: readonly string[];
 };
 
 export type MappedRatingResult = { ok: true; body: RatingBody } | { ok: false; reasons: string[] };
@@ -91,13 +93,13 @@ export function mappedRating(record: BundleRecord, input: MappedRatingInput): Ma
   const body = applyRatingChanges(read.body, ratingNameChanges(read.body, targetOf));
   if (body === undefined) return { ok: false, reasons: [RATING_IMPORT_TEXT.nameChoice] };
 
-  const names = new Set(input.targetNames.map(ratingNameKey));
+  const names = input.targetNames === undefined ? undefined : new Set(input.targetNames.map(ratingNameKey));
   const reasons = [
     ...ratingLimits(read),
     ...(body.insurerId === 0 ? [RATING_IMPORT_TEXT.noInsurer] : input.targetInsurers.has(body.insurerId) ? [] : [RATING_IMPORT_TEXT.insurer(body.insurerId)]),
     // The risk group of another scheme is not checked here: the import map gives a risk group of the target scheme.
-    ...checkedQuestionNames(body)
-      .filter((name) => !names.has(ratingNameKey(name)))
+    ...(names === undefined ? [] : checkedQuestionNames(body))
+      .filter((name) => !names?.has(ratingNameKey(name)))
       .map(RATING_IMPORT_TEXT.missingQuestion),
     ...csvReasons(body),
   ];
