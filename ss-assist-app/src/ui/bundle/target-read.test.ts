@@ -185,13 +185,19 @@ describe("readTargetScheme", () => {
     ["another account owns the scheme", record({ masterAccountId: 8, isSharedScheme: false }), ACCOUNT, TARGET_TEXT.otherAccount(SCHEME)],
     ["the record has no owner account", record({}), ACCOUNT, TARGET_TEXT.otherAccount(SCHEME)],
     ["the session has no account", record({ masterAccountId: ACCOUNT }), undefined, TARGET_TEXT.otherAccount(SCHEME)],
-    ["the scheme is shared", record({ masterAccountId: ACCOUNT, isSharedScheme: true }), ACCOUNT, TARGET_TEXT.sharedScheme(SCHEME)],
-    ["the scheme is shared to an account", record({ masterAccountId: ACCOUNT, sharedToMasterAccountId: 9 }), ACCOUNT, TARGET_TEXT.sharedScheme(SCHEME)],
+    ["the account of the session receives a share of the scheme", record({ masterAccountId: 8, isSharedScheme: true, sharedToMasterAccountId: ACCOUNT }), ACCOUNT, TARGET_TEXT.otherAccount(SCHEME)],
   ])("marks the ratings unread and reads no rating when %s", async (_case, scheme, accountId, reason) => {
     const { api, fake } = core({ scheme });
     const read = await readWith(api, SCHEME, accountId);
     if (!read.ok) throw new Error(read.reason);
     expect(read.target.ratings).toEqual({ ok: false, reason });
     expect(fake.calls.some(({ url }) => new URL(url).pathname.startsWith("/ratings"))).toBe(false);
+  });
+
+  it("reads the live ratings of a scheme that the account of the session owns and shares out", async () => {
+    const { api } = core({ scheme: record({ masterAccountId: ACCOUNT, isSharedScheme: true, sharedToMasterAccountId: 9 }) });
+    const read = await readWith(api, SCHEME, ACCOUNT);
+    if (!read.ok) throw new Error(read.reason);
+    expect(read.target.ratings).toMatchObject({ ok: true });
   });
 });

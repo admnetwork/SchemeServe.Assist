@@ -107,7 +107,7 @@ describe("targetMode", () => {
 
 describe("the parse of the target reads", () => {
   it("reads the name and the insurers of the scheme record, and refuses a record without them", () => {
-    expect(schemeRecordOf({ schemeId: SCHEME_ID, name: "Synth Home Dev", insurers: [1007, 1050] }, SCHEME_ID)).toEqual({ name: "Synth Home Dev", insurers: [1007, 1050], masterAccountId: null, shared: false });
+    expect(schemeRecordOf({ schemeId: SCHEME_ID, name: "Synth Home Dev", insurers: [1007, 1050] }, SCHEME_ID)).toEqual({ name: "Synth Home Dev", insurers: [1007, 1050], masterAccountId: null, sharedToMasterAccountId: null });
     expect(schemeRecordOf({ schemeId: SCHEME_ID, name: "Synth Home Dev" }, SCHEME_ID)).toBeUndefined();
     expect(schemeRecordOf({ schemeId: SCHEME_ID, name: 3, insurers: [] }, SCHEME_ID)).toBeUndefined();
   });
@@ -204,22 +204,27 @@ describe("ratingsAccountReason", () => {
     return read;
   };
 
-  it("keeps the owner account and the share marks of the scheme record", () => {
-    expect(record({ masterAccountId: 7, isSharedScheme: true, sharedToMasterAccountId: 9 })).toMatchObject({ masterAccountId: 7, shared: true });
-    expect(record({ masterAccountId: 7, isSharedScheme: false, sharedToMasterAccountId: null })).toMatchObject({ masterAccountId: 7, shared: false });
-    expect(record({ masterAccountId: 7, sharedToMasterAccountId: 9 })).toMatchObject({ shared: true });
+  it("keeps the owner account and the account that the scheme is shared to", () => {
+    expect(record({ masterAccountId: 7, isSharedScheme: true, sharedToMasterAccountId: 9 })).toMatchObject({ masterAccountId: 7, sharedToMasterAccountId: 9 });
+    expect(record({ masterAccountId: 7, isSharedScheme: false, sharedToMasterAccountId: null })).toMatchObject({ masterAccountId: 7, sharedToMasterAccountId: null });
   });
 
-  it("gives no reason when the account of the user owns the scheme and the scheme is not shared", () => {
+  it("gives no reason when the account of the user owns the scheme", () => {
     expect(ratingsAccountReason(record({ masterAccountId: 7, isSharedScheme: false }), 7, SCHEME_ID)).toBeUndefined();
+  });
+
+  // Review R1: IsSharedScheme is a column of the scheme (SchemesApi/DAL/SchemesDb.cs:179, :230), so the owner of a
+  // scheme that it shares out sees it true. The ratings list of the owner is complete (RatingsApi/DAL/RatingsDb.cs:92).
+  it("gives no reason to the owner of a scheme that it shares out", () => {
+    expect(ratingsAccountReason(record({ masterAccountId: 7, isSharedScheme: true, sharedToMasterAccountId: 9 }), 7, SCHEME_ID)).toBeUndefined();
   });
 
   it.each([
     ["another account owns the scheme", { masterAccountId: 8 }, 7, TARGET_TEXT.otherAccount(SCHEME_ID)],
+    ["the account of the user receives a share of the scheme", { masterAccountId: 8, isSharedScheme: true, sharedToMasterAccountId: 7 }, 7, TARGET_TEXT.otherAccount(SCHEME_ID)],
     ["the record has no owner account", {}, 7, TARGET_TEXT.otherAccount(SCHEME_ID)],
     ["the session has no account", { masterAccountId: 7 }, undefined, TARGET_TEXT.otherAccount(SCHEME_ID)],
-    ["the scheme is shared", { masterAccountId: 7, isSharedScheme: true }, 7, TARGET_TEXT.sharedScheme(SCHEME_ID)],
-    ["the scheme is shared to an account", { masterAccountId: 7, sharedToMasterAccountId: 9 }, 7, TARGET_TEXT.sharedScheme(SCHEME_ID)],
+    ["the scheme is shared to the account of the user", { masterAccountId: 7, sharedToMasterAccountId: 7 }, 7, TARGET_TEXT.sharedScheme(SCHEME_ID)],
   ])("gives a reason when %s", (_case, fields, accountId, reason) => {
     expect(ratingsAccountReason(record(fields), accountId, SCHEME_ID)).toBe(reason);
   });
