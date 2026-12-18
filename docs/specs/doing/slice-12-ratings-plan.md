@@ -130,6 +130,8 @@ Status: done. `mappedRating` in `rating-import.ts` takes `resolve` from `mapReso
 **Files likely touched:** `src/domain/bundle/rating-plan.ts` (new), `src/domain/bundle/import-plan.ts`, `src/domain/bundle/import-choices.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. `rating-plan.ts` gives `planRatings`. Each rating is `mapped` (with its body), `pending` (with what it waits for), or `blocked` (with reasons). A target id that exists only after the import keeps a rating pending. The checks run with a temporary id, but no body and no reason keeps it. A new insurer in an existing scheme blocks the rating with its own reason, because a new insurer does not join an existing scheme (R12). The step runner gives `not run` for the ratings step until Tasks 9 and 10. Only an existing scheme that Assist read gives the target names, and that read has no charge or modifier names. Task 6 must add them.
+
 #### Task 6: The target ratings of an existing scheme
 
 **Description:** In existing mode, read the live ratings of the target scheme with `listRatingIds` and `getRating`. For each mapped rating, find the newest live target rating of the same scheme, insurer, and risk group. That is the rating that a post would replace (Core fact 4). The plan shows it. A failed read of the target ratings is a warning, not a block, because Phase 3 makes no write. See the spec, "Part A, Import plan", step 7.

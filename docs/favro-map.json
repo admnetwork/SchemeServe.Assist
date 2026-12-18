@@ -1312,7 +1312,7 @@
  },
  "task:slice-12-ratings-plan.md#5": {
   "cardId": "8c2a57b6fa9e76adad001687",
-  "column": null,
+  "column": "done",
   "deps": [
    "task:slice-12-ratings-plan.md#4"
   ],
