@@ -1,0 +1,249 @@
+import { describe, expect, it } from "vitest";
+import type { RatingBody, RatingItemBody, RatingRowBody } from "../change/rating-names";
+import { RATING_IMPORT_TEXT } from "./rating-import";
+import { RATING_CSV_TEXT, ratingCsv, ratingFileList, ratingFileListCsv, ratingFileName } from "./rating-csv";
+import { ratingCsvItems, type RatingItem } from "./rating-lookups";
+
+// The rating file builder, slice 12 Task 8. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 8. Spec:
+// docs/specs/doing/slice-12-ratings.md, "Part A, Interim: mapped CSV files", steps 2 to 5 and 7.
+// Each rating is a synthetic mapped body. No value comes from inputs/ or from a real rating.
+
+function item(name: string, parameter: string | null, value: string | null, columnIndex: number): RatingItemBody {
+  return { name, parameter, value, columnIndex };
+}
+
+function row(conditions: RatingItemBody[], actions: RatingItemBody[]): RatingRowBody {
+  return { conditions, actions };
+}
+
+function body(fields: Partial<RatingBody> = {}): RatingBody {
+  return {
+    schemeId: 2101,
+    insurerId: 10005,
+    riskGroupId: 19501,
+    recordType: "First Premium",
+    effectiveFromDate: "2026-01-01T00:00:00",
+    effectiveToDate: "2026-12-31T00:00:00",
+    tables: [
+      {
+        rows: [
+          row([item("Answer", "Years", "1-5", 0)], [item("SetRate", "Basic_19501", "1.5", 1), item("SetValue", "Total", "[Years] * 2", 2)]),
+          row([item("Answer", "Years", "6-10", 0)], [item("SetRate", "Basic_19501", "2.5", 1), item("SetValue", "Total", "[Years] * 3", 2)]),
+        ],
+      },
+      {
+        rows: [row([item("Answer", "Area", "North", 0)], [item("Refer", null, "Area check", 1)])],
+      },
+    ],
+    ...fields,
+  };
+}
+
+// The items of a body as the file gives them: each row by column index, the tables in order.
+function itemsOf(rating: RatingBody): RatingItem[] {
+  return rating.tables.flatMap((table) =>
+    table.rows.flatMap((value) =>
+      [...value.conditions, ...value.actions]
+        .sort((a, b) => a.columnIndex - b.columnIndex)
+        .map(({ name, parameter, value: cell }) => ({ name, parameter, value: cell })),
+    ),
+  );
+}
+
+function csvOf(rating: RatingBody): string {
+  const result = ratingCsv(rating);
+  if (!result.ok) throw new Error(`expected a file: ${result.reasons.join(" ")}`);
+  return result.csv;
+}
+
+describe("ratingCsv", () => {
+  it("builds the form of Core's file: a quoted header per table and a line of 80 # between the tables", () => {
+    const hashes = "#".repeat(80);
+    expect(csvOf(body())).toBe(
+      [
+        '"Answer:Years","SetRate:Basic_19501","SetValue:Total"',
+        '"1-5","1.5","[Years] * 2"',
+        '"6-10","2.5","[Years] * 3"',
+        hashes,
+        '"Answer:Area","Refer"',
+        '"North","Area check"',
+        "",
+      ].join("\r\n"),
+    );
+  });
+
+  it("reads back with the engine's reader to the items of the mapped rating, in order", () => {
+    const rating = body();
+    expect(ratingCsvItems(csvOf(rating))).toEqual(itemsOf(rating));
+  });
+
+  it("writes each row by column index, not by the order of the conditions and the actions", () => {
+    const rating = body({
+      tables: [{ rows: [row([item("Answer", "Area", "North", 1)], [item("SetRate", "Basic_19501", "1", 2), item("Refer", null, "Check", 0)])] }],
+    });
+    const csv = csvOf(rating);
+    expect(csv.split("\r\n")[0]).toBe('"Refer","Answer:Area","SetRate:Basic_19501"');
+    expect(ratingCsvItems(csv)).toEqual(itemsOf(rating));
+  });
+
+  it("keeps a comma, a double quote, a pound sign, and a leading space in a value", () => {
+    const values = ["1,000", 'Say "yes"', "£250", " lead", '"', "a,\"b\",c"];
+    const rating = body({
+      tables: [{ rows: values.map((value) => row([item("Answer", "Area", "North", 0)], [item("Refer", null, value, 1)])) }],
+    });
+    const csv = csvOf(rating);
+    expect(csv).toContain('"Say ""yes"""');
+    expect(csv).toContain("£250");
+    expect(ratingCsvItems(csv)).toEqual(itemsOf(rating));
+  });
+
+  it("doubles a double quote in a header name or parameter", () => {
+    const rating = body({ tables: [{ rows: [row([item("Answer", 'Q"1', "x", 0)], [])] }] });
+    const csv = csvOf(rating);
+    expect(csv.split("\r\n")[0]).toBe('"Answer:Q""1"');
+    expect(ratingCsvItems(csv)).toEqual(itemsOf(rating));
+  });
+
+  it("writes an empty parameter as a header with no parameter, as Core does", () => {
+    const csv = csvOf(body({ tables: [{ rows: [row([item("Answer", "Area", "North", 0)], [item("Refer", "", "Check", 1)])] }] }));
+    expect(csv.split("\r\n")[0]).toBe('"Answer:Area","Refer"');
+  });
+
+  it("refuses a row that does not fill the columns of the header", () => {
+    const result = ratingCsv(
+      body({
+        tables: [
+          {
+            rows: [
+              row([item("Answer", "Area", "North", 0)], [item("Refer", null, "Check", 1)]),
+              row([item("Answer", "Area", "South", 0)], []),
+            ],
+          },
+        ],
+      }),
+    );
+    expect(result).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.columns(1, 2)] });
+  });
+
+  it("refuses a row whose column indexes are not 0 to n-1", () => {
+    const result = ratingCsv(body({ tables: [{ rows: [row([item("Answer", "Area", "North", 0)], [item("Refer", null, "Check", 2)])] }] }));
+    expect(result).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.columns(1, 1)] });
+  });
+
+  it("refuses a row with two items in one column", () => {
+    const result = ratingCsv(body({ tables: [{ rows: [row([item("Answer", "Area", "North", 0)], [item("Refer", null, "Check", 0)])] }] }));
+    expect(result).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.columns(1, 1)] });
+  });
+
+  it("refuses a row whose column has another name or parameter than the header", () => {
+    const result = ratingCsv(
+      body({
+        tables: [
+          {
+            rows: [
+              row([item("Answer", "Area", "North", 0)], [item("Refer", null, "Check", 1)]),
+              row([item("Answer", "Region", "South", 0)], [item("Refer", null, "Check", 1)]),
+            ],
+          },
+        ],
+      }),
+    );
+    expect(result).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.columns(1, 2)] });
+  });
+
+  it("refuses a row whose first cell is empty, because the engine's reader drops it", () => {
+    const result = ratingCsv(
+      body({
+        tables: [
+          {
+            rows: [
+              row([item("Answer", "Area", "North", 0)], [item("Refer", null, "Check", 1)]),
+              row([item("Answer", "Area", "", 0)], [item("Refer", null, "Check", 1)]),
+            ],
+          },
+        ],
+      }),
+    );
+    expect(result).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.emptyFirstCell(1, 2)] });
+  });
+
+  it("refuses a row whose first value is null", () => {
+    const result = ratingCsv(body({ tables: [{ rows: [row([item("Answer", "Area", null, 0)], [item("Refer", null, "Check", 1)])] }] }));
+    expect(result).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.emptyFirstCell(1, 1)] });
+  });
+
+  it("refuses a table whose first header cell is empty", () => {
+    const result = ratingCsv(body({ tables: [{ rows: [row([item("", null, "x", 0)], [item("Refer", null, "Check", 1)])] }] }));
+    expect(result).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.emptyHeader(1)] });
+  });
+
+  it("refuses a name or a parameter with a colon, and a line break, with the reasons of the mapped rating", () => {
+    const result = ratingCsv(
+      body({ tables: [{ rows: [row([item("Answer", "A:B", "North", 0)], [item("Refer", null, "Line\nbreak", 1)])] }] }),
+    );
+    expect(result).toEqual({ ok: false, reasons: [RATING_IMPORT_TEXT.colon("Answer", "A:B"), RATING_IMPORT_TEXT.lineBreak] });
+  });
+});
+
+describe("ratingFileName", () => {
+  it("holds the target scheme, insurer, risk group, record type, and effective start date, in safe characters", () => {
+    expect(ratingFileName(body())).toBe("rating-scheme2101-insurer10005-riskgroup19501-first-premium-2026-01-01.csv");
+  });
+
+  it("gives two date versions of one slot two names", () => {
+    const first = ratingFileName(body({ effectiveFromDate: "2026-01-01T00:00:00" }));
+    const second = ratingFileName(body({ effectiveFromDate: "2026-07-01T00:00:00" }));
+    expect(first).not.toBe(second);
+  });
+
+  it("names a rating with no start date and keeps only safe characters", () => {
+    const name = ratingFileName(body({ recordType: "Renewal / Odd*Type", effectiveFromDate: undefined, riskGroupId: 0 }));
+    expect(name).toBe("rating-scheme2101-insurer10005-riskgroup0-renewal-odd-type-no-start-date.csv");
+    expect(name).toMatch(/^[A-Za-z0-9._-]+$/);
+  });
+});
+
+describe("ratingFileList", () => {
+  it("gives one entry per file with the target insurer, risk group, record type, and effective dates", () => {
+    const list = ratingFileList([body(), body({ recordType: "Renewal", effectiveFromDate: undefined, effectiveToDate: undefined })]);
+    expect(list).toEqual([
+      {
+        fileName: "rating-scheme2101-insurer10005-riskgroup19501-first-premium-2026-01-01.csv",
+        schemeId: 2101,
+        insurerId: 10005,
+        riskGroupId: 19501,
+        recordType: "First Premium",
+        effectiveFromDate: "2026-01-01T00:00:00",
+        effectiveToDate: "2026-12-31T00:00:00",
+      },
+      {
+        fileName: "rating-scheme2101-insurer10005-riskgroup19501-renewal-no-start-date.csv",
+        schemeId: 2101,
+        insurerId: 10005,
+        riskGroupId: 19501,
+        recordType: "Renewal",
+        effectiveFromDate: null,
+        effectiveToDate: null,
+      },
+    ]);
+  });
+
+  it("gives each file a different name when two ratings have the same name parts", () => {
+    const list = ratingFileList([body({ effectiveToDate: "2026-06-30T00:00:00" }), body()]);
+    expect(list.map((entry) => entry.fileName)).toEqual([
+      "rating-scheme2101-insurer10005-riskgroup19501-first-premium-2026-01-01.csv",
+      "rating-scheme2101-insurer10005-riskgroup19501-first-premium-2026-01-01-2.csv",
+    ]);
+  });
+
+  it("gives the list as CSV text with a header row and each cell quoted", () => {
+    const csv = ratingFileListCsv(ratingFileList([body({ effectiveToDate: undefined })]));
+    expect(csv).toBe(
+      [
+        '"File","Scheme","Insurer","Risk group","Record type","Effective from","Effective to"',
+        '"rating-scheme2101-insurer10005-riskgroup19501-first-premium-2026-01-01.csv","2101","10005","19501","First Premium","2026-01-01T00:00:00",""',
+        "",
+      ].join("\r\n"),
+    );
+  });
+});
