@@ -240,4 +240,27 @@ describe("planRatings: the First Premium post rule", () => {
     const [planned] = planRatings({ ...input([typed(1, 5, 9501, "First Premium")]), entries: [typed(1, 5, 9501, "First Premium").entry, other.entry], leftOut: (sourceId) => sourceId === 2 });
     expect(planned.post).toEqual({ post: true });
   });
+
+  // Review O1: two source groups with one target group, with their First Premium ratings in different batches.
+  it("counts a First Premium rating of another source group with the same target group in a batch that is not loaded", () => {
+    const sameTarget: Resolve = (idKind, sourceId) => (idKind === "insurer" ? 10005 : resolve(idKind, sourceId));
+    const other = typed(2, 6, 9501, "First Premium");
+    const [planned] = planRatings({ ...input([typed(1, 5, 9501, "First Premium")], { resolve: sameTarget }), entries: [typed(1, 5, 9501, "First Premium").entry, other.entry] });
+    expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) });
+  });
+
+  it("fails closed when the target group of a First Premium rating in another batch is not known", () => {
+    const unknown: Resolve = (idKind, sourceId) => (idKind === "insurer" && sourceId === 6 ? undefined : resolve(idKind, sourceId));
+    const other = typed(2, 6, 9501, "First Premium");
+    const [planned] = planRatings({ ...input([typed(1, 5, 9501, "First Premium")], { resolve: unknown }), entries: [typed(1, 5, 9501, "First Premium").entry, other.entry] });
+    expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.unknownGroup });
+  });
+
+  it("counts a First Premium rating of an insurer that the import creates as another group", () => {
+    const created: Resolve = (idKind, sourceId) => (idKind === "insurer" && sourceId === 6 ? undefined : resolve(idKind, sourceId));
+    const other = typed(2, 6, 9501, "First Premium");
+    const pending = (idKind: string, sourceId: unknown) => (idKind === "insurer" && sourceId === 6 ? "Insurer Calder Re" : undefined);
+    const [planned] = planRatings({ ...input([typed(1, 5, 9501, "First Premium")], { resolve: created, pending }), entries: [typed(1, 5, 9501, "First Premium").entry, other.entry] });
+    expect(planned.post).toEqual({ post: true });
+  });
 });

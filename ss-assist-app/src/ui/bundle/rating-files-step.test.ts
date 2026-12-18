@@ -149,7 +149,7 @@ describe("ratingFilesOf", () => {
   // Slice 12 Task 10: the step can post First Premium ratings before it gives the files, so the text does not say that it
   // made no write. The person uploads the files only after the import ends.
   it("states that the person must upload each file in the admin site only after the import ends, one for each record type and risk group", () => {
-    expect(RATING_FILES_TEXT.done(2, "dev")).toMatch(/admin site of dev only after the import ends/);
+    expect(RATING_FILES_TEXT.done(2, "dev")).toMatch(/admin site of dev only after the last batch of the import ends/);
     expect(RATING_FILES_TEXT.done(2, "dev")).toMatch(/one upload for each record type and risk group/);
     expect(RATING_FILES_TEXT.done(2, "dev")).not.toMatch(/made no write/);
     expect(RATING_FILES_TEXT.noFiles).not.toMatch(/made no write/);

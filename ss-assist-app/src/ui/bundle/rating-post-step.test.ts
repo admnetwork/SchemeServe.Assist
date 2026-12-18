@@ -429,4 +429,32 @@ describe("the First Premium post of the ratings step", () => {
     runsOf(built, core);
     expect(core.calls).toEqual([]);
   });
+
+  // Review O1: an earlier batch posted rating 9001 for source rating 6199 of another source group with the same target
+  // group. The proposal of this batch reads rating 9001 as a live First Premium rating. A post would delete it.
+  it("does not post when the newest live rating of the group is a rating that the import posted for another rating", async () => {
+    const earlier = { ...liveRating(9001, GROUP, "First Premium") };
+    const start = { ...emptyImportMap("b-ratings-post", "dev"), postedRatings: [{ sourceId: 6199, targetId: 9001 }] };
+    const built = setup({ ratings: [R1], live: [earlier], map: start });
+    expect(built.plan.ratings?.[0].post).toEqual({ post: true });
+    const core = fakeCore({ live: [earlier] });
+    const { step, files } = await run(built, core, { map: start });
+    expect(posts(core)).toEqual([]);
+    expect(core.live.has(9001)).toBe(true);
+    expect(step?.message).toContain(RATING_POST_TEXT.notPosted("Rating 6101", RATING_POST_TEXT.postedOther(9001)));
+    expect(files[0]?.files).toBe(1);
+  });
+
+  // Review O2: Core can fail after its commit (RA/BLL/RatingsService.cs:46-61), so a refusal does not say that Assist
+  // did not post the rating.
+  it("says only that SchemeServe refused a rating after a 4xx, and tells the person to run the import again", async () => {
+    const built = setup({ ratings: [R1, R3] });
+    const core = fakeCore({ onPost: (n) => (n === 2 ? json(404, {}) : undefined) });
+    const { step } = await run(built, core);
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toContain(RATING_POST_TEXT.refused("Rating 6103"));
+    expect(RATING_POST_TEXT.refused("Rating 6103")).toBe("SchemeServe refused Rating 6103.");
+    expect(step?.message).toContain(RATING_POST_TEXT.stopped);
+    expect(step?.message).not.toMatch(/did not post it/);
+  });
 });

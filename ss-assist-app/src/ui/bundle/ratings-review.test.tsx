@@ -59,7 +59,7 @@ describe("The ratings step in the import proposal", () => {
     expect(RATINGS_REVIEW_TEXT.intro).toMatch(/reads the live ratings of the group again before each post/);
     expect(RATINGS_REVIEW_TEXT.intro).toMatch(/Each other rating goes in a mapped rating file/);
     expect(RATINGS_REVIEW_TEXT.intro).toMatch(/the files and a list of the files in one download/);
-    expect(RATINGS_REVIEW_TEXT.intro).toMatch(/only after the import ends/);
+    expect(RATINGS_REVIEW_TEXT.intro).toMatch(/only after the last batch of the import ends/);
     expect(RATINGS_REVIEW_TEXT.intro).toMatch(/one upload for each record type and risk group/);
     expect(RATINGS_REVIEW_TEXT.intro).not.toMatch(/makes no SchemeServe write/);
     renderWith([makeRating(6101), makeRating(6102, { recordType: "Renewal", post: { post: false, reason: RATING_POST_RULE_TEXT.recordType("Renewal") } })]);
