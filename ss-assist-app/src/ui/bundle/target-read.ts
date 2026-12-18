@@ -1,9 +1,21 @@
 import type { ApiClient, ApiFailureKind } from "../../client/api";
 import { getDocumentTemplates, getEndorsementRecords } from "../../client/library";
 import { listSchemeRiskGroups } from "../../client/risk-groups";
+import { getRating, listRatingIds } from "../../client/ratings";
 import { getRules } from "../../client/rules";
 import { getQuestionSet, getScheme } from "../../client/schemes";
-import { questionNamesOf, riskGroupsOf, schemeRecordOf, targetEndorsementsOf, targetRulesOf, targetTemplatesOf, type TargetScheme } from "../../domain/bundle/target-scheme";
+import {
+  riskGroupsOf,
+  schemeRecordOf,
+  setNamesOf,
+  targetEndorsementsOf,
+  targetRatingOf,
+  targetRulesOf,
+  targetTemplatesOf,
+  type TargetRating,
+  type TargetRatingsRead,
+  type TargetScheme,
+} from "../../domain/bundle/target-scheme";
 import { failureReason } from "../text";
 
 // The read of an existing target scheme, slice 10 Task 4. Spec: docs/specs/doing/slice-10-copy-gaps.md, Part A,
@@ -21,25 +33,54 @@ export const TARGET_READ_TEXT = {
 
 type Failure = { ok: false; kind: ApiFailureKind | "dropped" | "stopped" | "incomplete"; status?: number };
 
-function failed(id: number, part: string, result: Failure | undefined): TargetReadResult {
+function failureText(id: number, part: string, result: Failure | undefined): string {
   const base = TARGET_READ_TEXT.failed(id, part);
-  if (!result) return { ok: false, gone: false, reason: `${base} ${TARGET_READ_TEXT.shape}` };
+  if (!result) return `${base} ${TARGET_READ_TEXT.shape}`;
   const kind = result.kind;
-  const reason = kind === "dropped" || kind === "stopped" || kind === "incomplete" ? base : failureReason(base, kind, result.status);
-  return { ok: false, gone: false, reason };
+  return kind === "dropped" || kind === "stopped" || kind === "incomplete" ? base : failureReason(base, kind, result.status);
+}
+
+function failed(id: number, part: string, result: Failure | undefined): TargetReadResult {
+  return { ok: false, gone: false, reason: failureText(id, part, result) };
 }
 
 // The form names of one question set. Null when Core answers 404: the scheme has no such set
-// (QuestionSetsApi/Controllers/QuestionSetsController.cs:39-54).
-async function namesOf(reads: ApiClient, schemeId: number, version: "published" | "saved"): Promise<{ ok: true; names: string[] | null } | TargetReadResult> {
+// (QuestionSetsApi/Controllers/QuestionSetsController.cs:39-54). Slice 12 Task 6: `ratingNames` holds the names that a
+// rating post accepts in the set (ratingNamesOf). The post checks them against the saved set.
+type SetNames = { ok: true; names: string[] | null; ratingNames: string[] | null };
+
+async function namesOf(reads: ApiClient, schemeId: number, version: "published" | "saved"): Promise<SetNames | TargetReadResult> {
   const part = `the ${version} question set`;
   const read = await getQuestionSet(reads, schemeId, version);
   if (!read.ok) {
-    if (read.kind === "http" && read.status === 404) return { ok: true, names: null };
+    if (read.kind === "http" && read.status === 404) return { ok: true, names: null, ratingNames: null };
     return failed(schemeId, part, read);
   }
-  const names = questionNamesOf(read.data);
-  return names ? { ok: true, names } : failed(schemeId, part, undefined);
+  const names = setNamesOf(read.data);
+  return names ? { ok: true, ...names } : failed(schemeId, part, undefined);
+}
+
+// Slice 12 Task 6: the live ratings of the scheme, with the list read and a read of each rating, as the export reads
+// them (export-ratings.ts). A 404 rating read means that SchemeServe deleted the rating after the list read, so it is
+// left out. Each other failure gives the reason, so that no rating of the plan looks safe to post.
+// Core lists only the schemes of the master account of the user (RatingsApi/DAL/RatingsDb.cs:85-135, spec Core fact 3).
+// The list of a scheme of another account is empty, and Assist cannot tell it from a scheme with no rating.
+async function ratingsOf(reads: ApiClient, schemeId: number): Promise<TargetRatingsRead> {
+  const reason = (result: Failure | undefined): TargetRatingsRead => ({ ok: false, reason: failureText(schemeId, "the ratings", result) });
+  const list = await listRatingIds(reads, schemeId);
+  if (!list.ok) return reason(list);
+  const ratings: TargetRating[] = [];
+  for (const id of list.data) {
+    const read = await getRating(reads, id);
+    if (!read.ok) {
+      if (read.kind === "http" && read.status === 404) continue;
+      return reason(read);
+    }
+    const rating = targetRatingOf(read.data, id, schemeId);
+    if (!rating) return reason(undefined);
+    ratings.push(rating);
+  }
+  return { ok: true, list: ratings };
 }
 
 export async function readTargetScheme(reads: ApiClient, schemeId: number): Promise<TargetReadResult> {
@@ -75,6 +116,8 @@ export async function readTargetScheme(reads: ApiClient, schemeId: number): Prom
   const templateList = await getDocumentTemplates(reads, schemeId);
   if (!templateList.ok) return failed(schemeId, "the templates", templateList);
 
+  const ratings = await ratingsOf(reads, schemeId);
+
   return {
     ok: true,
     target: {
@@ -83,10 +126,12 @@ export async function readTargetScheme(reads: ApiClient, schemeId: number): Prom
       insurers: record.insurers,
       published: published.names,
       saved: saved.names,
+      ratingNames: saved.ratingNames,
       riskGroups: riskGroupsOf(groups.data),
       rules,
       endorsements,
       templates: targetTemplatesOf(templateList.data.items),
+      ratings,
     },
   };
 }

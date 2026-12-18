@@ -2,6 +2,7 @@ import type { RiskGroupRecord } from "../change/insurers";
 import type { Issue } from "../proposal";
 import { parseQuestionSet } from "../question-set/parse";
 import { formNames } from "../question-set/names";
+import type { QuestionSet } from "../question-set/types";
 import { addEntry, emptyImportMap, entryOf, type ImportMap, type ImportMapEntry } from "./import-map";
 import type { NeededId } from "./import-plan";
 import { mappingKey, type MappingState, type TargetItem } from "./mapping";
@@ -32,6 +33,16 @@ export type TargetTemplate = { id: number; name: string | null; insurerId: numbe
 
 export type TargetRiskGroup = { id: number; name: string };
 
+// Slice 12 Task 6: a live rating of the target scheme, from GET /ratings/{id}. A post deletes the newest live rating of
+// the same scheme, insurer, and risk group, of any record type (spec, Core facts 4 and 5). The newest rating has the
+// highest id: the query orders by RateTableCollectionId (RatingsApi/DAL/RatingsDb.cs:341-345), which is the rating id
+// (RatingsApi/BLL/RatingTranslationService.cs:37).
+export type TargetRating = { id: number; insurerId: number; riskGroupId: number; recordType: string };
+
+// The live ratings of the target scheme, or the reason that Assist could not read them. A failed read does not fail the
+// read of the scheme, because the import plan makes no rating write. The plan shows it as a warning.
+export type TargetRatingsRead = { ok: true; list: TargetRating[] } | { ok: false; reason: string };
+
 export type TargetScheme = {
   schemeId: number;
   name: string;
@@ -44,10 +55,15 @@ export type TargetScheme = {
   // The form names of the saved set, or null when the scheme has none. Task 5 warns when a tested name is in one set
   // and not in the other.
   saved: string[] | null;
+  // Slice 12 Task 6: the names that a rating post accepts as a question reference, from the saved set (ratingNamesOf).
+  // Null when the scheme has no saved set.
+  ratingNames: string[] | null;
   riskGroups: TargetRiskGroup[];
   rules: TargetRule[];
   endorsements: TargetEndorsement[];
   templates: TargetTemplate[];
+  // Slice 12 Task 6: the live ratings of the scheme.
+  ratings: TargetRatingsRead;
 };
 
 // Fixed text from code. No text comes from a record or a model.
@@ -149,8 +165,48 @@ export function schemeRecordOf(data: unknown, schemeId: number): { name: string;
 // The form names of a question set, as the export reads them for the missing-question signal (scheme.ts, formNames).
 // Undefined when the set does not parse.
 export function questionNamesOf(data: unknown): string[] | undefined {
+  return setNamesOf(data)?.names;
+}
+
+// Slice 12 Task 6: the form names of a question set, and the names that a rating post accepts in it (ratingNamesOf),
+// from one parse. Undefined when the set does not parse.
+export function setNamesOf(data: unknown): { names: string[]; ratingNames: string[] } | undefined {
   const parsed = parseQuestionSet(data);
-  return parsed.ok ? [...formNames(parsed.set)] : undefined;
+  return parsed.ok ? { names: [...formNames(parsed.set)], ratingNames: ratingNamesOf(parsed.set) } : undefined;
+}
+
+// The names that a rating post accepts as a question reference, from the last saved set (RatingsApi/BLL/
+// RatingsService.cs:83-119): each question form name, and "<question>_<name>" for each column, charge, and modifier of
+// the question. For each risk group of the set: its rate names Basic_<id>, Net_<id>, Commission_<id>, and
+// CommissionFromInsurer_<id>, and the form name of each of its modifiers. The order is Core's order. Core leaves out a
+// risk group id of 0 from the JSON (QuestionSetsApi/Models/QuestionSets/RiskGroup.cs:15-16), so a missing id is 0. A
+// generated composite name is not here: the post does not accept it. A null form name adds no name.
+export function ratingNamesOf(set: QuestionSet): string[] {
+  const names: string[] = [];
+  for (const page of set.questionPages) {
+    for (const question of page.questions) {
+      if (question.formName === null) continue;
+      names.push(question.formName);
+      for (const item of [...question.columns, ...question.charges, ...question.modifiers]) {
+        if (item.formName !== null) names.push(`${question.formName}_${item.formName}`);
+      }
+    }
+  }
+  for (const group of set.riskGroups) {
+    const id = group.id ?? 0;
+    names.push(`Basic_${id}`, `Net_${id}`, `Commission_${id}`, `CommissionFromInsurer_${id}`);
+    for (const modifier of group.modifiers) if (modifier.formName !== null) names.push(modifier.formName);
+  }
+  return names;
+}
+
+// The live rating of a read of GET /ratings/{id}, when it has the id that Assist asked for and the scheme. Undefined
+// for another form. The rating read is in RatingsApi/Models/Rating.cs:15-19, :37-47.
+export function targetRatingOf(data: unknown, ratingId: number, schemeId: number): TargetRating | undefined {
+  if (!isObject(data) || data.ratingId !== ratingId || data.schemeId !== schemeId) return undefined;
+  const { insurerId, riskGroupId, recordType } = data;
+  if (!isInteger(insurerId) || !isInteger(riskGroupId) || typeof recordType !== "string") return undefined;
+  return { id: ratingId, insurerId, riskGroupId, recordType };
 }
 
 // Each rule of the list with its id. One rule with no id refuses the whole list, so that no rule is dropped silently.

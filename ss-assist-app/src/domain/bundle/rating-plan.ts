@@ -2,7 +2,7 @@ import { parseRatingRead, type RatingBody } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
 import { mappedRating } from "./rating-import";
 import type { Resolve } from "./remap";
-import type { TargetScheme } from "./target-scheme";
+import type { TargetRating, TargetScheme } from "./target-scheme";
 import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 
 // The ratings of the import plan, slice 12 Task 5. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 5. Spec:
@@ -23,9 +23,18 @@ import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 // rating with the reason of `refused`. Its placeholder lets the other checks run.
 // The group of a rating is its target scheme, insurer, and risk group. A post deletes the newest live rating of its group
 // (Core facts 4 and 5), so a group with more than one rating needs a mark.
+//
+// Slice 12 Task 6: the live ratings of the target group of each rating (spec, "Part A, Import plan", step 7). Task 7
+// shows them, and the First Premium rule of Task 10 reads them:
+// - read: each live rating of the group, newest first. `replaces` is the newest: a post deletes it (Core fact 4).
+// - new: the import creates the scheme, the insurer, or the risk group, so the group has no live rating before the run.
+// - unread: Assist could not read the live ratings, or an id of the group has no target. The reason says why. A post
+//   must not use an unread group as a group with no live rating.
 
 // The target of an id: the target id, the label of the item that the import creates, or no target.
 export type RatingTarget = { id: number } | { pending: string } | { missing: true };
+
+export type TargetGroupRatings = { state: "read"; live: TargetRating[]; replaces?: TargetRating } | { state: "new" } | { state: "unread"; reason: string };
 
 export type RatingMapping = { state: "mapped"; body: RatingBody } | { state: "pending"; waitsFor: string[] } | { state: "blocked"; reasons: string[] };
 
@@ -48,6 +57,8 @@ export type PlannedRating = {
   // The count of the kept ratings of the group.
   groupSize: number;
   mapping: RatingMapping;
+  // Slice 12 Task 6: the live ratings of the target group.
+  target: TargetGroupRatings;
 };
 
 export type RatingPlanInput = {
@@ -66,6 +77,8 @@ export type RatingPlanInput = {
   // The names that the post accepts in the target set after the import, as for MappedRatingInput. Undefined when the
   // plan does not know them before the run.
   targetNames?: readonly string[];
+  // Slice 12 Task 6: the live ratings of the target scheme, or the reason that the plan does not know them.
+  targetRatings: { live: readonly TargetRating[] } | { unread: string };
   questionNames: QuestionTargets;
 };
 
@@ -75,6 +88,11 @@ export const RATING_PLAN_TEXT = {
   insurers: "The insurers of the target scheme",
   // Core request R12: an import adds no insurer to an existing scheme.
   newInsurer: (name: string) => `Insurer ${name} is new. A new insurer does not join an existing scheme, so SchemeServe refuses the rating.`,
+  // Slice 12 Task 6.
+  ratingsNotRead: "Assist has not read the live ratings of the target scheme.",
+  noGroup: "The rating has no target scheme, insurer, or risk group, so Assist cannot find the live ratings of its group.",
+  unreadNote: (reason: string) =>
+    `${reason} So Assist cannot tell which live rating a post would replace. Assist must read the live ratings again before it posts a rating.`,
 } as const;
 
 // Publish makes these rates for each risk group id (spec, Core fact 18). The post accepts them as a question reference.
@@ -84,20 +102,29 @@ export function rateNames(riskGroupIds: readonly number[]): string[] {
   return riskGroupIds.flatMap((id) => RATE_PREFIXES.map((prefix) => `${prefix}_${id}`));
 }
 
-// The target insurers and names of the import mode:
+// The target insurers, names, and live ratings of the import mode:
 // - existing: the scheme that Assist read, or undefined when it has not read it. The post checks the names against the
-//   last saved set (spec, Core fact 7), so the names are the form names of the saved set and the rate names of each
-//   target risk group. The charge and modifier names are not in the read of the target, so a rating that names one blocks
-//   until the read gives them.
+//   last saved set (spec, Core fact 7), so the names are the names that the post accepts in the saved set, the charge
+//   and modifier names included (ratingNamesOf in target-scheme.ts). With no saved set, the plan knows no name. The
+//   live ratings come from the read of the scheme.
 // - later: the insurers of the scheme that an earlier run created, when the plan read them. The plan does not know the
-//   names of that set.
-// - insurers: a new scheme, with the target ids of its insurers. The scheme does not exist before the run.
-export function ratingTargets(mode: { existing: TargetScheme | undefined } | { later: readonly number[] | undefined } | { insurers: ReadonlySet<number> }): Pick<RatingPlanInput, "targetInsurers" | "targetNames"> {
-  if ("insurers" in mode) return { targetInsurers: mode.insurers };
-  if ("later" in mode) return mode.later ? { targetInsurers: new Set(mode.later) } : {};
+//   names of that set. Assist does not read the live ratings of that scheme, and the person can upload a rating file
+//   after a run. So they are unread.
+// - insurers: a new scheme, with the target ids of its insurers. The scheme does not exist before the run, so it has no
+//   live rating.
+export function ratingTargets(
+  mode: { existing: TargetScheme | undefined } | { later: readonly number[] | undefined } | { insurers: ReadonlySet<number> },
+): Pick<RatingPlanInput, "targetInsurers" | "targetNames" | "targetRatings"> {
+  const notRead = { unread: RATING_PLAN_TEXT.ratingsNotRead };
+  if ("insurers" in mode) return { targetInsurers: mode.insurers, targetRatings: { live: [] } };
+  if ("later" in mode) return mode.later ? { targetInsurers: new Set(mode.later), targetRatings: notRead } : { targetRatings: notRead };
   const scheme = mode.existing;
-  if (!scheme) return {};
-  return { targetInsurers: new Set(scheme.insurers), targetNames: [...(scheme.saved ?? []), ...rateNames(scheme.riskGroups.map(({ id }) => id))] };
+  if (!scheme) return { targetRatings: notRead };
+  return {
+    targetInsurers: new Set(scheme.insurers),
+    targetNames: scheme.ratingNames ?? [],
+    targetRatings: scheme.ratings.ok ? { live: scheme.ratings.list } : { unread: scheme.ratings.reason },
+  };
 }
 
 const PLACEHOLDER_FROM = 2 ** 31;
@@ -186,6 +213,15 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     return waitsFor.length > 0 ? { state: "pending", waitsFor } : { state: "mapped", body: result.body };
   };
 
+  // The live ratings of the group of the target ids. A target that the import creates has no live rating yet.
+  const targetOf = (scheme: RatingTarget, insurer: RatingTarget, riskGroup: RatingTarget): TargetGroupRatings => {
+    if ([scheme, insurer, riskGroup].some((target) => "pending" in target)) return { state: "new" };
+    if (!("id" in scheme) || !("id" in insurer) || !("id" in riskGroup)) return { state: "unread", reason: RATING_PLAN_TEXT.noGroup };
+    if ("unread" in input.targetRatings) return { state: "unread", reason: input.targetRatings.unread };
+    const live = input.targetRatings.live.filter((rating) => rating.insurerId === insurer.id && rating.riskGroupId === riskGroup.id).sort((a, b) => b.id - a.id);
+    return live.length > 0 ? { state: "read", live, replaces: live[0] } : { state: "read", live };
+  };
+
   const planned = input.records.map(({ key, label, record }) => {
     const scheme = targetAt(record, "schemeId");
     const insurer = targetAt(record, "insurerId");
@@ -201,6 +237,7 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
       group: JSON.stringify([scheme.part, insurer.part, riskGroup.part]),
       groupSize: 0,
       mapping: mappingOf(record, insurer.target),
+      target: targetOf(scheme.target, insurer.target, riskGroup.target),
     };
   });
   const sizes = new Map<string, number>();

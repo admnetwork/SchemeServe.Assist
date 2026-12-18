@@ -1218,6 +1218,22 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           questionNames: questionTargets,
         })
       : undefined;
+  // Slice 12 Task 6: a rating whose target group Assist could not read gets a warning on the ratings step. It does not
+  // block the plan, because the plan makes no rating write (plan, Task 6).
+  if (ratings) {
+    const unread = ratings.flatMap((rating) => (rating.target.state === "unread" ? [{ target: rating.key, message: RATING_PLAN_TEXT.unreadNote(rating.target.reason) }] : []));
+    const step = steps.find(({ kind }) => kind === "ratings");
+    const notes = [...new Set(unread.map(({ message }) => message))];
+    if (step && notes.length > 0) step.notes = [...(step.notes ?? []), ...notes];
+    checks.push({
+      id: "import:target-ratings",
+      level: "warn",
+      title: "The live ratings of the target",
+      source: "Slice 12 spec, Part A, Import plan, step 7: a post deletes the newest live rating of the same scheme, insurer, and risk group (Core fact 4)",
+      state: unread.length > 0 ? "failed" : "passed",
+      findings: unread,
+    });
+  }
 
   const issues: Issue[] = [];
   if (map && !mapOfBundle) issues.push({ id: "import:other-map", title: "Import map of another bundle", reason: PLAN_TEXT.otherMap, blocking: true });
