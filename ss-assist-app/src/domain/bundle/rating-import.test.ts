@@ -100,10 +100,48 @@ describe("mappedRating", () => {
     });
   });
 
-  it("keeps insurer 0 and risk group 0 of a main rating", () => {
+  it("keeps risk group 0 of a main rating, with the target insurer", () => {
+    const raw = rawRating({ riskGroupId: 0, isMainRiskGroup: true });
+    const result = mappedRating(recordOf(raw), input());
+    expect(result.ok && [result.body.insurerId, result.body.riskGroupId]).toEqual([10005, 0]);
+  });
+
+  it("blocks a rating with insurer 0, because the post needs an insurer of the scheme", () => {
     const raw = rawRating({ insurerId: 0, riskGroupId: 0, isMainRiskGroup: true });
-    const result = mappedRating(recordOf(raw), input({ targetInsurers: new Set() }));
-    expect(result.ok && [result.body.insurerId, result.body.riskGroupId]).toEqual([0, 0]);
+    expect(reasonsOf(raw, { targetInsurers: new Set([10005]) })).toEqual([RATING_IMPORT_TEXT.noInsurer]);
+  });
+
+  it("changes a chosen question name only where the place holds the whole name, with the same case", () => {
+    const raw = rawRating({
+      tables: [
+        {
+          runIndex: 0,
+          rows: [
+            {
+              conditions: [item("Answer", "years", "3", 0)],
+              actions: [item("SetRate", "YearsTotal", "1", 1), item("SetValue", "Total", "[YearsX] + [ Years ]", 2)],
+            },
+          ],
+        },
+      ],
+    });
+    const result = mappedRating(recordOf(raw), input({ questionNames: { Years: "Age" }, targetNames: ["Years", "YearsTotal", "Total", "Age"] }));
+    if (!result.ok) throw new Error(result.reasons.join(" "));
+    const [row] = result.body.tables[0].rows;
+    expect(row.conditions[0].parameter).toBe("years");
+    expect(row.actions.map((value) => [value.parameter, value.value])).toEqual([
+      ["YearsTotal", "1"],
+      ["Total", "[YearsX] + [ Years ]"],
+    ]);
+    // The name in another case stays, so the name check blocks it when the target set does not hold it.
+    expect(reasonsOf(raw, { questionNames: { Years: "Age" }, targetNames: ["YearsTotal", "Total", "Age"] })).toEqual([RATING_IMPORT_TEXT.missingQuestion("years")]);
+  });
+
+  it("blocks a line break in a name and in a parameter", () => {
+    const inName = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer\n", "Years", "3", 0)], actions: [] }] }] });
+    const inParameter = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Years\r", "3", 0)], actions: [] }] }] });
+    expect(reasonsOf(inName)).toContain(RATING_IMPORT_TEXT.lineBreak);
+    expect(reasonsOf(inParameter)).toContain(RATING_IMPORT_TEXT.lineBreak);
   });
 
   it("blocks a rating with an id that has no target", () => {
