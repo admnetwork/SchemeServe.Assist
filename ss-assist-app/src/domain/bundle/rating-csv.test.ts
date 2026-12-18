@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RatingBody, RatingItemBody, RatingRowBody } from "../change/rating-names";
+import { RATING_LIMIT_TEXT, ratingLimits, type RatingBody, type RatingItemBody, type RatingRowBody } from "../change/rating-names";
 import { RATING_IMPORT_TEXT } from "./rating-import";
 import { RATING_CSV_TEXT, ratingCsv, ratingFileList, ratingFileListCsv, ratingFileName } from "./rating-csv";
 import { ratingCsvItems, type RatingItem } from "./rating-lookups";
@@ -8,8 +8,8 @@ import { ratingCsvItems, type RatingItem } from "./rating-lookups";
 // docs/specs/doing/slice-12-ratings.md, "Part A, Interim: mapped CSV files", steps 2 to 5 and 7.
 // Each rating is a synthetic mapped body. No value comes from inputs/ or from a real rating.
 
-function item(name: string, parameter: string | null, value: string | null, columnIndex: number): RatingItemBody {
-  return { name, parameter, value, columnIndex };
+function item(name: string, parameter: string | null, value: string | null, columnIndex: number, range: Partial<RatingItemBody> = {}): RatingItemBody {
+  return { name, parameter, value, columnIndex, ...range };
 }
 
 function row(conditions: RatingItemBody[], actions: RatingItemBody[]): RatingRowBody {
@@ -39,13 +39,20 @@ function body(fields: Partial<RatingBody> = {}): RatingBody {
   };
 }
 
-// The items of a body as the file gives them: each row by column index, the tables in order.
+// The items of a body in the order of the file: each row by column index, the tables in order. A range other than 0
+// stays on the item, so a file that loses a range does not read back the same.
 function itemsOf(rating: RatingBody): RatingItem[] {
   return rating.tables.flatMap((table) =>
     table.rows.flatMap((value) =>
       [...value.conditions, ...value.actions]
         .sort((a, b) => a.columnIndex - b.columnIndex)
-        .map(({ name, parameter, value: cell }) => ({ name, parameter, value: cell })),
+        .map(({ name, parameter, value: cell, rangeMin, rangeMax }) => ({
+          name,
+          parameter,
+          value: cell,
+          ...(rangeMin ? { rangeMin } : {}),
+          ...(rangeMax ? { rangeMax } : {}),
+        })),
     ),
   );
 }
@@ -175,6 +182,35 @@ describe("ratingCsv", () => {
   it("refuses a table whose first header cell is empty", () => {
     const result = ratingCsv(body({ tables: [{ rows: [row([item("", null, "x", 0)], [item("Refer", null, "Check", 1)])] }] }));
     expect(result).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.emptyHeader(1)] });
+  });
+
+  it("refuses a condition with a range, because a file cannot hold a range", () => {
+    const result = ratingCsv(
+      body({ tables: [{ rows: [row([item("Answer", "Years", "3", 0, { rangeMin: 1, rangeMax: 5 })], [item("SetRate", "Basic_19501", "1.5", 1)])] }] }),
+    );
+    expect(result).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.range] });
+  });
+
+  it("writes a condition with a range of 0 as a condition with no range", () => {
+    const rating = body({ tables: [{ rows: [row([item("Answer", "Years", "3", 0, { rangeMin: 0, rangeMax: 0 })], [item("SetRate", "Basic_19501", "1.5", 1)])] }] });
+    expect(ratingCsvItems(csvOf(rating))).toEqual(itemsOf(rating));
+  });
+
+  // ratingLimits blocks a null or an empty value before the builder. The builder itself writes a null value after the
+  // first column as an empty cell, as Core's writer does, and the reader gives it back as "".
+  it("writes a null value after the first column as an empty cell", () => {
+    const csv = csvOf(body({ tables: [{ rows: [row([item("Answer", "Area", "North", 0)], [item("Refer", null, null, 1)])] }] }));
+    expect(csv.split("\r\n")[1]).toBe('"North",""');
+    expect(ratingCsvItems(csv)).toEqual([
+      { name: "Answer", parameter: "Area", value: "North" },
+      { name: "Refer", parameter: null, value: "" },
+    ]);
+  });
+
+  // ratingLimits blocks a table with no row before the builder (mappedRating), so the builder does not check it.
+  it("leaves a table with no row to ratingLimits, which blocks it", () => {
+    const rating = body({ tables: [...body().tables, { rows: [] }] });
+    expect(ratingLimits({ ratingId: 0, isMainRiskGroup: false, runIndexes: [0, 1, 2], body: rating })).toContain(RATING_LIMIT_TEXT.emptyTable);
   });
 
   it("refuses a name or a parameter with a colon, and a line break, with the reasons of the mapped rating", () => {
