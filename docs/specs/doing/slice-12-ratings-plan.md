@@ -162,6 +162,8 @@ Status: done. Each planned rating gets a `target` state: `read` (the live rating
 **Files likely touched:** `src/ui/bundle/RatingsReview.tsx` (new), `src/ui/bundle/ImportProposal.tsx`, `src/ui/bundle/useImport.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. `RatingsReview.tsx` shows the ratings step under Steps in the import proposal: the step text, the counts, each rating with its facts, state, marks, and target facts, and the leave-out actions. A leave-out goes through `edits.leftOutUnits`, so it stays after a reload, and Put back works. In a group of more than one rating, the text says that only the first post replaces the live rating, and only the last post stays live. Risk groups show by target id or as the main rating, because the plan has no risk group names.
+
 ### Checkpoint: The import plan
 - [ ] Tests pass and the build is clean.
 - [ ] Nic sees each rating of a labs bundle in the proposal, with its target ids and its blocks.
