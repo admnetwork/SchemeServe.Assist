@@ -270,6 +270,13 @@ HAVING COUNT(*) > 1
 ORDER BY LiveRatings DESC;
 ```
 
+Result of R5 on 2026-12-18, through the ratings list of the first target scheme on labs (ss-query run `20261218T121610-2ce6b3`, approved by Nic):
+
+- The scheme has 59 live ratings in 24 groups of insurer and risk group, over 12 insurers. 23 are First Premium, 15 are Adjustment, and 21 are Renewal.
+- 21 groups have more than one rating. 14 groups have all three record types. 7 groups have First Premium and Renewal.
+- No rating has effective dates. So no rating is expired, and no group has two date versions of one record type.
+- A post through Core today would keep only 24 of the 59 ratings (Core fact 5). The mapped rating files are the only safe route until R20.
+
 Query R1 is for Part B. It must prove which condition names real ratings use, and how often.
 
 ```sql
