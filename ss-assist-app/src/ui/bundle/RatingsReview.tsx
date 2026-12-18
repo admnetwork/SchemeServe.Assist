@@ -1,6 +1,6 @@
 import type { ImportEdits } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
-import type { PlannedRating, RatingTarget } from "../../domain/bundle/rating-plan";
+import { RATING_PLAN_TEXT, type PlannedRating, type RatingTarget } from "../../domain/bundle/rating-plan";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
 import type { EnvironmentName } from "../../domain/environments";
 import { plural } from "../text";
@@ -15,7 +15,7 @@ import { plural } from "../text";
 export const RATINGS_REVIEW_TEXT = {
   heading: "Ratings",
   noWrite:
-    "This step makes no write yet. Assist does not post a rating and does not give the rating files yet. A later version of Assist gives a mapped rating file for each rating. Until Core request R21 is on the target, Assist posts a First Premium rating only when the post deletes no rating that the import needs.",
+    "This step makes no write and gives no rating files now. Until Core request R21 is fixed, a later version of Assist will post a First Premium rating only under one rule. That post must delete no rating that the import needs. The later version will also give a mapped rating file for each rating that passes the checks and that Assist does not post.",
   counts: (total: number, mapped: number, pending: number, blocked: number) => `${plural(total, "rating", "ratings")}: ${mapped} mapped, ${pending} pending, ${blocked} blocked.`,
   expired: "Expired",
   group: (size: number) =>
@@ -26,11 +26,16 @@ export const RATINGS_REVIEW_TEXT = {
   live: (environment: string, live: readonly TargetRating[]) =>
     `Live ratings of this group on ${environment}: ${live.map(({ id, recordType }) => `rating ${id} (${recordType})`).join(", ")}.`,
   replaces: (id: number, recordType: string) => `A post would replace rating ${id} (${recordType}).`,
+  // A post deletes the newest live rating of its group, so each later post of the group replaces the rating of the post
+  // before it.
+  replacesFirst: (id: number, recordType: string) =>
+    `Only the first post of this group would replace rating ${id} (${recordType}). Each later post of the group would replace the rating that the post before it wrote.`,
   noLive: (environment: string) => `This group has no live rating on ${environment}. A post would replace no rating.`,
   newGroup: "The import creates the scheme, the insurer, or the risk group, so this group has no live rating before the run.",
   unread: (reason: string) => `Assist did not read the live ratings of this group. ${reason}`,
+  noTarget: "Assist has no target id of the scheme, the insurer, or the risk group, so it cannot read the live ratings of this group.",
   leaveOut: (label: string) => `Leave out ${label}`,
-  leaveOutExpired: (count: number) => `Leave out the ${plural(count, "expired rating", "expired ratings")}`,
+  leaveOutExpired: (count: number) => (count === 1 ? "Leave out the expired rating" : `Leave out the ${count} expired ratings`),
 } as const;
 
 export type RatingsReviewProps = {
@@ -74,12 +79,14 @@ const ROW_CLASS = { mapped: "matched", pending: "create", blocked: "unresolved" 
 function TargetFacts({ rating, environment }: { rating: PlannedRating; environment: string }) {
   const { target } = rating;
   if (target.state === "new") return <p className="compare__note">{RATINGS_REVIEW_TEXT.newGroup}</p>;
-  if (target.state === "unread") return <p className="compare__note">{RATINGS_REVIEW_TEXT.unread(target.reason)}</p>;
+  if (target.state === "unread") return <p className="compare__note">{target.reason === RATING_PLAN_TEXT.noGroup ? RATINGS_REVIEW_TEXT.noTarget : RATINGS_REVIEW_TEXT.unread(target.reason)}</p>;
   if (target.live.length === 0) return <p className="compare__note">{RATINGS_REVIEW_TEXT.noLive(environment)}</p>;
   return (
     <>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.live(environment, target.live)}</p>
-      {target.replaces && <p className="compare__note">{RATINGS_REVIEW_TEXT.replaces(target.replaces.id, target.replaces.recordType)}</p>}
+      {target.replaces && (
+        <p className="compare__note">{(rating.groupSize > 1 ? RATINGS_REVIEW_TEXT.replacesFirst : RATINGS_REVIEW_TEXT.replaces)(target.replaces.id, target.replaces.recordType)}</p>
+      )}
     </>
   );
 }
