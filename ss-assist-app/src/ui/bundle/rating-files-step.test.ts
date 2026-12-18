@@ -1,0 +1,160 @@
+import { unzipSync } from "fflate";
+import { describe, expect, it } from "vitest";
+import { RATING_CSV_TEXT } from "../../domain/bundle/rating-csv";
+import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
+import { ratingCsvItems } from "../../domain/bundle/rating-lookups";
+import { ratingRecord } from "../../domain/bundle/ratings";
+import type { Resolve } from "../../domain/bundle/remap";
+import type { BundleRecord, ManifestRating } from "../../domain/bundle/types";
+import { RATING_FILES_TEXT, ratingFilesOf, ratingSetOf, type RatingFilesInput } from "./rating-files-step";
+
+// The rating files of the ratings step, slice 12 Task 9. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 9. Spec:
+// docs/specs/doing/slice-12-ratings.md, "Part A, Interim: mapped CSV files". Each rating is a synthetic read of
+// GET /ratings/{id}: scheme 501, insurers 7 and 9, risk group 11. Every target id is the source id plus 1000. No value
+// comes from inputs/.
+
+type Json = Record<string, unknown>;
+
+function item(name: string, parameter: string | null, value: string | null, columnIndex: number, range: Json = {}): Json {
+  return { name, parameter, value, columnIndex, ...range };
+}
+
+function rawRating(ratingId: number, insurerId: number, riskGroupId: number, recordType: string, rows: Json[]): Json {
+  return { ratingId, isMainRiskGroup: riskGroupId === 0, schemeId: 501, insurerId, riskGroupId, recordType, effectiveFromDate: "2026-01-01T00:00:00", tables: [{ runIndex: 0, rows }] };
+}
+
+type Rating = { record: BundleRecord; entry: ManifestRating };
+
+function recordOf(raw: Json): Rating {
+  const result = ratingRecord(raw, new Set([11]), "2026-12-18T10:00:00.000Z");
+  if (!result.ok) throw new Error("expected a rating record");
+  return result;
+}
+
+// 6101: insurer 7, risk group 11. 6102: the main rating of insurer 7, with "£" and a quoted comma. 6103: a range, which a
+// file cannot hold. 6104: insurer 9, which is not on the target scheme.
+const R1 = recordOf(rawRating(6101, 7, 11, "First Premium", [{ conditions: [item("Answer", "Town", "A", 0)], actions: [item("SetRate", "Basic_11", "1.5", 1)] }]));
+const R2 = recordOf(rawRating(6102, 7, 0, "Renewal", [{ conditions: [item("Answer", "Town", 'B "North", East', 0)], actions: [item("SetValue", "Town", "£25", 1)] }]));
+const R3 = recordOf(rawRating(6103, 7, 0, "Adjustment", [{ conditions: [item("Answer", "Town", "5", 0, { rangeMin: 1, rangeMax: 9 })], actions: [item("SetValue", "Town", "2", 1)] }]));
+const R4 = recordOf(rawRating(6104, 9, 0, "First Premium", [{ conditions: [item("Answer", "Town", "A", 0)], actions: [item("SetValue", "Town", "2", 1)] }]));
+
+const resolve: Resolve = (idKind, sourceId) => (["scheme", "insurer", "risk-group"].includes(idKind) && typeof sourceId === "number" ? sourceId + 1000 : undefined);
+
+// The saved set of the target scheme, as Core reads it after Publish: question Town and risk group Buildings (1011).
+const SET = {
+  schemeId: 1501,
+  questionPages: [{ name: "Main", questions: [{ formName: "Town", columns: [], charges: [], modifiers: [] }] }],
+  riskGroups: [{ id: 1011, name: "Buildings", modifiers: [] }],
+};
+
+function input(ratings: readonly Rating[], fields: Partial<RatingFilesInput> = {}): RatingFilesInput {
+  return {
+    ratings: ratings.map(({ record }) => ({ key: `rating:${String(record.unit.sourceId)}`, label: `Rating ${String(record.unit.sourceId)}`, record })),
+    leftOut: [],
+    entries: ratings.map(({ entry }) => entry),
+    resolve,
+    questionNames: {},
+    schemeId: 1501,
+    environment: "dev",
+    insurers: [1007],
+    set: SET,
+    insurerName: (id) => (id === 1007 ? "Synth Insurer" : undefined),
+    ...fields,
+  };
+}
+
+const text = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes);
+
+describe("ratingFilesOf", () => {
+  it("gives one file for each mapped rating, and the list, in one zip", () => {
+    const { outcome, files } = ratingFilesOf(input([R1, R2]));
+    expect(outcome.state).toBe("done");
+    expect(outcome.message).toContain(RATING_FILES_TEXT.done(2, "dev"));
+    expect(files?.name).toBe(RATING_FILES_TEXT.zipName("dev", 1501));
+    expect(files?.files).toBe(2);
+    const zip = unzipSync(files?.bytes ?? new Uint8Array());
+    expect(Object.keys(zip)).toEqual([
+      "rating-scheme1501-insurer1007-riskgroup1011-first-premium-2026-01-01.csv",
+      "rating-scheme1501-insurer1007-riskgroup0-renewal-2026-01-01.csv",
+      RATING_FILES_TEXT.listName,
+    ]);
+  });
+
+  it("puts only target ids in each file and reads each file back to the items of the mapped rating", () => {
+    const { files } = ratingFilesOf(input([R1, R2]));
+    const zip = unzipSync(files?.bytes ?? new Uint8Array());
+    const first = text(zip["rating-scheme1501-insurer1007-riskgroup1011-first-premium-2026-01-01.csv"]);
+    expect(ratingCsvItems(first)).toEqual([
+      { name: "Answer", parameter: "Town", value: "A" },
+      { name: "SetRate", parameter: "Basic_1011", value: "1.5" },
+    ]);
+    expect(first).not.toContain("Basic_11\"");
+    const second = text(zip["rating-scheme1501-insurer1007-riskgroup0-renewal-2026-01-01.csv"]);
+    expect(ratingCsvItems(second)).toEqual([
+      { name: "Answer", parameter: "Town", value: 'B "North", East' },
+      { name: "SetValue", parameter: "Town", value: "£25" },
+    ]);
+  });
+
+  it("gives the insurer name and the risk group name of each file in the list", () => {
+    const { files } = ratingFilesOf(input([R1, R2]));
+    const list = text(unzipSync(files?.bytes ?? new Uint8Array())[RATING_FILES_TEXT.listName]).split("\r\n");
+    expect(list[0]).toBe('"File","Scheme","Insurer","Insurer name","Risk group","Risk group name","Record type","Effective from","Effective to"');
+    expect(list[1]).toBe('"rating-scheme1501-insurer1007-riskgroup1011-first-premium-2026-01-01.csv","1501","1007","Synth Insurer","1011","Buildings","First Premium","2026-01-01T00:00:00",""');
+    expect(list[2]).toContain(`"0","${RATING_FILES_TEXT.mainRating}","Renewal"`);
+  });
+
+  it("names each rating with no file and its reason: refused by the file builder, blocked, or left out", () => {
+    const { outcome, files } = ratingFilesOf(input([R1, R3, R4], { leftOut: [{ label: "Rating 6105", reason: "You left it out." }] }));
+    expect(outcome.state).toBe("done");
+    expect(files?.files).toBe(1);
+    expect(outcome.message).toContain(RATING_FILES_TEXT.refused("Rating 6103", [RATING_CSV_TEXT.range]));
+    expect(outcome.message).toContain(RATING_FILES_TEXT.blocked("Rating 6104", [RATING_IMPORT_TEXT.insurer(1009)]));
+    expect(outcome.message).toContain(RATING_FILES_TEXT.leftOut("Rating 6105", "You left it out."));
+  });
+
+  it("fails with each reason and gives no download when no rating gets a file", () => {
+    const { outcome, files } = ratingFilesOf(input([R3, R4]));
+    expect(files).toBeUndefined();
+    expect(outcome.state).toBe("failed");
+    expect(outcome.message).toContain(RATING_FILES_TEXT.noFiles);
+    expect(outcome.message).toContain(RATING_FILES_TEXT.blocked("Rating 6104", [RATING_IMPORT_TEXT.insurer(1009)]));
+  });
+
+  it("blocks a rating that refers to a question that the saved set does not have", () => {
+    const set = { ...SET, questionPages: [] };
+    const { outcome } = ratingFilesOf(input([R1, R2], { set }));
+    expect(outcome.state).toBe("failed");
+    expect(outcome.message).toContain(RATING_FILES_TEXT.blocked("Rating 6101", [RATING_IMPORT_TEXT.missingQuestion("Town")]));
+  });
+
+  it("fails and gives no download when the saved set is not a set", () => {
+    const { outcome, files } = ratingFilesOf(input([R1], { set: "not a set" }));
+    expect(files).toBeUndefined();
+    expect(outcome).toEqual({ state: "failed", message: RATING_FILES_TEXT.setUnreadable });
+  });
+
+  it("states that the person must upload each file in the admin site, one for each record type and risk group", () => {
+    expect(RATING_FILES_TEXT.done(2, "dev")).toMatch(/admin site of dev/);
+    expect(RATING_FILES_TEXT.done(2, "dev")).toMatch(/one upload for each record type and risk group/);
+    expect(RATING_FILES_TEXT.done(2, "dev")).toMatch(/made no write/);
+  });
+});
+
+describe("ratingSetOf", () => {
+  it("gives the names that a rating may use, and the risk groups with their names", () => {
+    expect(ratingSetOf(SET)).toEqual({
+      names: ["Town", "Basic_1011", "Net_1011", "Commission_1011", "CommissionFromInsurer_1011"],
+      riskGroups: [{ id: 1011, name: "Buildings" }],
+    });
+  });
+
+  it("reads a set with missing lists as empty lists", () => {
+    expect(ratingSetOf({ questionPages: [{ questions: [{ formName: "Town" }] }] })).toEqual({ names: ["Town"], riskGroups: [] });
+  });
+
+  it("gives undefined for a read that is not a set", () => {
+    expect(ratingSetOf(null)).toBeUndefined();
+    expect(ratingSetOf([])).toBeUndefined();
+  });
+});

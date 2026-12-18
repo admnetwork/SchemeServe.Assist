@@ -9,7 +9,7 @@ import { addDoneBatch, addEntry, emptyImportMap } from "../../domain/bundle/impo
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
 import { validateProposal } from "../../domain/validate-proposal";
 import { IMPORT_TEXT, ImportPanel, mappingReply, proposalReply } from "./ImportPanel";
-import { ImportProposal } from "./ImportProposal";
+import { IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
 import { MappingReview } from "./MappingReview";
 
 // Slice 7 Task 8: the import proposal in the panel (artboards E12 and E13), the group "Broken on the source too" in
@@ -158,6 +158,23 @@ describe("The import proposal", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
     rerender(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={view("running")} />);
     expect((screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // Slice 12 Task 9: after a run with rating files, the person downloads the files and the list in one zip.
+  it("offers the download of the rating files after a run that built them, with the upload note", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const onDownloadRatingFiles = vi.fn();
+    const finished = { status: "finished" as const, run: { result: { steps: [], readBack: [], sideEffects: [] }, loadAgain: false } };
+    const run = { state: finished, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing: [], onRecreate: vi.fn() };
+    const { rerender } = render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={run} />);
+    expect(screen.queryByRole("button", { name: IMPORT_PROPOSAL_TEXT.ratingFiles })).toBeNull();
+    rerender(
+      <ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={{ ...run, ratingFiles: { files: 2 }, onDownloadRatingFiles }} />,
+    );
+    expect(screen.getByText(IMPORT_PROPOSAL_TEXT.ratingFilesNote(2, "dev"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: IMPORT_PROPOSAL_TEXT.ratingFiles }));
+    expect(onDownloadRatingFiles).toHaveBeenCalledTimes(1);
   });
 
   it("offers to create a missing item again, behind its own Confirm (Nic, 2026-11-30)", () => {

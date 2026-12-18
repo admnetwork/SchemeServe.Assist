@@ -251,6 +251,8 @@ describe("ratingFileList", () => {
         recordType: "First Premium",
         effectiveFromDate: "2026-01-01T00:00:00",
         effectiveToDate: "2026-12-31T00:00:00",
+        insurerName: null,
+        riskGroupName: null,
       },
       {
         fileName: "rating-scheme2101-insurer10005-riskgroup19501-renewal-no-start-date.csv",
@@ -260,7 +262,19 @@ describe("ratingFileList", () => {
         recordType: "Renewal",
         effectiveFromDate: null,
         effectiveToDate: null,
+        insurerName: null,
+        riskGroupName: null,
       },
+    ]);
+  });
+
+  // Slice 12 Task 9: the upload form names the insurer and the risk group, so the list gives the names too.
+  it("gives the insurer name and the risk group name of each file when the caller knows them", () => {
+    const names = { insurer: (id: number) => (id === 10005 ? "Synth Insurer" : undefined), riskGroup: (id: number) => (id === 19501 ? "Buildings" : undefined) };
+    const list = ratingFileList([body(), body({ insurerId: 10006, riskGroupId: 0 })], names);
+    expect(list.map(({ insurerName, riskGroupName }) => [insurerName, riskGroupName])).toEqual([
+      ["Synth Insurer", "Buildings"],
+      [null, null],
     ]);
   });
 
@@ -273,11 +287,12 @@ describe("ratingFileList", () => {
   });
 
   it("gives the list as CSV text with a header row and each cell quoted", () => {
-    const csv = ratingFileListCsv(ratingFileList([body({ effectiveToDate: undefined })]));
+    const names = { insurer: () => 'Synth "Quoted", Insurer', riskGroup: () => undefined };
+    const csv = ratingFileListCsv(ratingFileList([body({ effectiveToDate: undefined })], names));
     expect(csv).toBe(
       [
-        '"File","Scheme","Insurer","Risk group","Record type","Effective from","Effective to"',
-        '"rating-scheme2101-insurer10005-riskgroup19501-first-premium-2026-01-01.csv","2101","10005","19501","First Premium","2026-01-01T00:00:00",""',
+        '"File","Scheme","Insurer","Insurer name","Risk group","Risk group name","Record type","Effective from","Effective to"',
+        '"rating-scheme2101-insurer10005-riskgroup19501-first-premium-2026-01-01.csv","2101","10005","Synth ""Quoted"", Insurer","19501","","First Premium","2026-01-01T00:00:00",""',
         "",
       ].join("\r\n"),
     );

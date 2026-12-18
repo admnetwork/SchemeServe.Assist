@@ -13,6 +13,9 @@ import { importResultMarkdown } from "./import-result";
 import { dependsOnItem, importRuns, readSchemeInsurers, STEP_TEXT, type MissingItem } from "./import-steps";
 import { WITHOUT_SETTINGS_CODE } from "../../domain/bundle/settings-access";
 import { withTemplatePicks } from "../../domain/bundle/template-pick";
+import { ratingRecord } from "../../domain/bundle/ratings";
+import { unzipSync } from "fflate";
+import { RATING_FILES_TEXT, type RatingFiles } from "./rating-files-step";
 
 // Slice 7 Task 10: the steps for insurers, the scheme, lookups, and endorsements. A fake Core on dev gives every new
 // record an id far from every source id, and the target items of the fixture differ from their source ids by OFFSET.
@@ -239,7 +242,7 @@ function setup(
   return { review, plan, proposal, manifest, records, target };
 }
 
-type RunOptions = { writes?: ApiClient; onMapSaved?: (map: ImportMap) => boolean; only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
+type RunOptions = { onRatingFiles?: (files: RatingFiles) => void; writes?: ApiClient; onMapSaved?: (map: ImportMap) => boolean; only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
 
 async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map: ImportMap = emptyImportMap(MANIFEST.bundleId, "dev"), options: RunOptions = {}) {
   const saved: ImportMap[] = [];
@@ -2234,5 +2237,73 @@ describe("importRuns: a built bundle", () => {
       schemes.push(entryOf(map, mappingKey("scheme", bundleId))?.targetId);
     }
     expect(new Set(schemes).size).toBe(2);
+  });
+});
+
+// Slice 12 Task 9: a new-scheme import with ratings. The ratings step runs after Publish, maps each rating with the ids
+// of the import map, and gives the rating files. It sends no request to /ratings. The ratings name the rate names of risk
+// group Buildings only, because the run leaves out page p-1 with question Town.
+describe("importRuns: the rating files of a new scheme (slice 12 Task 9)", () => {
+  const ratingItem = (name: string, parameter: string, value: string, columnIndex: number) => ({ name, parameter, value, columnIndex });
+  const ratingOf = (ratingId: number, insurerId: number, riskGroupId: number) => {
+    const raw = {
+      ratingId,
+      isMainRiskGroup: riskGroupId === 0,
+      schemeId: 501,
+      insurerId,
+      riskGroupId,
+      recordType: "First Premium",
+      effectiveFromDate: "2026-01-01T00:00:00",
+      tables: [{ runIndex: 0, rows: [{ conditions: [ratingItem("Rate", "Basic_11", "1", 0)], actions: [ratingItem("SetRate", "Basic_11", "1.5", 1)] }] }],
+    };
+    const result = ratingRecord(raw, new Set([11]), "2026-12-18T10:00:00.000Z");
+    if (!result.ok) throw new Error("expected a rating record");
+    return result;
+  };
+  // Rating 6101: insurer 7 (matched), risk group 11. Rating 6104: insurer 9 (created), the main rating.
+  const ratings = [ratingOf(6101, 7, 11), ratingOf(6104, 9, 0)];
+  const manifest: Manifest = {
+    ...MANIFEST_6,
+    cut: { ...MANIFEST_6.cut, kinds: [...MANIFEST_6.cut.kinds, "ratings"] },
+    units: [...MANIFEST_6.units, ...ratings.map(({ record }) => ({ ...record.unit, batch: "ratings-1.json" }))],
+    batches: [...MANIFEST_6.batches, { file: "ratings-1.json", kinds: [], unitCount: 2, bytes: 1, sha256: "r".repeat(64), dependsOn: [] }],
+    ratings: ratings.map(({ entry }) => entry),
+  };
+  const records = [...RECORDS_6, ...ratings.map(({ record }) => record)];
+
+  it("builds a file for each rating with the ids of the new scheme after Publish, and sends no request to /ratings", async () => {
+    const core = fakeCore();
+    const files: RatingFiles[] = [];
+    const built = setup({}, records, manifest);
+    expect(built.plan.ready).toBe(true);
+    const { stateOf, map } = await run(core, built, undefined, { onRatingFiles: (next) => files.push(next) });
+    expect(stateOf("publish")?.state).toBe("done");
+    const step = stateOf("ratings:ratings-1.json");
+    expect(step?.state).toBe("done");
+    expect(step?.message).toContain(RATING_FILES_TEXT.done(2, "dev"));
+    const schemeId = entryOf(map, mappingKey("scheme", 501))?.targetId;
+    const groupId = entryOf(map, mappingKey("risk-group", 11))?.targetId;
+    const insurerId = entryOf(map, mappingKey("insurer", 9))?.targetId;
+    expect(files).toHaveLength(1);
+    expect(files[0].name).toBe(RATING_FILES_TEXT.zipName("dev", Number(schemeId)));
+    const zip = unzipSync(files[0].bytes);
+    expect(Object.keys(zip)).toEqual([
+      `rating-scheme${String(schemeId)}-insurer${7 + OFFSET}-riskgroup${String(groupId)}-first-premium-2026-01-01.csv`,
+      `rating-scheme${String(schemeId)}-insurer${String(insurerId)}-riskgroup0-first-premium-2026-01-01.csv`,
+      RATING_FILES_TEXT.listName,
+    ]);
+    expect(new TextDecoder().decode(zip[Object.keys(zip)[0]])).toContain(`"Rate:Basic_${String(groupId)}"`);
+    const list = new TextDecoder().decode(zip[RATING_FILES_TEXT.listName]);
+    expect(list).toContain('"Synth Insurer"');
+    expect(list).toContain('"Calder Re"');
+    expect(list).toContain('"Buildings"');
+    expect(core.fake.calls.map(({ url }) => new URL(url).pathname).filter((path) => path.startsWith("/ratings"))).toEqual([]);
+  });
+
+  it("puts the step message in the result markdown", async () => {
+    const core = fakeCore();
+    const built = setup({}, records, manifest);
+    const { result, map } = await run(core, built);
+    expect(importResultMarkdown(built.plan, { result, loadAgain: false }, map)).toContain("Assist built 2 rating files");
   });
 });

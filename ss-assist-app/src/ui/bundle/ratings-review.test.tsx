@@ -50,13 +50,15 @@ function renderWith(ratings: PlannedRating[], onEdit = vi.fn(), edits: ImportEdi
 const rowOf = (label: string) => within(within(screen.getByRole("list", { name: "Ratings" })).getByRole("listitem", { name: label }));
 
 describe("The ratings step in the import proposal", () => {
-  it("says that the step makes no write yet, and names R21, the First Premium post, and the rating files", () => {
-    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/makes no write and gives no rating files now/);
+  it("says that the step makes no write and gives the rating files, and names R21 and the First Premium post", () => {
+    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/makes no SchemeServe write/);
+    // Slice 12 Task 9: the run gives the files and the list in one download.
+    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/builds a mapped rating file for each rating that passes the checks/);
+    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/the files and a list of the files in one download/);
+    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/one upload for each record type and risk group/);
     expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/R21/);
     expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/will post a First Premium rating only/);
-    // Review R1: only a rating that passes the checks and that Assist does not post gets a file.
-    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/will also give a mapped rating file for each rating that passes the checks and that Assist does not post/);
-    expect(RATINGS_REVIEW_TEXT.noWrite).not.toMatch(/does not give the rating files yet/);
+    expect(RATINGS_REVIEW_TEXT.noWrite).not.toMatch(/gives no rating files now/);
     renderWith([makeRating(6101)]);
     expect(screen.getByText(RATINGS_REVIEW_TEXT.noWrite)).toBeTruthy();
   });
