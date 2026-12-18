@@ -30,6 +30,15 @@ function rawRating(fields: Json = {}): Json {
     effectiveFromDate: "2026-01-01T00:00:00",
     effectiveToDate: "2027-01-01T00:00:00",
     masterAccountId: 7,
+    createdByIP: "0.0.0.0",
+    createdById: 1,
+    createdDate: "2026-01-01T00:00:00",
+    modifiedLastByIP: "0.0.0.0",
+    modifiedLastById: 1,
+    modifiedLastDate: "2026-01-02T00:00:00",
+    deletedByIP: null,
+    deletedById: 0,
+    deletedDate: null,
     tables: [
       {
         runIndex: 0,
@@ -64,11 +73,16 @@ function okRecord(raw: unknown) {
 }
 
 describe("ratingRecord", () => {
-  it("keeps the raw JSON of the read as the body of a rating unit", () => {
+  it("keeps the JSON of the read as the body of a rating unit, with no account and no audit field", () => {
     const raw = rawRating();
     const { record } = okRecord(raw);
     expect(record.unit).toEqual({ kind: "rating", sourceId: 6101 });
-    expect(record.body).toEqual(raw);
+    const { masterAccountId, createdByIP, createdById, createdDate, modifiedLastByIP, modifiedLastById, modifiedLastDate, deletedByIP, deletedById, deletedDate, ...kept } = raw;
+    expect(record.body).toEqual(kept);
+    expect(Object.keys(record.body as Json).sort()).toEqual(
+      ["effectiveFromDate", "effectiveToDate", "insurerId", "isMainRiskGroup", "ratingId", "recordType", "riskGroupId", "schemeId", "tables"],
+    );
+    expect(JSON.stringify(record.body)).not.toMatch(/masterAccount|created|modified|deleted/i);
   });
 
   it("gives a slot for the scheme, the insurer, the risk group, each risk group token, and each lookup named by id", () => {

@@ -6,7 +6,8 @@ import type { BundleRecord, ManifestRating, SourceId, SourceIdSlot } from "./typ
 // The record of one rating in a bundle. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 1. Spec:
 // docs/specs/doing/slice-12-ratings.md, "Part A, Export", steps 1 to 5 and 7. RA is SchemeServe.RatingsApi.
 //
-// The body is the JSON of GET /ratings/{id} without change (RA/Models/Rating.cs:37-186). The export does not use the
+// The body is the JSON of GET /ratings/{id} (RA/Models/Rating.cs:37-186), with only the fields of BODY_FIELDS. As in the
+// rules record, the account and the audit fields stay out: masterAccountId, and each created, modified, and deleted field. The export does not use the
 // CSV route, because that route loses data (spec, Core facts 10 and 11). The unit is the rating, with the rating id as
 // its source id. A rating is one unit. It never splits over batches.
 //
@@ -29,6 +30,14 @@ type Json = Record<string, unknown>;
 const RATE_NAME = /(?<![A-Za-z0-9_])(?:Basic|Net)_([0-9]+)(?![0-9A-Za-z])/g;
 const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}/;
 const ITEM_FIELDS = ["name", "parameter", "value"] as const;
+// The fields of the read that the post or a rating file needs.
+const BODY_FIELDS = ["ratingId", "schemeId", "insurerId", "riskGroupId", "isMainRiskGroup", "recordType", "effectiveFromDate", "effectiveToDate", "tables"] as const;
+
+function bodyOf(raw: Json): Json {
+  const body: Json = {};
+  for (const key of BODY_FIELDS) if (Object.hasOwn(raw, key)) body[key] = raw[key];
+  return body;
+}
 
 function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -99,5 +108,5 @@ export function ratingRecord(raw: unknown, riskGroupIds: ReadonlySet<SourceId>, 
     rows: body.tables.reduce((sum, table) => sum + table.rows.length, 0),
     expired: effectiveToDate !== undefined && effectiveToDate.slice(0, 10) < exportDate.slice(0, 10),
   };
-  return { ok: true, record: { unit: { kind: "rating", sourceId: read.ratingId }, sourceIds: slots, body: raw }, entry };
+  return { ok: true, record: { unit: { kind: "rating", sourceId: read.ratingId }, sourceIds: slots, body: bodyOf(raw) }, entry };
 }
