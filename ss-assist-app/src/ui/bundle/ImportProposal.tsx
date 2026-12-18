@@ -11,6 +11,7 @@ import { plural } from "../text";
 import type { MissingItem } from "./import-steps";
 import { STATE_TEXT } from "./import-result";
 import { EndorsementMatches } from "./EndorsementMatches";
+import { RatingsReview } from "./RatingsReview";
 import type { ImportRunState } from "./useImportRun";
 
 // The import proposal, slice 7 Task 8. Artboards E12 (blocked) and E13 (ready).
@@ -519,6 +520,9 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
           <StepRow key={step.key} step={step} edits={edits} onEdit={onEdit} {...(step.kind === "scheme" ? { scheme: plan.scheme } : {})} />
         ))}
       </ol>
+
+      {/* Slice 12 Task 7: the ratings of the ratings step. */}
+      {plan.ratings && <RatingsReview ratings={plan.ratings} environment={environment} targetInsurers={targetInsurers} edits={edits} onEdit={onEdit} />}
 
       <BlockedGroups plan={plan} edits={edits} onEdit={onEdit} />
       <TemplateTypes plan={plan} edits={edits} onEdit={onEdit} />

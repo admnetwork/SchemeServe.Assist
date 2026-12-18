@@ -1,0 +1,146 @@
+import type { ImportEdits } from "../../domain/bundle/import-plan";
+import type { TargetItem } from "../../domain/bundle/mapping";
+import type { PlannedRating, RatingTarget } from "../../domain/bundle/rating-plan";
+import type { TargetRating } from "../../domain/bundle/target-scheme";
+import type { EnvironmentName } from "../../domain/environments";
+import { plural } from "../text";
+
+// The ratings step in the import proposal, slice 12 Task 7. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 7.
+// Spec: docs/specs/doing/slice-12-ratings.md, "Part A, Import plan", steps 6 to 8. The part shows each kept rating of the
+// plan (planRatings) with its target insurer and risk group, its record type, dates, and size, its marks, its state,
+// and the live ratings of its target group. The person can leave out one rating, or each expired rating in one action.
+// A leave-out goes to leftOutUnits of the edits, so the plan lists the rating with the other units left out. The step
+// makes no write yet: Task 9 adds the rating files, and Task 10 adds the First Premium post.
+
+export const RATINGS_REVIEW_TEXT = {
+  heading: "Ratings",
+  noWrite:
+    "This step makes no write yet. Assist does not post a rating and does not give the rating files yet. A later version of Assist gives a mapped rating file for each rating. Until Core request R21 is on the target, Assist posts a First Premium rating only when the post deletes no rating that the import needs.",
+  counts: (total: number, mapped: number, pending: number, blocked: number) => `${plural(total, "rating", "ratings")}: ${mapped} mapped, ${pending} pending, ${blocked} blocked.`,
+  expired: "Expired",
+  group: (size: number) =>
+    `${size} ratings of the import have this target insurer and risk group. A post deletes the newest live rating of the group, so only the last post of the group stays live.`,
+  mapped: "Mapped. Each id has a target id, and each check passed.",
+  waitsFor: (items: readonly string[]) => `Pending. Waits for: ${items.join(", ")}.`,
+  blocked: "Blocked:",
+  live: (environment: string, live: readonly TargetRating[]) =>
+    `Live ratings of this group on ${environment}: ${live.map(({ id, recordType }) => `rating ${id} (${recordType})`).join(", ")}.`,
+  replaces: (id: number, recordType: string) => `A post would replace rating ${id} (${recordType}).`,
+  noLive: (environment: string) => `This group has no live rating on ${environment}. A post would replace no rating.`,
+  newGroup: "The import creates the scheme, the insurer, or the risk group, so this group has no live rating before the run.",
+  unread: (reason: string) => `Assist did not read the live ratings of this group. ${reason}`,
+  leaveOut: (label: string) => `Leave out ${label}`,
+  leaveOutExpired: (count: number) => `Leave out the ${plural(count, "expired rating", "expired ratings")}`,
+} as const;
+
+export type RatingsReviewProps = {
+  ratings: readonly PlannedRating[];
+  environment: EnvironmentName;
+  targetInsurers: readonly TargetItem[];
+  edits: ImportEdits;
+  onEdit: (edits: ImportEdits) => void;
+};
+
+function insurerText(target: RatingTarget, environment: string, insurers: readonly TargetItem[]): string {
+  if ("pending" in target) return `${target.pending} (new)`;
+  if ("missing" in target) return "Insurer with no target id";
+  const name = insurers.find(({ id }) => id === target.id)?.name;
+  return name === undefined ? `Insurer ${target.id} on ${environment}` : `Insurer ${name} (${environment} ${target.id})`;
+}
+
+function riskGroupText(target: RatingTarget): string {
+  if ("pending" in target) return `${target.pending} (new)`;
+  if ("missing" in target) return "risk group with no target id";
+  return target.id === 0 ? "main rating" : `risk group ${target.id}`;
+}
+
+// The date part of a SchemeServe date and time.
+function day(value: string): string {
+  return value.slice(0, 10);
+}
+
+function datesText({ effectiveFromDate: from, effectiveToDate: to }: PlannedRating): string {
+  if (from === undefined) return to === undefined ? "No effective dates" : `No start date, to ${day(to)}`;
+  return to === undefined ? `From ${day(from)}, with no end date` : `From ${day(from)} to ${day(to)}`;
+}
+
+function factsText(rating: PlannedRating, environment: string, insurers: readonly TargetItem[]): string {
+  const size = `${plural(rating.tables, "table", "tables")}, ${plural(rating.rows, "row", "rows")}`;
+  return `${insurerText(rating.insurer, environment, insurers)}, ${riskGroupText(rating.riskGroup)}. ${rating.recordType}. ${datesText(rating)}. ${size}.`;
+}
+
+const ROW_CLASS = { mapped: "matched", pending: "create", blocked: "unresolved" } as const;
+
+function TargetFacts({ rating, environment }: { rating: PlannedRating; environment: string }) {
+  const { target } = rating;
+  if (target.state === "new") return <p className="compare__note">{RATINGS_REVIEW_TEXT.newGroup}</p>;
+  if (target.state === "unread") return <p className="compare__note">{RATINGS_REVIEW_TEXT.unread(target.reason)}</p>;
+  if (target.live.length === 0) return <p className="compare__note">{RATINGS_REVIEW_TEXT.noLive(environment)}</p>;
+  return (
+    <>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.live(environment, target.live)}</p>
+      {target.replaces && <p className="compare__note">{RATINGS_REVIEW_TEXT.replaces(target.replaces.id, target.replaces.recordType)}</p>}
+    </>
+  );
+}
+
+function RatingRow({ rating, environment, targetInsurers, onLeaveOut }: { rating: PlannedRating; environment: string; targetInsurers: readonly TargetItem[]; onLeaveOut: (keys: readonly string[]) => void }) {
+  const { mapping } = rating;
+  return (
+    <li className={`mapping-row mapping-row--${ROW_CLASS[mapping.state]}`} aria-label={rating.label}>
+      <div className="mapping-row__head">
+        <span className="mapping-row__name">{rating.label}</span>
+        <span className={`mapping-pill mapping-pill--${ROW_CLASS[mapping.state]}`}>{mapping.state}</span>
+        {rating.expired && <span className="mapping-pill mapping-pill--choice">{RATINGS_REVIEW_TEXT.expired}</span>}
+      </div>
+      <p className="compare__note">{factsText(rating, environment, targetInsurers)}</p>
+      {rating.groupSize > 1 && <p className="compare__note">{RATINGS_REVIEW_TEXT.group(rating.groupSize)}</p>}
+      {mapping.state === "mapped" && <p className="compare__note">{RATINGS_REVIEW_TEXT.mapped}</p>}
+      {mapping.state === "pending" && <p className="compare__note">{RATINGS_REVIEW_TEXT.waitsFor(mapping.waitsFor)}</p>}
+      {mapping.state === "blocked" && (
+        <>
+          <p className="error">{RATINGS_REVIEW_TEXT.blocked}</p>
+          <ul className="mapping-list" aria-label={`Reasons that block ${rating.label}`}>
+            {mapping.reasons.map((reason, index) => (
+              <li key={index} className="error">
+                {reason}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <TargetFacts rating={rating} environment={environment} />
+      <div className="export-row">
+        <button type="button" className="small-button" onClick={() => onLeaveOut([rating.key])}>
+          {RATINGS_REVIEW_TEXT.leaveOut(rating.label)}
+        </button>
+      </div>
+    </li>
+  );
+}
+
+export function RatingsReview({ ratings, environment, targetInsurers, edits, onEdit }: RatingsReviewProps) {
+  if (ratings.length === 0) return null;
+  const count = (state: PlannedRating["mapping"]["state"]) => ratings.filter(({ mapping }) => mapping.state === state).length;
+  const expired = ratings.filter((rating) => rating.expired).map(({ key }) => key);
+  const leaveOut = (keys: readonly string[]) => onEdit({ ...edits, leftOutUnits: [...edits.leftOutUnits, ...keys.filter((key) => !edits.leftOutUnits.includes(key))] });
+  return (
+    <>
+      <h3 className="export-card__label">{RATINGS_REVIEW_TEXT.heading}</h3>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.noWrite}</p>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.counts(ratings.length, count("mapped"), count("pending"), count("blocked"))}</p>
+      {expired.length > 0 && (
+        <div className="export-row">
+          <button type="button" className="small-button" onClick={() => leaveOut(expired)}>
+            {RATINGS_REVIEW_TEXT.leaveOutExpired(expired.length)}
+          </button>
+        </div>
+      )}
+      <ul className="mapping-list" aria-label="Ratings">
+        {ratings.map((rating) => (
+          <RatingRow key={rating.key} rating={rating} environment={environment} targetInsurers={targetInsurers} onLeaveOut={leaveOut} />
+        ))}
+      </ul>
+    </>
+  );
+}
