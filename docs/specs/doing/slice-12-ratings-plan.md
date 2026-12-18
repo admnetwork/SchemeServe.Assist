@@ -200,6 +200,8 @@ Status: done. `rating-csv.ts` gives `ratingCsv`, `ratingFileName`, `ratingFileLi
 **Files likely touched:** `src/ui/bundle/rating-files-step.ts` (new), `src/ui/bundle/import-steps.ts`, `src/ui/bundle/useImportEnd.ts`, `src/ui/bundle/import-result.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. `rating-files-step.ts` runs `planRatings` again with the import map, builds a file for each mapped rating that is kept, and gives the files and `rating-files.csv` as one ZIP in memory. The list holds insurer and risk group names. The step sends only GET requests. A batch with a ratings step is never recorded as done, so each run builds the files again; Task 10 must record each posted rating in the map. The step fails only on a read failure. A rating with no file is listed with its reason, and a rating whose state changed since the proposal gets a note.
+
 ### Checkpoint: The client move
 - [ ] Tests pass and the build is clean.
 - [ ] Nic moves the client scheme with its ratings from one labs site to another labs site.
