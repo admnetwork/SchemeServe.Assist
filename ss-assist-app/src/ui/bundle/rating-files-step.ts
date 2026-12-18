@@ -1,9 +1,9 @@
 import type { RatingBody } from "../../domain/change/rating-names";
 import type { QuestionTargets } from "../../domain/bundle/question-map";
 import { ratingCsv, ratingFileList, ratingFileListCsv } from "../../domain/bundle/rating-csv";
-import { planRatings } from "../../domain/bundle/rating-plan";
+import { planRatings, type RatingMapping } from "../../domain/bundle/rating-plan";
 import type { Resolve } from "../../domain/bundle/remap";
-import { ratingNamesOf, type RatingNameSource } from "../../domain/bundle/target-scheme";
+import { setNamesOf } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, ManifestRating } from "../../domain/bundle/types";
 import { zipBundle } from "../../domain/bundle/zip";
 import type { StepOutcome } from "../useConfirm";
@@ -19,7 +19,10 @@ import { plural } from "../text";
 // holds the files and the list of files. The browser builds the zip, and the person downloads it. Nothing goes to the
 // Worker or to storage.
 // Each rating with no file is named with its reason: pending, blocked, refused by the file builder (rating-csv.ts), or
-// left out.
+// left out. Each of these is a known reason, so the step is done also when no rating gets a file (review O2). Only a
+// failed read fails the step. A rating whose state differs from the proposal gets a note (review O3). A pending rating
+// that is mapped in the run gets no note, because that is the normal path of a new scheme.
+// The saved set goes through the parser of Core's contract (setNamesOf). A set that does not parse fails the step.
 // Task 10 adds the First Premium post. A rating that Assist posts then gets no file.
 
 export type RatingFiles = { name: string; bytes: Uint8Array; files: number };
@@ -40,6 +43,8 @@ export type RatingFilesInput = {
   // The read of the saved set of the target scheme.
   set: unknown;
   insurerName: (id: number) => string | undefined;
+  // The state of each rating in the proposal, by unit key (plan.ratings). Review O3.
+  proposed?: ReadonlyMap<string, RatingMapping["state"]>;
 };
 
 // Fixed text from code. Labels, names, and reasons come from the plan and the checks.
@@ -51,6 +56,8 @@ export const RATING_FILES_TEXT = {
   blocked: (label: string, reasons: readonly string[]) => `${label} has no file, because it is blocked. ${reasons.join(" ")}`,
   refused: (label: string, reasons: readonly string[]) => `${label} has no file, because a rating file cannot hold it. ${reasons.join(" ")}`,
   leftOut: (label: string, reason: string) => `${label} has no file, because it is left out. ${reason}`,
+  // Review O3: the state of a rating in the run differs from its state in the proposal.
+  changed: (label: string, before: string, after: string) => `${label} was ${before} in the proposal, and it is ${after} in the run.`,
   setUnreadable: "Assist could not read the saved question set of the target scheme, so it built no rating file. This step made no write.",
   noScheme: "The import map has no scheme, so Assist built no rating file. This step made no write.",
   mainRating: "Main rating",
@@ -58,40 +65,9 @@ export const RATING_FILES_TEXT = {
   zipName: (environment: string, schemeId: number) => `rating-files-${environment}-scheme-${schemeId}.zip`,
 } as const;
 
-type Json = Record<string, unknown>;
-
-function isObject(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isId(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value);
-}
-
-// The names that a rating may use in the saved set (ratingNamesOf), and the risk groups with their names. This read
-// takes only these parts, and a missing list counts as empty. A missing name then blocks a rating, so a part that the
-// read lacks never lets a rating through. Undefined when the read is not an object.
-export function ratingSetOf(data: unknown): { names: string[]; riskGroups: { id: number; name: string }[] } | undefined {
-  if (!isObject(data)) return undefined;
-  const list = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isObject) : []);
-  const formName = (value: Json) => (typeof value.formName === "string" ? value.formName : null);
-  const named = (value: unknown) => list(value).map((item) => ({ formName: formName(item) }));
-  const groups = list(data.riskGroups);
-  const source: RatingNameSource = {
-    questionPages: list(data.questionPages).map((page) => ({
-      questions: list(page.questions).map((question) => ({ formName: formName(question), columns: named(question.columns), charges: named(question.charges), modifiers: named(question.modifiers) })),
-    })),
-    riskGroups: groups.map((group) => ({ ...(isId(group.id) ? { id: group.id } : {}), modifiers: named(group.modifiers) })),
-  };
-  return {
-    names: ratingNamesOf(source),
-    riskGroups: groups.flatMap((group) => (isId(group.id) && typeof group.name === "string" ? [{ id: group.id, name: group.name }] : [])),
-  };
-}
-
 // The outcome of the ratings step, and the zip when at least one rating gets a file.
 export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; files?: RatingFiles } {
-  const set = ratingSetOf(input.set);
+  const set = setNamesOf(input.set);
   if (!set) return { outcome: { state: "failed", message: RATING_FILES_TEXT.setUnreadable } };
   const planned = planRatings({
     records: input.ratings,
@@ -100,24 +76,31 @@ export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; 
     // After Publish, no id waits for a later step. An id with no target blocks the rating.
     pending: () => undefined,
     targetInsurers: new Set(input.insurers),
-    targetNames: set.names,
+    targetNames: set.ratingNames,
     // The files replace no live rating, so the live ratings are not needed here.
     targetRatings: { live: [] },
     questionNames: input.questionNames,
   });
   const built: { body: RatingBody; csv: string }[] = [];
   const notes: string[] = [];
-  for (const { label, mapping } of planned) {
+  const changes: string[] = [];
+  for (const { key, label, mapping } of planned) {
+    let state: string = mapping.state;
     if (mapping.state === "pending") notes.push(RATING_FILES_TEXT.pending(label, mapping.waitsFor));
     else if (mapping.state === "blocked") notes.push(RATING_FILES_TEXT.blocked(label, mapping.reasons));
     else {
       const file = ratingCsv(mapping.body);
       if (file.ok) built.push({ body: mapping.body, csv: file.csv });
-      else notes.push(RATING_FILES_TEXT.refused(label, file.reasons));
+      else {
+        state = "refused by the file builder";
+        notes.push(RATING_FILES_TEXT.refused(label, file.reasons));
+      }
     }
+    const before = input.proposed?.get(key);
+    if (before !== undefined && before !== state && !(before === "pending" && state === "mapped")) changes.push(RATING_FILES_TEXT.changed(label, before, state));
   }
-  notes.push(...input.leftOut.map(({ label, reason }) => RATING_FILES_TEXT.leftOut(label, reason)));
-  if (built.length === 0) return { outcome: { state: "failed", message: [RATING_FILES_TEXT.noFiles, ...notes].join(" ") } };
+  notes.push(...input.leftOut.map(({ label, reason }) => RATING_FILES_TEXT.leftOut(label, reason)), ...changes);
+  if (built.length === 0) return { outcome: { state: "done", message: [RATING_FILES_TEXT.noFiles, ...notes].join(" ") } };
 
   const riskGroup = (id: number) => (id === 0 ? RATING_FILES_TEXT.mainRating : set.riskGroups.find((group) => group.id === id)?.name);
   const list = ratingFileList(

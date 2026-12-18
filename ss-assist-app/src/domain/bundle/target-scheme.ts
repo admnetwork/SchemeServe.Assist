@@ -2,6 +2,7 @@ import type { RiskGroupRecord } from "../change/insurers";
 import type { Issue } from "../proposal";
 import { parseQuestionSet } from "../question-set/parse";
 import { formNames } from "../question-set/names";
+import type { QuestionSet } from "../question-set/types";
 import { addEntry, emptyImportMap, entryOf, type ImportMap, type ImportMapEntry } from "./import-map";
 import type { NeededId } from "./import-plan";
 import { mappingKey, type MappingState, type TargetItem } from "./mapping";
@@ -195,10 +196,12 @@ export function questionNamesOf(data: unknown): string[] | undefined {
 }
 
 // Slice 12 Task 6: the form names of a question set, and the names that a rating post accepts in it (ratingNamesOf),
-// from one parse. Undefined when the set does not parse.
-export function setNamesOf(data: unknown): { names: string[]; ratingNames: string[] } | undefined {
+// from one parse. Undefined when the set does not parse. Slice 12 Task 9: also each risk group with an id and a name.
+export function setNamesOf(data: unknown): { names: string[]; ratingNames: string[]; riskGroups: { id: number; name: string }[] } | undefined {
   const parsed = parseQuestionSet(data);
-  return parsed.ok ? { names: [...formNames(parsed.set)], ratingNames: ratingNamesOf(parsed.set) } : undefined;
+  if (!parsed.ok) return undefined;
+  const riskGroups = parsed.set.riskGroups.flatMap(({ id, name }) => (name === null ? [] : [{ id: id ?? 0, name }]));
+  return { names: [...formNames(parsed.set)], ratingNames: ratingNamesOf(parsed.set), riskGroups };
 }
 
 // The names that a rating post accepts as a question reference, from the last saved set (RatingsApi/BLL/
@@ -209,15 +212,7 @@ export function setNamesOf(data: unknown): { names: string[]; ratingNames: strin
 // generated composite name is not here: the post does not accept it. Core joins the names with string interpolation,
 // so a null form name gives an empty part, such as "_Code" or "Town_" (RatingsService.cs:90-105). A null name alone
 // matches no parameter, so it adds no name.
-// The parts of a set that ratingNamesOf reads. A parsed QuestionSet has them. Slice 12 Task 9 builds one from a read
-// that has only these parts (rating-files-step.ts, ratingSetOf).
-type FormNamed = { formName: string | null };
-export type RatingNameSource = {
-  questionPages: readonly { questions: readonly (FormNamed & { columns: readonly FormNamed[]; charges: readonly FormNamed[]; modifiers: readonly FormNamed[] })[] }[];
-  riskGroups: readonly { id?: number; modifiers: readonly FormNamed[] }[];
-};
-
-export function ratingNamesOf(set: RatingNameSource): string[] {
+export function ratingNamesOf(set: QuestionSet): string[] {
   const names: string[] = [];
   for (const page of set.questionPages) {
     for (const question of page.questions) {

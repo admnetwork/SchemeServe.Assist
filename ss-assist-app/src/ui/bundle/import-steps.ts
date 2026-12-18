@@ -1529,6 +1529,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       environment: plan.environment,
       insurers: insurers.ids,
       set: set.data,
+      proposed: new Map((plan.ratings ?? []).map(({ key, mapping }) => [key, mapping.state])),
       // The name on the target: from the mapping review for a matched insurer, else from the import map.
       insurerName: (id) => input.target.insurers.find((item) => item.id === id)?.name ?? map.entries.find((entry) => entry.idKind === "insurer" && entry.targetId === id)?.name,
     });
@@ -1628,6 +1629,9 @@ function doneBatchWatch(plan: ImportPlan, manifest: Manifest, records: readonly 
       return step ? [step] : [];
     });
     if (own.some(({ included }) => !included)) continue;
+    // Slice 12 Task 9, review R1: the ratings step makes no write, so no later run could build the rating files of a
+    // done batch again. A batch with ratings is never done. Task 10 records each posted rating in the map.
+    if (own.some(({ kind }) => kind === "ratings")) continue;
     if (publish && own.some(({ kind }) => kind === "question-set")) own.push(publish);
     const needs = new Set<number>();
     const add = (n: number) => {
