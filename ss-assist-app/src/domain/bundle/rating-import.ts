@@ -81,6 +81,16 @@ export function csvReasons(body: RatingBody): string[] {
   return reasons;
 }
 
+// The reason of each question name that the post checks and that the target names do not hold. With no target names,
+// the check does not run.
+function missingQuestions(body: RatingBody, targetNames: readonly string[] | undefined): string[] {
+  if (targetNames === undefined) return [];
+  const names = new Set(targetNames.map(ratingNameKey));
+  return checkedQuestionNames(body)
+    .filter((name) => !names.has(ratingNameKey(name)))
+    .map(RATING_IMPORT_TEXT.missingQuestion);
+}
+
 // The post body of one rating record for the target, or each reason that blocks it.
 export function mappedRating(record: BundleRecord, input: MappedRatingInput): MappedRatingResult {
   const remapped = remapRecord(record, input.resolve);
@@ -93,14 +103,11 @@ export function mappedRating(record: BundleRecord, input: MappedRatingInput): Ma
   const body = applyRatingChanges(read.body, ratingNameChanges(read.body, targetOf));
   if (body === undefined) return { ok: false, reasons: [RATING_IMPORT_TEXT.nameChoice] };
 
-  const names = input.targetNames === undefined ? undefined : new Set(input.targetNames.map(ratingNameKey));
   const reasons = [
     ...ratingLimits(read),
     ...(body.insurerId === 0 ? [RATING_IMPORT_TEXT.noInsurer] : input.targetInsurers.has(body.insurerId) ? [] : [RATING_IMPORT_TEXT.insurer(body.insurerId)]),
     // The risk group of another scheme is not checked here: the import map gives a risk group of the target scheme.
-    ...(names === undefined ? [] : checkedQuestionNames(body))
-      .filter((name) => !names?.has(ratingNameKey(name)))
-      .map(RATING_IMPORT_TEXT.missingQuestion),
+    ...missingQuestions(body, input.targetNames),
     ...csvReasons(body),
   ];
   return reasons.length > 0 ? { ok: false, reasons: [...new Set(reasons)] } : { ok: true, body };

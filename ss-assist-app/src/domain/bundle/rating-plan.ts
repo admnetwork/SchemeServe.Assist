@@ -16,7 +16,11 @@ import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 // - blocked: a check of mappedRating fails, with each reason.
 // A pending rating still gets each check that needs no target id. A placeholder id stands in for each id that the
 // import creates. A placeholder is 2^31 or more, so it is never a SchemeServe id, which is an int. The body of a pending
-// rating is not kept, so no placeholder leaves this module.
+// rating is not kept. A reason can quote a name or a parameter that holds a placeholder, so each placeholder in a reason
+// changes back to its source id. So no placeholder leaves this module. A source id with leading zeros, such as "007",
+// shows as 7.
+// An item that the import creates but that the rating cannot use, such as a new insurer of an existing scheme, blocks the
+// rating with the reason of `refused`. Its placeholder lets the other checks run.
 // The group of a rating is its target scheme, insurer, and risk group. A post deletes the newest live rating of its group
 // (Core facts 4 and 5), so a group with more than one rating needs a mark.
 
@@ -55,6 +59,8 @@ export type RatingPlanInput = {
   resolve: Resolve;
   // The label of an item that the import creates, for an id with no target id before the run. Undefined otherwise.
   pending: (idKind: IdKind, sourceId: SourceId) => string | undefined;
+  // The reason that blocks a rating that needs an item that the import creates but that the rating cannot use.
+  refused?: (idKind: IdKind, sourceId: SourceId) => string | undefined;
   // The insurers of the target scheme. Undefined when the plan does not know them.
   targetInsurers?: ReadonlySet<number>;
   // The names that the post accepts in the target set after the import, as for MappedRatingInput. Undefined when the
@@ -67,6 +73,8 @@ export type RatingPlanInput = {
 export const RATING_PLAN_TEXT = {
   names: "The question names of the target set after the import",
   insurers: "The insurers of the target scheme",
+  // Core request R12: an import adds no insurer to an existing scheme.
+  newInsurer: (name: string) => `Insurer ${name} is new. A new insurer does not join an existing scheme, so SchemeServe refuses the rating.`,
 } as const;
 
 // Publish makes these rates for each risk group id (spec, Core fact 18). The post accepts them as a question reference.
@@ -141,16 +149,24 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
 
   const mappingOf = (record: BundleRecord, insurer: RatingTarget): RatingMapping => {
     const waitsFor: string[] = [];
+    const refusals: string[] = [];
+    // The source id of each placeholder that this rating uses.
+    const sources = new Map<number, string>();
     const insurers = new Set(input.targetInsurers ?? []);
     const names = input.targetNames === undefined ? undefined : [...input.targetNames];
     const resolve: Resolve = (idKind, sourceId) => {
       const id = input.resolve(idKind, sourceId);
       if (id !== undefined) return id;
-      const label = input.pending(idKind, sourceId);
-      if (label === undefined) return undefined;
-      if (!waitsFor.includes(label)) waitsFor.push(label);
-      return placeholderOf(idKind, sourceId);
+      const refusal = input.refused?.(idKind, sourceId);
+      const label = refusal === undefined ? input.pending(idKind, sourceId) : undefined;
+      if (refusal === undefined && label === undefined) return undefined;
+      if (refusal !== undefined && !refusals.includes(refusal)) refusals.push(refusal);
+      if (label !== undefined && !waitsFor.includes(label)) waitsFor.push(label);
+      const placeholder = placeholderOf(idKind, sourceId);
+      sources.set(placeholder, String(sourceId));
+      return placeholder;
     };
+    const restored = (reason: string) => reason.replace(/(?<![0-9])[0-9]{10,}(?![0-9])/g, (digits) => sources.get(Number(digits)) ?? digits);
     // Each placeholder insurer is on the target scheme, and each placeholder risk group has its rate names.
     for (const slot of record.sourceIds) {
       if (input.resolve(slot.idKind, slot.sourceId) !== undefined) continue;
@@ -165,7 +181,8 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
       if ("id" in insurer) insurers.add(insurer.id);
     }
     const result = mappedRating(record, { resolve, questionNames: input.questionNames, targetInsurers: insurers, ...(names ? { targetNames: names } : {}) });
-    if (!result.ok) return { state: "blocked", reasons: result.reasons };
+    const reasons = [...refusals, ...(result.ok ? [] : result.reasons.map(restored))];
+    if (reasons.length > 0 || !result.ok) return { state: "blocked", reasons: [...new Set(reasons)] };
     return waitsFor.length > 0 ? { state: "pending", waitsFor } : { state: "mapped", body: result.body };
   };
 

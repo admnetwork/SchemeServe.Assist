@@ -14,7 +14,7 @@ import { mapResolver } from "./remap";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
-import { planRatings, ratingTargets, type PlannedRating } from "./rating-plan";
+import { planRatings, RATING_PLAN_TEXT, ratingTargets, type PlannedRating } from "./rating-plan";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
@@ -1194,6 +1194,11 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   // Slice 12 Task 5: the kept ratings (rating-plan.ts). An item that a kept unit of this plan creates gets its target id
   // only at run time.
   const ratingRecords = records.filter(({ unit }) => unit.kind === "rating");
+  const createdBy = (idKind: IdKind, sourceId: SourceId): ReviewedMapping | undefined => {
+    const mapping = byKey.get(mappingKey(idKind, sourceId));
+    const creator = mapping ? creatorOf(mapping) : undefined;
+    return creator !== undefined && units.has(creator) ? mapping : undefined;
+  };
   const ratings =
     ratingRecords.length > 0
       ? planRatings({
@@ -1201,11 +1206,13 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           entries: manifest.ratings ?? [],
           resolve: knownTarget,
           pending: (idKind, sourceId) => {
-            // In an existing scheme, an insurer that the import creates never joins the scheme (R12), so it is no target.
-            if (existing && idKind === "insurer") return undefined;
-            const mapping = byKey.get(mappingKey(idKind, sourceId));
-            const creator = mapping ? creatorOf(mapping) : undefined;
-            return mapping && creator !== undefined && units.has(creator) ? mappingLabel(mapping) : undefined;
+            const mapping = createdBy(idKind, sourceId);
+            return mapping ? mappingLabel(mapping) : undefined;
+          },
+          // In an existing scheme, an insurer that the import creates never joins the scheme (R12).
+          refused: (idKind, sourceId) => {
+            const mapping = existing && idKind === "insurer" ? createdBy(idKind, sourceId) : undefined;
+            return mapping ? RATING_PLAN_TEXT.newInsurer(mapping.name || String(mapping.sourceId)) : undefined;
           },
           ...ratingTargets(existing ? { existing: existing.read ? targetScheme : undefined } : later ? { later: schemeInsurers } : { insurers: targetIds }),
           questionNames: questionTargets,
