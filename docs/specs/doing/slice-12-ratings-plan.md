@@ -112,6 +112,8 @@ Status: done. With the Ratings kind, a failed read of the ratings list stops the
 **Files likely touched:** `src/domain/bundle/rating-import.ts` (new), `src/domain/bundle/remap.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. `mappedRating` in `rating-import.ts` takes `resolve` from `mapResolver` and a list of target names. Task 5 gives the target names after the import, the target rate names such as `Basic_<id>` included. `rating-names.ts` exports `ratingNameChanges`, `checkedQuestionNames`, and `ratingNameKey`, and slice 15 uses the same functions. Insurer 0 blocks a rating, because Core refuses it (`Rating.cs:18`). A colon in an item name or a parameter, or a line break, blocks a rating for the CSV file. A post can send a formula with a colon, so Task 10 must check the CSV limits only for the ratings that go in the files.
+
 #### Task 5: The ratings step in the import plan
 
 **Description:** Add the step kind `ratings` after `publish`. A rating that names a risk group other than 0 makes Publish required, with the existing text. A rating whose insurer the person leaves out is left out by dependency. The plan groups the mapped ratings by target scheme, insurer, and risk group, and marks each group with more than one rating. The person can leave out a rating. See the spec, "Part A, Import plan", steps 1, 2, 6, and 8.
