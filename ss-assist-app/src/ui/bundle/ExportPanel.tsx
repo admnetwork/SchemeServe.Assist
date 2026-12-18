@@ -51,12 +51,15 @@ export const EXPORT_PANEL_TEXT = {
   kindsNote: "A choice of Rules also chooses Endorsements and Lookups, so that each rule takes the items that it uses. Read again after a change of the kinds.",
   riskGroups: "Risk groups",
   riskGroupsNote: "Main and every main page always go with the cut. Choose no risk group to export every risk group.",
-  riskGroupsRules: "The risk-group choice does not cut the rules.",
+  riskGroupsRules: "The risk-group choice does not cut the rules, the endorsements, the lookups, or the templates.",
   // Slice 12 Task 3.
   riskGroupsRatings: "The main ratings always go with the cut. A rating of a risk group goes only when the cut holds its risk group.",
   insurers: "Insurers",
-  insurersNote:
+  insurersNote: "Choose no insurer to export the rules and endorsements of every insurer. Every rule under any insurer always goes with the cut.",
+  // Slice 12 Task 3: the note with the Ratings kind.
+  insurersRatingsNote:
     "Choose no insurer to export the rules, endorsements, and ratings of every insurer. Every rule and rating under any insurer always goes with the cut.",
+  ratingsInCut: (count: number) => `The cut holds ${plural(count, "rating", "ratings")}.`,
   historic: "Historic items",
   historicNote:
     "Assist found these items from fields of the records. A checked group is left out of the bundle, and the manifest and summary.md list each item with the reason. Open a group to put one item back.",
@@ -632,10 +635,10 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
                   </label>
                 ))}
               </div>
-              <p className="compare__note">{EXPORT_PANEL_TEXT.insurersNote}</p>
+              <p className="compare__note">{plan.plan.kinds.includes("ratings") ? EXPORT_PANEL_TEXT.insurersRatingsNote : EXPORT_PANEL_TEXT.insurersNote}</p>
             </fieldset>
           )}
-          {plan.plan.ratings !== undefined && <p className="compare__note">{`The cut holds ${plural(plan.plan.ratings, "rating", "ratings")}.`}</p>}
+          {plan.plan.ratings !== undefined && <p className="compare__note">{EXPORT_PANEL_TEXT.ratingsInCut(plan.plan.ratings)}</p>}
           {plan.plan.historic.length > 0 && (
             <fieldset className="export-card__field" aria-labelledby={historicId}>
               <legend id={historicId} className="export-card__label">

@@ -83,6 +83,8 @@ export const EXPORT_TEXT = {
   changed: "A batch file no longer has the hash that the manifest lists. Read the scheme again. Assist gave no further file.",
   // Slice 12 Task 2.
   ratingsUnreadable: "Assist could not read the ratings list of the scheme from SchemeServe. Assist made no file.",
+  // Slice 12 Task 3: the default kinds read the ratings list, so a failed list read says how to export without it.
+  ratingsClear: "To export the scheme without the ratings, clear Ratings and read again.",
   // With the Ratings kind and no Lookups kind. The bundle lists each rating that Assist could not read in `unmoved`.
   ratingsUnmoved: "Assist could not read every rating of the scheme. The bundle lists each such rating under Not moved, with the reason.",
   // Slice 10 Task 17.
@@ -483,7 +485,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         if (ratings.kind !== "read") return ratings;
         if (kinds.includes("ratings") && ratings.listFailure !== undefined) {
           const { kind, status } = ratings.listFailure;
-          return { kind: "failed", reason: kind === "incomplete" ? EXPORT_TEXT.ratingsUnreadable : failureReason(EXPORT_TEXT.ratingsUnreadable, kind, status) };
+          const reason = kind === "incomplete" ? EXPORT_TEXT.ratingsUnreadable : failureReason(EXPORT_TEXT.ratingsUnreadable, kind, status);
+          return { kind: "failed", reason: `${reason} ${EXPORT_TEXT.ratingsClear}` };
         }
         const noRatings = kinds.includes("ratings") ? EXPORT_TEXT.noRatingRecords : EXPORT_TEXT.noRatings;
         sources.push({ id: "export-ratings", name: "Ratings of the scheme, each read by id", environment, path: ratingsPath(id), readAt, size: { ratings: ratings.ratings }, ...(ratings.unread ? { note: kinds.includes("lookups") ? EXPORT_TEXT.ratingsUnread : EXPORT_TEXT.ratingsUnmoved } : ratings.ratings === 0 ? { note: noRatings } : {}) });
