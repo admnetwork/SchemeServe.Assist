@@ -1106,6 +1106,54 @@ describe("buildSchemeBundle and the ratings", () => {
     expect(manifest.unmoved.filter((item) => item.kind === "rating")).toEqual([]);
   });
 
+  // Slice 12 Task 3: the cut of the ratings. A set with a second risk group, Buildings (13), and ratings of each
+  // risk group and of each insurer.
+  function setWithBuildings(): Json {
+    const set = rawSet();
+    (set.riskGroups as Json[]).push({ ...(set.riskGroups as Json[])[1], id: 13, name: "Buildings", position: 2, defaultInsurer: 0 });
+    return set;
+  }
+  const cutRatings = [
+    { ratingId: 6101, raw: ratingRaw(6101, 0) },
+    { ratingId: 6102, raw: ratingRaw(6102, 12) },
+    { ratingId: 6105, raw: ratingRaw(6105, 13) },
+    { ratingId: 6106, raw: ratingRaw(6106, 0, { insurerId: 6 }) },
+    { ratingId: 6107, raw: ratingRaw(6107, 13, { insurerId: 6 }) },
+    { ratingId: 6103, unread: "read-failed" as const },
+  ];
+
+  it("keeps the main ratings and the ratings of a chosen risk group in a cut by risk group", async () => {
+    const { manifest, files } = await build({ kinds: ["question-set", "ratings"], set: setWithBuildings(), ratings: cutRatings, riskGroups: ["Contents"] });
+    expect(unitIds(manifest, "rating")).toEqual([6101, 6102, 6106]);
+    expect(manifest.ratings?.map(({ sourceId }) => sourceId)).toEqual([6101, 6102, 6106]);
+    expect(batch(files, "ratings-1.json").map(({ unit }) => unit.sourceId)).toEqual([6101, 6102, 6106]);
+  });
+
+  it("keeps the ratings of the chosen insurers in a cut by insurer", async () => {
+    const { manifest } = await build({ kinds: ["question-set", "ratings"], set: setWithBuildings(), ratings: cutRatings, insurers: [6] });
+    expect(unitIds(manifest, "rating")).toEqual([6106, 6107]);
+  });
+
+  it("applies the cut by risk group and the cut by insurer together", async () => {
+    const { manifest } = await build({ kinds: ["question-set", "ratings"], set: setWithBuildings(), ratings: cutRatings, riskGroups: ["Buildings"], insurers: [5] });
+    expect(unitIds(manifest, "rating")).toEqual([6101, 6105]);
+  });
+
+  // As for a rule of an insurer that the cut leaves out, a rating that the cut leaves out gets no unmoved entry. A
+  // failed read gives no insurer or risk group, so the cut cannot place it, and it stays in unmoved.
+  it("gives no unmoved entry for a rating that the cut leaves out, and keeps a failed read in unmoved", async () => {
+    const { manifest } = await build({ kinds: ["question-set", "ratings"], set: setWithBuildings(), ratings: cutRatings, riskGroups: ["Contents"], insurers: [5] });
+    expect(unitIds(manifest, "rating")).toEqual([6101, 6102]);
+    expect(manifest.unmoved.filter((item) => item.kind === "rating")).toEqual([
+      { kind: "rating", sourceId: 6103, reason: RATING_UNMOVED_TEXT.readFailed, code: "rating:read-failed" },
+    ]);
+  });
+
+  it("holds every rating with no cut", async () => {
+    const { manifest } = await build({ kinds: ["question-set", "ratings"], set: setWithBuildings(), ratings: cutRatings });
+    expect(unitIds(manifest, "rating")).toEqual([6101, 6102, 6105, 6106, 6107]);
+  });
+
   it("holds no rating without the Ratings kind", async () => {
     const { manifest } = await build({ kinds: ["question-set"], ratings });
     expect(unitIds(manifest, "rating")).toEqual([]);

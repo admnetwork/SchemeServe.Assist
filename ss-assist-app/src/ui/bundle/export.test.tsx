@@ -98,6 +98,8 @@ function routes(extra: Record<string, FetchHandler> = {}) {
     [`${LIVE}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, { ...validSet(), questionSetId: 2001 }),
     [`${LIVE}/datalookups/`]: () => json(200, page([], 100)),
     [`${LIVE}/insurers/`]: () => json(200, page([INSURER], 100)),
+    // Slice 12 Task 3: the export reads the ratings by default. The scheme has none.
+    [`${LIVE}/ratings/`]: () => json(200, page([], 100)),
     ...extra,
   };
   return fakeFetch((url, init) => {

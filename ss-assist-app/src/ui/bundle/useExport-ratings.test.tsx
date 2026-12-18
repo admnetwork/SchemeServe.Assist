@@ -222,8 +222,8 @@ describe("useExport keeps the picks of the read", () => {
   });
 });
 
-// Slice 12 Task 2: the export keeps each rating read. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 2. The
-// Export screen does not offer Ratings until Task 3, so these tests give the kind to the read directly.
+// Slice 12 Task 2: the export keeps each rating read. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 2. These
+// tests give the kind to the read directly.
 describe("useExport with the Ratings kind", () => {
   function fullRating(ratingId: number, riskGroupId: number, recordType: string, fields: Json = {}): Json {
     return {
@@ -364,5 +364,47 @@ describe("useExport with the Ratings kind", () => {
     expect(text).toContain("## Ratings");
     expect(text).toContain("- Rating 911: insurer Synth Insurer, Main, First Premium, from 2026-01-01T00:00:00 to 2027-01-01T00:00:00. 1 table, 1 row.");
     expect(text).toContain("- Rating 912: insurer Synth Insurer, risk group Contents, First Premium, from 2026-01-01T00:00:00 to 2020-01-01T00:00:00. 1 table, 1 row. Expired.");
+  });
+  // Slice 12 Task 3: the count of ratings in the cut, the cut by insurer, and the note for an empty ratings list.
+  it("gives the count of ratings in the cut, and a cut by insurer changes it", async () => {
+    const api = ratingRoutes({
+      [`${LIVE}/ratings/912`]: () => json(200, fullRating(912, 12, "First Premium", { insurerId: 6 })),
+      [`${LIVE}/ratings/913`]: () => json(200, fullRating(913, 0, "Adjustment")),
+    });
+    const { rendered, plan } = await readWith(api, ["question-set", "ratings"]);
+    expect(plan.ratings).toBe(3);
+    await act(async () => {
+      const pending = rendered.result.current.choose(SCHEME_ID, { ...NO_CUT, insurers: [5], limits: plan.limits });
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    const chosen = rendered.result.current.stateFor(SCHEME_ID);
+    if (chosen.status !== "ready") throw new Error("expected a plan");
+    expect(chosen.plan.ratings).toBe(2);
+    const manifest = await manifestOf(rendered);
+    expect(manifest.units.filter((unit) => unit.kind === "rating").map((unit) => unit.sourceId)).toEqual([911, 913]);
+    expect(manifest.unmoved.filter((item) => item.kind === "rating")).toEqual([]);
+  });
+
+  it("gives no count of ratings without the Ratings kind", async () => {
+    const api = ratingRoutes();
+    const { plan } = await readWith(api, ["question-set", "lookups"]);
+    expect(plan.ratings).toBeUndefined();
+    expect(plan.ratingNotes).toEqual([]);
+  });
+
+  it("says that SchemeServe lists only the ratings of the account when the ratings list is empty", async () => {
+    const api = ratingRoutes({ [`${LIVE}/ratings/`]: () => json(200, page([])) });
+    const { plan } = await readWith(api, ["question-set", "ratings"]);
+    expect(plan.ratings).toBe(0);
+    expect(plan.ratingNotes).toEqual([EXPORT_TEXT.noRatingRecords]);
+    expect(plan.sources.find((source) => source.id === "export-ratings")?.note).toBe(EXPORT_TEXT.noRatingRecords);
+  });
+
+  it("gives the account note once with the Lookups and the Ratings kinds", async () => {
+    const api = ratingRoutes({ [`${LIVE}/ratings/`]: () => json(200, page([])) });
+    const { plan } = await readWith(api, ["question-set", "lookups", "ratings"]);
+    expect(plan.ratingNotes).toEqual([EXPORT_TEXT.noRatingRecords]);
+    expect(plan.lookupNotes).not.toContain(EXPORT_TEXT.noRatings);
   });
 });

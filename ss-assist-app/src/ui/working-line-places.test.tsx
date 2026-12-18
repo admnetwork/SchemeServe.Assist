@@ -191,7 +191,7 @@ describe("the working line in each in-progress state", () => {
 function plan(): ExportPlan {
   return {
     version: "saved",
-    kinds: ["question-set"],
+    kinds: ["question-set", "ratings"],
     choices: [],
     chosen: [],
     insurerChoices: [],
@@ -211,6 +211,8 @@ function plan(): ExportPlan {
     accountLookups: [],
     picked: [],
     lookupNotes: [],
+    ratings: 0,
+    ratingNotes: [],
   };
 }
 

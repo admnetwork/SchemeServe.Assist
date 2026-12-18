@@ -14,8 +14,8 @@ afterEach(cleanup);
 function plan(batches: number): ExportPlan {
   return {
     version: "saved",
-    // The panel shows the plan only for the kinds that it chose, which start as the question set.
-    kinds: ["question-set"],
+    // The panel shows the plan only for the kinds that it chose, which start as the question set and the ratings.
+    kinds: ["question-set", "ratings"],
     choices: [],
     chosen: [],
     insurerChoices: [],
@@ -42,6 +42,8 @@ function plan(batches: number): ExportPlan {
     accountLookups: [],
     picked: [],
     lookupNotes: [],
+    ratings: 0,
+    ratingNotes: [],
   };
 }
 
@@ -246,7 +248,7 @@ describe("ExportPanel templates", () => {
   const TEMPLATE = { kind: "template" as const, sourceId: 8401, name: "Synth schedule", insurer: "Synth Insurer", excluded: false, bytes: 2048 };
 
   function showTemplates(onChoose = vi.fn(), fields: Partial<ExportPlan> = {}) {
-    // The panel shows a plan only for the kinds that it chose, which start as the question set.
+    // The panel shows a plan only for the kinds that it chose, which start as the question set and the ratings.
     const ready: ExportPlan = { ...plan(1), exclusions: [TEMPLATE], ...fields };
     render(
       <ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={() => {}} onChoose={onChoose} onDownload={() => {}} />,
@@ -329,14 +331,14 @@ describe("ExportPanel rating lookups", () => {
     fireEvent.change(screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile), { target: { files: [new File([text], "synth-rating.csv", { type: "text/csv" })] } });
     await screen.findByText("1 rating file read.");
     fireEvent.click(screen.getByRole("button", { name: "Read" }));
-    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups"], { ratingFiles: [text], picked: [] });
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: [text], picked: [] });
   });
 
   it("lets the person pick lookups of the account, and reads again with the picks", () => {
     const onRead = vi.fn();
     const ready: ExportPlan = {
       ...plan(1),
-      kinds: ["question-set", "lookups"],
+      kinds: ["question-set", "lookups", "ratings"],
       accountLookups: [
         { id: 3311, name: "Synth Picked" },
         { id: 3312, name: "Synth Other" },
@@ -346,11 +348,11 @@ describe("ExportPanel rating lookups", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Synth Picked" }));
     fireEvent.click(screen.getByRole("button", { name: EXPORT_PANEL_TEXT.readPicks }));
-    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups"], { ratingFiles: [], picked: [3311] });
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: [], picked: [3311] });
   });
 
   it("shows each note about the lookups of the plan", () => {
-    const ready: ExportPlan = { ...plan(1), kinds: ["question-set", "lookups"], lookupNotes: [EXPORT_TEXT.noLookups] };
+    const ready: ExportPlan = { ...plan(1), kinds: ["question-set", "lookups", "ratings"], lookupNotes: [EXPORT_TEXT.noLookups] };
     render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={() => {}} onChoose={() => {}} onDownload={() => {}} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
     screen.getByText(EXPORT_TEXT.noLookups);
@@ -361,7 +363,7 @@ describe("ExportPanel rating lookups", () => {
 describe("ExportPanel pick list after a change of the cut", () => {
   it("keeps a tick when the plan of the same read builds again", () => {
     const onRead = vi.fn();
-    const ready: ExportPlan = { ...plan(1), kinds: ["question-set", "lookups"], accountLookups: [{ id: 3311, name: "Synth Picked" }] };
+    const ready: ExportPlan = { ...plan(1), kinds: ["question-set", "lookups", "ratings"], accountLookups: [{ id: 3311, name: "Synth Picked" }] };
     const panel = (shown: ExportPlan) => (
       <ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: shown, building: false }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />
     );
@@ -370,7 +372,7 @@ describe("ExportPanel pick list after a change of the cut", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Synth Picked" }));
     rerender(panel({ ...ready, chosen: ["Contents"] }));
     fireEvent.click(screen.getByRole("button", { name: EXPORT_PANEL_TEXT.readPicks }));
-    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups"], { ratingFiles: [], picked: [3311] });
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: [], picked: [3311] });
   });
 });
 
@@ -401,7 +403,7 @@ describe("ExportPanel rating files", () => {
     old.give("synth old");
     await new Promise((resolve) => setTimeout(resolve, 0));
     fireEvent.click(screen.getByRole("button", { name: "Read" }));
-    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups"], { ratingFiles: ["synth new"], picked: [] });
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: ["synth new"], picked: [] });
   });
 
   it("clears the rating files when the person clears Lookups", async () => {
@@ -413,6 +415,65 @@ describe("ExportPanel rating files", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
     expect(screen.queryByText("1 rating file read.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Read" }));
-    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups"], { ratingFiles: [], picked: [] });
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: [], picked: [] });
+  });
+});
+
+// Slice 12 Task 3: the Ratings kind on the Export screen. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 3.
+// Synthetic data only.
+describe("ExportPanel ratings", () => {
+  const INSURERS = [
+    { sourceId: 5, name: "Synth Insurer" },
+    { sourceId: 6, name: "Other Insurer" },
+  ];
+
+  function showPlan(fields: Partial<ExportPlan>, onChoose = vi.fn()) {
+    const ready: ExportPlan = { ...plan(1), ...fields };
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={() => {}} onChoose={onChoose} onDownload={() => {}} />);
+    return onChoose;
+  }
+
+  it("offers Ratings as a kind, chosen with the question set by default", () => {
+    const onRead = vi.fn();
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />);
+    expect((screen.getByRole("checkbox", { name: "Ratings" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "ratings"], { ratingFiles: [], picked: [] });
+  });
+
+  it("reads no rating when the person clears Ratings", () => {
+    const onRead = vi.fn();
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Ratings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set"], { ratingFiles: [], picked: [] });
+  });
+
+  it("shows the count of ratings in the cut", () => {
+    showPlan({ ratings: 3 });
+    screen.getByText("The cut holds 3 ratings.");
+  });
+
+  it("shows the count of one rating", () => {
+    showPlan({ ratings: 1 });
+    screen.getByText("The cut holds 1 rating.");
+  });
+
+  it("shows the note about the account when the ratings list is empty", () => {
+    showPlan({ ratings: 0, ratingNotes: [EXPORT_TEXT.noRatingRecords] });
+    screen.getByText(EXPORT_TEXT.noRatingRecords);
+  });
+
+  it("offers the insurers to cut the ratings, with no Rules or Endorsements", () => {
+    const onChoose = showPlan({ insurerChoices: INSURERS });
+    screen.getByText(EXPORT_PANEL_TEXT.insurersNote);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Other Insurer" }));
+    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ insurers: [6] }));
+  });
+
+  it("says that the risk-group choice cuts the ratings too", () => {
+    showPlan({ choices: [{ sourceId: 12, name: "Contents" }] });
+    screen.getByText(EXPORT_PANEL_TEXT.riskGroupsNote, { exact: false });
+    screen.getByText(EXPORT_PANEL_TEXT.riskGroupsRatings, { exact: false });
   });
 });
