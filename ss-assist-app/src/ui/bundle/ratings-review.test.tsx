@@ -51,10 +51,12 @@ const rowOf = (label: string) => within(within(screen.getByRole("list", { name: 
 
 describe("The ratings step in the import proposal", () => {
   it("says that the step makes no write yet, and names R21, the First Premium post, and the rating files", () => {
-    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/no write/);
+    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/makes no write and gives no rating files now/);
     expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/R21/);
-    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/First Premium/);
-    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/rating files?/);
+    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/will post a First Premium rating only/);
+    // Review R1: only a rating that passes the checks and that Assist does not post gets a file.
+    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/will also give a mapped rating file for each rating that passes the checks and that Assist does not post/);
+    expect(RATINGS_REVIEW_TEXT.noWrite).not.toMatch(/does not give the rating files yet/);
     renderWith([makeRating(6101)]);
     expect(screen.getByText(RATINGS_REVIEW_TEXT.noWrite)).toBeTruthy();
   });
@@ -119,6 +121,19 @@ describe("The ratings step in the import proposal", () => {
     expect(rowOf("Rating 6102").getByText(RATINGS_REVIEW_TEXT.noLive("dev"))).toBeTruthy();
     expect(rowOf("Rating 6103").getByText(RATINGS_REVIEW_TEXT.newGroup)).toBeTruthy();
     expect(rowOf("Rating 6104").getByText(RATINGS_REVIEW_TEXT.unread(RATING_PLAN_TEXT.ratingsNotRead))).toBeTruthy();
+  });
+
+  it("says that only the first post of a group replaces the live rating, when the group has more than one rating", () => {
+    const live = [{ id: 812, insurerId: 1007, riskGroupId: 0, recordType: "Renewal" }];
+    const group = JSON.stringify(["1501", "1007", "0"]);
+    renderWith([makeRating(6101, { group, groupSize: 2, target: { state: "read", live, replaces: live[0] } }), makeRating(6102, { group, groupSize: 2, target: { state: "read", live, replaces: live[0] } })]);
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.replacesFirst(812, "Renewal"))).toBeTruthy();
+    expect(rowOf("Rating 6101").queryByText(RATINGS_REVIEW_TEXT.replaces(812, "Renewal"))).toBeNull();
+  });
+
+  it("says that Assist has no target id to read the live ratings with, for a group with no target", () => {
+    renderWith([makeRating(6101, { insurer: { missing: true }, target: { state: "unread", reason: RATING_PLAN_TEXT.noGroup } })]);
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.noTarget)).toBeTruthy();
   });
 
   it("leaves out one rating with its own button", () => {
@@ -229,11 +244,39 @@ describe("A left-out rating in the kept edits of an import", () => {
     expect(left.getByRole("button", { name: "Put back Rating 6202" })).toBeTruthy();
   });
 
+  it("puts back a left-out rating", () => {
+    const onEdits = vi.fn();
+    renderPanel({ ...NO_EDITS, leftOutUnits: [...BLOCKED_UNITS, key(6202)] }, onEdits);
+    fireEvent.click(within(screen.getByRole("list", { name: "Units left out" })).getByRole("button", { name: "Put back Rating 6202" }));
+    const last = onEdits.mock.lastCall?.[0] as ImportEdits;
+    expect(last.leftOutUnits).toEqual(BLOCKED_UNITS);
+    expect(last.leftOutUnits).not.toContain(key(6202));
+  });
+
   it("sends a new leave-out of a rating to be kept", () => {
     const onEdits = vi.fn();
     renderPanel({ ...NO_EDITS, leftOutUnits: BLOCKED_UNITS }, onEdits);
-    fireEvent.click(screen.getByRole("button", { name: "Leave out the 1 expired rating" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave out the expired rating" }));
     expect(onEdits).toHaveBeenLastCalledWith(expect.objectContaining({ leftOutUnits: [...BLOCKED_UNITS, key(6202)] }));
+  });
+
+  it("changes no step and no other unit when the person leaves out a rating", () => {
+    const review = reviewMappings(ALL_MAPPINGS, new Map(choicesOf()), TARGET);
+    const build = (leftOutUnits: readonly string[]) =>
+      buildImportPlan({ manifest: WITH_RATINGS, records: ALL_RECORDS, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, leftOutUnits } });
+    const before = build(BLOCKED_UNITS);
+    const after = build([...BLOCKED_UNITS, key(6202)]);
+    const shape = (built: ImportPlan) => built.steps.map(({ n, key: stepKey, kind, included, dependsOn }) => ({ n, stepKey, kind, included, dependsOn }));
+    expect(shape(after)).toEqual(shape(before));
+    expect(after.steps.filter(({ kind }) => kind !== "ratings")).toEqual(before.steps.filter(({ kind }) => kind !== "ratings"));
+    const others = (built: ImportPlan) => built.leftOut.filter(({ key: unitKey }) => unitKey !== key(6202));
+    expect(others(after)).toEqual(others(before));
+    const { [key(6202)]: _left, ...afterUnits } = after.unitSteps;
+    const { [key(6202)]: _kept, ...beforeUnits } = before.unitSteps;
+    expect(afterUnits).toEqual(beforeUnits);
+    // The kept rating changes only its group size: its group lost one rating.
+    const kept = (built: ImportPlan) => ({ ...built.ratings?.find(({ key: ratingKey }) => ratingKey === key(6201)), groupSize: 0 });
+    expect(kept(after)).toEqual(kept(before));
   });
 
   it("keeps the plan of the domain test in step with the panel: the expired rating is left out by you", () => {
