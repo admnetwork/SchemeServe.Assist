@@ -311,6 +311,19 @@ describe("useExport with the Ratings kind", () => {
     expect(manifest.unmoved.some((item) => item.sourceId === 914)).toBe(false);
   });
 
+  it("gives a note for the ratings, not for the lookups, when a rating read fails with Ratings and no Lookups", async () => {
+    const api = ratingRoutes();
+    const { plan } = await readWith(api, ["question-set", "ratings"]);
+    expect(plan.sources.find((source) => source.id === "export-ratings")?.note).toBe(EXPORT_TEXT.ratingsUnmoved);
+    expect(plan.lookupNotes).toEqual([]);
+  });
+
+  it("keeps the lookups note when a rating read fails with Lookups and Ratings", async () => {
+    const api = ratingRoutes();
+    const { plan } = await readWith(api, ["question-set", "lookups", "ratings"]);
+    expect(plan.sources.find((source) => source.id === "export-ratings")?.note).toBe(EXPORT_TEXT.ratingsUnread);
+  });
+
   it("records the ratings as read when the only failed read is a 404", async () => {
     const api = ratingRoutes({ [`${LIVE}/ratings/913`]: () => json(404, { error: "synthetic" }) });
     const { rendered } = await readWith(api, ["question-set", "lookups", "ratings"]);

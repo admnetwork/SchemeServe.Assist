@@ -1093,6 +1093,19 @@ describe("buildSchemeBundle and the ratings", () => {
     ]);
   });
 
+  // The rating record and the lookups of the ratings come from one read, but each has its own check. A read that
+  // ratingItemsOf cannot read sets lookupSources to "unread". The rating still goes when ratingRecord can read it.
+  it("holds a rating while lookupSources says that a rating was not read for its lookups", async () => {
+    const { manifest } = await build({
+      kinds: ["question-set", "lookups", "ratings"],
+      ratings: [{ ratingId: 6101, raw: ratingRaw(6101, 0) }],
+      lookupSources: { ratings: "unread", lookups: new Map(), unresolved: [] },
+    });
+    expect(unitIds(manifest, "rating")).toEqual([6101]);
+    expect(manifest.lookupSources?.ratings).toBe("unread");
+    expect(manifest.unmoved.filter((item) => item.kind === "rating")).toEqual([]);
+  });
+
   it("holds no rating without the Ratings kind", async () => {
     const { manifest } = await build({ kinds: ["question-set"], ratings });
     expect(unitIds(manifest, "rating")).toEqual([]);
