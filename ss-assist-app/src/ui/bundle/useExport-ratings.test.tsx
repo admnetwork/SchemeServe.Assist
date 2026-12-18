@@ -349,7 +349,7 @@ describe("useExport with the Ratings kind", () => {
       await vi.runAllTimersAsync();
       await pending;
     });
-    expect(rendered.result.current.stateFor(SCHEME_ID)).toEqual({ status: "failed", reason: `${EXPORT_TEXT.ratingsUnreadable} SchemeServe returned status 403.` });
+    expect(rendered.result.current.stateFor(SCHEME_ID)).toEqual({ status: "failed", reason: `${EXPORT_TEXT.ratingsUnreadable} SchemeServe returned status 403. ${EXPORT_TEXT.ratingsClear}` });
   });
 
   it("lists the ratings in summary.md", async () => {

@@ -466,9 +466,26 @@ describe("ExportPanel ratings", () => {
 
   it("offers the insurers to cut the ratings, with no Rules or Endorsements", () => {
     const onChoose = showPlan({ insurerChoices: INSURERS });
-    screen.getByText(EXPORT_PANEL_TEXT.insurersNote);
+    screen.getByText(EXPORT_PANEL_TEXT.insurersRatingsNote);
     fireEvent.click(screen.getByRole("checkbox", { name: "Other Insurer" }));
     expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ insurers: [6] }));
+  });
+
+  it("names the ratings in the insurers note only with the Ratings kind", () => {
+    showPlan({ kinds: ["question-set", "endorsements"], insurerChoices: INSURERS });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Ratings" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Endorsements" }));
+    screen.getByText(EXPORT_PANEL_TEXT.insurersNote);
+    expect(screen.queryByText(EXPORT_PANEL_TEXT.insurersRatingsNote)).toBeNull();
+    expect(EXPORT_PANEL_TEXT.insurersNote).not.toContain("rating");
+  });
+
+  it("says which kinds the risk-group choice does not cut", () => {
+    expect(EXPORT_PANEL_TEXT.riskGroupsRules).toBe("The risk-group choice does not cut the rules, the endorsements, the lookups, or the templates.");
+  });
+
+  it("gives the count of ratings from the panel text", () => {
+    expect(EXPORT_PANEL_TEXT.ratingsInCut(2)).toBe("The cut holds 2 ratings.");
   });
 
   it("says that the risk-group choice cuts the ratings too", () => {
