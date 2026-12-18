@@ -51,9 +51,12 @@ export const EXPORT_PANEL_TEXT = {
   kindsNote: "A choice of Rules also chooses Endorsements and Lookups, so that each rule takes the items that it uses. Read again after a change of the kinds.",
   riskGroups: "Risk groups",
   riskGroupsNote: "Main and every main page always go with the cut. Choose no risk group to export every risk group.",
-  riskGroupsRules: "The risk-group choice cuts the question set only.",
+  riskGroupsRules: "The risk-group choice does not cut the rules.",
+  // Slice 12 Task 3.
+  riskGroupsRatings: "The main ratings always go with the cut. A rating of a risk group goes only when the cut holds its risk group.",
   insurers: "Insurers",
-  insurersNote: "Choose no insurer to export the rules and endorsements of every insurer. Every rule under any insurer always goes with the cut.",
+  insurersNote:
+    "Choose no insurer to export the rules, endorsements, and ratings of every insurer. Every rule and rating under any insurer always goes with the cut.",
   historic: "Historic items",
   historicNote:
     "Assist found these items from fields of the records. A checked group is left out of the bundle, and the manifest and summary.md list each item with the reason. Open a group to put one item back.",
@@ -296,7 +299,8 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
   const versionName = useId();
   const shapeName = useId();
   const [chosen, setChosen] = useState<QuestionSetVersion>(version);
-  const [kinds, setKinds] = useState<BundleKind[]>(["question-set"]);
+  // Slice 12 Task 3: the export chooses the ratings by default, as part of the whole scheme.
+  const [kinds, setKinds] = useState<BundleKind[]>(["question-set", "ratings"]);
   // The shape that the person picked. Until then, the recommended shape of the plan applies.
   const [shape, setShape] = useState<BundleShape | undefined>(undefined);
   const [summary, setSummary] = useState(true);
@@ -439,7 +443,8 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
     setKinds(EXPORT_KINDS.filter((item) => next.has(item)));
   };
 
-  const showInsurers = plan !== undefined && (plan.plan.kinds.includes("rules") || plan.plan.kinds.includes("endorsements")) && plan.plan.insurerChoices.length > 0;
+  const showInsurers =
+    plan !== undefined && (["rules", "endorsements", "ratings"] as const).some((kind) => plan.plan.kinds.includes(kind)) && plan.plan.insurerChoices.length > 0;
 
   const reading = state.status === "reading" ? state : undefined;
   const lookups = plan?.plan.exclusions.filter((item) => item.kind === "lookup") ?? [];
@@ -559,7 +564,7 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
         )}
         {/* The line stays while the plan builds, so the Cut card under it does not move on each click. */}
         {plan && <p className="banner banner--all-done">{readCompleteText(plan.plan)}</p>}
-        {plan?.plan.lookupNotes.map((note) => (
+        {[...(plan?.plan.lookupNotes ?? []), ...(plan?.plan.ratingNotes ?? [])].map((note) => (
           <p key={note} className="banner banner--unknown-outcome">
             {note}
           </p>
@@ -603,6 +608,7 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
               <p className="compare__note">
                 {EXPORT_PANEL_TEXT.riskGroupsNote}
                 {plan.plan.kinds.includes("rules") ? ` ${EXPORT_PANEL_TEXT.riskGroupsRules}` : ""}
+                {plan.plan.kinds.includes("ratings") ? ` ${EXPORT_PANEL_TEXT.riskGroupsRatings}` : ""}
               </p>
             </fieldset>
           )}
@@ -629,6 +635,7 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
               <p className="compare__note">{EXPORT_PANEL_TEXT.insurersNote}</p>
             </fieldset>
           )}
+          {plan.plan.ratings !== undefined && <p className="compare__note">{`The cut holds ${plural(plan.plan.ratings, "rating", "ratings")}.`}</p>}
           {plan.plan.historic.length > 0 && (
             <fieldset className="export-card__field" aria-labelledby={historicId}>
               <legend id={historicId} className="export-card__label">

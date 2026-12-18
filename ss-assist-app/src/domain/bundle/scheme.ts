@@ -2,7 +2,7 @@ import { formNames } from "../question-set/names";
 import { parseQuestionSet } from "../question-set/parse";
 import type { Rule } from "../rules/types";
 import { BatchOrderError, DEFAULT_BATCH_LIMITS, isBatchLimits, planBatches } from "./batch";
-import { cutQuestionSet } from "./cut";
+import { cutQuestionSet, ratingInCut, type RatingCut } from "./cut";
 import { HISTORIC_TEXT, historicLeftOut, ruleSignal, type HistoricCut, type HistoricItem } from "./historic";
 import { endorsementRecord, lookupRecord, type LookupRead } from "./library";
 import { buildManifest, type BuildManifestResult } from "./manifest";
@@ -52,11 +52,13 @@ export type { LookupRead, TemplateRead, UnreadTemplate };
 //   template under an insurer that is not on the scheme, that no held unit names, is historic. Without the kind, none.
 //   Each template that Assist read and that the bundle does not hold goes in `unmoved` with the reason, so the bundle
 //   accounts for every template read.
-// - Ratings (slice 12 Task 2): with the kind chosen, each rating of the ratings list that Assist read. A failed read
-//   or a read in another form goes in `unmoved`. Without the kind, none.
+// - Ratings (slice 12 Tasks 2 and 3): with the kind chosen, each rating of the ratings list that Assist read, as
+//   ratingInCut gives: the main ratings, each rating of a risk group that the cut holds, under the chosen insurers and
+//   any insurer. A cut by risk group needs the question set, because the choices come from it. A failed read or a read
+//   in another form goes in `unmoved`. Without the kind, none.
 // - The person can exclude a lookup, an endorsement, or a template. It is then not held.
 // The risk-group filter of the spec for rules, endorsements, and lookups is not in this task. A cut by risk group cuts
-// the question set only.
+// the question set and the ratings only.
 //
 // References: every item that a held unit names, by kind and source id, with its name and whether the bundle holds it.
 // An endorsement identifier or a document name with no source item in the match is a reference by name: its source id
@@ -593,11 +595,18 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   const scheme: BundleScheme = templateInsurers.length === 0 ? input.scheme : { ...input.scheme, templateInsurers };
   const listedTemplates = new Set(templates.map(({ documentTemplateId }) => idKey("template", documentTemplateId)));
 
-  // Ratings (slice 12 Task 2). Each rating read that gives a record is held. A failed read or a read in another form
-  // goes in `unmoved` with the reason. The cut by risk group and by insurer is slice 12 Task 3.
+  // Ratings (slice 12 Tasks 2 and 3). Each rating read that gives a record and that the cut keeps is held. As for a
+  // rule of an insurer that the cut leaves out, a rating that the cut leaves out gets no unmoved entry. A failed read
+  // gives no insurer or risk group, so the cut cannot place it: it goes in `unmoved` with the reason in every cut, as
+  // does a read in another form. Main always goes with the cut (cutQuestionSet), so the main ratings always go.
   const ratingRecords: BundleRecord[] = [];
   const ratingEntries: ManifestRating[] = [];
   if (want("ratings")) {
+    const ratingCut: RatingCut = {
+      leftOutRiskGroups: new Set(leftOut.map(({ sourceId }) => sourceId).filter((id) => id !== 0)),
+      mainKept: true,
+      insurers: chosenInsurers,
+    };
     for (const read of input.ratings ?? []) {
       if ("unread" in read) {
         unmoved.push({ kind: "rating", sourceId: read.ratingId, reason: RATING_UNMOVED_TEXT.readFailed });
@@ -608,6 +617,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
         unmoved.push({ kind: "rating", sourceId: read.ratingId, reason: RATING_UNMOVED_TEXT.unreadable });
         continue;
       }
+      if (!ratingInCut(built.entry, ratingCut)) continue;
       ratingRecords.push(built.record);
       ratingEntries.push(built.entry);
     }

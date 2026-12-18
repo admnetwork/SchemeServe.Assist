@@ -94,6 +94,9 @@ export const EXPORT_TEXT = {
   // SchemeServe lists the ratings of the schemes of the signed-in master account only (RatingsApi/DAL/RatingsDb.cs:92).
   noRatings:
     "Assist found no ratings for this scheme, so the bundle holds no rating lookups. If the scheme has ratings, check that the scheme belongs to the account that you signed in with. SchemeServe lists only the ratings of the schemes of that account.",
+  // Slice 12 Task 3: the same note with the Ratings kind. It replaces noRatings, so that the panel shows one note.
+  noRatingRecords:
+    "Assist found no ratings for this scheme, so the bundle holds no ratings. If the scheme has ratings, check that the scheme belongs to the account that you signed in with. SchemeServe lists only the ratings of the schemes of that account.",
 } as const;
 
 // The failure text for an exception that Assist did not expect. For an Error, the text adds its name, such as
@@ -112,7 +115,7 @@ function unexpectedFailure(error: unknown): { reason: string; debug?: string } {
 }
 
 // The kinds that the person can choose.
-export const EXPORT_KINDS: readonly BundleKind[] = ["question-set", "rules", "endorsements", "lookups", "templates"];
+export const EXPORT_KINDS: readonly BundleKind[] = ["question-set", "rules", "endorsements", "lookups", "templates", "ratings"];
 
 // The progress text of a wait after a 429, with the number of the retry from 1.
 export function slowDownText(ms: number, retry: number, reason: RetryReason): string {
@@ -172,6 +175,10 @@ export type ExportPlan = {
   accountLookups: SourceRecord[];
   picked: number[];
   lookupNotes: string[];
+  // Slice 12 Task 3, with the Ratings kind: the count of ratings in the cut, and the notes about the ratings list.
+  // ratings is undefined and ratingNotes is empty without the kind.
+  ratings?: number;
+  ratingNotes: string[];
 };
 
 // Slice 10 Task 17: what the person gives to a read beside the kinds. ratingFiles holds the text of each rating CSV
@@ -250,7 +257,7 @@ type ExportRead = {
   sources: Source[];
   built: BuiltBundle;
   cut: ExportCut;
-  lookups: Pick<ExportPlan, "accountLookups" | "picked" | "lookupNotes">;
+  lookups: Pick<ExportPlan, "accountLookups" | "picked" | "lookupNotes" | "ratingNotes">;
 };
 
 type Built = { kind: "built"; built: BuiltBundle } | { kind: "failed"; reason: string; debug?: string };
@@ -314,6 +321,8 @@ function planOf(read: ExportRead): ExportPlan {
     accountLookups: read.lookups.accountLookups,
     picked: read.lookups.picked,
     lookupNotes: read.lookups.lookupNotes,
+    ...(read.input.kinds.includes("ratings") ? { ratings: manifest.ratings?.length ?? 0 } : {}),
+    ratingNotes: read.lookups.ratingNotes,
   };
 }
 
@@ -465,7 +474,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       // and the picks (rating-lookups.ts, export-ratings.ts).
       const lookups = new Map<number, LookupRead | null | UnreadLookup>();
       let lookupSources: SchemeBundleInput["lookupSources"];
-      const lookupPlan: ExportRead["lookups"] = { accountLookups: [], picked: [], lookupNotes: [] };
+      const lookupPlan: ExportRead["lookups"] = { accountLookups: [], picked: [], lookupNotes: [], ratingNotes: [] };
       // Slice 12 Task 2: the ratings, read once for the Lookups kind and the Ratings kind. With the Ratings kind, a
       // failed list read stops the export, because the bundle cannot account for a rating that it did not list.
       let ratingsRead: Extract<RatingsRead, { kind: "read" }> | undefined;
@@ -476,7 +485,10 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
           const { kind, status } = ratings.listFailure;
           return { kind: "failed", reason: kind === "incomplete" ? EXPORT_TEXT.ratingsUnreadable : failureReason(EXPORT_TEXT.ratingsUnreadable, kind, status) };
         }
-        sources.push({ id: "export-ratings", name: "Ratings of the scheme, each read by id", environment, path: ratingsPath(id), readAt, size: { ratings: ratings.ratings }, ...(ratings.unread ? { note: kinds.includes("lookups") ? EXPORT_TEXT.ratingsUnread : EXPORT_TEXT.ratingsUnmoved } : ratings.ratings === 0 ? { note: EXPORT_TEXT.noRatings } : {}) });
+        const noRatings = kinds.includes("ratings") ? EXPORT_TEXT.noRatingRecords : EXPORT_TEXT.noRatings;
+        sources.push({ id: "export-ratings", name: "Ratings of the scheme, each read by id", environment, path: ratingsPath(id), readAt, size: { ratings: ratings.ratings }, ...(ratings.unread ? { note: kinds.includes("lookups") ? EXPORT_TEXT.ratingsUnread : EXPORT_TEXT.ratingsUnmoved } : ratings.ratings === 0 ? { note: noRatings } : {}) });
+        // Spec, "Part A, Export", step 9: with the Ratings kind, an empty ratings list gives the note about the account.
+        if (kinds.includes("ratings") && !ratings.unread && ratings.ratings === 0) lookupPlan.ratingNotes = [EXPORT_TEXT.noRatingRecords];
         ratingsRead = ratings;
       }
       if (!isCurrent()) return { kind: "dropped" };
@@ -498,7 +510,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         lookupPlan.accountLookups = lookupList.data.map(({ dataLookupId, displayName }) => ({ id: dataLookupId, name: displayName }));
         lookupPlan.picked = [...(extras.picked ?? [])];
         lookupPlan.lookupNotes = [
-          ...(ratings.unread ? [EXPORT_TEXT.ratingsUnread] : ratings.ratings === 0 ? [EXPORT_TEXT.noRatings] : []),
+          // With the Ratings kind, ratingNotes gives the note about an empty ratings list.
+          ...(ratings.unread ? [EXPORT_TEXT.ratingsUnread] : ratings.ratings === 0 && !kinds.includes("ratings") ? [EXPORT_TEXT.noRatings] : []),
           ...(ids.length === 0 ? [EXPORT_TEXT.noLookups] : []),
         ];
         for (const [index, lookupId] of ids.entries()) {
