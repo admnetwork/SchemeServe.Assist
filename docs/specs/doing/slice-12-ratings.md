@@ -136,9 +136,9 @@ Task 17 also lets the person drop a rating CSV file on the Export screen, for it
    - an insurer that is not on the target scheme.
    - a value that the CSV file cannot hold. The plan finds these from the engine's reader (Core fact 13).
 
-   Each of these gives a warning on the rating only. The rating keeps its state and its post rule, and Core decides at the post:
+   Assist cannot be sure of the names that the checks below find. Core's source checks them against the last saved set and its enums (`RA/BLL/RatingsService.cs:83-158`). Nic reports that Core accepts system reserved names (2026-12-18). So each of these gives a warning on the rating only. The rating keeps its state and its post rule, and Core decides at the post. A refusal writes nothing, and the rating goes in the rating files:
    - an item name that is not in the condition and action names that Assist knows.
-   - a question name that the target set does not hold after the import. Use the names that Core checks (Core fact 7). Some names are system names, such as `CurrentInsurer`, `Claims_Table_RowCount`, and `MP_*`. No question set holds them, and Core accepts them (Nic, 2026-12-18).
+   - a question name that the target set does not hold after the import. Use the names that Core checks (Core fact 7). Examples of system reserved names are `CurrentInsurer`, `Claims_Table_RowCount`, and `MP_*`. No question set holds them.
 6. Group the ratings by target scheme, insurer, and risk group. Show each group with more than one rating. Core fact 5 applies to such a group.
 7. In an existing scheme, read the live ratings of the target scheme. Show each target rating that a post would replace (Core fact 4).
 8. Show each rating with its insurer, risk group, record type, dates, and size. The person can leave out a rating. An expired rating shows a mark.
@@ -186,7 +186,7 @@ Import plan:
 - A rating of an insurer that the import creates is blocked on an existing scheme. An import adds no insurer to an existing scheme (Core request R12).
 - Assist reads the live ratings of an existing target scheme only when the session account owns the scheme. The ratings list gives only the schemes of the master account of the session (`RA/DAL/RatingsDb.cs:92`). The scheme record gives the owner account, and the receiving account of a shared scheme. When the session account does not own the scheme, or receives it as a shared scheme, the live ratings are unread. A rating of an unread group never gets a post.
 - The proposal lets the person leave out one rating, or all expired ratings in one action.
-- An import of only ratings found ratings that Assist blocked, but that are live on the source. They refer to system names that no question set holds, or to item names that Assist does not know. Now each such name gives a warning only, and the import posts the rating. When Core refuses the post with a 400, Core wrote nothing, so the step puts the rating in the rating files and continues.
+- An import of only ratings found ratings that Assist blocked, but that are live on the source. They refer to names that no question set holds, or to item names that Assist does not know. Nic reports that these are system reserved names that Core accepts. Assist cannot prove this, so each such name now gives a warning only, and the import posts the rating. When Core refuses the post with a 400, Core wrote nothing, so the step puts the rating in the rating files and continues.
 
 The post:
 
