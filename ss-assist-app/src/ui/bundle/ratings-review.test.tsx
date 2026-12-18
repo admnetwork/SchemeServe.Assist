@@ -1,0 +1,253 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BLOCKED_UNITS, MANIFEST, OFFSET, plan, RECORDS, RESOLVING, TARGET } from "../../../test/import-plan";
+import { buildImportPlan, NO_EDITS, planUnitKey, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
+import { encodeBatchFile } from "../../domain/bundle/manifest";
+import { buildMappings, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
+import type { RatingBody } from "../../domain/change/rating-names";
+import { RATING_PLAN_TEXT, type PlannedRating } from "../../domain/bundle/rating-plan";
+import { ratingRecord } from "../../domain/bundle/ratings";
+import { unitKeyText, type BundleRecord, type Manifest, type ManifestRating, type SourceId } from "../../domain/bundle/types";
+import { ImportPanel } from "./ImportPanel";
+import { ImportProposal } from "./ImportProposal";
+import { RATINGS_REVIEW_TEXT } from "./RatingsReview";
+
+// Slice 12 Task 7: the ratings step in the import proposal. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 7.
+// Spec: docs/specs/doing/slice-12-ratings.md, "Part A, Import plan", steps 6 to 8. Synthetic data only. Insurer 7 (Synth
+// Insurer) maps to 7 + OFFSET on dev. Risk group 11 (Buildings) is new until Publish gives its id.
+
+afterEach(cleanup);
+
+const key = (id: number) => planUnitKey({ kind: "rating", sourceId: id });
+
+function makeRating(id: number, fields: Partial<PlannedRating> = {}): PlannedRating {
+  return {
+    key: key(id),
+    label: `Rating ${id}`,
+    sourceId: id,
+    insurer: { id: 7 + OFFSET },
+    riskGroup: { id: 0 },
+    recordType: "First Premium",
+    effectiveFromDate: "2026-01-01T00:00:00",
+    tables: 1,
+    rows: 2,
+    expired: false,
+    group: JSON.stringify(["1501", String(7 + OFFSET), "0"]),
+    groupSize: 1,
+    mapping: { state: "mapped", body: {} as RatingBody },
+    target: { state: "read", live: [] },
+    ...fields,
+  };
+}
+
+function renderWith(ratings: PlannedRating[], onEdit = vi.fn(), edits: ImportEdits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS }) {
+  const built: ImportPlan = { ...plan(RESOLVING, edits), ratings };
+  render(<ImportProposal plan={built} issues={[]} environment="dev" targetInsurers={TARGET.insurers} edits={edits} onEdit={onEdit} />);
+  return onEdit;
+}
+
+const rowOf = (label: string) => within(within(screen.getByRole("list", { name: "Ratings" })).getByRole("listitem", { name: label }));
+
+describe("The ratings step in the import proposal", () => {
+  it("says that the step makes no write yet, and names R21, the First Premium post, and the rating files", () => {
+    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/no write/);
+    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/R21/);
+    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/First Premium/);
+    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/rating files?/);
+    renderWith([makeRating(6101)]);
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.noWrite)).toBeTruthy();
+  });
+
+  it("shows each rating with its label, target insurer, risk group, record type, dates, and size", () => {
+    renderWith([
+      makeRating(6101, { riskGroup: { pending: "Risk group Buildings" }, recordType: "Renewal", effectiveToDate: "2026-12-31T00:00:00" }),
+      makeRating(6103),
+    ]);
+    const first = rowOf("Rating 6101");
+    expect(first.getByText(/Synth Insurer \(dev 1007\)/)).toBeTruthy();
+    expect(first.getByText(/Risk group Buildings \(new\)/)).toBeTruthy();
+    expect(first.getByText(/Renewal/)).toBeTruthy();
+    expect(first.getByText(/2026-01-01 to 2026-12-31/)).toBeTruthy();
+    expect(first.getByText(/1 table, 2 rows/)).toBeTruthy();
+    const main = rowOf("Rating 6103");
+    expect(main.getByText(/main rating/)).toBeTruthy();
+    expect(main.getByText(/From 2026-01-01, with no end date/)).toBeTruthy();
+  });
+
+  it("shows the expired mark only on an expired rating", () => {
+    renderWith([makeRating(6102, { expired: true, effectiveToDate: "2026-06-30T00:00:00" }), makeRating(6103)]);
+    expect(rowOf("Rating 6102").getByText(RATINGS_REVIEW_TEXT.expired)).toBeTruthy();
+    expect(rowOf("Rating 6103").queryByText(RATINGS_REVIEW_TEXT.expired)).toBeNull();
+  });
+
+  it("shows the group mark only when the group has more than one rating", () => {
+    const group = JSON.stringify(["1501", "1007", "new"]);
+    renderWith([makeRating(6101, { group, groupSize: 2 }), makeRating(6102, { group, groupSize: 2 }), makeRating(6103)]);
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.group(2))).toBeTruthy();
+    expect(rowOf("Rating 6102").getByText(RATINGS_REVIEW_TEXT.group(2))).toBeTruthy();
+    expect(rowOf("Rating 6103").queryByText(/ratings of the import have this target/)).toBeNull();
+  });
+
+  it("shows the state of each rating: mapped, pending with what it waits for, and blocked with each reason", () => {
+    renderWith([
+      makeRating(6101),
+      makeRating(6102, { mapping: { state: "pending", waitsFor: ["Risk group Buildings", RATING_PLAN_TEXT.names] } }),
+      makeRating(6103, { mapping: { state: "blocked", reasons: ["Reason one.", "Reason two."] } }),
+    ]);
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.mapped)).toBeTruthy();
+    expect(rowOf("Rating 6102").getByText(RATINGS_REVIEW_TEXT.waitsFor(["Risk group Buildings", RATING_PLAN_TEXT.names]))).toBeTruthy();
+    const blocked = rowOf("Rating 6103");
+    expect(blocked.getByText("Reason one.")).toBeTruthy();
+    expect(blocked.getByText("Reason two.")).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(3, 1, 1, 1))).toBeTruthy();
+  });
+
+  it("shows the live ratings of the group and the one that a post would replace, or why they are unread", () => {
+    const live = [
+      { id: 812, insurerId: 1007, riskGroupId: 0, recordType: "Renewal" },
+      { id: 800, insurerId: 1007, riskGroupId: 0, recordType: "First Premium" },
+    ];
+    renderWith([
+      makeRating(6101, { target: { state: "read", live, replaces: live[0] } }),
+      makeRating(6102, { target: { state: "read", live: [] } }),
+      makeRating(6103, { target: { state: "new" } }),
+      makeRating(6104, { target: { state: "unread", reason: RATING_PLAN_TEXT.ratingsNotRead } }),
+    ]);
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.live("dev", live))).toBeTruthy();
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.replaces(812, "Renewal"))).toBeTruthy();
+    expect(rowOf("Rating 6102").getByText(RATINGS_REVIEW_TEXT.noLive("dev"))).toBeTruthy();
+    expect(rowOf("Rating 6103").getByText(RATINGS_REVIEW_TEXT.newGroup)).toBeTruthy();
+    expect(rowOf("Rating 6104").getByText(RATINGS_REVIEW_TEXT.unread(RATING_PLAN_TEXT.ratingsNotRead))).toBeTruthy();
+  });
+
+  it("leaves out one rating with its own button", () => {
+    const onEdit = renderWith([makeRating(6101), makeRating(6102)]);
+    fireEvent.click(rowOf("Rating 6102").getByRole("button", { name: "Leave out Rating 6102" }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ leftOutUnits: [...BLOCKED_UNITS, key(6102)] }));
+  });
+
+  it("leaves out every expired rating in one action", () => {
+    const onEdit = renderWith([makeRating(6101, { expired: true }), makeRating(6102), makeRating(6103, { expired: true })]);
+    fireEvent.click(screen.getByRole("button", { name: "Leave out the 2 expired ratings" }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ leftOutUnits: [...BLOCKED_UNITS, key(6101), key(6103)] }));
+  });
+
+  it("offers no expired action when no kept rating has expired", () => {
+    renderWith([makeRating(6101)]);
+    expect(screen.queryByRole("button", { name: /expired/ })).toBeNull();
+  });
+
+  it("shows no ratings part for a bundle with no ratings", () => {
+    renderWith(undefined as never);
+    expect(screen.queryByRole("list", { name: "Ratings" })).toBeNull();
+    expect(screen.queryByText(RATINGS_REVIEW_TEXT.noWrite)).toBeNull();
+  });
+});
+
+// A bundle with ratings in the import panel, so that a left-out rating comes back from the kept edits after a reload.
+type Json = Record<string, unknown>;
+const BATCH = "ratings-1.json";
+
+function rawRating(ratingId: number, riskGroupId: number, fields: Json = {}): Json {
+  return {
+    ratingId,
+    isMainRiskGroup: riskGroupId === 0,
+    schemeId: 501,
+    insurerId: 7,
+    riskGroupId,
+    recordType: "First Premium",
+    effectiveFromDate: "2026-01-01T00:00:00",
+    tables: [{ runIndex: 0, rows: [{ conditions: [{ name: "Answer", parameter: "Town", value: "A", columnIndex: 0 }], actions: [{ name: "SetValue", parameter: "Zone", value: "2", columnIndex: 1 }] }] }],
+    ...fields,
+  };
+}
+
+function recordOf(raw: Json): { record: BundleRecord; entry: ManifestRating } {
+  const result = ratingRecord(raw, new Set([11]), "2026-12-18T10:00:00.000Z");
+  if (!result.ok) throw new Error("expected a rating record");
+  return result;
+}
+
+const RATINGS = [recordOf(rawRating(6201, 0)), recordOf(rawRating(6202, 0, { effectiveToDate: "2026-06-30T00:00:00" }))];
+const WITH_RATINGS: Manifest = {
+  ...MANIFEST,
+  cut: { ...MANIFEST.cut, kinds: [...MANIFEST.cut.kinds, "ratings"] },
+  units: [...MANIFEST.units, ...RATINGS.map(({ record }) => ({ ...record.unit, batch: BATCH }))],
+  batches: [...MANIFEST.batches, { file: BATCH, kinds: [], unitCount: RATINGS.length, bytes: 1, sha256: "0", dependsOn: [] }],
+  ratings: RATINGS.map(({ entry }) => entry),
+};
+const ALL_RECORDS = [...RECORDS, ...RATINGS.map(({ record }) => record)];
+const ALL_MAPPINGS = buildMappings(WITH_RATINGS, ALL_RECORDS, TARGET);
+
+function choicesOf(): [string, MappingChoice][] {
+  const keyOf = (idKind: string, sourceId: SourceId) => ALL_MAPPINGS.find((item) => item.idKind === idKind && item.sourceId === sourceId)?.key ?? "";
+  return [
+    [keyOf("insurer", 9), { kind: "create" }],
+    [keyOf("lookup", 14), { kind: "create" }],
+  ];
+}
+
+function files(): Map<string, Uint8Array> {
+  const byUnit = new Map(WITH_RATINGS.units.map((unit) => [unitKeyText(unit), unit.batch]));
+  const map = new Map<string, Uint8Array>();
+  for (const batch of WITH_RATINGS.batches) {
+    map.set(batch.file, encodeBatchFile(WITH_RATINGS.bundleId, batch.file, ALL_RECORDS.filter(({ unit }) => byUnit.get(unitKeyText(unit)) === batch.file)));
+  }
+  return map;
+}
+
+function renderPanel(keptEdits: ImportEdits, onEdits: (edits: ImportEdits) => void) {
+  const state = { status: "checked" as const, files: files(), check: { problems: [], manifest: WITH_RATINGS }, format: undefined, readAt: "2026-12-18T10:00:00Z" };
+  const choices = choicesOf();
+  render(
+    <ImportPanel
+      environment="dev"
+      state={state as never}
+      onLoad={() => {}}
+      mapping={{ status: "ready", mappings: ALL_MAPPINGS, target: TARGET, sources: [], notRead: [] }}
+      review={reviewMappings(ALL_MAPPINGS, new Map(choices), TARGET)}
+      onMap={() => {}}
+      onChoose={() => {}}
+      choices={new Map(choices)}
+      accountId={4471}
+      settingsReadable
+      keptEdits={keptEdits}
+      onEdits={onEdits}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+}
+
+describe("A left-out rating in the kept edits of an import", () => {
+  it("builds the proposal without a rating that the kept edits leave out, and lists it as left out", () => {
+    renderPanel({ ...NO_EDITS, leftOutUnits: [...BLOCKED_UNITS, key(6202)] }, vi.fn());
+    const ratings = within(screen.getByRole("list", { name: "Ratings" }));
+    expect(ratings.getByRole("listitem", { name: "Rating 6201" })).toBeTruthy();
+    expect(ratings.queryByRole("listitem", { name: "Rating 6202" })).toBeNull();
+    const left = within(screen.getByRole("list", { name: "Units left out" }));
+    expect(left.getByRole("button", { name: "Put back Rating 6202" })).toBeTruthy();
+  });
+
+  it("sends a new leave-out of a rating to be kept", () => {
+    const onEdits = vi.fn();
+    renderPanel({ ...NO_EDITS, leftOutUnits: BLOCKED_UNITS }, onEdits);
+    fireEvent.click(screen.getByRole("button", { name: "Leave out the 1 expired rating" }));
+    expect(onEdits).toHaveBeenLastCalledWith(expect.objectContaining({ leftOutUnits: [...BLOCKED_UNITS, key(6202)] }));
+  });
+
+  it("keeps the plan of the domain test in step with the panel: the expired rating is left out by you", () => {
+    const review = reviewMappings(ALL_MAPPINGS, new Map(choicesOf()), TARGET);
+    const built = buildImportPlan({
+      manifest: WITH_RATINGS,
+      records: ALL_RECORDS,
+      review,
+      environment: "dev",
+      targetInsurers: TARGET.insurers,
+      settingsReadable: true,
+      edits: { ...NO_EDITS, leftOutUnits: [...BLOCKED_UNITS, key(6202)] },
+    });
+    expect(built.ratings?.map(({ key: ratingKey }) => ratingKey)).toEqual([key(6201)]);
+    expect(built.leftOut.find(({ key: unitKey }) => unitKey === key(6202))?.by).toBe("you");
+  });
+});
