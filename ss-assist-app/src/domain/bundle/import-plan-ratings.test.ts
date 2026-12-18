@@ -273,3 +273,52 @@ describe("buildImportPlan: the ratings step of an existing scheme", () => {
     expect(planned(plan, 6108)?.mapping).toEqual({ state: "pending", waitsFor: ["Lookup Synth Flood"] });
   });
 });
+
+// Slice 12 Task 6: the live ratings of the target scheme. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 6. Spec:
+// docs/specs/doing/slice-12-ratings.md, "Part A, Import plan", step 7.
+describe("buildImportPlan: the live ratings of the target", () => {
+  const existing = (ratings: readonly Rating[], scheme: TargetScheme) => planOf(ratings, {}, () => [], scheme);
+  const targetCheck = (plan: ImportPlan) => plan.checks.find(({ id }) => id === "import:target-ratings");
+  const LIVE = [
+    { id: 9101, insurerId: 7 + OFFSET, riskGroupId: 11 + OFFSET, recordType: "First Premium" },
+    { id: 9105, insurerId: 7 + OFFSET, riskGroupId: 11 + OFFSET, recordType: "Renewal" },
+    { id: 9110, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium" },
+  ];
+
+  it("names the live target rating that a post would replace, with each live rating of the group", () => {
+    const plan = existing([R1, R3], { ...TARGET_SCHEME, ratings: { ok: true, list: LIVE } });
+    expect(planned(plan, 6101)?.target).toEqual({ state: "read", live: [LIVE[1], LIVE[0]], replaces: LIVE[1] });
+    expect(planned(plan, 6103)?.target).toEqual({ state: "read", live: [LIVE[2]], replaces: LIVE[2] });
+    expect(targetCheck(plan)).toMatchObject({ level: "warn", state: "passed" });
+  });
+
+  it("gives none when the group has no live rating", () => {
+    expect(planned(existing([R1], TARGET_SCHEME), 6101)?.target).toEqual({ state: "read", live: [] });
+  });
+
+  it("shows a warning on the step when the read of the target ratings failed, and does not block the plan", () => {
+    const reason = "Assist could not read the ratings of scheme 1501 on the target.";
+    const plan = existing([R1], { ...TARGET_SCHEME, ratings: { ok: false, reason } });
+    expect(planned(plan, 6101)?.target).toEqual({ state: "unread", reason });
+    expect(ratingsStep(plan)?.notes).toContain(RATING_PLAN_TEXT.unreadNote(reason));
+    expect(targetCheck(plan)).toMatchObject({ level: "warn", state: "failed", findings: [{ target: key(6101), message: RATING_PLAN_TEXT.unreadNote(reason) }] });
+    expect(plan.issues).toEqual([]);
+    expect(planned(plan, 6101)?.mapping.state).toBe("mapped");
+  });
+
+  it("reads no target rating for a new scheme: each group is new", () => {
+    const plan = newPlan();
+    expect(plan.ratings?.map(({ target }) => target)).toEqual([{ state: "new" }, { state: "new" }, { state: "new" }, { state: "new" }]);
+    expect(targetCheck(plan)).toMatchObject({ state: "passed" });
+    expect(ratingsStep(plan)?.notes).toBeUndefined();
+  });
+
+  it("maps a rating that names a charge or a modifier of the saved set", () => {
+    const charge = recordOf(
+      rawRating(6110, 7, 0, "First Premium", { tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Town_Excess", "A", 0)], actions: [item("SetValue", "NoClaims", "2", 1)] }] }] }),
+    );
+    const scheme = { ...TARGET_SCHEME, ratingNames: [...(TARGET_SCHEME.ratingNames ?? []), "Town_Excess", "NoClaims"] };
+    expect(planned(existing([charge], scheme), 6110)?.mapping.state).toBe("mapped");
+    expect(planned(existing([charge], TARGET_SCHEME), 6110)?.mapping).toEqual({ state: "blocked", reasons: [RATING_IMPORT_TEXT.missingQuestion("Town_Excess"), RATING_IMPORT_TEXT.missingQuestion("NoClaims")] });
+  });
+});

@@ -17,10 +17,15 @@ export const TARGET_SCHEME: TargetScheme = {
   insurers: [7 + OFFSET],
   published: ["Town", "Zone"],
   saved: ["Town", "Zone", "Extra"],
+  // Slice 12 Task 6: the names that a rating post accepts in the saved set: the form names, and the rate names of risk
+  // group 1011.
+  ratingNames: ["Town", "Zone", "Extra", ...["Basic", "Net", "Commission", "CommissionFromInsurer"].map((prefix) => `${prefix}_${11 + OFFSET}`)],
   riskGroups: [{ id: 11 + OFFSET, name: "Buildings" }],
   rules: [],
   endorsements: [],
   templates: [],
+  // Slice 12 Task 6: the scheme has no live rating.
+  ratings: { ok: true, list: [] },
 };
 
 // Rule 47 in rules-2.json, under insurer 7. It tests question Town, which the published set has, and question Roof,
