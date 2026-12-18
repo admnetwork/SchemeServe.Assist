@@ -132,10 +132,13 @@ Task 17 also lets the person drop a rating CSV file on the Export screen, for it
 3. Map each id slot with the import map (`remapRecord`). An id with no target blocks the rating.
 4. Apply the question name choices of the question map (slice 10 Task 5) to each name in a condition, an action, and a formula. Use `applyRatingChanges`.
 5. Check each mapped rating. Each of these blocks the rating:
-   - a limit from `ratingLimits`.
+   - a limit from `ratingLimits`, apart from an unknown item name.
    - an insurer that is not on the target scheme.
-   - a question name that the target set does not hold after the import. Use the names that Core checks (Core fact 7).
    - a value that the CSV file cannot hold. The plan finds these from the engine's reader (Core fact 13).
+
+   Each of these gives a warning on the rating only. The rating keeps its state and its post rule, and Core decides at the post:
+   - an item name that is not in the condition and action names that Assist knows.
+   - a question name that the target set does not hold after the import. Use the names that Core checks (Core fact 7). Some names are system names, such as `CurrentInsurer`, `Claims_Table_RowCount`, and `MP_*`. No question set holds them, and Core accepts them (Nic, 2026-12-18).
 6. Group the ratings by target scheme, insurer, and risk group. Show each group with more than one rating. Core fact 5 applies to such a group.
 7. In an existing scheme, read the live ratings of the target scheme. Show each target rating that a post would replace (Core fact 4).
 8. Show each rating with its insurer, risk group, record type, dates, and size. The person can leave out a rating. An expired rating shows a mark.
@@ -166,7 +169,8 @@ Nic decides how and when the post of the other record types starts, after R21.
 2. Read back each new rating. Compare it with the mapped rating with `sameRatingContent`.
 3. Record each new rating id in the import map. A run again skips a rating that the map holds.
 4. After the last post, read the ratings list again. Check that each rating of the plan is still live. Report each rating that Core deleted.
-5. A failed post stops the step. The run again continues from that rating.
+5. A 400 from the post means that Core wrote nothing and deleted nothing. Core checks the rating before it writes or deletes (`RA/BLL/RatingsService.cs:31-33`, then `:35-58`). The step shows the message of Core, puts the rating in the rating files, and continues with the next rating. A run again posts the rating again.
+6. Any other failed post stops the step. The run again continues from that rating.
 
 ### What the build found
 
@@ -182,6 +186,7 @@ Import plan:
 - A rating of an insurer that the import creates is blocked on an existing scheme. An import adds no insurer to an existing scheme (Core request R12).
 - Assist reads the live ratings of an existing target scheme only when the session account owns the scheme. The ratings list gives only the schemes of the master account of the session (`RA/DAL/RatingsDb.cs:92`). The scheme record gives the owner account, and the receiving account of a shared scheme. When the session account does not own the scheme, or receives it as a shared scheme, the live ratings are unread. A rating of an unread group never gets a post.
 - The proposal lets the person leave out one rating, or all expired ratings in one action.
+- An import of only ratings found ratings that Assist blocked, but that are live on the source. They refer to system names that no question set holds, or to item names that Assist does not know. Now each such name gives a warning only, and the import posts the rating. When Core refuses the post with a 400, Core wrote nothing, so the step puts the rating in the rating files and continues.
 
 The post:
 
@@ -189,7 +194,7 @@ The post:
 - Before each post, the step reads the live ratings of the group again. It does not post when the group changed after the proposal.
 - Sometimes the newest live rating of a group is a rating that the import posted for another rating of the bundle. Then the step does not post. So a later batch cannot delete a post of an earlier batch.
 - The import map records each posted rating. A run again does not post that rating again. When the newest live rating of the group has the same content, the step adds that rating to the map and does not post.
-- Core can fail after its commit (`RA/BLL/RatingsService.cs:46-61`). So a refused or unclear post stops the step, and the text tells the person to run the import again.
+- Core can fail after its commit (`RA/BLL/RatingsService.cs:46-61`). So a post that fails with a status other than 400, or with no clear answer, stops the step. The text tells the person to run the import again.
 - Live is read-only. The step makes no post and builds no file on live.
 
 Rating files:
