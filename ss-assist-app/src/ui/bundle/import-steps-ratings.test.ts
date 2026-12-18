@@ -11,6 +11,7 @@ import { buildMappings, reviewMappings } from "../../domain/bundle/mapping";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { riskGroupItems } from "../../domain/bundle/risk-group-map";
 import type { BundleRecord, Manifest, ManifestRating } from "../../domain/bundle/types";
+import { question, setWithPages, validSet } from "../../../test/question-set-builder";
 import { runSteps } from "../useConfirm";
 import { importRuns } from "./import-steps";
 import { RATING_FILES_TEXT, type RatingFiles } from "./rating-files-step";
@@ -63,11 +64,7 @@ const MANIFEST: Manifest = {
 };
 
 // The saved set of the target scheme, as Core reads it.
-const SAVED_SET = {
-  schemeId: TARGET_SCHEME_ID,
-  questionPages: [{ name: "Main", questions: [{ formName: "Town", columns: [], charges: [], modifiers: [] }] }],
-  riskGroups: [{ id: 11 + OFFSET, name: "Buildings", modifiers: [] }],
-};
+const SAVED_SET = { ...setWithPages([question("Town")]), schemeId: TARGET_SCHEME_ID, riskGroups: [{ ...validSet().riskGroups[0], id: 11 + OFFSET, name: "Buildings" }] };
 
 function fakeCore() {
   const fake = fakeFetch(async (url, init) => {
@@ -82,7 +79,7 @@ function fakeCore() {
   return { api: createApiClient(opened.session, { fetch: fake.fetch }), calls: fake.calls };
 }
 
-function setup(leftOutUnits: string[] = []) {
+function setup(leftOutUnits: string[] = [], map?: ImportMap) {
   const target = { ...TARGET, riskGroups: riskGroupItems(TARGET_SCHEME) };
   const review = reviewMappings(buildMappings(MANIFEST, RECORDS, target), new Map(), target);
   const plan = buildImportPlan({
@@ -94,15 +91,16 @@ function setup(leftOutUnits: string[] = []) {
     settingsReadable: true,
     edits: { ...NO_EDITS, leftOutUnits },
     targetScheme: TARGET_SCHEME,
+    ...(map ? { map } : {}),
   });
   const proposal = importProposal(plan, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] });
   return { plan, proposal, review };
 }
 
-async function run(built: ReturnType<typeof setup>) {
+async function run(built: ReturnType<typeof setup>, start?: ImportMap) {
   const core = fakeCore();
   const files: RatingFiles[] = [];
-  let saved: ImportMap = emptyImportMap(MANIFEST.bundleId, "dev");
+  let saved: ImportMap = start ?? emptyImportMap(MANIFEST.bundleId, "dev");
   const runs = importRuns({
     writes: core.api,
     reads: core.api,
@@ -121,7 +119,7 @@ async function run(built: ReturnType<typeof setup>) {
   });
   if (!runs.ok) throw new Error(runs.reason);
   const { result } = await runSteps(built.proposal.change.steps, runs.runs, (step) => step.included);
-  return { result, files, calls: core.calls };
+  return { result, files, calls: core.calls, map: runs.map() };
 }
 
 describe("importRuns: the rating files of an existing scheme", () => {
@@ -153,5 +151,18 @@ describe("importRuns: the rating files of an existing scheme", () => {
     expect(step?.message).toContain(RATING_FILES_TEXT.done(1, "dev"));
     expect(step?.message).toMatch(/Rating 6102 has no file, because it is left out/);
     expect(files[0].files).toBe(1);
+  });
+
+  // Review R1: the import map does not record the ratings batch as done, so a second run gives the files again.
+  it("gives the zip again on a second run with the import map of the first run", async () => {
+    const built = setup();
+    const first = await run(built);
+    expect(first.files).toHaveLength(1);
+    expect(first.map.batches ?? []).toEqual([]);
+    const again = setup([], first.map);
+    expect(again.plan.steps.find(({ kind }) => kind === "ratings")?.included).toBe(true);
+    const second = await run(again, first.map);
+    expect(second.files).toHaveLength(1);
+    expect(second.files[0].files).toBe(2);
   });
 });

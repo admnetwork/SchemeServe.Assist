@@ -13,6 +13,7 @@ import { importResultMarkdown } from "./import-result";
 import { dependsOnItem, importRuns, readSchemeInsurers, STEP_TEXT, type MissingItem } from "./import-steps";
 import { WITHOUT_SETTINGS_CODE } from "../../domain/bundle/settings-access";
 import { withTemplatePicks } from "../../domain/bundle/template-pick";
+import { validSet } from "../../../test/question-set-builder";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { unzipSync } from "fflate";
 import { RATING_FILES_TEXT, type RatingFiles } from "./rating-files-step";
@@ -242,7 +243,7 @@ function setup(
   return { review, plan, proposal, manifest, records, target };
 }
 
-type RunOptions = { onRatingFiles?: (files: RatingFiles) => void; writes?: ApiClient; onMapSaved?: (map: ImportMap) => boolean; only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
+type RunOptions = { reads?: ApiClient; onRatingFiles?: (files: RatingFiles) => void; writes?: ApiClient; onMapSaved?: (map: ImportMap) => boolean; only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
 
 async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map: ImportMap = emptyImportMap(MANIFEST.bundleId, "dev"), options: RunOptions = {}) {
   const saved: ImportMap[] = [];
@@ -2270,13 +2271,26 @@ describe("importRuns: the rating files of a new scheme (slice 12 Task 9)", () =>
     ratings: ratings.map(({ entry }) => entry),
   };
   const records = [...RECORDS_6, ...ratings.map(({ record }) => record)];
+  // The reads of the run: the saved set comes from the valid fixture, with the risk group records of the fake Core, so
+  // that it passes the parser of Core's contract. Every other read goes to the fake Core.
+  const readsOf = (core: ReturnType<typeof fakeCore>) => {
+    const fake = fakeFetch(async (url, init) => {
+      const found = /^\/questionsets\/scheme\/(\d+)\/saved$/.exec(new URL(url).pathname);
+      if ((init.method ?? "GET") !== "GET" || !found) return core.fake.fetch(url, init);
+      const schemeId = Number(found[1]);
+      const base = validSet();
+      const groups = core.riskGroupRecords.filter((record) => record.schemeId === schemeId);
+      return json(200, { ...base, schemeId, riskGroups: groups.map((record, at) => ({ ...base.riskGroups[0], id: record.riskGroupId, name: record.name, position: at })) });
+    });
+    return createApiClient(core.session, { fetch: fake.fetch });
+  };
 
   it("builds a file for each rating with the ids of the new scheme after Publish, and sends no request to /ratings", async () => {
     const core = fakeCore();
     const files: RatingFiles[] = [];
     const built = setup({}, records, manifest);
     expect(built.plan.ready).toBe(true);
-    const { stateOf, map } = await run(core, built, undefined, { onRatingFiles: (next) => files.push(next) });
+    const { stateOf, map } = await run(core, built, undefined, { reads: readsOf(core), onRatingFiles: (next) => files.push(next) });
     expect(stateOf("publish")?.state).toBe("done");
     const step = stateOf("ratings:ratings-1.json");
     expect(step?.state).toBe("done");
@@ -2303,7 +2317,30 @@ describe("importRuns: the rating files of a new scheme (slice 12 Task 9)", () =>
   it("puts the step message in the result markdown", async () => {
     const core = fakeCore();
     const built = setup({}, records, manifest);
-    const { result, map } = await run(core, built);
+    const { result, map } = await run(core, built, undefined, { reads: readsOf(core) });
     expect(importResultMarkdown(built.plan, { result, loadAgain: false }, map)).toContain("Assist built 2 rating files");
+  });
+
+  // Review R1: a run that leaves a rules step failed runs again. The ratings batch is not done in the map, so the second
+  // run gives the zip again.
+  it("gives the zip again on a run after a failed rules step", async () => {
+    let refuse = true;
+    const core = fakeCore((method, path) => {
+      if (method !== "POST" || path !== "/rules/" || !refuse) return undefined;
+      refuse = false;
+      return json(400, { title: "Synthetic refusal" });
+    });
+    const files: RatingFiles[] = [];
+    const first = await run(core, setup({}, records, manifest), undefined, { reads: readsOf(core), onRatingFiles: (next) => files.push(next) });
+    expect(first.result.steps.some(({ state }) => state === "failed")).toBe(true);
+    expect(first.stateOf("ratings:ratings-1.json")?.state).toBe("done");
+    expect(isBatchDone(first.map, { file: "ratings-1.json", sha256: "r".repeat(64) })).toBe(false);
+    const again = setup({ leftOutUnits: [...LEFT_OUT] }, records, manifest);
+    const plan = buildImportPlan({ manifest, records, review: again.review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, leftOutUnits: LEFT_OUT }, map: first.map });
+    expect(plan.steps.find(({ kind }) => kind === "ratings")?.included).toBe(true);
+    const second = await run(core, { ...again, plan, proposal: importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] }) }, first.map, { reads: readsOf(core), onRatingFiles: (next) => files.push(next) });
+    expect(second.stateOf("ratings:ratings-1.json")?.state).toBe("done");
+    expect(files).toHaveLength(2);
+    expect(files[1].files).toBe(2);
   });
 });

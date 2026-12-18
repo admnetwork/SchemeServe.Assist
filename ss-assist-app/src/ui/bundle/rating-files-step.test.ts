@@ -6,7 +6,8 @@ import { ratingCsvItems } from "../../domain/bundle/rating-lookups";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import type { Resolve } from "../../domain/bundle/remap";
 import type { BundleRecord, ManifestRating } from "../../domain/bundle/types";
-import { RATING_FILES_TEXT, ratingFilesOf, ratingSetOf, type RatingFilesInput } from "./rating-files-step";
+import { question, setWithPages, validSet } from "../../../test/question-set-builder";
+import { RATING_FILES_TEXT, ratingFilesOf, type RatingFilesInput } from "./rating-files-step";
 
 // The rating files of the ratings step, slice 12 Task 9. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 9. Spec:
 // docs/specs/doing/slice-12-ratings.md, "Part A, Interim: mapped CSV files". Each rating is a synthetic read of
@@ -41,11 +42,8 @@ const R4 = recordOf(rawRating(6104, 9, 0, "First Premium", [{ conditions: [item(
 const resolve: Resolve = (idKind, sourceId) => (["scheme", "insurer", "risk-group"].includes(idKind) && typeof sourceId === "number" ? sourceId + 1000 : undefined);
 
 // The saved set of the target scheme, as Core reads it after Publish: question Town and risk group Buildings (1011).
-const SET = {
-  schemeId: 1501,
-  questionPages: [{ name: "Main", questions: [{ formName: "Town", columns: [], charges: [], modifiers: [] }] }],
-  riskGroups: [{ id: 1011, name: "Buildings", modifiers: [] }],
-};
+// The set comes from the valid fixture, so it passes the parser of Core's contract.
+const SET = { ...setWithPages([question("Town")]), schemeId: 1501, riskGroups: [{ ...validSet().riskGroups[0], id: 1011, name: "Buildings" }] };
 
 function input(ratings: readonly Rating[], fields: Partial<RatingFilesInput> = {}): RatingFilesInput {
   return {
@@ -113,10 +111,10 @@ describe("ratingFilesOf", () => {
     expect(outcome.message).toContain(RATING_FILES_TEXT.leftOut("Rating 6105", "You left it out."));
   });
 
-  it("fails with each reason and gives no download when no rating gets a file", () => {
+  it("is done with each reason and gives no download when no rating gets a file for a known reason (review O2)", () => {
     const { outcome, files } = ratingFilesOf(input([R3, R4]));
     expect(files).toBeUndefined();
-    expect(outcome.state).toBe("failed");
+    expect(outcome.state).toBe("done");
     expect(outcome.message).toContain(RATING_FILES_TEXT.noFiles);
     expect(outcome.message).toContain(RATING_FILES_TEXT.blocked("Rating 6104", [RATING_IMPORT_TEXT.insurer(1009)]));
   });
@@ -124,8 +122,22 @@ describe("ratingFilesOf", () => {
   it("blocks a rating that refers to a question that the saved set does not have", () => {
     const set = { ...SET, questionPages: [] };
     const { outcome } = ratingFilesOf(input([R1, R2], { set }));
-    expect(outcome.state).toBe("failed");
+    expect(outcome.state).toBe("done");
     expect(outcome.message).toContain(RATING_FILES_TEXT.blocked("Rating 6101", [RATING_IMPORT_TEXT.missingQuestion("Town")]));
+  });
+
+  // Review O3: a rating whose state differs from the proposal gets a note. A pending rating that is mapped now is the
+  // normal path of a new scheme, so it gets no note.
+  it("names each rating whose state changed between the proposal and the run", () => {
+    const proposed = new Map([
+      ["rating:6101", "pending" as const],
+      ["rating:6103", "mapped" as const],
+      ["rating:6104", "mapped" as const],
+    ]);
+    const { outcome } = ratingFilesOf(input([R1, R3, R4], { proposed }));
+    expect(outcome.message).toContain(RATING_FILES_TEXT.changed("Rating 6104", "mapped", "blocked"));
+    expect(outcome.message).toContain(RATING_FILES_TEXT.changed("Rating 6103", "mapped", "refused by the file builder"));
+    expect(outcome.message).not.toContain("Rating 6101 was");
   });
 
   it("fails and gives no download when the saved set is not a set", () => {
@@ -138,23 +150,5 @@ describe("ratingFilesOf", () => {
     expect(RATING_FILES_TEXT.done(2, "dev")).toMatch(/admin site of dev/);
     expect(RATING_FILES_TEXT.done(2, "dev")).toMatch(/one upload for each record type and risk group/);
     expect(RATING_FILES_TEXT.done(2, "dev")).toMatch(/made no write/);
-  });
-});
-
-describe("ratingSetOf", () => {
-  it("gives the names that a rating may use, and the risk groups with their names", () => {
-    expect(ratingSetOf(SET)).toEqual({
-      names: ["Town", "Basic_1011", "Net_1011", "Commission_1011", "CommissionFromInsurer_1011"],
-      riskGroups: [{ id: 1011, name: "Buildings" }],
-    });
-  });
-
-  it("reads a set with missing lists as empty lists", () => {
-    expect(ratingSetOf({ questionPages: [{ questions: [{ formName: "Town" }] }] })).toEqual({ names: ["Town"], riskGroups: [] });
-  });
-
-  it("gives undefined for a read that is not a set", () => {
-    expect(ratingSetOf(null)).toBeUndefined();
-    expect(ratingSetOf([])).toBeUndefined();
   });
 });
