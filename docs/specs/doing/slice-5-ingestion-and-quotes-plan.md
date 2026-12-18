@@ -1830,7 +1830,7 @@ Status: docs written on 2026-12-02 (`de522241`, `a228e22b`, `77375bda`): Core co
 - Not in a task: `feat/slice-5-route-submission`, merged in `7757beb`, sends a typed request that is not a scheme edit, such as a submission, to the drop. `fix/slice-5-resolve-rowpart`, merged in `4d9f0e3`, fixes the parts of a composite decision for Task 10.
 - Not in a task: `fix/conversation-and-context-names`, merged in `bd342fa`. The conversation has no "Proposal N is ready." line and no proposal link. History in the top bar selects a proposal. Context names each data lookup by its name, and the question set as "Question set, new business".
 
-- 2026-12-02: The status lines were behind git. Tasks 11, 13 to 18, 18b, 9k, 9m, 9n, 9o, 9q, 9r, 9t, 9u, 18d, and 18e are merged, and each now has a status line with its merge commit. Open: Task 9l (not started, Nic plans it first) and Task 19 (docs). The quote request input is Tasks 21 to 25 of [its own plan](slice-5-quote-request-input-plan.md), all merged. The e2e tests are Tasks 26 to 34 of [their plan](slice-5-ingestion-e2e-tests-plan.md).
+- 2026-12-02: The status lines were behind git. Tasks 11, 13 to 18, 18b, 9k, 9m, 9n, 9o, 9q, 9r, 9t, 9u, 18d, and 18e are merged, and each now has a status line with its merge commit. Open: Task 9l (not started, Nic plans it first) and Task 19 (docs). The quote request input is Tasks 21 to 25 of [its own plan](../done/slice-5-quote-request-input-plan.md), all merged. The e2e tests are Tasks 26 to 34 of [their plan](slice-5-ingestion-e2e-tests-plan.md).
 
 ## Open questions
 

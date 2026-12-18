@@ -9,7 +9,7 @@ timestamp: 2026-12-02T00:00:00Z
 
 # Plan: Slice 5, Follow Ups
 
-Spec: [Slice 5, Follow Ups](slice-5-follow-ups.md). The record of each task is its section in [Plan: Slice 5, ingestion and quotes](slice-5-ingestion-and-quotes-plan.md). This file only gives each follow-up a numbered heading, because `favro.py` makes a card only for a numbered task. Change a task in the slice 5 plan first, then copy its status line here.
+Spec: [Slice 5, Follow Ups](slice-5-follow-ups.md). The record of each task is its section in [Plan: Slice 5, ingestion and quotes](../doing/slice-5-ingestion-and-quotes-plan.md). This file only gives each follow-up a numbered heading, because `favro.py` makes a card only for a numbered task. Change a task in the slice 5 plan first, then copy its status line here.
 
 ## Task list
 

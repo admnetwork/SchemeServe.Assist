@@ -11,7 +11,7 @@ timestamp: 2026-12-01T00:00:00Z
 
 Status: approved by Nic, 2026-12-01.
 Spec: [Slice 5, quote request input](slice-5-quote-request-input.md). The plan of record is this file. `/build` reads it directly.
-The task numbers continue after Task 20 of the [slice 5 plan](slice-5-ingestion-and-quotes-plan.md), so the card labels do not overlap.
+The task numbers continue after Task 20 of the [slice 5 plan](../doing/slice-5-ingestion-and-quotes-plan.md), so the card labels do not overlap.
 
 All commands run in `ss-assist-app/`. Each task ends with `pnpm test` and `pnpm build` passing.
 

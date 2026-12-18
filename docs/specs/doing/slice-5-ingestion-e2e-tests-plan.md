@@ -11,7 +11,7 @@ timestamp: 2026-12-02T00:00:00Z
 
 Status: approved by Nic, 2026-12-02.
 Spec: [Slice 5, ingestion end-to-end tests](slice-5-ingestion-e2e-tests.md), card Sch-9530. The plan of record is this file. `/build` reads it directly.
-The task numbers continue after Task 25 of the [quote request input plan](slice-5-quote-request-input-plan.md), so the card labels do not overlap.
+The task numbers continue after Task 25 of the [quote request input plan](../done/slice-5-quote-request-input-plan.md), so the card labels do not overlap.
 
 All commands run in `ss-assist-app/`. Each task ends with `pnpm test` and `pnpm build` passing. From Task 26, each task also ends with `pnpm e2e` passing.
 

@@ -10,7 +10,7 @@ timestamp: 2026-12-01T00:00:00Z
 
 Status: approved by Nic, 2026-12-01.
 Source: Nic's request of 2026-12-01 in session. He wants to test new scheme rates without Postman.
-Depends on: [Slice 5](slice-5-ingestion-and-quotes.md). It uses the drop, the `manual` start mode, the check, the new business, adjustment, and renewal proposals, and the read-back. Core facts are in [Facts from Core](slice-5-ingestion-and-quotes.md#facts-from-core).
+Depends on: [Slice 5](../doing/slice-5-ingestion-and-quotes.md). It uses the drop, the `manual` start mode, the check, the new business, adjustment, and renewal proposals, and the read-back. Core facts are in [Facts from Core](../doing/slice-5-ingestion-and-quotes.md#facts-from-core).
 
 ## Objective
 
@@ -86,7 +86,7 @@ These apply to new business only. Each read runs once, when the body is read.
 The proposal says these once, in a note:
 
 - Assist sends the scheme defaults for the questions that the body does not answer. A date token such as `Today` goes out as a date. A placeholder such as `- Select -` is left out. Postman sends only the body. Core falls back to the default in both cases, so the result is expected to be the same. A rule that reads a placeholder may differ.
-- Assist sends `_Row#<n>` names only. Core drops `_Row<n>` cells on the write (see [Facts from Core](slice-5-ingestion-and-quotes.md#facts-from-core)).
+- Assist sends `_Row#<n>` names only. Core drops `_Row<n>` cells on the write (see [Facts from Core](../doing/slice-5-ingestion-and-quotes.md#facts-from-core)).
 
 ## Paste
 
