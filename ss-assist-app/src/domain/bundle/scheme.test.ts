@@ -14,6 +14,7 @@ import {
   LOOKUP_UNMOVED_TEXT,
   type UnreadLookup,
   LOOKUPS_BATCH,
+  RATING_UNMOVED_TEXT,
   REASON_TEXT,
   reasonCodeOf,
   REFERENCE_REASON,
@@ -1048,5 +1049,54 @@ describe("import of a lookup that only a rating names", () => {
     const { manifest, records } = await ratingBundle();
     const mapping = buildMappings(manifest, records, target([{ id: 9310, name: "Synth Commission Rates" }])).find((item) => item.idKind === "lookup" && item.sourceId === 3310);
     expect(mapping).toMatchObject({ state: "matched", target: { id: 9310, name: "Synth Commission Rates" } });
+  });
+});
+
+// Slice 12 Task 2: the ratings that the export read. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 2.
+// Synthetic ratings 6101+, in the shape of GET /ratings/{id}.
+describe("buildSchemeBundle and the ratings", () => {
+  function ratingRaw(ratingId: number, riskGroupId: number, fields: Json = {}): Json {
+    return {
+      ratingId,
+      isMainRiskGroup: riskGroupId === 0,
+      schemeId: 101,
+      insurerId: 5,
+      riskGroupId,
+      recordType: "First Premium",
+      effectiveFromDate: "2026-01-01T00:00:00",
+      tables: [{ runIndex: 0, rows: [{ conditions: [], actions: [{ name: "SetRate", parameter: `Basic_${riskGroupId}`, value: "1.5", columnIndex: 0 }] }] }],
+      ...fields,
+    };
+  }
+
+  const ratings = [
+    { ratingId: 6101, raw: ratingRaw(6101, 0) },
+    { ratingId: 6102, raw: ratingRaw(6102, 12) },
+    { ratingId: 6103, unread: "read-failed" as const },
+    { ratingId: 6104, raw: { ratingId: 6104, tables: "synthetic" } },
+  ];
+
+  it("holds each rating record in a ratings batch after the question set, with its manifest entry", async () => {
+    const { manifest, files } = await build({ kinds: ["question-set", "ratings"], ratings });
+    expect(unitIds(manifest, "rating")).toEqual([6101, 6102]);
+    expect(manifest.ratings?.map(({ sourceId }) => sourceId)).toEqual([6101, 6102]);
+    expect(batch(files, "ratings-1.json").map(({ unit }) => unit.sourceId)).toEqual([6101, 6102]);
+    expect(manifest.batches.find((item) => item.file === "ratings-1.json")?.dependsOn).toEqual([QUESTION_SET_BATCH]);
+    expect(reference(manifest, "risk-group", 12)).toMatchObject({ name: "Contents", held: true });
+  });
+
+  it("puts a failed read and a rating in another form in unmoved with the reason", async () => {
+    const { manifest } = await build({ kinds: ["question-set", "ratings"], ratings });
+    expect(manifest.unmoved.filter((item) => item.kind === "rating")).toEqual([
+      { kind: "rating", sourceId: 6103, reason: RATING_UNMOVED_TEXT.readFailed, code: "rating:read-failed" },
+      { kind: "rating", sourceId: 6104, reason: RATING_UNMOVED_TEXT.unreadable, code: "rating:unreadable" },
+    ]);
+  });
+
+  it("holds no rating without the Ratings kind", async () => {
+    const { manifest } = await build({ kinds: ["question-set"], ratings });
+    expect(unitIds(manifest, "rating")).toEqual([]);
+    expect(manifest.ratings).toBeUndefined();
+    expect(manifest.unmoved.filter((item) => item.kind === "rating")).toEqual([]);
   });
 });
