@@ -168,6 +168,40 @@ Nic decides how and when the post of the other record types starts, after R21.
 4. After the last post, read the ratings list again. Check that each rating of the plan is still live. Report each rating that Core deleted.
 5. A failed post stops the step. The run again continues from that rating.
 
+### What the build found
+
+Tasks 1 to 10 are on `main` (2026-12-18). The build added these rules to the design above.
+
+Export:
+
+- The Ratings kind is on the Export screen, and it is ticked by default. The panel gives the count of ratings in the cut.
+
+Import plan:
+
+- A rating with insurer 0 is blocked. The post needs an insurer of the scheme.
+- A rating of an insurer that the import creates is blocked on an existing scheme. An import adds no insurer to an existing scheme (Core request R12).
+- Assist reads the live ratings of an existing target scheme only when the session account owns the scheme. The ratings list gives only the schemes of the master account of the session (`RA/DAL/RatingsDb.cs:92`). The scheme record gives the owner account, and the receiving account of a shared scheme. When the session account does not own the scheme, or receives it as a shared scheme, the live ratings are unread. A rating of an unread group never gets a post.
+- The proposal lets the person leave out one rating, or all expired ratings in one action.
+
+The post:
+
+- The First Premium rule counts the ratings of a target group over all entries of the manifest, not only the loaded batch. A rating that the person left out does not count. A target group that Assist cannot find blocks the post of each First Premium rating ("fails closed").
+- Before each post, the step reads the live ratings of the group again. It does not post when the group changed after the proposal.
+- Sometimes the newest live rating of a group is a rating that the import posted for another rating of the bundle. Then the step does not post. So a later batch cannot delete a post of an earlier batch.
+- The import map records each posted rating. A run again does not post that rating again. When the newest live rating of the group has the same content, the step adds that rating to the map and does not post.
+- Core can fail after its commit (`RA/BLL/RatingsService.cs:46-61`). So a refused or unclear post stops the step, and the text tells the person to run the import again.
+- Live is read-only. The step makes no post and builds no file on live.
+
+Rating files:
+
+- A rating with a condition range other than 0 gets no file. The CSV reader and writer hold no range (`RA/BLL/RatingsService.cs:290-298`, `:383-386`). Such a rating needs the post.
+- A rating with a `:` in an item name or a parameter, or with a line break, gets no file. This does not block the post.
+- Each line ends with CRLF. Two files with the same name get the suffixes `-2`, `-3`, and so on.
+- The step builds the files again from the bundle and the import map at each run. A batch with a ratings step is never recorded as done, so the person can always download the files again.
+- The step text tells the person to upload the files only after the last batch of the import ends.
+
+Rates (Tasks 11 to 13) wait for a Core request. A test read of `GET /rates` on labs gave rows that do not agree with the Rates & Fees panel. The rows have insurer 0 in place of the insurer of the panel. They have a risk group that is not on the scheme. The query in `RA/DAL/RatesDb.cs:60-123` appears to put the template id and the scheme id in the wrong columns. It also appears to filter the risk groups with the insurer ids. A rate row gives a question name id, and no Assist read gives the name of that id. Nic checks the rows on the database first. Then the agent writes the Core request.
+
 ## Part A: rates in the bundle
 
 Ben asked on 2026-12-18 for the Insurer Commission of each risk group, such as 40.0000. The other fields of the Rates & Fees panel move too.

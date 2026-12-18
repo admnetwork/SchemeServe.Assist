@@ -88,7 +88,7 @@ Nic's answers of 2026-11-27:
 | Decision | Choice |
 |---|---|
 | Scope | Export and import in slice 7. The second sign-in of the experiment is not carried over. |
-| Cuts | Question set, rules with endorsements and lookups, and document templates. Ratings wait for slice 12. |
+| Cuts | Question set, rules with endorsements and lookups, and document templates. Ratings wait for [slice 12](slice-12-ratings.md). |
 | File shape | All three shapes are options: a zip with a manifest, separate JSON files, and either of these with a readable summary. The right shape can depend on the size of the scheme. |
 | Cut grain | By kind, by risk group, and by insurer. Very large cuts split into batches. |
 | Target | A new scheme only. A later batch may add to a scheme that an earlier batch of the same bundle created. |

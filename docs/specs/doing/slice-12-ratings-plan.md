@@ -286,6 +286,8 @@ Status: done. `rating-post-step.ts` posts each First Premium rating that the rul
 **Files likely touched:** `docs/specs/doing/slice-7-scheme-export-import.md`, `docs/specs/doing/slice-12-ratings.md`, `docs/deferred-checks.md`.
 **Estimated scope:** S.
 
+Status: the ratings part is done (2026-12-18). The spec section "What the build found" records Tasks 1 to 10, and the slice 7 spec links to the slice 12 spec. Nic deferred no check, so `docs/deferred-checks.md` does not change. The rates part waits for Tasks 11 to 13.
+
 ### Checkpoint: Complete
 - [ ] Each success criterion of Part A in the spec is met.
 - [ ] Tests pass offline. No test calls SchemeServe.
