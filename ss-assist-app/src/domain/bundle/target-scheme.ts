@@ -6,6 +6,7 @@ import { addEntry, emptyImportMap, entryOf, type ImportMap, type ImportMapEntry 
 import type { NeededId } from "./import-plan";
 import { mappingKey, type MappingState, type TargetItem } from "./mapping";
 import { sourceSchemeId } from "./origin";
+import { QUESTION_PARAMETER } from "./question-parameter";
 import type { Manifest, SourceId, UnitKind } from "./types";
 
 // The target scheme of an import into an existing scheme, slice 10 Task 4. Plan: docs/specs/doing/slice-10-copy-gaps-
@@ -185,7 +186,7 @@ export function riskGroupsOf(records: readonly RiskGroupRecord[]): TargetRiskGro
   return records.map(({ riskGroupId, name }) => ({ id: riskGroupId, name }));
 }
 
-export const QUESTION_PARAMETER = /^QuestionName\d*$/;
+export { QUESTION_PARAMETER };
 
 // The question names that a rule body of the bundle tests, from the QuestionName parameters of its conditions and
 // actions, once each, in order. It is the reader of slice 7 (import-plan.ts), and reads the same parameters as

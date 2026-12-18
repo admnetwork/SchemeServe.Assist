@@ -1,7 +1,7 @@
 import { unzipSync } from "fflate";
 import type { RatingItem } from "../bundle/rating-lookups";
 import type { RatingRead } from "./rating-names";
-import { QUESTION_PARAMETER } from "../bundle/target-scheme";
+import { QUESTION_PARAMETER } from "../bundle/question-parameter";
 import { isMultiRow } from "../question-set/control-types";
 import { buildNameIndex, type NameEntry } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";

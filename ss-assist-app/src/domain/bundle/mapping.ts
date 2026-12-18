@@ -351,16 +351,11 @@ const BROKEN_CODES: ReadonlySet<ReasonCode> = new Set<ReasonCode>([
   "lookup:forbidden",
   "lookup:not-found",
 ]);
-// Functions, not module constants: scheme.ts imports ratings.ts, and through it this module (slice 12 Task 2). So the
-// texts of scheme.ts are not set yet when this module loads first.
-function brokenByName(kind: IdKind): ReadonlySet<string> | undefined {
-  if (kind === "endorsement") return new Set([REFERENCE_REASON.otherInsurer, REFERENCE_REASON.noEndorsement]);
-  if (kind === "template") return new Set([REFERENCE_REASON.noTemplate]);
-  return undefined;
-}
-function brokenLookup(): ReadonlySet<string> {
-  return new Set([LOOKUP_UNMOVED_TEXT.forbidden, LOOKUP_UNMOVED_TEXT.notFound]);
-}
+const BROKEN_BY_NAME: ReadonlyMap<IdKind, ReadonlySet<string>> = new Map<IdKind, ReadonlySet<string>>([
+  ["endorsement", new Set([REFERENCE_REASON.otherInsurer, REFERENCE_REASON.noEndorsement])],
+  ["template", new Set([REFERENCE_REASON.noTemplate])],
+]);
+const BROKEN_LOOKUP: ReadonlySet<string> = new Set([LOOKUP_UNMOVED_TEXT.forbidden, LOOKUP_UNMOVED_TEXT.notFound]);
 
 export const BROKEN_TEXT = {
   byName: "Broken on the source too. It moves as the source text, with no id mapped for it. It does not block.",
@@ -376,10 +371,10 @@ function brokenReason(item: Found, manifest: Manifest): string | undefined {
     return texts?.has(entry.reason) === true;
   };
   const reference = item.reference;
-  if (item.sourceId === null) return broken(reference, brokenByName(item.idKind)) ? reference?.reason : undefined;
+  if (item.sourceId === null) return broken(reference, BROKEN_BY_NAME.get(item.idKind)) ? reference?.reason : undefined;
   if (item.idKind !== "lookup" || item.held) return undefined;
-  if (broken(reference, brokenLookup())) return reference?.reason;
-  return manifest.unmoved.find((entry) => entry.kind === "lookup" && entry.sourceId === item.sourceId && broken(entry, brokenLookup()))?.reason;
+  if (broken(reference, BROKEN_LOOKUP)) return reference?.reason;
+  return manifest.unmoved.find((entry) => entry.kind === "lookup" && entry.sourceId === item.sourceId && broken(entry, BROKEN_LOOKUP))?.reason;
 }
 
 const REFERENCE_KIND_SET: ReadonlySet<string> = new Set(REFERENCE_KINDS);
