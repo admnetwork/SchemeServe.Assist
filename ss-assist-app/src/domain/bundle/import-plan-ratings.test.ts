@@ -238,7 +238,7 @@ describe("buildImportPlan: the ratings step of an existing scheme", () => {
     expect(planned(plan, 6101)?.riskGroup).toEqual({ id: 11 + OFFSET });
   });
 
-  // A name that the saved set does not hold can be a system name that Core accepts, so it gives a warning only.
+  // Assist cannot confirm a name that the saved set does not hold (Nic reports system reserved names), so it gives a warning.
   it("maps a rating that refers to a name that the saved set of the target does not hold, with a warning, and posts it", () => {
     const roof = recordOf(rawRating(6107, 7, 0, "First Premium", { tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Roof", "A", 0)], actions: [] }] }] }));
     const rating = planned(existing([roof]), 6107);

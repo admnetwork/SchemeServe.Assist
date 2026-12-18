@@ -30,9 +30,11 @@ export const RATINGS_REVIEW_TEXT = {
   mapped: "Mapped. Each id has a target id, and each check passed.",
   waitsFor: (items: readonly string[]) => `Pending. Waits for: ${items.join(", ")}.`,
   blocked: "Blocked:",
-  // Nic, 2026-12-18: a name that Assist cannot confirm can be a system name that Core accepts.
-  mayRefuse:
-    "SchemeServe may refuse the post of this rating. Assist cannot confirm the names below, but some are system names that SchemeServe accepts. If SchemeServe refuses the post, it writes nothing, and the rating goes in the rating files.",
+  // Core's source checks these names, and Nic reports that Core accepts system reserved names. The text asserts neither.
+  nameWarnings: "Assist cannot confirm the names below in the target set.",
+  // For a rating that the import posts. toFiles: a rating file can hold the rating.
+  mayRefuse: (toFiles: boolean) =>
+    `Assist cannot confirm the names below in the target set. SchemeServe decides when Assist posts the rating. If SchemeServe refuses the post, it writes nothing${toFiles ? ", and the rating goes in the rating files" : ""}.`,
   warningList: (label: string) => `Name warnings of ${label}`,
   live: (environment: string, live: readonly TargetRating[]) =>
     `Live ratings of this group on ${environment}: ${live.map(({ id, recordType }) => `rating ${id} (${recordType})`).join(", ")}.`,
@@ -85,6 +87,13 @@ function factsText(rating: PlannedRating, environment: string, insurers: readonl
   return `${insurerText(rating.insurer, environment, insurers)}, ${riskGroupText(rating.riskGroup)}. ${rating.recordType}. ${datesText(rating)}. ${size}.`;
 }
 
+// The text above the name warnings. The post sentence shows only for a rating that the import posts. The files sentence
+// shows only for a mapped rating that a rating file can hold. The body of a pending rating is not known before the run.
+function warningText({ mapping, post }: PlannedRating): string {
+  if (!post.post) return RATINGS_REVIEW_TEXT.nameWarnings;
+  return RATINGS_REVIEW_TEXT.mayRefuse(mapping.state === "mapped" && ratingCsv(mapping.body).ok);
+}
+
 const ROW_CLASS = { mapped: "matched", pending: "create", blocked: "unresolved" } as const;
 
 function TargetFacts({ rating, environment }: { rating: PlannedRating; environment: string }) {
@@ -131,7 +140,7 @@ function RatingRow({ rating, environment, targetInsurers, onLeaveOut }: { rating
       {mapping.state === "pending" && <p className="compare__note">{RATINGS_REVIEW_TEXT.waitsFor(mapping.waitsFor)}</p>}
       {mapping.state !== "blocked" && mapping.warnings && mapping.warnings.length > 0 && (
         <>
-          <p className="compare__note">{RATINGS_REVIEW_TEXT.mayRefuse}</p>
+          <p className="compare__note">{warningText(rating)}</p>
           <ul className="mapping-list" aria-label={RATINGS_REVIEW_TEXT.warningList(rating.label)}>
             {mapping.warnings.map((warning, index) => (
               <li key={index} className="compare__note">

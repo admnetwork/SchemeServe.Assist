@@ -459,8 +459,8 @@ describe("the First Premium post of the ratings step", () => {
     expect(step?.message).not.toMatch(/did not post it/);
   });
 
-  // Nic, 2026-12-18: a name such as CurrentInsurer or Claims_Table_RowCount is a system name that Core's post accepts. No
-  // question set holds it, so Assist gives a warning and posts the rating. Core decides.
+  // Nic reports (2026-12-18) that Core accepts system reserved names, such as CurrentInsurer or Claims_Table_RowCount.
+  // Assist cannot confirm such a name, so it gives a warning and posts the rating. Core decides.
   it.each([
     ["a name that the saved set does not hold", rating(6108, 11, "First Premium", "SynthSystemCount"), RATING_IMPORT_TEXT.missingQuestion("SynthSystemCount")],
     ["an item name that Assist does not know", rating(6109, 11, "First Premium", "Town", "SynthCustomAction"), RATING_IMPORT_TEXT.unknownName("SynthCustomAction")],

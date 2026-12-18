@@ -266,9 +266,10 @@ describe("planRatings: the First Premium post rule", () => {
   });
 });
 
-// Nic, 2026-12-18: a name such as CurrentInsurer, Claims_Table_RowCount, or MP_* is a system name. No question set holds
-// it, and Core's post accepts it. So a name that the target set does not hold, and an item name that Assist does not
-// know, give a warning only. The rating keeps its state and its post rule. Core decides at the post.
+// Core's source checks these names (RA/BLL/RatingsService.cs:83-158). Nic reports (2026-12-18) that Core accepts system
+// reserved names, such as CurrentInsurer, Claims_Table_RowCount, or MP_*. So a name that the target set does not hold, and
+// an item name that Assist does not know, give a warning only. The rating keeps its state and its post rule. Core decides
+// at the post.
 describe("planRatings: the name warnings", () => {
   const custom = (ratingId: number, insurerId: number, riskGroupId: number, recordType: string, action: { name: string; parameter: string }) => {
     const raw: Json = {

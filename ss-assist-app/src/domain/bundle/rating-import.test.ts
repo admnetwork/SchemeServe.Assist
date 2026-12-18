@@ -198,9 +198,9 @@ describe("mappedRating", () => {
     expect(result.ok).toBe(true);
   });
 
-  // A system name, such as CurrentInsurer or Claims_Table_RowCount, is in no question set, and Core's post accepts it. So
-  // a name that the target set does not hold is a warning only. The rating keeps its mapped body, and the import posts
-  // it. Core decides.
+  // Core's source checks the names against the last saved set. Nic reports that Core accepts system reserved names, such
+  // as CurrentInsurer or Claims_Table_RowCount. So a name that the target set does not hold is a warning only. The rating
+  // keeps its mapped body, and the import posts it. Core decides.
   it("maps a rating that refers to a name that the target set does not hold, with no case, with a warning", () => {
     const result = mappedRating(recordOf(rawRating()), input({ targetNames: ["years", "Area", "Total"] }));
     expect(result.ok).toBe(true);

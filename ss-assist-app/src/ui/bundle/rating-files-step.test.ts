@@ -119,7 +119,7 @@ describe("ratingFilesOf", () => {
     expect(outcome.message).toContain(RATING_FILES_TEXT.blocked("Rating 6104", [RATING_IMPORT_TEXT.insurer(1009)]));
   });
 
-  // A name that the saved set does not hold can be a system name that Core accepts, so it gives a warning only.
+  // Assist cannot confirm a name that the saved set does not hold (Nic reports system reserved names), so it gives a warning.
   it("builds the file of a rating that refers to a name that the saved set does not have", () => {
     const set = { ...SET, questionPages: [] };
     const { outcome, files } = ratingFilesOf(input([R1, R2], { set }));

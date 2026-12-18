@@ -19,9 +19,10 @@ import type { BundleRecord, IdKind, SourceId } from "./types";
 //    - The risk group of another scheme (RA/BLL/RatingsService.cs:74-80) is not checked here. The import map gives a
 //      risk group of the target scheme.
 // 4. Each check below gives a warning only. The rating keeps its mapped body, and the import posts it as for any rating.
-//    Nic, 2026-12-18: a name such as CurrentInsurer, Claims_Table_RowCount, or MP_* is a system name. No question set
-//    holds it, and Core's post accepts it. So Assist cannot tell if the post accepts the rating. Core decides. A 400 from
-//    the post writes nothing (rating-post-step.ts), and the rating then goes in the rating files.
+//    Core's source checks these names against the last saved set and its enums (RA/BLL/RatingsService.cs:83-158). Nic
+//    reports (2026-12-18) that Core accepts system reserved names, such as CurrentInsurer, Claims_Table_RowCount, and
+//    MP_*. So Assist cannot confirm these names, and Core decides. A 400 from the post writes nothing
+//    (rating-post-step.ts), and the rating then goes in the rating files.
 //    - an item name that is not in the condition and action names that Assist knows (unknownItemNames).
 //    - a question name that the post checks and that the target set does not hold after the import. See Core fact 7.
 //    Any other check blocks the rating.
@@ -62,8 +63,8 @@ export const RATING_IMPORT_TEXT = {
   noInsurer: "The rating has insurer 0. SchemeServe needs an insurer of the scheme, so it refuses the post.",
   insurer: (insurerId: number) => `Insurer ${insurerId} is not on the target scheme, so SchemeServe refuses the post.`,
   missingQuestion: (name: string) =>
-    `The rating refers to the name ${name}, but the target question set after the import does not have it. If ${name} is not a system name, SchemeServe refuses the post.`,
-  unknownName: (name: string) => `The item name ${name} is not a condition or action name that Assist knows. If SchemeServe does not accept it, SchemeServe refuses the post.`,
+    `The rating refers to the name ${name}, but the target question set after the import does not have it. SchemeServe may refuse the post.`,
+  unknownName: (name: string) => `The item name ${name} is not a condition or action name that Assist knows. SchemeServe may refuse the post.`,
   colon: (name: string, parameter: string) =>
     `The parameter ${parameter} of ${name} holds ":". The rating file reader keeps only the part after the first ":" up to the next ":", so a rating file cannot hold this parameter.`,
   nameColon: (name: string) =>
