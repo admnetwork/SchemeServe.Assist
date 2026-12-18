@@ -35,6 +35,12 @@
   "sequentialId": 9446,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9446"
  },
+ "core-group:RatingsApi": {
+  "cardId": "f94cb4236a5cfab8e8d4760e",
+  "parent": "Sch-9443",
+  "sequentialId": 9866,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9866"
+ },
  "core-group:RulesApi": {
   "cardId": "b30c68dac2d119dbf460f6c2",
   "parent": "Sch-9443",
@@ -124,6 +130,12 @@
   "parent": "core-group:RulesApi",
   "sequentialId": 9409,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe/fbe63216c6211c36c3aba52f?card=Sch-9409"
+ },
+ "core:R20": {
+  "cardId": "495eea9dd33e9b16528ae016",
+  "parent": "core-group:RatingsApi",
+  "sequentialId": 9867,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9867"
  },
  "core:R3": {
   "cardId": "719bc342aec1fdec0f582aea",
@@ -337,12 +349,12 @@
   "sequentialId": 9623,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9623"
  },
- "spec:slice-12-rating-generator.md": {
+ "spec:slice-12-ratings.md": {
   "cardId": "74fe4404c5b072b112f0ecff",
-  "column": null,
+  "column": "Doing",
   "deps": [],
-  "hash": "e9ac0a855920d720",
-  "path": "docs/specs/idea/slice-12-rating-generator.md",
+  "hash": "c5fb035d7a4d7def",
+  "path": "docs/specs/doing/slice-12-ratings.md",
   "sequentialId": 9402,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9402"
  },
