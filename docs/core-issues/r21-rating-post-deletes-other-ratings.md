@@ -1,12 +1,12 @@
 ---
 type: Reference
-title: "R20: Rating POST deletes a rating of another record type or date"
+title: "R21: Rating POST deletes a rating of another record type or date"
 description: A Core request stub. POST /ratings deletes the newest live rating with the same scheme, insurer, and risk group, outside its transaction. It does not compare the record type or the effective dates, so an import of a First Premium and a Renewal keeps only the last.
 tags: [api, reference]
 timestamp: 2026-12-18T00:00:00Z
 ---
 
-# R20: Rating POST deletes a rating of another record type or date
+# R21: Rating POST deletes a rating of another record type or date
 
 Status: stub. Nic has not raised it with the Core team yet.
 
@@ -51,9 +51,9 @@ A caller can also ask for no delete, for example with a query flag, so that an i
 
 ## Effect on Assist
 
-- [Slice 12](/docs/specs/doing/slice-12-ratings.md) Part A builds the rating post of the import, but does not send it until R20 is on the target. Until then, the import gives mapped rating files for a manual upload.
+- [Slice 12](/docs/specs/doing/slice-12-ratings.md) Part A posts only the First Premium ratings until R21 is on the target. A First Premium post is the first write to its group, so it deletes nothing that the import needs. The import gives mapped rating files for the other ratings.
 - [Slice 15](/docs/specs/doing/slice-15-system-id-change.md) posts a changed rating of the same scheme. A scheme with more than one rating in one slot is at risk there too.
 
 ## Related
 
-- [Core requests](/docs/core-issues/README.md) lists R1 to R20.
+- [Core requests](/docs/core-issues/README.md) lists R1 to R21.

@@ -1,7 +1,7 @@
 ---
 type: Guide
 title: "Spec: Slice 12, ratings in the bundle and the rating generator"
-description: Part A puts every live rating of a scheme in the bundle and maps it on import. Until Core R20 is on the target, the import gives mapped rating CSV files for a manual upload and does not post. Part B drafts ratings from the rating section of a specification with the model.
+description: Part A puts every live rating and every rate of a scheme in the bundle and maps them on import. Until Core R21 is on the target, the import posts only the First Premium ratings and gives mapped rating files for the others. An AdmSuperUser import writes the rates. Part B drafts ratings from the rating section of a specification with the model.
 tags: [spec, slice-12, rating, bundle, model]
 timestamp: 2026-12-18T00:00:00Z
 ---
@@ -17,6 +17,7 @@ Depends on: [Slice 7](slice-7-scheme-export-import.md), [Slice 10](slice-10-copy
 - [Core facts](#core-facts)
 - [What exists in Assist](#what-exists-in-assist)
 - [Part A: ratings in the bundle](#part-a-ratings-in-the-bundle)
+- [Part A: rates in the bundle](#part-a-rates-in-the-bundle)
 - [Part B: the rating generator](#part-b-the-rating-generator)
 - [Tech stack](#tech-stack)
 - [Commands](#commands)
@@ -38,11 +39,12 @@ Today a person downloads each rating file and uploads it to the new scheme by ha
 The user is a SchemeServe staff member in `Administrators` or `AdmSuperUsers`. Nic is the first user.
 
 Part A is Nic's priority. The bundle holds every live rating of the scheme. The import maps each rating to the target ids.
-Until the Core fix R20 is on the target, the import does not post a rating. It gives one mapped CSV file for each rating, for a manual upload.
+Until the Core fix R21 is on the target, the import posts only the First Premium ratings. It gives one mapped CSV file for each other rating, for a manual upload.
+The bundle also holds the rates of the scheme: the values of the Rates & Fees panel, such as Insurer Commission. An AdmSuperUser import writes them.
 
 Part B comes after Part A. The model drafts ratings from the rating section of a specification document. Nic checks the first drafts.
 
-Success for Part A: Nic exports a scheme from one labs site and imports it on another labs site. He downloads the mapped rating files and uploads them in the admin screens. The new scheme then quotes with the same premium as the source scheme.
+Success for Part A: Nic exports a scheme from one labs site and imports it on another labs site. The import posts the First Premium ratings and writes the rates. He downloads the other rating files and uploads them in the admin screens. The new scheme then quotes with the same premium as the source scheme.
 
 ## Decisions
 
@@ -54,8 +56,9 @@ Nic's answers of 2026-12-16 and 2026-12-18:
 | Where | The move of ratings is part of the Assist export and import. Assist does not copy directly from one site to another site (2026-12-16). |
 | Content | The bundle holds every live rating of the scheme. Ratings with an effective end date in the past are included. The import proposal marks them, and the person can leave them out. |
 | Live or draft | The import writes live ratings, through `POST /ratings`. |
-| Core defect | Build the import post for the Core fix. Raise [R20](../../core-issues/r20-rating-post-deletes-other-ratings.md). Assist does not send the post until Nic turns it on. Nic owns how and when. |
-| Interim | Assist builds one mapped CSV file for each rating in the browser, for a manual upload in the admin screens. |
+| Core defect | Raise [R21](../../core-issues/r21-rating-post-deletes-other-ratings.md). Until R21 is on the target, the import posts the First Premium ratings only (2026-12-18). It posts them before the person uploads the other ratings, so that a post deletes no uploaded rating. Nic owns how and when the post of the other record types starts. |
+| Interim | Assist builds one mapped CSV file for each rating that it does not post, for a manual upload in the admin screens. The admin screen has one upload for each record type and risk group of an insurer (Nic's screenshot of 2026-12-18). |
+| Rates | The bundle holds every rate of the scheme (Ben and Nic, 2026-12-18). That is each field of the Rates & Fees panel, for each insurer and risk group. An AdmSuperUser token can write a rate, so an AdmSuperUser import writes them. For an Administrator, the import gives a list of the values to type in. Raise [R22](../../core-issues/r22-rate-write-for-administrators.md) as a feature request. |
 | Target | A new-scheme import and an import into an existing scheme both move the ratings. |
 | Generator source | The rating section of a specification document. Nic checks the first drafts. |
 
@@ -67,7 +70,7 @@ Nic's answers of 2026-12-16 and 2026-12-18:
 2. The record types are `First Premium`, `Adjustment`, and `Renewal` (`RA/Models/RatingScheme.cs:12-18`).
 3. `GET /ratings?schemes={id}` lists only the schemes of the master account of the signed-in user. It holds no draft and no deleted rating (`RA/DAL/RatingsDb.cs:85-135`).
 4. `POST /ratings` finds the newest live rating with the same scheme, insurer, and risk group, before its transaction (`RA/BLL/RatingsService.cs:35`). It writes the new rating and commits (`:46`). Then it deletes the rating that it found, outside the transaction (`:55-58`).
-5. The query of fact 4 is `WHERE SchemeId, InsurerId, RiskGroupId, DeletedById = 0 ORDER BY RateTableCollectionId DESC` (`RA/DAL/RatingsDb.cs:341-345`). It does not compare the record type or the effective dates. So of a First Premium and a Renewal post for one insurer and risk group, only the last stays live. R20 asks Core to fix this.
+5. The query of fact 4 is `WHERE SchemeId, InsurerId, RiskGroupId, DeletedById = 0 ORDER BY RateTableCollectionId DESC` (`RA/DAL/RatingsDb.cs:341-345`). It does not compare the record type or the effective dates. So of a First Premium and a Renewal post for one insurer and risk group, only the last stays live. R21 asks Core to fix this.
 6. No branch or commit fixes fact 4. The only rating branch, `origin/simon/new-ratings-engine`, does not change `RatingsService.cs` or `RatingsDb.cs`.
 7. The post refuses an insurer that is not on the scheme and a risk group of another scheme. It also refuses a question name that the last saved set does not hold (`RA/BLL/RatingsService.cs:63-164`).
 8. `PUT` and `PATCH` of a rating throw `NotImplementedException` (`RA/BLL/RatingsService.cs:197-210`). A change of a rating is always a new post.
@@ -77,6 +80,10 @@ Nic's answers of 2026-12-16 and 2026-12-18:
 12. The rating engine is in the NuGet package `admSchemeServeDBLib`, with no source in Core. The quote path calls `SetCheapestRates` for First Premium and `SetCurrentRates` for an adjustment or a renewal (`SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:729-739`). How the engine selects a rating by record type and dates is not known.
 13. The admin upload of a rating file is not in Core. Slice 10 Task 17 read the engine's CSV reader in a decompiled copy of the package. That reader keeps a comma in a quoted cell and reads `""` as one quote (`ss-assist-app/src/domain/bundle/rating-lookups.ts:124-150`). It is not proven that the admin upload uses this reader.
 14. Publish creates the risk group ids. The post checks names against the last saved set. So the import must save and publish the question set before a rating post.
+15. A rate is one row of `SchemeRates`: scheme, insurer, agent, question name id, `Rate`, `Fee`, `CommissionFromInsurer`, and `CommissionToBroker` (`SchemeServe.RatesApi/Models/Rate.cs:11-75`). The Rates & Fees panel shows these rows.
+16. `GET /rates` gives each rate with the `RiskGroupId` of the question that has the same question name id in the scheme's question sets (`RatesApi/DAL/RatesDb.cs:89-123`). It gives no question name. Administrators can read `/rates` and `/rates/{id}` (`BaseApi/PermissionsJson/Administrators.json:1135-1145`).
+17. `POST /rates` and `PATCH /rates/{id}` are `ServiceAuthorise` (`RatesApi/Controllers/RatesController.cs:73`, `:91`). `AdmSuperUsers` has `CRUDS` on `GLOBAL`, so an AdmSuperUser can write a rate. An Administrator cannot (`BaseApi/PermissionsJson/AdmSuperUsers.json:1`).
+18. Publish makes a rate only for the rate names: `IPT`, `PolicyFee`, `Basic_<id>`, each risk group modifier, `Net_<id>`, `Commission_<id>`, and `CommissionFromInsurer_<id>` (`QuestionSetsApi/DAL/QuestionSetsData.cs:579-846`, slice 15 Core fact 10). A new scheme gets these rows with default values.
 
 ## What exists in Assist
 
@@ -137,7 +144,7 @@ Task 17 also lets the person drop a rating CSV file on the Export screen, for it
 
 Until Nic turns on the post, the `ratings` step makes no write. It gives files.
 
-1. For each rating that passes the checks, Assist builds one CSV file in the browser from the mapped JSON.
+1. Assist builds one CSV file in the browser from the mapped JSON of each rating that passes the checks. It does this only for a rating that the step does not post.
 2. The file has the form of Core's file (`RA/BLL/RatingsService.cs:343-420`). Each table starts with a header row of `Name` or `Name:Parameter`. Each cell is quoted. A double quote in a value becomes `""`. A line of 80 `#` characters separates the tables, in run index order.
 3. The text is UTF-8, so `£` stays `£`. Core fact 10 does not apply.
 4. The file name holds the target scheme, insurer, risk group, record type, and effective start date. So two date versions get different names.
@@ -145,15 +152,40 @@ Until Nic turns on the post, the `ratings` step makes no write. It gives files.
 6. The files of a new scheme need the target risk group ids. So the download is available only after the import publishes the set. For an existing scheme, it is available when the published set holds each risk group.
 7. A test reads each built file with `ratingCsvItems`. The items must equal the items of the mapped rating.
 
-### The post, for when R20 is on the target
+### The post
 
-Build and test this step. The import does not run it until Nic turns it on.
+Until R21 is on the target, the step posts a First Premium rating only when the post deletes no rating that the import needs:
+
+- The plan holds one First Premium rating for its target insurer and risk group.
+- The target group has no live rating, or its newest live rating is a First Premium rating. The proposal shows that rating as replaced.
+
+Each other rating goes in the rating files. The step text tells the person to upload the files only after the import ends. A run again reads the target ratings again (Import plan, step 7), so a post never deletes a rating that the person uploaded.
+Nic decides how and when the post of the other record types starts, after R21.
 
 1. After the person's sign-off, post one rating at a time with the person's own token.
 2. Read back each new rating. Compare it with the mapped rating with `sameRatingContent`.
 3. Record each new rating id in the import map. A run again skips a rating that the map holds.
 4. After the last post, read the ratings list again. Check that each rating of the plan is still live. Report each rating that Core deleted.
 5. A failed post stops the step. The run again continues from that rating.
+
+## Part A: rates in the bundle
+
+Ben asked on 2026-12-18 for the Insurer Commission of each risk group, such as 40.0000. The other fields of the Rates & Fees panel move too.
+
+### Export
+
+1. Add the bundle kind `rates` and the unit kind `rate`. The export reads `GET /rates` for the scheme (Core fact 16).
+2. Keep each field of the rate: insurer, agent, `Rate`, `Fee`, `CommissionFromInsurer`, `CommissionToBroker`, and the risk group id.
+3. Name each rate by the question of the exported set that has its question name id. The plan finds how the set gives the question name id. A rate with no such question goes in `unmoved` with the reason.
+4. A cut by risk group or by insurer filters the rates as it filters the ratings.
+
+### Import
+
+1. Map each rate to the target scheme, insurer, agent, and rate name. A risk group rate name takes the target risk group id, so `Basic_12` can become `Basic_57`.
+2. After Publish, read the target rates. Publish makes the target rows with default values (Core fact 18). A target rate matches by insurer and rate name.
+3. Show each rate with its before value from the target and its after value from the bundle. A rate with the same values is not a change.
+4. An AdmSuperUser import writes each changed rate after the person's sign-off: `PATCH /rates/{id}` for a matched row, `POST /rates` for a missing row. It reads back each rate.
+5. An Administrator import makes no rate write. It gives the list of values for each insurer and risk group, for the person to type in. The list follows the order of the Rates & Fees panel.
 
 ## Part B: the rating generator
 
@@ -192,18 +224,20 @@ pnpm dev           # http://localhost:5174/apps/assist/
 | `src/domain/bundle/types.ts` | The `ratings` kind and the `rating` unit. |
 | `src/domain/bundle/ratings.ts` | New. The rating record, its slots, the cut, and the manifest entry. |
 | `src/domain/bundle/rating-csv.ts` | New. The CSV builder and the file list. |
+| `src/domain/bundle/rates.ts` | New. The rate records, their names, and the rate plan. |
+| `src/client/rates.ts` | New. The rates read, and the rate patch and post. |
 | `src/domain/bundle/import-plan.ts` | The `ratings` step, its checks, and its groups. |
 | `src/ui/bundle/export-ratings.ts` | Keep each rating read for the bundle. |
 | `src/ui/bundle/import-steps.ts` | The `ratings` step: the files now, the post later. |
 | `src/ui/bundle/ImportProposal.tsx` | The ratings list, the marks, and the download. |
 | `src/domain/rating/` | New, Part B. The draft task, the coverage check, and the prompt. |
-| `docs/core-issues/r20-rating-post-deletes-other-ratings.md` | New. Core request R20. |
+| `docs/core-issues/r21-rating-post-deletes-other-ratings.md` | New. Core request R21. |
 
 The plan can change these names. It must keep pure code in `src/domain/` and calls in `src/client/`.
 
 ## Module structure
 
-- `src/client/` holds each SchemeServe call. Part A adds no route. Part B adds `createDraftRating`.
+- `src/client/` holds each SchemeServe call. Part A adds the rates read and the rate write. Part B adds `createDraftRating`.
 - `src/domain/` holds pure code with no call: the slots, the remap, the checks, the CSV builder, and the draft checks.
 - `src/ui/` holds the steps and the panels. A step calls the client and the domain code.
 - `src/worker/` holds the model task of Part B, behind the model adapter.
@@ -221,15 +255,17 @@ As in [Coding Standards](../../coding-standards.md). Each comment that states a 
 - Import plan: a group with more than one rating, a target rating that a post replaces, and a left-out rating.
 - CSV builder: the round trip through `ratingCsvItems`, a comma, a double quote, `£`, an empty value, and the table order by run index.
 - The post step, with a fake API: the order, the read-back, a failed post, a run again, and a rating that Core deleted.
-- A test proves that the import does not call `POST /ratings` while the post is off.
+- The First Premium rule: each case of "The post", and a test that the import posts no Adjustment or Renewal rating.
+- Rates: the name of each rate, the risk group id change, and a matched and a missing target row.
+- Rates: the AdmSuperUser write, and a test that an Administrator import sends no rate write.
 - Part B: the coverage check, the draft checks, and the model call with a fake AI binding. E7 runs the real model, one run at a time, after other test runs stop.
 
 ## Boundaries
 
 - Always: take before and after values from the record, never from model text. Check each rating before the UI shows it as ready.
 - Always: write with the person's own token, only after the person's sign-off.
-- Ask first: a change to the bundle format version. A new Core request other than R20.
-- Never: post a rating while the post is off. Write on live. Call SchemeServe from the Worker.
+- Ask first: a change to the bundle format version. A new Core request other than R21 and R22.
+- Never: post a rating that the rule of "The post" does not allow. Write a rate with an Administrator token. Write on live. Call SchemeServe from the Worker.
 - Never: call the SchemeServe APIs from an agent session. Nic runs each query.
 
 ## Success criteria
@@ -237,18 +273,21 @@ As in [Coding Standards](../../coding-standards.md). Each comment that states a 
 1. Nic exports a labs scheme with ratings. The bundle holds each live rating that the ratings list gives, and the manifest lists each one.
 2. Nic imports the bundle on another labs site as a new scheme. The proposal shows each rating with its target insurer and risk group, and each block with its reason.
 3. Nic imports the bundle into an existing scheme. The proposal shows each target rating that a post would replace.
-4. The import posts no rating. It gives a ZIP of mapped rating files and a list.
+4. The import posts each First Premium rating that the rule of "The post" allows. It gives a ZIP of mapped rating files and a list for the other ratings.
 5. Each file holds only target ids. `£` and double quotes stay as they are.
 6. Nic uploads the files in the admin screens. A quote on the new scheme gives the same premium as on the source scheme.
-7. With the post turned on in a test, the step posts, reads back, and reports each rating that Core deleted.
-8. Part B: E7 passes the bar that Nic sets. Nic checks the first drafts in the UI.
+7. The post step reads back each rating, and reports each rating that Core deleted.
+8. An AdmSuperUser import writes each rate of the source scheme. The Rates & Fees panel of the target shows the source values, such as Insurer Commission 40.0000. An Administrator import gives the list of values.
+9. Part B: E7 passes the bar that Nic sets. Nic checks the first drafts in the UI.
 
 ## Risks
 
 - The admin upload may not read UTF-8, or may read the CSV in a different way from the engine's reader. Nic tests one file with `£` and a quoted comma on labs first.
 - The upload form may need fields that the list does not give. Nic's first upload shows this.
 - The engine's choice among ratings by record type and dates is not known (Core fact 12). Two date versions of one slot may behave differently after the move.
-- R20 may choose a delete rule that differs from the groups that Assist shows. The import step then changes with R20.
+- R21 may choose a delete rule that differs from the groups that Assist shows. The import step then changes with R21.
+- The admin upload may delete a rating of another record type, as Core fact 4 does. Then an upload after the First Premium post deletes it. Nic checks the first upload on labs.
+- The rate write uses `ServiceAuthorise` routes. A Core change of the permissions can stop the AdmSuperUser write.
 - A large scheme may have many ratings. The export reads each one, so the export takes longer.
 
 ## Queries for Nic to run
@@ -275,7 +314,7 @@ Result of R5 on 2026-12-18, through the ratings list of the first target scheme 
 - The scheme has 59 live ratings in 24 groups of insurer and risk group, over 12 insurers. 23 are First Premium, 15 are Adjustment, and 21 are Renewal.
 - 21 groups have more than one rating. 14 groups have all three record types. 7 groups have First Premium and Renewal.
 - No rating has effective dates. So no rating is expired, and no group has two date versions of one record type.
-- A post through Core today would keep only 24 of the 59 ratings (Core fact 5). The mapped rating files are the only safe route until R20.
+- A post of every rating through Core today would keep only 24 of the 59 ratings (Core fact 5). The First Premium post is safe: 23 ratings, one in each group that has one.
 
 Query R1 is for Part B. It must prove which condition names real ratings use, and how often.
 
@@ -342,7 +381,7 @@ ORDER BY ActionName, n;
 
 1. Where is the code of the admin upload of a rating file? It is not in Core. Does it delete an older rating, as Core fact 4 does? Does it read UTF-8?
 2. Does a draft rating show in the admin screens, and how does a person make it live? Core has no route for this (Core fact 9). Part B needs the answer.
-3. Which delete rule must R20 follow? Must a new date version replace only a rating with the same dates, or also one with overlapping dates? R20 records the question for the Core team.
+3. Which delete rule must R21 follow? Must a new date version replace only a rating with the same dates, or also one with overlapping dates? R21 records the question for the Core team.
 4. Can a test case show how the engine selects a rating by record type and dates, in place of the source? Query R5 and a dry run on a case can help.
 5. Which finished scheme and specification give the reference for E7?
 6. Can the client move wait for Part A, or does it use the ss-query route in the meantime? That route only downloads. A person changes the ids and uploads each file by hand.

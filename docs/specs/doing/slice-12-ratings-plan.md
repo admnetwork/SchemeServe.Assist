@@ -1,13 +1,13 @@
 ---
 cardLabel: S12
 type: Guide
-title: "Plan: Slice 12, ratings in the bundle"
-description: Ordered tasks with acceptance criteria and checkpoints for slice 12 Part A. First the rating records in the bundle and the export. Then the mapped rating and the ratings step of the import plan. Then the mapped rating files, which give the client move. Then the rating post, built and turned off.
+title: "Plan: Slice 12, ratings and rates in the bundle"
+description: Ordered tasks with acceptance criteria and checkpoints for slice 12 Part A. First the rating records in the bundle and the export. Then the mapped rating and the ratings step of the import plan. Then the mapped rating files and the First Premium post, which give the client move. Then the rates of the Rates & Fees panel.
 tags: [plan, slice-12, rating, bundle]
 timestamp: 2026-12-18T00:00:00Z
 ---
 
-# Plan: Slice 12, ratings in the bundle
+# Plan: Slice 12, ratings and rates in the bundle
 
 Status: draft for Nic, 2026-12-18.
 Spec: [Slice 12, ratings in the bundle and the rating generator](slice-12-ratings.md). The plan of record is this file. `/build` reads it directly.
@@ -19,12 +19,15 @@ This plan covers Part A only. Part B, the generator, gets its tasks in a later c
 
 ## Overview
 
-Part A builds in four phases. Phases 1 and 3 each end with a feature that Nic can use in the UI on dev.
+Part A builds in five phases. Phases 1, 3, 4, and 5 each end with a feature that Nic can use in the UI on dev.
 
 1. **Phase 1, the export.** Tasks 1 to 3. The bundle holds each live rating of the scheme.
 2. **Phase 2, the import plan.** Tasks 4 to 7. The proposal shows each mapped rating, with its blocks, its groups, and the target ratings that a post would replace.
 3. **Phase 3, the rating files.** Tasks 8 and 9. The import gives a ZIP of mapped rating files. This phase gives the client move.
-4. **Phase 4, the post.** Tasks 10 and 11. The post step is built and tested, but the import does not call it.
+4. **Phase 4, the First Premium post.** Task 10. The import posts each First Premium rating that the rule of the spec allows. The other ratings stay in the files.
+5. **Phase 5, the rates.** Tasks 11 to 14. The bundle holds the rates of the Rates & Fees panel. An AdmSuperUser import writes them. An Administrator import gives a list of values.
+
+Nic changed the plan on 2026-12-18: the First Premium post comes before R21, and the rates are part of slice 12. R20 became R21, because R20 was taken.
 
 ## Facts found while planning
 
@@ -37,6 +40,7 @@ Part A builds in four phases. Phases 1 and 3 each end with a feature that Nic ca
 | The engine's reader drops a row whose first cell is empty, and splits a file at each line break. A value with a line break cannot go in a CSV file. | `src/domain/bundle/rating-lookups.ts:124-170` |
 | `GET /ratings?schemes={id}` gives each rating with its record type, insurer, risk group, and effective dates. One read answers query R5 for one scheme. | `RA/Models/RatingScheme.cs:20-60` |
 | The import step runner is 1608 lines long. New step logic goes in new modules. | `src/ui/bundle/import-steps.ts` |
+| An AdmSuperUser can write a rate. An Administrator cannot. The rates list gives the risk group id and the question name id, but no name. | Spec, Core facts 15 to 18 |
 
 ## Task list
 
@@ -134,12 +138,12 @@ Part A builds in four phases. Phases 1 and 3 each end with a feature that Nic ca
 
 #### Task 7: The ratings in the proposal
 
-**Description:** Show the ratings step in the import proposal. Each rating shows its target insurer, risk group, record type, dates, and size. It shows the expired mark, the group mark, the target rating that a post would replace, and each block with its reason. The person can leave out a rating, and the choice stays with the other import choices. The step says that Assist gives rating files and does not post a rating until Core R20 is on the target.
+**Description:** Show the ratings step in the import proposal. Each rating shows its target insurer, risk group, record type, dates, and size. It shows the expired mark, the group mark, the target rating that a post would replace, and each block with its reason. The person can leave out a rating, and the choice stays with the other import choices. The step says that Assist gives rating files and does not post a rating until Core R21 is on the target.
 
 **Acceptance criteria:**
 - [ ] The proposal shows each rating of the plan with each mark and block of Tasks 4 to 6.
 - [ ] A leave-out choice changes the plan and stays after a reload.
-- [ ] The step text names R20 and the rating files.
+- [ ] The step text names R21, the First Premium post, and the rating files.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports a bundle with ratings on dev into a new scheme and into an existing scheme. He reads the ratings step.
 **Dependencies:** Tasks 5 and 6.
@@ -168,12 +172,12 @@ Part A builds in four phases. Phases 1 and 3 each end with a feature that Nic ca
 
 #### Task 9: The ratings step gives the files
 
-**Description:** The `ratings` step of the import run makes no write. After the publish step, it builds the file of each rating that passes the checks. It offers one ZIP with the files and the list. In existing mode with no publish step, the step uses the risk group ids of the published target set. The import result names each rating that has no file, with the reason. A test proves that the import sends no `POST /ratings`. See the spec, "Part A, Interim: mapped CSV files", steps 5 and 6.
+**Description:** In this task, the `ratings` step of the import run makes no write. Task 10 adds the First Premium post. After the publish step, the step builds the file of each rating that passes the checks. It offers one ZIP with the files and the list. In existing mode with no publish step, the step uses the risk group ids of the published target set. The import result names each rating that has no file, with the reason. A test proves that the import sends no `POST /ratings`. See the spec, "Part A, Interim: mapped CSV files", steps 5 and 6.
 
 **Acceptance criteria:**
 - [ ] After a new-scheme import, the person can download the ZIP of rating files and the list.
 - [ ] Each file holds only target ids.
-- [ ] No import run sends `POST /ratings` or `POST /ratings/drafts`.
+- [ ] No import run sends `POST /ratings` or `POST /ratings/drafts` before Task 10.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports a labs scheme with ratings to another labs site. He uploads the files in the admin screens. A quote on the new scheme gives the same premium as on the source scheme. He tests one file with `£` and a quoted comma first.
 **Dependencies:** Tasks 7 and 8.
@@ -185,23 +189,71 @@ Part A builds in four phases. Phases 1 and 3 each end with a feature that Nic ca
 - [ ] Nic moves the client scheme with its ratings from one labs site to another labs site.
 - [ ] Spec success criteria 1 to 6 are met.
 
-### Phase 4: The post, turned off
+### Phase 4: The First Premium post
 
-#### Task 10: The rating post step
+#### Task 10: The First Premium post
 
-**Description:** A new step posts the mapped ratings one at a time with `createRating`. It reads back each new rating and compares it with `sameRatingContent`. It records each new rating id in the import map, so that a run again skips it. After the last post, it reads the ratings list again and reports each rating of the plan that is not live. A failed post stops the step, and a run again continues from that rating. No import run calls the step. Nic decides how to turn it on. See the spec, "Part A, The post, for when R20 is on the target".
+**Description:** A new step posts the First Premium ratings that the rule of the spec allows, one at a time, with `createRating`. See the spec, "Part A, The post". The step runs before the step text offers the files, and the files hold each other rating. It reads back each new rating and compares it with `sameRatingContent`. It records each new rating id in the import map, so that a run again skips it. After the last post, it reads the ratings list again and reports each rating of the plan that is not live. A failed post stops the step, and a run again continues from that rating. The step text tells the person to upload the files only after the import ends. The post of the other record types stays off. Nic decides how to turn it on after R21.
 
 **Acceptance criteria:**
-- [ ] With a fake API, the step posts in order, reads back, and records each id.
-- [ ] A rating that Core deleted after its post shows in the report.
-- [ ] A run again after a failed post continues from that rating and posts no rating twice.
+- [ ] The step posts only a First Premium rating that the rule allows. It posts no Adjustment or Renewal rating.
+- [ ] With a fake API, the step posts in order, reads back, records each id, and reports a rating that Core deleted.
+- [ ] A run again after a failed post continues from that rating and posts no rating twice. A run again after a manual upload posts nothing that deletes the upload.
 
-**Verification:** `pnpm test`, `pnpm build`.
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the first target scheme to another labs site. The 23 First Premium ratings are live after the import, and the files hold the other 36.
 **Dependencies:** Task 9.
-**Files likely touched:** `src/ui/bundle/rating-post-step.ts` (new), `src/domain/bundle/import-map.ts`, tests.
+**Files likely touched:** `src/ui/bundle/rating-post-step.ts` (new), `src/domain/bundle/rating-plan.ts`, `src/domain/bundle/import-map.ts`, tests.
 **Estimated scope:** M.
 
-#### Task 11: The docs
+### Checkpoint: The First Premium post
+- [ ] Tests pass and the build is clean.
+- [ ] Nic moves a labs scheme. The First Premium ratings are live, and he uploads the other files.
+
+### Phase 5: The rates
+
+#### Task 11: Rates in the bundle
+
+**Description:** Add the bundle kind `rates` and the unit kind `rate`. A new client call reads `GET /rates` for the scheme. A new pure module makes one record for each rate, with slots for the scheme, the insurer, the agent, and the risk group. It names each rate by the question of the exported set that has its question name id. First find how the set read gives the question name id. If the set does not give it, stop and report. A cut by risk group or by insurer filters the rates. See the spec, "Part A: rates in the bundle", Export.
+
+**Acceptance criteria:**
+- [ ] An export with Rates holds one record for each rate of the scheme, with each value field and its rate name.
+- [ ] A rate with no question of the same question name id is in `unmoved` with the reason.
+- [ ] The Export screen shows the count of rates in the cut.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic exports the first target scheme with Rates. `summary.md` lists the Insurer Commission of each risk group.
+**Dependencies:** Task 3.
+**Files likely touched:** `src/client/rates.ts` (new), `src/domain/bundle/rates.ts` (new), `src/domain/bundle/types.ts`, `src/ui/bundle/useExport.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 12: The rates in the import plan
+
+**Description:** Map each rate to the target scheme, insurer, agent, and rate name. A risk group rate name takes the target risk group id. Add a `rates` step after `publish`. In existing mode, read the target rates in the plan. Show each rate with its target value, or "after Publish" for a new scheme, and its value from the bundle. A rate with no change is not listed as a change. See the spec, "Part A: rates in the bundle", Import, steps 1 to 3.
+
+**Acceptance criteria:**
+- [ ] Each rate of the bundle maps to a target rate name and insurer, or is blocked with the reason.
+- [ ] The proposal shows the before and after values of each changed rate.
+- [ ] A rate of a left-out insurer or risk group is left out by dependency.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Tasks 7 and 11.
+**Files likely touched:** `src/domain/bundle/rate-plan.ts` (new), `src/domain/bundle/import-plan.ts`, `src/ui/bundle/RatesReview.tsx` (new), `src/ui/bundle/ImportProposal.tsx`, tests.
+**Estimated scope:** M.
+
+#### Task 13: The rate write
+
+**Description:** After Publish, the `rates` step reads the target rates and matches each one by insurer and rate name. For an AdmSuperUser, it writes each changed rate with `PATCH /rates/{id}`, or `POST /rates` for a missing row, and reads it back. For an Administrator, it makes no rate write. It gives a list of the values for each insurer and risk group, in the order of the Rates & Fees panel. Find how the UI knows the access group of the person. If it does not know it, stop and report. See the spec, "Part A: rates in the bundle", Import, steps 2, 4, and 5.
+
+**Acceptance criteria:**
+- [ ] An AdmSuperUser import writes each changed rate and reads it back.
+- [ ] An Administrator import sends no rate write and gives the list of values.
+- [ ] A run again writes no rate a second time.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the first target scheme as an AdmSuperUser. The Rates & Fees panel of the target shows Insurer Commission 40.0000 where the source does.
+**Dependencies:** Task 12.
+**Files likely touched:** `src/client/rates.ts`, `src/ui/bundle/rates-step.ts` (new), `src/ui/bundle/import-steps.ts`, `src/ui/bundle/import-result.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 14: The docs
 
 **Description:** Update the docs for Part A. The slice 7 spec line "Ratings wait for slice 12" links to the slice 12 spec. `docs/deferred-checks.md` gets each manual check that Nic leaves for later. The slice 12 spec records what the build found, such as the admin upload behaviour. Run the ASD-STE100 linter on each changed doc.
 
@@ -210,12 +262,12 @@ Part A builds in four phases. Phases 1 and 3 each end with a feature that Nic ca
 - [ ] Each changed doc has 0 hard violations from the linter.
 
 **Verification:** the linter.
-**Dependencies:** Task 10.
+**Dependencies:** Tasks 10 and 13.
 **Files likely touched:** `docs/specs/doing/slice-7-scheme-export-import.md`, `docs/specs/doing/slice-12-ratings.md`, `docs/deferred-checks.md`.
 **Estimated scope:** S.
 
 ### Checkpoint: Complete
-- [ ] Each success criterion of Part A in the spec is met. Criterion 7 is met with the fake API.
+- [ ] Each success criterion of Part A in the spec is met.
 - [ ] Tests pass offline. No test calls SchemeServe.
 
 ## Risks and mitigations
@@ -229,4 +281,5 @@ Part A builds in four phases. Phases 1 and 3 each end with a feature that Nic ca
 
 ## Open questions
 
-- Query R5 for the client scheme needs the environment, the master account id, and the scheme id. Nic gives them, and approves the ss-query run.
+- Query R5 is answered for the first target scheme on labs. The spec records the counts.
+- Does the admin upload delete a rating of another record type? Nic checks the first upload after the First Premium post.
