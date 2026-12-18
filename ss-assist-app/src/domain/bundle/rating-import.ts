@@ -64,8 +64,8 @@ function blockText(block: RemapBlock): string {
 
 const LINE_BREAK = /[\r\n]/;
 
-// The reasons of the CSV checks. The header of a column is "Name" or "Name:Parameter".
-function csvReasons(body: RatingBody): string[] {
+// The reasons of the CSV checks. The header of a column is "Name" or "Name:Parameter". rating-csv.ts uses them too.
+export function csvReasons(body: RatingBody): string[] {
   const reasons: string[] = [];
   for (const table of body.tables) {
     for (const row of table.rows) {
