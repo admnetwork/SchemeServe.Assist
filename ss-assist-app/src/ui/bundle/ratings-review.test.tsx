@@ -134,6 +134,34 @@ describe("The ratings step in the import proposal", () => {
     expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(3, 1, 1, 1))).toBeTruthy();
   });
 
+  // Nic, 2026-12-18: a name that Assist cannot confirm can be a system name that Core accepts. The rating keeps its state
+  // and its post rule, and the row shows each warning.
+  it("shows the name warnings of a rating, and keeps its state and its post", () => {
+    const body: RatingBody = { schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium", tables: [] };
+    renderWith([
+      makeRating(6101, { mapping: { state: "mapped", body, warnings: ["Warning one.", "Warning two."] } }),
+      makeRating(6102, { mapping: { state: "pending", waitsFor: ["Risk group Buildings"], warnings: ["Warning three."] } }),
+      makeRating(6103),
+    ]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.mapped)).toBeTruthy();
+    expect(row.queryByText(RATINGS_REVIEW_TEXT.blocked)).toBeNull();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.post)).toBeTruthy();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.mayRefuse)).toBeTruthy();
+    const warnings = within(row.getByRole("list", { name: RATINGS_REVIEW_TEXT.warningList("Rating 6101") }));
+    expect(warnings.getByText("Warning one.")).toBeTruthy();
+    expect(warnings.getByText("Warning two.")).toBeTruthy();
+    expect(rowOf("Rating 6102").getByText("Warning three.")).toBeTruthy();
+    expect(rowOf("Rating 6103").queryByText(RATINGS_REVIEW_TEXT.mayRefuse)).toBeNull();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(3, 2, 1, 0))).toBeTruthy();
+  });
+
+  it("says that a 400 writes nothing and that the refused rating goes in the rating files", () => {
+    expect(RATINGS_REVIEW_TEXT.mayRefuse).toMatch(/SchemeServe may refuse the post/);
+    expect(RATINGS_REVIEW_TEXT.mayRefuse).toMatch(/writes nothing/);
+    expect(RATINGS_REVIEW_TEXT.mayRefuse).toMatch(/rating files/);
+  });
+
   it("shows the live ratings of the group and the one that a post would replace, or why they are unread", () => {
     const live = [
       { id: 812, insurerId: 1007, riskGroupId: 0, recordType: "Renewal" },

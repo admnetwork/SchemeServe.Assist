@@ -71,6 +71,13 @@ function reasonsOf(raw: Json, fields: Partial<MappedRatingInput> = {}): string[]
   return result.reasons;
 }
 
+// The warnings of a mapped rating: names that Assist cannot confirm. SchemeServe may refuse the post for them.
+function warningsOf(raw: Json, fields: Partial<MappedRatingInput> = {}): string[] {
+  const result = mappedRating(recordOf(raw), input(fields));
+  if (!result.ok) throw new Error(result.reasons.join(" "));
+  return result.warnings;
+}
+
 describe("mappedRating", () => {
   it("gives the post body with only target ids", () => {
     const result = mappedRating(recordOf(rawRating()), input());
@@ -97,6 +104,7 @@ describe("mappedRating", () => {
           },
         ],
       },
+      warnings: [],
     });
   });
 
@@ -133,8 +141,8 @@ describe("mappedRating", () => {
       ["YearsTotal", "1"],
       ["Total", "[YearsX] + [ Years ]"],
     ]);
-    // The name in another case stays, so the name check blocks it when the target set does not hold it.
-    expect(reasonsOf(raw, { questionNames: { Years: "Age" }, targetNames: ["YearsTotal", "Total", "Age"] })).toEqual([RATING_IMPORT_TEXT.missingQuestion("years")]);
+    // The name in another case stays, so the name check warns when the target set does not hold it.
+    expect(warningsOf(raw, { questionNames: { Years: "Age" }, targetNames: ["YearsTotal", "Total", "Age"] })).toEqual([RATING_IMPORT_TEXT.missingQuestion("years")]);
   });
 
   // Slice 12 Task 10: a line break blocks only the rating file, not the post. csvReasons gives the reason to the file
@@ -142,9 +150,9 @@ describe("mappedRating", () => {
   it("does not block a line break in a name or in a parameter", () => {
     const inName = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer\n", "Years", "3", 0)], actions: [] }] }] });
     const inParameter = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Years\r", "3", 0)], actions: [] }] }] });
-    // Each is blocked for another reason: an unknown name, and a question name that the target set does not hold.
-    expect(reasonsOf(inName)).not.toContain(RATING_IMPORT_TEXT.lineBreak);
-    expect(reasonsOf(inParameter)).toEqual([RATING_IMPORT_TEXT.missingQuestion("Years\r")]);
+    // Each gets a warning for another reason: an unknown name, and a question name that the target set does not hold.
+    expect(warningsOf(inName)).toEqual([RATING_IMPORT_TEXT.unknownName("Answer\n")]);
+    expect(warningsOf(inParameter)).toEqual([RATING_IMPORT_TEXT.missingQuestion("Years\r")]);
   });
 
   it("blocks a rating with an id that has no target", () => {
@@ -190,8 +198,34 @@ describe("mappedRating", () => {
     expect(result.ok).toBe(true);
   });
 
-  it("blocks a rating that refers to a question that the target set does not hold, with no case", () => {
-    expect(reasonsOf(rawRating(), { targetNames: ["years", "Area", "Total"] })).toEqual([RATING_IMPORT_TEXT.missingQuestion("Basic_19501")]);
+  // A system name, such as CurrentInsurer or Claims_Table_RowCount, is in no question set, and Core's post accepts it. So
+  // a name that the target set does not hold is a warning only. The rating keeps its mapped body, and the import posts
+  // it. Core decides.
+  it("maps a rating that refers to a name that the target set does not hold, with no case, with a warning", () => {
+    const result = mappedRating(recordOf(rawRating()), input({ targetNames: ["years", "Area", "Total"] }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.body.insurerId).toBe(10005);
+    expect(result.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("Basic_19501")]);
+  });
+
+  it("maps a rating with an item name that Assist does not know, with a warning", () => {
+    const raw = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Years", "3", 0)], actions: [item("SynthCustomAction", "Total", "1", 1)] }] }] });
+    const result = mappedRating(recordOf(raw), input());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.body.tables[0].rows[0].actions[0].name).toBe("SynthCustomAction");
+    expect(result.warnings).toEqual([RATING_IMPORT_TEXT.unknownName("SynthCustomAction")]);
+  });
+
+  it("blocks a rating whose insurer is not on the target scheme, also with a name that gives a warning", () => {
+    const raw = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Years", "3", 0)], actions: [item("SynthCustomAction", "Total", "1", 1)] }] }] });
+    expect(reasonsOf(raw, { targetInsurers: new Set([10006]) })).toEqual([RATING_IMPORT_TEXT.insurer(10005)]);
+  });
+
+  it("blocks a rating that a post cannot rebuild exactly, also with an item name that Assist does not know", () => {
+    const raw = rawRating({ tables: [{ runIndex: 3, rows: [{ conditions: [item("Answer", "Years", "3", 0)], actions: [item("SynthCustomAction", "Total", "1", 1)] }] }] });
+    expect(reasonsOf(raw)).toEqual([RATING_LIMIT_TEXT.runIndex]);
   });
 
   // Slice 12 Task 10: a colon and a line break are limits of the rating file only. A post can send them, so the mapped
@@ -206,10 +240,10 @@ describe("mappedRating", () => {
     if (result.ok) expect(csvReasons(result.body)).toEqual([reason]);
   });
 
-  it("gives each reason of a rating once", () => {
+  it("gives each warning of a rating once", () => {
     const raw = rawRating({
       tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Gone", "a\nb", 0), item("Answer", "Gone", "c\nd", 1)], actions: [] }] }],
     });
-    expect(reasonsOf(raw, { targetInsurers: new Set() })).toEqual([RATING_IMPORT_TEXT.insurer(10005), RATING_IMPORT_TEXT.missingQuestion("Gone")]);
+    expect(warningsOf(raw)).toEqual([RATING_IMPORT_TEXT.missingQuestion("Gone")]);
   });
 });

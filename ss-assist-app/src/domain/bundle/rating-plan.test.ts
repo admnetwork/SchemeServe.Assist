@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { RATING_IMPORT_TEXT } from "./rating-import";
 import { isFirstPremium, planRatings, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, rateNames, ratingTargets, type RatingPlanInput } from "./rating-plan";
 import { ratingRecord } from "./ratings";
 import type { Resolve } from "./remap";
@@ -262,5 +263,64 @@ describe("planRatings: the First Premium post rule", () => {
     const pending = (idKind: string, sourceId: unknown) => (idKind === "insurer" && sourceId === 6 ? "Insurer Calder Re" : undefined);
     const [planned] = planRatings({ ...input([typed(1, 5, 9501, "First Premium")], { resolve: created, pending }), entries: [typed(1, 5, 9501, "First Premium").entry, other.entry] });
     expect(planned.post).toEqual({ post: true });
+  });
+});
+
+// Nic, 2026-12-18: a name such as CurrentInsurer, Claims_Table_RowCount, or MP_* is a system name. No question set holds
+// it, and Core's post accepts it. So a name that the target set does not hold, and an item name that Assist does not
+// know, give a warning only. The rating keeps its state and its post rule. Core decides at the post.
+describe("planRatings: the name warnings", () => {
+  const custom = (ratingId: number, insurerId: number, riskGroupId: number, recordType: string, action: { name: string; parameter: string }) => {
+    const raw: Json = {
+      ratingId,
+      isMainRiskGroup: riskGroupId === 0,
+      schemeId: 101,
+      insurerId,
+      riskGroupId,
+      recordType,
+      tables: [
+        {
+          runIndex: 0,
+          rows: [{ conditions: [{ name: "Answer", parameter: "Years", value: "3", columnIndex: 0 }], actions: [{ ...action, value: "1", columnIndex: 1 }] }],
+        },
+      ],
+    };
+    const result = ratingRecord(raw, new Set([9501]), "2026-12-18T10:00:00.000Z");
+    if (!result.ok) throw new Error("expected a rating record");
+    return result;
+  };
+  const unknownName = { name: "SynthCustomAction", parameter: "Years" };
+  const systemName = { name: "SetValue", parameter: "SynthSystemCount" };
+
+  it("keeps a rating with an item name that Assist does not know mapped, with a warning, and posts it", () => {
+    const [planned] = planRatings(input([custom(1, 5, 9501, "First Premium", unknownName)]));
+    expect(planned.mapping.state).toBe("mapped");
+    expect(planned.mapping.state === "mapped" && planned.mapping.body.insurerId).toBe(10005);
+    expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toEqual([RATING_IMPORT_TEXT.unknownName("SynthCustomAction")]);
+    expect(planned.post).toEqual({ post: true });
+  });
+
+  it("keeps a rating with a name that the target set does not hold mapped, with a warning, and posts it", () => {
+    const [planned] = planRatings(input([custom(1, 5, 9501, "First Premium", systemName)]));
+    expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("SynthSystemCount")]);
+    expect(planned.post).toEqual({ post: true });
+  });
+
+  it("keeps the warning of a rating that is pending", () => {
+    const newGroup: Resolve = (idKind, sourceId) => (idKind === "risk-group" ? undefined : resolve(idKind, sourceId));
+    const [planned] = planRatings(input([custom(1, 5, 9501, "First Premium", systemName)], { resolve: newGroup, pending: () => "Risk group Buildings" }));
+    expect(planned.mapping).toEqual({ state: "pending", waitsFor: ["Risk group Buildings"], warnings: [RATING_IMPORT_TEXT.missingQuestion("SynthSystemCount")] });
+    expect(planned.post).toEqual({ post: true });
+  });
+
+  it("gives no warning when each name is known", () => {
+    const [planned] = planRatings(input([rating(1, 5, 9501)]));
+    expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toBeUndefined();
+  });
+
+  it("blocks a rating whose insurer is not on the target scheme, also with a name that gives a warning", () => {
+    const [planned] = planRatings(input([custom(1, 5, 9501, "First Premium", unknownName)], { targetInsurers: new Set([10006]) }));
+    expect(planned.mapping).toEqual({ state: "blocked", reasons: [RATING_IMPORT_TEXT.insurer(10005)] });
+    expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.blocked });
   });
 });

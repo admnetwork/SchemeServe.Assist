@@ -34,7 +34,7 @@ const GROUP = 11 + OFFSET;
 
 const item = (name: string, parameter: string | null, value: string, columnIndex: number): Json => ({ name, parameter, value, columnIndex });
 
-function rating(ratingId: number, riskGroupId: number, recordType: string, parameter = "Town"): { record: BundleRecord; entry: ManifestRating } {
+function rating(ratingId: number, riskGroupId: number, recordType: string, parameter = "Town", actionName = "SetValue"): { record: BundleRecord; entry: ManifestRating } {
   const raw = {
     ratingId,
     isMainRiskGroup: riskGroupId === 0,
@@ -43,7 +43,7 @@ function rating(ratingId: number, riskGroupId: number, recordType: string, param
     riskGroupId,
     recordType,
     effectiveFromDate: "2026-01-01T00:00:00",
-    tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", parameter, "A", 0)], actions: [item("SetValue", "Town", String(ratingId), 1)] }] }],
+    tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", parameter, "A", 0)], actions: [item(actionName, "Town", String(ratingId), 1)] }] }],
   };
   const result = ratingRecord(raw, new Set([11]), "2026-12-18T10:00:00.000Z");
   if (!result.ok) throw new Error("expected a rating record");
@@ -295,7 +295,8 @@ describe("the First Premium post of the ratings step", () => {
 
   it("stops at a failed post with no files, and a run again continues from that rating and posts no rating twice", async () => {
     const built = setup({ ratings: [R1, R2, R3] });
-    const core = fakeCore({ onPost: (n) => (n === 2 ? json(400, { errors: { "": ["Refused."] } }) : undefined) });
+    // A 4xx other than 400 stops the step. Only a 400 comes from ValidateRating, before any write.
+    const core = fakeCore({ onPost: (n) => (n === 2 ? json(404, {}) : undefined) });
     const first = await run(built, core);
     expect(first.step?.state).toBe("failed");
     expect(first.step?.message).toContain(RATING_POST_TEXT.refused("Rating 6103"));
@@ -456,5 +457,70 @@ describe("the First Premium post of the ratings step", () => {
     expect(RATING_POST_TEXT.refused("Rating 6103")).toBe("SchemeServe refused Rating 6103.");
     expect(step?.message).toContain(RATING_POST_TEXT.stopped);
     expect(step?.message).not.toMatch(/did not post it/);
+  });
+
+  // Nic, 2026-12-18: a name such as CurrentInsurer or Claims_Table_RowCount is a system name that Core's post accepts. No
+  // question set holds it, so Assist gives a warning and posts the rating. Core decides.
+  it.each([
+    ["a name that the saved set does not hold", rating(6108, 11, "First Premium", "SynthSystemCount"), RATING_IMPORT_TEXT.missingQuestion("SynthSystemCount")],
+    ["an item name that Assist does not know", rating(6109, 11, "First Premium", "Town", "SynthCustomAction"), RATING_IMPORT_TEXT.unknownName("SynthCustomAction")],
+  ])("posts a First Premium rating with %s, with a warning in the proposal", async (_case, warned, warning) => {
+    const built = setup({ ratings: [warned] });
+    const [planned] = built.plan.ratings ?? [];
+    expect(planned?.mapping.state === "mapped" && planned.mapping.warnings).toEqual([warning]);
+    expect(planned?.post).toEqual({ post: true });
+    const core = fakeCore();
+    const { step, map, files } = await run(built, core);
+    expect(step?.state).toBe("done");
+    expect(posts(core)).toHaveLength(1);
+    expect(postedRatingOf(map, warned.record.unit.sourceId)).toBe(9001);
+    expect(files).toEqual([]);
+  });
+
+  // Core runs ValidateRating before it writes or deletes a rating (RA/BLL/RatingsService.cs:31-33, then :35-58), and a
+  // BadRequestException gives 400 (BaseApi/Middleware/BadRequestExceptionWriter.cs). So after a 400 nothing changed on
+  // the target. The step names the refusal, gives the rating a file, and goes on with the next rating.
+  it("goes on with the next rating after a 400, and gives the refused rating a file", async () => {
+    const built = setup({ ratings: [R1, R2, R3] });
+    const core = fakeCore({ onPost: (n) => (n === 1 ? json(400, { title: "SynthSystemCount is not a valid Output Action" }) : undefined) });
+    const { step, map, files } = await run(built, core);
+    expect(step?.state).toBe("done");
+    expect(posts(core).map(({ riskGroupId }) => riskGroupId)).toEqual([GROUP, 0]);
+    expect(postedRatingOf(map, 6101)).toBeUndefined();
+    expect(postedRatingOf(map, 6103)).toBe(9001);
+    expect(step?.message).toContain(RATING_POST_TEXT.refusedPost("Rating 6101", "SynthSystemCount is not a valid Output Action"));
+    expect(step?.message).toContain(RATING_POST_TEXT.posted("Rating 6103", 9001));
+    expect(step?.message).not.toContain(RATING_POST_TEXT.stopped);
+    expect(fileNames(files)).toEqual([
+      `rating-scheme${TARGET_SCHEME_ID}-insurer${7 + OFFSET}-riskgroup${GROUP}-first-premium-2026-01-01.csv`,
+      `rating-scheme${TARGET_SCHEME_ID}-insurer${7 + OFFSET}-riskgroup0-renewal-2026-01-01.csv`,
+      RATING_FILES_TEXT.listName,
+    ]);
+  });
+
+  it("posts a refused rating again on a run again, because a 400 wrote nothing", async () => {
+    const built = setup({ ratings: [R1] });
+    const core = fakeCore({ onPost: (n) => (n === 1 ? json(400, { title: "Refused." }) : undefined) });
+    const first = await run(built, core);
+    expect(first.step?.message).toContain(RATING_POST_TEXT.refusedPost("Rating 6101", "Refused."));
+    expect(first.files[0]?.files).toBe(1);
+    const again = setup({ ratings: [R1], map: first.map });
+    const second = await run(again, core, { map: first.map });
+    expect(posts(core)).toHaveLength(2);
+    expect(postedRatingOf(second.map, 6101)).toBe(9001);
+    expect(second.files).toEqual([]);
+  });
+
+  it.each([
+    ["a 5xx", json(503, {}), "outcome unknown"],
+    ["a 4xx other than 400", json(409, {}), "failed"],
+  ])("still stops the step after %s, with no files", async (_case, answer, state) => {
+    const built = setup({ ratings: [R1, R2, R3] });
+    const core = fakeCore({ onPost: (n) => (n === 1 ? answer : undefined) });
+    const { step, files } = await run(built, core);
+    expect(step?.state).toBe(state);
+    expect(posts(core)).toHaveLength(1);
+    expect(step?.message).toContain(RATING_POST_TEXT.stopped);
+    expect(files).toEqual([]);
   });
 });

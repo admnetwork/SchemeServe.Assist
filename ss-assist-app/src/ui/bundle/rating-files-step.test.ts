@@ -119,11 +119,32 @@ describe("ratingFilesOf", () => {
     expect(outcome.message).toContain(RATING_FILES_TEXT.blocked("Rating 6104", [RATING_IMPORT_TEXT.insurer(1009)]));
   });
 
-  it("blocks a rating that refers to a question that the saved set does not have", () => {
+  // A name that the saved set does not hold can be a system name that Core accepts, so it gives a warning only.
+  it("builds the file of a rating that refers to a name that the saved set does not have", () => {
     const set = { ...SET, questionPages: [] };
-    const { outcome } = ratingFilesOf(input([R1, R2], { set }));
+    const { outcome, files } = ratingFilesOf(input([R1, R2], { set }));
     expect(outcome.state).toBe("done");
-    expect(outcome.message).toContain(RATING_FILES_TEXT.blocked("Rating 6101", [RATING_IMPORT_TEXT.missingQuestion("Town")]));
+    expect(files?.files).toBe(2);
+    expect(outcome.message).not.toContain("Rating 6101 has no file");
+  });
+
+  it("builds the file of a rating with an item name that Assist does not know", () => {
+    const custom = recordOf(rawRating(6107, 7, 0, "Renewal", [{ conditions: [item("Answer", "Town", "A", 0)], actions: [item("SynthCustomAction", "Town", "2", 1)] }]));
+    const { outcome, files } = ratingFilesOf(input([custom]));
+    expect(outcome.state).toBe("done");
+    expect(files?.files).toBe(1);
+    const zip = unzipSync(files?.bytes ?? new Uint8Array());
+    expect(ratingCsvItems(text(zip["rating-scheme1501-insurer1007-riskgroup0-renewal-2026-01-01.csv"]))).toEqual([
+      { name: "Answer", parameter: "Town", value: "A" },
+      { name: "SynthCustomAction", parameter: "Town", value: "2" },
+    ]);
+  });
+
+  it("gives no file for a rating whose insurer is not on the target scheme, also with an item name that Assist does not know", () => {
+    const custom = recordOf(rawRating(6108, 9, 0, "Renewal", [{ conditions: [item("Answer", "Town", "A", 0)], actions: [item("SynthCustomAction", "Town", "2", 1)] }]));
+    const { outcome, files } = ratingFilesOf(input([custom]));
+    expect(files).toBeUndefined();
+    expect(outcome.message).toContain(RATING_FILES_TEXT.blocked("Rating 6108", [RATING_IMPORT_TEXT.insurer(1009)]));
   });
 
   // Review O3: a rating whose state differs from the proposal gets a note. A pending rating that is mapped now is the
