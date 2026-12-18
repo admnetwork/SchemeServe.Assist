@@ -153,6 +153,11 @@ describe("mappedRating", () => {
     expect(reasonsOf(raw)).toEqual([RATING_IMPORT_TEXT.colon("SetRate", "Years|a:b")]);
   });
 
+  it("blocks an item name that holds a colon", () => {
+    const raw = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer:Years", null, "3", 0)], actions: [] }] }] });
+    expect(reasonsOf(raw)).toEqual([RATING_IMPORT_TEXT.nameColon("Answer:Years")]);
+  });
+
   it("blocks a value with a line break", () => {
     const raw = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Years", "3\r\n4", 0)], actions: [] }] }] });
     expect(reasonsOf(raw)).toEqual([RATING_IMPORT_TEXT.lineBreak]);
