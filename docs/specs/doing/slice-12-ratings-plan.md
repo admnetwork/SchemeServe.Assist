@@ -92,6 +92,8 @@ Status: done. With the Ratings kind, a failed read of the ratings list stops the
 **Files likely touched:** `src/domain/bundle/cut.ts`, `src/ui/bundle/ExportPanel.tsx`, `src/ui/bundle/useExport.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. Ratings is chosen by default with the question set, so a default export also reads the ratings list. A failed list read stops the export and tells the person to clear Ratings to export without them. A rating under insurer 0 goes with each cut by insurer. A rating of a risk group that the set does not have is kept. A failed rating read stays in `unmoved` in each cut.
+
 ### Checkpoint: The export
 - [ ] Tests pass and the build is clean.
 - [ ] Nic exports a labs scheme with ratings, and the bundle holds each live rating.
