@@ -25,8 +25,13 @@ import { readLiveRatings, type LiveRating } from "./target-read";
 //    Premium rating with the same content, an earlier post with an unknown outcome wrote it. The map records it.
 // 4. Assist posts the mapped body with the person's own token (createRating), records the new id in the import map at
 //    once, then reads the new rating back and compares it with sameRatingContent.
-// 5. A failed post, a failed read, or a difference stops the step. No later rating is posted, and no file is given.
-//    A run again continues from that rating.
+// 5. A 400 from the post means that Core wrote nothing and deleted nothing: Core runs ValidateRating before the write and
+//    the delete (RA/BLL/RatingsService.cs:31-33, then :35-58), and a BadRequestException gives 400
+//    (BaseApi/Middleware/BadRequestExceptionWriter.cs). So the step names the refusal with Core's messages, and it goes on
+//    with the next rating. The refused rating is not in `posted`, so the rating files give it a file. A run again posts
+//    it again, and Core decides again.
+// 6. Any other failed post, a failed read, or a difference stops the step. Core can fail after its commit (review O2).
+//    No later rating is posted, and no file is given. A run again continues from that rating.
 // After the last rating, Assist reads the ratings list again and names each posted rating that is not live.
 
 // Fixed text from code. Labels come from the plan, ids and record types from SchemeServe reads.
@@ -46,6 +51,9 @@ export const RATING_POST_TEXT = {
   // Review O2: Core can fail after its commit (RA/BLL/RatingsService.cs:46-61), so the text does not say that no rating
   // was written. The text of `stopped` tells the person to run the import again, which reads the group first.
   refused: (label: string) => `SchemeServe refused ${label}.`,
+  // A 400 comes from Core's validation before any write, so the text can say that SchemeServe wrote nothing.
+  refusedPost: (label: string, messages: string) =>
+    `SchemeServe refused the post of ${label} and wrote nothing, so ${label} goes in the rating files. SchemeServe said: ${messages}`,
   postedOther: (id: number) =>
     `The newest live rating of its insurer and risk group is rating ${id}, which the import posted for another rating of the bundle. A post would delete it, so Assist did not post this rating.`,
   notSent: (label: string) => `Assist did not send ${label}, because this session cannot write now.`,
@@ -194,9 +202,10 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
       return stop("outcome unknown", RATING_POST_TEXT.unknown(label));
     }
     if (!sent.ok) {
+      // Only a 400 is "invalid" (write-issues.ts, postCreate). Core wrote nothing, so the step goes on.
       if (sent.kind === "invalid") {
-        const messages = sent.issues.map((issue) => issue.message).join(" ");
-        return stop("failed", messages ? `${RATING_POST_TEXT.refused(label)} ${messages}` : RATING_POST_TEXT.refused(label));
+        skip(RATING_POST_TEXT.refusedPost(label, sent.issues.map((issue) => issue.message).join(" ")));
+        continue;
       }
       if (NOT_SENT_FAILURES.has(sent.kind)) return stop("not run", RATING_POST_TEXT.notSent(label));
       if (sent.kind === "http" && sent.status !== undefined && sent.status >= 400 && sent.status < 500) return stop("failed", RATING_POST_TEXT.refused(label));

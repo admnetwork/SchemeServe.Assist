@@ -184,6 +184,11 @@ function itemsOf(body: RatingBody): { item: RatingItemBody; condition: boolean }
 // range with 4 decimal places at most (RA/DAL/RatingsDb.cs:245-246), and it leaves out a table or a row with no item
 // (:251-297). So the checks of those two limits find only what the read shows.
 export function ratingLimits(read: RatingRead): string[] {
+  return [...rebuildLimits(read), ...unknownItemNames(read.body).map((name) => RATING_LIMIT_TEXT.unknownName(name))];
+}
+
+// The limits of ratingLimits apart from the unknown item names.
+export function rebuildLimits(read: RatingRead): string[] {
   const limits: string[] = [];
   const sorted = [...read.runIndexes].sort((a, b) => a - b);
   if (sorted.some((value, index) => value !== index)) limits.push(RATING_LIMIT_TEXT.runIndex);
@@ -195,14 +200,18 @@ export function ratingLimits(read: RatingRead): string[] {
   if (tables.length === 0 || tables.some((table) => table.rows.length === 0 || table.rows.some((row) => row.conditions.length === 0 && row.actions.length === 0))) {
     limits.push(RATING_LIMIT_TEXT.emptyTable);
   }
+  return limits;
+}
+
+// Each item name that is not in the ConditionNames or ActionNames enums that Assist knows, once.
+export function unknownItemNames(body: RatingBody): string[] {
   const unknown = new Set<string>();
-  for (const { item, condition } of items) {
+  for (const { item, condition } of itemsOf(body)) {
     const head = item.name.split(":")[0];
     if (head.trim() === "") continue;
     if (!(condition ? CONDITION_NAMES : ACTION_NAMES).has(head)) unknown.add(head);
   }
-  for (const name of unknown) limits.push(RATING_LIMIT_TEXT.unknownName(name));
-  return limits;
+  return [...unknown];
 }
 
 // The content of a rating in a fixed form: a range of 0 is left out, because the read leaves it out. The items of a row

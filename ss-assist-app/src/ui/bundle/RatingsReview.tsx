@@ -13,7 +13,7 @@ import { plural } from "../text";
 // A leave-out goes to leftOutUnits of the edits, so the plan lists the rating with the other units left out. Task 9 gives
 // the rating files when the import runs. Slice 12 Task 10: each row says if the import posts the rating (the post rule of
 // the plan), or why it goes in the rating files. A mapped rating that a rating file cannot hold shows the reasons of the
-// file builder.
+// file builder. A mapped or pending rating with name warnings shows each warning. A warning changes no state and no post.
 
 export const RATINGS_REVIEW_TEXT = {
   heading: "Ratings",
@@ -30,6 +30,10 @@ export const RATINGS_REVIEW_TEXT = {
   mapped: "Mapped. Each id has a target id, and each check passed.",
   waitsFor: (items: readonly string[]) => `Pending. Waits for: ${items.join(", ")}.`,
   blocked: "Blocked:",
+  // Nic, 2026-12-18: a name that Assist cannot confirm can be a system name that Core accepts.
+  mayRefuse:
+    "SchemeServe may refuse the post of this rating. Assist cannot confirm the names below, but some are system names that SchemeServe accepts. If SchemeServe refuses the post, it writes nothing, and the rating goes in the rating files.",
+  warningList: (label: string) => `Name warnings of ${label}`,
   live: (environment: string, live: readonly TargetRating[]) =>
     `Live ratings of this group on ${environment}: ${live.map(({ id, recordType }) => `rating ${id} (${recordType})`).join(", ")}.`,
   replaces: (id: number, recordType: string) => `A post would replace rating ${id} (${recordType}).`,
@@ -125,6 +129,18 @@ function RatingRow({ rating, environment, targetInsurers, onLeaveOut }: { rating
       {rating.groupSize > 1 && <p className="compare__note">{RATINGS_REVIEW_TEXT.group(rating.groupSize)}</p>}
       {mapping.state === "mapped" && <p className="compare__note">{RATINGS_REVIEW_TEXT.mapped}</p>}
       {mapping.state === "pending" && <p className="compare__note">{RATINGS_REVIEW_TEXT.waitsFor(mapping.waitsFor)}</p>}
+      {mapping.state !== "blocked" && mapping.warnings && mapping.warnings.length > 0 && (
+        <>
+          <p className="compare__note">{RATINGS_REVIEW_TEXT.mayRefuse}</p>
+          <ul className="mapping-list" aria-label={RATINGS_REVIEW_TEXT.warningList(rating.label)}>
+            {mapping.warnings.map((warning, index) => (
+              <li key={index} className="compare__note">
+                {warning}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {mapping.state === "blocked" && (
         <>
           <p className="error">{RATINGS_REVIEW_TEXT.blocked}</p>

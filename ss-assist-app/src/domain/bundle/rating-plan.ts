@@ -14,6 +14,8 @@ import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 //   that Publish creates. Or the plan does not know the target names or the insurers of the target scheme. The rules
 //   step does the same: it maps each id at run time, after the step that creates it. The run maps the rating again.
 // - blocked: a check of mappedRating fails, with each reason.
+// A mapped or a pending rating can have `warnings`: the names that Assist cannot confirm (mappedRating). A warning does
+// not change the state or the post rule of the rating.
 // A pending rating still gets each check that needs no target id. A placeholder id stands in for each id that the
 // import creates. A placeholder is 2^31 or more, so it is never a SchemeServe id, which is an int. The body of a pending
 // rating is not kept. A reason can quote a name or a parameter that holds a placeholder, so each placeholder in a reason
@@ -38,7 +40,10 @@ export type RatingTarget = { id: number } | { pending: string } | { missing: tru
 
 export type TargetGroupRatings = { state: "read"; live: TargetRating[]; replaces?: TargetRating } | { state: "new" } | { state: "unread"; reason: string };
 
-export type RatingMapping = { state: "mapped"; body: RatingBody } | { state: "pending"; waitsFor: string[] } | { state: "blocked"; reasons: string[] };
+export type RatingMapping =
+  | { state: "mapped"; body: RatingBody; warnings?: string[] }
+  | { state: "pending"; waitsFor: string[]; warnings?: string[] }
+  | { state: "blocked"; reasons: string[] };
 
 // Slice 12 Task 10: true when the import posts the rating (firstPremiumPost), else the reason that it goes in the rating
 // files.
@@ -287,7 +292,9 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     const result = mappedRating(record, { resolve, questionNames: input.questionNames, targetInsurers: insurers, ...(names ? { targetNames: names } : {}) });
     const reasons = [...refusals, ...(result.ok ? [] : result.reasons.map(restored))];
     if (reasons.length > 0 || !result.ok) return { state: "blocked", reasons: [...new Set(reasons)] };
-    return waitsFor.length > 0 ? { state: "pending", waitsFor } : { state: "mapped", body: result.body };
+    const warnings = [...new Set(result.warnings.map(restored))];
+    const warned = warnings.length > 0 ? { warnings } : {};
+    return waitsFor.length > 0 ? { state: "pending", waitsFor, ...warned } : { state: "mapped", body: result.body, ...warned };
   };
 
   // The live ratings of the group of the target ids. A target that the import creates has no live rating yet.
