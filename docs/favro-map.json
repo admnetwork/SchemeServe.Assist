@@ -841,9 +841,9 @@
  },
  "task:slice-10-copy-gaps-plan.md#17": {
   "cardId": "605ed76fcac416568c9ac2ab",
-  "column": null,
+  "column": "Done",
   "deps": [],
-  "hash": "c69c93fc3414703f",
+  "hash": "b0adccf6570637aa",
   "path": "docs/specs/doing/slice-10-copy-gaps-plan.md",
   "sequentialId": 9695,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9695"

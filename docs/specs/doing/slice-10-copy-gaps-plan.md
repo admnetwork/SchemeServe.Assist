@@ -423,7 +423,7 @@ Status: done. Branch `feat/slice-10-t16-question-names` at `a71e24a`, merged to 
 
 #### Task 17: Lookups that a rating names
 
-Status: built, not merged. Branch `feat/slice-10-t17-rating-lookups`. Nic's manual check is still open. The facts and the decisions:
+Status: done. Branch `feat/slice-10-t17-rating-lookups` at `cea05e3a`, merged to `main` on 2026-12-04. Nic's manual check is still open. The facts and the decisions:
 
 - **Core routes.** `GET /ratings?schemes={id}` gives `PagedList<RatingScheme>` (`RatingsApi/Controllers/RatingsController.cs:76-120`). Core pages the schemes, not the ratings, and lists only schemes of the user's master account (`DAL/RatingsDb.cs:85-135`). So one page holds every live rating of the scheme. The list holds no draft, and no rating that Core marks with `DeletedById`. `GET /ratings/{id}` is the base GET (`BaseApi/Controllers/CrudController.cs:48-49`). Each condition and action has `name`, `parameter`, and `value` (`Models/Rating.cs:180-186`). Administrators may read both routes (`BaseApi/PermissionsJson/Administrators.json:1151-1190`).
 - **The rules of a rating.** They come from the engine research (sections 2, 3, and 6). Assist matches the names of the conditions and the actions with no regard to case. The engine compares the condition names with case, so Assist can take in a lookup that the engine does not read. An extra lookup does no harm.
