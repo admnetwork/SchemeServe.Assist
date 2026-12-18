@@ -3,6 +3,7 @@ import { BLOCKED_UNITS, MANIFEST, OFFSET, RECORDS, TARGET } from "../../../test/
 import { TARGET_SCHEME } from "../../../test/target-scheme";
 import { buildImportPlan, IMPORT_OPERATION, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits, type ImportPlan } from "./import-plan";
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from "./mapping";
+import { RATING_LIMIT_TEXT } from "../change/rating-names";
 import { RATING_IMPORT_TEXT } from "./rating-import";
 import { RATING_PLAN_TEXT } from "./rating-plan";
 import { ratingRecord } from "./ratings";
@@ -244,7 +245,24 @@ describe("buildImportPlan: the ratings step of an existing scheme", () => {
   it("blocks a rating whose insurer the import creates, because a created insurer never joins an existing scheme", () => {
     // Endorsement 22 is under insurer 9, so the plan creates insurer 9 for it (slice 10, R12).
     const plan = existing([R4], (keyOf) => [[keyOf("insurer", 9), { kind: "create" }]]);
-    expect(planned(plan, 6104)?.mapping).toEqual({ state: "blocked", reasons: [RATING_IMPORT_TEXT.noTarget("insurer", 9)] });
+    expect(planned(plan, 6104)?.mapping).toEqual({ state: "blocked", reasons: [RATING_PLAN_TEXT.newInsurer("Calder Re")] });
+  });
+
+  // Review R1: a temporary id stands in for lookup 14, which the import creates. No reason may show it.
+  const withLookup = (conditions: Json[], actions: Json[] = []) => {
+    const record = recordOf(rawRating(6109, 7, 0, "First Premium", { tables: [{ runIndex: 0, rows: [{ conditions, actions }] }] }));
+    return planned(existing([record], (keyOf) => [[keyOf("lookup", 14), { kind: "create" }]]), 6109)?.mapping;
+  };
+  it.each([
+    ["a parameter with a colon", [item("Answer", "Town", "A", 0)], [item("SetRateFromLookup", "a:b|14[Rate]", "1", 1)], RATING_IMPORT_TEXT.colon("SetRateFromLookup", "a:b|14[Rate]")],
+    ["a name with a colon", [item("Answer:DATALOOKUP_ID_14", "Town", "A", 0)], [], RATING_IMPORT_TEXT.nameColon("Answer:DATALOOKUP_ID_14")],
+    ["an unknown name", [item("DATALOOKUP_ID_14", "Town", "A", 0)], [], RATING_LIMIT_TEXT.unknownName("DATALOOKUP_ID_14")],
+    ["a missing question", [item("Answer", "DATALOOKUP_ID_14", "A", 0)], [], RATING_IMPORT_TEXT.missingQuestion("DATALOOKUP_ID_14")],
+  ])("shows the source text, not the temporary id, in the reason for %s", (_kind, conditions, actions, reason) => {
+    const mapping = withLookup(conditions, actions);
+    expect(mapping?.state).toBe("blocked");
+    expect(mapping?.state === "blocked" && mapping.reasons).toContain(reason);
+    expect(JSON.stringify(mapping)).not.toMatch(/[0-9]{10}/);
   });
 
   it("keeps the mapping pending when the import creates a lookup that the rating names", () => {
