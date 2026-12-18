@@ -77,11 +77,14 @@ describe("ratingRecord", () => {
     const raw = rawRating();
     const { record } = okRecord(raw);
     expect(record.unit).toEqual({ kind: "rating", sourceId: 6101 });
-    const { masterAccountId, createdByIP, createdById, createdDate, modifiedLastByIP, modifiedLastById, modifiedLastDate, deletedByIP, deletedById, deletedDate, ...kept } = raw;
+    const { ratingId, masterAccountId, createdByIP, createdById, createdDate, modifiedLastByIP, modifiedLastById, modifiedLastDate, deletedByIP, deletedById, deletedDate, ...kept } = raw;
     expect(record.body).toEqual(kept);
     expect(Object.keys(record.body as Json).sort()).toEqual(
-      ["effectiveFromDate", "effectiveToDate", "insurerId", "isMainRiskGroup", "ratingId", "recordType", "riskGroupId", "schemeId", "tables"],
+      ["effectiveFromDate", "effectiveToDate", "insurerId", "isMainRiskGroup", "recordType", "riskGroupId", "schemeId", "tables"],
     );
+    // The unit holds the rating id. A body with the source rating id could reach a post, and the write check does not
+    // index rating units.
+    expect(record.body).not.toHaveProperty("ratingId");
     expect(JSON.stringify(record.body)).not.toMatch(/masterAccount|created|modified|deleted/i);
   });
 
@@ -109,6 +112,22 @@ describe("ratingRecord", () => {
     expect(paths).not.toContain("tables.0.rows.0.conditions.0.parameter");
     expect(paths).not.toContain("tables.0.rows.1.actions.0.parameter");
     expect(record.sourceIds.filter((slot) => slot.sourceId === 77)).toEqual([]);
+  });
+
+  it("gives no slot to a rate name that does not stand alone or names no risk group of the set", () => {
+    const raw = rawRating({
+      tables: [
+        {
+          runIndex: 0,
+          rows: [{ conditions: [item("Answer", "Area", "3301", 0)], actions: [item("SetValue", "Total", "Basic_77 + Basic_9501x + XBasic_9501 + Net_9501_Rate", 1)] }],
+        },
+      ],
+    });
+    const { record } = okRecord(raw);
+    // Only Net_9501 stands alone with a risk group of the set. A condition value of digits names no lookup.
+    expect(record.sourceIds.filter((slot) => slot.path.startsWith("tables."))).toEqual([
+      { path: "tables.0.rows.0.actions.0.value", idKind: "risk-group", sourceId: 9501, match: "Net_9501", at: 39 },
+    ]);
   });
 
   it("gives no risk group slot to a main rating, risk group 0", () => {

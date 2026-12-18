@@ -625,7 +625,7 @@ describe("ratings (slice 12 Task 1)", () => {
                 { path: "insurerId", idKind: "insurer", sourceId: 7 },
                 { path: "riskGroupId", idKind: "risk-group", sourceId: 11 },
               ],
-              body: { ratingId: 6101, insurerId: 7, riskGroupId: 11, tables: [] },
+              body: { insurerId: 7, riskGroupId: 11, tables: [] },
             },
           ],
         },
@@ -649,6 +649,15 @@ describe("ratings (slice 12 Task 1)", () => {
     const files = await wholeBundle();
     expect(manifestOf(files)).not.toHaveProperty("ratings");
     expect((await checkBundle(files)).problems).toEqual([]);
+  });
+
+  it("refuses a rating unit with no rating entry", async () => {
+    expect((await checkBundle(await ratingBundle([]))).problems).toEqual([{ kind: "malformed-manifest" }]);
+  });
+
+  it("refuses a rating entry with no rating unit", async () => {
+    const files = await ratingBundle([rating, { ...rating, sourceId: 6102 }]);
+    expect((await checkBundle(files)).problems).toEqual([{ kind: "malformed-manifest" }]);
   });
 
   it("refuses a rating entry with a missing field or the same rating twice", async () => {
