@@ -142,6 +142,8 @@ async function manifestOf(input: BatchPlanInput) {
     references: [],
     unmoved: [],
     limits: input.limits,
+    // The check needs one entry for each rating unit. The fields other than the id do not matter here.
+    ratings: (input.ratings ?? []).map(({ unit }) => ({ sourceId: unit.sourceId, insurerId: 5, riskGroupId: 11, recordType: "First Premium", tables: 1, rows: 1, expired: false })),
   });
   if (!result.ok) throw new Error(`expected a manifest, got ${JSON.stringify(result.problems)}`);
   return result;

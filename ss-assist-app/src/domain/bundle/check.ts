@@ -174,6 +174,15 @@ function isRatings(value: unknown): boolean {
   return new Set(keys).size === keys.length;
 }
 
+// Slice 12 Task 1. The rating entries and the rating units of the manifest name the same ratings, one to one. A part of a
+// rating unit is not possible, because a rating never splits.
+function ratingsMatchUnits(manifest: Manifest): boolean {
+  const key = (sourceId: unknown) => JSON.stringify([typeof sourceId, sourceId]);
+  const units = new Set(manifest.units.filter((unit) => unit.kind === "rating").map((unit) => key(unit.sourceId)));
+  const entries = new Set((manifest.ratings ?? []).map((rating) => key(rating.sourceId)));
+  return units.size === entries.size && [...units].every((item) => entries.has(item));
+}
+
 function isSource(source: unknown): boolean {
   return (
     isObject(source) &&
@@ -294,7 +303,7 @@ function readManifest(files: BundleFiles): { manifest: Manifest } | { problem: B
   const parsed = parseJson(bytes);
   if (!parsed.ok || !isObject(parsed.value)) return { problem: { kind: "malformed-manifest" } };
   if (!isFormat(parsed.value.format)) return { problem: { kind: "unknown-format" } };
-  if (!isManifest(parsed.value)) return { problem: { kind: "malformed-manifest" } };
+  if (!isManifest(parsed.value) || !ratingsMatchUnits(parsed.value)) return { problem: { kind: "malformed-manifest" } };
   return { manifest: parsed.value };
 }
 

@@ -6,10 +6,12 @@ import type { BundleRecord, ManifestRating, SourceId, SourceIdSlot } from "./typ
 // The record of one rating in a bundle. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 1. Spec:
 // docs/specs/doing/slice-12-ratings.md, "Part A, Export", steps 1 to 5 and 7. RA is SchemeServe.RatingsApi.
 //
-// The body is the JSON of GET /ratings/{id} (RA/Models/Rating.cs:37-186), with only the fields of BODY_FIELDS. As in the
-// rules record, the account and the audit fields stay out: masterAccountId, and each created, modified, and deleted field. The export does not use the
-// CSV route, because that route loses data (spec, Core facts 10 and 11). The unit is the rating, with the rating id as
-// its source id. A rating is one unit. It never splits over batches.
+// The body is the JSON of GET /ratings/{id} (RA/Models/Rating.cs:37-186), with only the fields of BODY_FIELDS.
+// BODY_FIELDS is an allowlist. So a new top-level field of Core does not go in the bundle until a change adds it here.
+// As in the rules record, the account and the audit fields stay out: masterAccountId, and each created, modified, and
+// deleted field. The rating id stays out too. The unit holds it as its source id, and the write check does not index
+// rating units. The export does not use the CSV route, because that route loses data (spec, Core facts 10 and 11).
+// A rating is one unit. It never splits over batches.
 //
 // The slots of a rating:
 // - schemeId, and insurerId when above 0.
@@ -31,7 +33,7 @@ const RATE_NAME = /(?<![A-Za-z0-9_])(?:Basic|Net)_([0-9]+)(?![0-9A-Za-z])/g;
 const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}/;
 const ITEM_FIELDS = ["name", "parameter", "value"] as const;
 // The fields of the read that the post or a rating file needs.
-const BODY_FIELDS = ["ratingId", "schemeId", "insurerId", "riskGroupId", "isMainRiskGroup", "recordType", "effectiveFromDate", "effectiveToDate", "tables"] as const;
+const BODY_FIELDS = ["schemeId", "insurerId", "riskGroupId", "isMainRiskGroup", "recordType", "effectiveFromDate", "effectiveToDate", "tables"] as const;
 
 function bodyOf(raw: Json): Json {
   const body: Json = {};
@@ -106,6 +108,7 @@ export function ratingRecord(raw: unknown, riskGroupIds: ReadonlySet<SourceId>, 
     ...(effectiveToDate === undefined ? {} : { effectiveToDate }),
     tables: body.tables.length,
     rows: body.tables.reduce((sum, table) => sum + table.rows.length, 0),
+    // exportDate is UTC, and the read gives a local date with no zone. So near midnight the mark can be one day off.
     expired: effectiveToDate !== undefined && effectiveToDate.slice(0, 10) < exportDate.slice(0, 10),
   };
   return { ok: true, record: { unit: { kind: "rating", sourceId: read.ratingId }, sourceIds: slots, body: bodyOf(raw) }, entry };

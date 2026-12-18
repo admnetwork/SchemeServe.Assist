@@ -7,10 +7,10 @@ export type { BatchLimits };
 // The split of a cut into batches. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 5.
 // Spec: "Cuts and batches". The code is pure.
 //
-// - The batches go in the order of import: lookups, endorsements, templates, the question set, rules, then ratings
-//   (slice 12). A rating names lookups and risk groups, and import posts it after Publish. Templates
-//   come before the question set and the rules, because both name templates (Task 13). Import creates each template
-//   before it maps the template ids in the set and the rules (Task 14).
+// - The batches go in the order of import: lookups, endorsements, templates, the question set, rules, then ratings.
+//   Templates come before the question set and the rules, because both name templates (Task 13). Import creates each
+//   template before it maps the template ids in the set and the rules (Task 14). Ratings come last (slice 12), because
+//   a rating names lookups and risk groups, and import posts it after Publish.
 // - Each kind fills its batches in the order of its units. A batch closes when the next unit would take it over the
 //   byte limit, or, for rules, over the rule limit. So a unit larger than the byte limit alone gets its own batch.
 //   A rating never splits, because a post holds the whole rating. So a rating over the byte limit gets its own batch,
