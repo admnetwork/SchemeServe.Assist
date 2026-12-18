@@ -9,7 +9,8 @@ import { csvReasons } from "./rating-import";
 // - Each table starts with a header row from the first row: "Name", or "Name:Parameter" when the parameter is not
 //   empty. Each row then gives its values by column index, 0 to n-1.
 // - Each cell is quoted, and a double quote in a cell becomes "".
-// - A line of 80 "#" characters separates the tables. The tables keep the order of the body, the run index order.
+// - A line of 80 "#" characters separates the tables. The builder writes the tables in the order of body.tables. It
+//   relies on that order being the run index order, as RatingRead.body gives it (rating-names.ts, parseRatingRead).
 // - The text is UTF-8, so "£" stays "£". Core's download encodes ASCII (Core fact 10). This file does not.
 // The engine's reader (rating-lookups.ts, ratingCsvItems) must read the file to the items of the rating. So the builder
 // refuses a rating that the file cannot hold, and gives the reasons:
@@ -17,6 +18,10 @@ import { csvReasons } from "./rating-import";
 // - a row whose column indexes are not 0 to n-1 of the header, or whose names and parameters are not those of the
 //   header. Core's writer takes the header from the first row only, so the file would lose the other names.
 // - a header or a row whose first cell is empty. The engine's reader drops that line.
+// - a condition with a range other than 0. The read gives the range in rangeMin and rangeMax (RA/Models/Rating.cs:132-133),
+//   and Core's writer and reader hold no range (RA/BLL/RatingsService.cs:290-298, :383-386).
+// ratingLimits blocks a table with no row and a null or empty value before the builder, in mappedRating. The builder
+// writes a null value as an empty cell, as Core's writer does.
 
 export type RatingCsvResult = { ok: true; csv: string } | { ok: false; reasons: string[] };
 
@@ -37,6 +42,7 @@ export const RATING_CSV_TEXT = {
     `Row ${row} of table ${table} does not have the columns of the table header, with the same names and parameters. A rating file gives each table one header, so it cannot hold this row.`,
   emptyFirstCell: (table: number, row: number) =>
     `Row ${row} of table ${table} has an empty first cell. The rating file reader drops such a row, so a rating file cannot hold it.`,
+  range: "A condition has a range. A rating file cannot hold a range, so this rating needs the post.",
   emptyHeader: (table: number) => `The header of table ${table} has an empty first cell. The rating file reader drops such a row, so a rating file cannot hold the table.`,
 } as const;
 
@@ -92,7 +98,8 @@ function tableLines(rows: RatingBody["tables"][number]["rows"], table: number): 
 // One rating file from one mapped rating, or each reason that a file cannot hold the rating.
 export function ratingCsv(body: RatingBody): RatingCsvResult {
   const tables = body.tables.map((table, index) => tableLines(table.rows, index + 1));
-  const reasons = [...csvReasons(body), ...tables.flatMap((table) => table.reasons)];
+  const ranged = body.tables.some((table) => table.rows.some((row) => row.conditions.some((item) => Boolean(item.rangeMin) || Boolean(item.rangeMax))));
+  const reasons = [...csvReasons(body), ...(ranged ? [RATING_CSV_TEXT.range] : []), ...tables.flatMap((table) => table.reasons)];
   if (reasons.length > 0) return { ok: false, reasons: [...new Set(reasons)] };
   const lines = tables.flatMap((table, index) => (index > 0 ? [TABLE_SEPARATOR, ...table.lines] : table.lines));
   return { ok: true, csv: lines.map((line) => line + LINE_END).join("") };
