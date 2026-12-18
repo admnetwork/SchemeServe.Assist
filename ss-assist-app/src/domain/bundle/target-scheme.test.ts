@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MANIFEST, OFFSET } from "../../../test/import-plan";
-import { column, question, setWithPages } from "../../../test/question-set-builder";
+import { column, question, setWithPages, validSet } from "../../../test/question-set-builder";
 import { TARGET_SCHEME } from "../../../test/target-scheme";
 import { addEntry, emptyImportMap, entryOf } from "./import-map";
 import { mappingKey } from "./mapping";
@@ -12,6 +12,8 @@ import {
   missingQuestionNames,
   questionNamesOf,
   riskGroupsOf,
+  ratingNamesOf,
+  ratingsAccountReason,
   schemeRecordOf,
   TARGET_TEXT,
   targetEndorsementsOf,
@@ -105,7 +107,7 @@ describe("targetMode", () => {
 
 describe("the parse of the target reads", () => {
   it("reads the name and the insurers of the scheme record, and refuses a record without them", () => {
-    expect(schemeRecordOf({ schemeId: SCHEME_ID, name: "Synth Home Dev", insurers: [1007, 1050] }, SCHEME_ID)).toEqual({ name: "Synth Home Dev", insurers: [1007, 1050] });
+    expect(schemeRecordOf({ schemeId: SCHEME_ID, name: "Synth Home Dev", insurers: [1007, 1050] }, SCHEME_ID)).toEqual({ name: "Synth Home Dev", insurers: [1007, 1050], masterAccountId: null, shared: false });
     expect(schemeRecordOf({ schemeId: SCHEME_ID, name: "Synth Home Dev" }, SCHEME_ID)).toBeUndefined();
     expect(schemeRecordOf({ schemeId: SCHEME_ID, name: 3, insurers: [] }, SCHEME_ID)).toBeUndefined();
   });
@@ -189,5 +191,49 @@ describe("existingNeedsOf", () => {
 
   it("names the risk group that is not mapped yet", () => {
     expect(TARGET_TEXT.riskGroupNotMapped("Buildings")).toContain("Buildings");
+  });
+});
+
+// Slice 12 Task 6, review C1: Core lists the ratings only of the schemes that the master account of the user owns
+// (RatingsApi/DAL/RatingsDb.cs:92). So Assist can see the live ratings of a scheme only when the user's account owns it
+// and the scheme is not shared. Each unknown value fails closed.
+describe("ratingsAccountReason", () => {
+  const record = (fields: Record<string, unknown>) => {
+    const read = schemeRecordOf({ schemeId: SCHEME_ID, name: "Synth Home Dev", insurers: [1007], ...fields }, SCHEME_ID);
+    if (!read) throw new Error("expected a scheme record");
+    return read;
+  };
+
+  it("keeps the owner account and the share marks of the scheme record", () => {
+    expect(record({ masterAccountId: 7, isSharedScheme: true, sharedToMasterAccountId: 9 })).toMatchObject({ masterAccountId: 7, shared: true });
+    expect(record({ masterAccountId: 7, isSharedScheme: false, sharedToMasterAccountId: null })).toMatchObject({ masterAccountId: 7, shared: false });
+    expect(record({ masterAccountId: 7, sharedToMasterAccountId: 9 })).toMatchObject({ shared: true });
+  });
+
+  it("gives no reason when the account of the user owns the scheme and the scheme is not shared", () => {
+    expect(ratingsAccountReason(record({ masterAccountId: 7, isSharedScheme: false }), 7, SCHEME_ID)).toBeUndefined();
+  });
+
+  it.each([
+    ["another account owns the scheme", { masterAccountId: 8 }, 7, TARGET_TEXT.otherAccount(SCHEME_ID)],
+    ["the record has no owner account", {}, 7, TARGET_TEXT.otherAccount(SCHEME_ID)],
+    ["the session has no account", { masterAccountId: 7 }, undefined, TARGET_TEXT.otherAccount(SCHEME_ID)],
+    ["the scheme is shared", { masterAccountId: 7, isSharedScheme: true }, 7, TARGET_TEXT.sharedScheme(SCHEME_ID)],
+    ["the scheme is shared to an account", { masterAccountId: 7, sharedToMasterAccountId: 9 }, 7, TARGET_TEXT.sharedScheme(SCHEME_ID)],
+  ])("gives a reason when %s", (_case, fields, accountId, reason) => {
+    expect(ratingsAccountReason(record(fields), accountId, SCHEME_ID)).toBe(reason);
+  });
+});
+
+describe("ratingNamesOf", () => {
+  // Core adds "<question>_<child>" with string interpolation, so a null form name gives an empty part
+  // (RatingsApi/BLL/RatingsService.cs:90-105). A null name alone matches no parameter.
+  it("gives the names that Core makes when a form name is null", () => {
+    const base = validSet();
+    const stock = base.questionPages[0].questions[2];
+    const nameless = { ...question(null, "Text", [column("Code")]), charges: [{ ...stock.charges[0], formName: "Excess" }], modifiers: [] };
+    const town = { ...question("Town", "Text", [column(null)]), charges: [], modifiers: [{ ...stock.modifiers[0], formName: null }] };
+    const set = { ...setWithPages([nameless, town]), riskGroups: [{ ...base.riskGroups[0], id: 11, modifiers: [{ ...base.riskGroups[0].modifiers[0], formName: null }] }] };
+    expect(ratingNamesOf(set)).toEqual(["_Code", "_Excess", "Town", "Town_", "Town_", "Basic_11", "Net_11", "Commission_11", "CommissionFromInsurer_11"]);
   });
 });

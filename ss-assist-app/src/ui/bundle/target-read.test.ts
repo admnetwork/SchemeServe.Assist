@@ -4,12 +4,16 @@ import { OFFSET } from "../../../test/import-plan";
 import { column, question, setWithPages, validSet } from "../../../test/question-set-builder";
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
-import { readTargetScheme, TARGET_READ_TEXT } from "./target-read";
+import { TARGET_TEXT } from "../../domain/bundle/target-scheme";
+import { readTargetScheme as readWith, TARGET_READ_TEXT } from "./target-read";
 
 // Slice 10 Task 4: the read of an existing target scheme. Each read is a GET. A fake Core on dev holds scheme 1501.
 // Every value is synthetic.
 
 const SCHEME = 501 + OFFSET;
+// The MasterAccountId claim of fakeAccessToken. The fake scheme record has the same owner account.
+const ACCOUNT = 7;
+const readTargetScheme = (api: Parameters<typeof readWith>[0], schemeId: number) => readWith(api, schemeId, ACCOUNT);
 
 type Answers = Partial<Record<"scheme" | "published" | "saved" | "riskGroups" | "rules" | "endorsements" | "templates" | "ratings", Response>> & {
   rating?: (id: number) => Response | undefined;
@@ -57,7 +61,7 @@ function core(answers: Answers = {}) {
   const fake = fakeFetch(async (url, init) => {
     const { pathname } = new URL(url);
     if ((init.method ?? "GET") !== "GET") return json(405, {});
-    if (pathname === `/schemes/${SCHEME}`) return answers.scheme ?? json(200, { schemeId: SCHEME, name: "Synth Home Dev", insurers: [1007, 1050] });
+    if (pathname === `/schemes/${SCHEME}`) return answers.scheme ?? json(200, { schemeId: SCHEME, name: "Synth Home Dev", insurers: [1007, 1050], masterAccountId: ACCOUNT, isSharedScheme: false, sharedToMasterAccountId: null });
     if (pathname === `/questionsets/scheme/${SCHEME}/published`) return answers.published ?? json(200, set);
     if (pathname === `/questionsets/scheme/${SCHEME}/saved`) return answers.saved ?? json(200, savedSet());
     if (pathname === `/riskgroups/scheme/${SCHEME}`) return answers.riskGroups ?? json(200, [{ riskGroupId: 1011, schemeId: SCHEME, name: "Buildings", defaultInsurer: 0 }]);
@@ -172,5 +176,22 @@ describe("readTargetScheme", () => {
     const read = await readTargetScheme(api, SCHEME);
     if (!read.ok) throw new Error(read.reason);
     expect(read.target.ratingNames).toBeNull();
+  });
+
+  // Review C1: the ratings list holds only the schemes of the user's master account (RatingsApi/DAL/RatingsDb.cs:92).
+  // For a scheme of another account or a shared scheme, an empty list does not mean no live rating.
+  const record = (fields: Record<string, unknown>) => json(200, { schemeId: SCHEME, name: "Synth Home Dev", insurers: [1007, 1050], ...fields });
+  it.each([
+    ["another account owns the scheme", record({ masterAccountId: 8, isSharedScheme: false }), ACCOUNT, TARGET_TEXT.otherAccount(SCHEME)],
+    ["the record has no owner account", record({}), ACCOUNT, TARGET_TEXT.otherAccount(SCHEME)],
+    ["the session has no account", record({ masterAccountId: ACCOUNT }), undefined, TARGET_TEXT.otherAccount(SCHEME)],
+    ["the scheme is shared", record({ masterAccountId: ACCOUNT, isSharedScheme: true }), ACCOUNT, TARGET_TEXT.sharedScheme(SCHEME)],
+    ["the scheme is shared to an account", record({ masterAccountId: ACCOUNT, sharedToMasterAccountId: 9 }), ACCOUNT, TARGET_TEXT.sharedScheme(SCHEME)],
+  ])("marks the ratings unread and reads no rating when %s", async (_case, scheme, accountId, reason) => {
+    const { api, fake } = core({ scheme });
+    const read = await readWith(api, SCHEME, accountId);
+    if (!read.ok) throw new Error(read.reason);
+    expect(read.target.ratings).toEqual({ ok: false, reason });
+    expect(fake.calls.some(({ url }) => new URL(url).pathname.startsWith("/ratings"))).toBe(false);
   });
 });
