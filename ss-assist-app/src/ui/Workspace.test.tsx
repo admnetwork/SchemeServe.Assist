@@ -472,6 +472,16 @@ describe("Empty proposal", () => {
     expect(screen.getByRole("button", { name: /Renew a policy/ })).toBeTruthy();
   });
 
+  it("makes the submission card active with onSubmission, and calls it on a click", () => {
+    let picked = 0;
+    render(<StartingPoints onSubmission={() => picked++} />);
+    const card = screen.getByRole("button", { name: /Quote a case from a submission/ });
+    expect(card.hasAttribute("disabled")).toBe(false);
+    expect(within(card).queryByText("Comes in a later slice")).toBeNull();
+    fireEvent.click(card);
+    expect(picked).toBe(1);
+  });
+
   it("shows the loop, the four parts and the Confirm rule", () => {
     render(<EmptyProposal />);
     expect(screen.getByRole("heading", { name: "What must happen?" })).toBeTruthy();

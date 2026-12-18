@@ -302,7 +302,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The find panel of the subject bar. The "Update rules" starting point opens it with the purpose "rules":
   // the pick then opens the scheme as usual and shows its rules view. "Open or find" opens it with the purpose "open".
   const [finding, setFinding] = useState(false);
-  const findPurpose = useRef<"open" | "rules">("open");
+  const findPurpose = useRef<"open" | "rules" | "submission">("open");
   // "Open or find", from artboard C01 and the canvas note "findpanel":
   // - With a scheme open, it shows the find panel in the proposal column, with no scheme search over it.
   // - With no scheme open, it opens the scheme search as before. The find panel shows too, for its Case id tab.
@@ -326,11 +326,26 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     findPurpose.current = "rules";
     setFinding(true);
   }
+  // The "Quote a case from a submission" starting point. With a scheme open, it opens the submission drop, as "Add a
+  // submission" in the subject bar does. With no scheme open, it opens the find panel, and the pick opens the drop.
+  function findForSubmission() {
+    if (scheme.subject) {
+      setFinding(false);
+      loop.showIngest();
+      return;
+    }
+    findPurpose.current = "submission";
+    setFinding(true);
+  }
   async function openChoice(choice: SchemeChoice) {
     const purpose = findPurpose.current;
     findPurpose.current = "open";
     const opened = await scheme.open(choice);
     if (purpose === "rules" && opened) await rules.open(opened);
+    if (purpose === "submission" && opened) {
+      setFinding(false);
+      loop.showIngest();
+    }
   }
   // The control of a refused case: open the case's scheme by the open path of the subject bar, then read its rules.
   async function openSchemeRules(schemeId: number, name: string | null) {
@@ -635,8 +650,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         scheme.clear();
       }
     : undefined;
+  // The submission card is off while a run is in progress. With no scheme open the status stays "opening", so compareOff is no guide.
+  const submissionOff = loop.busy || edit.busy || confirmer.running || view.kind === "running";
   let context = <NothingRead />;
-  let proposal = <EmptyProposal onRules={findForRules} onImport={onImport} onBuild={onBuild} />;
+  let proposal = <EmptyProposal onRules={findForRules} onSubmission={submissionOff ? undefined : findForSubmission} onImport={onImport} onBuild={onBuild} />;
   // Only the rules view and the find panel give a rail. Below 1000 their Context then collapses to the rail first.
   let contextRail: { sources: number; notRead: number } | undefined;
   if (view.kind === "running") {

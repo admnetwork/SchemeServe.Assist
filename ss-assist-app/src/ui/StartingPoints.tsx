@@ -1,5 +1,5 @@
-// The empty proposal column, from the Main artboard. Only "Update rules" is active. It opens the rules view of a scheme.
-// The other cards stay inactive until a later slice.
+// The empty proposal column, from the Main artboard. "Update rules" opens the rules view of a scheme. "Quote a case from
+// a submission" opens the submission drop of a scheme. The other cards stay inactive until a later slice.
 
 const STARTING_POINTS = [
   {
@@ -48,6 +48,7 @@ const PARTS = [
 ] as const;
 
 const RULES_TITLE = "Update rules";
+const SUBMISSION_TITLE = "Quote a case from a submission";
 
 // The import starting point, slice 7 Task 6 and artboard E07. It shows only with onImport: with no scheme open, on dev,
 // labs, and beta. It never shows on live.
@@ -65,22 +66,23 @@ const BUILD_POINT = {
   reads: "Reads the workbook in the browser",
 } as const;
 
-// onRules makes the "Update rules" card active. Without it, every card is inactive.
-// onImport adds the active "Import a scheme bundle" card. onBuild adds the active "Build from a source" card.
-type StartProps = { onRules?: () => void; onImport?: () => void; onBuild?: () => void };
+// onRules makes the "Update rules" card active. onSubmission makes the "Quote a case from a submission" card active.
+// Without them, every card is inactive. onImport adds the active "Import a scheme bundle" card. onBuild adds the active "Build from a source" card.
+type StartProps = { onRules?: () => void; onSubmission?: () => void; onImport?: () => void; onBuild?: () => void };
 
-export function StartingPoints({ onRules, onImport, onBuild }: StartProps) {
+export function StartingPoints({ onRules, onSubmission, onImport, onBuild }: StartProps) {
   return (
     <div className="starting-points">
       {STARTING_POINTS.map((point) => {
-        const active = point.title === RULES_TITLE && onRules !== undefined;
+        const onPick = point.title === RULES_TITLE ? onRules : point.title === SUBMISSION_TITLE ? onSubmission : undefined;
+        const active = onPick !== undefined;
         return (
           <button
             key={point.title}
             type="button"
             className="card starting-point"
             disabled={!active}
-            onClick={active ? onRules : undefined}
+            onClick={onPick}
           >
             <span className="starting-point__title">{point.title}</span>
             <span className="starting-point__example">{point.example}</span>
@@ -107,7 +109,7 @@ export function StartingPoints({ onRules, onImport, onBuild }: StartProps) {
   );
 }
 
-export function EmptyProposal({ onRules, onImport, onBuild }: StartProps) {
+export function EmptyProposal({ onRules, onSubmission, onImport, onBuild }: StartProps) {
   return (
     <div className="empty-proposal">
       <div>
@@ -116,7 +118,7 @@ export function EmptyProposal({ onRules, onImport, onBuild }: StartProps) {
           Say it, type it or attach it. Pick a starting point, or open a scheme or case in the subject bar.
         </p>
       </div>
-      <StartingPoints onRules={onRules} onImport={onImport} onBuild={onBuild} />
+      <StartingPoints onRules={onRules} onSubmission={onSubmission} onImport={onImport} onBuild={onBuild} />
       <div className="card loop-card">
         <h2 className="loop-card__title">Every piece of work is the same loop</h2>
         <ol className="loop-steps">

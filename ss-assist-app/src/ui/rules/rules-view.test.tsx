@@ -793,12 +793,13 @@ describe("the Update rules starting point", () => {
 
   // Slice 7 Task 6 adds "Import a scheme bundle", and slice 11 Task 7 adds "Build from a source", on dev, labs, and
   // beta, with no scheme open.
-  it("is the only active starting point, apart from the import and the build on dev", async () => {
+  it("is active with the submission card, the import and the build on dev", async () => {
     await start();
     const all = cards();
     expect(all).toHaveLength(8);
     expect(all.filter((button) => !button.hasAttribute("disabled")).map((button) => button.textContent?.slice(0, 12))).toEqual([
       "Update rules",
+      "Quote a case",
       "Import a sch",
       "Build from a",
     ]);
