@@ -182,6 +182,11 @@ describe("mappedRating", () => {
     expect(reasonsOf(rawRating(), { targetInsurers: new Set([10006]) })).toEqual([RATING_IMPORT_TEXT.insurer(10005)]);
   });
 
+  it("does not check the question names when the target names are not known before the run (slice 12 Task 5)", () => {
+    const result = mappedRating(recordOf(rawRating()), input({ targetNames: undefined }));
+    expect(result.ok).toBe(true);
+  });
+
   it("blocks a rating that refers to a question that the target set does not hold, with no case", () => {
     expect(reasonsOf(rawRating(), { targetNames: ["years", "Area", "Total"] })).toEqual([RATING_IMPORT_TEXT.missingQuestion("Basic_19501")]);
   });
