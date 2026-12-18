@@ -17,6 +17,7 @@ import {
   type TargetRatingsRead,
   type TargetScheme,
 } from "../../domain/bundle/target-scheme";
+import { parseRatingRead, type RatingBody } from "../../domain/change/rating-names";
 import { failureReason } from "../text";
 
 // The read of an existing target scheme, slice 10 Task 4. Spec: docs/specs/doing/slice-10-copy-gaps.md, Part A,
@@ -80,6 +81,50 @@ async function ratingsOf(reads: ApiClient, schemeId: number): Promise<TargetRati
     const rating = targetRatingOf(read.data, id, schemeId);
     if (!rating) return reason(undefined);
     ratings.push(rating);
+  }
+  return { ok: true, list: ratings };
+}
+
+// Slice 12 Task 10: a live rating of the target scheme, with its post body when the read parses (parseRatingRead).
+export type LiveRating = TargetRating & { body?: RatingBody };
+
+// The live ratings again, or the reason that Assist cannot use them. `account` is true when the owner check refuses the
+// scheme (ratingsAccountReason): Assist then reads no rating.
+export type LiveRatingsRead = { ok: true; list: LiveRating[] } | { ok: false; account: boolean; reason: string };
+
+// Slice 12 Task 10: the live ratings of the scheme again, immediately before a post. It is the read of Task 6, the owner
+// check included: the scheme, then the owner check, then the ratings list and each rating. A rating never changes after
+// its post (PUT and PATCH throw, RA/BLL/RatingsService.cs:197-210, spec Core fact 8), so `known` keeps each read rating
+// by its id, and Assist reads only a rating that it does not know. The list read runs each time, so a rating that Core
+// deleted is not in the result.
+export async function readLiveRatings(reads: ApiClient, schemeId: number, accountId: number | undefined, known: Map<number, LiveRating>): Promise<LiveRatingsRead> {
+  const failure = (part: string, result: Failure | undefined): LiveRatingsRead => ({ ok: false, account: false, reason: failureText(schemeId, part, result) });
+  const scheme = await getScheme(reads, schemeId);
+  if (!scheme.ok) return failure("the scheme", scheme);
+  const record = schemeRecordOf(scheme.data, schemeId);
+  if (!record) return failure("the scheme", undefined);
+  const accountReason = ratingsAccountReason(record, accountId, schemeId);
+  if (accountReason !== undefined) return { ok: false, account: true, reason: accountReason };
+  const list = await listRatingIds(reads, schemeId);
+  if (!list.ok) return failure("the ratings", list);
+  const ratings: LiveRating[] = [];
+  for (const id of list.data) {
+    const found = known.get(id);
+    if (found) {
+      ratings.push(found);
+      continue;
+    }
+    const read = await getRating(reads, id);
+    if (!read.ok) {
+      if (read.kind === "http" && read.status === 404) continue;
+      return failure("the ratings", read);
+    }
+    const rating = targetRatingOf(read.data, id, schemeId);
+    if (!rating) return failure("the ratings", undefined);
+    const body = parseRatingRead(read.data)?.body;
+    const live: LiveRating = body ? { ...rating, body } : rating;
+    known.set(id, live);
+    ratings.push(live);
   }
   return { ok: true, list: ratings };
 }

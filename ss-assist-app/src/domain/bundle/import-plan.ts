@@ -1216,6 +1216,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           },
           ...ratingTargets(existing ? { existing: existing.read ? targetScheme : undefined } : later ? { later: schemeInsurers } : { insurers: targetIds }),
           questionNames: questionTargets,
+          // Slice 12 Task 10: the post rule does not count a rating that the person left out.
+          leftOut: (sourceId) => left.has(planUnitKey({ kind: "rating", sourceId })),
         })
       : undefined;
   // Slice 12 Task 6: a rating whose target group Assist could not read gets a warning on the ratings step. It does not

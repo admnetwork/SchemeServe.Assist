@@ -139,13 +139,12 @@ describe("mappedRating", () => {
 
   // Slice 12 Task 10: a line break blocks only the rating file, not the post. csvReasons gives the reason to the file
   // builder (rating-csv.ts).
-  it("does not block a line break in a name or in a parameter, and csvReasons gives it for the rating file", () => {
+  it("does not block a line break in a name or in a parameter", () => {
     const inName = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer\n", "Years", "3", 0)], actions: [] }] }] });
     const inParameter = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Years\r", "3", 0)], actions: [] }] }] });
+    // Each is blocked for another reason: an unknown name, and a question name that the target set does not hold.
     expect(reasonsOf(inName)).not.toContain(RATING_IMPORT_TEXT.lineBreak);
-    const result = mappedRating(recordOf(inParameter), input());
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(csvReasons(result.body)).toEqual([RATING_IMPORT_TEXT.lineBreak]);
+    expect(reasonsOf(inParameter)).toEqual([RATING_IMPORT_TEXT.missingQuestion("Years\r")]);
   });
 
   it("blocks a rating with an id that has no target", () => {

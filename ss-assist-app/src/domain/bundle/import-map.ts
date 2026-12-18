@@ -38,6 +38,10 @@ export type DoneBatch = { file: string; sha256: string };
 // scheme, with that scheme. A question name is scheme configuration, not case or client data (question-name-choices.ts).
 export type SavedQuestionName = { schemeId: number; name: string; target: string };
 
+// Slice 12 Task 10: a rating that the import posted: the source rating id of the bundle and the id of the new rating on
+// the target. A run again skips a rating that the map holds.
+export type PostedRating = { sourceId: SourceId; targetId: number };
+
 // `batches` is optional, so that a map of version 1 from before Task 12 still loads. `questionNames` is optional for the
 // same reason (slice 10 Task 16). The format stays version 1.
 // `total` is the number of batch files in the manifest of the bundle (slice 2a Task 16). It is optional, so that a map
@@ -50,6 +54,8 @@ export type ImportMap = {
   batches?: DoneBatch[];
   total?: number;
   questionNames?: SavedQuestionName[];
+  // Slice 12 Task 10: optional for the same reason.
+  postedRatings?: PostedRating[];
 };
 
 // The part of Storage that the map uses. Each call can throw, for example in a private window.
@@ -93,6 +99,23 @@ export function addDoneBatch(map: ImportMap, batch: DoneBatch): ImportMap {
   return { ...map, batches: [...(map.batches ?? []), { file: batch.file, sha256: batch.sha256 }] };
 }
 
+// The id of the new rating that the import posted for the source rating, or undefined. A number and the same digits as
+// text are the same id here.
+export function postedRatingOf(map: ImportMap, sourceId: SourceId): number | undefined {
+  return (map.postedRatings ?? []).find((posted) => String(posted.sourceId) === String(sourceId))?.targetId;
+}
+
+// The map with the posted rating added. The same rating again gives the same map. Another id for a source rating that
+// the map has throws, because the map never moves an item to another target.
+export function addPostedRating(map: ImportMap, posted: PostedRating): ImportMap {
+  const found = postedRatingOf(map, posted.sourceId);
+  if (found !== undefined) {
+    if (found !== posted.targetId) throw new Error(`The import map already names another rating for rating ${String(posted.sourceId)}.`);
+    return map;
+  }
+  return { ...map, postedRatings: [...(map.postedRatings ?? []), { sourceId: posted.sourceId, targetId: posted.targetId }] };
+}
+
 // True when the map records the batch as done, with the same file name and the same hash.
 export function isBatchDone(map: ImportMap, batch: DoneBatch): boolean {
   return (map.batches ?? []).some((item) => item.file === batch.file && item.sha256 === batch.sha256);
@@ -108,6 +131,7 @@ export function mergeImportMaps(stored: ImportMap, loaded: ImportMap): ImportMap
   try {
     for (const entry of loaded.entries) map = addEntry(map, entry);
     for (const batch of loaded.batches ?? []) map = addDoneBatch(map, batch);
+    for (const posted of loaded.postedRatings ?? []) map = addPostedRating(map, posted);
   } catch {
     return undefined;
   }
@@ -190,6 +214,20 @@ function toQuestionNames(value: unknown): SavedQuestionName[] | undefined {
   return list;
 }
 
+function toPostedRatings(value: unknown): PostedRating[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const list: PostedRating[] = [];
+  for (const item of value) {
+    if (!isObject(item) || !hasOnly(item, ["sourceId", "targetId"])) return undefined;
+    const { sourceId, targetId } = item;
+    if (!(typeof sourceId === "number" && Number.isSafeInteger(sourceId)) && !(isText(sourceId) && sourceId !== "")) return undefined;
+    if (typeof targetId !== "number" || !Number.isInteger(targetId) || targetId < 1 || targetId > MAX_ID) return undefined;
+    if (list.some((posted) => String(posted.sourceId) === String(sourceId))) return undefined;
+    list.push({ sourceId, targetId });
+  }
+  return list;
+}
+
 function isText(value: unknown): value is string {
   return typeof value === "string" && value.length <= MAX_TEXT;
 }
@@ -219,13 +257,15 @@ export function parseImportMap(text: string): ImportMap | undefined {
   } catch {
     return undefined;
   }
-  if (!isObject(value) || !hasOnly(value, ["format", "bundleId", "environment", "entries"], ["batches", "total", "questionNames"])) return undefined;
+  if (!isObject(value) || !hasOnly(value, ["format", "bundleId", "environment", "entries"], ["batches", "total", "questionNames", "postedRatings"])) return undefined;
   const { format, bundleId, environment, entries, total } = value;
   if (total !== undefined && !(typeof total === "number" && Number.isInteger(total) && total >= 1 && total <= MAX_ID)) return undefined;
   const batches = value.batches === undefined ? undefined : toBatches(value.batches);
   if (value.batches !== undefined && !batches) return undefined;
   const questionNames = value.questionNames === undefined ? undefined : toQuestionNames(value.questionNames);
   if (value.questionNames !== undefined && !questionNames) return undefined;
+  const postedRatings = value.postedRatings === undefined ? undefined : toPostedRatings(value.postedRatings);
+  if (value.postedRatings !== undefined && !postedRatings) return undefined;
   if (!isObject(format) || format.name !== IMPORT_MAP_FORMAT.name || format.version !== IMPORT_MAP_FORMAT.version) return undefined;
   if (!isText(bundleId) || bundleId === "" || !isEnvironmentName(environment) || !Array.isArray(entries)) return undefined;
   const list: ImportMapEntry[] = [];
@@ -236,7 +276,7 @@ export function parseImportMap(text: string): ImportMap | undefined {
     keys.add(entry.key);
     list.push(entry);
   }
-  return { format: IMPORT_MAP_FORMAT, bundleId, environment, entries: list, ...(batches ? { batches } : {}), ...(total !== undefined ? { total } : {}), ...(questionNames ? { questionNames } : {}) };
+  return { format: IMPORT_MAP_FORMAT, bundleId, environment, entries: list, ...(batches ? { batches } : {}), ...(total !== undefined ? { total } : {}), ...(questionNames ? { questionNames } : {}), ...(postedRatings ? { postedRatings } : {}) };
 }
 
 // An import of the open scheme that did not finish (slice 2a Task 16): its bundle, its done batches, and its total.

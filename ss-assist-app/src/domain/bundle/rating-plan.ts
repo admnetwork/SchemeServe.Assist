@@ -30,6 +30,8 @@ import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 // - new: the import creates the scheme, the insurer, or the risk group, so the group has no live rating before the run.
 // - unread: Assist could not read the live ratings, or an id of the group has no target. The reason says why. A post
 //   must not use an unread group as a group with no live rating.
+//
+// Slice 12 Task 10: `post` gives the First Premium post rule of each rating (firstPremiumPost).
 
 // The target of an id: the target id, the label of the item that the import creates, or no target.
 export type RatingTarget = { id: number } | { pending: string } | { missing: true };
@@ -37,6 +39,10 @@ export type RatingTarget = { id: number } | { pending: string } | { missing: tru
 export type TargetGroupRatings = { state: "read"; live: TargetRating[]; replaces?: TargetRating } | { state: "new" } | { state: "unread"; reason: string };
 
 export type RatingMapping = { state: "mapped"; body: RatingBody } | { state: "pending"; waitsFor: string[] } | { state: "blocked"; reasons: string[] };
+
+// Slice 12 Task 10: true when the import posts the rating (firstPremiumPost), else the reason that it goes in the rating
+// files.
+export type RatingPost = { post: true } | { post: false; reason: string };
 
 export type PlannedRating = {
   // The unit key of the plan (planUnitKey) and the label of the unit.
@@ -59,6 +65,8 @@ export type PlannedRating = {
   mapping: RatingMapping;
   // Slice 12 Task 6: the live ratings of the target group.
   target: TargetGroupRatings;
+  // Slice 12 Task 10: the First Premium post rule.
+  post: RatingPost;
 };
 
 export type RatingPlanInput = {
@@ -80,6 +88,9 @@ export type RatingPlanInput = {
   // Slice 12 Task 6: the live ratings of the target scheme, or the reason that the plan does not know them.
   targetRatings: { live: readonly TargetRating[] } | { unread: string };
   questionNames: QuestionTargets;
+  // Slice 12 Task 10: true for a rating of the bundle that the person left out. The post rule counts the First Premium
+  // ratings of a group in each batch of the bundle, from the manifest, apart from these.
+  leftOut?: (sourceId: SourceId) => boolean;
 };
 
 // Fixed text from code: what a pending rating waits for, apart from the items that the import creates.
@@ -94,6 +105,58 @@ export const RATING_PLAN_TEXT = {
   unreadNote: (reason: string) =>
     `${reason} So Assist cannot tell which live rating a post would replace. Assist must read the live ratings again before it posts a rating.`,
 } as const;
+
+// Slice 12 Task 10: why the import does not post a rating. Fixed text from code, with an id and a record type of a read.
+export const RATING_POST_RULE_TEXT = {
+  recordType: (recordType: string) =>
+    `Until Core request R21 is fixed, Assist posts only a First Premium rating. This rating is ${recordType === "" ? "of no record type" : recordType}, so it goes in the rating files.`,
+  blocked: "The rating is blocked, so Assist does not post it.",
+  noEntry: "The manifest of the bundle does not list this rating, so Assist does not post it. It goes in the rating files.",
+  twoInGroup: (count: number) =>
+    `The import has ${count} First Premium ratings for this insurer and risk group. A post deletes the newest live rating of the group, so Assist posts none of them. They go in the rating files.`,
+  unread: "Assist did not read the live ratings of this group, so it does not post the rating. It goes in the rating files.",
+  newestOther: (id: number, recordType: string) =>
+    `The newest live rating of this group is rating ${id} (${recordType}). A post would delete it, so Assist does not post this rating. It goes in the rating files.`,
+} as const;
+
+// Core reads the record type as the name of its enum, such as FirstPremium. The name attribute of the enum value is
+// First Premium (RA/Models/RatingScheme.cs:12-18). Both name the First Premium record type.
+export function isFirstPremium(recordType: string): boolean {
+  return recordType.replace(/\s/g, "").toLowerCase() === "firstpremium";
+}
+
+// Slice 12 Task 10: the First Premium post rule (spec, "Part A, The post"). Until R21 is on the target, Core's post
+// deletes the newest live rating of the same scheme, insurer, and risk group, of any record type (RA/BLL/
+// RatingsService.cs:35, :55-58, RA/DAL/RatingsDb.cs:340-345). So the import posts a rating only when each of these holds:
+// - it is a First Premium rating, and it is not blocked.
+// - it is the only First Premium rating of its target group in the plan, and of its source group in the manifest. The
+//   manifest gives the ratings of the batches that the person did not load too.
+// - its target group is new, or Assist read the group and it has no live rating, or its newest live rating is a First
+//   Premium rating. An unread group never gets a post.
+// The step reads the live ratings of the group again before each post (rating-post-step.ts).
+function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly Omit<PlannedRating, "post">[], input: RatingPlanInput): RatingPost {
+  if (!isFirstPremium(rating.recordType)) return { post: false, reason: RATING_POST_RULE_TEXT.recordType(rating.recordType) };
+  if (rating.mapping.state === "blocked") return { post: false, reason: RATING_POST_RULE_TEXT.blocked };
+  const inPlan = planned.filter((other) => other.group === rating.group && isFirstPremium(other.recordType)).length;
+  const own = input.entries.find((entry) => String(entry.sourceId) === String(rating.sourceId));
+  // checkBundle makes sure that each rating unit has a manifest entry. Without one, the rule fails closed.
+  if (!own) return { post: false, reason: RATING_POST_RULE_TEXT.noEntry };
+  const inBundle = input.entries.filter(
+    (entry) =>
+      String(entry.insurerId) === String(own.insurerId) &&
+      String(entry.riskGroupId) === String(own.riskGroupId) &&
+      isFirstPremium(entry.recordType) &&
+      !(input.leftOut?.(entry.sourceId) ?? false),
+  ).length;
+  const count = Math.max(inPlan, inBundle);
+  if (count !== 1) return { post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(count) };
+  const { target } = rating;
+  if (target.state === "unread") return { post: false, reason: RATING_POST_RULE_TEXT.unread };
+  if (target.state === "read" && target.replaces && !isFirstPremium(target.replaces.recordType)) {
+    return { post: false, reason: RATING_POST_RULE_TEXT.newestOther(target.replaces.id, target.replaces.recordType) };
+  }
+  return { post: true };
+}
 
 // Publish makes these rates for each risk group id (spec, Core fact 18). The post accepts them as a question reference.
 const RATE_PREFIXES = ["Basic", "Net", "Commission", "CommissionFromInsurer"] as const;
@@ -242,5 +305,6 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
   });
   const sizes = new Map<string, number>();
   for (const { group } of planned) sizes.set(group, (sizes.get(group) ?? 0) + 1);
-  return planned.map((rating) => ({ ...rating, groupSize: sizes.get(rating.group) ?? 1 }));
+  const sized = planned.map((rating) => ({ ...rating, groupSize: sizes.get(rating.group) ?? 1 }));
+  return sized.map((rating) => ({ ...rating, post: firstPremiumPost(rating, sized, input) }));
 }

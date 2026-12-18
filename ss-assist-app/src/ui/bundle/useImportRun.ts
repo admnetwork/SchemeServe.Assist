@@ -240,6 +240,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
             onRatingFiles: setRatingFiles,
             // Core shows the scheme settings to AdmSuperUsers only (Task 10a). The claim decides a message, never access.
             settingsReadable: isAdmSuperUser(session.identity.accessGroup),
+            // Slice 12 Task 10: the post reads the live ratings only of a scheme of this account.
+            accountId: session.identity.accountId,
             ...(only ? { only } : {}),
             writeGapMs: pauseMs,
             lastWrite: lastWrite.current,

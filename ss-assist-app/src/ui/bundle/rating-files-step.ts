@@ -1,7 +1,7 @@
 import type { RatingBody } from "../../domain/change/rating-names";
 import type { QuestionTargets } from "../../domain/bundle/question-map";
 import { ratingCsv, ratingFileList, ratingFileListCsv } from "../../domain/bundle/rating-csv";
-import { planRatings, type RatingMapping } from "../../domain/bundle/rating-plan";
+import { planRatings, type PlannedRating, type RatingMapping } from "../../domain/bundle/rating-plan";
 import type { Resolve } from "../../domain/bundle/remap";
 import { setNamesOf } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, ManifestRating } from "../../domain/bundle/types";
@@ -12,7 +12,7 @@ import { plural } from "../text";
 // The rating files of the ratings step, slice 12 Task 9. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 9. Spec:
 // docs/specs/doing/slice-12-ratings.md, "Part A, Interim: mapped CSV files", steps 1 to 6.
 //
-// The ratings step makes no write. It runs after Publish, so the import map has the target id of each scheme, insurer,
+// The files make no write. The ratings step runs after Publish, so the import map has the target id of each scheme, insurer,
 // and risk group that the import creates. In existing mode, the map has the matched risk groups of the target set.
 // ratingFilesOf maps each kept rating again with the import map (planRatings), against the insurers of the target
 // scheme and the names of its saved set. Each mapped rating that the file builder accepts gets one CSV file. One zip
@@ -23,7 +23,8 @@ import { plural } from "../text";
 // failed read fails the step. A rating whose state differs from the proposal gets a note (review O3). A pending rating
 // that is mapped in the run gets no note, because that is the normal path of a new scheme.
 // The saved set goes through the parser of Core's contract (setNamesOf). A set that does not parse fails the step.
-// Task 10 adds the First Premium post. A rating that Assist posts then gets no file.
+// Slice 12 Task 10: the step posts the First Premium ratings first (rating-post-step.ts). A rating that is on the target
+// from a post gets no file and no note here. ratingsAtRun gives the plan of the run to both parts.
 
 export type RatingFiles = { name: string; bytes: Uint8Array; files: number };
 
@@ -45,13 +46,15 @@ export type RatingFilesInput = {
   insurerName: (id: number) => string | undefined;
   // The state of each rating in the proposal, by unit key (plan.ratings). Review O3.
   proposed?: ReadonlyMap<string, RatingMapping["state"]>;
+  // Slice 12 Task 10: the unit key of each rating that is on the target from a post.
+  posted?: ReadonlySet<string>;
 };
 
 // Fixed text from code. Labels, names, and reasons come from the plan and the checks.
 export const RATING_FILES_TEXT = {
   done: (files: number, environment: string) =>
-    `Assist built ${plural(files, "rating file", "rating files")} and made no write. Download the files and the list of files below. Upload each file in the admin site of ${environment}. The ratings screen of an insurer has one upload for each record type and risk group. The list gives the insurer, the risk group, the record type, and the effective dates of each file.`,
-  noFiles: "Assist built no rating file and made no write.",
+    `Assist built ${plural(files, "rating file", "rating files")}. Download the files and the list of files below. Upload each file in the admin site of ${environment} only after the import ends. The ratings screen of an insurer has one upload for each record type and risk group. The list gives the insurer, the risk group, the record type, and the effective dates of each file.`,
+  noFiles: "Assist built no rating file.",
   pending: (label: string, waitsFor: readonly string[]) => `${label} has no file, because it is pending. It waits for: ${waitsFor.join(", ")}.`,
   blocked: (label: string, reasons: readonly string[]) => `${label} has no file, because it is blocked. ${reasons.join(" ")}`,
   refused: (label: string, reasons: readonly string[]) => `${label} has no file, because a rating file cannot hold it. ${reasons.join(" ")}`,
@@ -65,11 +68,11 @@ export const RATING_FILES_TEXT = {
   zipName: (environment: string, schemeId: number) => `rating-files-${environment}-scheme-${schemeId}.zip`,
 } as const;
 
-// The outcome of the ratings step, and the zip when at least one rating gets a file.
-export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; files?: RatingFiles } {
+// The kept ratings of the step, mapped with the import map, or undefined when the saved set does not parse.
+export function ratingsAtRun(input: RatingFilesInput): PlannedRating[] | undefined {
   const set = setNamesOf(input.set);
-  if (!set) return { outcome: { state: "failed", message: RATING_FILES_TEXT.setUnreadable } };
-  const planned = planRatings({
+  if (!set) return undefined;
+  return planRatings({
     records: input.ratings,
     entries: input.entries,
     resolve: input.resolve,
@@ -81,10 +84,18 @@ export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; 
     targetRatings: { live: [] },
     questionNames: input.questionNames,
   });
+}
+
+// The outcome of the rating files, and the zip when at least one rating gets a file.
+export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; files?: RatingFiles } {
+  const set = setNamesOf(input.set);
+  const planned = set ? ratingsAtRun(input) : undefined;
+  if (!set || !planned) return { outcome: { state: "failed", message: RATING_FILES_TEXT.setUnreadable } };
   const built: { body: RatingBody; csv: string }[] = [];
   const notes: string[] = [];
   const changes: string[] = [];
   for (const { key, label, mapping } of planned) {
+    if (input.posted?.has(key)) continue;
     let state: string = mapping.state;
     if (mapping.state === "pending") notes.push(RATING_FILES_TEXT.pending(label, mapping.waitsFor));
     else if (mapping.state === "blocked") notes.push(RATING_FILES_TEXT.blocked(label, mapping.reasons));

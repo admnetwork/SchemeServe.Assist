@@ -19,6 +19,8 @@ import type { BundleRecord, IdKind, SourceId } from "./types";
 //    - The risk group of another scheme (RA/BLL/RatingsService.cs:74-80) is not checked here. The import map gives a
 //      risk group of the target scheme.
 //    - a question name that the post checks and that the target set does not hold after the import. See Core fact 7.
+// csvReasons gives the limits of a rating file. Slice 12 Task 10: they do not block the mapped rating, because a post can
+// send each of them. The file builder (rating-csv.ts) refuses the file of such a rating:
 //    - a header parameter that holds ":". The engine's reader keeps only the part after the first ":" up to the next ":"
 //      (rating-lookups.ts, ratingCsvItems). So a rating file cannot hold the parameter (Core fact 13).
 //    - an item name that holds ":". The reader takes the name from the part before the first ":" of the header, so a
@@ -108,7 +110,6 @@ export function mappedRating(record: BundleRecord, input: MappedRatingInput): Ma
     ...(body.insurerId === 0 ? [RATING_IMPORT_TEXT.noInsurer] : input.targetInsurers.has(body.insurerId) ? [] : [RATING_IMPORT_TEXT.insurer(body.insurerId)]),
     // The risk group of another scheme is not checked here: the import map gives a risk group of the target scheme.
     ...missingQuestions(body, input.targetNames),
-    ...csvReasons(body),
   ];
   return reasons.length > 0 ? { ok: false, reasons: [...new Set(reasons)] } : { ok: true, body };
 }

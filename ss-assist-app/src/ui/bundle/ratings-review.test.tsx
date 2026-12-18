@@ -36,7 +36,7 @@ function makeRating(id: number, fields: Partial<PlannedRating> = {}): PlannedRat
     expired: false,
     group: JSON.stringify(["1501", String(7 + OFFSET), "0"]),
     groupSize: 1,
-    mapping: { state: "mapped", body: {} as RatingBody },
+    mapping: { state: "mapped", body: { schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium", tables: [] } },
     target: { state: "read", live: [] },
     post: { post: true },
     ...fields,
@@ -303,9 +303,12 @@ describe("A left-out rating in the kept edits of an import", () => {
     const { [key(6202)]: _left, ...afterUnits } = after.unitSteps;
     const { [key(6202)]: _kept, ...beforeUnits } = before.unitSteps;
     expect(afterUnits).toEqual(beforeUnits);
-    // The kept rating changes only its group size: its group lost one rating.
-    const kept = (built: ImportPlan) => ({ ...built.ratings?.find(({ key: ratingKey }) => ratingKey === key(6201)), groupSize: 0 });
+    // The kept rating changes only its group size and its post rule: its group lost one rating. Slice 12 Task 10: with
+    // the other First Premium rating of its group left out, the rule posts it.
+    const kept = (built: ImportPlan) => ({ ...built.ratings?.find(({ key: ratingKey }) => ratingKey === key(6201)), groupSize: 0, post: undefined });
     expect(kept(after)).toEqual(kept(before));
+    expect(before.ratings?.find(({ key: ratingKey }) => ratingKey === key(6201))?.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) });
+    expect(after.ratings?.find(({ key: ratingKey }) => ratingKey === key(6201))?.post).toEqual({ post: true });
   });
 
   it("keeps the plan of the domain test in step with the panel: the expired rating is left out by you", () => {

@@ -29,7 +29,7 @@ import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "../../domain/bundle/template-type";
 import { bundleRiskGroupIds, mapTemplateFile, templateIdNotes } from "../../domain/bundle/template-ids";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
-import { addDoneBatch, addEntry, entryOf, withTotal, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
+import { addDoneBatch, addEntry, addPostedRating, entryOf, postedRatingOf, withTotal, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
@@ -46,7 +46,8 @@ import { leftOutSettingNote } from "../../domain/bundle/settings-access";
 import type { ReadBackRow, StepState } from "../../domain/proposal";
 import type { StepFn, StepOutcome } from "../useConfirm";
 import { failureText, notSent } from "../step-failure";
-import { RATING_FILES_TEXT, ratingFilesOf, type RatingFiles } from "./rating-files-step";
+import { RATING_FILES_TEXT, ratingFilesOf, ratingsAtRun, type RatingFiles, type RatingFilesInput } from "./rating-files-step";
+import { RATING_POST_TEXT, runRatingPosts } from "./rating-post-step";
 
 // The import steps for insurers, the scheme, lookups, and endorsements, slice 7 Task 10, and for templates, Task 14.
 // Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 10 and 14, "Id switching, for every task", and
@@ -219,6 +220,9 @@ export type ImportRunInput = {
   // Slice 12 Task 9: called with the zip of the rating files when the ratings step builds at least one file. The caller
   // keeps it in memory for the download.
   onRatingFiles?: (files: RatingFiles) => void;
+  // Slice 12 Task 10: the MasterAccountId claim of the session. The post reads the live ratings only of a scheme of this
+  // account. Undefined fails closed: the step posts no rating.
+  accountId?: number;
 };
 
 export type ImportRuns = { ok: true; runs: StepFn[]; map: () => ImportMap } | { ok: false; reason: string };
@@ -1501,11 +1505,14 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     });
   };
 
-  // Slice 12 Task 9: the rating files (rating-files-step.ts). The step makes no write. It reads the insurers and the saved
-  // set of the target scheme, then maps each kept rating of its batch with the import map. Task 10 adds the post.
+  // Slice 12 Task 9: the rating files (rating-files-step.ts). The step reads the insurers and the saved set of the target
+  // scheme, then maps each kept rating of its batch with the import map. Slice 12 Task 10: first it posts each First
+  // Premium rating that the rule allows (rating-post-step.ts). Only then does it give the files of the other ratings. On
+  // live it sends nothing.
   const ratingsStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     if (only) return { state: "done", message: STEP_TEXT.onlyOther };
+    if (plan.environment === "live") return { state: "failed", message: RATING_POST_TEXT.live };
     const scheme = entryOf(map, schemeKey);
     if (!scheme) return { state: "failed", message: RATING_FILES_TEXT.noScheme };
     const list = stepRecords(step, "rating");
@@ -1516,7 +1523,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     if (!set.ok) return { state: "failed", message: `${RATING_FILES_TEXT.setUnreadable} ${failureText(set.kind, "status" in set ? set.status : undefined)}` };
     const labels = new Map((plan.ratings ?? []).map(({ key, label }) => [key, label]));
     const inBatch = new Set(manifest.units.filter((unit) => unit.batch === step.batch && unit.kind === "rating").map((unit) => planUnitKey(unit)));
-    const built = ratingFilesOf({
+    const filesInput: RatingFilesInput = {
       ratings: list.map((record) => {
         const key = planUnitKey(record.unit);
         return { key, label: labels.get(key) ?? `Rating ${String(record.unit.sourceId)}`, record };
@@ -1532,10 +1539,30 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       proposed: new Map((plan.ratings ?? []).map(({ key, mapping }) => [key, mapping.state])),
       // The name on the target: from the mapping review for a matched insurer, else from the import map.
       insurerName: (id) => input.target.insurers.find((item) => item.id === id)?.name ?? map.entries.find((entry) => entry.idKind === "insurer" && entry.targetId === id)?.name,
+    };
+    const planned = ratingsAtRun(filesInput);
+    if (!planned) return { state: "failed", message: RATING_FILES_TEXT.setUnreadable };
+    const posts = await runRatingPosts({
+      writes,
+      reads,
+      schemeId: scheme.targetId,
+      accountId: input.accountId,
+      planned,
+      proposed: plan.ratings ?? [],
+      postedId: (sourceId) => postedRatingOf(map, sourceId),
+      record: (sourceId, targetId) => {
+        map = addPostedRating(map, { sourceId, targetId });
+        return onMap(map) !== false;
+      },
+      write,
+      progress: (done, total) => progress(step, done, total),
     });
+    const check = posts.rows.length === 0 ? {} : { readBack: posts.rows, check: posts.rows.every(({ matches }) => matches) ? ("matches" as const) : ("differs" as const) };
+    if (posts.stopped) return { state: posts.state, message: posts.lines.join(" "), ...check };
+    const built = ratingFilesOf({ ...filesInput, posted: posts.posted });
     progress(step, list.length, list.length);
     if (built.files) input.onRatingFiles?.(built.files);
-    return built.outcome;
+    return { state: posts.state === "done" ? built.outcome.state : posts.state, message: [...posts.lines, built.outcome.message].filter(Boolean).join(" "), ...check };
   };
 
   const laterTask = async (): Promise<StepOutcome> => ({ state: "not run", message: STEP_TEXT.laterTask });
@@ -1629,8 +1656,8 @@ function doneBatchWatch(plan: ImportPlan, manifest: Manifest, records: readonly 
       return step ? [step] : [];
     });
     if (own.some(({ included }) => !included)) continue;
-    // Slice 12 Task 9, review R1: the ratings step makes no write, so no later run could build the rating files of a
-    // done batch again. A batch with ratings is never done. Task 10 records each posted rating in the map.
+    // Slice 12 Task 9, review R1: no later run could build the rating files of a done batch again. A batch with ratings
+    // is never done. Slice 12 Task 10: the map records each posted rating, so a run again does not post it twice.
     if (own.some(({ kind }) => kind === "ratings")) continue;
     if (publish && own.some(({ kind }) => kind === "question-set")) own.push(publish);
     const needs = new Set<number>();

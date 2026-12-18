@@ -1,0 +1,218 @@
+import { NOT_SENT_FAILURES, type ApiClient } from "../../client/api";
+import { createRating, getRating, listRatingIds } from "../../client/ratings";
+import type { CreateResult } from "../../client/write-issues";
+import { isFirstPremium, RATING_POST_RULE_TEXT, type PlannedRating } from "../../domain/bundle/rating-plan";
+import type { TargetRating } from "../../domain/bundle/target-scheme";
+import type { SourceId } from "../../domain/bundle/types";
+import { parseRatingRead, sameRatingContent, type RatingBody } from "../../domain/change/rating-names";
+import type { ReadBackRow, StepState } from "../../domain/proposal";
+import { readLiveRatings, type LiveRating } from "./target-read";
+
+// The First Premium post of the ratings step, slice 12 Task 10. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 10.
+// Spec: docs/specs/doing/slice-12-ratings.md, "Part A, The post". RA is SchemeServe.RatingsApi.
+//
+// Until R21 is on the target, Core's post deletes the newest live rating of the same scheme, insurer, and risk group, of
+// any record type, after its commit (RA/BLL/RatingsService.cs:35, :46, :55-58, RA/DAL/RatingsDb.cs:340-345). The plan
+// gives the post rule of each rating (firstPremiumPost in rating-plan.ts). The person saw it in the proposal, and the
+// step runs only after the person's Confirm. For each rating of the step, in plan order and one at a time:
+// 1. A rating that the import map holds as posted is skipped. A run again never posts it twice.
+// 2. A rating that the rule of the proposal does not post, or that the run does not map, is not posted. It goes in the
+//    rating files.
+// 3. Assist reads the live ratings of the scheme again, with the owner check of Task 6 (readLiveRatings). The live
+//    ratings of the target group must be the ratings of the proposal, and the newest must be a First Premium rating.
+//    Else Assist does not post the rating, and it goes in the rating files with the reason. So a run again after a
+//    manual upload posts nothing that would delete the upload. One exception: when the newest live rating is a First
+//    Premium rating with the same content, an earlier post with an unknown outcome wrote it. The map records it.
+// 4. Assist posts the mapped body with the person's own token (createRating), records the new id in the import map at
+//    once, then reads the new rating back and compares it with sameRatingContent.
+// 5. A failed post, a failed read, or a difference stops the step. No later rating is posted, and no file is given.
+//    A run again continues from that rating.
+// After the last rating, Assist reads the ratings list again and names each posted rating that is not live.
+
+// Fixed text from code. Labels come from the plan, ids and record types from SchemeServe reads.
+export const RATING_POST_TEXT = {
+  live: "Live is read-only. Assist posted no rating and built no rating file.",
+  posted: (label: string, id: number) => `Assist posted ${label} as rating ${id}. It reads back with the same content.`,
+  already: (label: string, id: number) => `${label} is rating ${id} on the target from an earlier run, so Assist did not post it again.`,
+  found: (label: string, id: number) =>
+    `${label}: the newest live rating of its group, rating ${id}, has the same content. An earlier post wrote it, so Assist did not post the rating again. Assist added rating ${id} to the import map.`,
+  notPosted: (label: string, reason: string) => `${label} goes in the rating files. ${reason}`,
+  groupChanged: (label: string, live: readonly TargetRating[]) =>
+    `${label} goes in the rating files. The live ratings of its insurer and risk group changed after the proposal. They are now: ${
+      live.length === 0 ? "no rating" : live.map(({ id, recordType }) => `rating ${id} (${recordType})`).join(", ")
+    }. A post could delete one of them, so Assist did not post the rating.`,
+  notInProposal: "The proposal does not hold this rating, so Assist does not post it.",
+  readFailed: (label: string, reason: string) => `Assist could not read the live ratings again before the post of ${label}, so it did not post the rating. ${reason}`,
+  refused: (label: string) => `SchemeServe refused ${label}. Assist did not post it.`,
+  notSent: (label: string) => `Assist did not send ${label}, because this session cannot write now.`,
+  unknown: (label: string) => `Assist did not get a clear answer from SchemeServe for ${label}. SchemeServe may have written it.`,
+  mapNotSaved: (label: string, id: number) =>
+    `Assist posted ${label} as rating ${id}, but the browser did not save the import map. Download the import map before you run the import again.`,
+  readBackFailed: (label: string, id: number) => `Assist posted ${label} as rating ${id}, but it could not read rating ${id} back. Check the rating in SchemeServe.`,
+  differs: (label: string, id: number) => `SchemeServe wrote ${label} as rating ${id}, but it does not read back with the same content.`,
+  stopped:
+    "Assist posted no later rating and built no rating file. Run the import again to continue from this rating. A run again reads the live ratings of each group before it posts a rating.",
+  notLive: (label: string, id: number) => `${label} (rating ${id}) is not live after the last post. SchemeServe may have deleted it. Check the ratings of the scheme in SchemeServe.`,
+  listFailed: "Assist could not read the ratings list again after the last post, so it cannot tell if each posted rating is still live.",
+} as const;
+
+export type RatingPostInput = {
+  writes: ApiClient;
+  reads: ApiClient;
+  schemeId: number;
+  // The MasterAccountId claim of the session. Undefined fails closed: no post.
+  accountId: number | undefined;
+  // The kept ratings of the step at run time (planRatings with the import map), in plan order.
+  planned: readonly PlannedRating[];
+  // The ratings of the proposal, with the post rule and the live ratings that the person saw.
+  proposed: readonly PlannedRating[];
+  // The id of the new rating that an earlier run posted, from the import map.
+  postedId: (sourceId: SourceId) => number | undefined;
+  // Records the new rating in the import map. False when the browser did not save the map.
+  record: (sourceId: SourceId, id: number) => boolean;
+  // Sends one write, with the wait between writes of the import.
+  write: <T>(send: () => Promise<T>) => Promise<T>;
+  progress?: (done: number, total: number) => void;
+};
+
+// The result of the posts. A stop gives no files. Else `posted` holds the unit key of each rating that is on the target
+// from a post of this run or of an earlier run, so that it gets no file.
+export type RatingPostResult =
+  | { stopped: false; state: StepState; posted: ReadonlySet<string>; lines: string[]; rows: ReadBackRow[] }
+  | { stopped: true; state: StepState; lines: string[]; rows: ReadBackRow[] };
+
+type Candidate = { rating: PlannedRating; body: RatingBody; expected: readonly number[] };
+
+// The facts of a rating for the read-back table. The table shows no item of a rating.
+function ratingShape(body: RatingBody): Record<string, unknown> {
+  return {
+    insurerId: body.insurerId,
+    riskGroupId: body.riskGroupId,
+    recordType: body.recordType,
+    effectiveFromDate: body.effectiveFromDate ?? null,
+    effectiveToDate: body.effectiveToDate ?? null,
+    tables: body.tables.length,
+    rows: body.tables.reduce((sum, table) => sum + table.rows.length, 0),
+  };
+}
+
+function sameIds(a: readonly number[], b: readonly number[]): boolean {
+  const left = [...a].sort((x, y) => x - y);
+  const right = [...b].sort((x, y) => x - y);
+  return left.length === right.length && left.every((id, at) => id === right[at]);
+}
+
+export async function runRatingPosts(input: RatingPostInput): Promise<RatingPostResult> {
+  const proposed = new Map(input.proposed.map((rating) => [rating.key, rating]));
+  const lines: string[] = [];
+  const rows: ReadBackRow[] = [];
+  const posted = new Map<string, { label: string; id: number }>();
+  const candidates: Candidate[] = [];
+  for (const rating of input.planned) {
+    const known = input.postedId(rating.sourceId);
+    if (known !== undefined) {
+      posted.set(rating.key, { label: rating.label, id: known });
+      lines.push(RATING_POST_TEXT.already(rating.label, known));
+      continue;
+    }
+    if (!isFirstPremium(rating.recordType)) continue;
+    const proposal = proposed.get(rating.key);
+    if (!proposal) {
+      lines.push(RATING_POST_TEXT.notPosted(rating.label, RATING_POST_TEXT.notInProposal));
+      continue;
+    }
+    if (!proposal.post.post) {
+      lines.push(RATING_POST_TEXT.notPosted(rating.label, proposal.post.reason));
+      continue;
+    }
+    // A rating that the run does not map gets its note from the rating files (rating-files-step.ts).
+    if (rating.mapping.state !== "mapped") continue;
+    // The rule never posts to an unread group. The check stays here, so that no change of the rule can post to one.
+    if (proposal.target.state === "unread") {
+      lines.push(RATING_POST_TEXT.notPosted(rating.label, RATING_POST_RULE_TEXT.unread));
+      continue;
+    }
+    candidates.push({ rating, body: rating.mapping.body, expected: proposal.target.state === "read" ? proposal.target.live.map(({ id }) => id) : [] });
+  }
+
+  let written = 0;
+  const stop = (state: StepState, line: string): RatingPostResult => {
+    // A stop before any write of this run is "not run" only when no rating was written.
+    const final = state === "not run" && written > 0 ? "failed" : state;
+    return { stopped: true, state: final, lines: [...lines, line, RATING_POST_TEXT.stopped], rows };
+  };
+  const known = new Map<number, LiveRating>();
+  input.progress?.(0, candidates.length);
+  for (const [at, { rating, body, expected }] of candidates.entries()) {
+    const { label } = rating;
+    const read = await readLiveRatings(input.reads, input.schemeId, input.accountId, known);
+    if (!read.ok) {
+      if (read.account) {
+        lines.push(RATING_POST_TEXT.notPosted(label, read.reason));
+        continue;
+      }
+      return stop("not run", RATING_POST_TEXT.readFailed(label, read.reason));
+    }
+    const group = read.list.filter((live) => live.insurerId === body.insurerId && live.riskGroupId === body.riskGroupId).sort((a, b) => b.id - a.id);
+    const newest = group.at(0);
+    if (!sameIds(group.map(({ id }) => id), expected)) {
+      if (newest && !expected.includes(newest.id) && isFirstPremium(newest.recordType) && newest.body && sameRatingContent(newest.body, body)) {
+        if (!input.record(rating.sourceId, newest.id)) return stop("failed", RATING_POST_TEXT.mapNotSaved(label, newest.id));
+        posted.set(rating.key, { label, id: newest.id });
+        lines.push(RATING_POST_TEXT.found(label, newest.id));
+        continue;
+      }
+      lines.push(RATING_POST_TEXT.groupChanged(label, group));
+      continue;
+    }
+    if (newest && !isFirstPremium(newest.recordType)) {
+      lines.push(RATING_POST_TEXT.notPosted(label, RATING_POST_RULE_TEXT.newestOther(newest.id, newest.recordType)));
+      continue;
+    }
+
+    let sent: CreateResult;
+    try {
+      sent = await input.write(() => createRating(input.writes, body));
+    } catch {
+      return stop("outcome unknown", RATING_POST_TEXT.unknown(label));
+    }
+    if (!sent.ok) {
+      if (sent.kind === "invalid") {
+        const messages = sent.issues.map((issue) => issue.message).join(" ");
+        return stop("failed", messages ? `${RATING_POST_TEXT.refused(label)} ${messages}` : RATING_POST_TEXT.refused(label));
+      }
+      if (NOT_SENT_FAILURES.has(sent.kind)) return stop("not run", RATING_POST_TEXT.notSent(label));
+      if (sent.kind === "http" && sent.status !== undefined && sent.status >= 400 && sent.status < 500) return stop("failed", RATING_POST_TEXT.refused(label));
+      return stop("outcome unknown", RATING_POST_TEXT.unknown(label));
+    }
+    const id = sent.data.id;
+    written += 1;
+    posted.set(rating.key, { label, id });
+    if (!input.record(rating.sourceId, id)) return stop("failed", RATING_POST_TEXT.mapNotSaved(label, id));
+
+    const back = await getRating(input.reads, id);
+    const parsed = back.ok ? parseRatingRead(back.data) : undefined;
+    if (!parsed || parsed.ratingId !== id) return stop("outcome unknown", RATING_POST_TEXT.readBackFailed(label, id));
+    const matches = sameRatingContent(body, parsed.body);
+    rows.push({ field: `${label} (rating ${id})`, intended: ratingShape(body), readBack: ratingShape(parsed.body), matches });
+    if (!matches) return stop("failed", RATING_POST_TEXT.differs(label, id));
+    known.set(id, { id, insurerId: parsed.body.insurerId, riskGroupId: parsed.body.riskGroupId, recordType: parsed.body.recordType, body: parsed.body });
+    lines.push(RATING_POST_TEXT.posted(label, id));
+    input.progress?.(at + 1, candidates.length);
+  }
+
+  let state: StepState = "done";
+  if (posted.size > 0) {
+    const list = await listRatingIds(input.reads, input.schemeId);
+    if (!list.ok) {
+      state = "outcome unknown";
+      lines.push(RATING_POST_TEXT.listFailed);
+    } else {
+      const live = new Set(list.data);
+      const gone = [...posted.values()].filter(({ id }) => !live.has(id));
+      if (gone.length > 0) state = "failed";
+      lines.push(...gone.map(({ label, id }) => RATING_POST_TEXT.notLive(label, id)));
+    }
+  }
+  return { stopped: false, state, posted: new Set(posted.keys()), lines, rows };
+}

@@ -1,5 +1,6 @@
 import type { ImportEdits } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
+import { ratingCsv } from "../../domain/bundle/rating-csv";
 import { RATING_PLAN_TEXT, type PlannedRating, type RatingTarget } from "../../domain/bundle/rating-plan";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
 import type { EnvironmentName } from "../../domain/environments";
@@ -9,13 +10,19 @@ import { plural } from "../text";
 // Spec: docs/specs/doing/slice-12-ratings.md, "Part A, Import plan", steps 6 to 8. The part shows each kept rating of the
 // plan (planRatings) with its target insurer and risk group, its record type, dates, and size, its marks, its state,
 // and the live ratings of its target group. The person can leave out one rating, or each expired rating in one action.
-// A leave-out goes to leftOutUnits of the edits, so the plan lists the rating with the other units left out. The step
-// makes no write. Task 9 gives the rating files when the import runs, and Task 10 adds the First Premium post.
+// A leave-out goes to leftOutUnits of the edits, so the plan lists the rating with the other units left out. Task 9 gives
+// the rating files when the import runs. Slice 12 Task 10: each row says if the import posts the rating (the post rule of
+// the plan), or why it goes in the rating files. A mapped rating that a rating file cannot hold shows the reasons of the
+// file builder.
 
 export const RATINGS_REVIEW_TEXT = {
   heading: "Ratings",
-  noWrite:
-    "This step makes no SchemeServe write. When the import runs, it builds a mapped rating file for each rating that passes the checks. It gives the files and a list of the files in one download. Upload each file in the admin site. The ratings screen of an insurer has one upload for each record type and risk group. Until Core request R21 is fixed, Assist does not post a rating. A later version of Assist will post a First Premium rating only under one rule. That post must delete no rating that the import needs.",
+  intro:
+    "When the import runs, this step posts each First Premium rating that the post rule allows, one at a time. Until Core request R21 is fixed, a post deletes the newest live rating of its insurer and risk group, of any record type. So Assist posts a First Premium rating only when the import has no other First Premium rating for its group. The group must have no live rating, or its newest live rating must be a First Premium rating. Assist reads the live ratings of the group again before each post. Each other rating goes in a mapped rating file. The step gives the files and a list of the files in one download. Upload each file in the admin site only after the import ends. The ratings screen of an insurer has one upload for each record type and risk group.",
+  posts: (count: number) => `Assist posts ${plural(count, "First Premium rating", "First Premium ratings")} when the import runs. The other ratings go in the rating files.`,
+  post: "Assist posts this rating when the import runs. If the live ratings of its group change before the post, Assist does not post it.",
+  toFiles: (reason: string) => `This rating goes in the rating files. ${reason}`,
+  noFile: (reasons: readonly string[]) => `A rating file cannot hold this rating, so Assist gives no file for it. ${reasons.join(" ")}`,
   counts: (total: number, mapped: number, pending: number, blocked: number) => `${plural(total, "rating", "ratings")}: ${mapped} mapped, ${pending} pending, ${blocked} blocked.`,
   expired: "Expired",
   group: (size: number) =>
@@ -91,6 +98,20 @@ function TargetFacts({ rating, environment }: { rating: PlannedRating; environme
   );
 }
 
+// The post rule of the rating, or why it goes in the files. A blocked rating shows its blocks only.
+function PostFacts({ rating }: { rating: PlannedRating }) {
+  const { mapping, post } = rating;
+  if (mapping.state === "blocked") return null;
+  if (post.post) return <p className="compare__note">{RATINGS_REVIEW_TEXT.post}</p>;
+  const file = mapping.state === "mapped" ? ratingCsv(mapping.body) : undefined;
+  return (
+    <>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.toFiles(post.reason)}</p>
+      {file && !file.ok && <p className="error">{RATINGS_REVIEW_TEXT.noFile(file.reasons)}</p>}
+    </>
+  );
+}
+
 function RatingRow({ rating, environment, targetInsurers, onLeaveOut }: { rating: PlannedRating; environment: string; targetInsurers: readonly TargetItem[]; onLeaveOut: (keys: readonly string[]) => void }) {
   const { mapping } = rating;
   return (
@@ -116,6 +137,7 @@ function RatingRow({ rating, environment, targetInsurers, onLeaveOut }: { rating
           </ul>
         </>
       )}
+      <PostFacts rating={rating} />
       <TargetFacts rating={rating} environment={environment} />
       <div className="export-row">
         <button type="button" className="small-button" onClick={() => onLeaveOut([rating.key])}>
@@ -134,7 +156,8 @@ export function RatingsReview({ ratings, environment, targetInsurers, edits, onE
   return (
     <>
       <h3 className="export-card__label">{RATINGS_REVIEW_TEXT.heading}</h3>
-      <p className="compare__note">{RATINGS_REVIEW_TEXT.noWrite}</p>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.intro}</p>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.posts(ratings.filter(({ post }) => post.post).length)}</p>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.counts(ratings.length, count("mapped"), count("pending"), count("blocked"))}</p>
       {expired.length > 0 && (
         <div className="export-row">
