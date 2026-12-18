@@ -178,6 +178,8 @@ Status: done. `mappedRating` in `rating-import.ts` takes `resolve` from `mapReso
 **Files likely touched:** `src/domain/bundle/rating-csv.ts` (new), tests.
 **Estimated scope:** S.
 
+Status: done. `rating-csv.ts` gives `ratingCsv`, `ratingFileName`, `ratingFileList`, and `ratingFileListCsv`. A CSV file cannot hold a condition range: Core's reader and writer use only the value (`RatingsService.cs:290-298`, `:383-386`). So the builder refuses a rating with a range other than 0, and that rating needs the post. Each line ends with CRLF. Two ratings with the same name get a `-2`, `-3` suffix. The list gives the insurer by id; Task 9 can add the names.
+
 #### Task 9: The ratings step gives the files
 
 **Description:** In this task, the `ratings` step of the import run makes no write. Task 10 adds the First Premium post. After the publish step, the step builds the file of each rating that passes the checks. It offers one ZIP with the files and the list. In existing mode with no publish step, the step uses the risk group ids of the published target set. The import result names each rating that has no file, with the reason. A test proves that the import sends no `POST /ratings`. See the spec, "Part A, Interim: mapped CSV files", steps 5 and 6.
