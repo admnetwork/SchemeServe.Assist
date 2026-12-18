@@ -36,7 +36,7 @@ import { MANIFEST_FILE, type BundleInsurer, type BundleKind, type BundleProblem,
 import type { Source, SourceRecord } from "../../domain/proposal";
 import { failureReason } from "../text";
 import { downloadFile } from "./download";
-import { readRatingLookups } from "./export-ratings";
+import { readRatingLookups, type RatingsRead } from "./export-ratings";
 
 // Export a scheme, whole or cut, in the shape that the person picks.
 // Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 2, 3, 4, 5, and 13.
@@ -81,6 +81,8 @@ export const EXPORT_TEXT = {
   templateInsurerUnreadable: "Assist could not read the insurer of a document template from SchemeServe.",
   badLimits: "The batch limits are not whole numbers from 1. Assist made no file.",
   changed: "A batch file no longer has the hash that the manifest lists. Read the scheme again. Assist gave no further file.",
+  // Slice 12 Task 2.
+  ratingsUnreadable: "Assist could not read the ratings list of the scheme from SchemeServe. Assist made no file.",
   // Slice 10 Task 17.
   ratingsUnread:
     "Assist could not read every rating of the scheme. The bundle can miss a lookup that only a rating names. Give a rating file, or pick the lookup from the lookups of the account.",
@@ -462,10 +464,22 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       const lookups = new Map<number, LookupRead | null | UnreadLookup>();
       let lookupSources: SchemeBundleInput["lookupSources"];
       const lookupPlan: ExportRead["lookups"] = { accountLookups: [], picked: [], lookupNotes: [] };
-      if (kinds.includes("lookups")) {
+      // Slice 12 Task 2: the ratings, read once for the Lookups kind and the Ratings kind. With the Ratings kind, a
+      // failed list read stops the export, because the bundle cannot account for a rating that it did not list.
+      let ratingsRead: Extract<RatingsRead, { kind: "read" }> | undefined;
+      if (kinds.includes("lookups") || kinds.includes("ratings")) {
         const ratings = await readRatingLookups(api, id, isCurrent, (done, total) => progress(`Assist read ${done} of ${total} ratings.`, { done, total }));
         if (ratings.kind !== "read") return ratings;
+        if (kinds.includes("ratings") && ratings.listFailure !== undefined) {
+          const { kind, status } = ratings.listFailure;
+          return { kind: "failed", reason: kind === "incomplete" ? EXPORT_TEXT.ratingsUnreadable : failureReason(EXPORT_TEXT.ratingsUnreadable, kind, status) };
+        }
         sources.push({ id: "export-ratings", name: "Ratings of the scheme, each read by id", environment, path: ratingsPath(id), readAt, size: { ratings: ratings.ratings }, ...(ratings.unread ? { note: EXPORT_TEXT.ratingsUnread } : ratings.ratings === 0 ? { note: EXPORT_TEXT.noRatings } : {}) });
+        ratingsRead = ratings;
+      }
+      if (!isCurrent()) return { kind: "dropped" };
+      if (kinds.includes("lookups") && ratingsRead !== undefined) {
+        const ratings = ratingsRead;
         const files = extras.ratingFiles ?? [];
         if (files.length > 0) sources.push({ id: "export-rating-files", name: "Rating files that you gave", environment, path: "loaded file", readAt, size: { files: files.length }, note: EXPORT_TEXT.ratingFiles });
         const joined = exportLookups({
@@ -574,6 +588,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         templateReads,
         templateInsurers,
         ...(lookupSources === undefined ? {} : { lookupSources }),
+        ...(kinds.includes("ratings") && ratingsRead !== undefined ? { ratings: ratingsRead.reads } : {}),
       };
       const cut: ExportCut = { ...NO_CUT, limits: lastLimits.current };
       const built = await build(input, cut);

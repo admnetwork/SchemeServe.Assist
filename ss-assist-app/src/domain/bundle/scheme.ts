@@ -6,6 +6,7 @@ import { cutQuestionSet } from "./cut";
 import { HISTORIC_TEXT, historicLeftOut, ruleSignal, type HistoricCut, type HistoricItem } from "./historic";
 import { endorsementRecord, lookupRecord, type LookupRead } from "./library";
 import { buildManifest, type BuildManifestResult } from "./manifest";
+import { ratingRecord } from "./ratings";
 import { questionSetRecords, questionSetReferences, questionSetSlots, riskGroupIdsOf, UNMOVED_TEXT } from "./question-set";
 import { documentNames, endorsementIdentifiers, ruleRecord } from "./rules";
 import { isUnreadTemplate, TEMPLATE_UNMOVED_TEXT, templateRecord, UNREAD_TEMPLATE_TEXT, type TemplateRead, type UnreadTemplate } from "./templates";
@@ -22,6 +23,7 @@ import {
   type CutItem,
   type LookupFrom,
   type LookupSources,
+  type ManifestRating,
   type Reference,
   type ReasonCode,
   type ReferenceKind,
@@ -50,6 +52,8 @@ export type { LookupRead, TemplateRead, UnreadTemplate };
 //   template under an insurer that is not on the scheme, that no held unit names, is historic. Without the kind, none.
 //   Each template that Assist read and that the bundle does not hold goes in `unmoved` with the reason, so the bundle
 //   accounts for every template read.
+// - Ratings (slice 12 Task 2): with the kind chosen, each rating of the ratings list that Assist read. A failed read
+//   or a read in another form goes in `unmoved`. Without the kind, none.
 // - The person can exclude a lookup, an endorsement, or a template. It is then not held.
 // The risk-group filter of the spec for rules, endorsements, and lookups is not in this task. A cut by risk group cuts
 // the question set only.
@@ -62,7 +66,7 @@ export type { LookupRead, TemplateRead, UnreadTemplate };
 // Condition and action types are never held. Import maps them by name. A template is held only with the Templates kind.
 //
 // Batches: planBatches (batch.ts) splits each kind under the limits, in the order of import: lookups, endorsements,
-// templates, the question set, then rules. A batch depends on each earlier batch that holds an item that it names. An empty batch is
+// templates, the question set, rules, then ratings. A batch depends on each earlier batch that holds an item that it names. An empty batch is
 // not made, apart from the question set, which always has its settings unit.
 
 // The first batch of each kind.
@@ -97,6 +101,12 @@ export const LOOKUP_UNMOVED_TEXT = {
     "A rating names this lookup, and the account has no lookup with that name. Quoting on the target can fail until someone makes the lookup there.",
   ratingAmbiguous:
     "A rating names this lookup, and the account has more than one lookup with that name. A name in another case or with other trailing spaces counts as the same name. The rating engine reads one of them, and Assist cannot know which one. Pick the lookup by hand.",
+} as const;
+
+// Slice 12 Task 2: why a rating of the list is not in the bundle. Fixed text, never record text.
+export const RATING_UNMOVED_TEXT = {
+  readFailed: "Assist could not read this rating from SchemeServe. The rating is not in the bundle.",
+  unreadable: "SchemeServe sent this rating in a form that Assist does not expect. The rating is not in the bundle.",
 } as const;
 
 // The size of the rows of a lookup, as the length of their JSON text. The plan shows it, so the person can choose which
@@ -174,6 +184,8 @@ export const REASON_TEXT: Readonly<Record<ReasonCode, string>> = {
   "historic:missing-question": HISTORIC_TEXT["missing-question"],
   "historic:other-insurer-endorsement": HISTORIC_TEXT["other-insurer-endorsement"],
   "historic:other-insurer-template": HISTORIC_TEXT["other-insurer-template"],
+  "rating:read-failed": RATING_UNMOVED_TEXT.readFailed,
+  "rating:unreadable": RATING_UNMOVED_TEXT.unreadable,
 };
 
 const CODE_OF_TEXT: ReadonlyMap<string, ReasonCode> = new Map(Object.entries(REASON_TEXT).map(([code, text]) => [text, code as ReasonCode]));
@@ -246,7 +258,13 @@ export type SchemeBundleInput = {
   // each name of a rating that Assist could not find in the account list, with why. `ratings` says whether Assist read
   // every rating of the scheme.
   lookupSources?: ExportLookupSources;
+  // Slice 12 Task 2: with the Ratings kind, each rating of the ratings list, in the order of the list.
+  ratings?: readonly RatingExportRead[];
 };
+
+// Slice 12 Task 2: one rating of the ratings list. `raw` is the JSON of GET /ratings/{id}. "read-failed" says that the
+// read failed. A rating that SchemeServe did not find (404) has no entry, because it was deleted after the list read.
+export type RatingExportRead = { ratingId: number; raw: unknown } | { ratingId: number; unread: "read-failed" };
 
 export type ExportLookupSources = {
   ratings: "read" | "unread";
@@ -575,6 +593,26 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   const scheme: BundleScheme = templateInsurers.length === 0 ? input.scheme : { ...input.scheme, templateInsurers };
   const listedTemplates = new Set(templates.map(({ documentTemplateId }) => idKey("template", documentTemplateId)));
 
+  // Ratings (slice 12 Task 2). Each rating read that gives a record is held. A failed read or a read in another form
+  // goes in `unmoved` with the reason. The cut by risk group and by insurer is slice 12 Task 3.
+  const ratingRecords: BundleRecord[] = [];
+  const ratingEntries: ManifestRating[] = [];
+  if (want("ratings")) {
+    for (const read of input.ratings ?? []) {
+      if ("unread" in read) {
+        unmoved.push({ kind: "rating", sourceId: read.ratingId, reason: RATING_UNMOVED_TEXT.readFailed });
+        continue;
+      }
+      const built = ratingRecord(read.raw, sourceRiskGroupIds, input.source.readAt);
+      if (!built.ok) {
+        unmoved.push({ kind: "rating", sourceId: read.ratingId, reason: RATING_UNMOVED_TEXT.unreadable });
+        continue;
+      }
+      ratingRecords.push(built.record);
+      ratingEntries.push(built.entry);
+    }
+  }
+
   // References.
   const templateName = (id: SourceId): string => templates.find((template) => template.documentTemplateId === id)?.name ?? "";
   const riskNames = riskGroupNames(input.set);
@@ -638,7 +676,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     }
   }
   const referenceKinds: ReadonlySet<string> = new Set(REFERENCE_KINDS);
-  for (const record of [...lookupRecords, ...endorsementRecords, ...templateRecords, ...ruleRecords]) {
+  for (const record of [...lookupRecords, ...endorsementRecords, ...templateRecords, ...ruleRecords, ...ratingRecords]) {
     for (const slot of record.sourceIds) {
       // The id slot of the unit itself names the unit, not a reference.
       if (slot.path === "dataLookupId" || slot.path === "endorsementLibId" || slot.path === "documentTemplateId") continue;
@@ -677,6 +715,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
         endorsements: named.flatMap((item) => (item.kind === "endorsement" && item.sourceId !== null ? [item.sourceId] : [])),
         templates: named.flatMap((item) => (item.kind === "template" && item.sourceId !== null ? [item.sourceId] : [])),
       })),
+      ratings: ratingRecords,
     });
   } catch (error) {
     if (!(error instanceof BatchOrderError)) throw error;
@@ -694,6 +733,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     unmoved: unmoved.map(withCode),
     limits,
     ...(want("lookups") && input.lookupSources !== undefined ? { lookupSources: lookupSourcesOf(input.lookupSources, extraLookups) } : {}),
+    ratings: ratingEntries,
   });
   if (!result.ok) return { ok: false, reason: "bundle-problems", problems: result.problems };
 

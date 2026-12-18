@@ -256,6 +256,8 @@ export const REASON_CODES = [
   "historic:missing-question",
   "historic:other-insurer-endorsement",
   "historic:other-insurer-template",
+  "rating:read-failed",
+  "rating:unreadable",
 ] as const;
 export type ReasonCode = (typeof REASON_CODES)[number];
 export type Reference = {
