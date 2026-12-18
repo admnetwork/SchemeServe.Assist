@@ -105,6 +105,11 @@ export function postedRatingOf(map: ImportMap, sourceId: SourceId): number | und
   return (map.postedRatings ?? []).find((posted) => String(posted.sourceId) === String(sourceId))?.targetId;
 }
 
+// The source rating of a rating that the import posted, or undefined (review O1 of Task 10).
+export function postedSourceOf(map: ImportMap, ratingId: number): SourceId | undefined {
+  return (map.postedRatings ?? []).find((posted) => posted.targetId === ratingId)?.sourceId;
+}
+
 // The map with the posted rating added. The same rating again gives the same map. Another id for a source rating that
 // the map has throws, because the map never moves an item to another target.
 export function addPostedRating(map: ImportMap, posted: PostedRating): ImportMap {

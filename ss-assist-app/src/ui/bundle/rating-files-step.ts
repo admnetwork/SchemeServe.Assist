@@ -53,7 +53,7 @@ export type RatingFilesInput = {
 // Fixed text from code. Labels, names, and reasons come from the plan and the checks.
 export const RATING_FILES_TEXT = {
   done: (files: number, environment: string) =>
-    `Assist built ${plural(files, "rating file", "rating files")}. Download the files and the list of files below. Upload each file in the admin site of ${environment} only after the import ends. The ratings screen of an insurer has one upload for each record type and risk group. The list gives the insurer, the risk group, the record type, and the effective dates of each file.`,
+    `Assist built ${plural(files, "rating file", "rating files")}. Download the files and the list of files below. Upload each file in the admin site of ${environment} only after the last batch of the import ends. The ratings screen of an insurer has one upload for each record type and risk group. The list gives the insurer, the risk group, the record type, and the effective dates of each file.`,
   noFiles: "Assist built no rating file.",
   pending: (label: string, waitsFor: readonly string[]) => `${label} has no file, because it is pending. It waits for: ${waitsFor.join(", ")}.`,
   blocked: (label: string, reasons: readonly string[]) => `${label} has no file, because it is blocked. ${reasons.join(" ")}`,

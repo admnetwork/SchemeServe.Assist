@@ -29,7 +29,7 @@ import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "../../domain/bundle/template-type";
 import { bundleRiskGroupIds, mapTemplateFile, templateIdNotes } from "../../domain/bundle/template-ids";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
-import { addDoneBatch, addEntry, addPostedRating, entryOf, postedRatingOf, withTotal, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
+import { addDoneBatch, addEntry, addPostedRating, entryOf, postedRatingOf, postedSourceOf, withTotal, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
@@ -1550,6 +1550,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       planned,
       proposed: plan.ratings ?? [],
       postedId: (sourceId) => postedRatingOf(map, sourceId),
+      postedFor: (ratingId) => postedSourceOf(map, ratingId),
       record: (sourceId, targetId) => {
         map = addPostedRating(map, { sourceId, targetId });
         return onMap(map) !== false;

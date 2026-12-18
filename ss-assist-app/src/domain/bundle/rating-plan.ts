@@ -111,6 +111,8 @@ export const RATING_POST_RULE_TEXT = {
   recordType: (recordType: string) =>
     `Until Core request R21 is fixed, Assist posts only a First Premium rating. This rating is ${recordType === "" ? "of no record type" : recordType}, so it goes in the rating files.`,
   blocked: "The rating is blocked, so Assist does not post it.",
+  unknownGroup:
+    "Assist does not know the target insurer or risk group of each First Premium rating of the bundle. So it cannot tell if another one has the same group. Assist does not post the rating. It goes in the rating files.",
   noEntry: "The manifest of the bundle does not list this rating, so Assist does not post it. It goes in the rating files.",
   twoInGroup: (count: number) =>
     `The import has ${count} First Premium ratings for this insurer and risk group. A post deletes the newest live rating of the group, so Assist posts none of them. They go in the rating files.`,
@@ -129,8 +131,8 @@ export function isFirstPremium(recordType: string): boolean {
 // deletes the newest live rating of the same scheme, insurer, and risk group, of any record type (RA/BLL/
 // RatingsService.cs:35, :55-58, RA/DAL/RatingsDb.cs:340-345). So the import posts a rating only when each of these holds:
 // - it is a First Premium rating, and it is not blocked.
-// - it is the only First Premium rating of its target group in the plan, and of its source group in the manifest. The
-//   manifest gives the ratings of the batches that the person did not load too.
+// - it is the only First Premium rating of its target group in the plan, and in the manifest. The manifest gives the
+//   ratings of the batches that the person did not load too.
 // - its target group is new, or Assist read the group and it has no live rating, or its newest live rating is a First
 //   Premium rating. An unread group never gets a post.
 // The step reads the live ratings of the group again before each post (rating-post-step.ts).
@@ -141,13 +143,25 @@ function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly
   const own = input.entries.find((entry) => String(entry.sourceId) === String(rating.sourceId));
   // checkBundle makes sure that each rating unit has a manifest entry. Without one, the rule fails closed.
   if (!own) return { post: false, reason: RATING_POST_RULE_TEXT.noEntry };
-  const inBundle = input.entries.filter(
-    (entry) =>
-      String(entry.insurerId) === String(own.insurerId) &&
-      String(entry.riskGroupId) === String(own.riskGroupId) &&
-      isFirstPremium(entry.recordType) &&
-      !(input.leftOut?.(entry.sourceId) ?? false),
-  ).length;
+  // Review O1: the target group of each First Premium rating of the manifest, also of a batch that is not loaded. Two
+  // source groups can have one target group. An item that the import creates is a group of its own. A target that the
+  // plan does not know fails closed.
+  const partOf = (idKind: IdKind, sourceId: SourceId): string | undefined => {
+    if (String(sourceId) === "0") return "0";
+    const id = input.resolve(idKind, sourceId);
+    if (id !== undefined) return String(id);
+    return input.pending(idKind, sourceId) === undefined ? undefined : `new:${idKey(idKind, sourceId)}`;
+  };
+  const groupOf = (entry: ManifestRating): string | undefined => {
+    const insurer = partOf("insurer", entry.insurerId);
+    const riskGroup = partOf("risk-group", entry.riskGroupId);
+    return insurer === undefined || riskGroup === undefined ? undefined : JSON.stringify([insurer, riskGroup]);
+  };
+  const ownGroup = groupOf(own);
+  const others = input.entries.filter((entry) => isFirstPremium(entry.recordType) && !(input.leftOut?.(entry.sourceId) ?? false));
+  const groups = others.map(groupOf);
+  if (ownGroup === undefined || groups.some((group) => group === undefined)) return { post: false, reason: RATING_POST_RULE_TEXT.unknownGroup };
+  const inBundle = groups.filter((group) => group === ownGroup).length;
   const count = Math.max(inPlan, inBundle);
   if (count !== 1) return { post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(count) };
   const { target } = rating;
