@@ -146,6 +146,8 @@ Status: done. `rating-plan.ts` gives `planRatings`. Each rating is `mapped` (wit
 **Files likely touched:** `src/ui/bundle/target-read.ts`, `src/domain/bundle/target-scheme.ts`, `src/domain/bundle/rating-plan.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. Each planned rating gets a `target` state: `read` (the live ratings of its group, newest first, and `replaces`, the newest one that a post would delete), `new` (the import creates the scheme, insurer, or risk group), or `unread` (with the reason). The newest rating has the highest id, as Core's delete picks it (`RatingsDb.cs:341-345`). A failed target read gives a warning, not a block. Core lists ratings only for schemes of the user's master account (`RatingsDb.cs:92`), but its post does not refuse a shared scheme. So Assist reads the target ratings only when the scheme's owner account is the session account. A missing value, another owner, or a scheme shared to the session account gives `unread`. Task 10 must not post to a group that is `unread`. The target names now come from the saved set, as Core's post check builds them (`RatingsService.cs:83-119`), the charge and modifier names included.
+
 #### Task 7: The ratings in the proposal
 
 **Description:** Show the ratings step in the import proposal. Each rating shows its target insurer, risk group, record type, dates, and size. It shows the expired mark, the group mark, the target rating that a post would replace, and each block with its reason. The person can leave out a rating, and the choice stays with the other import choices. The step says that Assist gives rating files and does not post a rating until Core R21 is on the target.
