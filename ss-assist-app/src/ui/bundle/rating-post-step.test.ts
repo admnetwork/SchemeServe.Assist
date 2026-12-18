@@ -523,4 +523,23 @@ describe("the First Premium post of the ratings step", () => {
     expect(step?.message).toContain(RATING_POST_TEXT.stopped);
     expect(files).toEqual([]);
   });
+
+  // Review: a 400 changes no live rating, so the live ratings of a later group still match the proposal, and the later
+  // post goes ahead.
+  it("posts a later rating of a group with a live First Premium rating after a 400", async () => {
+    const live = [liveRating(700, GROUP, "FirstPremium"), liveRating(701, 0, "FirstPremium")];
+    const built = setup({ ratings: [R1, R3], live });
+    expect(built.plan.ratings?.map(({ post }) => post)).toEqual([{ post: true }, { post: true }]);
+    const core = fakeCore({ live, onPost: (n) => (n === 1 ? json(400, { title: "Refused." }) : undefined) });
+    const { step, map, files } = await run(built, core);
+    expect(step?.state).toBe("done");
+    expect(posts(core).map(({ riskGroupId }) => riskGroupId)).toEqual([GROUP, 0]);
+    expect(step?.message).toContain(RATING_POST_TEXT.refusedPost("Rating 6101", "Refused."));
+    expect(step?.message).toContain(RATING_POST_TEXT.posted("Rating 6103", 9001));
+    expect(step?.message).not.toMatch(/changed after the proposal/);
+    expect(postedRatingOf(map, 6103)).toBe(9001);
+    // The 400 left rating 700 live. The post of rating 6103 replaced rating 701.
+    expect([...core.live.keys()].sort()).toEqual([700, 9001]);
+    expect(files[0]?.files).toBe(1);
+  });
 });

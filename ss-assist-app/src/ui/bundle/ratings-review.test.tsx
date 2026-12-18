@@ -134,8 +134,8 @@ describe("The ratings step in the import proposal", () => {
     expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(3, 1, 1, 1))).toBeTruthy();
   });
 
-  // Nic, 2026-12-18: a name that Assist cannot confirm can be a system name that Core accepts. The rating keeps its state
-  // and its post rule, and the row shows each warning.
+  // Assist cannot confirm a name that the target set does not hold, or an item name that it does not know. Nic reports
+  // that Core accepts system reserved names. The rating keeps its state and its post rule, and the row shows each warning.
   it("shows the name warnings of a rating, and keeps its state and its post", () => {
     const body: RatingBody = { schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium", tables: [] };
     renderWith([
@@ -147,19 +147,51 @@ describe("The ratings step in the import proposal", () => {
     expect(row.getByText(RATINGS_REVIEW_TEXT.mapped)).toBeTruthy();
     expect(row.queryByText(RATINGS_REVIEW_TEXT.blocked)).toBeNull();
     expect(row.getByText(RATINGS_REVIEW_TEXT.post)).toBeTruthy();
-    expect(row.getByText(RATINGS_REVIEW_TEXT.mayRefuse)).toBeTruthy();
     const warnings = within(row.getByRole("list", { name: RATINGS_REVIEW_TEXT.warningList("Rating 6101") }));
     expect(warnings.getByText("Warning one.")).toBeTruthy();
     expect(warnings.getByText("Warning two.")).toBeTruthy();
     expect(rowOf("Rating 6102").getByText("Warning three.")).toBeTruthy();
-    expect(rowOf("Rating 6103").queryByText(RATINGS_REVIEW_TEXT.mayRefuse)).toBeNull();
+    expect(rowOf("Rating 6103").queryByText(RATINGS_REVIEW_TEXT.nameWarnings)).toBeNull();
+    expect(rowOf("Rating 6103").queryByText(/SchemeServe decides/)).toBeNull();
     expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(3, 2, 1, 0))).toBeTruthy();
   });
 
-  it("says that a 400 writes nothing and that the refused rating goes in the rating files", () => {
-    expect(RATINGS_REVIEW_TEXT.mayRefuse).toMatch(/SchemeServe may refuse the post/);
-    expect(RATINGS_REVIEW_TEXT.mayRefuse).toMatch(/writes nothing/);
-    expect(RATINGS_REVIEW_TEXT.mayRefuse).toMatch(/rating files/);
+  // Review M2: the post sentence shows only for a rating that the import posts. The files sentence shows only when a
+  // rating file can hold the rating.
+  it("says what a refused post does only for a rating that the import posts, and names the files only when a file can hold the rating", () => {
+    const item = (fields: Partial<RatingBody["tables"][number]["rows"][number]["conditions"][number]> = {}) => ({ name: "Answer", parameter: "Town", value: "A", columnIndex: 0, ...fields });
+    const body = (recordType: string, range = false): RatingBody => ({
+      schemeId: 1501,
+      insurerId: 7 + OFFSET,
+      riskGroupId: 0,
+      recordType,
+      tables: [{ rows: [{ conditions: [item(range ? { rangeMin: 1, rangeMax: 9 } : {})], actions: [] }] }],
+    });
+    const warnings = ["Warning one."];
+    const renewal = RATING_POST_RULE_TEXT.recordType("Renewal");
+    renderWith([
+      makeRating(6101, { mapping: { state: "mapped", body: body("First Premium"), warnings } }),
+      makeRating(6102, { recordType: "Renewal", mapping: { state: "mapped", body: body("Renewal"), warnings }, post: { post: false, reason: renewal } }),
+      makeRating(6103, { mapping: { state: "mapped", body: body("First Premium", true), warnings } }),
+      makeRating(6104, { mapping: { state: "pending", waitsFor: ["Risk group Buildings"], warnings } }),
+    ]);
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.mayRefuse(true))).toBeTruthy();
+    expect(rowOf("Rating 6102").getByText(RATINGS_REVIEW_TEXT.nameWarnings)).toBeTruthy();
+    expect(rowOf("Rating 6102").queryByText(/SchemeServe decides/)).toBeNull();
+    expect(rowOf("Rating 6103").getByText(RATINGS_REVIEW_TEXT.mayRefuse(false))).toBeTruthy();
+    expect(rowOf("Rating 6104").getByText(RATINGS_REVIEW_TEXT.mayRefuse(false))).toBeTruthy();
+  });
+
+  // Review I1: Core's source refuses these names, and Nic reports that Core accepts system reserved names. The text
+  // asserts neither.
+  it("says that Assist cannot confirm the names, that SchemeServe decides, and that a refusal writes nothing", () => {
+    expect(RATINGS_REVIEW_TEXT.nameWarnings).toBe("Assist cannot confirm the names below in the target set.");
+    expect(RATINGS_REVIEW_TEXT.mayRefuse(true)).toBe(
+      "Assist cannot confirm the names below in the target set. SchemeServe decides when Assist posts the rating. If SchemeServe refuses the post, it writes nothing, and the rating goes in the rating files.",
+    );
+    expect(RATINGS_REVIEW_TEXT.mayRefuse(false)).toBe(
+      "Assist cannot confirm the names below in the target set. SchemeServe decides when Assist posts the rating. If SchemeServe refuses the post, it writes nothing.",
+    );
   });
 
   it("shows the live ratings of the group and the one that a post would replace, or why they are unread", () => {
