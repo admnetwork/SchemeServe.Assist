@@ -5,6 +5,7 @@ import { getRating, listRatingIds } from "../../client/ratings";
 import { getRules } from "../../client/rules";
 import { getQuestionSet, getScheme } from "../../client/schemes";
 import {
+  ratingsAccountReason,
   riskGroupsOf,
   schemeRecordOf,
   setNamesOf,
@@ -83,7 +84,9 @@ async function ratingsOf(reads: ApiClient, schemeId: number): Promise<TargetRati
   return { ok: true, list: ratings };
 }
 
-export async function readTargetScheme(reads: ApiClient, schemeId: number): Promise<TargetReadResult> {
+// `accountId` is the MasterAccountId claim of the session (identityClaims in src/client/claims.ts). Undefined fails
+// closed: the ratings are then unread (review C1).
+export async function readTargetScheme(reads: ApiClient, schemeId: number, accountId: number | undefined): Promise<TargetReadResult> {
   // GET /schemes/{id} (SchemesApi/Controllers/SchemesController.cs:52). A 404 means that the target has no such scheme.
   const scheme = await getScheme(reads, schemeId);
   if (!scheme.ok) {
@@ -116,7 +119,9 @@ export async function readTargetScheme(reads: ApiClient, schemeId: number): Prom
   const templateList = await getDocumentTemplates(reads, schemeId);
   if (!templateList.ok) return failed(schemeId, "the templates", templateList);
 
-  const ratings = await ratingsOf(reads, schemeId);
+  // Review C1: an empty ratings list counts only for a scheme of the account of the session.
+  const accountReason = ratingsAccountReason(record, accountId, schemeId);
+  const ratings: TargetRatingsRead = accountReason === undefined ? await ratingsOf(reads, schemeId) : { ok: false, reason: accountReason };
 
   return {
     ok: true,

@@ -94,7 +94,7 @@ export function useTargetScheme({ session, fetch }: { session: Session; fetch: F
       putRules(undefined);
       setRead({ status: "reading", schemeId });
       try {
-        const result = await readTargetScheme(queue.reads({ isCurrent: current }), schemeId);
+        const result = await readTargetScheme(queue.reads({ isCurrent: current }), schemeId, identity.accountId);
         if (!current()) return;
         setRead(result.ok ? { status: "ready", schemeId, target: result.target } : { status: "failed", schemeId, reason: result.reason, gone: result.gone });
       } catch (error) {

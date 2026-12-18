@@ -80,6 +80,11 @@ export const TARGET_TEXT = {
   ruleInsurerOff: (label: string, insurerId: number, schemeId: number) =>
     `Assist did not create ${label}: its insurer ${insurerId} is not an insurer of scheme ${schemeId}, and Part A adds no insurer to an existing scheme. Map the insurer to an insurer of the scheme, or leave out the rule. Assist created no later rule of this step.`,
   notInPublished: "The published question set of the target scheme has no question of this name. Map it to a question of the published set under Question names, or leave out each rule that tests it.",
+  // Slice 12 Task 6, review C1.
+  otherAccount: (id: number) =>
+    `Scheme ${id} does not belong to the account of this session, or Assist cannot tell its account. SchemeServe lists the ratings only of the schemes of your account, so Assist cannot see the live ratings of this scheme.`,
+  sharedScheme: (id: number) =>
+    `Scheme ${id} is a shared scheme. SchemeServe lists the ratings only of the schemes of your account, so Assist cannot be sure that it sees each live rating of this scheme.`,
   riskGroupNotMapped: (name: string) =>
     `Needs risk group ${name}. Assist has not read the risk groups of the target scheme. The import leaves out this unit.`,
 } as const;
@@ -156,10 +161,31 @@ export function targetMode({ manifest, map, scheme, environment }: { manifest: M
 
 // The name and the insurers of the scheme record (GET /schemes/{id}). Insurers is a list of insurer ids
 // (SchemesApi/Models/Schemes/Scheme.cs:104). A record of another scheme than the one asked for is refused.
-export function schemeRecordOf(data: unknown, schemeId: number): { name: string; insurers: number[] } | undefined {
+// Slice 12 Task 6, review C1: the record also gives the owner account, MasterAccountId (Scheme.cs:148, set from the
+// account of the scheme in SchemesApi/BLL/SchemeTranslationService.cs:26), and the share marks IsSharedScheme
+// (Scheme.cs:54) and SharedToMasterAccountId (Scheme.cs:149). `masterAccountId` is null when the record has no valid id.
+// `shared` is true when either share mark is set.
+export type SchemeRecord = { name: string; insurers: number[]; masterAccountId: number | null; shared: boolean };
+
+export function schemeRecordOf(data: unknown, schemeId: number): SchemeRecord | undefined {
   if (!isObject(data) || data.schemeId !== schemeId || typeof data.name !== "string" || !Array.isArray(data.insurers)) return undefined;
   if (!data.insurers.every(isId)) return undefined;
-  return { name: data.name, insurers: [...(data.insurers as number[])] };
+  return {
+    name: data.name,
+    insurers: [...(data.insurers as number[])],
+    masterAccountId: isId(data.masterAccountId) ? data.masterAccountId : null,
+    shared: data.isSharedScheme === true || isId(data.sharedToMasterAccountId),
+  };
+}
+
+// The reason that Assist cannot see the live ratings of the scheme, or undefined when it can. GET /ratings lists only
+// the schemes of the master account of the user (RatingsApi/DAL/RatingsDb.cs:92). So the list of a scheme of another
+// account is empty. But POST /ratings does not refuse that scheme (RatingsApi/BLL/RatingsService.cs:65), and it deletes
+// the newest live rating of the group (RatingsService.cs:55-58). So an empty list counts only when the account of the
+// session owns the scheme and the scheme is not shared. An unknown account fails closed.
+export function ratingsAccountReason(record: SchemeRecord, accountId: number | undefined, schemeId: number): string | undefined {
+  if (accountId === undefined || record.masterAccountId === null || record.masterAccountId !== accountId) return TARGET_TEXT.otherAccount(schemeId);
+  return record.shared ? TARGET_TEXT.sharedScheme(schemeId) : undefined;
 }
 
 // The form names of a question set, as the export reads them for the missing-question signal (scheme.ts, formNames).
@@ -180,15 +206,16 @@ export function setNamesOf(data: unknown): { names: string[]; ratingNames: strin
 // the question. For each risk group of the set: its rate names Basic_<id>, Net_<id>, Commission_<id>, and
 // CommissionFromInsurer_<id>, and the form name of each of its modifiers. The order is Core's order. Core leaves out a
 // risk group id of 0 from the JSON (QuestionSetsApi/Models/QuestionSets/RiskGroup.cs:15-16), so a missing id is 0. A
-// generated composite name is not here: the post does not accept it. A null form name adds no name.
+// generated composite name is not here: the post does not accept it. Core joins the names with string interpolation,
+// so a null form name gives an empty part, such as "_Code" or "Town_" (RatingsService.cs:90-105). A null name alone
+// matches no parameter, so it adds no name.
 export function ratingNamesOf(set: QuestionSet): string[] {
   const names: string[] = [];
   for (const page of set.questionPages) {
     for (const question of page.questions) {
-      if (question.formName === null) continue;
-      names.push(question.formName);
+      if (question.formName !== null) names.push(question.formName);
       for (const item of [...question.columns, ...question.charges, ...question.modifiers]) {
-        if (item.formName !== null) names.push(`${question.formName}_${item.formName}`);
+        names.push(`${question.formName ?? ""}_${item.formName ?? ""}`);
       }
     }
   }
