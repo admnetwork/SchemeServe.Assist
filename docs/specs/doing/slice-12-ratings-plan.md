@@ -223,6 +223,8 @@ Status: done. `rating-files-step.ts` runs `planRatings` again with the import ma
 **Files likely touched:** `src/ui/bundle/rating-post-step.ts` (new), `src/domain/bundle/rating-plan.ts`, `src/domain/bundle/import-map.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. `rating-post-step.ts` posts each First Premium rating that the rule allows, one at a time, then reads it back and records its id in the import map. The rule counts the First Premium ratings of each target group across all manifest entries, and an unknown target blocks the post. Before each post, Assist reads the scheme and the live ratings of the group again, with the owner check. It does not post when the group changed since the proposal, when the newest live rating is not First Premium, or when the newest live rating is one that Assist posted for another source rating. Such a rating goes to the files with the reason. A new live First Premium rating with the same content is recorded as posted, so an unknown result never gives a second post. A colon or a line break blocks only the file, not the post. Live is refused before any request. The first post reads about 60 ratings, and each later post makes 3 requests.
+
 ### Checkpoint: The First Premium post
 - [ ] Tests pass and the build is clean.
 - [ ] Nic moves a labs scheme. The First Premium ratings are live, and he uploads the other files.
