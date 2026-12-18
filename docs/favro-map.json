@@ -1218,7 +1218,7 @@
  },
  "task:slice-12-ratings-plan.md#1": {
   "cardId": "c871afe6eac9ef34815707c5",
-  "column": null,
+  "column": "done",
   "deps": [],
   "hash": "5caf11cc72b0199d",
   "path": "docs/specs/doing/slice-12-ratings-plan.md",

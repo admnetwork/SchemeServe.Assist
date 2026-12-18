@@ -60,6 +60,8 @@ Nic changed the plan on 2026-12-18: the First Premium post comes before R21, and
 **Files likely touched:** `src/domain/bundle/types.ts`, `src/domain/bundle/ratings.ts` (new), `src/domain/bundle/manifest.ts`, `src/domain/bundle/check.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. The RED commits are `test(bundle): failing test for rating records in the bundle` and `test(bundle): failing test for the review findings of the rating records`. The bundle format version stays 1, because the new fields are optional. An older Assist build that opens a bundle with ratings reports `malformed-manifest`. `ratings.ts` adds the `Basic_<id>` and `Net_<id>` tokens for ratings only. The rating body is an allowlist with no account field, audit field, or rating id.
+
 #### Task 2: The export keeps the ratings
 
 **Description:** Change `readRatingLookups` so that it keeps each rating read. The export reads the ratings when the person chooses Lookups, Ratings, or both, and it reads each rating once. With Ratings, `buildSchemeBundle` adds the records of Task 1. A failed read puts the rating in `unmoved` with the reason, and Task 17's `lookupSources.ratings: "unread"` comes from the same read. A 404 read gives no entry. `summary.md` lists the ratings. See the spec, "Part A, Export", steps 2, 8, and 9.
