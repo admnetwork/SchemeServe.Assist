@@ -76,6 +76,8 @@ Status: done. The RED commits are `test(bundle): failing test for rating records
 **Files likely touched:** `src/ui/bundle/export-ratings.ts`, `src/ui/bundle/useExport.ts`, `src/domain/bundle/scheme.ts`, `src/domain/bundle/summary.ts`, tests.
 **Estimated scope:** M.
 
+Status: done. With the Ratings kind, a failed read of the ratings list stops the export, as a failed read of the rules list does. With Lookups only, the export goes on with a warning, as before. A failed rating read goes in `unmoved` with a fixed reason and a code. The rating slots also go in the references. `QUESTION_PARAMETER` moved to the leaf module `question-parameter.ts`, to break an import loop.
+
 #### Task 3: The Ratings kind and the cut
 
 **Description:** Add Ratings to the kinds on the Export screen. The whole-scheme export chooses it by default. A cut by risk group keeps the main ratings only with Main, and each rating of a chosen risk group. A cut by insurer keeps the ratings of the chosen insurers. An empty ratings list shows the account note. See the spec, "Part A, Export", steps 6 and 9.
