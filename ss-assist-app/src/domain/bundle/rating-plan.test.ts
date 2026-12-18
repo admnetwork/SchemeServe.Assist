@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planRatings, RATING_PLAN_TEXT, rateNames, ratingTargets, type RatingPlanInput } from "./rating-plan";
+import { isFirstPremium, planRatings, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, rateNames, ratingTargets, type RatingPlanInput } from "./rating-plan";
 import { ratingRecord } from "./ratings";
 import type { Resolve } from "./remap";
 import type { TargetRating, TargetScheme } from "./target-scheme";
@@ -142,5 +142,102 @@ describe("ratingTargets", () => {
 
   it("gives no live rating for a new scheme", () => {
     expect(ratingTargets({ insurers: new Set([10005]) }).targetRatings).toEqual({ live: [] });
+  });
+});
+
+// Slice 12 Task 10: the First Premium post rule (spec, "Part A, The post"). Until R21, Core's post deletes the newest
+// live rating of the same scheme, insurer, and risk group, of any record type (RA/BLL/RatingsService.cs:35, :55-58,
+// RA/DAL/RatingsDb.cs:340-345). So the plan posts a First Premium rating only when no rating that the import needs can
+// be deleted.
+describe("planRatings: the First Premium post rule", () => {
+  const typed = (ratingId: number, insurerId: number, riskGroupId: number, recordType: string) => {
+    const raw: Json = {
+      ratingId,
+      isMainRiskGroup: riskGroupId === 0,
+      schemeId: 101,
+      insurerId,
+      riskGroupId,
+      recordType,
+      tables: [{ runIndex: 0, rows: [{ conditions: [{ name: "Answer", parameter: "Years", value: "3", columnIndex: 0 }], actions: [] }] }],
+    };
+    const result = ratingRecord(raw, new Set([9501]), "2026-12-18T10:00:00.000Z");
+    if (!result.ok) throw new Error("expected a rating record");
+    return result;
+  };
+  const live = (id: number, insurerId: number, riskGroupId: number, recordType: string): TargetRating => ({ id, insurerId, riskGroupId, recordType });
+
+  it("posts a mapped First Premium rating whose group has no live rating", () => {
+    const [planned] = planRatings(input([typed(1, 5, 9501, "First Premium")]));
+    expect(planned.post).toEqual({ post: true });
+  });
+
+  it("reads the enum name FirstPremium of a read as a First Premium rating", () => {
+    expect(isFirstPremium("FirstPremium")).toBe(true);
+    expect(isFirstPremium("First Premium")).toBe(true);
+    expect(isFirstPremium("Renewal")).toBe(false);
+    expect(isFirstPremium("All")).toBe(false);
+    expect(planRatings(input([typed(1, 5, 9501, "FirstPremium")]))[0].post).toEqual({ post: true });
+  });
+
+  it("posts a rating whose group is new, while its mapping is pending", () => {
+    const newGroup: Resolve = (idKind, sourceId) => (idKind === "risk-group" ? undefined : resolve(idKind, sourceId));
+    const [planned] = planRatings(input([typed(1, 5, 9501, "First Premium")], { resolve: newGroup, pending: () => "Risk group Buildings" }));
+    expect(planned.target).toEqual({ state: "new" });
+    expect(planned.post).toEqual({ post: true });
+  });
+
+  it("posts a rating whose newest live rating of the group is a First Premium rating", () => {
+    const [planned] = planRatings(input([typed(1, 5, 9501, "First Premium")], { targetRatings: { live: [live(40, 10005, 19501, "Renewal"), live(45, 10005, 19501, "FirstPremium")] } }));
+    expect(planned.post).toEqual({ post: true });
+  });
+
+  it("does not post a rating whose newest live rating of the group is of another record type", () => {
+    const [planned] = planRatings(input([typed(1, 5, 9501, "First Premium")], { targetRatings: { live: [live(45, 10005, 19501, "First Premium"), live(50, 10005, 19501, "Renewal")] } }));
+    expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.newestOther(50, "Renewal") });
+  });
+
+  it("never posts to an unread group", () => {
+    const [planned] = planRatings(input([typed(1, 5, 9501, "First Premium")], { targetRatings: { unread: "The read failed." } }));
+    expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.unread });
+  });
+
+  it.each(["Adjustment", "Renewal"])("never posts a rating of record type %s", (recordType) => {
+    const [planned] = planRatings(input([typed(1, 5, 9501, recordType)]));
+    expect(planned.mapping.state).toBe("mapped");
+    expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.recordType(recordType) });
+  });
+
+  it("does not post a blocked rating", () => {
+    const none: Resolve = (idKind, sourceId) => (idKind === "risk-group" ? undefined : resolve(idKind, sourceId));
+    const [planned] = planRatings(input([typed(1, 5, 9501, "First Premium")], { resolve: none }));
+    expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.blocked });
+  });
+
+  it("posts neither First Premium rating of a group that has two, and still posts the First Premium rating of another group", () => {
+    const plan = planRatings(input([typed(1, 5, 9501, "First Premium"), typed(2, 5, 9501, "First Premium"), typed(3, 5, 9501, "Renewal"), typed(4, 6, 9501, "First Premium")]));
+    expect(plan.map(({ post }) => post)).toEqual([
+      { post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) },
+      { post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) },
+      { post: false, reason: RATING_POST_RULE_TEXT.recordType("Renewal") },
+      { post: true },
+    ]);
+  });
+
+  it("counts two source insurers with one target insurer as one group", () => {
+    const sameTarget: Resolve = (idKind, sourceId) => (idKind === "insurer" ? 10005 : resolve(idKind, sourceId));
+    const plan = planRatings(input([typed(1, 5, 9501, "First Premium"), typed(2, 6, 9501, "First Premium")], { resolve: sameTarget }));
+    expect(plan.map(({ post }) => post.post)).toEqual([false, false]);
+  });
+
+  it("counts a First Premium rating of the same group in a batch that is not loaded, from the manifest", () => {
+    const other = typed(2, 5, 9501, "First Premium");
+    const [planned] = planRatings({ ...input([typed(1, 5, 9501, "First Premium")]), entries: [typed(1, 5, 9501, "First Premium").entry, other.entry] });
+    expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) });
+  });
+
+  it("does not count a First Premium rating that the person left out", () => {
+    const other = typed(2, 5, 9501, "First Premium");
+    const [planned] = planRatings({ ...input([typed(1, 5, 9501, "First Premium")]), entries: [typed(1, 5, 9501, "First Premium").entry, other.entry], leftOut: (sourceId) => sourceId === 2 });
+    expect(planned.post).toEqual({ post: true });
   });
 });

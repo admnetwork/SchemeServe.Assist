@@ -206,8 +206,14 @@ describe("buildImportPlan: the ratings step", () => {
   });
 
   it("blocks a new-scheme rating for a check that needs no target id", () => {
+    const runIndex = recordOf(rawRating(6106, 7, 0, "First Premium", { tables: [{ runIndex: 2, rows: [{ conditions: [item("Answer", "Town", "A", 0)], actions: [] }] }] }));
+    expect(planned(newPlan([runIndex]), 6106)?.mapping).toEqual({ state: "blocked", reasons: [RATING_LIMIT_TEXT.runIndex] });
+  });
+
+  // Slice 12 Task 10: a colon is a limit of the rating file only, so it does not block the plan of a rating.
+  it("does not block a new-scheme rating with a colon in a parameter", () => {
     const colon = recordOf(rawRating(6106, 7, 0, "First Premium", { tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Town|a:b", "A", 0)], actions: [] }] }] }));
-    expect(planned(newPlan([colon]), 6106)?.mapping).toEqual({ state: "blocked", reasons: [RATING_IMPORT_TEXT.colon("Answer", "Town|a:b")] });
+    expect(planned(newPlan([colon]), 6106)?.mapping.state).toBe("pending");
   });
 });
 
@@ -254,8 +260,6 @@ describe("buildImportPlan: the ratings step of an existing scheme", () => {
     return planned(existing([record], (keyOf) => [[keyOf("lookup", 14), { kind: "create" }]]), 6109)?.mapping;
   };
   it.each([
-    ["a parameter with a colon", [item("Answer", "Town", "A", 0)], [item("SetRateFromLookup", "a:b|14[Rate]", "1", 1)], RATING_IMPORT_TEXT.colon("SetRateFromLookup", "a:b|14[Rate]")],
-    ["a name with a colon", [item("Answer:DATALOOKUP_ID_14", "Town", "A", 0)], [], RATING_IMPORT_TEXT.nameColon("Answer:DATALOOKUP_ID_14")],
     ["an unknown name", [item("DATALOOKUP_ID_14", "Town", "A", 0)], [], RATING_LIMIT_TEXT.unknownName("DATALOOKUP_ID_14")],
     ["a missing question", [item("Answer", "DATALOOKUP_ID_14", "A", 0)], [], RATING_IMPORT_TEXT.missingQuestion("DATALOOKUP_ID_14")],
   ])("shows the source text, not the temporary id, in the reason for %s", (_kind, conditions, actions, reason) => {

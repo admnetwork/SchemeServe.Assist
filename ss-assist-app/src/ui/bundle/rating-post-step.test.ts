@@ -1,0 +1,432 @@
+import { unzipSync } from "fflate";
+import { describe, expect, it } from "vitest";
+import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { OFFSET, TARGET } from "../../../test/import-plan";
+import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
+import { question, setWithPages, validSet } from "../../../test/question-set-builder";
+import { createApiClient } from "../../client/api";
+import { openCookieSession } from "../../client/cookie-session";
+import { buildImportPlan, importProposal, NO_EDITS } from "../../domain/bundle/import-plan";
+import { emptyImportMap, postedRatingOf, type ImportMap } from "../../domain/bundle/import-map";
+import { buildMappings, reviewMappings } from "../../domain/bundle/mapping";
+import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
+import { RATING_POST_RULE_TEXT } from "../../domain/bundle/rating-plan";
+import { ratingRecord } from "../../domain/bundle/ratings";
+import { riskGroupItems } from "../../domain/bundle/risk-group-map";
+import type { TargetRating } from "../../domain/bundle/target-scheme";
+import type { EnvironmentName } from "../../domain/environments";
+import type { BundleRecord, Manifest, ManifestRating } from "../../domain/bundle/types";
+import { runSteps } from "../useConfirm";
+import { importRuns } from "./import-steps";
+import { RATING_FILES_TEXT, type RatingFiles } from "./rating-files-step";
+import { RATING_POST_TEXT } from "./rating-post-step";
+
+// Slice 12 Task 10: the First Premium post of the ratings step. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 10.
+// Spec: docs/specs/doing/slice-12-ratings.md, "Part A, The post". A fake Core on dev holds the existing target scheme
+// 1501 of account 7, with insurer 1007 and risk group Buildings (1011). Its post deletes the newest live rating of the
+// same scheme, insurer, and risk group, of any record type, as Core does (RA/BLL/RatingsService.cs:35, :55-58,
+// RA/DAL/RatingsDb.cs:340-345). Every target id differs from its source id by OFFSET. Every value is synthetic.
+
+type Json = Record<string, unknown>;
+
+const ACCOUNT = 7;
+const GROUP = 11 + OFFSET;
+
+const item = (name: string, parameter: string | null, value: string, columnIndex: number): Json => ({ name, parameter, value, columnIndex });
+
+function rating(ratingId: number, riskGroupId: number, recordType: string, parameter = "Town"): { record: BundleRecord; entry: ManifestRating } {
+  const raw = {
+    ratingId,
+    isMainRiskGroup: riskGroupId === 0,
+    schemeId: 501,
+    insurerId: 7,
+    riskGroupId,
+    recordType,
+    effectiveFromDate: "2026-01-01T00:00:00",
+    tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", parameter, "A", 0)], actions: [item("SetValue", "Town", String(ratingId), 1)] }] }],
+  };
+  const result = ratingRecord(raw, new Set([11]), "2026-12-18T10:00:00.000Z");
+  if (!result.ok) throw new Error("expected a rating record");
+  return result;
+}
+
+// 6101: First Premium of risk group 11. 6102: the main Renewal rating. 6103: the main First Premium rating.
+// 6105: an Adjustment of risk group 11.
+const R1 = rating(6101, 11, "First Premium");
+const R2 = rating(6102, 0, "Renewal");
+const R3 = rating(6103, 0, "First Premium");
+const R5 = rating(6105, 11, "Adjustment");
+
+function manifestOf(ratings: readonly { record: BundleRecord; entry: ManifestRating }[]): Manifest {
+  return {
+    format: { name: "schemeserve-assist-bundle", version: 1 },
+    bundleId: "b-ratings-post",
+    source: { environment: "labs", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "saved", readAt: "2026-12-18T10:00:00Z" },
+    scheme: {
+      primaryCategory: { sourceId: 4, name: "Synth Category" },
+      insurers: [{ sourceId: 7, name: "Synth Insurer", prefix: "SYN", policyRefPrefix: "SYNP", fullname: "Synth Insurer Limited", regulator: null, tradeDeclaration: null }],
+    },
+    cut: { kinds: ["ratings"], riskGroups: [], insurers: [] },
+    units: ratings.map(({ record }) => ({ ...record.unit, batch: "ratings-1.json" })),
+    batches: [{ file: "ratings-1.json", kinds: [], unitCount: ratings.length, bytes: 1, sha256: "a".repeat(64), dependsOn: [] }],
+    references: [
+      { kind: "insurer", sourceId: 7, name: "Synth Insurer", held: true },
+      { kind: "risk-group", sourceId: 11, name: "Buildings", held: false },
+    ],
+    unmoved: [],
+    ratings: ratings.map(({ entry }) => entry),
+  };
+}
+
+const SAVED_SET = { ...setWithPages([question("Town")]), schemeId: TARGET_SCHEME_ID, riskGroups: [{ ...validSet().riskGroups[0], id: GROUP, name: "Buildings" }] };
+
+// A live rating of the target scheme, as GET /ratings/{id} gives it.
+function liveRating(ratingId: number, riskGroupId: number, recordType: string, value = "live"): Json {
+  return {
+    ratingId,
+    isMainRiskGroup: riskGroupId === 0,
+    schemeId: TARGET_SCHEME_ID,
+    insurerId: 7 + OFFSET,
+    riskGroupId,
+    recordType,
+    effectiveFromDate: "2026-01-01T00:00:00",
+    tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Town", "A", 0)], actions: [item("SetValue", "Town", value, 1)] }] }],
+  };
+}
+
+const targetOf = (raw: Json): TargetRating => ({ id: Number(raw.ratingId), insurerId: Number(raw.insurerId), riskGroupId: Number(raw.riskGroupId), recordType: String(raw.recordType) });
+
+type CoreOptions = {
+  live?: Json[];
+  owner?: number;
+  // The answer to post n (from 1). Undefined: Core writes the rating.
+  onPost?: (n: number) => Response | undefined;
+  // Runs after Core writes post n, with the live ratings.
+  afterPost?: (n: number, live: Map<number, Json>) => void;
+  // Changes the read of a rating.
+  read?: (raw: Json) => Json;
+};
+
+function fakeCore(options: CoreOptions = {}) {
+  const live = new Map<number, Json>((options.live ?? []).map((raw) => [Number(raw.ratingId), raw]));
+  const log: string[] = [];
+  let next = 9001;
+  let posts = 0;
+  const fake = fakeFetch(async (url, init) => {
+    const { pathname } = new URL(url);
+    const method = init.method ?? "GET";
+    log.push(`${method} ${pathname}`);
+    if (method === "POST" && pathname === "/ratings/") {
+      posts += 1;
+      const answer = options.onPost?.(posts);
+      if (answer) return answer;
+      const body = JSON.parse(String(init.body)) as Json & { tables: { rows: unknown[] }[] };
+      const id = next;
+      next += 1;
+      const raw: Json = {
+        ratingId: id,
+        isMainRiskGroup: body.riskGroupId === 0,
+        schemeId: body.schemeId,
+        insurerId: body.insurerId,
+        riskGroupId: body.riskGroupId,
+        recordType: body.recordType,
+        effectiveFromDate: body.effectiveFromDate,
+        tables: body.tables.map((table, runIndex) => ({ runIndex, rows: table.rows })),
+      };
+      const replaced = [...live.values()]
+        .filter((other) => other.schemeId === raw.schemeId && other.insurerId === raw.insurerId && other.riskGroupId === raw.riskGroupId)
+        .sort((a, b) => Number(b.ratingId) - Number(a.ratingId))[0];
+      live.set(id, raw);
+      if (replaced) live.delete(Number(replaced.ratingId));
+      options.afterPost?.(posts, live);
+      return json(200, raw);
+    }
+    if (method !== "GET") return json(404, {});
+    if (pathname === `/schemes/${TARGET_SCHEME_ID}`) return json(200, { schemeId: TARGET_SCHEME_ID, name: "Synth Home Dev", insurers: [7 + OFFSET], masterAccountId: options.owner ?? ACCOUNT });
+    if (pathname === `/questionsets/scheme/${TARGET_SCHEME_ID}/saved`) return json(200, SAVED_SET);
+    if (pathname === "/ratings/") {
+      const ids = [...live.keys()];
+      if (ids.length === 0) return json(200, { skip: 0, size: 100, totalItemCount: 0, items: [] });
+      const listed = { schemeId: TARGET_SCHEME_ID, recordTypes: { FirstPremium: { main: ids.map((ratingId) => ({ ratingId })), riskGroups: {} } } };
+      return json(200, { skip: 0, size: 100, totalItemCount: 1, items: [listed] });
+    }
+    const id = /^\/ratings\/([0-9]+)$/.exec(pathname)?.[1];
+    if (id) {
+      const raw = live.get(Number(id));
+      return raw ? json(200, options.read ? options.read(raw) : raw) : json(404, {});
+    }
+    return json(404, {});
+  });
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  if (!opened.ok) throw new Error("no session");
+  return { api: createApiClient(opened.session, { fetch: fake.fetch }), calls: fake.calls, log, live };
+}
+
+type Setup = { ratings: readonly { record: BundleRecord; entry: ManifestRating }[]; live?: Json[]; unread?: boolean; map?: ImportMap; environment?: EnvironmentName };
+
+function setup({ ratings, live = [], unread = false, map, environment = "dev" }: Setup) {
+  const manifest = manifestOf(ratings);
+  const records = ratings.map(({ record }) => record);
+  const target = { ...TARGET, riskGroups: riskGroupItems(TARGET_SCHEME) };
+  const review = reviewMappings(buildMappings(manifest, records, target), new Map(), target);
+  const scheme = { ...TARGET_SCHEME, ratings: unread ? { ok: false as const, reason: "The read failed." } : { ok: true as const, list: live.map(targetOf) } };
+  const plan = buildImportPlan({
+    manifest,
+    records,
+    review,
+    environment,
+    targetInsurers: TARGET.insurers,
+    settingsReadable: true,
+    edits: NO_EDITS,
+    targetScheme: scheme,
+    ...(map ? { map } : {}),
+  });
+  const proposal = importProposal(plan, { manifest, accountId: ACCOUNT, sources: [], notRead: [] });
+  return { plan, proposal, review, manifest, records };
+}
+
+type Built = ReturnType<typeof setup>;
+
+function runsOf(built: Built, core: ReturnType<typeof fakeCore>, options: { map?: ImportMap; accountId?: number | null; files?: RatingFiles[] } = {}) {
+  const state = { map: options.map ?? emptyImportMap(built.manifest.bundleId, built.plan.environment) };
+  const runs = importRuns({
+    writes: core.api,
+    reads: core.api,
+    plan: built.plan,
+    manifest: built.manifest,
+    records: built.records,
+    review: built.review,
+    target: { insurers: TARGET.insurers, lookups: TARGET.lookups },
+    map: state.map,
+    onMap: (next) => {
+      state.map = next;
+      return true;
+    },
+    onRatingFiles: (next) => {
+      core.log.push("files");
+      options.files?.push(next);
+    },
+    settingsReadable: true,
+    ...(options.accountId === null ? {} : { accountId: options.accountId ?? ACCOUNT }),
+  });
+  if (!runs.ok) throw new Error(runs.reason);
+  return { runs, state };
+}
+
+async function run(built: Built, core: ReturnType<typeof fakeCore>, options: { map?: ImportMap; accountId?: number | null } = {}) {
+  const files: RatingFiles[] = [];
+  const { runs, state } = runsOf(built, core, { ...options, files });
+  const { result } = await runSteps(built.proposal.change.steps, runs.runs, (step) => step.included);
+  const n = built.plan.steps.find(({ kind }) => kind === "ratings")?.n;
+  return { step: result.steps.find((step) => step.n === n), files, map: state.map };
+}
+
+const posts = (core: ReturnType<typeof fakeCore>) => core.calls.filter(({ init }) => init.method === "POST").map(({ init }) => JSON.parse(String(init.body)) as Json);
+const writes = (core: ReturnType<typeof fakeCore>) => core.calls.filter(({ init }) => (init.method ?? "GET") !== "GET");
+const fileNames = (files: readonly RatingFiles[]) => (files.length === 0 ? [] : Object.keys(unzipSync(files[0].bytes)));
+
+describe("the First Premium post of the ratings step", () => {
+  it("posts each First Premium rating that the rule allows, in plan order, and never an Adjustment or a Renewal rating", async () => {
+    const built = setup({ ratings: [R1, R2, R3, R5] });
+    expect(built.plan.ratings?.map(({ post }) => post.post)).toEqual([true, false, true, false]);
+    const core = fakeCore();
+    const { step, files, map } = await run(built, core);
+    expect(step?.state).toBe("done");
+    expect(posts(core).map(({ insurerId, riskGroupId, recordType }) => [insurerId, riskGroupId, recordType])).toEqual([
+      [7 + OFFSET, GROUP, "First Premium"],
+      [7 + OFFSET, 0, "First Premium"],
+    ]);
+    expect(writes(core).every(({ url }) => new URL(url).pathname === "/ratings/")).toBe(true);
+    expect(postedRatingOf(map, 6101)).toBe(9001);
+    expect(postedRatingOf(map, 6103)).toBe(9002);
+    expect(step?.message).toContain(RATING_POST_TEXT.posted("Rating 6101", 9001));
+    expect(step?.message).toContain(RATING_POST_TEXT.posted("Rating 6103", 9002));
+    expect(step?.check).toBe("matches");
+    // The files hold the Renewal and the Adjustment rating, not the posted ratings.
+    expect(fileNames(files)).toEqual([
+      `rating-scheme${TARGET_SCHEME_ID}-insurer${7 + OFFSET}-riskgroup0-renewal-2026-01-01.csv`,
+      `rating-scheme${TARGET_SCHEME_ID}-insurer${7 + OFFSET}-riskgroup${GROUP}-adjustment-2026-01-01.csv`,
+      RATING_FILES_TEXT.listName,
+    ]);
+  });
+
+  it("reads the live ratings again before each post, reads back each new rating, and gives the files after the last post", async () => {
+    const built = setup({ ratings: [R1, R2, R3] });
+    const core = fakeCore();
+    await run(built, core);
+    const log = core.log.filter((line) => line.includes("/ratings") || line === "files");
+    expect(log).toEqual([
+      "GET /ratings/",
+      "POST /ratings/",
+      "GET /ratings/9001",
+      // Rating 9001 is known from its read-back, so Assist does not read it again.
+      "GET /ratings/",
+      "POST /ratings/",
+      "GET /ratings/9002",
+      // After the last post: the ratings list again.
+      "GET /ratings/",
+      "files",
+    ]);
+    // The owner of the scheme is read before each post.
+    expect(core.log.filter((line) => line === `GET /schemes/${TARGET_SCHEME_ID}`).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("posts a rating whose newest live rating of the group is a First Premium rating, so Core deletes that rating", async () => {
+    const old = liveRating(700, GROUP, "FirstPremium");
+    const built = setup({ ratings: [R1], live: [old] });
+    expect(built.plan.ratings?.[0].post).toEqual({ post: true });
+    const core = fakeCore({ live: [old] });
+    const { step } = await run(built, core);
+    expect(step?.state).toBe("done");
+    expect(posts(core)).toHaveLength(1);
+    expect([...core.live.keys()]).toEqual([9001]);
+  });
+
+  it("reports a posted rating that is not live after the last post", async () => {
+    const built = setup({ ratings: [R1, R3] });
+    // After the second post, rating 9001 is gone, for example after a delete in SchemeServe.
+    const core = fakeCore({ afterPost: (n, live) => (n === 2 ? live.delete(9001) : undefined) });
+    const { step } = await run(built, core);
+    expect(posts(core)).toHaveLength(2);
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toContain(RATING_POST_TEXT.notLive("Rating 6101", 9001));
+    expect(step?.message).not.toContain(RATING_POST_TEXT.notLive("Rating 6103", 9002));
+  });
+
+  it("stops at a failed post with no files, and a run again continues from that rating and posts no rating twice", async () => {
+    const built = setup({ ratings: [R1, R2, R3] });
+    const core = fakeCore({ onPost: (n) => (n === 2 ? json(400, { errors: { "": ["Refused."] } }) : undefined) });
+    const first = await run(built, core);
+    expect(first.step?.state).toBe("failed");
+    expect(first.step?.message).toContain(RATING_POST_TEXT.refused("Rating 6103"));
+    expect(first.files).toEqual([]);
+    expect(postedRatingOf(first.map, 6101)).toBe(9001);
+    expect(postedRatingOf(first.map, 6103)).toBeUndefined();
+
+    const again = setup({ ratings: [R1, R2, R3], map: first.map });
+    const second = await run(again, core, { map: first.map });
+    expect(second.step?.state).toBe("done");
+    const bodies = posts(core);
+    // Post 1 and 2 are of the first run. The run again posts only rating 6103.
+    expect(bodies).toHaveLength(3);
+    expect(bodies[2]).toMatchObject({ riskGroupId: 0, recordType: "First Premium" });
+    expect(second.step?.message).toContain(RATING_POST_TEXT.already("Rating 6101", 9001));
+    expect(postedRatingOf(second.map, 6103)).toBe(9002);
+    expect(second.files).toHaveLength(1);
+  });
+
+  it("posts nothing that would delete a manual upload when the person runs the import again", async () => {
+    const built = setup({ ratings: [R1, R2, R3] });
+    // The first run posts rating 6101 and stops at rating 6103.
+    const core = fakeCore({ onPost: (n) => (n === 2 ? json(503, {}) : undefined) });
+    const first = await run(built, core);
+    expect(first.step?.state).toBe("outcome unknown");
+    // The person uploads the files anyway: an Adjustment of risk group 11 and the main Renewal rating.
+    core.live.set(9500, liveRating(9500, GROUP, "Adjustment"));
+    core.live.set(9501, liveRating(9501, 0, "Renewal"));
+    const again = setup({ ratings: [R1, R2, R3], map: first.map });
+    const second = await run(again, core, { map: first.map });
+    expect(posts(core)).toHaveLength(2);
+    expect(core.live.has(9500)).toBe(true);
+    expect(core.live.has(9501)).toBe(true);
+    expect(second.step?.message).toContain(RATING_POST_TEXT.already("Rating 6101", 9001));
+    expect(second.step?.message).toContain(RATING_POST_TEXT.groupChanged("Rating 6103", [targetOf(liveRating(9501, 0, "Renewal"))]));
+  });
+
+  it("does not post when the live ratings of the group changed after the proposal, also to a First Premium rating", async () => {
+    const built = setup({ ratings: [R1] });
+    const core = fakeCore({ live: [liveRating(700, GROUP, "FirstPremium")] });
+    const { step, files } = await run(built, core);
+    expect(posts(core)).toEqual([]);
+    expect(step?.message).toContain(RATING_POST_TEXT.groupChanged("Rating 6101", [targetOf(liveRating(700, GROUP, "FirstPremium"))]));
+    // The rating goes in the files.
+    expect(files[0]?.files).toBe(1);
+  });
+
+  it("records a live rating with the same content as the rating, from a post with an unknown outcome, and does not post it again", async () => {
+    const built = setup({ ratings: [R1] });
+    // The post of an earlier run landed: rating 8800 holds the mapped content of rating 6101.
+    const mapped = built.plan.ratings?.[0].mapping;
+    if (mapped?.state !== "mapped") throw new Error("expected a mapped rating");
+    const landed = { ...liveRating(8800, GROUP, "First Premium"), tables: mapped.body.tables.map((table, runIndex) => ({ runIndex, rows: table.rows })) };
+    const core = fakeCore({ live: [landed] });
+    const { step, map, files } = await run(built, core);
+    expect(posts(core)).toEqual([]);
+    expect(postedRatingOf(map, 6101)).toBe(8800);
+    expect(step?.message).toContain(RATING_POST_TEXT.found("Rating 6101", 8800));
+    expect(files).toEqual([]);
+  });
+
+  it("never posts to an unread group", async () => {
+    const built = setup({ ratings: [R1, R2], unread: true });
+    expect(built.plan.ratings?.[0].post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.unread });
+    const core = fakeCore();
+    const { step, files } = await run(built, core);
+    expect(writes(core)).toEqual([]);
+    expect(step?.message).toContain(RATING_POST_TEXT.notPosted("Rating 6101", RATING_POST_RULE_TEXT.unread));
+    expect(files[0]?.files).toBe(2);
+  });
+
+  it.each([
+    ["the session has no account", { accountId: null }, {}],
+    ["another account owns the scheme", {}, { owner: 8 }],
+  ])("does not post and reads no rating when %s", async (_case, runOptions: { accountId?: null }, coreOptions: CoreOptions) => {
+    const built = setup({ ratings: [R1] });
+    const core = fakeCore(coreOptions);
+    const { step, files } = await run(built, core, runOptions);
+    expect(writes(core)).toEqual([]);
+    expect(core.log.filter((line) => line.startsWith("GET /ratings"))).toEqual([]);
+    expect(step?.message).toMatch(/Rating 6101 goes in the rating files/);
+    expect(files[0]?.files).toBe(1);
+  });
+
+  it("posts neither First Premium rating of a group that has two", async () => {
+    const R4 = rating(6104, 11, "First Premium");
+    const built = setup({ ratings: [R1, R4] });
+    const core = fakeCore();
+    const { step, files } = await run(built, core);
+    expect(writes(core)).toEqual([]);
+    expect(step?.message).toContain(RATING_POST_TEXT.notPosted("Rating 6101", RATING_POST_RULE_TEXT.twoInGroup(2)));
+    expect(files[0]?.files).toBe(2);
+  });
+
+  it("posts a First Premium rating with a colon in a parameter, and gives no file for a Renewal rating with one", async () => {
+    const R6 = rating(6106, 11, "First Premium", "Town|a:b");
+    const R7 = rating(6107, 0, "Renewal", "Town|a:b");
+    const built = setup({ ratings: [R6, R7] });
+    const core = fakeCore();
+    const { step, files } = await run(built, core);
+    expect(posts(core).map(({ riskGroupId }) => riskGroupId)).toEqual([GROUP]);
+    expect(files).toEqual([]);
+    expect(step?.message).toContain(RATING_FILES_TEXT.refused("Rating 6107", [RATING_IMPORT_TEXT.colon("Answer", "Town|a:b")]));
+  });
+
+  it("fails with the read-back rows when a new rating does not read back with the same content, and gives no files", async () => {
+    const built = setup({ ratings: [R1, R2, R3] });
+    const core = fakeCore({ read: (raw) => (raw.ratingId === 9001 ? { ...raw, recordType: "Renewal" } : raw) });
+    const { step, files, map } = await run(built, core);
+    expect(step?.state).toBe("failed");
+    expect(step?.check).toBe("differs");
+    expect(step?.message).toContain(RATING_POST_TEXT.differs("Rating 6101", 9001));
+    expect(posts(core)).toHaveLength(1);
+    expect(postedRatingOf(map, 6101)).toBe(9001);
+    expect(files).toEqual([]);
+  });
+
+  it("refuses the post on live and sends nothing", async () => {
+    const built = setup({ ratings: [R1, R2], environment: "live" });
+    const core = fakeCore();
+    const { step } = await run(built, core);
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toBe(RATING_POST_TEXT.live);
+    expect(writes(core)).toEqual([]);
+    expect(core.log.filter((line) => line.includes("/ratings"))).toEqual([]);
+  });
+
+  it("sends no write before the person's Confirm runs the steps", () => {
+    const built = setup({ ratings: [R1, R3] });
+    const core = fakeCore();
+    runsOf(built, core);
+    expect(core.calls).toEqual([]);
+  });
+});

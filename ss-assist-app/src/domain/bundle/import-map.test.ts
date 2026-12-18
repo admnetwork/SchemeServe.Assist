@@ -3,6 +3,7 @@ import { fakeStorage } from "../../../test/fake-fetch";
 import {
   addDoneBatch,
   addEntry,
+  addPostedRating,
   declaresEqual,
   emptyImportMap,
   entryOf,
@@ -14,6 +15,7 @@ import {
   loadImportMap,
   mergeImportMaps,
   parseImportMap,
+  postedRatingOf,
   saveImportMap,
   withTotal,
   type ImportMap,
@@ -246,5 +248,47 @@ describe("the batch total and an import that did not finish", () => {
       getItem: () => null,
     };
     expect(incompleteImports(throwing, "dev", 88001)).toEqual([]);
+  });
+});
+
+// Slice 12 Task 10: the map records the id of each rating that the import posted, so that a run again skips it.
+describe("the posted ratings of the import map", () => {
+  const start = emptyImportMap("b-ratings", "dev");
+
+  it("records the new rating id of a source rating, and gives it back", () => {
+    const map = addPostedRating(start, { sourceId: 6101, targetId: 8801 });
+    expect(postedRatingOf(map, 6101)).toBe(8801);
+    expect(postedRatingOf(map, "6101")).toBe(8801);
+    expect(postedRatingOf(map, 6102)).toBeUndefined();
+    expect(postedRatingOf(start, 6101)).toBeUndefined();
+  });
+
+  it("gives the same map for the same rating again, and throws for another id of the same source rating", () => {
+    const map = addPostedRating(start, { sourceId: 6101, targetId: 8801 });
+    expect(addPostedRating(map, { sourceId: 6101, targetId: 8801 })).toBe(map);
+    expect(() => addPostedRating(map, { sourceId: 6101, targetId: 8802 })).toThrow();
+  });
+
+  it("keeps the posted ratings through a save and a load, and in the file", () => {
+    const map = addPostedRating(start, { sourceId: 6101, targetId: 8801 });
+    const storage = fakeStorage();
+    expect(saveImportMap(storage, map)).toBe(true);
+    expect(loadImportMap(storage, "b-ratings", "dev")).toEqual(map);
+    expect(parseImportMap(new TextDecoder().decode(importMapFile(map).bytes))).toEqual(map);
+  });
+
+  it("refuses a map with a posted rating in another form", () => {
+    const text = (postedRatings: unknown) => JSON.stringify({ ...start, postedRatings });
+    expect(parseImportMap(text([{ sourceId: 6101, targetId: 0 }]))).toBeUndefined();
+    expect(parseImportMap(text([{ sourceId: 6101, targetId: 8801, body: {} }]))).toBeUndefined();
+    expect(parseImportMap(text([{ sourceId: 6101, targetId: 8801 }, { sourceId: 6101, targetId: 8802 }]))).toBeUndefined();
+    expect(parseImportMap(text({}))).toBeUndefined();
+  });
+
+  it("merges the posted ratings of a loaded map, and refuses another id for one source rating", () => {
+    const stored = addPostedRating(start, { sourceId: 6101, targetId: 8801 });
+    const loaded = addPostedRating(start, { sourceId: 6102, targetId: 8802 });
+    expect(postedRatingOf(mergeImportMaps(stored, loaded) ?? start, 6102)).toBe(8802);
+    expect(mergeImportMaps(stored, addPostedRating(start, { sourceId: 6101, targetId: 8809 }))).toBeUndefined();
   });
 });

@@ -6,7 +6,8 @@ import { buildImportPlan, NO_EDITS, planUnitKey, type ImportEdits, type ImportPl
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { buildMappings, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
 import type { RatingBody } from "../../domain/change/rating-names";
-import { RATING_PLAN_TEXT, type PlannedRating } from "../../domain/bundle/rating-plan";
+import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
+import { RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, type PlannedRating } from "../../domain/bundle/rating-plan";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { unitKeyText, type BundleRecord, type Manifest, type ManifestRating, type SourceId } from "../../domain/bundle/types";
 import { ImportPanel } from "./ImportPanel";
@@ -37,6 +38,7 @@ function makeRating(id: number, fields: Partial<PlannedRating> = {}): PlannedRat
     groupSize: 1,
     mapping: { state: "mapped", body: {} as RatingBody },
     target: { state: "read", live: [] },
+    post: { post: true },
     ...fields,
   };
 }
@@ -50,17 +52,42 @@ function renderWith(ratings: PlannedRating[], onEdit = vi.fn(), edits: ImportEdi
 const rowOf = (label: string) => within(within(screen.getByRole("list", { name: "Ratings" })).getByRole("listitem", { name: label }));
 
 describe("The ratings step in the import proposal", () => {
-  it("says that the step makes no write and gives the rating files, and names R21 and the First Premium post", () => {
-    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/makes no SchemeServe write/);
-    // Slice 12 Task 9: the run gives the files and the list in one download.
-    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/builds a mapped rating file for each rating that passes the checks/);
-    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/the files and a list of the files in one download/);
-    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/one upload for each record type and risk group/);
-    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/R21/);
-    expect(RATINGS_REVIEW_TEXT.noWrite).toMatch(/will post a First Premium rating only/);
-    expect(RATINGS_REVIEW_TEXT.noWrite).not.toMatch(/gives no rating files now/);
-    renderWith([makeRating(6101)]);
-    expect(screen.getByText(RATINGS_REVIEW_TEXT.noWrite)).toBeTruthy();
+  // Slice 12 Task 10: the step posts each First Premium rating that the rule allows, and gives the files of the others.
+  it("says which ratings the step posts, that the other ratings go in the rating files, and when to upload them", () => {
+    expect(RATINGS_REVIEW_TEXT.intro).toMatch(/posts each First Premium rating that the post rule allows, one at a time/);
+    expect(RATINGS_REVIEW_TEXT.intro).toMatch(/R21/);
+    expect(RATINGS_REVIEW_TEXT.intro).toMatch(/reads the live ratings of the group again before each post/);
+    expect(RATINGS_REVIEW_TEXT.intro).toMatch(/Each other rating goes in a mapped rating file/);
+    expect(RATINGS_REVIEW_TEXT.intro).toMatch(/the files and a list of the files in one download/);
+    expect(RATINGS_REVIEW_TEXT.intro).toMatch(/only after the import ends/);
+    expect(RATINGS_REVIEW_TEXT.intro).toMatch(/one upload for each record type and risk group/);
+    expect(RATINGS_REVIEW_TEXT.intro).not.toMatch(/makes no SchemeServe write/);
+    renderWith([makeRating(6101), makeRating(6102, { recordType: "Renewal", post: { post: false, reason: RATING_POST_RULE_TEXT.recordType("Renewal") } })]);
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.intro)).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.posts(1))).toBeTruthy();
+  });
+
+  it("shows for each rating if Assist posts it, or why it goes in the rating files", () => {
+    const body: RatingBody = {
+      schemeId: 1501,
+      insurerId: 1007,
+      riskGroupId: 0,
+      recordType: "Renewal",
+      tables: [{ rows: [{ conditions: [{ name: "Answer", parameter: "Town|a:b", value: "A", columnIndex: 0 }], actions: [] }] }],
+    };
+    const renewal = RATING_POST_RULE_TEXT.recordType("Renewal");
+    renderWith([
+      makeRating(6101),
+      makeRating(6102, { recordType: "Renewal", post: { post: false, reason: renewal } }),
+      makeRating(6103, { recordType: "Renewal", mapping: { state: "mapped", body }, post: { post: false, reason: renewal } }),
+      makeRating(6104, { mapping: { state: "blocked", reasons: ["Reason one."] }, post: { post: false, reason: RATING_POST_RULE_TEXT.blocked } }),
+    ]);
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.post)).toBeTruthy();
+    expect(rowOf("Rating 6102").getByText(RATINGS_REVIEW_TEXT.toFiles(renewal))).toBeTruthy();
+    expect(rowOf("Rating 6102").queryByText(RATINGS_REVIEW_TEXT.post)).toBeNull();
+    expect(rowOf("Rating 6103").getByText(RATINGS_REVIEW_TEXT.noFile([RATING_IMPORT_TEXT.colon("Answer", "Town|a:b")]))).toBeTruthy();
+    expect(rowOf("Rating 6104").queryByText(RATINGS_REVIEW_TEXT.post)).toBeNull();
+    expect(rowOf("Rating 6104").queryByText(/goes in the rating files/)).toBeNull();
   });
 
   it("shows each rating with its label, target insurer, risk group, record type, dates, and size", () => {
@@ -158,7 +185,7 @@ describe("The ratings step in the import proposal", () => {
   it("shows no ratings part for a bundle with no ratings", () => {
     renderWith(undefined as never);
     expect(screen.queryByRole("list", { name: "Ratings" })).toBeNull();
-    expect(screen.queryByText(RATINGS_REVIEW_TEXT.noWrite)).toBeNull();
+    expect(screen.queryByText(RATINGS_REVIEW_TEXT.intro)).toBeNull();
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RATING_LIMIT_TEXT } from "../change/rating-names";
-import { mappedRating, RATING_IMPORT_TEXT, type MappedRatingInput } from "./rating-import";
+import { csvReasons, mappedRating, RATING_IMPORT_TEXT, type MappedRatingInput } from "./rating-import";
 import { ratingRecord } from "./ratings";
 import type { Resolve } from "./remap";
 import type { BundleRecord, IdKind, SourceId } from "./types";
@@ -137,11 +137,15 @@ describe("mappedRating", () => {
     expect(reasonsOf(raw, { questionNames: { Years: "Age" }, targetNames: ["YearsTotal", "Total", "Age"] })).toEqual([RATING_IMPORT_TEXT.missingQuestion("years")]);
   });
 
-  it("blocks a line break in a name and in a parameter", () => {
+  // Slice 12 Task 10: a line break blocks only the rating file, not the post. csvReasons gives the reason to the file
+  // builder (rating-csv.ts).
+  it("does not block a line break in a name or in a parameter, and csvReasons gives it for the rating file", () => {
     const inName = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer\n", "Years", "3", 0)], actions: [] }] }] });
     const inParameter = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Years\r", "3", 0)], actions: [] }] }] });
-    expect(reasonsOf(inName)).toContain(RATING_IMPORT_TEXT.lineBreak);
-    expect(reasonsOf(inParameter)).toContain(RATING_IMPORT_TEXT.lineBreak);
+    expect(reasonsOf(inName)).not.toContain(RATING_IMPORT_TEXT.lineBreak);
+    const result = mappedRating(recordOf(inParameter), input());
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(csvReasons(result.body)).toEqual([RATING_IMPORT_TEXT.lineBreak]);
   });
 
   it("blocks a rating with an id that has no target", () => {
@@ -191,29 +195,22 @@ describe("mappedRating", () => {
     expect(reasonsOf(rawRating(), { targetNames: ["years", "Area", "Total"] })).toEqual([RATING_IMPORT_TEXT.missingQuestion("Basic_19501")]);
   });
 
-  it("blocks a header parameter that holds a colon", () => {
-    const raw = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Years", "3", 0)], actions: [item("SetRate", "Years|a:b", "1", 1)] }] }] });
-    expect(reasonsOf(raw)).toEqual([RATING_IMPORT_TEXT.colon("SetRate", "Years|a:b")]);
-  });
-
-  it("blocks an item name that holds a colon", () => {
-    const raw = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer:Years", null, "3", 0)], actions: [] }] }] });
-    expect(reasonsOf(raw)).toEqual([RATING_IMPORT_TEXT.nameColon("Answer:Years")]);
-  });
-
-  it("blocks a value with a line break", () => {
-    const raw = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Years", "3\r\n4", 0)], actions: [] }] }] });
-    expect(reasonsOf(raw)).toEqual([RATING_IMPORT_TEXT.lineBreak]);
+  // Slice 12 Task 10: a colon and a line break are limits of the rating file only. A post can send them, so the mapped
+  // rating keeps them, and the file builder refuses the file with the reasons of csvReasons.
+  it.each([
+    ["a header parameter that holds a colon", [item("Answer", "Years", "3", 0)], [item("SetRate", "Years|a:b", "1", 1)], RATING_IMPORT_TEXT.colon("SetRate", "Years|a:b")],
+    ["an item name that holds a colon", [item("Answer:Years", null, "3", 0)], [], RATING_IMPORT_TEXT.nameColon("Answer:Years")],
+    ["a value with a line break", [item("Answer", "Years", "3\r\n4", 0)], [], RATING_IMPORT_TEXT.lineBreak],
+  ])("maps a rating with %s, and csvReasons gives the reason", (_case, conditions, actions, reason) => {
+    const result = mappedRating(recordOf(rawRating({ tables: [{ runIndex: 0, rows: [{ conditions, actions }] }] })), input());
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(csvReasons(result.body)).toEqual([reason]);
   });
 
   it("gives each reason of a rating once", () => {
     const raw = rawRating({
       tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Gone", "a\nb", 0), item("Answer", "Gone", "c\nd", 1)], actions: [] }] }],
     });
-    expect(reasonsOf(raw, { targetInsurers: new Set() })).toEqual([
-      RATING_IMPORT_TEXT.insurer(10005),
-      RATING_IMPORT_TEXT.missingQuestion("Gone"),
-      RATING_IMPORT_TEXT.lineBreak,
-    ]);
+    expect(reasonsOf(raw, { targetInsurers: new Set() })).toEqual([RATING_IMPORT_TEXT.insurer(10005), RATING_IMPORT_TEXT.missingQuestion("Gone")]);
   });
 });
