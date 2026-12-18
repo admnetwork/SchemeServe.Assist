@@ -84,7 +84,7 @@ export const TARGET_TEXT = {
   otherAccount: (id: number) =>
     `Scheme ${id} does not belong to the account of this session, or Assist cannot tell its account. SchemeServe lists the ratings only of the schemes of your account, so Assist cannot see the live ratings of this scheme.`,
   sharedScheme: (id: number) =>
-    `Scheme ${id} is a shared scheme. SchemeServe lists the ratings only of the schemes of your account, so Assist cannot be sure that it sees each live rating of this scheme.`,
+    `Scheme ${id} is shared to the account of this session. SchemeServe lists the ratings only of the schemes of your account, so Assist cannot be sure that it sees each live rating of this scheme.`,
   riskGroupNotMapped: (name: string) =>
     `Needs risk group ${name}. Assist has not read the risk groups of the target scheme. The import leaves out this unit.`,
 } as const;
@@ -162,10 +162,10 @@ export function targetMode({ manifest, map, scheme, environment }: { manifest: M
 // The name and the insurers of the scheme record (GET /schemes/{id}). Insurers is a list of insurer ids
 // (SchemesApi/Models/Schemes/Scheme.cs:104). A record of another scheme than the one asked for is refused.
 // Slice 12 Task 6, review C1: the record also gives the owner account, MasterAccountId (Scheme.cs:148, set from the
-// account of the scheme in SchemesApi/BLL/SchemeTranslationService.cs:26), and the share marks IsSharedScheme
-// (Scheme.cs:54) and SharedToMasterAccountId (Scheme.cs:149). `masterAccountId` is null when the record has no valid id.
-// `shared` is true when either share mark is set.
-export type SchemeRecord = { name: string; insurers: number[]; masterAccountId: number | null; shared: boolean };
+// account of the scheme in SchemesApi/BLL/SchemeTranslationService.cs:26), and SharedToMasterAccountId (Scheme.cs:149).
+// Each is null when the record has no valid id. IsSharedScheme is not kept: it is a column of the scheme
+// (SchemesApi/DAL/SchemesDb.cs:179, :230), so the owner of a scheme that it shares out also sees it true.
+export type SchemeRecord = { name: string; insurers: number[]; masterAccountId: number | null; sharedToMasterAccountId: number | null };
 
 export function schemeRecordOf(data: unknown, schemeId: number): SchemeRecord | undefined {
   if (!isObject(data) || data.schemeId !== schemeId || typeof data.name !== "string" || !Array.isArray(data.insurers)) return undefined;
@@ -174,7 +174,7 @@ export function schemeRecordOf(data: unknown, schemeId: number): SchemeRecord | 
     name: data.name,
     insurers: [...(data.insurers as number[])],
     masterAccountId: isId(data.masterAccountId) ? data.masterAccountId : null,
-    shared: data.isSharedScheme === true || isId(data.sharedToMasterAccountId),
+    sharedToMasterAccountId: isId(data.sharedToMasterAccountId) ? data.sharedToMasterAccountId : null,
   };
 }
 
@@ -182,10 +182,11 @@ export function schemeRecordOf(data: unknown, schemeId: number): SchemeRecord | 
 // the schemes of the master account of the user (RatingsApi/DAL/RatingsDb.cs:92). So the list of a scheme of another
 // account is empty. But POST /ratings does not refuse that scheme (RatingsApi/BLL/RatingsService.cs:65), and it deletes
 // the newest live rating of the group (RatingsService.cs:55-58). So an empty list counts only when the account of the
-// session owns the scheme and the scheme is not shared. An unknown account fails closed.
+// session owns the scheme. The list of the owner is complete, also for a scheme that it shares out. A missing account
+// on either side fails closed. A scheme that is shared to the account of the session also fails closed.
 export function ratingsAccountReason(record: SchemeRecord, accountId: number | undefined, schemeId: number): string | undefined {
   if (accountId === undefined || record.masterAccountId === null || record.masterAccountId !== accountId) return TARGET_TEXT.otherAccount(schemeId);
-  return record.shared ? TARGET_TEXT.sharedScheme(schemeId) : undefined;
+  return record.sharedToMasterAccountId === accountId ? TARGET_TEXT.sharedScheme(schemeId) : undefined;
 }
 
 // The form names of a question set, as the export reads them for the missing-question signal (scheme.ts, formNames).
