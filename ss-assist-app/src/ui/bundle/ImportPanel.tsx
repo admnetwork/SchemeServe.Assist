@@ -20,10 +20,10 @@ import { withQuestionName } from "../../domain/bundle/question-map";
 import { importMapTarget, withEndorsementMatches } from "../../domain/bundle/endorsement-update";
 import { TargetChoice, type TargetMode } from "./TargetChoice";
 import type { TargetChooser } from "./useTargetScheme";
-import { bundleRecords, reviewMappings, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
+import { bundleRecords, existingTargetReview, reviewMappings, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
 import { mappedRiskGroups, riskGroupItems } from "../../domain/bundle/risk-group-map";
 import { validateProposal } from "../../domain/validate-proposal";
-import { IMPORT_PROPOSAL_TEXT, ImportMapPart, ImportProposal } from "./ImportProposal";
+import { IMPORT_PROPOSAL_TEXT, ImportMapPart, ImportProposal, writeKindsText } from "./ImportProposal";
 import { blockedText, buildOffReason, MappingReview } from "./MappingReview";
 import { QuestionMapReview } from "./QuestionMapReview";
 import type { MappingRead } from "./useMapping";
@@ -542,7 +542,7 @@ export function proposalReply(plan: ImportPlan, environment: EnvironmentName): s
   if (plan.ready && plan.later) {
     return `${base} Every id that a kept unit needs has a mapping or an entry in the import map. Your Confirm adds the loaded batches to scheme ${plan.later.schemeId}, which an earlier run created. I wrote nothing.`;
   }
-  if (plan.ready) return `${base} Every id that a kept unit needs has a mapping. Your Confirm writes the insurers, the scheme, lookups, endorsements, templates, the question set, Publish when you turn it on, and the rules. I wrote nothing.`;
+  if (plan.ready) return `${base} Every id that a kept unit needs has a mapping. Your Confirm writes ${writeKindsText(plan.steps)}. I wrote nothing.`;
   const reasons: string[] = [];
   if (plan.blocked.length > 0) reasons.push(`${plural(plan.blocked.length, "unit is", "units are")} blocked by a mapping that is not resolved. Resolve it, or leave out those units.`);
   for (const check of plan.checks) {
@@ -957,6 +957,7 @@ export function ImportPanel({
             onReadAgain={() => {
               if (targetRead) void target.readScheme(targetRead.schemeId);
             }}
+            hasRules={whole?.units.some(({ kind }) => kind === "rule") ?? true}
           />
         </div>
       )}
@@ -974,7 +975,7 @@ export function ImportPanel({
             schemeName={sourceSchemeName(whole)}
             {...(whole.source ? { sourceEnvironment: whole.source.environment } : {})}
             environment={environment}
-            review={reviewed}
+            review={existingMode ? existingTargetReview(reviewed, targetScheme, environment) : reviewed}
             insurers={reviewInsurers}
             lookups={mapping.target.lookups}
             {...(pickMode ? { templates: templateItems } : {})}
@@ -1040,7 +1041,7 @@ export function ImportPanel({
           )}
         </div>
       )}
-      {plan?.ruleMatch && (
+      {plan?.ruleMatch && plan.ruleMatch.rows.length > 0 && (
         <div id={sectionId("ruleMatch")} className="import-section">
           <RuleMatchReview
             match={plan.ruleMatch}

@@ -18,6 +18,8 @@ export const TARGET_CHOICE_TEXT = {
   existingScheme: "An existing scheme",
   existingNote:
     "Import adds the rules, and the endorsements, lookups, and templates that they need. It does not change the question set of the scheme, and it adds no insurer to the scheme.",
+  // Slice 12 Task 10b: for a bundle with no rules.
+  existingNoteNoRules: "Import adds the units of the bundle to the scheme. It does not change the question set of the scheme, and it adds no insurer to the scheme.",
   field: "Scheme name or id",
   hint: "Type part of the name, or the scheme id.",
   find: "Find",
@@ -32,6 +34,7 @@ export const TARGET_CHOICE_TEXT = {
       target.published === null ? "no published question set" : plural(target.published.length, "question name in the published set", "question names in the published set")
     }, ${plural(target.riskGroups.length, "risk group", "risk groups")}, ${plural(target.rules.length, "rule", "rules")}, ${plural(target.endorsements.length, "endorsement", "endorsements")}, and ${plural(target.templates.length, "template", "templates")}.`,
   noPublished: "The scheme has no published question set. Each rule that tests a question is blocked.",
+  noPublishedNoRules: "The scheme has no published question set.",
   fixed: (id: number, environment: string) =>
     `The import map of this bundle on ${environment} names scheme ${id} as the target. A later batch adds to the same scheme. To change the target, start a new import map.`,
 } as const;
@@ -47,9 +50,11 @@ export type TargetChoiceProps = {
   onPick: (schemeId: number) => void;
   read: TargetRead | undefined;
   onReadAgain: () => void;
+  // Slice 12 Task 10b: false for a bundle with no rules, so that the text does not talk about rules. Default true.
+  hasRules?: boolean;
 };
 
-export function TargetChoice({ environment, mode, onMode, fixedId, search, onFind, onPick, read, onReadAgain }: TargetChoiceProps) {
+export function TargetChoice({ environment, mode, onMode, fixedId, search, onFind, onPick, read, onReadAgain, hasRules = true }: TargetChoiceProps) {
   const titleId = useId();
   const fieldId = useId();
   const hintId = useId();
@@ -77,7 +82,7 @@ export function TargetChoice({ environment, mode, onMode, fixedId, search, onFin
       </fieldset>
       {mode === "existing" && (
         <>
-          <p className="compare__note">{TARGET_CHOICE_TEXT.existingNote}</p>
+          <p className="compare__note">{hasRules ? TARGET_CHOICE_TEXT.existingNote : TARGET_CHOICE_TEXT.existingNoteNoRules}</p>
           {fixed ? (
             <p className="compare__note">{TARGET_CHOICE_TEXT.fixed(fixedId, environment)}</p>
           ) : (
@@ -129,7 +134,7 @@ export function TargetChoice({ environment, mode, onMode, fixedId, search, onFin
           {read?.status === "ready" && (
             <>
               <p className="banner banner--all-done">{TARGET_CHOICE_TEXT.summary(read.target)}</p>
-              {read.target.published === null && <p className="compare__note">{TARGET_CHOICE_TEXT.noPublished}</p>}
+              {read.target.published === null && <p className="compare__note">{hasRules ? TARGET_CHOICE_TEXT.noPublished : TARGET_CHOICE_TEXT.noPublishedNoRules}</p>}
             </>
           )}
         </>

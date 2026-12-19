@@ -151,8 +151,9 @@ describe("The import proposal", () => {
     expect(confirm.disabled).toBe(false);
     expect(onConfirm).not.toHaveBeenCalled();
     expect(screen.getByText(/Confirm continues from it and creates nothing again/)).toBeTruthy();
-    // Task 14: Confirm writes the templates too, and no note says that templates have no step.
-    expect(screen.getByText(/lookups, endorsements, templates, the question set, Publish when you turn it on, and the rules/)).toBeTruthy();
+    // Task 14: Confirm writes the templates too, and no note says that templates have no step. Slice 12 Task 10b: the text
+    // lists the kinds of the included steps only. Publish is off.
+    expect(screen.getByText(/Confirm writes to dev: insurers, the scheme, lookups, endorsements, templates, the question set and the rules, in the order of the steps/)).toBeTruthy();
     expect(screen.queryByText(/Templates have no step/)).toBeNull();
     fireEvent.click(confirm);
     expect(onConfirm).toHaveBeenCalledTimes(1);

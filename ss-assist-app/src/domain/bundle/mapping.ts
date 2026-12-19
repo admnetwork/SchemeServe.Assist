@@ -826,3 +826,24 @@ export function pendingColumnReads(review: MappingReview): number[] {
   }
   return ids;
 }
+
+// The id kinds of the question set that Core sets on create. An import into an existing scheme does not change its
+// question set, so it creates none of them.
+const SET_KINDS: ReadonlySet<IdKind> = new Set<IdKind>(["question-set", "page", "question"]);
+
+// Slice 12 Task 10b: the mapping review as the panel shows it for an import into an existing scheme. The import adds to
+// the target scheme, so the scheme row shows it as matched. With no read of the target scheme yet, the row asks the
+// person to choose one. The rows of the question set, page, and question ids go. The import plan keeps the review of
+// buildMappings: this view changes no mapping of the plan.
+export function existingTargetReview(review: MappingReview, scheme: { schemeId: number; name: string } | undefined, env: string): MappingReview {
+  const mappings = review.mappings
+    .filter((mapping) => !(SET_KINDS.has(mapping.idKind) && mapping.sourceId === null))
+    .map((mapping): ReviewedMapping => {
+      if (mapping.idKind !== "scheme") return mapping;
+      if (scheme === undefined) return { ...mapping, state: "choice", byName: "choice", reason: `The import adds to an existing scheme on ${env}. Choose the scheme under Import into.` };
+      return { ...mapping, state: "matched", byName: "matched", target: { id: scheme.schemeId, name: scheme.name }, reason: `The import adds to this existing scheme of ${env}.` };
+    });
+  const counts: Record<MappingState, number> = { matched: 0, choice: 0, create: 0, unresolved: 0, broken: 0 };
+  for (const mapping of mappings) counts[mapping.state] += 1;
+  return { mappings, counts };
+}

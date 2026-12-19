@@ -11,6 +11,7 @@ import { plural } from "../text";
 import type { MissingItem } from "./import-steps";
 import { STATE_TEXT } from "./import-result";
 import { EndorsementMatches } from "./EndorsementMatches";
+import { ratingRouteCounts } from "../../domain/bundle/rating-plan";
 import { RatingsReview } from "./RatingsReview";
 import type { ImportRunState } from "./useImportRun";
 
@@ -29,12 +30,28 @@ export const IMPORT_PROPOSAL_TEXT = {
     `The zip holds ${plural(files, "rating file", "rating files")} and the list of files. Upload each file in the admin site of ${environment}. The ratings screen of an insurer has one upload for each record type and risk group. The browser built the zip, and Assist did not store it.`,
   noWrite: "Confirm writes nothing yet. The import steps come in a later task. Assist sends no write.",
   ready: "Ready. Every id that a kept unit needs has a mapping, and every check passed.",
+  // Slice 12 Task 10b: the ready text of a plan with ratings gives the count of each route of the ratings.
+  readyWithRatings: "Ready. Every id that a kept unit needs has a mapping.",
+  ratingsReady: ({ post, files, notMoved, pending }: { post: number; files: number; notMoved: number; pending: number }) =>
+    `Ratings: ${post} to post, ${files} in the rating files, ${notMoved} not moved${pending > 0 ? `, ${pending} pending` : ""}.${
+      notMoved > 0 ? " Confirm does not move a rating that is not moved." : ""
+    }${pending > 0 ? " The run gives the route of each pending rating." : ""}`,
   brokenByName: "It moves as the source text, with no id mapped for it. It does not block.",
   brokenLookup:
     "Assist never sends its source id, so each unit that needs it is left out. It does not block. Pick a lookup in the mapping review to keep those units.",
   stepsNote: "Every item to create shows “new” until the target gives it an id.",
-  writes: (environment: string) =>
-    `Confirm writes to ${environment}: insurers, the scheme, lookups, endorsements, templates, the question set, Publish when you turn it on, and the rules, in the order of the steps. Each write waits 1 second after the one before, so about 1,000 rules take about 17 minutes. A failure stops its step and each step that depends on it. Assist never sends a write again by itself.`,
+  // Slice 12 Task 10b: the kinds of the included steps only, and the time of the rules of the included steps only.
+  writes: (environment: string, steps: readonly ImportStep[]) => {
+    const included = steps.filter((step) => step.included);
+    const kinds = [...new Set(included.map(({ kind }) => WRITE_KIND_TEXT[kind]))];
+    const rules = included.filter(({ kind }) => kind === "rules").reduce((sum, step) => sum + step.count, 0);
+    const what = kinds.length === 0 ? `Confirm writes nothing to ${environment}, because no step is included.` : `Confirm writes to ${environment}: ${and(kinds)}, in the order of the steps.`;
+    const time =
+      rules === 0
+        ? "Each write waits 1 second after the one before."
+        : `Each write waits 1 second after the one before, so ${rules.toLocaleString("en-GB")} ${rules === 1 ? "rule takes" : "rules take"} about ${plural(Math.max(1, Math.round(rules / 60)), "minute", "minutes")}.`;
+    return `${what} ${time} A failure stops its step and each step that depends on it. Assist never sends a write again by itself.`;
+  },
   later: (name: string, id: number, environment: string) =>
     `This import adds to the scheme ${name} (id ${id}) on ${environment}, which an earlier run of this bundle created. The import map gives every id of the earlier batches.`,
   existing: (name: string, id: number, environment: string) =>
@@ -77,6 +94,26 @@ export type ImportProposalProps = {
   // Slice 2a Task 18: the import panel shows the import map in a section of its own. The run result then omits it.
   mapApart?: boolean;
 };
+
+// The words of each step kind in the Confirm text.
+const WRITE_KIND_TEXT: Readonly<Record<ImportStep["kind"], string>> = {
+  insurers: "insurers",
+  scheme: "the scheme",
+  "empty-lookups": "lookups",
+  lookups: "lookups",
+  endorsements: "endorsements",
+  "endorsement-updates": "endorsements",
+  templates: "templates",
+  "question-set": "the question set",
+  publish: "Publish",
+  rules: "the rules",
+  ratings: "the ratings",
+};
+
+// The text of the Confirm list of a plan, for the line in the conversation: the kinds of the included steps.
+export function writeKindsText(steps: readonly ImportStep[]): string {
+  return and([...new Set(steps.filter((step) => step.included).map(({ kind }) => WRITE_KIND_TEXT[kind]))]);
+}
 
 function needText(need: NeededId): string {
   const kind = need.idKind.replace("-", " ");
@@ -510,6 +547,12 @@ function SchemeEdits({ plan, environment, targetInsurers, edits, onEdit }: Pick<
   );
 }
 
+// The ready text. A plan with ratings gives the count of each route of the ratings (Task 10b).
+function readyText(plan: ImportPlan): string {
+  if (!plan.ratings || plan.ratings.length === 0) return IMPORT_PROPOSAL_TEXT.ready;
+  return `${IMPORT_PROPOSAL_TEXT.readyWithRatings} ${IMPORT_PROPOSAL_TEXT.ratingsReady(ratingRouteCounts(plan.ratings))}`;
+}
+
 export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, run, mapApart = false }: ImportProposalProps) {
   const titleId = useId();
   const confirmNote = useId();
@@ -521,7 +564,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
       <h2 id={titleId} className="export-card__title" tabIndex={-1}>
         {`Import proposal: ${plan.schemeName || "a new scheme"} to ${environment}`}
       </h2>
-      {ready ? <p className="banner banner--all-done">{IMPORT_PROPOSAL_TEXT.ready}</p> : <p className="error">{`Blocked: ${blockedText}.`}</p>}
+      {ready ? <p className="banner banner--all-done">{readyText(plan)}</p> : <p className="error">{`Blocked: ${blockedText}.`}</p>}
 
       {plan.later ? (
         // Task 12: a later batch creates no scheme. It adds to the scheme of the import map.
@@ -592,7 +635,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
         </button>
       </div>
       <p id={confirmNote} className="compare__note">
-        {run ? (ready ? IMPORT_PROPOSAL_TEXT.writes(environment) : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.writes(environment)}`) : ready ? IMPORT_PROPOSAL_TEXT.noWrite : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.noWrite}`}
+        {run ? (ready ? IMPORT_PROPOSAL_TEXT.writes(environment, plan.steps) : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.writes(environment, plan.steps)}`) : ready ? IMPORT_PROPOSAL_TEXT.noWrite : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.noWrite}`}
       </p>
       {run && <RunResult plan={plan} run={run} environment={environment} mapApart={mapApart} />}
     </section>
