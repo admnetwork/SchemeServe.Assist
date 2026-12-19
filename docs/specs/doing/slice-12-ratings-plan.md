@@ -245,6 +245,19 @@ Status: done. `rating-post-step.ts` posts each First Premium rating that the rul
 **Files likely touched:** `src/domain/change/rating-names.ts`, `src/domain/bundle/rating-import.ts`, `src/domain/bundle/rating-plan.ts`, `src/domain/bundle/import-plan.ts`, `src/ui/bundle/RatingsReview.tsx`, `src/ui/bundle/MappingReview.tsx`, `src/ui/bundle/ImportPanel.tsx`, tests.
 **Estimated scope:** M.
 
+#### Task 10c: Try the post of a rating with an empty item
+
+**Description:** Task 10b made an empty item name or value block the post. Nic tested ratings 153035 and 153037 on dev (2026-12-19). Each has 22 empty items and a range condition, so neither the post nor a file moved it. The empty items can be the values of range conditions, and the source of Core was wrong for names before. See the spec, "Review of a ratings-only import".
+
+**Acceptance criteria:**
+- [ ] An empty item gives a warning on the rating, not a post limit. The warning names the table, the row, and the column of the first empty item, and gives the count of the others.
+- [ ] A First Premium rating with an empty item keeps its post route under the post rule. The run posts it.
+- [ ] When Core refuses that post with a 400, the step shows the message of Core. The rating goes in the files when a file can hold it. Otherwise it is not moved.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the ratings-only bundle into scheme 89131 on dev. Ratings 153035 and 153037 show the route "post" with the warning.
+**Dependencies:** Task 10b.
+**Estimated scope:** S.
+
 ### Checkpoint: The First Premium post
 - [ ] Tests pass and the build is clean.
 - [ ] Nic moves a labs scheme. The First Premium ratings are live, and he uploads the other files.

@@ -208,7 +208,7 @@ Rating files:
 Review of a ratings-only import (Nic, 2026-12-19, Task 10b):
 
 - Each rating has one route: the post, a rating file, or not moved. The proposal counts each route. A rating that is not moved does not count as mapped.
-- Core refuses an empty item name or value in a post. `Name` and `Value` are `[Required]` (`RA/Models/Rating.cs:182`, `:184`). A file holds an empty value (`RA/BLL/RatingsService.cs:391-394`), and such ratings are live on labs. So an empty item blocks only the post, and the rating goes in the files.
+- An empty item name or value gives a warning only (Nic, 2026-12-19, Task 10c). The source marks `Name` and `Value` as `[Required]` (`RA/Models/Rating.cs:182`, `:184`). But the source was wrong for names before, and a range condition can have an empty value. A 400 writes nothing and deletes nothing, so the step tries the post. Core decides, as for a name warning. A file holds an empty value (`RA/BLL/RatingsService.cs:391-394`).
 - In a post, Core checks each question name against the names of the set. In the source, Core's post check also accepts only four names for each risk group: `Basic_<id>`, `Net_<id>`, `Commission_<id>`, and `CommissionFromInsurer_<id>` (`RA/BLL/RatingsService.cs:108-112`, `:133-139`). Nic reports other reserved names of SchemeServe, such as `Commission_<id>_IndexLevel0`. No question set holds them. Assist gives no warning for them, and Core decides at the post.
 - The group note counts only the ratings that the import posts. A rating that the import does not post shows no replace text.
 
