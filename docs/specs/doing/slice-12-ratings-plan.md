@@ -225,6 +225,26 @@ Status: done. `rating-files-step.ts` runs `planRatings` again with the import ma
 
 Status: done. `rating-post-step.ts` posts each First Premium rating that the rule allows, one at a time, then reads it back and records its id in the import map. The rule counts the First Premium ratings of each target group across all manifest entries, and an unknown target blocks the post. Before each post, Assist reads the scheme and the live ratings of the group again, with the owner check. It does not post when the group changed since the proposal, when the newest live rating is not First Premium, or when the newest live rating is one that Assist posted for another source rating. Such a rating goes to the files with the reason. A new live First Premium rating with the same content is recorded as posted, so an unknown result never gives a second post. A colon or a line break blocks only the file, not the post. Live is refused before any request. The first post reads about 60 ratings, and each later post makes 3 requests.
 
+#### Task 10b: The ratings review text and the routes of a rating
+
+**Description:** Nic tested an import of only ratings into the existing scheme 89131 on dev (2026-12-19). Many blocks and notes were wrong or unclear. See the spec, "What the build found", "Review of a ratings-only import". This task makes each rating show one route: post, file, or not moved. It also changes the text of the proposal, the mapping review, and the write button. The text must match an import into an existing scheme, and an import of only ratings.
+
+**Acceptance criteria:**
+- [ ] An empty item name or value blocks only the post. An Adjustment or Renewal rating with an empty item goes in the files. A First Premium rating with an empty item goes in the files, with the reason. The text names the table, the row, and the column of the first empty item, and gives the count of the others.
+- [ ] A name of the form `<base>_IndexLevel<n>` is a reserved name when `<base>` is `Basic_<id>`, `Net_<id>`, `Commission_<id>`, or `CommissionFromInsurer_<id>` for a target risk group. It gives no "cannot confirm" warning. A First Premium rating with such a name goes in the files with no post, and the text says why.
+- [ ] A rating that neither the post nor a file can move shows the state "not moved" with the reason. The summary counts it apart from "mapped", and the proposal says that Confirm does not move it.
+- [ ] The group note counts only the ratings of the group that Assist posts. "Only the last post stays live" and "Each later post" show only when the import posts more than one rating of the group. A rating that Assist does not post shows no replace text.
+- [ ] A name warning on a rating that Assist does not post has no post sentence. In existing mode, a name warning names "the published question set of scheme <id>", not "the target question set after the import".
+- [ ] In existing mode, the Scheme row of the mapping review shows the target scheme as matched. The question set and page id rows do not show "Create".
+- [ ] For a bundle with no rules, the import-into text and the rule match section do not talk about rules.
+- [ ] The Confirm text lists only the kinds of the included steps. The time estimate counts only the rules of the included steps.
+- [ ] The ready text of the proposal gives the counts of ratings to post, ratings in the files, and ratings not moved.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic loads the ratings-only bundle into scheme 89131 on dev, and each rating shows one route with a clear reason.
+**Dependencies:** Task 10.
+**Files likely touched:** `src/domain/change/rating-names.ts`, `src/domain/bundle/rating-import.ts`, `src/domain/bundle/rating-plan.ts`, `src/domain/bundle/import-plan.ts`, `src/ui/bundle/RatingsReview.tsx`, `src/ui/bundle/MappingReview.tsx`, `src/ui/bundle/ImportPanel.tsx`, tests.
+**Estimated scope:** M.
+
 ### Checkpoint: The First Premium post
 - [ ] Tests pass and the build is clean.
 - [ ] Nic moves a labs scheme. The First Premium ratings are live, and he uploads the other files.
