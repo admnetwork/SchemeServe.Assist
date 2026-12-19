@@ -131,7 +131,16 @@ describe("An import of only ratings into an existing scheme", () => {
     expect(confirm.textContent).toMatch(/the ratings/);
     expect(confirm.textContent).not.toMatch(/rules|insurers|endorsements|question set|minutes/);
     const banner = screen.getByText(/^Ready\./);
-    expect(banner.textContent).toContain(IMPORT_PROPOSAL_TEXT.ratingsReady({ post: 1, files: 1, notMoved: 0, pending: 0 }));
+    expect(banner.textContent).toContain(IMPORT_PROPOSAL_TEXT.ratingsReady({ post: 1, files: 1, notMoved: 0, blocked: 0, pending: 0 }));
+  });
+});
+
+describe("The ready text of a plan with ratings", () => {
+  it("counts the blocked ratings apart, as the ratings review does, and names the states that Confirm does not move", () => {
+    expect(IMPORT_PROPOSAL_TEXT.ratingsReady({ post: 1, files: 2, notMoved: 3, blocked: 4, pending: 0 })).toBe(
+      'Ratings: 1 to post, 2 in the rating files, 3 not moved, 4 blocked. Confirm does not move the ratings that show "not moved" or "blocked".',
+    );
+    expect(IMPORT_PROPOSAL_TEXT.ratingsReady({ post: 1, files: 2, notMoved: 0, blocked: 0, pending: 0 })).toBe("Ratings: 1 to post, 2 in the rating files, 0 not moved, 0 blocked.");
   });
 });
 

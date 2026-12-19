@@ -249,9 +249,10 @@ describe("mappedRating", () => {
 });
 
 // Slice 12 Task 10b: the routes of a rating (spec, "What the build found", "Review of a ratings-only import"). Core refuses
-// an empty item name or value in a post (RA/Models/Rating.cs:182, :184), but a rating file holds an empty value. Core's
-// post check accepts only four rate names for each risk group (RA/BLL/RatingsService.cs:108-112, :133-139), so it refuses
-// a reserved name such as Commission_<id>_IndexLevel0. Each of these stops only the post.
+// an empty item name or value in a post (RA/Models/Rating.cs:182, :184), but a rating file holds an empty value. So an
+// empty item stops only the post. Core's post check in the source accepts only four rate names for each risk group
+// (RA/BLL/RatingsService.cs:108-112, :133-139). Nic reports other reserved names, such as Commission_<id>_IndexLevel0,
+// that no question set holds. Assist gives them no warning and no post limit. Core decides at the post.
 describe("mappedRating: the limits of the post only", () => {
   const oneRow = (conditions: Json[], actions: Json[]) => rawRating({ tables: [{ runIndex: 0, rows: [{ conditions, actions }] }] });
 
@@ -287,12 +288,20 @@ describe("mappedRating: the limits of the post only", () => {
     expect(result.ok && result.postLimits).toBeUndefined();
   });
 
-  it("gives a reserved name of a target risk group no warning, and a post limit that says why", () => {
+  it("gives a reserved name of a target risk group no warning and no post limit", () => {
     const raw = oneRow([item("Answer", "Years", "3", 0)], [item("SetValue", "Commission_9501_IndexLevel0", "1", 1), item("SetRate", "Net_9502_IndexLevel12|x", "1", 2)]);
     const result = mappedRating(recordOf(raw), input({ targetNames: [...TARGET_NAMES, "Commission_19501", "net_19502"] }));
     if (!result.ok) throw new Error(result.reasons.join(" "));
     expect(result.warnings).toEqual([]);
-    expect(result.postLimits).toEqual([RATING_IMPORT_TEXT.reservedName("Commission_19501_IndexLevel0"), RATING_IMPORT_TEXT.reservedName("Net_19502_IndexLevel12")]);
+    expect(result.postLimits).toBeUndefined();
+  });
+
+  it("keeps the warning of an IndexLevel name whose rate name is not of a target risk group", () => {
+    const raw = oneRow([item("Answer", "Years", "3", 0)], [item("SetValue", "Basic_9502_IndexLevel0", "1", 1)]);
+    const result = mappedRating(recordOf(raw), input({ targetNames: ["Years", "Area", "Total", "Basic_19501"] }));
+    if (!result.ok) throw new Error(result.reasons.join(" "));
+    expect(result.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("Basic_19502_IndexLevel0")]);
+    expect(result.postLimits).toBeUndefined();
   });
 
   it("keeps the warning of an IndexLevel name whose base is not a rate name of a target risk group", () => {
@@ -303,10 +312,8 @@ describe("mappedRating: the limits of the post only", () => {
     expect(result.postLimits).toBeUndefined();
   });
 
-  it("says that Core's post check refuses the reserved name", () => {
-    expect(RATING_IMPORT_TEXT.reservedName("Commission_19501_IndexLevel0")).toMatch(/Commission_19501_IndexLevel0/);
-    expect(RATING_IMPORT_TEXT.reservedName("Commission_19501_IndexLevel0")).toMatch(/reserved name/);
-    expect(RATING_IMPORT_TEXT.reservedName("Commission_19501_IndexLevel0")).toMatch(/refuses/);
+  it("has no text that says that Core refuses a reserved name", () => {
+    expect(Object.keys(RATING_IMPORT_TEXT)).not.toContain("reservedName");
   });
 });
 

@@ -250,6 +250,7 @@ describe("The ratings step in the import proposal", () => {
     expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(4, 2, 1, 0, 1))).toBeTruthy();
     expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(1, 1, 2))).toBeTruthy();
     expect(RATINGS_REVIEW_TEXT.routes(1, 1, 2)).toMatch(/Confirm does not move/);
+    expect(RATINGS_REVIEW_TEXT.routes(1, 1, 2)).toContain('the ratings that show "not moved" or "blocked"');
   });
 
   it("counts only the ratings of a group that the import posts, and shows no replace text for a rating that it does not post", () => {

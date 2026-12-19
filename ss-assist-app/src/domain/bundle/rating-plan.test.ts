@@ -348,11 +348,18 @@ describe("planRatings: the route of each rating", () => {
     expect(ratingRoute(plan[1])).toEqual({ route: "files", reason: RATING_POST_RULE_TEXT.recordType("Renewal") });
   });
 
-  it("does not post a First Premium rating with a reserved name, and gives it no name warning", () => {
+  it("posts a First Premium rating with a reserved name, with no name warning: Core decides at the post", () => {
     const [planned] = planRatings(input([withItems(1, 9501, "First Premium", [years], [reserved])], { targetNames: ["Years", ...rateNames([19501])] }));
     expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toBeUndefined();
-    expect(planned.post).toEqual({ post: false, reason: RATING_IMPORT_TEXT.reservedName("Commission_19501_IndexLevel0") });
-    expect(ratingRoute(planned).route).toBe("files");
+    expect(planned.mapping.state === "mapped" && planned.mapping.postLimits).toBeUndefined();
+    expect(planned.post).toEqual({ post: true });
+    expect(ratingRoute(planned).route).toBe("post");
+  });
+
+  it("counts a First Premium rating with a post limit in its group, so the other First Premium rating of the group is not posted", () => {
+    const plan = planRatings(input([withItems(1, 9501, "First Premium", [years], [emptyValue]), withItems(2, 9501, "First Premium", [years], [])]));
+    expect(plan[0].post).toEqual({ post: false, reason: RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0) });
+    expect(plan[1].post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) });
   });
 
   it("gives the route not moved to a mapped rating that the import does not post and that a rating file cannot hold", () => {
@@ -367,16 +374,16 @@ describe("planRatings: the route of each rating", () => {
     expect(plan.map((rating) => ratingRoute(rating).route)).toEqual(["post", "files", "not moved", "not moved"]);
     const notMoved = ratingRoute(plan[2]);
     expect(notMoved.route === "not moved" && notMoved.reasons).toContain(RATING_POST_RULE_TEXT.recordType("Adjustment"));
-    expect(ratingRouteCounts(plan)).toEqual({ post: 1, files: 1, notMoved: 2, pending: 0 });
+    expect(ratingRouteCounts(plan)).toEqual({ post: 1, files: 1, notMoved: 2, blocked: 0, pending: 0 });
   });
 
-  it("counts a blocked rating as not moved, and a pending rating that the import does not post as pending", () => {
+  it("counts a blocked rating apart from not moved, and a pending rating that the import does not post as pending", () => {
     const newGroup: Resolve = (idKind, sourceId) => (idKind === "risk-group" ? undefined : resolve(idKind, sourceId));
     const blocked = planRatings(input([withItems(1, 9501, "Renewal", [years], [])], { targetInsurers: new Set([10006]) }));
     const pending = planRatings(input([withItems(2, 9501, "Renewal", [years], [])], { resolve: newGroup, pending: () => "Risk group Buildings" }));
     expect(ratingRoute(blocked[0]).route).toBe("blocked");
     expect(ratingRoute(pending[0]).route).toBe("pending");
-    expect(ratingRouteCounts([...blocked, ...pending])).toEqual({ post: 0, files: 0, notMoved: 1, pending: 1 });
+    expect(ratingRouteCounts([...blocked, ...pending])).toEqual({ post: 0, files: 0, notMoved: 0, blocked: 1, pending: 1 });
   });
 
   it("gives a post reason that does not say that the rating goes in the rating files", () => {

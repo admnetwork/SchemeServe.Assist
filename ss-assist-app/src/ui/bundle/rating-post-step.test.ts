@@ -546,6 +546,7 @@ describe("the First Premium post of the ratings step", () => {
 
 // Slice 12 Task 10b: the run follows the routes of the proposal (spec, "What the build found", "Review of a ratings-only
 // import"). An empty item stops only the post, so the rating goes in the files. A reserved name such as
+// Commission_<id>_IndexLevel0 gives no warning, and the rating keeps its post route: Core decides at the post.
 // Commission_<id>_IndexLevel0 stops only the post too.
 describe("the routes of the ratings step at run time", () => {
   function custom(ratingId: number, riskGroupId: number, recordType: string, action: Json): { record: BundleRecord; entry: ManifestRating } {
@@ -576,14 +577,26 @@ describe("the routes of the ratings step at run time", () => {
     expect(files[0]?.files).toBe(2);
   });
 
-  it("does not post a First Premium rating with a reserved name, and gives a file for it", async () => {
+  it("posts a First Premium rating with a reserved name, with no name warning", async () => {
     const built = setup({ ratings: [custom(6101, 11, "First Premium", item("SetValue", "Commission_11_IndexLevel0", "1", 1))] });
     const [planned] = built.plan.ratings ?? [];
     expect(planned?.mapping.state === "mapped" && planned.mapping.warnings).toBeUndefined();
-    expect(planned?.post).toEqual({ post: false, reason: RATING_IMPORT_TEXT.reservedName(`Commission_${GROUP}_IndexLevel0`) });
+    expect(planned?.post).toEqual({ post: true });
     const core = fakeCore();
-    const { files } = await run(built, core);
+    await run(built, core);
+    expect(posts(core)).toHaveLength(1);
+  });
+
+  // The proposal posts the rating, but the run maps it again and finds an empty item: no post, and the rating goes in
+  // the files. The bundle record at run time differs from the record of the proposal.
+  it("does not post a rating that the proposal posts when the run finds an empty item, and gives a file for it", async () => {
+    const built = setup({ ratings: [custom(6101, 11, "First Premium", item("SetValue", "Town", "1", 1))] });
+    expect(built.plan.ratings?.[0].post).toEqual({ post: true });
+    const emptied = custom(6101, 11, "First Premium", item("SetValue", "Town", "", 1));
+    const core = fakeCore();
+    const { step, files } = await run({ ...built, records: [emptied.record] }, core);
     expect(writes(core)).toEqual([]);
+    expect(step?.message).toContain(RATING_POST_TEXT.notPosted("Rating 6101", RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)));
     expect(files[0]?.files).toBe(1);
   });
 
