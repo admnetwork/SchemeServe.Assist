@@ -1,6 +1,7 @@
 import { NOT_SENT_FAILURES, type ApiClient } from "../../client/api";
 import { createRating, getRating, listRatingIds } from "../../client/ratings";
 import type { CreateResult } from "../../client/write-issues";
+import { ratingCsv } from "../../domain/bundle/rating-csv";
 import { isFirstPremium, RATING_POST_RULE_TEXT, type PlannedRating } from "../../domain/bundle/rating-plan";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
 import type { SourceId } from "../../domain/bundle/types";
@@ -17,7 +18,8 @@ import { readLiveRatings, type LiveRating } from "./target-read";
 // step runs only after the person's Confirm. For each rating of the step, in plan order and one at a time:
 // 1. A rating that the import map holds as posted is skipped. A run again never posts it twice.
 // 2. A rating that the rule of the proposal does not post, or that the run does not map, is not posted. It goes in the
-//    rating files.
+//    rating files when a file can hold it. A rating with a post limit at run time (an empty item or a reserved name,
+//    rating-import.ts) is not posted either (Task 10b).
 // 3. Assist reads the live ratings of the scheme again, with the owner check of Task 6 (readLiveRatings). The live
 //    ratings of the target group must be the ratings of the proposal, and the newest must be a First Premium rating.
 //    Else Assist does not post the rating, and it goes in the rating files with the reason. So a run again after a
@@ -136,11 +138,17 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
       continue;
     }
     if (!proposal.post.post) {
-      lines.push(RATING_POST_TEXT.notPosted(rating.label, proposal.post.reason));
+      // Task 10b: a rating that no file can hold gets its note from the rating files (rating-files-step.ts).
+      if (rating.mapping.state !== "mapped" || ratingCsv(rating.mapping.body).ok) lines.push(RATING_POST_TEXT.notPosted(rating.label, proposal.post.reason));
       continue;
     }
     // A rating that the run does not map gets its note from the rating files (rating-files-step.ts).
     if (rating.mapping.state !== "mapped") continue;
+    // Task 10b: an empty item or a reserved name that the run finds stops the post, as in the proposal.
+    if (rating.mapping.postLimits && rating.mapping.postLimits.length > 0) {
+      lines.push(RATING_POST_TEXT.notPosted(rating.label, rating.mapping.postLimits.join(" ")));
+      continue;
+    }
     // The rule never posts to an unread group. The check stays here, so that no change of the rule can post to one.
     if (proposal.target.state === "unread") {
       lines.push(RATING_POST_TEXT.notPosted(rating.label, RATING_POST_RULE_TEXT.unread));

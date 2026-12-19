@@ -1,7 +1,7 @@
 import type { ImportEdits } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
 import { ratingCsv } from "../../domain/bundle/rating-csv";
-import { RATING_PLAN_TEXT, type PlannedRating, type RatingTarget } from "../../domain/bundle/rating-plan";
+import { RATING_PLAN_TEXT, ratingRoute, ratingRouteCounts, type PlannedRating, type RatingTarget } from "../../domain/bundle/rating-plan";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
 import type { EnvironmentName } from "../../domain/environments";
 import { plural } from "../text";
@@ -14,19 +14,29 @@ import { plural } from "../text";
 // the rating files when the import runs. Slice 12 Task 10: each row says if the import posts the rating (the post rule of
 // the plan), or why it goes in the rating files. A mapped rating that a rating file cannot hold shows the reasons of the
 // file builder. A mapped or pending rating with name warnings shows each warning. A warning changes no state and no post.
+// Slice 12 Task 10b: each row shows one route (ratingRoute). A mapped rating that neither the post nor a file can move
+// shows the state "not moved". The group note and the replace text count only the ratings that Assist posts.
 
 export const RATINGS_REVIEW_TEXT = {
   heading: "Ratings",
   intro:
     "When the import runs, this step posts each First Premium rating that the post rule allows, one at a time. Until Core request R21 is fixed, a post deletes the newest live rating of its insurer and risk group, of any record type. So Assist posts a First Premium rating only when the import has no other First Premium rating for its group. The group must have no live rating, or its newest live rating must be a First Premium rating. Assist reads the live ratings of the group again before each post. Each other rating goes in a mapped rating file. The step gives the files and a list of the files in one download. Upload each file in the admin site only after the last batch of the import ends. The ratings screen of an insurer has one upload for each record type and risk group.",
-  posts: (count: number) => `Assist posts ${plural(count, "First Premium rating", "First Premium ratings")} when the import runs. The other ratings go in the rating files.`,
+  // Task 10b: the routes. notMoved counts the blocked ratings too.
+  routes: (post: number, files: number, notMoved: number) =>
+    `When the import runs, Assist posts ${plural(post, "rating", "ratings")} and puts ${plural(files, "rating", "ratings")} in the rating files.${
+      notMoved === 0 ? "" : ` Confirm does not move ${plural(notMoved, "rating", "ratings")}: the blocked ratings and the ratings that are not moved.`
+    }`,
   post: "Assist posts this rating when the import runs. If the live ratings of its group change before the post, Assist does not post it.",
   toFiles: (reason: string) => `This rating goes in the rating files. ${reason}`,
   noFile: (reasons: readonly string[]) => `A rating file cannot hold this rating, so Assist gives no file for it. ${reasons.join(" ")}`,
-  counts: (total: number, mapped: number, pending: number, blocked: number) => `${plural(total, "rating", "ratings")}: ${mapped} mapped, ${pending} pending, ${blocked} blocked.`,
+  counts: (total: number, mapped: number, notMoved: number, pending: number, blocked: number) =>
+    `${plural(total, "rating", "ratings")}: ${mapped} mapped, ${notMoved} not moved, ${pending} pending, ${blocked} blocked.`,
+  notMovedState: "not moved",
+  notMoved: "Not moved. Assist does not post this rating, and a rating file cannot hold it. Confirm does not move it.",
   expired: "Expired",
+  // Task 10b: size counts the ratings of the group that Assist posts.
   group: (size: number) =>
-    `${size} ratings of the import have this target insurer and risk group. A post deletes the newest live rating of the group, so only the last post of the group stays live.`,
+    `Assist posts ${size} ratings with this target insurer and risk group. A post deletes the newest live rating of the group, so only the last post of the group stays live.`,
   mapped: "Mapped. Each id has a target id, and each check passed.",
   waitsFor: (items: readonly string[]) => `Pending. Waits for: ${items.join(", ")}.`,
   blocked: "Blocked:",
@@ -96,7 +106,8 @@ function warningText({ mapping, post }: PlannedRating): string {
 
 const ROW_CLASS = { mapped: "matched", pending: "create", blocked: "unresolved" } as const;
 
-function TargetFacts({ rating, environment }: { rating: PlannedRating; environment: string }) {
+// posted: the count of the ratings of the group that Assist posts.
+function TargetFacts({ rating, environment, posted }: { rating: PlannedRating; environment: string; posted: number }) {
   const { target } = rating;
   if (target.state === "new") return <p className="compare__note">{RATINGS_REVIEW_TEXT.newGroup}</p>;
   if (target.state === "unread") return <p className="compare__note">{target.reason === RATING_PLAN_TEXT.noGroup ? RATINGS_REVIEW_TEXT.noTarget : RATINGS_REVIEW_TEXT.unread(target.reason)}</p>;
@@ -104,39 +115,48 @@ function TargetFacts({ rating, environment }: { rating: PlannedRating; environme
   return (
     <>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.live(environment, target.live)}</p>
-      {target.replaces && (
-        <p className="compare__note">{(rating.groupSize > 1 ? RATINGS_REVIEW_TEXT.replacesFirst : RATINGS_REVIEW_TEXT.replaces)(target.replaces.id, target.replaces.recordType)}</p>
+      {target.replaces && rating.post.post && (
+        <p className="compare__note">{(posted > 1 ? RATINGS_REVIEW_TEXT.replacesFirst : RATINGS_REVIEW_TEXT.replaces)(target.replaces.id, target.replaces.recordType)}</p>
       )}
     </>
   );
 }
 
-// The post rule of the rating, or why it goes in the files. A blocked rating shows its blocks only.
+// The route of the rating: the post, the files with the reason, or not moved with the reasons. A blocked rating shows
+// its blocks only.
 function PostFacts({ rating }: { rating: PlannedRating }) {
   const { mapping, post } = rating;
   if (mapping.state === "blocked") return null;
   if (post.post) return <p className="compare__note">{RATINGS_REVIEW_TEXT.post}</p>;
   const file = mapping.state === "mapped" ? ratingCsv(mapping.body) : undefined;
-  return (
-    <>
-      <p className="compare__note">{RATINGS_REVIEW_TEXT.toFiles(post.reason)}</p>
-      {file && !file.ok && <p className="error">{RATINGS_REVIEW_TEXT.noFile(file.reasons)}</p>}
-    </>
-  );
+  if (file && !file.ok) {
+    return (
+      <>
+        <p className="error">{RATINGS_REVIEW_TEXT.notMoved}</p>
+        <p className="compare__note">{post.reason}</p>
+        <p className="error">{RATINGS_REVIEW_TEXT.noFile(file.reasons)}</p>
+      </>
+    );
+  }
+  return <p className="compare__note">{RATINGS_REVIEW_TEXT.toFiles(post.reason)}</p>;
 }
 
-function RatingRow({ rating, environment, targetInsurers, onLeaveOut }: { rating: PlannedRating; environment: string; targetInsurers: readonly TargetItem[]; onLeaveOut: (keys: readonly string[]) => void }) {
+type RowProps = { rating: PlannedRating; environment: string; targetInsurers: readonly TargetItem[]; posted: number; onLeaveOut: (keys: readonly string[]) => void };
+
+function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut }: RowProps) {
   const { mapping } = rating;
+  const notMoved = ratingRoute(rating).route === "not moved";
+  const rowClass = notMoved ? "unresolved" : ROW_CLASS[mapping.state];
   return (
-    <li className={`mapping-row mapping-row--${ROW_CLASS[mapping.state]}`} aria-label={rating.label}>
+    <li className={`mapping-row mapping-row--${rowClass}`} aria-label={rating.label}>
       <div className="mapping-row__head">
         <span className="mapping-row__name">{rating.label}</span>
-        <span className={`mapping-pill mapping-pill--${ROW_CLASS[mapping.state]}`}>{mapping.state}</span>
+        <span className={`mapping-pill mapping-pill--${rowClass}`}>{notMoved ? RATINGS_REVIEW_TEXT.notMovedState : mapping.state}</span>
         {rating.expired && <span className="mapping-pill mapping-pill--choice">{RATINGS_REVIEW_TEXT.expired}</span>}
       </div>
       <p className="compare__note">{factsText(rating, environment, targetInsurers)}</p>
-      {rating.groupSize > 1 && <p className="compare__note">{RATINGS_REVIEW_TEXT.group(rating.groupSize)}</p>}
-      {mapping.state === "mapped" && <p className="compare__note">{RATINGS_REVIEW_TEXT.mapped}</p>}
+      {rating.post.post && posted > 1 && <p className="compare__note">{RATINGS_REVIEW_TEXT.group(posted)}</p>}
+      {mapping.state === "mapped" && !notMoved && <p className="compare__note">{RATINGS_REVIEW_TEXT.mapped}</p>}
       {mapping.state === "pending" && <p className="compare__note">{RATINGS_REVIEW_TEXT.waitsFor(mapping.waitsFor)}</p>}
       {mapping.state !== "blocked" && mapping.warnings && mapping.warnings.length > 0 && (
         <>
@@ -163,7 +183,7 @@ function RatingRow({ rating, environment, targetInsurers, onLeaveOut }: { rating
         </>
       )}
       <PostFacts rating={rating} />
-      <TargetFacts rating={rating} environment={environment} />
+      <TargetFacts rating={rating} environment={environment} posted={posted} />
       <div className="export-row">
         <button type="button" className="small-button" onClick={() => onLeaveOut([rating.key])}>
           {RATINGS_REVIEW_TEXT.leaveOut(rating.label)}
@@ -176,14 +196,19 @@ function RatingRow({ rating, environment, targetInsurers, onLeaveOut }: { rating
 export function RatingsReview({ ratings, environment, targetInsurers, edits, onEdit }: RatingsReviewProps) {
   if (ratings.length === 0) return null;
   const count = (state: PlannedRating["mapping"]["state"]) => ratings.filter(({ mapping }) => mapping.state === state).length;
+  const routes = ratingRouteCounts(ratings);
+  const notMoved = ratings.filter((rating) => ratingRoute(rating).route === "not moved").length;
+  // The count of the ratings that Assist posts, for each group.
+  const posted = new Map<string, number>();
+  for (const { group, post } of ratings) if (post.post) posted.set(group, (posted.get(group) ?? 0) + 1);
   const expired = ratings.filter((rating) => rating.expired).map(({ key }) => key);
   const leaveOut = (keys: readonly string[]) => onEdit({ ...edits, leftOutUnits: [...edits.leftOutUnits, ...keys.filter((key) => !edits.leftOutUnits.includes(key))] });
   return (
     <>
       <h3 className="export-card__label">{RATINGS_REVIEW_TEXT.heading}</h3>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.intro}</p>
-      <p className="compare__note">{RATINGS_REVIEW_TEXT.posts(ratings.filter(({ post }) => post.post).length)}</p>
-      <p className="compare__note">{RATINGS_REVIEW_TEXT.counts(ratings.length, count("mapped"), count("pending"), count("blocked"))}</p>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.routes(routes.post, routes.files, routes.notMoved)}</p>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.counts(ratings.length, count("mapped") - notMoved, notMoved, count("pending"), count("blocked"))}</p>
       {expired.length > 0 && (
         <div className="export-row">
           <button type="button" className="small-button" onClick={() => leaveOut(expired)}>
@@ -193,7 +218,7 @@ export function RatingsReview({ ratings, environment, targetInsurers, edits, onE
       )}
       <ul className="mapping-list" aria-label="Ratings">
         {ratings.map((rating) => (
-          <RatingRow key={rating.key} rating={rating} environment={environment} targetInsurers={targetInsurers} onLeaveOut={leaveOut} />
+          <RatingRow key={rating.key} rating={rating} environment={environment} targetInsurers={targetInsurers} posted={posted.get(rating.group) ?? 0} onLeaveOut={leaveOut} />
         ))}
       </ul>
     </>

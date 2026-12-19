@@ -462,7 +462,7 @@ describe("the First Premium post of the ratings step", () => {
   // Nic reports (2026-12-18) that Core accepts system reserved names, such as CurrentInsurer or Claims_Table_RowCount.
   // Assist cannot confirm such a name, so it gives a warning and posts the rating. Core decides.
   it.each([
-    ["a name that the saved set does not hold", rating(6108, 11, "First Premium", "SynthSystemCount"), RATING_IMPORT_TEXT.missingQuestion("SynthSystemCount")],
+    ["a name that the saved set does not hold", rating(6108, 11, "First Premium", "SynthSystemCount"), RATING_IMPORT_TEXT.missingQuestion("SynthSystemCount", RATING_IMPORT_TEXT.savedSet(TARGET_SCHEME_ID))],
     ["an item name that Assist does not know", rating(6109, 11, "First Premium", "Town", "SynthCustomAction"), RATING_IMPORT_TEXT.unknownName("SynthCustomAction")],
   ])("posts a First Premium rating with %s, with a warning in the proposal", async (_case, warned, warning) => {
     const built = setup({ ratings: [warned] });

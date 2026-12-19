@@ -34,7 +34,8 @@ function makeRating(id: number, fields: Partial<PlannedRating> = {}): PlannedRat
     tables: 1,
     rows: 2,
     expired: false,
-    group: JSON.stringify(["1501", String(7 + OFFSET), "0"]),
+    // Slice 12 Task 10b: each rating has a group of its own by default, as groupSize 1 says.
+    group: JSON.stringify(["1501", String(7 + OFFSET), String(id)]),
     groupSize: 1,
     mapping: { state: "mapped", body: { schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium", tables: [] } },
     target: { state: "read", live: [] },

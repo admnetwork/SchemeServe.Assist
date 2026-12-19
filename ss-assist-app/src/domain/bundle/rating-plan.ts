@@ -1,5 +1,6 @@
 import { parseRatingRead, type RatingBody } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
+import { ratingCsv } from "./rating-csv";
 import { mappedRating } from "./rating-import";
 import type { Resolve } from "./remap";
 import type { TargetRating, TargetScheme } from "./target-scheme";
@@ -34,6 +35,10 @@ import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 //   must not use an unread group as a group with no live rating.
 //
 // Slice 12 Task 10: `post` gives the First Premium post rule of each rating (firstPremiumPost).
+//
+// Slice 12 Task 10b: a mapped or a pending rating can have `postLimits` (mappedRating): an empty item or a reserved name
+// stops the post only. ratingRoute gives the one route of each rating: the post, a rating file, not moved, blocked, or
+// pending. A pending rating that Assist does not post gets its route at run time, because its body is not known.
 
 // The target of an id: the target id, the label of the item that the import creates, or no target.
 export type RatingTarget = { id: number } | { pending: string } | { missing: true };
@@ -41,8 +46,8 @@ export type RatingTarget = { id: number } | { pending: string } | { missing: tru
 export type TargetGroupRatings = { state: "read"; live: TargetRating[]; replaces?: TargetRating } | { state: "new" } | { state: "unread"; reason: string };
 
 export type RatingMapping =
-  | { state: "mapped"; body: RatingBody; warnings?: string[] }
-  | { state: "pending"; waitsFor: string[]; warnings?: string[] }
+  | { state: "mapped"; body: RatingBody; warnings?: string[]; postLimits?: string[] }
+  | { state: "pending"; waitsFor: string[]; warnings?: string[]; postLimits?: string[] }
   | { state: "blocked"; reasons: string[] };
 
 // Slice 12 Task 10: true when the import posts the rating (firstPremiumPost), else the reason that it goes in the rating
@@ -90,6 +95,8 @@ export type RatingPlanInput = {
   // The names that the post accepts in the target set after the import, as for MappedRatingInput. Undefined when the
   // plan does not know them before the run.
   targetNames?: readonly string[];
+  // Slice 12 Task 10b: the words for the set of targetNames in a name warning (MappedRatingInput).
+  namesSet?: string;
   // Slice 12 Task 6: the live ratings of the target scheme, or the reason that the plan does not know them.
   targetRatings: { live: readonly TargetRating[] } | { unread: string };
   questionNames: QuestionTargets;
@@ -112,19 +119,54 @@ export const RATING_PLAN_TEXT = {
 } as const;
 
 // Slice 12 Task 10: why the import does not post a rating. Fixed text from code, with an id and a record type of a read.
+// Task 10b: a reason says why Assist does not post the rating. The text of the route says where the rating goes.
 export const RATING_POST_RULE_TEXT = {
   recordType: (recordType: string) =>
-    `Until Core request R21 is fixed, Assist posts only a First Premium rating. This rating is ${recordType === "" ? "of no record type" : recordType}, so it goes in the rating files.`,
+    `Until Core request R21 is fixed, Assist posts only a First Premium rating. This rating is ${recordType === "" ? "of no record type" : recordType}.`,
   blocked: "The rating is blocked, so Assist does not post it.",
   unknownGroup:
-    "Assist does not know the target insurer or risk group of each First Premium rating of the bundle. So it cannot tell if another one has the same group. Assist does not post the rating. It goes in the rating files.",
-  noEntry: "The manifest of the bundle does not list this rating, so Assist does not post it. It goes in the rating files.",
+    "Assist does not know the target insurer or risk group of each First Premium rating of the bundle. So it cannot tell if another one has the same group. Assist does not post the rating.",
+  noEntry: "The manifest of the bundle does not list this rating, so Assist does not post it.",
   twoInGroup: (count: number) =>
-    `The import has ${count} First Premium ratings for this insurer and risk group. A post deletes the newest live rating of the group, so Assist posts none of them. They go in the rating files.`,
-  unread: "Assist did not read the live ratings of this group, so it does not post the rating. It goes in the rating files.",
+    `The import has ${count} First Premium ratings for this insurer and risk group. A post deletes the newest live rating of the group, so Assist posts none of them.`,
+  unread: "Assist did not read the live ratings of this group, so it does not post the rating.",
   newestOther: (id: number, recordType: string) =>
-    `The newest live rating of this group is rating ${id} (${recordType}). A post would delete it, so Assist does not post this rating. It goes in the rating files.`,
+    `The newest live rating of this group is rating ${id} (${recordType}). A post would delete it, so Assist does not post this rating.`,
 } as const;
+
+// Slice 12 Task 10b: the one route of a rating.
+// - post: Assist posts the rating when the import runs.
+// - files: a rating file holds the rating. `reason` says why Assist does not post it.
+// - not moved: Assist does not post the mapped rating, and a rating file cannot hold it. Confirm does not move it.
+// - blocked: a check blocks the rating, so neither route moves it.
+// - pending: the run maps the rating. Its route is known at run time only.
+export type RatingRoute =
+  | { route: "post" }
+  | { route: "files"; reason: string }
+  | { route: "not moved"; reasons: string[] }
+  | { route: "blocked"; reasons: string[] }
+  | { route: "pending" };
+
+export function ratingRoute({ mapping, post }: Pick<PlannedRating, "mapping" | "post">): RatingRoute {
+  if (mapping.state === "blocked") return { route: "blocked", reasons: mapping.reasons };
+  if (post.post) return { route: "post" };
+  if (mapping.state === "pending") return { route: "pending" };
+  const file = ratingCsv(mapping.body);
+  return file.ok ? { route: "files", reason: post.reason } : { route: "not moved", reasons: [post.reason, ...file.reasons] };
+}
+
+// The count of each route. notMoved counts the blocked ratings too: Confirm moves neither.
+export function ratingRouteCounts(ratings: readonly Pick<PlannedRating, "mapping" | "post">[]): { post: number; files: number; notMoved: number; pending: number } {
+  const counts = { post: 0, files: 0, notMoved: 0, pending: 0 };
+  for (const rating of ratings) {
+    const { route } = ratingRoute(rating);
+    if (route === "post") counts.post += 1;
+    else if (route === "files") counts.files += 1;
+    else if (route === "pending") counts.pending += 1;
+    else counts.notMoved += 1;
+  }
+  return counts;
+}
 
 // Core reads the record type as the name of its enum, such as FirstPremium. The name attribute of the enum value is
 // First Premium (RA/Models/RatingScheme.cs:12-18). Both name the First Premium record type.
@@ -135,7 +177,7 @@ export function isFirstPremium(recordType: string): boolean {
 // Slice 12 Task 10: the First Premium post rule (spec, "Part A, The post"). Until R21 is on the target, Core's post
 // deletes the newest live rating of the same scheme, insurer, and risk group, of any record type (RA/BLL/
 // RatingsService.cs:35, :55-58, RA/DAL/RatingsDb.cs:340-345). So the import posts a rating only when each of these holds:
-// - it is a First Premium rating, and it is not blocked.
+// - it is a First Premium rating, and it is not blocked. It has no post limit (Task 10b).
 // - it is the only First Premium rating of its target group in the plan, and in the manifest. The manifest gives the
 //   ratings of the batches that the person did not load too.
 // - its target group is new, or Assist read the group and it has no live rating, or its newest live rating is a First
@@ -144,6 +186,8 @@ export function isFirstPremium(recordType: string): boolean {
 function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly Omit<PlannedRating, "post">[], input: RatingPlanInput): RatingPost {
   if (!isFirstPremium(rating.recordType)) return { post: false, reason: RATING_POST_RULE_TEXT.recordType(rating.recordType) };
   if (rating.mapping.state === "blocked") return { post: false, reason: RATING_POST_RULE_TEXT.blocked };
+  // Task 10b: an empty item or a reserved name stops only the post.
+  if (rating.mapping.postLimits && rating.mapping.postLimits.length > 0) return { post: false, reason: rating.mapping.postLimits.join(" ") };
   const inPlan = planned.filter((other) => other.group === rating.group && isFirstPremium(other.recordType)).length;
   const own = input.entries.find((entry) => String(entry.sourceId) === String(rating.sourceId));
   // checkBundle makes sure that each rating unit has a manifest entry. Without one, the rule fails closed.
@@ -289,11 +333,18 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
       waitsFor.push(RATING_PLAN_TEXT.insurers);
       if ("id" in insurer) insurers.add(insurer.id);
     }
-    const result = mappedRating(record, { resolve, questionNames: input.questionNames, targetInsurers: insurers, ...(names ? { targetNames: names } : {}) });
+    const result = mappedRating(record, {
+      resolve,
+      questionNames: input.questionNames,
+      targetInsurers: insurers,
+      ...(names ? { targetNames: names } : {}),
+      ...(input.namesSet === undefined ? {} : { namesSet: input.namesSet }),
+    });
     const reasons = [...refusals, ...(result.ok ? [] : result.reasons.map(restored))];
     if (reasons.length > 0 || !result.ok) return { state: "blocked", reasons: [...new Set(reasons)] };
     const warnings = [...new Set(result.warnings.map(restored))];
-    const warned = warnings.length > 0 ? { warnings } : {};
+    const postLimits = (result.postLimits ?? []).map(restored);
+    const warned = { ...(warnings.length > 0 ? { warnings } : {}), ...(postLimits.length > 0 ? { postLimits } : {}) };
     return waitsFor.length > 0 ? { state: "pending", waitsFor, ...warned } : { state: "mapped", body: result.body, ...warned };
   };
 

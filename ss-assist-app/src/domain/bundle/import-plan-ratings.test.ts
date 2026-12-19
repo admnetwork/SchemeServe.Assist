@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BLOCKED_UNITS, MANIFEST, OFFSET, RECORDS, TARGET } from "../../../test/import-plan";
-import { TARGET_SCHEME } from "../../../test/target-scheme";
+import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { buildImportPlan, IMPORT_OPERATION, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits, type ImportPlan } from "./import-plan";
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from "./mapping";
 import { RATING_LIMIT_TEXT } from "../change/rating-names";
@@ -10,6 +10,9 @@ import { ratingRecord } from "./ratings";
 import { riskGroupItems } from "./risk-group-map";
 import type { TargetScheme } from "./target-scheme";
 import type { BundleRecord, Manifest, ManifestRating, SourceId } from "./types";
+
+// Slice 12 Task 10b: a name warning in existing mode names the set of the target scheme.
+const SET = RATING_IMPORT_TEXT.savedSet(TARGET_SCHEME_ID);
 
 // The ratings step of the import plan, slice 12 Task 5. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 5. Spec:
 // docs/specs/doing/slice-12-ratings.md, "Part A, Import plan", steps 1, 2, 6, and 8.
@@ -242,7 +245,7 @@ describe("buildImportPlan: the ratings step of an existing scheme", () => {
   it("maps a rating that refers to a name that the saved set of the target does not hold, with a warning, and posts it", () => {
     const roof = recordOf(rawRating(6107, 7, 0, "First Premium", { tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Roof", "A", 0)], actions: [] }] }] }));
     const rating = planned(existing([roof]), 6107);
-    expect(rating?.mapping).toMatchObject({ state: "mapped", warnings: [RATING_IMPORT_TEXT.missingQuestion("Roof")] });
+    expect(rating?.mapping).toMatchObject({ state: "mapped", warnings: [RATING_IMPORT_TEXT.missingQuestion("Roof", SET)] });
     expect(rating?.post).toEqual({ post: true });
   });
 
@@ -264,7 +267,7 @@ describe("buildImportPlan: the ratings step of an existing scheme", () => {
   };
   it.each([
     ["an unknown name", [item("DATALOOKUP_ID_14", "Town", "A", 0)], [], RATING_IMPORT_TEXT.unknownName("DATALOOKUP_ID_14")],
-    ["a missing question", [item("Answer", "DATALOOKUP_ID_14", "A", 0)], [], RATING_IMPORT_TEXT.missingQuestion("DATALOOKUP_ID_14")],
+    ["a missing question", [item("Answer", "DATALOOKUP_ID_14", "A", 0)], [], RATING_IMPORT_TEXT.missingQuestion("DATALOOKUP_ID_14", SET)],
   ])("shows the source text, not the temporary id, in the reason for %s", (_kind, conditions, actions, reason) => {
     const mapping = withLookup(conditions, actions);
     // The import creates lookup 14, so the rating is pending, with the warning.
@@ -329,7 +332,7 @@ describe("buildImportPlan: the live ratings of the target", () => {
     expect(planned(existing([charge], scheme), 6110)?.mapping.state).toBe("mapped");
     expect(planned(existing([charge], TARGET_SCHEME), 6110)?.mapping).toMatchObject({
       state: "mapped",
-      warnings: [RATING_IMPORT_TEXT.missingQuestion("Town_Excess"), RATING_IMPORT_TEXT.missingQuestion("NoClaims")],
+      warnings: [RATING_IMPORT_TEXT.missingQuestion("Town_Excess", SET), RATING_IMPORT_TEXT.missingQuestion("NoClaims", SET)],
     });
   });
 });

@@ -23,6 +23,7 @@ import type { CreateResult, SaveIssue } from "../../client/write-issues";
 import { joinLookupParts } from "../../domain/bundle/batch";
 import { IMPORT_OPERATION, PLAN_TEXT, planUnitKey, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
 import { isSchemeField, isSchemeSetting } from "../../domain/bundle/scheme-record";
+import { ratingRoute } from "../../domain/bundle/rating-plan";
 import { TARGET_TEXT, withExistingTarget } from "../../domain/bundle/target-scheme";
 import { runEndorsementUpdates } from "./endorsement-update-step";
 import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
@@ -1536,7 +1537,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       environment: plan.environment,
       insurers: insurers.ids,
       set: set.data,
-      proposed: new Map((plan.ratings ?? []).map(({ key, mapping }) => [key, mapping.state])),
+      // Task 10b: a rating that the proposal showed as not moved keeps that state.
+      proposed: new Map((plan.ratings ?? []).map((rating) => [rating.key, ratingRoute(rating).route === "not moved" ? "not moved" : rating.mapping.state])),
       // The name on the target: from the mapping review for a matched insurer, else from the import map.
       insurerName: (id) => input.target.insurers.find((item) => item.id === id)?.name ?? map.entries.find((entry) => entry.idKind === "insurer" && entry.targetId === id)?.name,
     };

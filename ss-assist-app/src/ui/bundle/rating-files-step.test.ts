@@ -161,6 +161,14 @@ describe("ratingFilesOf", () => {
     expect(outcome.message).not.toContain("Rating 6101 was");
   });
 
+  // Slice 12 Task 10b: a rating that the proposal showed as not moved, and that the file builder refuses at run time,
+  // did not change its state.
+  it("gives no note for a rating that the proposal showed as not moved and that no file can hold", () => {
+    const proposed = new Map([["rating:6103", "not moved" as const]]);
+    const { outcome } = ratingFilesOf(input([R3], { proposed }));
+    expect(outcome.message).not.toContain("Rating 6103 was");
+  });
+
   it("fails and gives no download when the saved set is not a set", () => {
     const { outcome, files } = ratingFilesOf(input([R1], { set: "not a set" }));
     expect(files).toBeUndefined();

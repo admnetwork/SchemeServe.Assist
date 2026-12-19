@@ -15,6 +15,7 @@ import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } fr
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
 import { planRatings, RATING_PLAN_TEXT, ratingTargets, type PlannedRating } from "./rating-plan";
+import { RATING_IMPORT_TEXT } from "./rating-import";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
@@ -1215,6 +1216,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
             return mapping ? RATING_PLAN_TEXT.newInsurer(mapping.name || String(mapping.sourceId)) : undefined;
           },
           ...ratingTargets(existing ? { existing: existing.read ? targetScheme : undefined } : later ? { later: schemeInsurers } : { insurers: targetIds }),
+          // Slice 12 Task 10b: a name warning names the set of the existing target scheme.
+          ...(existing ? { namesSet: RATING_IMPORT_TEXT.savedSet(existing.schemeId) } : {}),
           questionNames: questionTargets,
           // Slice 12 Task 10: the post rule does not count a rating that the person left out.
           leftOut: (sourceId) => left.has(planUnitKey({ kind: "rating", sourceId })),

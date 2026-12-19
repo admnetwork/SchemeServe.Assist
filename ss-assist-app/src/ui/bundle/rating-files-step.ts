@@ -44,8 +44,9 @@ export type RatingFilesInput = {
   // The read of the saved set of the target scheme.
   set: unknown;
   insurerName: (id: number) => string | undefined;
-  // The state of each rating in the proposal, by unit key (plan.ratings). Review O3.
-  proposed?: ReadonlyMap<string, RatingMapping["state"]>;
+  // The state of each rating in the proposal, by unit key (plan.ratings). Review O3. Task 10b: "not moved" for a mapped
+  // rating that the proposal showed as not moved (ratingRoute).
+  proposed?: ReadonlyMap<string, RatingMapping["state"] | "not moved">;
   // Slice 12 Task 10: the unit key of each rating that is on the target from a post.
   posted?: ReadonlySet<string>;
 };
@@ -67,6 +68,9 @@ export const RATING_FILES_TEXT = {
   listName: "rating-files.csv",
   zipName: (environment: string, schemeId: number) => `rating-files-${environment}-scheme-${schemeId}.zip`,
 } as const;
+
+// The state of a mapped rating that the file builder refuses, in the note of a changed state.
+const REFUSED = "refused by the file builder";
 
 // The kept ratings of the step, mapped with the import map, or undefined when the saved set does not parse.
 export function ratingsAtRun(input: RatingFilesInput): PlannedRating[] | undefined {
@@ -103,12 +107,13 @@ export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; 
       const file = ratingCsv(mapping.body);
       if (file.ok) built.push({ body: mapping.body, csv: file.csv });
       else {
-        state = "refused by the file builder";
+        state = REFUSED;
         notes.push(RATING_FILES_TEXT.refused(label, file.reasons));
       }
     }
     const before = input.proposed?.get(key);
-    if (before !== undefined && before !== state && !(before === "pending" && state === "mapped")) changes.push(RATING_FILES_TEXT.changed(label, before, state));
+    const same = before === state || (before === "pending" && state === "mapped") || (before === "not moved" && state === REFUSED);
+    if (before !== undefined && !same) changes.push(RATING_FILES_TEXT.changed(label, before, state));
   }
   notes.push(...input.leftOut.map(({ label, reason }) => RATING_FILES_TEXT.leftOut(label, reason)), ...changes);
   if (built.length === 0) return { outcome: { state: "done", message: [RATING_FILES_TEXT.noFiles, ...notes].join(" ") } };

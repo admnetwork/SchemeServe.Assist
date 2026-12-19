@@ -20,8 +20,8 @@ import { csvReasons } from "./rating-import";
 // - a header or a row whose first cell is empty. The engine's reader drops that line.
 // - a condition with a range other than 0. The read gives the range in rangeMin and rangeMax (RA/Models/Rating.cs:132-133),
 //   and Core's writer and reader hold no range (RA/BLL/RatingsService.cs:290-298, :383-386).
-// rebuildLimits blocks a table with no row and a null or empty value before the builder, in mappedRating. The builder
-// writes a null value as an empty cell, as Core's writer does.
+// rebuildLimits blocks a table with no row before the builder, in mappedRating. An empty value stops only the post (slice
+// 12 Task 10b), so it reaches the builder. The builder writes a null value as an empty cell, as Core's writer does.
 
 export type RatingCsvResult = { ok: true; csv: string } | { ok: false; reasons: string[] };
 
@@ -49,7 +49,7 @@ export const RATING_CSV_TEXT = {
     `Row ${row} of table ${table} does not have the columns of the table header, with the same names and parameters. A rating file gives each table one header, so it cannot hold this row.`,
   emptyFirstCell: (table: number, row: number) =>
     `Row ${row} of table ${table} has an empty first cell. The rating file reader drops such a row, so a rating file cannot hold it.`,
-  range: "A condition has a range. A rating file cannot hold a range, so this rating needs the post.",
+  range: "A condition has a range, and a rating file cannot hold a range.",
   emptyHeader: (table: number) => `The header of table ${table} has an empty first cell. The rating file reader drops such a row, so a rating file cannot hold the table.`,
 } as const;
 
