@@ -185,14 +185,16 @@ describe("The ratings step in the import proposal", () => {
 
   // Review I1: Core's source refuses these names, and Nic reports that Core accepts system reserved names. The text
   // asserts neither.
-  it("says that Assist cannot confirm the names, that SchemeServe decides, and that a refusal writes nothing", () => {
-    expect(RATINGS_REVIEW_TEXT.nameWarnings).toBe("Assist cannot confirm the names below in the target set.");
+  // Task 10c: the warnings include an empty item, so the text names the items, not only the names.
+  it("says that Assist cannot confirm the items, that SchemeServe decides, and that a refusal writes nothing", () => {
+    expect(RATINGS_REVIEW_TEXT.nameWarnings).toBe("Assist cannot confirm that SchemeServe accepts the items below.");
     expect(RATINGS_REVIEW_TEXT.mayRefuse(true)).toBe(
-      "Assist cannot confirm the names below in the target set. SchemeServe decides when Assist posts the rating. If SchemeServe refuses the post, it writes nothing, and the rating goes in the rating files.",
+      "Assist cannot confirm that SchemeServe accepts the items below. SchemeServe decides when Assist posts the rating. If SchemeServe refuses the post, it writes nothing, and the rating goes in the rating files.",
     );
     expect(RATINGS_REVIEW_TEXT.mayRefuse(false)).toBe(
-      "Assist cannot confirm the names below in the target set. SchemeServe decides when Assist posts the rating. If SchemeServe refuses the post, it writes nothing.",
+      "Assist cannot confirm that SchemeServe accepts the items below. SchemeServe decides when Assist posts the rating. If SchemeServe refuses the post, it writes nothing.",
     );
+    expect(RATINGS_REVIEW_TEXT.warningList("Rating 6101")).toBe("Warnings of Rating 6101");
   });
 
   it("shows the live ratings of the group and the one that a post would replace, or why they are unread", () => {

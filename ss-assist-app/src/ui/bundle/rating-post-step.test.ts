@@ -545,11 +545,11 @@ describe("the First Premium post of the ratings step", () => {
 });
 
 // Slice 12 Task 10b: the run follows the routes of the proposal (spec, "What the build found", "Review of a ratings-only
-// import"). An empty item stops only the post, so the rating goes in the files. A reserved name such as
-// Commission_<id>_IndexLevel0 gives no warning, and the rating keeps its post route: Core decides at the post.
-// Commission_<id>_IndexLevel0 stops only the post too.
+// import"). Task 10c: an empty item gives a warning only, so a First Premium rating with one keeps its post route. A
+// reserved name such as Commission_<id>_IndexLevel0 gives no warning, and the rating keeps its post route too. Core
+// decides at the post. A 400 writes nothing, and the rating goes in the files when a file can hold it.
 describe("the routes of the ratings step at run time", () => {
-  function custom(ratingId: number, riskGroupId: number, recordType: string, action: Json): { record: BundleRecord; entry: ManifestRating } {
+  function custom(ratingId: number, riskGroupId: number, recordType: string, action: Json, condition: Json = item("Answer", "Town", "A", 0)): { record: BundleRecord; entry: ManifestRating } {
     const raw = {
       ratingId,
       isMainRiskGroup: riskGroupId === 0,
@@ -558,23 +558,47 @@ describe("the routes of the ratings step at run time", () => {
       riskGroupId,
       recordType,
       effectiveFromDate: "2026-01-01T00:00:00",
-      tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Town", "A", 0)], actions: [action] }] }],
+      tables: [{ runIndex: 0, rows: [{ conditions: [condition], actions: [action] }] }],
     };
     const result = ratingRecord(raw, new Set([11]), "2026-12-18T10:00:00.000Z");
     if (!result.ok) throw new Error("expected a rating record");
     return result;
   }
 
-  it("does not post a First Premium rating with an empty value, and gives a file for it and for a Renewal rating with one", async () => {
-    const empty = item("SetValue", "Town", "", 1);
+  const empty = item("SetValue", "Town", "", 1);
+  const ranged = { ...item("Answer", "Town", "A", 0), rangeMin: 1, rangeMax: 5 };
+
+  it("posts a First Premium rating with an empty value, and gives a file for a Renewal rating with one", async () => {
     const built = setup({ ratings: [custom(6101, 11, "First Premium", empty), custom(6102, 0, "Renewal", empty)] });
     expect(built.plan.ratings?.map(({ mapping }) => mapping.state)).toEqual(["mapped", "mapped"]);
-    expect(built.plan.ratings?.[0].post).toEqual({ post: false, reason: RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0) });
+    expect(built.plan.ratings?.[0].mapping).toMatchObject({ warnings: [RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)] });
+    expect(built.plan.ratings?.[0].post).toEqual({ post: true });
     const core = fakeCore();
-    const { step, files } = await run(built, core);
-    expect(writes(core)).toEqual([]);
+    const { step, files, map } = await run(built, core);
+    expect(posts(core).map(({ riskGroupId }) => riskGroupId)).toEqual([GROUP]);
     expect(step?.state).toBe("done");
-    expect(files[0]?.files).toBe(2);
+    expect(postedRatingOf(map, 6101)).toBe(9001);
+    expect(files[0]?.files).toBe(1);
+  });
+
+  it("names Core's refusal of a rating with an empty value after a 400, and gives the rating a file", async () => {
+    const built = setup({ ratings: [custom(6101, 11, "First Premium", empty)] });
+    const core = fakeCore({ onPost: () => json(400, { title: "The Value field is required." }) });
+    const { step, files, map } = await run(built, core);
+    expect(step?.state).toBe("done");
+    expect(postedRatingOf(map, 6101)).toBeUndefined();
+    expect(step?.message).toContain(RATING_POST_TEXT.refusedPost("Rating 6101", "The Value field is required."));
+    expect(files[0]?.files).toBe(1);
+  });
+
+  it("names Core's refusal of a rating with an empty value and a range after a 400, and gives the rating no file", async () => {
+    const built = setup({ ratings: [custom(6101, 11, "First Premium", empty, ranged)] });
+    expect(built.plan.ratings?.[0].post).toEqual({ post: true });
+    const core = fakeCore({ onPost: () => json(400, { title: "The Value field is required." }) });
+    const { step, files } = await run(built, core);
+    expect(posts(core)).toHaveLength(1);
+    expect(step?.message).toContain(RATING_POST_TEXT.refusedPost("Rating 6101", "The Value field is required."));
+    expect(files).toEqual([]);
   });
 
   it("posts a First Premium rating with a reserved name, with no name warning", async () => {
@@ -587,17 +611,16 @@ describe("the routes of the ratings step at run time", () => {
     expect(posts(core)).toHaveLength(1);
   });
 
-  // The proposal posts the rating, but the run maps it again and finds an empty item: no post, and the rating goes in
-  // the files. The bundle record at run time differs from the record of the proposal.
-  it("does not post a rating that the proposal posts when the run finds an empty item, and gives a file for it", async () => {
+  // Task 10c: the proposal posts the rating, and the run maps it again and finds an empty item. The run posts it, and
+  // Core decides. The bundle record at run time differs from the record of the proposal.
+  it("posts a rating that the proposal posts when the run finds an empty item", async () => {
     const built = setup({ ratings: [custom(6101, 11, "First Premium", item("SetValue", "Town", "1", 1))] });
     expect(built.plan.ratings?.[0].post).toEqual({ post: true });
-    const emptied = custom(6101, 11, "First Premium", item("SetValue", "Town", "", 1));
+    const emptied = custom(6101, 11, "First Premium", empty);
     const core = fakeCore();
-    const { step, files } = await run({ ...built, records: [emptied.record] }, core);
-    expect(writes(core)).toEqual([]);
-    expect(step?.message).toContain(RATING_POST_TEXT.notPosted("Rating 6101", RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)));
-    expect(files[0]?.files).toBe(1);
+    const { step } = await run({ ...built, records: [emptied.record] }, core);
+    expect(posts(core)).toHaveLength(1);
+    expect(step?.message).not.toContain(RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0));
   });
 
   it("names the saved question set of the existing target scheme in a name warning", () => {

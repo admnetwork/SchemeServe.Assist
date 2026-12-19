@@ -340,25 +340,33 @@ describe("planRatings: the route of each rating", () => {
   const ranged = { ...years, rangeMin: 1, rangeMax: 5 };
   const reserved = { name: "SetValue", parameter: "Commission_9501_IndexLevel0", value: "1", columnIndex: 1 };
 
-  it("maps a rating with an empty value, and does not post a First Premium rating with one, with the place of the empty item", () => {
+  // Task 10c: an empty item gives a warning only. Core decides at the post.
+  it("maps a rating with an empty value with a warning, and posts a First Premium rating with one", () => {
     const plan = planRatings(input([withItems(1, 9501, "First Premium", [years], [emptyValue]), withItems(2, 0, "Renewal", [years], [emptyValue])]));
     expect(plan.map(({ mapping }) => mapping.state)).toEqual(["mapped", "mapped"]);
-    expect(plan[0].post).toEqual({ post: false, reason: RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0) });
-    expect(ratingRoute(plan[0])).toEqual({ route: "files", reason: RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0) });
+    expect(plan.map(({ mapping }) => mapping.state === "mapped" && mapping.warnings)).toEqual([[RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)], [RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)]]);
+    expect(plan[0].post).toEqual({ post: true });
+    expect(ratingRoute(plan[0])).toEqual({ route: "post" });
     expect(ratingRoute(plan[1])).toEqual({ route: "files", reason: RATING_POST_RULE_TEXT.recordType("Renewal") });
+    expect(ratingRouteCounts(plan)).toEqual({ post: 1, files: 1, notMoved: 0, blocked: 0, pending: 0 });
+  });
+
+  it("posts a First Premium rating with an empty value and a range condition, which no rating file can hold", () => {
+    const [planned] = planRatings(input([withItems(1, 9501, "First Premium", [ranged], [emptyValue])]));
+    expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toEqual([RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)]);
+    expect(ratingRoute(planned)).toEqual({ route: "post" });
   });
 
   it("posts a First Premium rating with a reserved name, with no name warning: Core decides at the post", () => {
     const [planned] = planRatings(input([withItems(1, 9501, "First Premium", [years], [reserved])], { targetNames: ["Years", ...rateNames([19501])] }));
     expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toBeUndefined();
-    expect(planned.mapping.state === "mapped" && planned.mapping.postLimits).toBeUndefined();
     expect(planned.post).toEqual({ post: true });
     expect(ratingRoute(planned).route).toBe("post");
   });
 
-  it("counts a First Premium rating with a post limit in its group, so the other First Premium rating of the group is not posted", () => {
+  it("counts a First Premium rating with an empty item in its group, so neither First Premium rating of the group is posted", () => {
     const plan = planRatings(input([withItems(1, 9501, "First Premium", [years], [emptyValue]), withItems(2, 9501, "First Premium", [years], [])]));
-    expect(plan[0].post).toEqual({ post: false, reason: RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0) });
+    expect(plan[0].post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) });
     expect(plan[1].post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) });
   });
 

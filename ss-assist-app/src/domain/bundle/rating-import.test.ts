@@ -248,15 +248,15 @@ describe("mappedRating", () => {
   });
 });
 
-// Slice 12 Task 10b: the routes of a rating (spec, "What the build found", "Review of a ratings-only import"). Core refuses
-// an empty item name or value in a post (RA/Models/Rating.cs:182, :184), but a rating file holds an empty value. So an
-// empty item stops only the post. Core's post check in the source accepts only four rate names for each risk group
-// (RA/BLL/RatingsService.cs:108-112, :133-139). Nic reports other reserved names, such as Commission_<id>_IndexLevel0,
-// that no question set holds. Assist gives them no warning and no post limit. Core decides at the post.
-describe("mappedRating: the limits of the post only", () => {
+// Slice 12 Task 10c: an empty item gives a warning only (spec, "What the build found", "Review of a ratings-only import").
+// The source marks Name and Value as [Required] (RA/Models/Rating.cs:182, :184). But the source was wrong for names before,
+// and a range condition can have an empty value. Core decides at the post, as for a name warning. Core's post check in the
+// source accepts only four rate names for each risk group (RA/BLL/RatingsService.cs:108-112, :133-139). Nic reports other
+// reserved names, such as Commission_<id>_IndexLevel0, that no question set holds. Assist gives them no warning.
+describe("mappedRating: the empty items and the reserved names", () => {
   const oneRow = (conditions: Json[], actions: Json[]) => rawRating({ tables: [{ runIndex: 0, rows: [{ conditions, actions }] }] });
 
-  it("maps a rating with an empty value, and gives the table, row, and column of the first empty item and the count of the others", () => {
+  it("maps a rating with an empty value, and warns with the table, row, and column of the first empty item and the count of the others", () => {
     const raw = rawRating({
       tables: [
         { runIndex: 0, rows: [{ conditions: [item("Answer", "Years", "3", 0)], actions: [item("SetRate", "Basic_9501", "1", 1)] }] },
@@ -271,21 +271,36 @@ describe("mappedRating: the limits of the post only", () => {
     });
     const result = mappedRating(recordOf(raw), input());
     if (!result.ok) throw new Error(result.reasons.join(" "));
-    expect(result.postLimits).toEqual([RATING_IMPORT_TEXT.emptyItem(2, 2, 2, 1)]);
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toEqual([RATING_IMPORT_TEXT.emptyItem(2, 2, 2, 1)]);
+    expect("postLimits" in result).toBe(false);
   });
 
-  it("names the place of an empty item name, and says that no other item is empty", () => {
+  it("names the place of an empty item name in a warning, and says that no other item is empty", () => {
     const result = mappedRating(recordOf(oneRow([item("Answer", "Years", "3", 0)], [item(" ", "Total", "1", 1)])), input());
     if (!result.ok) throw new Error(result.reasons.join(" "));
-    expect(result.postLimits).toEqual([RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)]);
+    expect(result.warnings).toEqual([RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)]);
     expect(RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)).toMatch(/table 1, row 1, column 2/i);
     expect(RATING_IMPORT_TEXT.emptyItem(2, 2, 2, 3)).toMatch(/3 other items/);
   });
 
-  it("gives no post limit to a rating with no empty item and no reserved name", () => {
+  it("gives no warning to a rating with no empty item and no reserved name", () => {
     const result = mappedRating(recordOf(rawRating()), input());
-    expect(result.ok && result.postLimits).toBeUndefined();
+    expect(result.ok && result.warnings).toEqual([]);
+  });
+
+  it("keeps the name warnings and adds the empty item warning after them", () => {
+    const raw = oneRow([item("Answer", "Gone", "3", 0)], [item("SetValue", "Total", "", 1)]);
+    const result = mappedRating(recordOf(raw), input());
+    if (!result.ok) throw new Error(result.reasons.join(" "));
+    expect(result.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("Gone"), RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)]);
+  });
+
+  // Task 10c: the source of Core was wrong for names before, so the text does not say that SchemeServe refuses the item.
+  it("has no text that says that SchemeServe refuses an empty item or that Assist does not post the rating", () => {
+    for (const text of [RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0), RATING_IMPORT_TEXT.emptyItem(2, 2, 2, 3)]) {
+      expect(text).not.toMatch(/refuse/i);
+      expect(text).not.toMatch(/not post/i);
+    }
   });
 
   it("gives a reserved name of a target risk group no warning and no post limit", () => {
@@ -293,7 +308,6 @@ describe("mappedRating: the limits of the post only", () => {
     const result = mappedRating(recordOf(raw), input({ targetNames: [...TARGET_NAMES, "Commission_19501", "net_19502"] }));
     if (!result.ok) throw new Error(result.reasons.join(" "));
     expect(result.warnings).toEqual([]);
-    expect(result.postLimits).toBeUndefined();
   });
 
   it("keeps the warning of an IndexLevel name whose rate name is not of a target risk group", () => {
@@ -301,7 +315,6 @@ describe("mappedRating: the limits of the post only", () => {
     const result = mappedRating(recordOf(raw), input({ targetNames: ["Years", "Area", "Total", "Basic_19501"] }));
     if (!result.ok) throw new Error(result.reasons.join(" "));
     expect(result.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("Basic_19502_IndexLevel0")]);
-    expect(result.postLimits).toBeUndefined();
   });
 
   it("keeps the warning of an IndexLevel name whose base is not a rate name of a target risk group", () => {
@@ -309,7 +322,6 @@ describe("mappedRating: the limits of the post only", () => {
     const result = mappedRating(recordOf(raw), input({ targetNames: [...TARGET_NAMES, "Commission_19501"] }));
     if (!result.ok) throw new Error(result.reasons.join(" "));
     expect(result.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("Gross_9501_IndexLevel0")]);
-    expect(result.postLimits).toBeUndefined();
   });
 
   it("has no text that says that Core refuses a reserved name", () => {
