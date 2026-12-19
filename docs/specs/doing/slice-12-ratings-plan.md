@@ -231,10 +231,10 @@ Status: done. `rating-post-step.ts` posts each First Premium rating that the rul
 
 **Acceptance criteria:**
 - [ ] An empty item name or value blocks only the post. An Adjustment or Renewal rating with an empty item goes in the files. A First Premium rating with an empty item goes in the files, with the reason. The text names the table, the row, and the column of the first empty item, and gives the count of the others.
-- [ ] A name of the form `<base>_IndexLevel<n>` is a reserved name when `<base>` is `Basic_<id>`, `Net_<id>`, `Commission_<id>`, or `CommissionFromInsurer_<id>` for a target risk group. It gives no "cannot confirm" warning. A First Premium rating with such a name goes in the files with no post, and the text says why.
+- [ ] A name of the form `<base>_IndexLevel<n>` is a reserved name when `<base>` is `Basic_<id>`, `Net_<id>`, `Commission_<id>`, or `CommissionFromInsurer_<id>` for a target risk group. It gives no "cannot confirm" warning. The rating keeps its post route, and Core decides at the post.
 - [ ] A rating that neither the post nor a file can move shows the state "not moved" with the reason. The summary counts it apart from "mapped", and the proposal says that Confirm does not move it.
 - [ ] The group note counts only the ratings of the group that Assist posts. "Only the last post stays live" and "Each later post" show only when the import posts more than one rating of the group. A rating that Assist does not post shows no replace text.
-- [ ] A name warning on a rating that Assist does not post has no post sentence. In existing mode, a name warning names "the published question set of scheme <id>", not "the target question set after the import".
+- [ ] A name warning on a rating that Assist does not post has no post sentence. In existing mode, a name warning names "the last saved question set of scheme <id>", not "the target question set after the import".
 - [ ] In existing mode, the Scheme row of the mapping review shows the target scheme as matched. The question set and page id rows do not show "Create".
 - [ ] For a bundle with no rules, the import-into text and the rule match section do not talk about rules.
 - [ ] The Confirm text lists only the kinds of the included steps. The time estimate counts only the rules of the included steps.
