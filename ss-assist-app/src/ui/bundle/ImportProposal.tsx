@@ -11,7 +11,7 @@ import { plural } from "../text";
 import type { MissingItem } from "./import-steps";
 import { STATE_TEXT } from "./import-result";
 import { EndorsementMatches } from "./EndorsementMatches";
-import { ratingRouteCounts } from "../../domain/bundle/rating-plan";
+import { ratingRouteCounts, type RatingRouteCounts } from "../../domain/bundle/rating-plan";
 import { RatingsReview } from "./RatingsReview";
 import type { ImportRunState } from "./useImportRun";
 
@@ -32,9 +32,10 @@ export const IMPORT_PROPOSAL_TEXT = {
   ready: "Ready. Every id that a kept unit needs has a mapping, and every check passed.",
   // Slice 12 Task 10b: the ready text of a plan with ratings gives the count of each route of the ratings.
   readyWithRatings: "Ready. Every id that a kept unit needs has a mapping.",
-  ratingsReady: ({ post, files, notMoved, pending }: { post: number; files: number; notMoved: number; pending: number }) =>
-    `Ratings: ${post} to post, ${files} in the rating files, ${notMoved} not moved${pending > 0 ? `, ${pending} pending` : ""}.${
-      notMoved > 0 ? " Confirm does not move a rating that is not moved." : ""
+  // The counts agree with the count line of the ratings review. A part for pending ratings shows only when one is pending.
+  ratingsReady: ({ post, files, notMoved, blocked, pending }: RatingRouteCounts) =>
+    `Ratings: ${post} to post, ${files} in the rating files, ${notMoved} not moved, ${blocked} blocked${pending > 0 ? `, ${pending} pending` : ""}.${
+      notMoved + blocked > 0 ? ' Confirm does not move the ratings that show "not moved" or "blocked".' : ""
     }${pending > 0 ? " The run gives the route of each pending rating." : ""}`,
   brokenByName: "It moves as the source text, with no id mapped for it. It does not block.",
   brokenLookup:

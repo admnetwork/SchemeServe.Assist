@@ -36,8 +36,8 @@ import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 //
 // Slice 12 Task 10: `post` gives the First Premium post rule of each rating (firstPremiumPost).
 //
-// Slice 12 Task 10b: a mapped or a pending rating can have `postLimits` (mappedRating): an empty item or a reserved name
-// stops the post only. ratingRoute gives the one route of each rating: the post, a rating file, not moved, blocked, or
+// Slice 12 Task 10b: a mapped or a pending rating can have `postLimits` (mappedRating): an empty item stops the post
+// only. ratingRoute gives the one route of each rating: the post, a rating file, not moved, blocked, or
 // pending. A pending rating that Assist does not post gets its route at run time, because its body is not known.
 
 // The target of an id: the target id, the label of the item that the import creates, or no target.
@@ -155,16 +155,13 @@ export function ratingRoute({ mapping, post }: Pick<PlannedRating, "mapping" | "
   return file.ok ? { route: "files", reason: post.reason } : { route: "not moved", reasons: [post.reason, ...file.reasons] };
 }
 
-// The count of each route. notMoved counts the blocked ratings too: Confirm moves neither.
-export function ratingRouteCounts(ratings: readonly Pick<PlannedRating, "mapping" | "post">[]): { post: number; files: number; notMoved: number; pending: number } {
-  const counts = { post: 0, files: 0, notMoved: 0, pending: 0 };
-  for (const rating of ratings) {
-    const { route } = ratingRoute(rating);
-    if (route === "post") counts.post += 1;
-    else if (route === "files") counts.files += 1;
-    else if (route === "pending") counts.pending += 1;
-    else counts.notMoved += 1;
-  }
+// The count of each route. Confirm moves neither a rating that is not moved nor a blocked rating.
+export type RatingRouteCounts = { post: number; files: number; notMoved: number; blocked: number; pending: number };
+
+export function ratingRouteCounts(ratings: readonly Pick<PlannedRating, "mapping" | "post">[]): RatingRouteCounts {
+  const counts: RatingRouteCounts = { post: 0, files: 0, notMoved: 0, blocked: 0, pending: 0 };
+  const key = { post: "post", files: "files", "not moved": "notMoved", blocked: "blocked", pending: "pending" } as const;
+  for (const rating of ratings) counts[key[ratingRoute(rating).route]] += 1;
   return counts;
 }
 
@@ -186,7 +183,7 @@ export function isFirstPremium(recordType: string): boolean {
 function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly Omit<PlannedRating, "post">[], input: RatingPlanInput): RatingPost {
   if (!isFirstPremium(rating.recordType)) return { post: false, reason: RATING_POST_RULE_TEXT.recordType(rating.recordType) };
   if (rating.mapping.state === "blocked") return { post: false, reason: RATING_POST_RULE_TEXT.blocked };
-  // Task 10b: an empty item or a reserved name stops only the post.
+  // Task 10b: an empty item stops only the post. The rating still counts in its group below.
   if (rating.mapping.postLimits && rating.mapping.postLimits.length > 0) return { post: false, reason: rating.mapping.postLimits.join(" ") };
   const inPlan = planned.filter((other) => other.group === rating.group && isFirstPremium(other.recordType)).length;
   const own = input.entries.find((entry) => String(entry.sourceId) === String(rating.sourceId));

@@ -21,10 +21,10 @@ export const RATINGS_REVIEW_TEXT = {
   heading: "Ratings",
   intro:
     "When the import runs, this step posts each First Premium rating that the post rule allows, one at a time. Until Core request R21 is fixed, a post deletes the newest live rating of its insurer and risk group, of any record type. So Assist posts a First Premium rating only when the import has no other First Premium rating for its group. The group must have no live rating, or its newest live rating must be a First Premium rating. Assist reads the live ratings of the group again before each post. Each other rating goes in a mapped rating file. The step gives the files and a list of the files in one download. Upload each file in the admin site only after the last batch of the import ends. The ratings screen of an insurer has one upload for each record type and risk group.",
-  // Task 10b: the routes. notMoved counts the blocked ratings too.
-  routes: (post: number, files: number, notMoved: number) =>
+  // Task 10b: the routes. unmoved counts the ratings that show "not moved" or "blocked".
+  routes: (post: number, files: number, unmoved: number) =>
     `When the import runs, Assist posts ${plural(post, "rating", "ratings")} and puts ${plural(files, "rating", "ratings")} in the rating files.${
-      notMoved === 0 ? "" : ` Confirm does not move ${plural(notMoved, "rating", "ratings")}: the blocked ratings and the ratings that are not moved.`
+      unmoved === 0 ? "" : ` Confirm does not move ${plural(unmoved, "rating", "ratings")}: the ratings that show "not moved" or "blocked".`
     }`,
   post: "Assist posts this rating when the import runs. If the live ratings of its group change before the post, Assist does not post it.",
   toFiles: (reason: string) => `This rating goes in the rating files. ${reason}`,
@@ -115,6 +115,7 @@ function TargetFacts({ rating, environment, posted }: { rating: PlannedRating; e
   return (
     <>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.live(environment, target.live)}</p>
+      {/* The post rule posts one rating of a group today, so "Each later post" shows only if the rule changes after R21. */}
       {target.replaces && rating.post.post && (
         <p className="compare__note">{(posted > 1 ? RATINGS_REVIEW_TEXT.replacesFirst : RATINGS_REVIEW_TEXT.replaces)(target.replaces.id, target.replaces.recordType)}</p>
       )}
@@ -155,6 +156,7 @@ function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut }: 
         {rating.expired && <span className="mapping-pill mapping-pill--choice">{RATINGS_REVIEW_TEXT.expired}</span>}
       </div>
       <p className="compare__note">{factsText(rating, environment, targetInsurers)}</p>
+      {/* The post rule posts one rating of a group today, so this note shows only if the rule changes after R21. */}
       {rating.post.post && posted > 1 && <p className="compare__note">{RATINGS_REVIEW_TEXT.group(posted)}</p>}
       {mapping.state === "mapped" && !notMoved && <p className="compare__note">{RATINGS_REVIEW_TEXT.mapped}</p>}
       {mapping.state === "pending" && <p className="compare__note">{RATINGS_REVIEW_TEXT.waitsFor(mapping.waitsFor)}</p>}
@@ -197,7 +199,7 @@ export function RatingsReview({ ratings, environment, targetInsurers, edits, onE
   if (ratings.length === 0) return null;
   const count = (state: PlannedRating["mapping"]["state"]) => ratings.filter(({ mapping }) => mapping.state === state).length;
   const routes = ratingRouteCounts(ratings);
-  const notMoved = ratings.filter((rating) => ratingRoute(rating).route === "not moved").length;
+  const notMoved = routes.notMoved;
   // The count of the ratings that Assist posts, for each group.
   const posted = new Map<string, number>();
   for (const { group, post } of ratings) if (post.post) posted.set(group, (posted.get(group) ?? 0) + 1);
@@ -207,7 +209,7 @@ export function RatingsReview({ ratings, environment, targetInsurers, edits, onE
     <>
       <h3 className="export-card__label">{RATINGS_REVIEW_TEXT.heading}</h3>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.intro}</p>
-      <p className="compare__note">{RATINGS_REVIEW_TEXT.routes(routes.post, routes.files, routes.notMoved)}</p>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.routes(routes.post, routes.files, routes.notMoved + routes.blocked)}</p>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.counts(ratings.length, count("mapped") - notMoved, notMoved, count("pending"), count("blocked"))}</p>
       {expired.length > 0 && (
         <div className="export-row">
