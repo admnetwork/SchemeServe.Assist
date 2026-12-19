@@ -15,7 +15,7 @@ import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 //   that Publish creates. Or the plan does not know the target names or the insurers of the target scheme. The rules
 //   step does the same: it maps each id at run time, after the step that creates it. The run maps the rating again.
 // - blocked: a check of mappedRating fails, with each reason.
-// A mapped or a pending rating can have `warnings`: the names that Assist cannot confirm (mappedRating). A warning does
+// A mapped or a pending rating can have `warnings`: the names and empty items that Assist cannot confirm (mappedRating). A warning does
 // not change the state or the post rule of the rating.
 // A pending rating still gets each check that needs no target id. A placeholder id stands in for each id that the
 // import creates. A placeholder is 2^31 or more, so it is never a SchemeServe id, which is an int. The body of a pending
@@ -36,9 +36,8 @@ import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 //
 // Slice 12 Task 10: `post` gives the First Premium post rule of each rating (firstPremiumPost).
 //
-// Slice 12 Task 10b: a mapped or a pending rating can have `postLimits` (mappedRating): an empty item stops the post
-// only. ratingRoute gives the one route of each rating: the post, a rating file, not moved, blocked, or
-// pending. A pending rating that Assist does not post gets its route at run time, because its body is not known.
+// Slice 12 Task 10b: ratingRoute gives the one route of each rating: the post, a rating file, not moved, blocked, or
+// pending. Task 10c: an empty item gives a warning only (mappedRating), so it does not change the route. A pending rating that Assist does not post gets its route at run time, because its body is not known.
 
 // The target of an id: the target id, the label of the item that the import creates, or no target.
 export type RatingTarget = { id: number } | { pending: string } | { missing: true };
@@ -46,8 +45,8 @@ export type RatingTarget = { id: number } | { pending: string } | { missing: tru
 export type TargetGroupRatings = { state: "read"; live: TargetRating[]; replaces?: TargetRating } | { state: "new" } | { state: "unread"; reason: string };
 
 export type RatingMapping =
-  | { state: "mapped"; body: RatingBody; warnings?: string[]; postLimits?: string[] }
-  | { state: "pending"; waitsFor: string[]; warnings?: string[]; postLimits?: string[] }
+  | { state: "mapped"; body: RatingBody; warnings?: string[] }
+  | { state: "pending"; waitsFor: string[]; warnings?: string[] }
   | { state: "blocked"; reasons: string[] };
 
 // Slice 12 Task 10: true when the import posts the rating (firstPremiumPost), else the reason that it goes in the rating
@@ -174,7 +173,7 @@ export function isFirstPremium(recordType: string): boolean {
 // Slice 12 Task 10: the First Premium post rule (spec, "Part A, The post"). Until R21 is on the target, Core's post
 // deletes the newest live rating of the same scheme, insurer, and risk group, of any record type (RA/BLL/
 // RatingsService.cs:35, :55-58, RA/DAL/RatingsDb.cs:340-345). So the import posts a rating only when each of these holds:
-// - it is a First Premium rating, and it is not blocked. It has no post limit (Task 10b).
+// - it is a First Premium rating, and it is not blocked. A warning does not stop the post (Task 10c).
 // - it is the only First Premium rating of its target group in the plan, and in the manifest. The manifest gives the
 //   ratings of the batches that the person did not load too.
 // - its target group is new, or Assist read the group and it has no live rating, or its newest live rating is a First
@@ -183,8 +182,6 @@ export function isFirstPremium(recordType: string): boolean {
 function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly Omit<PlannedRating, "post">[], input: RatingPlanInput): RatingPost {
   if (!isFirstPremium(rating.recordType)) return { post: false, reason: RATING_POST_RULE_TEXT.recordType(rating.recordType) };
   if (rating.mapping.state === "blocked") return { post: false, reason: RATING_POST_RULE_TEXT.blocked };
-  // Task 10b: an empty item stops only the post. The rating still counts in its group below.
-  if (rating.mapping.postLimits && rating.mapping.postLimits.length > 0) return { post: false, reason: rating.mapping.postLimits.join(" ") };
   const inPlan = planned.filter((other) => other.group === rating.group && isFirstPremium(other.recordType)).length;
   const own = input.entries.find((entry) => String(entry.sourceId) === String(rating.sourceId));
   // checkBundle makes sure that each rating unit has a manifest entry. Without one, the rule fails closed.
@@ -340,8 +337,7 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     const reasons = [...refusals, ...(result.ok ? [] : result.reasons.map(restored))];
     if (reasons.length > 0 || !result.ok) return { state: "blocked", reasons: [...new Set(reasons)] };
     const warnings = [...new Set(result.warnings.map(restored))];
-    const postLimits = (result.postLimits ?? []).map(restored);
-    const warned = { ...(warnings.length > 0 ? { warnings } : {}), ...(postLimits.length > 0 ? { postLimits } : {}) };
+    const warned = warnings.length > 0 ? { warnings } : {};
     return waitsFor.length > 0 ? { state: "pending", waitsFor, ...warned } : { state: "mapped", body: result.body, ...warned };
   };
 

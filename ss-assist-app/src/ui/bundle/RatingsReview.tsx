@@ -13,7 +13,7 @@ import { plural } from "../text";
 // A leave-out goes to leftOutUnits of the edits, so the plan lists the rating with the other units left out. Task 9 gives
 // the rating files when the import runs. Slice 12 Task 10: each row says if the import posts the rating (the post rule of
 // the plan), or why it goes in the rating files. A mapped rating that a rating file cannot hold shows the reasons of the
-// file builder. A mapped or pending rating with name warnings shows each warning. A warning changes no state and no post.
+// file builder. A mapped or pending rating with warnings shows each warning. A warning changes no state and no post.
 // Slice 12 Task 10b: each row shows one route (ratingRoute). A mapped rating that neither the post nor a file can move
 // shows the state "not moved". The group note and the replace text count only the ratings that Assist posts.
 
@@ -41,11 +41,12 @@ export const RATINGS_REVIEW_TEXT = {
   waitsFor: (items: readonly string[]) => `Pending. Waits for: ${items.join(", ")}.`,
   blocked: "Blocked:",
   // Core's source checks these names, and Nic reports that Core accepts system reserved names. The text asserts neither.
-  nameWarnings: "Assist cannot confirm the names below in the target set.",
+  // Task 10c: the warnings include an empty item, so the text names the items.
+  nameWarnings: "Assist cannot confirm that SchemeServe accepts the items below.",
   // For a rating that the import posts. toFiles: a rating file can hold the rating.
   mayRefuse: (toFiles: boolean) =>
-    `Assist cannot confirm the names below in the target set. SchemeServe decides when Assist posts the rating. If SchemeServe refuses the post, it writes nothing${toFiles ? ", and the rating goes in the rating files" : ""}.`,
-  warningList: (label: string) => `Name warnings of ${label}`,
+    `Assist cannot confirm that SchemeServe accepts the items below. SchemeServe decides when Assist posts the rating. If SchemeServe refuses the post, it writes nothing${toFiles ? ", and the rating goes in the rating files" : ""}.`,
+  warningList: (label: string) => `Warnings of ${label}`,
   live: (environment: string, live: readonly TargetRating[]) =>
     `Live ratings of this group on ${environment}: ${live.map(({ id, recordType }) => `rating ${id} (${recordType})`).join(", ")}.`,
   replaces: (id: number, recordType: string) => `A post would replace rating ${id} (${recordType}).`,

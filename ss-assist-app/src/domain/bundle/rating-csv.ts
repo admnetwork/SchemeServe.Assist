@@ -20,8 +20,8 @@ import { csvReasons } from "./rating-import";
 // - a header or a row whose first cell is empty. The engine's reader drops that line.
 // - a condition with a range other than 0. The read gives the range in rangeMin and rangeMax (RA/Models/Rating.cs:132-133),
 //   and Core's writer and reader hold no range (RA/BLL/RatingsService.cs:290-298, :383-386).
-// rebuildLimits blocks a table with no row before the builder, in mappedRating. An empty value stops only the post (slice
-// 12 Task 10b), so it reaches the builder. The builder writes a null value as an empty cell, as Core's writer does.
+// rebuildLimits blocks a table with no row before the builder, in mappedRating. An empty value gives a warning only (slice
+// 12 Task 10c), so it reaches the builder. The builder writes a null value as an empty cell, as Core's writer does.
 
 export type RatingCsvResult = { ok: true; csv: string } | { ok: false; reasons: string[] };
 

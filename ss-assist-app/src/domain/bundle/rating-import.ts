@@ -25,14 +25,13 @@ import type { BundleRecord, IdKind, SourceId } from "./types";
 //    (rating-post-step.ts), and the rating then goes in the rating files.
 //    - an item name that is not in the condition and action names that Assist knows (unknownItemNames).
 //    - a question name that the post checks and that the target set does not hold after the import. See Core fact 7.
+//    - Slice 12 Task 10c: an empty item name or value (emptyItemWarning). The source marks Name and Value as [Required]
+//      (RA/Models/Rating.cs:182, :184). But the source was wrong for names before, and a range condition can have an
+//      empty value (spec, "What the build found", "Review of a ratings-only import"). A rating file holds an empty
+//      value (RA/BLL/RatingsService.cs:391-394). The slice 15 rebuild keeps this limit as a block (rebuildLimits).
 //    Any other check blocks the rating.
-// 5. Slice 12 Task 10b: the check below stops only the post, in `postLimits`. The rating keeps its mapped body, and it
-//    goes in the rating files when a file can hold it (spec, "What the build found", "Review of a ratings-only import"):
-//    an empty item name or value. Name and Value are [Required] in a post (RA/Models/Rating.cs:182, :184), but a
-//    rating file holds an empty value (RA/BLL/RatingsService.cs:391-394). The slice 15 rebuild keeps this limit as a
-//    block (rebuildLimits), because it can only post.
-// 6. Slice 12 Task 10b: a reserved name <base>_IndexLevel<n>, where <base> is a rate name of a target risk group, gives no
-//    warning and no post limit. Core's post check in the source accepts only the four rate names of each risk group
+// 5. Slice 12 Task 10b: a reserved name <base>_IndexLevel<n>, where <base> is a rate name of a target risk group, gives no
+//    warning. Core's post check in the source accepts only the four rate names of each risk group
 //    (RA/BLL/RatingsService.cs:108-112, :133-139). Nic reports other reserved names, such as
 //    Commission_<id>_IndexLevel0, that no question set holds. Core decides at the post, as for a warning (step 4).
 // csvReasons gives the limits of a rating file. Slice 12 Task 10: they do not block the mapped rating, because a post can
@@ -61,9 +60,8 @@ export type MappedRatingInput = {
   namesSet?: string;
 };
 
-// warnings: the names that Assist cannot confirm. Empty when Assist knows each name. postLimits: why the post cannot
-// send the rating (Task 10b). Absent when the post can send it.
-export type MappedRatingResult = { ok: true; body: RatingBody; warnings: string[]; postLimits?: string[] } | { ok: false; reasons: string[] };
+// warnings: the names and the empty items that Assist cannot confirm. Empty when Assist can confirm each item.
+export type MappedRatingResult = { ok: true; body: RatingBody; warnings: string[] } | { ok: false; reasons: string[] };
 
 const ID_KIND_TEXT: Partial<Record<IdKind, string>> = { "risk-group": "risk group" };
 
@@ -79,11 +77,11 @@ export const RATING_IMPORT_TEXT = {
   missingQuestion: (name: string, set = "the target question set after the import") => `The rating refers to the name ${name}, but ${set} does not have it.`,
   unknownName: (name: string) => `The item name ${name} is not a condition or action name that Assist knows.`,
   savedSet: (schemeId: number) => `the last saved question set of scheme ${schemeId}`,
-  // Tables, rows, and columns count from 1.
+  // Tables, rows, and columns count from 1. Task 10c: a warning, with no sentence about the post, as for a name.
   emptyItem: (table: number, row: number, column: number, others: number) =>
     `Table ${table}, row ${row}, column ${column} has an empty name or an empty value${
       others === 0 ? "" : `, and ${others === 1 ? "1 other item is" : `${others} other items are`} empty`
-    }. SchemeServe refuses an empty name or value in a post, so Assist does not post the rating.`,
+    }.`,
   colon: (name: string, parameter: string) =>
     `The parameter ${parameter} of ${name} holds ":". The rating file reader keeps only the part after the first ":" up to the next ":", so a rating file cannot hold this parameter.`,
   nameColon: (name: string) =>
@@ -134,9 +132,9 @@ function missingQuestions(body: RatingBody, input: MappedRatingInput): string[] 
 
 const isEmpty = (text: string | null) => text === null || text.trim() === "";
 
-// The post limit of the empty items: the place of the first one, in run index order and column order, and the count of
+// The warning of the empty items: the place of the first one, in run index order and column order, and the count of
 // the others. Undefined when no item is empty.
-function emptyItemLimit(body: RatingBody): string | undefined {
+function emptyItemWarning(body: RatingBody): string | undefined {
   const places = body.tables.flatMap((table, t) =>
     table.rows.flatMap((row, r) =>
       [...row.conditions, ...row.actions]
@@ -162,13 +160,17 @@ export function mappedRating(record: BundleRecord, input: MappedRatingInput): Ma
   if (body === undefined) return { ok: false, reasons: [RATING_IMPORT_TEXT.nameChoice] };
 
   const reasons = [
-    // Task 10b: an empty item stops only the post (emptyItemLimit).
+    // Task 10c: an empty item gives a warning only (emptyItemWarning).
     ...rebuildLimits(read).filter((limit) => limit !== RATING_LIMIT_TEXT.empty),
     ...(body.insurerId === 0 ? [RATING_IMPORT_TEXT.noInsurer] : input.targetInsurers.has(body.insurerId) ? [] : [RATING_IMPORT_TEXT.insurer(body.insurerId)]),
     // The risk group of another scheme is not checked here: the import map gives a risk group of the target scheme.
   ];
   if (reasons.length > 0) return { ok: false, reasons: [...new Set(reasons)] };
-  const warnings = [...unknownItemNames(read.body).map((name) => RATING_IMPORT_TEXT.unknownName(name)), ...missingQuestions(body, input)];
-  const empty = emptyItemLimit(read.body);
-  return { ok: true, body, warnings: [...new Set(warnings)], ...(empty === undefined ? {} : { postLimits: [empty] }) };
+  const empty = emptyItemWarning(read.body);
+  const warnings = [
+    ...unknownItemNames(read.body).map((name) => RATING_IMPORT_TEXT.unknownName(name)),
+    ...missingQuestions(body, input),
+    ...(empty === undefined ? [] : [empty]),
+  ];
+  return { ok: true, body, warnings: [...new Set(warnings)] };
 }
