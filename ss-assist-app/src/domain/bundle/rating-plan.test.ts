@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RATING_IMPORT_TEXT } from "./rating-import";
-import { isFirstPremium, planRatings, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, rateNames, ratingTargets, type RatingPlanInput } from "./rating-plan";
+import { isFirstPremium, planRatings, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, rateNames, ratingRoute, ratingRouteCounts, ratingTargets, type RatingPlanInput } from "./rating-plan";
 import { ratingRecord } from "./ratings";
 import type { Resolve } from "./remap";
 import type { TargetRating, TargetScheme } from "./target-scheme";
@@ -323,5 +323,66 @@ describe("planRatings: the name warnings", () => {
     const [planned] = planRatings(input([custom(1, 5, 9501, "First Premium", unknownName)], { targetInsurers: new Set([10006]) }));
     expect(planned.mapping).toEqual({ state: "blocked", reasons: [RATING_IMPORT_TEXT.insurer(10005)] });
     expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.blocked });
+  });
+});
+
+// Slice 12 Task 10b: each rating has one route: the post, a rating file, or not moved (spec, "What the build found",
+// "Review of a ratings-only import").
+describe("planRatings: the route of each rating", () => {
+  const withItems = (ratingId: number, riskGroupId: number, recordType: string, conditions: Json[], actions: Json[]) => {
+    const raw: Json = { ratingId, isMainRiskGroup: riskGroupId === 0, schemeId: 101, insurerId: 5, riskGroupId, recordType, tables: [{ runIndex: 0, rows: [{ conditions, actions }] }] };
+    const result = ratingRecord(raw, new Set([9501]), "2026-12-18T10:00:00.000Z");
+    if (!result.ok) throw new Error("expected a rating record");
+    return result;
+  };
+  const years = { name: "Answer", parameter: "Years", value: "3", columnIndex: 0 };
+  const emptyValue = { name: "SetValue", parameter: "Years", value: "", columnIndex: 1 };
+  const ranged = { ...years, rangeMin: 1, rangeMax: 5 };
+  const reserved = { name: "SetValue", parameter: "Commission_9501_IndexLevel0", value: "1", columnIndex: 1 };
+
+  it("maps a rating with an empty value, and does not post a First Premium rating with one, with the place of the empty item", () => {
+    const plan = planRatings(input([withItems(1, 9501, "First Premium", [years], [emptyValue]), withItems(2, 0, "Renewal", [years], [emptyValue])]));
+    expect(plan.map(({ mapping }) => mapping.state)).toEqual(["mapped", "mapped"]);
+    expect(plan[0].post).toEqual({ post: false, reason: RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0) });
+    expect(ratingRoute(plan[0])).toEqual({ route: "files", reason: RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0) });
+    expect(ratingRoute(plan[1])).toEqual({ route: "files", reason: RATING_POST_RULE_TEXT.recordType("Renewal") });
+  });
+
+  it("does not post a First Premium rating with a reserved name, and gives it no name warning", () => {
+    const [planned] = planRatings(input([withItems(1, 9501, "First Premium", [years], [reserved])], { targetNames: ["Years", ...rateNames([19501])] }));
+    expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toBeUndefined();
+    expect(planned.post).toEqual({ post: false, reason: RATING_IMPORT_TEXT.reservedName("Commission_19501_IndexLevel0") });
+    expect(ratingRoute(planned).route).toBe("files");
+  });
+
+  it("gives the route not moved to a mapped rating that the import does not post and that a rating file cannot hold", () => {
+    const plan = planRatings(
+      input([
+        withItems(1, 9501, "First Premium", [years], []),
+        withItems(2, 0, "Renewal", [years], []),
+        withItems(3, 9501, "Adjustment", [ranged], []),
+        withItems(4, 0, "Renewal", [ranged], []),
+      ]),
+    );
+    expect(plan.map((rating) => ratingRoute(rating).route)).toEqual(["post", "files", "not moved", "not moved"]);
+    const notMoved = ratingRoute(plan[2]);
+    expect(notMoved.route === "not moved" && notMoved.reasons).toContain(RATING_POST_RULE_TEXT.recordType("Adjustment"));
+    expect(ratingRouteCounts(plan)).toEqual({ post: 1, files: 1, notMoved: 2, pending: 0 });
+  });
+
+  it("counts a blocked rating as not moved, and a pending rating that the import does not post as pending", () => {
+    const newGroup: Resolve = (idKind, sourceId) => (idKind === "risk-group" ? undefined : resolve(idKind, sourceId));
+    const blocked = planRatings(input([withItems(1, 9501, "Renewal", [years], [])], { targetInsurers: new Set([10006]) }));
+    const pending = planRatings(input([withItems(2, 9501, "Renewal", [years], [])], { resolve: newGroup, pending: () => "Risk group Buildings" }));
+    expect(ratingRoute(blocked[0]).route).toBe("blocked");
+    expect(ratingRoute(pending[0]).route).toBe("pending");
+    expect(ratingRouteCounts([...blocked, ...pending])).toEqual({ post: 0, files: 0, notMoved: 1, pending: 1 });
+  });
+
+  it("gives a post reason that does not say that the rating goes in the rating files", () => {
+    expect(RATING_POST_RULE_TEXT.recordType("Adjustment")).not.toMatch(/rating files/);
+    expect(RATING_POST_RULE_TEXT.twoInGroup(2)).not.toMatch(/rating files/);
+    expect(RATING_POST_RULE_TEXT.unread).not.toMatch(/rating files/);
+    expect(RATING_POST_RULE_TEXT.newestOther(40, "Renewal")).not.toMatch(/rating files/);
   });
 });

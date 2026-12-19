@@ -543,3 +543,53 @@ describe("the First Premium post of the ratings step", () => {
     expect(files[0]?.files).toBe(1);
   });
 });
+
+// Slice 12 Task 10b: the run follows the routes of the proposal (spec, "What the build found", "Review of a ratings-only
+// import"). An empty item stops only the post, so the rating goes in the files. A reserved name such as
+// Commission_<id>_IndexLevel0 stops only the post too.
+describe("the routes of the ratings step at run time", () => {
+  function custom(ratingId: number, riskGroupId: number, recordType: string, action: Json): { record: BundleRecord; entry: ManifestRating } {
+    const raw = {
+      ratingId,
+      isMainRiskGroup: riskGroupId === 0,
+      schemeId: 501,
+      insurerId: 7,
+      riskGroupId,
+      recordType,
+      effectiveFromDate: "2026-01-01T00:00:00",
+      tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Town", "A", 0)], actions: [action] }] }],
+    };
+    const result = ratingRecord(raw, new Set([11]), "2026-12-18T10:00:00.000Z");
+    if (!result.ok) throw new Error("expected a rating record");
+    return result;
+  }
+
+  it("does not post a First Premium rating with an empty value, and gives a file for it and for a Renewal rating with one", async () => {
+    const empty = item("SetValue", "Town", "", 1);
+    const built = setup({ ratings: [custom(6101, 11, "First Premium", empty), custom(6102, 0, "Renewal", empty)] });
+    expect(built.plan.ratings?.map(({ mapping }) => mapping.state)).toEqual(["mapped", "mapped"]);
+    expect(built.plan.ratings?.[0].post).toEqual({ post: false, reason: RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0) });
+    const core = fakeCore();
+    const { step, files } = await run(built, core);
+    expect(writes(core)).toEqual([]);
+    expect(step?.state).toBe("done");
+    expect(files[0]?.files).toBe(2);
+  });
+
+  it("does not post a First Premium rating with a reserved name, and gives a file for it", async () => {
+    const built = setup({ ratings: [custom(6101, 11, "First Premium", item("SetValue", "Commission_11_IndexLevel0", "1", 1))] });
+    const [planned] = built.plan.ratings ?? [];
+    expect(planned?.mapping.state === "mapped" && planned.mapping.warnings).toBeUndefined();
+    expect(planned?.post).toEqual({ post: false, reason: RATING_IMPORT_TEXT.reservedName(`Commission_${GROUP}_IndexLevel0`) });
+    const core = fakeCore();
+    const { files } = await run(built, core);
+    expect(writes(core)).toEqual([]);
+    expect(files[0]?.files).toBe(1);
+  });
+
+  it("names the saved question set of the existing target scheme in a name warning", () => {
+    const built = setup({ ratings: [custom(6102, 0, "Renewal", item("SetValue", "SynthGone", "1", 1))] });
+    const [planned] = built.plan.ratings ?? [];
+    expect(planned?.mapping.state === "mapped" && planned.mapping.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("SynthGone", RATING_IMPORT_TEXT.savedSet(TARGET_SCHEME_ID))]);
+  });
+});

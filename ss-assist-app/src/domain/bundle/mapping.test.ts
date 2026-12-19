@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { syntheticBundle } from "../../../test/bundle";
+import { MAPPINGS, TARGET } from "../../../test/import-plan";
 import { checkBundle } from "./check";
 import {
   buildMappings,
   bundleRecords,
   columnReadsNeeded,
+  existingTargetReview,
   heldCreateText,
   insurerFieldProblems,
   pendingColumnReads,
@@ -716,5 +718,31 @@ describe("broken on the source too, by reason code", () => {
 
   it("matches the text for a bundle with no codes", () => {
     expect(state({ kind: "template", sourceId: null, byName: true, name: "Doc", held: false, reason: REFERENCE_REASON.noTemplate })).toBe("broken");
+  });
+});
+
+// Slice 12 Task 10b: the mapping review of an import into an existing scheme. The import adds to the target scheme and
+// does not change its question set, so the review shows the scheme as matched and gives no create row for the question
+// set, page, and question ids.
+describe("existingTargetReview", () => {
+  it("shows the target scheme as matched, and leaves out the create rows of the question set, page, and question ids", () => {
+    const review = reviewMappings(MAPPINGS, new Map(), TARGET);
+    expect(review.mappings.some(({ idKind }) => idKind === "question-set" || idKind === "page")).toBe(true);
+    const shown = existingTargetReview(review, { schemeId: 1501, name: "Synth Home Dev" }, "dev");
+    const scheme = shown.mappings.find(({ idKind }) => idKind === "scheme");
+    expect(scheme?.state).toBe("matched");
+    expect(scheme?.target).toEqual({ id: 1501, name: "Synth Home Dev" });
+    expect(scheme?.reason).not.toMatch(/creates a new scheme/);
+    expect(shown.mappings.some(({ idKind }) => idKind === "question-set" || idKind === "page" || idKind === "question")).toBe(false);
+    expect(shown.mappings.some(({ idKind }) => idKind === "rule")).toBe(true);
+    expect(shown.counts.create).toBe(shown.mappings.filter(({ state }) => state === "create").length);
+    expect(shown.counts.matched).toBe(shown.mappings.filter(({ state }) => state === "matched").length);
+  });
+
+  it("asks for the target scheme in the scheme row while Assist has not read it", () => {
+    const shown = existingTargetReview(reviewMappings(MAPPINGS, new Map(), TARGET), undefined, "dev");
+    const scheme = shown.mappings.find(({ idKind }) => idKind === "scheme");
+    expect(scheme?.state).not.toBe("create");
+    expect(scheme?.reason).not.toMatch(/creates a new scheme/);
   });
 });

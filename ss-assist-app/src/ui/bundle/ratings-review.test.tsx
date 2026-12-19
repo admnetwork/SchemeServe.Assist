@@ -64,7 +64,7 @@ describe("The ratings step in the import proposal", () => {
     expect(RATINGS_REVIEW_TEXT.intro).not.toMatch(/makes no SchemeServe write/);
     renderWith([makeRating(6101), makeRating(6102, { recordType: "Renewal", post: { post: false, reason: RATING_POST_RULE_TEXT.recordType("Renewal") } })]);
     expect(screen.getByText(RATINGS_REVIEW_TEXT.intro)).toBeTruthy();
-    expect(screen.getByText(RATINGS_REVIEW_TEXT.posts(1))).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(1, 1, 0))).toBeTruthy();
   });
 
   it("shows for each rating if Assist posts it, or why it goes in the rating files", () => {
@@ -131,7 +131,7 @@ describe("The ratings step in the import proposal", () => {
     const blocked = rowOf("Rating 6103");
     expect(blocked.getByText("Reason one.")).toBeTruthy();
     expect(blocked.getByText("Reason two.")).toBeTruthy();
-    expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(3, 1, 1, 1))).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(3, 1, 0, 1, 1))).toBeTruthy();
   });
 
   // Assist cannot confirm a name that the target set does not hold, or an item name that it does not know. Nic reports
@@ -153,7 +153,7 @@ describe("The ratings step in the import proposal", () => {
     expect(rowOf("Rating 6102").getByText("Warning three.")).toBeTruthy();
     expect(rowOf("Rating 6103").queryByText(RATINGS_REVIEW_TEXT.nameWarnings)).toBeNull();
     expect(rowOf("Rating 6103").queryByText(/SchemeServe decides/)).toBeNull();
-    expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(3, 2, 1, 0))).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(3, 2, 0, 1, 0))).toBeTruthy();
   });
 
   // Review M2: the post sentence shows only for a rating that the import posts. The files sentence shows only when a
@@ -218,6 +218,63 @@ describe("The ratings step in the import proposal", () => {
     renderWith([makeRating(6101, { group, groupSize: 2, target: { state: "read", live, replaces: live[0] } }), makeRating(6102, { group, groupSize: 2, target: { state: "read", live, replaces: live[0] } })]);
     expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.replacesFirst(812, "Renewal"))).toBeTruthy();
     expect(rowOf("Rating 6101").queryByText(RATINGS_REVIEW_TEXT.replaces(812, "Renewal"))).toBeNull();
+  });
+
+  // Slice 12 Task 10b: each rating has one route: the post, a rating file, or not moved.
+  it("shows a mapped rating that neither the post nor a file can move as not moved, with the reasons, and counts it apart", () => {
+    const ranged: RatingBody = {
+      schemeId: 1501,
+      insurerId: 7 + OFFSET,
+      riskGroupId: 0,
+      recordType: "Adjustment",
+      tables: [{ rows: [{ conditions: [{ name: "Answer", parameter: "Town", value: "A", columnIndex: 0, rangeMin: 1, rangeMax: 9 }], actions: [] }] }],
+    };
+    const flat: RatingBody = { ...ranged, recordType: "Renewal", tables: [{ rows: [{ conditions: [{ name: "Answer", parameter: "Town", value: "A", columnIndex: 0 }], actions: [] }] }] };
+    const adjustment = RATING_POST_RULE_TEXT.recordType("Adjustment");
+    const renewal = RATING_POST_RULE_TEXT.recordType("Renewal");
+    renderWith([
+      makeRating(6101),
+      makeRating(6102, { recordType: "Renewal", mapping: { state: "mapped", body: flat }, post: { post: false, reason: renewal } }),
+      makeRating(6103, { recordType: "Adjustment", mapping: { state: "mapped", body: ranged }, post: { post: false, reason: adjustment } }),
+      makeRating(6104, { mapping: { state: "blocked", reasons: ["Reason one."] }, post: { post: false, reason: RATING_POST_RULE_TEXT.blocked } }),
+    ]);
+    const row = rowOf("Rating 6103");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.notMovedState)).toBeTruthy();
+    expect(row.queryByText("mapped")).toBeNull();
+    expect(row.queryByText(RATINGS_REVIEW_TEXT.mapped)).toBeNull();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.notMoved)).toBeTruthy();
+    expect(row.getByText(adjustment)).toBeTruthy();
+    expect(row.queryByText(/goes in the rating files/)).toBeNull();
+    expect(row.queryByText(/needs the post/)).toBeNull();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(4, 2, 1, 0, 1))).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(1, 1, 2))).toBeTruthy();
+    expect(RATINGS_REVIEW_TEXT.routes(1, 1, 2)).toMatch(/Confirm does not move/);
+  });
+
+  it("counts only the ratings of a group that the import posts, and shows no replace text for a rating that it does not post", () => {
+    const live = [{ id: 812, insurerId: 1007, riskGroupId: 0, recordType: "First Premium" }];
+    const group = JSON.stringify(["1501", "1007", "0"]);
+    const target = { state: "read" as const, live, replaces: live[0] };
+    const renewal = RATING_POST_RULE_TEXT.recordType("Renewal");
+    renderWith([
+      makeRating(6101, { group, groupSize: 3, target }),
+      makeRating(6102, { group, groupSize: 3, target, recordType: "Renewal", post: { post: false, reason: renewal } }),
+      makeRating(6103, { group, groupSize: 3, target, recordType: "Adjustment", post: { post: false, reason: RATING_POST_RULE_TEXT.recordType("Adjustment") } }),
+    ]);
+    expect(screen.queryByText(/ratings of the import have this target/)).toBeNull();
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.replaces(812, "First Premium"))).toBeTruthy();
+    expect(rowOf("Rating 6101").queryByText(/Each later post/)).toBeNull();
+    for (const label of ["Rating 6102", "Rating 6103"]) {
+      expect(rowOf(label).queryByText(/replace rating/)).toBeNull();
+      expect(rowOf(label).getByText(RATINGS_REVIEW_TEXT.live("dev", live))).toBeTruthy();
+    }
+  });
+
+  it("gives a rating that the import does not post no sentence about the post above its name warnings", () => {
+    const body: RatingBody = { schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "Renewal", tables: [] };
+    renderWith([makeRating(6102, { recordType: "Renewal", mapping: { state: "mapped", body, warnings: [RATING_IMPORT_TEXT.missingQuestion("Gone")] }, post: { post: false, reason: RATING_POST_RULE_TEXT.recordType("Renewal") } })]);
+    expect(rowOf("Rating 6102").queryByText(/refuse|SchemeServe decides/)).toBeNull();
+    expect(rowOf("Rating 6102").getByText(RATINGS_REVIEW_TEXT.nameWarnings)).toBeTruthy();
   });
 
   it("says that Assist has no target id to read the live ratings with, for a group with no target", () => {

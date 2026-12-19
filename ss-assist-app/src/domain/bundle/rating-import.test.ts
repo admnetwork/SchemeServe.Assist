@@ -247,3 +247,82 @@ describe("mappedRating", () => {
     expect(warningsOf(raw)).toEqual([RATING_IMPORT_TEXT.missingQuestion("Gone")]);
   });
 });
+
+// Slice 12 Task 10b: the routes of a rating (spec, "What the build found", "Review of a ratings-only import"). Core refuses
+// an empty item name or value in a post (RA/Models/Rating.cs:182, :184), but a rating file holds an empty value. Core's
+// post check accepts only four rate names for each risk group (RA/BLL/RatingsService.cs:108-112, :133-139), so it refuses
+// a reserved name such as Commission_<id>_IndexLevel0. Each of these stops only the post.
+describe("mappedRating: the limits of the post only", () => {
+  const oneRow = (conditions: Json[], actions: Json[]) => rawRating({ tables: [{ runIndex: 0, rows: [{ conditions, actions }] }] });
+
+  it("maps a rating with an empty value, and gives the table, row, and column of the first empty item and the count of the others", () => {
+    const raw = rawRating({
+      tables: [
+        { runIndex: 0, rows: [{ conditions: [item("Answer", "Years", "3", 0)], actions: [item("SetRate", "Basic_9501", "1", 1)] }] },
+        {
+          runIndex: 1,
+          rows: [
+            { conditions: [item("Answer", "Years", "3", 0)], actions: [item("SetRate", "Basic_9501", "1", 1)] },
+            { conditions: [item("Answer", "Years", "4", 0)], actions: [item("SetRate", "Basic_9501", "", 1), item("SetValue", "Total", null, 2)] },
+          ],
+        },
+      ],
+    });
+    const result = mappedRating(recordOf(raw), input());
+    if (!result.ok) throw new Error(result.reasons.join(" "));
+    expect(result.postLimits).toEqual([RATING_IMPORT_TEXT.emptyItem(2, 2, 2, 1)]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("names the place of an empty item name, and says that no other item is empty", () => {
+    const result = mappedRating(recordOf(oneRow([item("Answer", "Years", "3", 0)], [item(" ", "Total", "1", 1)])), input());
+    if (!result.ok) throw new Error(result.reasons.join(" "));
+    expect(result.postLimits).toEqual([RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)]);
+    expect(RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)).toMatch(/table 1, row 1, column 2/i);
+    expect(RATING_IMPORT_TEXT.emptyItem(2, 2, 2, 3)).toMatch(/3 other items/);
+  });
+
+  it("gives no post limit to a rating with no empty item and no reserved name", () => {
+    const result = mappedRating(recordOf(rawRating()), input());
+    expect(result.ok && result.postLimits).toBeUndefined();
+  });
+
+  it("gives a reserved name of a target risk group no warning, and a post limit that says why", () => {
+    const raw = oneRow([item("Answer", "Years", "3", 0)], [item("SetValue", "Commission_9501_IndexLevel0", "1", 1), item("SetRate", "Net_9502_IndexLevel12|x", "1", 2)]);
+    const result = mappedRating(recordOf(raw), input({ targetNames: [...TARGET_NAMES, "Commission_19501", "net_19502"] }));
+    if (!result.ok) throw new Error(result.reasons.join(" "));
+    expect(result.warnings).toEqual([]);
+    expect(result.postLimits).toEqual([RATING_IMPORT_TEXT.reservedName("Commission_19501_IndexLevel0"), RATING_IMPORT_TEXT.reservedName("Net_19502_IndexLevel12")]);
+  });
+
+  it("keeps the warning of an IndexLevel name whose base is not a rate name of a target risk group", () => {
+    const raw = oneRow([item("Answer", "Years", "3", 0)], [item("SetValue", "Gross_9501_IndexLevel0", "1", 1)]);
+    const result = mappedRating(recordOf(raw), input({ targetNames: [...TARGET_NAMES, "Commission_19501"] }));
+    if (!result.ok) throw new Error(result.reasons.join(" "));
+    expect(result.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("Gross_9501_IndexLevel0")]);
+    expect(result.postLimits).toBeUndefined();
+  });
+
+  it("says that Core's post check refuses the reserved name", () => {
+    expect(RATING_IMPORT_TEXT.reservedName("Commission_19501_IndexLevel0")).toMatch(/Commission_19501_IndexLevel0/);
+    expect(RATING_IMPORT_TEXT.reservedName("Commission_19501_IndexLevel0")).toMatch(/reserved name/);
+    expect(RATING_IMPORT_TEXT.reservedName("Commission_19501_IndexLevel0")).toMatch(/refuses/);
+  });
+});
+
+// Slice 12 Task 10b: a name warning has no post sentence. The review adds the post sentence only for a rating that the
+// import posts. In existing mode, the warning names the set of the target scheme.
+describe("mappedRating: the text of the name warnings", () => {
+  it("gives the warnings with no sentence about the post", () => {
+    expect(RATING_IMPORT_TEXT.missingQuestion("Gone")).not.toMatch(/post/);
+    expect(RATING_IMPORT_TEXT.unknownName("SynthCustomAction")).not.toMatch(/post/);
+  });
+
+  it("names the question set of the target scheme when the input gives it", () => {
+    const setText = RATING_IMPORT_TEXT.savedSet(2101);
+    expect(setText).toMatch(/question set of scheme 2101/);
+    expect(warningsOf(rawRating(), { targetNames: ["Years", "Area", "Basic_19501", "Net_19502"], namesSet: setText })).toEqual([RATING_IMPORT_TEXT.missingQuestion("Total", setText)]);
+    expect(RATING_IMPORT_TEXT.missingQuestion("Total", setText)).toContain("scheme 2101");
+    expect(RATING_IMPORT_TEXT.missingQuestion("Total", setText)).not.toMatch(/after the import/);
+  });
+});
