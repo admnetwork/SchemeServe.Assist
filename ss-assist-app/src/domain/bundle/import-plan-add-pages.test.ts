@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ADD_MANIFEST, addPlan, PAGE_KEY, PUBLISHED_SET, RULE_60_KEY, SAVED_SET, TARGET_PAGE_A, TARGET_WITH_SETS } from "../../../test/add-pages";
+import { ADD_MANIFEST, ADD_RECORDS, addPlan, PAGE_KEY, PUBLISHED_SET, RULE_60_KEY, SAVED_SET, TARGET_PAGE_A, TARGET_WITH_SETS } from "../../../test/add-pages";
+import { ratingRecord } from "./ratings";
+import type { Manifest } from "./types";
 import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { ADD_PAGES_TEXT, addedPageKey, withSavedPageRenames } from "./add-pages";
 import { addEntry, emptyImportMap } from "./import-map";
+import { mappingKey } from "./mapping";
 import { PLAN_TEXT, planUnitKey, type ImportPlan } from "./import-plan";
 
 // Slice 10 Task 18: the plan of an import into an existing scheme that adds the pages that the target does not have.
@@ -18,6 +21,94 @@ function step(plan: ImportPlan, kind: string) {
 function openFor(plan: ImportPlan, key: string) {
   return plan.blocked.find((unit) => unit.key === key)?.open ?? [];
 }
+
+// The fixture with lookup 3 broken on the source: the page that names it is left out (review R1).
+const BROKEN_MANIFEST: Manifest = {
+  ...ADD_MANIFEST,
+  references: ADD_MANIFEST.references.map((item) => (item.kind === "lookup" ? { ...item, reason: "The lookup is not found.", code: "lookup:forbidden" as const } : item)),
+};
+
+// A main rating of insurer 7 whose table tests Limit and sets Excess (review: a rating that names a renamed question).
+function withRating(): { manifest: Manifest; records: typeof ADD_RECORDS } {
+  const raw = {
+    ratingId: 6201,
+    isMainRiskGroup: true,
+    schemeId: 501,
+    insurerId: 7,
+    riskGroupId: 0,
+    recordType: "First Premium",
+    effectiveFromDate: "2026-01-01T00:00:00",
+    tables: [{ runIndex: 0, rows: [{ conditions: [{ name: "Answer", parameter: "Limit", value: "A", columnIndex: 0 }], actions: [{ name: "SetValue", parameter: "Excess", value: "2", columnIndex: 1 }] }] }],
+  };
+  const rating = ratingRecord(raw, new Set([11]), "2026-12-18T10:00:00.000Z");
+  if (!rating.ok) throw new Error("expected a rating record");
+  return {
+    manifest: {
+      ...ADD_MANIFEST,
+      cut: { ...ADD_MANIFEST.cut, kinds: [...ADD_MANIFEST.cut.kinds, "ratings"] },
+      units: [...ADD_MANIFEST.units, { ...rating.record.unit, batch: "ratings-1.json" }],
+      batches: [...ADD_MANIFEST.batches, { file: "ratings-1.json", kinds: [], unitCount: 1, bytes: 1, sha256: "c".repeat(64), dependsOn: [] }],
+      ratings: [rating.entry],
+    },
+    records: [...ADD_RECORDS, rating.record],
+  };
+}
+
+const findings = (plan: ImportPlan, id: string) => plan.checks.find((check) => check.id === id)?.findings ?? [];
+
+describe("buildImportPlan: added pages that do not run (review R1, O1, O5)", () => {
+  it("does not count a new page that is left out for a broken lookup as added", () => {
+    const plan = addPlan({ manifest: BROKEN_MANIFEST, edits: { ...RENAMED, publish: true } });
+    expect(plan.leftOut.find(({ key }) => key === PAGE_KEY("PageNew1"))).toMatchObject({ by: "broken" });
+    // A page trigger of PageNew2 names lookup 3 too.
+    expect(plan.leftOut.find(({ key }) => key === PAGE_KEY("PageNew2"))).toMatchObject({ by: "broken" });
+    expect(plan.addedPages?.pages.map(({ key }) => key)).toEqual([PAGE_KEY("PageFirst")]);
+    expect(plan.addedPages?.clashes).toEqual([]);
+    // Rule 60 tests Flood, which is on a left-out page: the rule gets the warning and a question-name choice.
+    expect(findings(plan, "import:left-out-questions").some(({ target, message }) => target === RULE_60_KEY && message.includes("question Flood"))).toBe(true);
+    expect(plan.questions?.rows.map(({ name }) => name)).toEqual(["Flood"]);
+  });
+
+  it("does not make the rules wait for the add step or Publish when the person leaves out the add step", () => {
+    const plan = addPlan({ edits: { ...RENAMED, publish: true, leftOutSteps: ["add-pages"] } });
+    const add = plan.steps.find(({ key }) => key === "add-pages");
+    const publish = plan.steps.find(({ kind }) => kind === "publish");
+    expect(add?.included).toBe(false);
+    expect(publish?.included).toBe(false);
+    expect(plan.addedPages?.pages).toEqual([]);
+    expect(plan.addedPages?.clashes).toEqual([]);
+    expect(plan.questions?.map).not.toHaveProperty("Limit", "LimitNew");
+    const rules = plan.steps.find(({ kind }) => kind === "rules");
+    expect(rules?.dependsOn).not.toContain(add?.n);
+    expect(rules?.dependsOn).not.toContain(publish?.n);
+  });
+
+  it("warns on a kept rule that tests a name of a left-out page when the target has another question of that name", () => {
+    const plan = addPlan({ edits: { publish: true, leftOutUnits: [PAGE_KEY("PageNew2")] } });
+    expect(findings(plan, "import:left-out-questions")).toContainEqual({ target: RULE_60_KEY, message: ADD_PAGES_TEXT.otherQuestion("Rule 60", "Limit", "PageNew2", TARGET_SCHEME_ID) });
+  });
+
+  it("adds again a page that the import map names as added and the saved set does not have, and says so", () => {
+    let map = emptyImportMap(ADD_MANIFEST.bundleId, "dev");
+    map = addEntry(map, { key: addedPageKey("PageNew1"), idKind: "page", sourceId: "PageNew1", name: "PageNew1", targetId: TARGET_SCHEME_ID, how: "created" });
+    const plan = addPlan({ map, edits: { ...RENAMED, publish: true } });
+    expect(plan.addedPages?.pages.map(({ key }) => key)).toContain(PAGE_KEY("PageNew1"));
+    expect(plan.addedPages?.stale).toEqual(["PageNew1"]);
+    expect(plan.steps.find(({ key }) => key === "add-pages")?.notes).toContain(ADD_PAGES_TEXT.stale("PageNew1", TARGET_SCHEME_ID));
+  });
+
+  it("gives a rating that names a renamed question the new name", () => {
+    const { manifest, records } = withRating();
+    const plan = addPlan({ manifest, records, edits: { ...RENAMED, publish: true } });
+    const rating = plan.ratings?.find(({ key }) => key === planUnitKey({ kind: "rating", sourceId: 6201 }));
+    expect(rating?.mapping.state).toBe("mapped");
+    const body = rating?.mapping.state === "mapped" ? (rating.mapping.body as { tables: { rows: { conditions: { parameter: string }[]; actions: { parameter: string }[] }[] }[] }) : undefined;
+    expect(body?.tables[0].rows[0].conditions[0].parameter).toBe("LimitNew");
+    expect(body?.tables[0].rows[0].actions[0].parameter).toBe("Excess");
+    expect(rating?.mapping).not.toHaveProperty("strip");
+    expect(mappingKey("rating", 6201)).toBeDefined();
+  });
+});
 
 describe("buildImportPlan: add pages to an existing scheme", () => {
   it("adds each new page in one step, then Publish, and leaves out each page of the target with the existing reason", () => {

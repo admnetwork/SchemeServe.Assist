@@ -142,6 +142,31 @@ describe("planAddedPages", () => {
     expect(plan.addedNames).not.toContain("Excess");
   });
 
+  // Review O2: a page that an earlier run saved is in the saved set, so Core checks its names too.
+  it("finds a clash with a question of a page that an earlier run saved and did not publish", () => {
+    const saved = { ...structuredClone(SAVED_SET), questionPages: [TARGET_PAGE_A, BUNDLE_PAGE_NEW1, TARGET_PAGE_B] };
+    const extra = { key: PAGE_KEY("PageX"), record: pageRecord(page("PageX", [question("Flood")])) };
+    const plan = planAddedPages(input({ saved, pages: [...PAGES, extra], added: new Set([PAGE_KEY("PageNew1")]), renames: { Limit: "LimitNew" } }));
+    expect(plan.pending).toEqual([PAGE_KEY("PageNew1")]);
+    expect(plan.clashes).toContainEqual({ page: PAGE_KEY("PageX"), pageLabel: "PageX", name: "Flood" });
+  });
+
+  // Review O3: Core refuses a reserved "<question>_<column>" name of a multi-row question (QuestionSetsService.cs:415-420).
+  it("refuses a new name that makes a reserved column name of a table question", () => {
+    const table = page("PageT", [question("Limit", { controlType: "TableControl", columns: [{ formName: "Amount", controlType: "Text" }] })]);
+    const plan = planAddedPages(input({ pages: [{ key: PAGE_KEY("PageT"), record: pageRecord(table) }], renames: { Limit: "DD" } }));
+    expect(plan.clashes[0].problem).toBe(ADD_PAGES_TEXT.badName("Limit", "DD", ADD_PAGES_TEXT.why.reserved));
+    expect(plan.renames).toEqual({});
+  });
+
+  // Review O1: the map names a page as added, and the saved set does not have it. Someone discarded the saved edits.
+  it("adds again a page that the import map names as added when the saved set does not have it", () => {
+    const plan = planAddedPages(input({ added: new Set([PAGE_KEY("PageNew1")]), publishedByMap: new Set([PAGE_KEY("PageNew1")]), renames: { Limit: "LimitNew" } }));
+    expect(plan.newPages).toContain(PAGE_KEY("PageNew1"));
+    expect(plan.stale).toEqual([PAGE_KEY("PageNew1")]);
+    expect(planAddedPages(input()).stale).toEqual([]);
+  });
+
   it("treats a page that an earlier run saved and did not publish as pending, and does not count it as an unpublished edit", () => {
     const saved = { ...structuredClone(SAVED_SET), questionPages: [TARGET_PAGE_A, BUNDLE_PAGE_NEW1, TARGET_PAGE_B] };
     const plan = planAddedPages(input({ saved, added: new Set([PAGE_KEY("PageNew1")]) }));

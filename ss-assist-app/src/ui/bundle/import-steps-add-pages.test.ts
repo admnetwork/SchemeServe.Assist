@@ -7,7 +7,7 @@ import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { ADD_PAGES_TEXT, addedPageKey, publishedPageKey, savedPageRenames } from "../../domain/bundle/add-pages";
 import { importProposal, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
-import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
+import { addEntry, emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
 import { mappingKey } from "../../domain/bundle/mapping";
 import { runSteps } from "../useConfirm";
 import { importRuns } from "./import-steps";
@@ -183,6 +183,30 @@ describe("importRuns: add pages to an existing scheme", () => {
     expect(publishOutcome.message).toContain(ADD_PAGES_TEXT.unpublished(TARGET_SCHEME_ID, ["page PageA"]));
     expect(publishes(core)).toHaveLength(0);
     expect(proposal.change.steps).toHaveLength(3);
+  });
+
+  it("stops at run time and saves nothing when the basis has no risk groups", async () => {
+    const noGroups = { ...structuredClone(SAVED_SET), riskGroups: [] };
+    const core = fakeCore(structuredClone(noGroups));
+    const plan = addPlan({ edits: RENAMED });
+    const given: ImportPlan = { ...plan, addedPages: plan.addedPages && { ...plan.addedPages, basis: noGroups } };
+    const { result } = await run(core, RENAMED, emptyImportMap(ADD_MANIFEST.bundleId, "dev"), given);
+    expect(result.steps[0].state).toBe("failed");
+    expect(result.steps[0].message).toContain(ADD_PAGES_TEXT.riskGroupsUnread(TARGET_SCHEME_ID));
+    expect(core.posts).toEqual([]);
+  });
+
+  // Review O1: the map names PageNew1 as added and published, and someone discarded it in SchemeServe since.
+  it("adds again and publishes a page that the map names as added when the saved set does not have it", async () => {
+    const core = fakeCore();
+    let map = emptyImportMap(ADD_MANIFEST.bundleId, "dev");
+    map = addEntry(map, { key: addedPageKey("PageNew1"), idKind: "page", sourceId: "PageNew1", name: "PageNew1", targetId: TARGET_SCHEME_ID, how: "created" });
+    map = addEntry(map, { key: publishedPageKey("PageNew1"), idKind: "question-set", sourceId: null, name: "Publish of page PageNew1", targetId: 60, how: "created" });
+    const { result, map: after } = await run(core, RENAMED, map);
+    expect(result.steps.map(({ state }) => state)).toEqual(["done", "done", "done"]);
+    expect(ids(saves(core)[0].body as Json)).toContain("PageNew1");
+    expect(publishes(core)).toHaveLength(1);
+    expect(entryOf(after, publishedPageKey("PageNew1"))?.targetId).toBe(core.state.published.questionSetId);
   });
 
   it("puts each source id through the import map: the lookup of a new page has its target id", async () => {

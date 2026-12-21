@@ -195,18 +195,18 @@ export const ADD_MANIFEST: Manifest = {
 export const PAGE_KEY = (id: string) => planUnitKey({ kind: "page", sourceId: id });
 export const RULE_60_KEY = planUnitKey({ kind: "rule", sourceId: 60 });
 
-export type AddPlanInput = { records?: BundleRecord[]; edits?: Partial<ImportEdits>; scheme?: TargetScheme; map?: ImportMap; choices?: [string, MappingChoice][] };
+export type AddPlanInput = { records?: BundleRecord[]; edits?: Partial<ImportEdits>; scheme?: TargetScheme; map?: ImportMap; choices?: [string, MappingChoice][]; manifest?: Manifest };
 
-export function addReview(records: BundleRecord[] = ADD_RECORDS, choices: [string, MappingChoice][] = []): MappingReview {
-  return reviewMappings(buildMappings(ADD_MANIFEST, records, TARGET), new Map(choices), TARGET);
+export function addReview(records: BundleRecord[] = ADD_RECORDS, choices: [string, MappingChoice][] = [], manifest: Manifest = ADD_MANIFEST): MappingReview {
+  return reviewMappings(buildMappings(manifest, records, TARGET), new Map(choices), TARGET);
 }
 
 // The plan of the bundle into the existing target scheme.
-export function addPlan({ records = ADD_RECORDS, edits = {}, scheme = TARGET_WITH_SETS, map, choices = [] }: AddPlanInput = {}): ImportPlan {
+export function addPlan({ records = ADD_RECORDS, edits = {}, scheme = TARGET_WITH_SETS, map, choices = [], manifest = ADD_MANIFEST }: AddPlanInput = {}): ImportPlan {
   return buildImportPlan({
-    manifest: ADD_MANIFEST,
+    manifest,
     records,
-    review: addReview(records, choices),
+    review: addReview(records, choices, manifest),
     environment: "dev",
     targetInsurers: TARGET.insurers,
     settingsReadable: true,
