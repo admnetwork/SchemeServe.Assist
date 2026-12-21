@@ -293,6 +293,8 @@ Status: done (2026-12-21). `rating-strip.ts` builds the posted body. The strip a
 **Dependencies:** Task 10d.
 **Estimated scope:** S.
 
+Status: built (2026-12-21), and waits for the upload test on dev. `rating-csv.ts` gives a file when each range condition has the value `<min>-<max>` with the same decimals as its range. On the bundle of scheme 4047, each of the 37 ratings passes, and the 24 ratings with a range get a file. The check also accepts spaces, negative bounds, and zeros at the start or end of a number. The bundle has only zeros at the end, such as `9.00-9.00`. The upload test must use a file that Assist builds. The file must have a range of whole numbers, a decimal range, and a range with zeros at the end.
+
 ### Checkpoint: The First Premium post
 - [ ] Tests pass and the build is clean.
 - [ ] Nic moves a labs scheme. The First Premium ratings are live, and he uploads the other files.
