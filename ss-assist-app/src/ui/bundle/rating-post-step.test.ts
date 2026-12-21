@@ -461,21 +461,28 @@ describe("the First Premium post of the ratings step", () => {
   });
 
   // Nic reports (2026-12-18) that Core accepts system reserved names, such as CurrentInsurer or Claims_Table_RowCount.
-  // Assist cannot confirm such a name, so it gives a warning and posts the rating. Core decides.
-  it.each([
-    ["a name that the saved set does not hold", rating(6108, 11, "First Premium", "SynthSystemCount"), RATING_IMPORT_TEXT.missingQuestion("SynthSystemCount", RATING_IMPORT_TEXT.savedSet(TARGET_SCHEME_ID))],
-    ["an item name that Assist does not know", rating(6109, 11, "First Premium", "Town", "SynthCustomAction"), RATING_IMPORT_TEXT.unknownName("SynthCustomAction")],
-  ])("posts a First Premium rating with %s, with a warning in the proposal", async (_case, warned, warning) => {
-    const built = setup({ ratings: [warned] });
+  // Slice 12 Task 10d (Nic and Ben, 2026-12-21): a missing name makes its table historic, and an item name that is not in
+  // Core's enums blocks the post. So Assist posts neither rating below.
+  it("blocks a First Premium rating whose only table refers to a name that the saved set does not hold, and posts nothing", async () => {
+    const built = setup({ ratings: [rating(6108, 11, "First Premium", "SynthSystemCount")] });
     const [planned] = built.plan.ratings ?? [];
-    expect(planned?.mapping.state === "mapped" && planned.mapping.warnings).toEqual([warning]);
-    expect(planned?.post).toEqual({ post: true });
+    expect(planned?.mapping).toMatchObject({ state: "blocked", reasons: [RATING_STRIP_TEXT.noTable] });
     const core = fakeCore();
-    const { step, map, files } = await run(built, core);
-    expect(step?.state).toBe("done");
-    expect(posts(core)).toHaveLength(1);
-    expect(postedRatingOf(map, warned.record.unit.sourceId)).toBe(9001);
+    const { step, files } = await run(built, core);
+    expect(posts(core)).toHaveLength(0);
     expect(files).toEqual([]);
+    expect(step?.state).toBe("failed");
+  });
+
+  it("does not post a First Premium rating with an item name that is not in Core's enums, and gives it a file", async () => {
+    const built = setup({ ratings: [rating(6109, 11, "First Premium", "Town", "SynthCustomAction")] });
+    const [planned] = built.plan.ratings ?? [];
+    expect(planned?.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.unknownName("SynthCustomAction") });
+    const core = fakeCore();
+    const { step, files } = await run(built, core);
+    expect(posts(core)).toHaveLength(0);
+    expect(step?.state).toBe("done");
+    expect(files[0]?.files).toBe(1);
   });
 
   // Core runs ValidateRating before it writes or deletes a rating (RA/BLL/RatingsService.cs:31-33, then :35-58), and a

@@ -103,7 +103,7 @@ const isRuleChoice = (value: unknown): value is RuleChoice => value === "add" ||
 const isPriority = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && Math.abs(value) <= MAX_ID;
 
 const EDIT_KEYS = ["removedInsurers", "addedInsurers", "leftOutSteps", "leftOutUnits", "publish"] as const;
-const EDIT_OPTIONAL = ["schemeName", "templateTypes", "ruleChoices", "rulePriorities", "questionNames", "questionNamesScheme", "endorsementUpdates"] as const;
+const EDIT_OPTIONAL = ["schemeName", "templateTypes", "ruleChoices", "rulePriorities", "questionNames", "questionNamesScheme", "endorsementUpdates", "keptRatings", "indexStrips"] as const;
 
 // The edits as the format holds them. onlyLoaded and withoutSettings are not kept: the panel sets both from its own
 // state at each build of the plan.
@@ -124,7 +124,7 @@ function toEdits(value: unknown): ImportEdits | undefined {
     if (!isText(value.schemeName)) return undefined;
     edits.schemeName = value.schemeName;
   }
-  for (const key of ["templateTypes", "endorsementUpdates"] as const) {
+  for (const key of ["templateTypes", "endorsementUpdates", "keptRatings", "indexStrips"] as const) {
     if (value[key] === undefined) continue;
     const list = toTexts(value[key]);
     if (!list) return undefined;

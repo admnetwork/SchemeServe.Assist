@@ -1,7 +1,8 @@
 import { parseRatingRead, type RatingBody } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
 import { ratingCsv } from "./rating-csv";
-import { mappedRating } from "./rating-import";
+import { emptyItemWarning, mappedRating } from "./rating-import";
+import { RATING_STRIP_TEXT, stripChanges, stripForPost, type RatingStrip } from "./rating-strip";
 import type { Resolve } from "./remap";
 import type { TargetRating, TargetScheme } from "./target-scheme";
 import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
@@ -38,6 +39,19 @@ import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 //
 // Slice 12 Task 10b: ratingRoute gives the one route of each rating: the post, a rating file, not moved, blocked, or
 // pending. Task 10c: an empty item gives a warning only (mappedRating), so it does not change the route. A pending rating that Assist does not post gets its route at run time, because its body is not known.
+//
+// Slice 12 Task 10d: the strip before the post (rating-strip.ts). For a mapped First Premium rating, `strip` gives the
+// post body when it differs from the bundle body, or when Core's check refuses it. The bundle body stays in `body` for
+// the rating file. The strip of the historic tables is on by default:
+// - the stripped tables and the unknown item names replace the name warnings. An empty item keeps its warning.
+// - a rating with no table left is blocked, with the strip.
+// - a block of the strip, such as a reserved IndexLevel name, stops the post. The rating goes in the rating files when a
+//   file can hold it.
+// The person's Keep (`kept` of the input, keptRatings of the edits) turns the strip off for a rating with a historic
+// table. The rating keeps its name warnings and goes in the rating files when a file can hold it. Apart from the Keep, the
+// person can strip each table with an IndexLevel name (`indexStrips` of the input and of the edits). Core request R23
+// (docs/core-issues/r23-rating-post-index-level-names.md) asks about these names. A pending rating gets its strip at run
+// time.
 
 // The target of an id: the target id, the label of the item that the import creates, or no target.
 export type RatingTarget = { id: number } | { pending: string } | { missing: true };
@@ -45,9 +59,9 @@ export type RatingTarget = { id: number } | { pending: string } | { missing: tru
 export type TargetGroupRatings = { state: "read"; live: TargetRating[]; replaces?: TargetRating } | { state: "new" } | { state: "unread"; reason: string };
 
 export type RatingMapping =
-  | { state: "mapped"; body: RatingBody; warnings?: string[] }
+  | { state: "mapped"; body: RatingBody; warnings?: string[]; strip?: RatingStrip }
   | { state: "pending"; waitsFor: string[]; warnings?: string[] }
-  | { state: "blocked"; reasons: string[] };
+  | { state: "blocked"; reasons: string[]; strip?: RatingStrip };
 
 // Slice 12 Task 10: true when the import posts the rating (firstPremiumPost), else the reason that it goes in the rating
 // files.
@@ -76,6 +90,8 @@ export type PlannedRating = {
   target: TargetGroupRatings;
   // Slice 12 Task 10: the First Premium post rule.
   post: RatingPost;
+  // Slice 12 Task 10d: true when the person keeps the historic tables, so their strip is off.
+  kept?: true;
 };
 
 export type RatingPlanInput = {
@@ -102,6 +118,10 @@ export type RatingPlanInput = {
   // Slice 12 Task 10: true for a rating of the bundle that the person left out. The post rule counts the First Premium
   // ratings of a group in each batch of the bundle, from the manifest, apart from these.
   leftOut?: (sourceId: SourceId) => boolean;
+  // Slice 12 Task 10d: true for the unit key of a rating whose historic tables the person keeps.
+  kept?: (key: string) => boolean;
+  // Slice 12 Task 10d: true for a table, from 1, with an IndexLevel name that the person strips (R23).
+  indexStrips?: (key: string, table: number) => boolean;
 };
 
 // Fixed text from code: what a pending rating waits for, apart from the items that the import creates.
@@ -182,6 +202,9 @@ export function isFirstPremium(recordType: string): boolean {
 function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly Omit<PlannedRating, "post">[], input: RatingPlanInput): RatingPost {
   if (!isFirstPremium(rating.recordType)) return { post: false, reason: RATING_POST_RULE_TEXT.recordType(rating.recordType) };
   if (rating.mapping.state === "blocked") return { post: false, reason: RATING_POST_RULE_TEXT.blocked };
+  // Task 10d: the person keeps the historic tables, or Core's check refuses the post body.
+  if (rating.kept) return { post: false, reason: RATING_STRIP_TEXT.kept };
+  if (rating.mapping.state === "mapped" && rating.mapping.strip && rating.mapping.strip.blocks.length > 0) return { post: false, reason: rating.mapping.strip.blocks.join(" ") };
   const inPlan = planned.filter((other) => other.group === rating.group && isFirstPremium(other.recordType)).length;
   const own = input.entries.find((entry) => String(entry.sourceId) === String(rating.sourceId));
   // checkBundle makes sure that each rating unit has a manifest entry. Without one, the rule fails closed.
@@ -341,6 +364,19 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     return waitsFor.length > 0 ? { state: "pending", waitsFor, ...warned } : { state: "mapped", body: result.body, ...warned };
   };
 
+  // Task 10d: the strip of a mapped First Premium rating. A mapped rating has no placeholder, so the strip uses the target
+  // names of the input.
+  const stripOf = (mapping: RatingMapping, recordType: string, key: string): { mapping: RatingMapping; kept?: true } => {
+    if (mapping.state !== "mapped" || !isFirstPremium(recordType) || input.targetNames === undefined) return { mapping };
+    const tables = new Set(mapping.body.tables.map((_table, t) => t + 1).filter((table) => input.indexStrips?.(key, table) ?? false));
+    const strip = stripForPost(mapping.body, input.targetNames, tables);
+    if (!stripChanges(strip)) return { mapping };
+    if (strip.tables.length > 0 && (input.kept?.(key) ?? false)) return { mapping: { ...mapping, strip }, kept: true };
+    if (strip.body.tables.length === 0) return { mapping: { state: "blocked", reasons: [RATING_STRIP_TEXT.noTable], strip } };
+    const empty = emptyItemWarning(mapping.body);
+    return { mapping: { state: "mapped", body: mapping.body, ...(empty === undefined ? {} : { warnings: [empty] }), strip } };
+  };
+
   // The live ratings of the group of the target ids. A target that the import creates has no live rating yet.
   const targetOf = (scheme: RatingTarget, insurer: RatingTarget, riskGroup: RatingTarget): TargetGroupRatings => {
     if ([scheme, insurer, riskGroup].some((target) => "pending" in target)) return { state: "new" };
@@ -355,17 +391,20 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     const insurer = targetAt(record, "insurerId");
     const riskGroup = targetAt(record, "riskGroupId");
     const entry = input.entries.find((item) => item.sourceId === record.unit.sourceId);
+    const size = sizeOf(record, entry);
+    const { mapping, kept } = stripOf(mappingOf(record, insurer.target), size.recordType, key);
     return {
       key,
       label,
       sourceId: record.unit.sourceId,
       insurer: insurer.target,
       riskGroup: riskGroup.target,
-      ...sizeOf(record, entry),
+      ...size,
       group: JSON.stringify([scheme.part, insurer.part, riskGroup.part]),
       groupSize: 0,
-      mapping: mappingOf(record, insurer.target),
+      mapping,
       target: targetOf(scheme.target, insurer.target, riskGroup.target),
+      ...(kept ? { kept } : {}),
     };
   });
   const sizes = new Map<string, number>();

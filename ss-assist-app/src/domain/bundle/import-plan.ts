@@ -15,6 +15,7 @@ import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } fr
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
 import { planRatings, RATING_PLAN_TEXT, ratingTargets, type PlannedRating } from "./rating-plan";
+import { indexStripKey } from "./rating-strip";
 import { RATING_IMPORT_TEXT } from "./rating-import";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
@@ -76,6 +77,12 @@ export type ImportEdits = {
   // Slice 10 Task 9: the keys of the matched endorsement units (planUnitKey) that the person chose to update. The default
   // uses a matched endorsement as it is.
   endorsementUpdates?: readonly string[];
+  // Slice 12 Task 10d: the keys of the rating units (planUnitKey) whose historic tables the person keeps. A kept rating
+  // goes in the rating files. The default strips the historic tables before the post (rating-strip.ts).
+  keptRatings?: readonly string[];
+  // Slice 12 Task 10d: the tables with an IndexLevel name that the person strips before the post (indexStripKey of
+  // rating-strip.ts). The default keeps them. See Core request R23.
+  indexStrips?: readonly string[];
 };
 
 export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], leftOutSteps: [], leftOutUnits: [], publish: false };
@@ -1221,6 +1228,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           questionNames: questionTargets,
           // Slice 12 Task 10: the post rule does not count a rating that the person left out.
           leftOut: (sourceId) => left.has(planUnitKey({ kind: "rating", sourceId })),
+          // Slice 12 Task 10d: the person's Keep of the historic tables, and the person's strip of an IndexLevel table.
+          kept: (ratingKey) => edits.keptRatings?.includes(ratingKey) ?? false,
+          indexStrips: (ratingKey, table) => edits.indexStrips?.includes(indexStripKey(ratingKey, table)) ?? false,
         })
       : undefined;
   // Slice 12 Task 6: a rating whose target group Assist could not read gets a warning on the ratings step. It does not

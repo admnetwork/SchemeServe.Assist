@@ -49,6 +49,10 @@ export type RatingFilesInput = {
   proposed?: ReadonlyMap<string, RatingMapping["state"] | "not moved">;
   // Slice 12 Task 10: the unit key of each rating that is on the target from a post.
   posted?: ReadonlySet<string>;
+  // Slice 12 Task 10d: the person's Keep of the historic tables, and the person's strip of an IndexLevel table, as in the
+  // plan. A kept rating with no table left after the strip is not blocked, so it gets a file.
+  kept?: (key: string) => boolean;
+  indexStrips?: (key: string, table: number) => boolean;
 };
 
 // Fixed text from code. Labels, names, and reasons come from the plan and the checks.
@@ -87,6 +91,8 @@ export function ratingsAtRun(input: RatingFilesInput): PlannedRating[] | undefin
     // The files replace no live rating, so the live ratings are not needed here.
     targetRatings: { live: [] },
     questionNames: input.questionNames,
+    ...(input.kept ? { kept: input.kept } : {}),
+    ...(input.indexStrips ? { indexStrips: input.indexStrips } : {}),
   });
 }
 
@@ -116,7 +122,8 @@ export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; 
     if (before !== undefined && !same) changes.push(RATING_FILES_TEXT.changed(label, before, state));
   }
   notes.push(...input.leftOut.map(({ label, reason }) => RATING_FILES_TEXT.leftOut(label, reason)), ...changes);
-  if (built.length === 0) return { outcome: { state: "done", message: [RATING_FILES_TEXT.noFiles, ...notes].join(" ") } };
+  // Slice 12 Task 10d: one line for each rating.
+  if (built.length === 0) return { outcome: { state: "done", message: [RATING_FILES_TEXT.noFiles, ...notes].join("\n") } };
 
   const riskGroup = (id: number) => (id === 0 ? RATING_FILES_TEXT.mainRating : set.riskGroups.find((group) => group.id === id)?.name);
   const list = ratingFileList(
@@ -127,7 +134,7 @@ export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; 
   const files = new Map<string, Uint8Array>(list.map((entry, at) => [entry.fileName, encoder.encode(built[at].csv)]));
   files.set(RATING_FILES_TEXT.listName, encoder.encode(ratingFileListCsv(list)));
   return {
-    outcome: { state: "done", message: [RATING_FILES_TEXT.done(built.length, input.environment), ...notes].join(" ") },
+    outcome: { state: "done", message: [RATING_FILES_TEXT.done(built.length, input.environment), ...notes].join("\n") },
     files: { name: RATING_FILES_TEXT.zipName(input.environment, input.schemeId), bytes: zipBundle(files), files: built.length },
   };
 }

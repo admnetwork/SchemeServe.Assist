@@ -405,7 +405,12 @@ function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run
                   <span className="mapping-row__name">{titleOf(step.n)}</span>
                   <span className="compare__note">{STATE_TEXT[step.state]}</span>
                 </div>
-                {step.message && <p className="compare__note">{step.message}</p>}
+                {/* Slice 12 Task 10d: each line of a message, such as one rating of the ratings step, shows apart. */}
+                {(step.message ? step.message.split("\n") : []).map((line, index) => (
+                  <p key={index} className="compare__note">
+                    {line}
+                  </p>
+                ))}
               </li>
             ))}
           </ol>

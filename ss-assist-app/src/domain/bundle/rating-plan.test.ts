@@ -499,7 +499,9 @@ describe("planRatings: the strip before the post", () => {
 
   it("gives the route not moved to a kept rating that a rating file cannot hold", () => {
     const [planned] = planRatings(input([mixed("First Premium", ranged)], { kept: () => true }));
-    expect(ratingRoute(planned)).toMatchObject({ route: "not moved", reasons: [RATING_STRIP_TEXT.kept] });
+    const route = ratingRoute(planned);
+    expect(route.route).toBe("not moved");
+    expect(route.route === "not moved" && route.reasons[0]).toBe(RATING_STRIP_TEXT.kept);
   });
 
   it("ignores a keep for a rating with no historic table", () => {

@@ -2,6 +2,7 @@ import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { RATING_CSV_TEXT } from "../../domain/bundle/rating-csv";
 import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
+import { RATING_STRIP_TEXT } from "../../domain/bundle/rating-strip";
 import { ratingCsvItems } from "../../domain/bundle/rating-lookups";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import type { Resolve } from "../../domain/bundle/remap";
@@ -119,13 +120,16 @@ describe("ratingFilesOf", () => {
     expect(outcome.message).toContain(RATING_FILES_TEXT.blocked("Rating 6104", [RATING_IMPORT_TEXT.insurer(1009)]));
   });
 
-  // Assist cannot confirm a name that the saved set does not hold (Nic reports system reserved names), so it gives a warning.
-  it("builds the file of a rating that refers to a name that the saved set does not have", () => {
+  // Slice 12 Task 10d: a missing name makes its table historic. A First Premium rating with no table left is blocked, and
+  // a Keep gives it a file. A rating of another record type keeps each table in its file.
+  it("builds the file of a rating that refers to a name that the saved set does not have, apart from a blocked First Premium rating", () => {
     const set = { ...SET, questionPages: [] };
     const { outcome, files } = ratingFilesOf(input([R1, R2], { set }));
     expect(outcome.state).toBe("done");
-    expect(files?.files).toBe(2);
-    expect(outcome.message).not.toContain("Rating 6101 has no file");
+    expect(files?.files).toBe(1);
+    expect(outcome.message).toContain(RATING_FILES_TEXT.blocked("Rating 6101", [RATING_STRIP_TEXT.noTable]));
+    const kept = ratingFilesOf(input([R1, R2], { set, kept: () => true }));
+    expect(kept.files?.files).toBe(2);
   });
 
   it("builds the file of a rating with an item name that Assist does not know", () => {

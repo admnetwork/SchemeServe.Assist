@@ -34,6 +34,10 @@ import { readLiveRatings, type LiveRating } from "./target-read";
 // 6. Any other failed post, a failed read, or a difference stops the step. Core can fail after its commit (review O2).
 //    No later rating is posted, and no file is given. A run again continues from that rating.
 // After the last rating, Assist reads the ratings list again and names each posted rating that is not live.
+// Slice 12 Task 10d: Assist posts the post body of the run (`strip` of the mapping, rating-strip.ts): no historic table,
+// no IndexLevel table that the person stripped, and Cover in place of GetCover. The check for the same content and the
+// read-back compare with the post body. A block of the strip at run time, such as a reserved name of a rating that was
+// pending in the proposal, stops the post of the rating. It goes in the rating files when a file can hold it.
 
 // Fixed text from code. Labels come from the plan, ids and record types from SchemeServe reads.
 export const RATING_POST_TEXT = {
@@ -143,12 +147,17 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
     }
     // A rating that the run does not map gets its note from the rating files (rating-files-step.ts).
     if (rating.mapping.state !== "mapped") continue;
+    const { strip } = rating.mapping;
+    if (strip && strip.blocks.length > 0) {
+      if (ratingCsv(rating.mapping.body).ok) lines.push(RATING_POST_TEXT.notPosted(rating.label, strip.blocks.join(" ")));
+      continue;
+    }
     // The rule never posts to an unread group. The check stays here, so that no change of the rule can post to one.
     if (proposal.target.state === "unread") {
       lines.push(RATING_POST_TEXT.notPosted(rating.label, RATING_POST_RULE_TEXT.unread));
       continue;
     }
-    candidates.push({ rating, body: rating.mapping.body, expected: proposal.target.state === "read" ? proposal.target.live.map(({ id }) => id) : [] });
+    candidates.push({ rating, body: strip?.body ?? rating.mapping.body, expected: proposal.target.state === "read" ? proposal.target.live.map(({ id }) => id) : [] });
   }
 
   let written = 0;

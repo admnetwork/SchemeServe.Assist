@@ -1537,6 +1537,10 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       environment: plan.environment,
       insurers: insurers.ids,
       set: set.data,
+      // Task 10d: the person's choices of the strip, from the proposal.
+      kept: (key) => (plan.ratings ?? []).some((rating) => rating.key === key && rating.kept === true),
+      indexStrips: (key, table) =>
+        (plan.ratings ?? []).some((rating) => rating.key === key && rating.mapping.state !== "pending" && (rating.mapping.strip?.indexTables ?? []).some((item) => item.table === table && item.stripped)),
       // Task 10b: a rating that the proposal showed as not moved keeps that state.
       proposed: new Map((plan.ratings ?? []).map((rating) => [rating.key, ratingRoute(rating).route === "not moved" ? "not moved" : rating.mapping.state])),
       // The name on the target: from the mapping review for a matched insurer, else from the import map.
@@ -1561,11 +1565,15 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       progress: (done, total) => progress(step, done, total),
     });
     const check = posts.rows.length === 0 ? {} : { readBack: posts.rows, check: posts.rows.every(({ matches }) => matches) ? ("matches" as const) : ("differs" as const) };
-    if (posts.stopped) return { state: posts.state, message: posts.lines.join(" "), ...check };
+    // Task 10d: one line for each rating.
+    if (posts.stopped) return { state: posts.state, message: posts.lines.join("\n"), ...check };
     const built = ratingFilesOf({ ...filesInput, posted: posts.posted });
     progress(step, list.length, list.length);
     if (built.files) input.onRatingFiles?.(built.files);
-    return { state: posts.state === "done" ? built.outcome.state : posts.state, message: [...posts.lines, built.outcome.message].filter(Boolean).join(" "), ...check };
+    const state = posts.state === "done" ? built.outcome.state : posts.state;
+    // Task 10d: a step with ratings that moves none, by a post or a file, fails.
+    const moved = posts.posted.size > 0 || built.files !== undefined || list.length === 0;
+    return { state: state === "done" && !moved ? "failed" : state, message: [...posts.lines, built.outcome.message].filter(Boolean).join("\n"), ...check };
   };
 
   const laterTask = async (): Promise<StepOutcome> => ({ state: "not run", message: STEP_TEXT.laterTask });

@@ -1,5 +1,6 @@
 import { applyRatingChanges, checkedQuestionNames, parseRatingRead, RATING_LIMIT_TEXT, ratingNameChanges, ratingNameKey, rebuildLimits, unknownItemNames, type RatingBody } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
+import { isReservedName } from "./rating-strip";
 import { remapRecord, type RemapBlock, type Resolve } from "./remap";
 import type { BundleRecord, IdKind, SourceId } from "./types";
 
@@ -33,7 +34,10 @@ import type { BundleRecord, IdKind, SourceId } from "./types";
 // 5. Slice 12 Task 10b: a reserved name <base>_IndexLevel<n>, where <base> is a rate name of a target risk group, gives no
 //    warning. Core's post check in the source accepts only the four rate names of each risk group
 //    (RA/BLL/RatingsService.cs:108-112, :133-139). Nic reports other reserved names, such as
-//    Commission_<id>_IndexLevel0, that no question set holds. Core decides at the post, as for a warning (step 4).
+//    Commission_<id>_IndexLevel0, that no question set holds. Task 10d: Core refused such a name at a post (2026-12-21),
+//    so it blocks the post of a First Premium rating (rating-strip.ts). A rating file holds it.
+// Slice 12 Task 10d: for a First Premium rating, the strip of the import plan (rating-plan.ts, rating-strip.ts) shows the
+// missing question names and the unknown item names in place of the warnings of step 4.
 // csvReasons gives the limits of a rating file. Slice 12 Task 10: they do not block the mapped rating, because a post can
 // send each of them. The file builder (rating-csv.ts) refuses the file of such a rating:
 //    - a header parameter that holds ":". The engine's reader keeps only the part after the first ":" up to the next ":"
@@ -110,16 +114,6 @@ export function csvReasons(body: RatingBody): string[] {
   return reasons;
 }
 
-// The prefixes of the rate names that Core's post check accepts for each risk group (RA/BLL/RatingsService.cs:108-112).
-const RATE_NAME = /^(?:Basic|Net|Commission|CommissionFromInsurer)_[0-9]+$/i;
-const INDEX_LEVEL = /^(.+)_IndexLevel[0-9]+$/i;
-
-// True for a reserved name <base>_IndexLevel<n>, where <base> is a rate name in the target names, with no case.
-function isReservedName(name: string, names: ReadonlySet<string>): boolean {
-  const base = INDEX_LEVEL.exec(name)?.[1];
-  return base !== undefined && RATE_NAME.test(base) && names.has(ratingNameKey(base));
-}
-
 // The warning of each question name that the post checks, that the target names do not hold, and that is not a reserved
 // name. With no target names, the check does not run.
 function missingQuestions(body: RatingBody, input: MappedRatingInput): string[] {
@@ -134,7 +128,7 @@ const isEmpty = (text: string | null) => text === null || text.trim() === "";
 
 // The warning of the empty items: the place of the first one, in run index order and column order, and the count of
 // the others. Undefined when no item is empty.
-function emptyItemWarning(body: RatingBody): string | undefined {
+export function emptyItemWarning(body: RatingBody): string | undefined {
   const places = body.tables.flatMap((table, t) =>
     table.rows.flatMap((row, r) =>
       [...row.conditions, ...row.actions]
