@@ -7,7 +7,7 @@ import { question, setWithPages, validSet } from "../../../test/question-set-bui
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
-import { emptyImportMap, postedRatingOf, type ImportMap } from "../../domain/bundle/import-map";
+import { addPostedRating, emptyImportMap, postedRatingOf, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, reviewMappings } from "../../domain/bundle/mapping";
 import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
 import { RATING_POST_RULE_TEXT } from "../../domain/bundle/rating-plan";
@@ -807,5 +807,91 @@ describe("the strip of the ratings step", () => {
     expect(lines).toContain(RATING_POST_TEXT.posted("Rating 6101", 9001));
     expect(lines).toContain(RATING_POST_TEXT.posted("Rating 6103", 9002));
     expect(lines).toContain(RATING_FILES_TEXT.done(1, "dev"));
+  });
+});
+
+// Slice 12 Task 10g: an id of the import map that is not live. A later run with another import map can post the rating
+// again, and Core then deletes the older rating.
+describe("an id of the import map that is not live", () => {
+  const mapWith = (built: Built, targetId: number) => addPostedRating(emptyImportMap(built.manifest.bundleId, "dev"), { sourceId: 6101, targetId });
+  // A live rating with the mapped content of rating 6101.
+  const sameAs = (built: Built, ratingId: number): Json => {
+    const mapped = built.plan.ratings?.[0].mapping;
+    if (mapped?.state !== "mapped") throw new Error("expected a mapped rating");
+    return { ...liveRating(ratingId, GROUP, "First Premium"), tables: mapped.body.tables.map((table, runIndex) => ({ runIndex, rows: table.rows })) };
+  };
+
+  it("records the newest live First Premium rating of the group with the same content, and does not post", async () => {
+    const plain = setup({ ratings: [R1] });
+    const landed = sameAs(plain, 8800);
+    const map = mapWith(plain, 7001);
+    const built = setup({ ratings: [R1], live: [landed], map });
+    const core = fakeCore({ live: [landed] });
+    const { step, map: after, files } = await run(built, core, { map });
+    expect(posts(core)).toEqual([]);
+    expect(postedRatingOf(after, 6101)).toBe(8800);
+    expect(step?.state).toBe("done");
+    expect(step?.message).toContain(RATING_POST_TEXT.relinked("Rating 6101", 7001, 8800));
+    expect(step?.message).not.toContain(RATING_POST_TEXT.already("Rating 6101", 7001));
+    expect(step?.message).not.toContain(RATING_POST_TEXT.notLive("Rating 6101", 7001));
+    expect(files).toEqual([]);
+  });
+
+  it("posts the rating under the post rule when no live rating of the group has the content, and records the new id", async () => {
+    const plain = setup({ ratings: [R1] });
+    const map = mapWith(plain, 7001);
+    const built = setup({ ratings: [R1], map });
+    const core = fakeCore();
+    const { step, map: after } = await run(built, core, { map });
+    expect(posts(core)).toHaveLength(1);
+    expect(postedRatingOf(after, 6101)).toBe(9001);
+    expect(step?.state).toBe("done");
+    expect(step?.message).toContain(RATING_POST_TEXT.mapNotLive("Rating 6101", 7001));
+    expect(step?.message).toContain(RATING_POST_TEXT.posted("Rating 6101", 9001));
+  });
+
+  it("does not use an older live rating with the content when the newest live rating of the group has other content", async () => {
+    const plain = setup({ ratings: [R1] });
+    const older = sameAs(plain, 8800);
+    const newest = liveRating(8900, GROUP, "First Premium");
+    const map = mapWith(plain, 7001);
+    const built = setup({ ratings: [R1], live: [older, newest], map });
+    const core = fakeCore({ live: [older, newest] });
+    const { step, map: after } = await run(built, core, { map });
+    expect(step?.message).not.toContain(RATING_POST_TEXT.relinked("Rating 6101", 7001, 8800));
+    expect(step?.message).toContain(RATING_POST_TEXT.mapNotLive("Rating 6101", 7001));
+    // The post rule applies: the newest live rating is a First Premium rating of the proposal, so Assist posts.
+    expect(posts(core)).toHaveLength(1);
+    expect(postedRatingOf(after, 6101)).toBe(9001);
+  });
+
+  it("trusts an id of the import map that is live, as before", async () => {
+    const plain = setup({ ratings: [R1] });
+    const landed = sameAs(plain, 8800);
+    const map = mapWith(plain, 8800);
+    const built = setup({ ratings: [R1], live: [landed], map });
+    const core = fakeCore({ live: [landed] });
+    const { step } = await run(built, core, { map });
+    expect(posts(core)).toEqual([]);
+    expect(step?.message).toContain(RATING_POST_TEXT.already("Rating 6101", 8800));
+  });
+
+  it("reports a posted rating as live in the final check when a live rating of the group has its content", async () => {
+    const built = setup({ ratings: [R1] });
+    // After the post, another run posts the same content again as rating 9100, and Core deletes rating 9001.
+    const core = fakeCore({
+      afterPost: (n, live) => {
+        if (n !== 1) return;
+        const copy = { ...(live.get(9001) as Json), ratingId: 9100 };
+        live.delete(9001);
+        live.set(9100, copy);
+      },
+    });
+    const { step, map } = await run(built, core);
+    expect(posts(core)).toHaveLength(1);
+    expect(step?.message).not.toContain(RATING_POST_TEXT.notLive("Rating 6101", 9001));
+    expect(step?.message).toContain(RATING_POST_TEXT.liveAs("Rating 6101", 9001, 9100));
+    expect(step?.state).toBe("done");
+    expect(postedRatingOf(map, 6101)).toBe(9100);
   });
 });

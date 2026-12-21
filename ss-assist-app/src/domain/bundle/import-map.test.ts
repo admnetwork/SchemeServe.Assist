@@ -16,6 +16,7 @@ import {
   mergeImportMaps,
   parseImportMap,
   postedRatingOf,
+  replacePostedRating,
   saveImportMap,
   withTotal,
   type ImportMap,
@@ -267,6 +268,17 @@ describe("the posted ratings of the import map", () => {
     const map = addPostedRating(start, { sourceId: 6101, targetId: 8801 });
     expect(addPostedRating(map, { sourceId: 6101, targetId: 8801 })).toBe(map);
     expect(() => addPostedRating(map, { sourceId: 6101, targetId: 8802 })).toThrow();
+  });
+
+  // Slice 12 Task 10g: a posted rating that is not live gets the id of the live rating with its content.
+  it("replaces the id of a posted rating only when the map holds the id that is not live", () => {
+    const map = addPostedRating(start, { sourceId: 6101, targetId: 8801 });
+    const moved = replacePostedRating(map, { sourceId: 6101, targetId: 8805 }, 8801);
+    expect(postedRatingOf(moved, 6101)).toBe(8805);
+    expect(moved.postedRatings).toHaveLength(1);
+    expect(replacePostedRating(moved, { sourceId: 6101, targetId: 8805 }, 8801)).toBe(moved);
+    expect(() => replacePostedRating(map, { sourceId: 6101, targetId: 8805 }, 8802)).toThrow();
+    expect(postedRatingOf(replacePostedRating(start, { sourceId: 6102, targetId: 8806 }, 8801), 6102)).toBe(8806);
   });
 
   it("keeps the posted ratings through a save and a load, and in the file", () => {
