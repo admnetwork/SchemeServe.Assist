@@ -304,9 +304,11 @@ Status: built (2026-12-21), and waits for the upload test on dev. `rating-csv.ts
 - [ ] A table with a condition or action name that Core does not know, other than `GetCover`, is not stripped by default. The rating goes in the rating files when a file can hold it.
 - [ ] For each such table, the proposal gives a Strip action with the unknown names. After the strip, the rating has the post route if no other block applies. The choice stays after a reload, and the person can undo it.
 
-**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the ratings of scheme 4047 into scheme 88393 on dev. Ratings 141723 and 157253 show no block for `RemoveAllEndorsements`. Rating 118259 offers a Strip action for table 77.
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the ratings of scheme 4047 into scheme 88393 on dev. Ratings 141723 and 157253 show no block for `RemoveAllEndorsements`. Rating 118259 offers a Strip action for table 78.
 **Dependencies:** Task 10e.
 **Estimated scope:** S.
+
+Status: built (2026-12-21), and waits for Nic's check on dev. A table with a name that Core does not know uses the same Strip choice as an `_IndexLevel<n>` table. On the bundle of scheme 4047, one table has an unknown name: `Terrorism`, in table 78 of rating 118259. Two items have a name with a space at the end, and none of them refers to a question. Assist also trims the spaces of a name before the question check, but Core does not. So Assist can strip a table that Core would accept, if the name has spaces and its question is not on the target. The person sees such a strip in the proposal, and Keep sends the rating to the files. The criterion of Task 10d that an unknown name blocks the post now means: until the person strips the table.
 
 ### Checkpoint: The First Premium post
 - [ ] Tests pass and the build is clean.
