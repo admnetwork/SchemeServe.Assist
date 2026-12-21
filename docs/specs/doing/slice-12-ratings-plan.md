@@ -289,11 +289,11 @@ Status: done (2026-12-21). `rating-strip.ts` builds the posted body. The strip a
 - [ ] The file writes the value text as it is in the bundle.
 - [ ] The routes, the counts, and the review text follow the new rule.
 
-**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic uploads one file with a range on dev. The rating that SchemeServe saves has the same ranges.
+**Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 10d.
 **Estimated scope:** S.
 
-Status: built (2026-12-21), and waits for the upload test on dev. `rating-csv.ts` gives a file when each range condition has the value `<min>-<max>` with the same decimals as its range. On the bundle of scheme 4047, each of the 37 ratings passes, and the 24 ratings with a range get a file. The check also accepts spaces, negative bounds, and zeros at the start or end of a number. The bundle has only zeros at the end, such as `9.00-9.00`. The upload test must use a file that Assist builds. The file must have a range of whole numbers, a decimal range, and a range with zeros at the end.
+Status: done (2026-12-21). `rating-csv.ts` gives a file when each range condition has the value `<min>-<max>` with the same decimals as its range. On the bundle of scheme 4047, each of the 37 ratings passes, and the 24 ratings with a range get a file. The check also accepts spaces, negative bounds, and zeros at the start or end of a number. The bundle has only zeros at the end, such as `9.00-9.00`. Nic decided that no upload test is needed. SchemeServe's own download writes each value only, with the range in the value text, and underwriters have uploaded such files for years. For a range item, the file of Assist holds the same text as that download.
 
 #### Task 10f: Names with spaces, and a choice to strip a table with an unknown name
 

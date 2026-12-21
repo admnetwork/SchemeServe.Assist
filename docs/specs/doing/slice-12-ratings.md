@@ -199,7 +199,7 @@ The post:
 
 Rating files:
 
-- A file holds a range in the value text. Core's CSV reader and writer hold only the value of an item (`RA/BLL/RatingsService.cs:220-340`, `:343-400`). In the bundle of scheme 4047, each of the 180 range items has the value `<min>-<max>`, equal to its `rangeMin` and `rangeMax` (Task 10e, 2026-12-21). So a file can hold a rating when each range equals its value text. A rating with a range that differs from its value text gets no file. Such a rating needs the post. The admin upload is not in Core, so a test upload on dev must show that it reads the range from the value text.
+- A file holds a range in the value text. Core's CSV reader and writer hold only the value of an item (`RA/BLL/RatingsService.cs:220-340`, `:343-400`). In the bundle of scheme 4047, each of the 180 range items has the value `<min>-<max>`, equal to its `rangeMin` and `rangeMax` (Task 10e, 2026-12-21). So a file can hold a rating when each range equals its value text. A rating with a range that differs from its value text gets no file. Such a rating needs the post. The admin upload is not in Core. But SchemeServe's own download writes the same value text, and underwriters have uploaded such files for years (Nic, 2026-12-21).
 - A rating with a `:` in an item name or a parameter, or with a line break, gets no file. This does not block the post.
 - Each line ends with CRLF. Two files with the same name get the suffixes `-2`, `-3`, and so on.
 - The step builds the files again from the bundle and the import map at each run. A batch with a ratings step is never recorded as done, so the person can always download the files again.
