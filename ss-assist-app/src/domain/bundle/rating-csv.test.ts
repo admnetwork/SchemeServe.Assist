@@ -214,7 +214,9 @@ describe("ratingCsv", () => {
   });
 
   it("refuses a range with no value, a value that does not parse, or a range of the wrong order", () => {
-    expect(ratingCsv(ranged(null, 1, 5))).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.range(1, 1, 1, null, 1, 5)] });
+    // A null value in the first column also gives the empty first cell reason.
+    const empty = ratingCsv(ranged(null, 1, 5));
+    expect(!empty.ok && empty.reasons).toContain(RATING_CSV_TEXT.range(1, 1, 1, null, 1, 5));
     expect(ratingCsv(ranged("1 to 5", 1, 5)).ok).toBe(false);
     expect(ratingCsv(ranged("5-1", 1, 5)).ok).toBe(false);
     expect(ratingCsv(ranged("1-5-9", 1, 5)).ok).toBe(false);

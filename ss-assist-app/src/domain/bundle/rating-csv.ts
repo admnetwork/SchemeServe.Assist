@@ -18,8 +18,11 @@ import { csvReasons } from "./rating-import";
 // - a row whose column indexes are not 0 to n-1 of the header, or whose names and parameters are not those of the
 //   header. Core's writer takes the header from the first row only, so the file would lose the other names.
 // - a header or a row whose first cell is empty. The engine's reader drops that line.
-// - a condition with a range other than 0. The read gives the range in rangeMin and rangeMax (RA/Models/Rating.cs:132-133),
-//   and Core's writer and reader hold no range (RA/BLL/RatingsService.cs:290-298, :383-386).
+// - a condition with a range other than 0 whose value text does not give the range. The read gives the range in rangeMin
+//   and rangeMax (RA/Models/Rating.cs:132-133). Core's writer and reader hold only the value (RA/BLL/RatingsService.cs:
+//   290-298, :383-386). The value text of a range condition holds the range, such as "1-999" (slice 12 Task 10e). So a
+//   file can hold the condition when its value text is "<min>-<max>" and the two numbers equal the range. The file
+//   writes the value text as it is.
 // rebuildLimits blocks a table with no row before the builder, in mappedRating. An empty value gives a warning only (slice
 // 12 Task 10c), so it reaches the builder. The builder writes a null value as an empty cell, as Core's writer does.
 
@@ -49,7 +52,8 @@ export const RATING_CSV_TEXT = {
     `Row ${row} of table ${table} does not have the columns of the table header, with the same names and parameters. A rating file gives each table one header, so it cannot hold this row.`,
   emptyFirstCell: (table: number, row: number) =>
     `Row ${row} of table ${table} has an empty first cell. The rating file reader drops such a row, so a rating file cannot hold it.`,
-  range: "A condition has a range, and a rating file cannot hold a range.",
+  range: (table: number, row: number, column: number, value: string | null, rangeMin: number, rangeMax: number) =>
+    `Column ${column} of row ${row} of table ${table} has the value "${value ?? ""}" and the range ${rangeMin} to ${rangeMax}. A rating file holds only the value, so the value must give the range as "${rangeMin}-${rangeMax}". A rating file cannot hold this rating.`,
   emptyHeader: (table: number) => `The header of table ${table} has an empty first cell. The rating file reader drops such a row, so a rating file cannot hold the table.`,
 } as const;
 
@@ -102,11 +106,56 @@ function tableLines(rows: RatingBody["tables"][number]["rows"], table: number): 
   return { lines, reasons };
 }
 
+// A decimal number in a fixed form, or undefined when the text is not a decimal number. The form has no "+", no leading
+// zero, no trailing zero after the point, and no "-" for zero. So "1.50" and "1.5" give the same text.
+function decimalText(text: string): string | undefined {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!match) return undefined;
+  const whole = match[2].replace(/^0+(?=\d)/, "");
+  const fraction = (match[3] ?? "").replace(/0+$/, "");
+  const digits = fraction === "" ? whole : `${whole}.${fraction}`;
+  return digits === "0" ? "0" : `${match[1]}${digits}`;
+}
+
+// The decimal text of a number of the read. JSON gives a decimal of Core as a number, and the shortest text of a number
+// gives the same decimal, such as 0.1. Undefined for a number with an exponent. Such a range then gets no file.
+function rangeText(value: number | undefined): string | undefined {
+  const text = String(value ?? 0);
+  return /e/i.test(text) ? undefined : decimalText(text);
+}
+
+// The value text of a range condition is "<min>-<max>", with spaces allowed around each part. A minimum can be negative,
+// such as "-5-10". The first "-" after the minimum is the separator, and a maximum can be negative too.
+const RANGE_VALUE = /^\s*(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\s*$/;
+
+function valueGivesRange(item: RatingItemBody): boolean {
+  const match = RANGE_VALUE.exec(item.value ?? "");
+  if (!match) return false;
+  const min = rangeText(item.rangeMin);
+  const max = rangeText(item.rangeMax);
+  return min !== undefined && max !== undefined && decimalText(match[1]) === min && decimalText(match[2]) === max;
+}
+
+// The reason for the first condition with a range other than 0 whose value text does not give the range. Tables, rows,
+// and columns count from 1.
+function rangeReason(body: RatingBody): string | undefined {
+  for (const [tableIndex, table] of body.tables.entries()) {
+    for (const [rowIndex, row] of table.rows.entries()) {
+      for (const item of [...row.conditions].sort((a, b) => a.columnIndex - b.columnIndex)) {
+        if (!item.rangeMin && !item.rangeMax) continue;
+        if (valueGivesRange(item)) continue;
+        return RATING_CSV_TEXT.range(tableIndex + 1, rowIndex + 1, item.columnIndex + 1, item.value, item.rangeMin ?? 0, item.rangeMax ?? 0);
+      }
+    }
+  }
+  return undefined;
+}
+
 // One rating file from one mapped rating, or each reason that a file cannot hold the rating.
 export function ratingCsv(body: RatingBody): RatingCsvResult {
   const tables = body.tables.map((table, index) => tableLines(table.rows, index + 1));
-  const ranged = body.tables.some((table) => table.rows.some((row) => row.conditions.some((item) => Boolean(item.rangeMin) || Boolean(item.rangeMax))));
-  const reasons = [...csvReasons(body), ...(ranged ? [RATING_CSV_TEXT.range] : []), ...tables.flatMap((table) => table.reasons)];
+  const range = rangeReason(body);
+  const reasons = [...csvReasons(body), ...(range === undefined ? [] : [range]), ...tables.flatMap((table) => table.reasons)];
   if (reasons.length > 0) return { ok: false, reasons: [...new Set(reasons)] };
   const lines = tables.flatMap((table, index) => (index > 0 ? [TABLE_SEPARATOR, ...table.lines] : table.lines));
   return { ok: true, csv: lines.map((line) => line + LINE_END).join("") };
