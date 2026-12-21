@@ -8,7 +8,7 @@ import type { TargetRating } from "../../domain/bundle/target-scheme";
 import type { SourceId } from "../../domain/bundle/types";
 import { parseRatingRead, sameRatingContent, type RatingBody } from "../../domain/change/rating-names";
 import type { ReadBackRow, StepState } from "../../domain/proposal";
-import { readLiveRatings, type LiveRating } from "./target-read";
+import { readLiveRatings, type LiveRating, type LiveRatingsRead } from "./target-read";
 
 // The First Premium post of the ratings step, slice 12 Task 10. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 10.
 // Spec: docs/specs/doing/slice-12-ratings.md, "Part A, The post". RA is SchemeServe.RatingsApi.
@@ -35,6 +35,17 @@ import { readLiveRatings, type LiveRating } from "./target-read";
 // 6. Any other failed post, a failed read, or a difference stops the step. Core can fail after its commit (review O2).
 //    No later rating is posted, and no file is given. A run again continues from that rating.
 // After the last rating, Assist reads the ratings list again and names each posted rating that is not live.
+// Slice 12 Task 10g: an id of the import map can be not live, when a later run with another import map posted the
+// rating again and Core deleted the older one. So before the step trusts an id of the map (step 1), it reads the live
+// ratings once (readLiveRatings, with the cache of the run):
+// - The id is live: the step trusts it, as before.
+// - The id is not live, and the newest live rating of the same insurer and risk group is a First Premium rating with the
+//   content of the post body (after the strip): the map gets the id of that rating, and the line says so. A rating that
+//   the import posted for another source rating is never used.
+// - Else the rating is not posted. It goes to the post rule of steps 2 to 6, and a new post replaces the id in the map.
+// - The read fails: the step trusts the id, as before. The final check then names the rating when it is not live.
+// The final check uses the same match: a posted rating that is not live is "not live" only when no live rating of its
+// group has the content. Else the map gets the id of that live rating, and the line says so.
 // Slice 12 Task 10d: Assist posts the post body of the run (`strip` of the mapping, rating-strip.ts): no historic table,
 // no IndexLevel table or unknown-name table (Task 10f) that the person stripped, and Cover in place of GetCover. The check for the same content and the
 // read-back compare with the post body. A block of the strip at run time, such as a reserved name of a rating that was
@@ -57,6 +68,13 @@ export const RATING_POST_TEXT = {
       .join(" "),
   stripChanged: "The strip of the rating at run time differs from the strip that the proposal showed, so Assist does not post the rating.",
   already: (label: string, id: number) => `${label} is rating ${id} on the target from an earlier run, so Assist did not post it again.`,
+  // Task 10g.
+  relinked: (label: string, stale: number, id: number) =>
+    `${label}: the import map held rating ${stale}, but it is not live. The newest live rating of its insurer and risk group, rating ${id}, has the same content. Assist found the rating with a new id and added rating ${id} to the import map.`,
+  mapNotLive: (label: string, stale: number) =>
+    `${label}: the import map held rating ${stale}, but it is not live, and the newest live rating of its insurer and risk group does not have the same content. Assist uses the post rule for the rating.`,
+  liveAs: (label: string, stale: number, id: number) =>
+    `${label} (rating ${stale}) is not live after the last post, but rating ${id} of its insurer and risk group has the same content. Assist added rating ${id} to the import map.`,
   found: (label: string, id: number) =>
     `${label}: the newest live rating of its group, rating ${id}, has the same content. An earlier post wrote it, so Assist did not post the rating again. Assist added rating ${id} to the import map.`,
   notPosted: (label: string, reason: string) => `${label} goes in the rating files. ${reason}`,
@@ -100,8 +118,9 @@ export type RatingPostInput = {
   postedId: (sourceId: SourceId) => number | undefined;
   // Review O1: the source rating of a rating that the import posted, from the import map, or undefined.
   postedFor: (ratingId: number) => SourceId | undefined;
-  // Records the new rating in the import map. False when the browser did not save the map.
-  record: (sourceId: SourceId, id: number) => boolean;
+  // Records the new rating in the import map. False when the browser did not save the map. Task 10g: `stale` is the id
+  // that the map holds for the source rating and that is not live. The new id replaces it.
+  record: (sourceId: SourceId, id: number, stale?: number) => boolean;
   // Sends one write, with the wait between writes of the import.
   write: <T>(send: () => Promise<T>) => Promise<T>;
   progress?: (done: number, total: number) => void;
@@ -128,6 +147,17 @@ function ratingShape(body: RatingBody): Record<string, unknown> {
   };
 }
 
+// The body that the step posts for a rating: the post body after the strip (Task 10d). Undefined when the run does not
+// map the rating.
+function postBodyOf(rating: PlannedRating): RatingBody | undefined {
+  return rating.mapping.state === "mapped" ? (rating.mapping.strip?.body ?? rating.mapping.body) : undefined;
+}
+
+// The live ratings of the target group of a body, newest first.
+function groupOf(list: readonly LiveRating[], body: RatingBody): LiveRating[] {
+  return list.filter((live) => live.insurerId === body.insurerId && live.riskGroupId === body.riskGroupId).sort((a, b) => b.id - a.id);
+}
+
 function sameIds(a: readonly number[], b: readonly number[]): boolean {
   const left = [...a].sort((x, y) => x - y);
   const right = [...b].sort((x, y) => x - y);
@@ -138,14 +168,42 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
   const proposed = new Map(input.proposed.map((rating) => [rating.key, rating]));
   const lines: string[] = [];
   const rows: ReadBackRow[] = [];
-  const posted = new Map<string, { label: string; id: number }>();
+  const posted = new Map<string, { label: string; id: number; sourceId: SourceId; body: RatingBody | undefined }>();
   const candidates: Candidate[] = [];
+  let written = 0;
+  const stop = (state: StepState, line: string): RatingPostResult => {
+    // A stop before any write of this run is "not run" only when no rating was written.
+    const final = state === "not run" && written > 0 ? "failed" : state;
+    return { stopped: true, state: final, lines: [...lines, line, RATING_POST_TEXT.stopped], rows };
+  };
+  const known = new Map<number, LiveRating>();
+  // Task 10g: the source ratings whose map id is not live, with that id. A new id for the rating replaces it.
+  const stale = new Map<string, number>();
+  // True when a live rating can stand for the source rating: the import did not post it for another source rating.
+  const freeFor = (id: number, sourceId: SourceId) => {
+    const other = input.postedFor(id);
+    return other === undefined || String(other) === String(sourceId);
+  };
+  let mapRead: LiveRatingsRead | undefined;
   for (const rating of input.planned) {
-    const known = input.postedId(rating.sourceId);
-    if (known !== undefined) {
-      posted.set(rating.key, { label: rating.label, id: known });
-      lines.push(RATING_POST_TEXT.already(rating.label, known));
-      continue;
+    const mapId = input.postedId(rating.sourceId);
+    if (mapId !== undefined) {
+      mapRead ??= await readLiveRatings(input.reads, input.schemeId, input.accountId, known);
+      const body = postBodyOf(rating);
+      if (!mapRead.ok || mapRead.list.some(({ id }) => id === mapId)) {
+        posted.set(rating.key, { label: rating.label, id: mapId, sourceId: rating.sourceId, body });
+        lines.push(RATING_POST_TEXT.already(rating.label, mapId));
+        continue;
+      }
+      const newest = body ? groupOf(mapRead.list, body).at(0) : undefined;
+      if (body && newest && isFirstPremium(newest.recordType) && newest.body && sameRatingContent(newest.body, body) && freeFor(newest.id, rating.sourceId)) {
+        if (!input.record(rating.sourceId, newest.id, mapId)) return stop("failed", RATING_POST_TEXT.mapNotSaved(rating.label, newest.id));
+        posted.set(rating.key, { label: rating.label, id: newest.id, sourceId: rating.sourceId, body });
+        lines.push(RATING_POST_TEXT.relinked(rating.label, mapId, newest.id));
+        continue;
+      }
+      stale.set(rating.key, mapId);
+      lines.push(RATING_POST_TEXT.mapNotLive(rating.label, mapId));
     }
     if (!isFirstPremium(rating.recordType)) continue;
     const proposal = proposed.get(rating.key);
@@ -175,13 +233,6 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
     candidates.push({ rating, body: strip?.body ?? rating.mapping.body, expected: proposal.target.state === "read" ? proposal.target.live.map(({ id }) => id) : [] });
   }
 
-  let written = 0;
-  const stop = (state: StepState, line: string): RatingPostResult => {
-    // A stop before any write of this run is "not run" only when no rating was written.
-    const final = state === "not run" && written > 0 ? "failed" : state;
-    return { stopped: true, state: final, lines: [...lines, line, RATING_POST_TEXT.stopped], rows };
-  };
-  const known = new Map<number, LiveRating>();
   input.progress?.(0, candidates.length);
   for (const [at, { rating, body, expected }] of candidates.entries()) {
     const { label } = rating;
@@ -198,7 +249,7 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
       }
       return stop("not run", RATING_POST_TEXT.readFailed(label, read.reason));
     }
-    const group = read.list.filter((live) => live.insurerId === body.insurerId && live.riskGroupId === body.riskGroupId).sort((a, b) => b.id - a.id);
+    const group = groupOf(read.list, body);
     const newest = group.at(0);
     // Review O1: never delete a rating that the import posted for another rating, such as in an earlier batch.
     const postedFor = newest ? input.postedFor(newest.id) : undefined;
@@ -208,8 +259,8 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
     }
     if (!sameIds(group.map(({ id }) => id), expected)) {
       if (newest && !expected.includes(newest.id) && isFirstPremium(newest.recordType) && newest.body && sameRatingContent(newest.body, body)) {
-        if (!input.record(rating.sourceId, newest.id)) return stop("failed", RATING_POST_TEXT.mapNotSaved(label, newest.id));
-        posted.set(rating.key, { label, id: newest.id });
+        if (!input.record(rating.sourceId, newest.id, stale.get(rating.key))) return stop("failed", RATING_POST_TEXT.mapNotSaved(label, newest.id));
+        posted.set(rating.key, { label, id: newest.id, sourceId: rating.sourceId, body });
         skip(RATING_POST_TEXT.found(label, newest.id));
         continue;
       }
@@ -239,8 +290,8 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
     }
     const id = sent.data.id;
     written += 1;
-    posted.set(rating.key, { label, id });
-    if (!input.record(rating.sourceId, id)) return stop("failed", RATING_POST_TEXT.mapNotSaved(label, id));
+    posted.set(rating.key, { label, id, sourceId: rating.sourceId, body });
+    if (!input.record(rating.sourceId, id, stale.get(rating.key))) return stop("failed", RATING_POST_TEXT.mapNotSaved(label, id));
 
     const back = await getRating(input.reads, id);
     const parsed = back.ok ? parseRatingRead(back.data) : undefined;
@@ -266,9 +317,26 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
       lines.push(RATING_POST_TEXT.listFailed);
     } else {
       const live = new Set(list.data);
-      const gone = [...posted.values()].filter(({ id }) => !live.has(id));
-      if (gone.length > 0) state = "failed";
-      lines.push(...gone.map(({ label, id }) => RATING_POST_TEXT.notLive(label, id)));
+      const gone = [...posted.entries()].filter(([, { id }]) => !live.has(id));
+      // Task 10g: a rating that is not live by its id can be live with a new id. The live ratings are read only then.
+      const again = gone.length > 0 ? await readLiveRatings(input.reads, input.schemeId, input.accountId, known) : undefined;
+      for (const [key, entry] of gone) {
+        const { label, id, sourceId, body } = entry;
+        const match =
+          again?.ok && body ? groupOf(again.list, body).find((other) => other.body !== undefined && sameRatingContent(other.body, body) && freeFor(other.id, sourceId)) : undefined;
+        if (!match) {
+          state = "failed";
+          lines.push(RATING_POST_TEXT.notLive(label, id));
+          continue;
+        }
+        if (!input.record(sourceId, match.id, id)) {
+          state = "failed";
+          lines.push(RATING_POST_TEXT.mapNotSaved(label, match.id));
+          continue;
+        }
+        posted.set(key, { ...entry, id: match.id });
+        lines.push(RATING_POST_TEXT.liveAs(label, id, match.id));
+      }
     }
   }
   return { stopped: false, state, posted: new Set(posted.keys()), lines, rows };

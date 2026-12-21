@@ -877,18 +877,19 @@ describe("an id of the import map that is not live", () => {
   });
 
   it("reports a posted rating as live in the final check when a live rating of the group has its content", async () => {
-    const built = setup({ ratings: [R1] });
-    // After the post, another run posts the same content again as rating 9100, and Core deletes rating 9001.
+    const built = setup({ ratings: [R1, R3] });
+    // After the second post, another run posts the content of rating 9001 again as rating 9100, and Core deletes rating
+    // 9001.
     const core = fakeCore({
       afterPost: (n, live) => {
-        if (n !== 1) return;
+        if (n !== 2) return;
         const copy = { ...(live.get(9001) as Json), ratingId: 9100 };
         live.delete(9001);
         live.set(9100, copy);
       },
     });
     const { step, map } = await run(built, core);
-    expect(posts(core)).toHaveLength(1);
+    expect(posts(core)).toHaveLength(2);
     expect(step?.message).not.toContain(RATING_POST_TEXT.notLive("Rating 6101", 9001));
     expect(step?.message).toContain(RATING_POST_TEXT.liveAs("Rating 6101", 9001, 9100));
     expect(step?.state).toBe("done");

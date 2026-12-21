@@ -121,6 +121,20 @@ export function addPostedRating(map: ImportMap, posted: PostedRating): ImportMap
   return { ...map, postedRatings: [...(map.postedRatings ?? []), { sourceId: posted.sourceId, targetId: posted.targetId }] };
 }
 
+// Slice 12 Task 10g: the map with the posted rating in place of a posted rating that is not live. `stale` is the id that
+// the map holds for the source rating, and the step found that it is not live. A map with no rating for the source
+// rating gets the posted rating added. A map that holds another id than `stale` throws, so a change never moves a live
+// rating of the map to another id.
+export function replacePostedRating(map: ImportMap, posted: PostedRating, stale: number): ImportMap {
+  const found = postedRatingOf(map, posted.sourceId);
+  if (found === undefined || found === posted.targetId) return addPostedRating(map, posted);
+  if (found !== stale) throw new Error(`The import map names another rating for rating ${String(posted.sourceId)}.`);
+  return {
+    ...map,
+    postedRatings: (map.postedRatings ?? []).map((item) => (String(item.sourceId) === String(posted.sourceId) ? { sourceId: item.sourceId, targetId: posted.targetId } : item)),
+  };
+}
+
 // True when the map records the batch as done, with the same file name and the same hash.
 export function isBatchDone(map: ImportMap, batch: DoneBatch): boolean {
   return (map.batches ?? []).some((item) => item.file === batch.file && item.sha256 === batch.sha256);
