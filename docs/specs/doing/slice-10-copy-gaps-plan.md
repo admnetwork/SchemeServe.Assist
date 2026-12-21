@@ -464,6 +464,44 @@ A name with no match, or with more than one match, goes in `unmoved` with the re
 **Files likely touched:** `src/domain/bundle/rating-lookups.ts` (new), `src/client/ratings.ts` (new), `src/domain/bundle/scheme.ts`, `src/domain/bundle/summary.ts`, `src/ui/bundle/useExport.ts`, `src/ui/bundle/ExportPanel.tsx`, tests.
 **Estimated scope:** M.
 
+#### Task 18: Add pages to an existing scheme
+
+Status: to build. Nic's request of 2026-12-21.
+
+**Description:** Nic imported a scheme into a new scheme. The import left out 2 pages, because old questions named lookups that the source scheme did not have. He then imported the bundle again into the existing scheme, with dummy lookups. The plan left out every page, because an import into an existing scheme does not change its question set (Task 4, `import-plan.ts:671`). Nic decided on 2026-12-21 that an import into an existing scheme can add the pages that the target does not have. See the spec, "Add pages to an existing scheme".
+
+Facts from Core and Assist:
+
+- The save is `POST /questionsets/scheme/{id}/`. It takes `questionPages`, `pageTriggers`, and `riskGroups`, and it replaces the whole saved set (`QSA/Controllers/QuestionSetsController.cs:164-184`, `import-set.ts`). Publish takes no body and publishes the saved set (`QuestionSetsController.cs:192-221`).
+- `target-read.ts` reads the published and the saved set of the target.
+- The read gives empty risk groups to a user who is not a master user of the owning account (`domain/question-set/types.ts`, the note on `QuestionSet`). A save of the whole set from such a read removes the risk groups of the target.
+
+**Acceptance criteria:**
+- [ ] In existing mode, a page unit is new when the saved set of the target has no page with the same `questionPageId`. Each new page gets an "Add page" step. A page that the target has stays left out with the existing reason.
+- [ ] The save body is the saved set of the target, as read, with each new page added. A new page goes after the nearest earlier page of the bundle that the target has. When no earlier page is on the target, it goes before the first page of the target. Each page of the target is in the body with no change.
+- [ ] The body also holds each page trigger of the bundle whose `pageName` is a new page. The page triggers of the target do not change.
+- [ ] Assist remaps the ids in a new page and its page triggers as for a new scheme. It creates or matches the lookups and templates. It maps the risk groups through the risk-group map. A page that names a risk group with no target is blocked with the reason. Assist adds no risk group to the body.
+- [ ] When the saved set of the target differs from its published set, the step is blocked. The reason says that the target has edits that are not published, and that a person must publish or discard them first.
+- [ ] The step is blocked with the reason when the user cannot read the risk groups (`settings-access.ts`). It is also blocked when the read of the saved set has no risk groups and the published set has risk groups. Assist never saves a set that would remove a risk group.
+- [ ] A question of a new page can have a name that the target set has. For each such question, the proposal gives a field for a new name. The page is blocked until each such question has a new name. A new name must be a valid question name, and must not be in the target set or in another new page. The choice stays after a reload, in the import map.
+- [ ] A new name changes the question, and each reference to it in the new pages and in their page triggers. A rule of the same import that tests the old name of the bundle question uses the new name. A rating of the same import that names the old name uses the new name, or its post is blocked with the reason.
+- [ ] A new page or its page trigger can name a question that is not on that page. Each such name must be in the result set. Otherwise the page is blocked with the names.
+- [ ] A rule of the same import that tests a question of a new page needs no question-name choice. Its step runs after Publish.
+- [ ] Just before the save, the step reads the saved set of the target again. When it differs from the set of the proposal, the step stops and writes nothing.
+- [ ] Publish follows the save. The person can leave out Publish. The proposal then says that the new pages are saved and not live.
+- [ ] The read-back checks that each page of the target has no change, and that each new page is present. After Publish, it checks that the published set equals the saved set.
+- [ ] The import map records each added page, so a resumed run does not add it again.
+- [ ] An existing-mode import with no new page has no "Add page" step and no Publish, as before.
+
+**Verification:**
+- [ ] Tests: the plan tests in existing mode, the save body, the rename, and the blocks above. A step test with a fake API.
+- [ ] `pnpm test`, `pnpm build`.
+- [ ] Manual check: Nic imports the bundle of his scheme into the existing dev scheme, with the dummy lookups. After Publish, the 2 missing pages are on the target. The other pages do not change.
+
+**Dependencies:** Tasks 4, 5, 6, and 16.
+**Files likely touched:** `src/domain/bundle/import-plan.ts`, `src/domain/bundle/import-set.ts`, a new pure module for the added pages, `src/domain/bundle/question-map.ts`, `src/domain/bundle/import-map.ts`, `src/ui/bundle/import-steps.ts`, `src/ui/bundle/target-read.ts`, `src/ui/bundle/ImportProposal.tsx`, tests.
+**Estimated scope:** L.
+
 ### Checkpoint: Complete
 - [ ] Every success criterion of the spec is met.
 - [ ] Tests pass offline. No test calls SchemeServe.

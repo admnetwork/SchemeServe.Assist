@@ -79,7 +79,7 @@ User stories, for every import:
 | Topic | Decision |
 |---|---|
 | Scope | All three parts in one slice, Part A first (Nic, 2026-12-03). |
-| Kinds into an existing scheme | Rules, plus the endorsements, lookups, and templates that they need, created or matched by name on the target. The question set of the target does not change (Nic, 2026-12-03). A question-set unit or a page unit of the bundle is left out, with the reason. |
+| Kinds into an existing scheme | Rules, plus the endorsements, lookups, and templates that they need, created or matched by name on the target. The question set of the target does not change (Nic, 2026-12-03). A question-set unit or a page unit of the bundle is left out, with the reason. Changed by Nic on 2026-12-21: Task 18 adds the pages of the bundle that the target does not have. It changes no page that the target has. |
 | A source rule equal to a target rule | Skip by default. The person can add it again. |
 | A source rule similar to a target rule | The person can pair them and replace (Nic, 2026-12-03). Replace is limited by R2. See [Replace](#replace). |
 | A question name not on the target | The person maps it to a target question. Code suggests a match only by exact name, then by a case or whitespace variant. An unmapped name blocks the rules that test it (Nic, 2026-12-03). |
@@ -134,6 +134,8 @@ The one block is the refusal of a scheme that the import map records as `matched
 4. The plan accepts a `matched` scheme only with `target: "existing"`. A map of another bundle or environment is still refused.
 5. The plan never runs the scheme step, the question-set step, or Publish in this mode. Each question-set and page unit is left out with the reason "Import into an existing scheme does not change its question set."
 
+   Change by Nic on 2026-12-21: Task 18 can add a page of the bundle that the target does not have. See "Add pages to an existing scheme".
+
 ### Question names
 
 1. Code reads the published question set of the target and checks the names against it (Nic, 2026-12-03). Code also reads the saved set. When a tested name is in one set and not in the other, the panel warns and names the question.
@@ -146,6 +148,16 @@ The one block is the refusal of a scheme that the import map records as `matched
 
 1. A risk group that a rule names by id (`RiskGroup`, `Commission_<id>`, `RISKGROUP_ID_<id>`) maps by exact name to a risk group of the target scheme.
 2. A name with no match needs the person's choice: a target risk group, or leave out the rules that need it.
+
+### Add pages to an existing scheme
+
+Nic's decision of 2026-12-21. An import into a new scheme left out 2 pages, because of lookups that the source did not have.
+
+1. A page of the bundle is new when the saved set of the target has no page with its `questionPageId`. A page that the target has is left out, with the existing reason. Assist never changes a page of the target.
+2. Core's save takes the whole set (`QSA/Controllers/QuestionSetsController.cs:164-184`). So the body is the saved set of the target, as read. Assist adds the new pages and their page triggers to it.
+3. When the saved set of the target differs from its published set, the page step is blocked. A publish would also release those edits. A person publishes or discards them first (Nic, 2026-12-21).
+4. A question of a new page can have a name that the target set has. Then the person gives a new name in the proposal (Nic, 2026-12-21). The page is blocked until each such name has a new name.
+5. Publish follows the save. Assist creates no risk group in this mode.
 
 ### Insurers, endorsements, lookups, and templates
 
@@ -305,7 +317,7 @@ Always:
 
 Ask first:
 
-- A change to the question set of an existing scheme.
+- A change to the question set of an existing scheme, other than the pages that Task 18 adds.
 - A write to a template that already exists on the target.
 - A replace of row fields, before R2 ships on that environment.
 
