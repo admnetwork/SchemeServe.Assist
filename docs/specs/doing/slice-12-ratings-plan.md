@@ -300,15 +300,15 @@ Status: done (2026-12-21). `rating-csv.ts` gives a file when each range conditio
 **Description:** Two ratings of scheme 4047 have the action `RemoveAllEndorsements ` with a space at the end. Assist refuses the post, but Core accepts the name. One rating has the condition `Terrorism`, which Core does not know. Nic decided that the person can strip such a table, as for an `_IndexLevel<n>` name. See the spec, "Import of scheme 4047 from labs into scheme 88393 on dev".
 
 **Acceptance criteria:**
-- [ ] Assist trims the spaces at the start and end of a condition or action name before it checks the name. The posted body and the file keep the name as it is in the bundle.
-- [ ] A table with a condition or action name that Core does not know, other than `GetCover`, is not stripped by default. The rating goes in the rating files when a file can hold it.
-- [ ] For each such table, the proposal gives a Strip action with the unknown names. After the strip, the rating has the post route if no other block applies. The choice stays after a reload, and the person can undo it.
+- [x] Assist trims the spaces at the start and end of a condition or action name before it checks the name. The posted body and the file keep the name as it is in the bundle.
+- [x] A table with a condition or action name that Core does not know, other than `GetCover`, is not stripped by default. The rating goes in the rating files when a file can hold it.
+- [x] For each such table, the proposal gives a Strip action with the unknown names. After the strip, the rating has the post route if no other block applies. The choice stays after a reload, and the person can undo it.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the ratings of scheme 4047 into scheme 88393 on dev. Ratings 141723 and 157253 show no block for `RemoveAllEndorsements`. Rating 118259 offers a Strip action for table 78.
 **Dependencies:** Task 10e.
 **Estimated scope:** S.
 
-Status: built (2026-12-21), and waits for Nic's check on dev. A table with a name that Core does not know uses the same Strip choice as an `_IndexLevel<n>` table. On the bundle of scheme 4047, one table has an unknown name: `Terrorism`, in table 78 of rating 118259. Two items have a name with a space at the end, and none of them refers to a question. Assist also trims the spaces of a name before the question check, but Core does not. So Assist can strip a table that Core would accept, if the name has spaces and its question is not on the target. The person sees such a strip in the proposal, and Keep sends the rating to the files. The criterion of Task 10d that an unknown name blocks the post now means: until the person strips the table.
+Status: done (2026-12-21). Nic checked it on dev: ratings 141723 and 157253 show no block for `RemoveAllEndorsements`, and rating 118259 offers a Strip action for table 78. A table with a name that Core does not know uses the same Strip choice as an `_IndexLevel<n>` table. On the bundle of scheme 4047, one table has an unknown name: `Terrorism`, in table 78 of rating 118259. Two items have a name with a space at the end, and none of them refers to a question. Assist also trims the spaces of a name before the question check, but Core does not. So Assist can strip a table that Core would accept, if the name has spaces and its question is not on the target. The person sees such a strip in the proposal, and Keep sends the rating to the files. The criterion of Task 10d that an unknown name blocks the post now means: until the person strips the table.
 
 #### Task 10g: An id of the import map that is not live
 
