@@ -279,6 +279,20 @@ Status: done. `rating-post-step.ts` posts each First Premium rating that the rul
 
 Status: done (2026-12-21). `rating-strip.ts` builds the posted body. The strip applies only to a First Premium rating that the group rule posts. A rating with no table left after the strip keeps its file, and the file holds each table. With no target names, the proposal strips a pending rating with the names of the bundle's own question set. The run posts a rating only when its strip at run time is the same as the strip in the proposal. Otherwise the rating goes in the rating files. In a later batch with no question set in the bundle, the proposal shows no strip. So a rating with a strip at run time goes in the rating files, also when its only change is `GetCover`. The wiring of the bundle names in `buildImportPlan` has no test of the whole path yet.
 
+#### Task 10e: A rating file holds a range in the value text
+
+**Description:** Task 8 refused a file for each rating with a range, because Core's CSV reader and writer hold only the value. But the value text of a range item holds the range, such as `1-999`. In the bundle of scheme 4047, each of the 180 range items has the value `<min>-<max>`, equal to its range. So the range rule stopped 24 ratings from going in the files, the main ratings included. See the spec, "Rating files".
+
+**Acceptance criteria:**
+- [ ] A rating gets a file when the value text of each range item is `<min>-<max>`, and the two numbers equal `rangeMin` and `rangeMax`.
+- [ ] A rating with a range that differs from its value text gets no file. The reason names the table, the row, the column, the value, and the range of the first such item.
+- [ ] The file writes the value text as it is in the bundle.
+- [ ] The routes, the counts, and the review text follow the new rule.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic uploads one file with a range on dev. The rating that SchemeServe saves has the same ranges.
+**Dependencies:** Task 10d.
+**Estimated scope:** S.
+
 ### Checkpoint: The First Premium post
 - [ ] Tests pass and the build is clean.
 - [ ] Nic moves a labs scheme. The First Premium ratings are live, and he uploads the other files.
