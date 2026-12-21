@@ -341,3 +341,16 @@ describe("buildImportPlan: the live ratings of the target", () => {
     expect(planned(existing([charge], TARGET_SCHEME), 6110)?.mapping).toMatchObject({ state: "mapped", strip: { tables: [{ table: 1, names: ["Town_Excess", "NoClaims"] }] } });
   });
 });
+
+// Slice 12 Task 10h: the proposal shows a warning for a number in a rating item that equals a source risk group id and
+// has no slot.
+describe("buildImportPlan: a risk group id with no slot", () => {
+  it("gives the warning on the mapped rating", () => {
+    const odd = recordOf(
+      rawRating(6111, 7, 0, "First Premium", { tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Town", "A", 0)], actions: [item("SetValue", "Zone", "Group 11", 1)] }] }] }),
+    );
+    const scheme = { ...TARGET_SCHEME, ratingNames: [...(TARGET_SCHEME.ratingNames ?? []), "Zone"] };
+    const rating = planned(planOf([odd], {}, () => [], scheme), 6111);
+    expect(rating?.mapping).toMatchObject({ state: "mapped", warnings: [RATING_IMPORT_TEXT.unmappedRiskGroupId(1, 1, 2, 11)] });
+  });
+});

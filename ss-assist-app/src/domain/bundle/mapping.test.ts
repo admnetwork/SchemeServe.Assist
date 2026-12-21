@@ -409,6 +409,47 @@ describe("bundleRecords", () => {
       "rule 42",
     ]);
   });
+
+  // Slice 12 Task 10h: a rating record of an earlier build has no slot for the forms RiskGroup_<id>,
+  // SetRiskGroupMinNet:<id>, and Basic_<id> inside a longer name. The load adds them, with the risk group ids of the
+  // references and of the slots of the bundle.
+  it("adds the risk group slots of the Task 10h forms to a rating record of an earlier build", () => {
+    const item = (name: string, parameter: string | null, value: string | null, columnIndex: number) => ({ name, parameter, value, columnIndex });
+    const earlier: BundleRecord = {
+      unit: { kind: "rating", sourceId: 6101 },
+      sourceIds: [
+        { path: "schemeId", idKind: "scheme", sourceId: 501 },
+        { path: "insurerId", idKind: "insurer", sourceId: 7 },
+      ],
+      body: {
+        schemeId: 501,
+        insurerId: 7,
+        riskGroupId: 0,
+        isMainRiskGroup: true,
+        recordType: "First Premium",
+        tables: [
+          {
+            runIndex: 0,
+            rows: [
+              {
+                conditions: [item("Formula", "[RiskGroup_11].Insurer.Name", "= 'Synth'", 0)],
+                actions: [item("SetRiskGroupMinNet", "11|OVERWRITE", "100", 1), item("SetCover", "Insurer", "[PreviousAnswer_Basic_11_Object.InsurerId]", 2), item("SetRiskGroupMinNet", "77", "1", 3)],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const manifest = manifestOf({ batches: [{ file: "ratings-1.json", kinds: ["ratings"], unitCount: 1, bytes: 1, sha256: "0", dependsOn: [] }] });
+    const bytes = new TextEncoder().encode(JSON.stringify({ bundleId: manifest.bundleId, file: "ratings-1.json", records: [earlier] }));
+    const [record] = bundleRecords({ get: (name) => (name === "ratings-1.json" ? bytes : undefined) }, manifest);
+    expect(record.sourceIds.filter((slot) => slot.idKind === "risk-group")).toEqual([
+      { path: "tables.0.rows.0.conditions.0.parameter", idKind: "risk-group", sourceId: 11, match: "RiskGroup_11", at: 1 },
+      { path: "tables.0.rows.0.actions.0.parameter", idKind: "risk-group", sourceId: 11, match: "11", at: 0 },
+      { path: "tables.0.rows.0.actions.1.value", idKind: "risk-group", sourceId: 11, match: "Basic_11", at: 16 },
+    ]);
+    expect(record.sourceIds.slice(0, 2)).toEqual(earlier.sourceIds);
+  });
 });
 
 describe("insurerFieldProblems", () => {

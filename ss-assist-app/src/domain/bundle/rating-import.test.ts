@@ -351,3 +351,22 @@ describe("mappedRating: the text of the name warnings", () => {
     expect(RATING_IMPORT_TEXT.missingQuestion("Total", setText)).not.toMatch(/after the import/);
   });
 });
+
+// Slice 12 Task 10h: a number in a rating item that equals a source risk group id but has no slot gives a warning, not a
+// block. Only a run of digits with no digit next to it counts.
+describe("mappedRating: the risk group ids with no slot", () => {
+  it("gives a warning for each such number, with its table, row, and column from 1", () => {
+    const raw = rawRating({
+      tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Years", "3", 0)], actions: [item("SetValue", "Total", "[Group9502] + 95021 + Basic_9501", 2)] }] }],
+    });
+    expect(warningsOf(raw, { sourceRiskGroupIds: RISK_GROUPS, targetNames: [...TARGET_NAMES, "Total"] })).toEqual([RATING_IMPORT_TEXT.unmappedRiskGroupId(1, 1, 3, 9502)]);
+    expect(RATING_IMPORT_TEXT.unmappedRiskGroupId(1, 1, 3, 9502)).toMatch(/^Table 1, row 1, column 3 /);
+  });
+
+  it("gives no such warning without the source risk group ids", () => {
+    const raw = rawRating({
+      tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Years", "3", 0)], actions: [item("SetValue", "Total", "9502", 2)] }] }],
+    });
+    expect(warningsOf(raw, { targetNames: [...TARGET_NAMES, "Total"] })).toEqual([]);
+  });
+});

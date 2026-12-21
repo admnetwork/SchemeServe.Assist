@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ratingRecord } from "./ratings";
+import { tokenSlots } from "./question-set";
+import { ratingRecord, refreshRatingSlots, unslottedRiskGroupIds } from "./ratings";
 import { slotProblems } from "./slots";
-import type { SourceIdSlot } from "./types";
+import type { BundleRecord, SourceIdSlot } from "./types";
 
 // The record of one rating in a bundle. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 1.
 // The rating is a synthetic read of GET /ratings/{id}, in the shape of RatingsApi/Models/Rating.cs:37-186. No value
@@ -184,5 +185,169 @@ describe("ratingRecord", () => {
     expect(ratingRecord(null, RISK_GROUPS, EXPORT_DATE)).toEqual({ ok: false, reason: "unreadable" });
     expect(ratingRecord(rawRating({ tables: "none" }), RISK_GROUPS, EXPORT_DATE)).toEqual({ ok: false, reason: "unreadable" });
     expect(ratingRecord(rawRating({ effectiveToDate: "soon" }), RISK_GROUPS, EXPORT_DATE)).toEqual({ ok: false, reason: "unreadable" });
+  });
+});
+
+// Slice 12 Task 10h: risk group ids in more forms in a rating. Synthetic ids and names only.
+function oneRow(conditions: Json[], actions: Json[]): Json {
+  return { tables: [{ runIndex: 0, rows: [{ conditions, actions }] }] };
+}
+
+const itemSlotsOf = (raw: Json) => okRecord(raw).record.sourceIds.filter((slot) => slot.path.startsWith("tables."));
+
+describe("ratingRecord: the risk group forms of Task 10h", () => {
+  it("gives a slot to RiskGroup_<id> in a name, a parameter, and a value, when the id is a risk group of the set", () => {
+    const raw = rawRating(
+      oneRow(
+        [item("Formula", "[RiskGroup_9501].Insurer.Name", "= 'Synth'", 0)],
+        [item("SetValue", "Total", "_RiskGroup_9502 + RiskGroup_9502", 1), item("RiskGroup_9501", "x", "1", 2)],
+      ),
+    );
+    expect(itemSlotsOf(raw)).toEqual([
+      { path: "tables.0.rows.0.conditions.0.parameter", idKind: "risk-group", sourceId: 9501, match: "RiskGroup_9501", at: 1 },
+      { path: "tables.0.rows.0.actions.0.value", idKind: "risk-group", sourceId: 9502, match: "RiskGroup_9502", at: 1 },
+      { path: "tables.0.rows.0.actions.0.value", idKind: "risk-group", sourceId: 9502, match: "RiskGroup_9502", at: 18 },
+      { path: "tables.0.rows.0.actions.1.name", idKind: "risk-group", sourceId: 9501, match: "RiskGroup_9501", at: 0 },
+    ]);
+    expect(slotProblems("ratings-1.json", [okRecord(raw).record])).toEqual([]);
+  });
+
+  it("gives no RiskGroup_ slot after a letter or a digit, to another case, to a longer number, or to an id that is not in the set", () => {
+    const raw = rawRating(
+      oneRow([item("Formula", "[XRiskGroup_9501] [2RiskGroup_9501] [riskgroup_9501] [RISKGROUP_9501] [RiskGroup_95011] [RiskGroup_77]", "1", 0)], []),
+    );
+    expect(itemSlotsOf(raw)).toEqual([]);
+  });
+
+  it("keeps RISKGROUP_ID_<id> as one token slot", () => {
+    const raw = rawRating(oneRow([], [item("SetValue", "Total", "RISKGROUP_ID_9502_Net", 0)]));
+    expect(itemSlotsOf(raw)).toEqual([{ path: "tables.0.rows.0.actions.0.value", idKind: "risk-group", sourceId: 9502, match: "RISKGROUP_ID_9502", at: 0 }]);
+  });
+
+  it("gives a slot to the parameter of SetRiskGroupMinNet: <id>, and <id>|<text>", () => {
+    const raw = rawRating(
+      oneRow(
+        [],
+        [
+          item("SetRiskGroupMinNet", "9501", "100", 0),
+          item("SetRiskGroupMinNet", "9502|OVERWRITE", "50", 1),
+          item(" SetRiskGroupMinNet ", "9501", "25", 2),
+        ],
+      ),
+    );
+    expect(itemSlotsOf(raw)).toEqual([
+      { path: "tables.0.rows.0.actions.0.parameter", idKind: "risk-group", sourceId: 9501, match: "9501", at: 0 },
+      { path: "tables.0.rows.0.actions.1.parameter", idKind: "risk-group", sourceId: 9502, match: "9502", at: 0 },
+      { path: "tables.0.rows.0.actions.2.parameter", idKind: "risk-group", sourceId: 9501, match: "9501", at: 0 },
+    ]);
+  });
+
+  it("gives no slot to the parameter of SetRiskGroupMinNet with an id that is not in the set, or of another action", () => {
+    const raw = rawRating(
+      oneRow(
+        [],
+        [
+          item("SetRiskGroupMinNet", "77", "100", 0),
+          item("SetRiskGroupMinNet", "x9501", "100", 1),
+          item("SetMinNet", "9501", "100", 2),
+          item("setriskgroupminnet", "9501", "100", 3),
+          item("SetRiskGroupMinNet", null, "9501", 4),
+        ],
+      ),
+    );
+    expect(itemSlotsOf(raw)).toEqual([]);
+  });
+
+  it("gives a slot to a rate or commission name inside a longer name", () => {
+    const raw = rawRating(
+      oneRow(
+        [],
+        [
+          item("SetCover", "Insurer", "[PreviousAnswer_Basic_9501_Object.InsurerId]", 0),
+          item("SetValue", "Total", "PreviousAnswer_Net_9502_Object + PreviousAnswer_Commission_9501_Rate + Old_CommissionFromInsurer_9502", 1),
+        ],
+      ),
+    );
+    expect(itemSlotsOf(raw)).toEqual([
+      { path: "tables.0.rows.0.actions.0.value", idKind: "risk-group", sourceId: 9501, match: "Basic_9501", at: 16 },
+      { path: "tables.0.rows.0.actions.1.value", idKind: "risk-group", sourceId: 9502, match: "Net_9502", at: 15 },
+      { path: "tables.0.rows.0.actions.1.value", idKind: "risk-group", sourceId: 9501, match: "Commission_9501", at: 48 },
+      { path: "tables.0.rows.0.actions.1.value", idKind: "risk-group", sourceId: 9502, match: "CommissionFromInsurer_9502", at: 75 },
+    ]);
+  });
+
+  it("gives no slot to a rate name after a letter or a digit, before a digit or a letter, or with an id that is not in the set", () => {
+    const raw = rawRating(oneRow([], [item("SetValue", "Total", "TotalCommission_9501 + A_Basic_95012 + X_Net_77_Y + PreviousAnswer_Basic_9501x", 0)]));
+    expect(itemSlotsOf(raw)).toEqual([]);
+  });
+
+  it("gives one slot to a commission name that stands alone", () => {
+    const raw = rawRating(oneRow([], [item("SetValue", "Total", "Commission_9501 + CommissionFromInsurer_9502_Rate", 0)]));
+    expect(itemSlotsOf(raw)).toEqual([
+      { path: "tables.0.rows.0.actions.0.value", idKind: "risk-group", sourceId: 9501, match: "Commission_9501", at: 0 },
+      { path: "tables.0.rows.0.actions.0.value", idKind: "risk-group", sourceId: 9502, match: "CommissionFromInsurer_9502", at: 18 },
+    ]);
+    expect(slotProblems("ratings-1.json", [okRecord(raw).record])).toEqual([]);
+  });
+
+  it("keeps the question set rule: a commission name must stand alone there", () => {
+    expect(tokenSlots("p", "PreviousAnswer_Commission_9501_Object", RISK_GROUPS)).toEqual([]);
+  });
+});
+
+// A record as an earlier build made it: the slots of the forms of Task 10h are not there.
+function earlierRecord(raw: Json): BundleRecord {
+  const { record } = okRecord(raw);
+  const newer = (slot: SourceIdSlot) => slot.path.startsWith("tables.") && (slot.match?.startsWith("RiskGroup_") || /^[0-9]+$/.test(slot.match ?? "") || slot.at !== 0);
+  return { ...record, sourceIds: record.sourceIds.filter((slot) => !(newer(slot) && slot.idKind === "risk-group")) };
+}
+
+describe("refreshRatingSlots", () => {
+  const raw = rawRating(
+    oneRow(
+      [item("Formula", "[RiskGroup_9501].Insurer.Name", "= 'Synth'", 0)],
+      [item("SetRiskGroupMinNet", "9502|OVERWRITE", "50", 1), item("SetRate", "Basic_9501", "1.5", 2)],
+    ),
+  );
+
+  it("adds the slots of the new forms to a rating record of an earlier build, and keeps each other slot", () => {
+    const earlier = earlierRecord(raw);
+    expect(earlier.sourceIds.some((slot) => slot.match === "RiskGroup_9501")).toBe(false);
+    const refreshed = refreshRatingSlots(earlier, RISK_GROUPS);
+    expect(refreshed.sourceIds).toEqual(okRecord(raw).record.sourceIds);
+    expect(refreshed.body).toEqual(earlier.body);
+  });
+
+  it("gives the same record for a record of this build, and does not change another unit kind", () => {
+    const { record } = okRecord(raw);
+    expect(refreshRatingSlots(record, RISK_GROUPS).sourceIds).toEqual(record.sourceIds);
+    const rule: BundleRecord = { unit: { kind: "rule", sourceId: 1 }, sourceIds: [], body: { name: "RiskGroup_9501" } };
+    expect(refreshRatingSlots(rule, RISK_GROUPS)).toBe(rule);
+  });
+});
+
+describe("unslottedRiskGroupIds", () => {
+  it("gives each number in an item that is a source risk group id and has no slot, with its table, row, and column from 1", () => {
+    const raw = rawRating({
+      tables: [
+        { runIndex: 0, rows: [{ conditions: [item("Answer", "Years", "3", 0)], actions: [item("SetRate", "Basic_9501", "1.5", 1)] }] },
+        {
+          runIndex: 1,
+          rows: [
+            { conditions: [], actions: [item("SetValue", "Total", "1", 0)] },
+            { conditions: [item("Answer", "Zone", "A", 0)], actions: [item("SetValue", "Old 9502", "[Group9501] + 95012 + 19502 + 77", 4)] },
+          ],
+        },
+      ],
+    });
+    expect(unslottedRiskGroupIds(okRecord(raw).record, RISK_GROUPS)).toEqual([
+      { table: 2, row: 2, column: 5, sourceId: 9502 },
+      { table: 2, row: 2, column: 5, sourceId: 9501 },
+    ]);
+  });
+
+  it("gives none when each such number has a slot", () => {
+    const raw = rawRating(oneRow([item("Answer", "Years", "3", 0)], [item("SetRate", "Basic_9501", "1.5", 1), item("SetRiskGroupMinNet", "9502|OVERWRITE", "1", 2)]));
+    expect(unslottedRiskGroupIds(okRecord(raw).record, RISK_GROUPS)).toEqual([]);
   });
 });
