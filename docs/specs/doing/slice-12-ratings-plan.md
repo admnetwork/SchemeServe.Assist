@@ -323,6 +323,8 @@ Status: built (2026-12-21), and waits for Nic's check on dev. A table with a nam
 **Dependencies:** Task 10f.
 **Estimated scope:** S.
 
+Status: done (2026-12-21). Before the step trusts an id of the import map, it reads the live ratings. A stale id can match the newest live First Premium rating of the group, with the same content. Then the map gets the new id. Otherwise the rating goes back to the post rule. The final check uses any live rating of the group with the same content.
+
 #### Task 10h: Risk group ids in more forms in a rating
 
 **Description:** A rating file of scheme 4047 on dev still named labs risk group ids (2026-12-21). The bundle has 213 items in 4 forms that the export did not map:
@@ -342,6 +344,8 @@ Status: built (2026-12-21), and waits for Nic's check on dev. A table with a nam
 **Verification:** `pnpm test`, `pnpm build`. Manual check: Nic starts a new import map and imports the ratings of scheme 4047 into scheme 88393 on dev. The posted ratings and the rating files name the dev risk group ids.
 **Dependencies:** Task 10f.
 **Estimated scope:** M.
+
+Status: done (2026-12-21). `bundleRecords` adds the new slots when Assist loads a bundle. So a bundle from an earlier build needs no new export when it holds its question set. On the bundle of scheme 4047, the load adds 213 slots and leaves no coverage warning. A rate name inside a longer name maps when `_` comes before or after it. A question name such as `Basic_2020_Rate` can then map by mistake when 2020 is a source risk group id. The name check or the strip then shows it in the proposal.
 
 ### Checkpoint: The First Premium post
 - [ ] Tests pass and the build is clean.
