@@ -466,7 +466,7 @@ A name with no match, or with more than one match, goes in `unmoved` with the re
 
 #### Task 18: Add pages to an existing scheme
 
-Status: built on branch `feat/slice-10-t18-add-pages`, commits 9f825994 (failing tests) and 3a382123 (feature). Not merged. Nic must check these by hand:
+Status: built on branch `feat/slice-10-t18-add-pages`, commits 9f825994 (failing tests) and 3a382123 (feature). Review fixes: d21ee3a6 (failing tests) and 949edcc9 (fix). Not merged. Nic must check these by hand:
 
 - Import the bundle of his scheme into the existing dev scheme, with the dummy lookups. The proposal must show one step "Add 2 pages to the question set of scheme N", then Publish. Turn Publish on.
 - After the run, the 2 missing pages must be on the target, and the other pages must not change.
@@ -479,7 +479,9 @@ Known limits:
 - A rule that tests a question of a new page runs after Publish only when Publish is on. When Publish is off, the rule runs after the save, and it tests a page that is not live.
 - A page names a risk group by name. Assist checks the name against the risk groups of the saved set of the target. It does not map a renamed risk group.
 - An empty list of risk groups in the saved read always blocks. Core refuses a set without Main, so an empty list means that the user cannot read them.
-- No test covers a rating that names a renamed question. The rename goes to the rating plan through the same question map as a rule.
+- When someone else edits a page that Assist saved, between the save and Publish, Publish releases that edit too. The check before Publish compares only the pages that are not from this import (review O4).
+- A page that does not run does not count as added. Its names, its new names, and its step order do not apply. A rule that tests one of its questions gets the left-out-page warning.
+- When the import map names a page as added, and the saved set does not have it, Assist adds the page again. The step says so.
 
 **Description:** Nic imported a scheme into a new scheme. The import left out 2 pages, because old questions named lookups that the source scheme did not have. He then imported the bundle again into the existing scheme, with dummy lookups. The plan left out every page, because an import into an existing scheme does not change its question set (Task 4, `import-plan.ts:671`). Nic decided on 2026-12-21 that an import into an existing scheme can add the pages that the target does not have. See the spec, "Add pages to an existing scheme".
 
