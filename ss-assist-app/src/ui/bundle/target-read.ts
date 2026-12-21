@@ -24,7 +24,7 @@ import { failureReason } from "../text";
 // "The target". Each read is a GET through the client that the caller gives, in practice the paced read queue
 // (retry.ts). The parse of each read is in target-scheme.ts. One part that Assist cannot read fails the whole read, so
 // that no check runs on a part of the scheme. The result holds ids, names, and rule and endorsement records of the
-// target scheme. It stays in React state and never goes to browser storage.
+// target scheme, and its two question sets (slice 10 Task 18). It stays in React state and never goes to browser storage.
 
 export type TargetReadResult = { ok: true; target: TargetScheme } | { ok: false; gone: boolean; reason: string };
 
@@ -49,17 +49,18 @@ function failed(id: number, part: string, result: Failure | undefined): TargetRe
 // The form names of one question set. Null when Core answers 404: the scheme has no such set
 // (QuestionSetsApi/Controllers/QuestionSetsController.cs:39-54). Slice 12 Task 6: `ratingNames` holds the names that a
 // rating post accepts in the set (ratingNamesOf). The post checks them against the saved set.
-type SetNames = { ok: true; names: string[] | null; ratingNames: string[] | null };
+// Slice 10 Task 18: `data` holds the set as Core gave it, or null.
+type SetNames = { ok: true; names: string[] | null; ratingNames: string[] | null; data: unknown };
 
 async function namesOf(reads: ApiClient, schemeId: number, version: "published" | "saved"): Promise<SetNames | TargetReadResult> {
   const part = `the ${version} question set`;
   const read = await getQuestionSet(reads, schemeId, version);
   if (!read.ok) {
-    if (read.kind === "http" && read.status === 404) return { ok: true, names: null, ratingNames: null };
+    if (read.kind === "http" && read.status === 404) return { ok: true, names: null, ratingNames: null, data: null };
     return failed(schemeId, part, read);
   }
   const names = setNamesOf(read.data);
-  return names ? { ok: true, ...names } : failed(schemeId, part, undefined);
+  return names ? { ok: true, names: names.names, ratingNames: names.ratingNames, data: read.data } : failed(schemeId, part, undefined);
 }
 
 // Slice 12 Task 6: the live ratings of the scheme, with the list read and a read of each rating, as the export reads
@@ -182,6 +183,7 @@ export async function readTargetScheme(reads: ApiClient, schemeId: number, accou
       endorsements,
       templates: targetTemplatesOf(templateList.data.items),
       ratings,
+      sets: { saved: saved.data, published: published.data },
     },
   };
 }

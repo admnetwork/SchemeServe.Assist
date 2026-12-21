@@ -54,6 +54,9 @@ export type ImportMap = {
   batches?: DoneBatch[];
   total?: number;
   questionNames?: SavedQuestionName[];
+  // Slice 10 Task 18: the new name of each question of an added page whose name the target set has, with the target
+  // scheme. Optional for the same reason (add-pages.ts).
+  pageRenames?: SavedQuestionName[];
   // Slice 12 Task 10: optional for the same reason.
   postedRatings?: PostedRating[];
 };
@@ -157,6 +160,9 @@ export function mergeImportMaps(stored: ImportMap, loaded: ImportMap): ImportMap
   // Slice 10 Task 16: the stored choice of a question name stays. The person can change it in the review.
   const added = (loaded.questionNames ?? []).filter((item) => !(map.questionNames ?? []).some(({ schemeId, name }) => schemeId === item.schemeId && name === item.name));
   if (added.length > 0) map = { ...map, questionNames: [...(map.questionNames ?? []), ...added] };
+  // Slice 10 Task 18: the stored new name of a question stays too.
+  const renames = (loaded.pageRenames ?? []).filter((item) => !(map.pageRenames ?? []).some(({ schemeId, name }) => schemeId === item.schemeId && name === item.name));
+  if (renames.length > 0) map = { ...map, pageRenames: [...(map.pageRenames ?? []), ...renames] };
   return map;
 }
 
@@ -276,13 +282,15 @@ export function parseImportMap(text: string): ImportMap | undefined {
   } catch {
     return undefined;
   }
-  if (!isObject(value) || !hasOnly(value, ["format", "bundleId", "environment", "entries"], ["batches", "total", "questionNames", "postedRatings"])) return undefined;
+  if (!isObject(value) || !hasOnly(value, ["format", "bundleId", "environment", "entries"], ["batches", "total", "questionNames", "pageRenames", "postedRatings"])) return undefined;
   const { format, bundleId, environment, entries, total } = value;
   if (total !== undefined && !(typeof total === "number" && Number.isInteger(total) && total >= 1 && total <= MAX_ID)) return undefined;
   const batches = value.batches === undefined ? undefined : toBatches(value.batches);
   if (value.batches !== undefined && !batches) return undefined;
   const questionNames = value.questionNames === undefined ? undefined : toQuestionNames(value.questionNames);
   if (value.questionNames !== undefined && !questionNames) return undefined;
+  const pageRenames = value.pageRenames === undefined ? undefined : toQuestionNames(value.pageRenames);
+  if (value.pageRenames !== undefined && !pageRenames) return undefined;
   const postedRatings = value.postedRatings === undefined ? undefined : toPostedRatings(value.postedRatings);
   if (value.postedRatings !== undefined && !postedRatings) return undefined;
   if (!isObject(format) || format.name !== IMPORT_MAP_FORMAT.name || format.version !== IMPORT_MAP_FORMAT.version) return undefined;
@@ -295,7 +303,7 @@ export function parseImportMap(text: string): ImportMap | undefined {
     keys.add(entry.key);
     list.push(entry);
   }
-  return { format: IMPORT_MAP_FORMAT, bundleId, environment, entries: list, ...(batches ? { batches } : {}), ...(total !== undefined ? { total } : {}), ...(questionNames ? { questionNames } : {}), ...(postedRatings ? { postedRatings } : {}) };
+  return { format: IMPORT_MAP_FORMAT, bundleId, environment, entries: list, ...(batches ? { batches } : {}), ...(total !== undefined ? { total } : {}), ...(questionNames ? { questionNames } : {}), ...(pageRenames ? { pageRenames } : {}), ...(postedRatings ? { postedRatings } : {}) };
 }
 
 // An import of the open scheme that did not finish (slice 2a Task 16): its bundle, its done batches, and its total.

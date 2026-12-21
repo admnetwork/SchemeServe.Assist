@@ -64,6 +64,10 @@ export type TargetScheme = {
   templates: TargetTemplate[];
   // Slice 12 Task 6: the live ratings of the scheme.
   ratings: TargetRatingsRead;
+  // Slice 10 Task 18: the saved and the published set as Core gave them, null when the scheme has no such set. The import
+  // adds pages to the saved set (add-pages.ts). Optional, so that a read without them keeps the behaviour of Task 4: no
+  // page is added. The sets are scheme configuration. They stay in React state and never go to browser storage.
+  sets?: { saved: unknown; published: unknown };
 };
 
 // Fixed text from code. No text comes from a record or a model.

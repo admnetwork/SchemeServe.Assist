@@ -6,7 +6,7 @@ import { TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { ADD_PAGES_TEXT, addedPageKey, publishedPageKey, savedPageRenames } from "../../domain/bundle/add-pages";
-import { importProposal, type ImportEdits } from "../../domain/bundle/import-plan";
+import { importProposal, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
 import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
 import { mappingKey } from "../../domain/bundle/mapping";
 import { runSteps } from "../useConfirm";
@@ -56,9 +56,10 @@ function fakeCore(saved: Json = structuredClone(SAVED_SET), published: Json = st
 
 const RENAMED: Partial<ImportEdits> = { pageRenames: { Limit: "LimitNew" }, questionNamesScheme: TARGET_SCHEME_ID, publish: true, onlyLoaded: true };
 
-async function run(core: ReturnType<typeof fakeCore>, edits: Partial<ImportEdits> = RENAMED, map: ImportMap = emptyImportMap(ADD_MANIFEST.bundleId, "dev")) {
-  const plan = addPlan({ edits, map });
-  if (!plan.ready) throw new Error(`the plan is not ready: ${JSON.stringify(plan.blocked)}`);
+// `given` runs a plan that an earlier call built, as a Confirm again in the same session does.
+async function run(core: ReturnType<typeof fakeCore>, edits: Partial<ImportEdits> = RENAMED, map: ImportMap = emptyImportMap(ADD_MANIFEST.bundleId, "dev"), given?: ImportPlan) {
+  const plan = given ?? addPlan({ edits, map });
+  if (!plan.ready) throw new Error(`the plan is not ready: ${JSON.stringify(plan.issues)}`);
   const proposal = importProposal(plan, { manifest: ADD_MANIFEST, accountId: 4471, sources: [], notRead: [] });
   let saved = map;
   const built = importRuns({
@@ -149,7 +150,7 @@ describe("importRuns: add pages to an existing scheme", () => {
   it("does not save again in a run after the save, and checks the pages that the map records", async () => {
     const core = fakeCore();
     const first = await run(core, { ...RENAMED, publish: false });
-    const again = await run(core, { ...RENAMED, publish: false }, first.map);
+    const again = await run(core, { ...RENAMED, publish: false }, first.map, first.plan);
     expect(again.result.steps[0].state).toBe("done");
     expect(saves(core)).toHaveLength(1);
   });

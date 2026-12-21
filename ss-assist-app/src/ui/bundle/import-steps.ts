@@ -26,6 +26,8 @@ import { isSchemeField, isSchemeSetting } from "../../domain/bundle/scheme-recor
 import { ratingRoute } from "../../domain/bundle/rating-plan";
 import { TARGET_TEXT, withExistingTarget } from "../../domain/bundle/target-scheme";
 import { runEndorsementUpdates } from "./endorsement-update-step";
+import { runAddPages, runAddPagesPublish, type AddPagesRun } from "./add-pages-step";
+import { withSavedPageRenames } from "../../domain/bundle/add-pages";
 import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "../../domain/bundle/template-type";
 import { bundleRiskGroupIds, mapTemplateFile, templateIdNotes } from "../../domain/bundle/template-ids";
@@ -466,6 +468,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // Slice 10 Task 16: in existing mode the question-name choices of the plan join the map before step 1, for the target
   // scheme. A changed choice replaces the saved one, and a name set to "Not mapped" loses its saved choice.
   if (plan.later?.existing && plan.questions) prepared = withSavedQuestionNames(prepared, plan.later.schemeId, plan.questions.rows, plan.questions.cleared);
+  // Slice 10 Task 18: the new names of the questions of added pages join the map too, for the target scheme.
+  if (plan.later?.existing && plan.addedPages) prepared = withSavedPageRenames(prepared, plan.addedPages.schemeId, plan.addedPages.renames);
   let preparedSaved = prepared === input.map;
   let map = prepared;
 
@@ -1254,10 +1258,34 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // so that a second run reads and checks the saved set, and does not save again. A set that names a risk group by id
   // in text saves in two passes, with a first Publish between them (firstPass). The second save is checked like a
   // single save, and the publish step publishes again.
+  // Slice 10 Task 18: the pages that an import into an existing scheme adds, and their Publish (add-pages-step.ts).
+  const addPagesRun = (step: ImportStep, tally: Tally): AddPagesRun => ({
+    plan,
+    records,
+    leftOut,
+    reads,
+    map: () => map,
+    keep,
+    resolve: () => pickResolver(map, review.mappings),
+    sendSave: (schemeId, built) => sendSave(tally, schemeId, built),
+    publish: async (schemeId) => {
+      const published = await write(() => publishQuestionSet(writes, schemeId));
+      if (!published.ok) return { stop: notSent(published.kind) ? { state: "failed", reason: STEP_TEXT.publishNotSent } : { state: "outcome unknown", reason: STEP_TEXT.publishUnknown } };
+      const id = isObject(published.data) ? published.data.questionSetId : undefined;
+      return typeof id === "number" && Number.isSafeInteger(id) && id >= 1 ? { id } : { stop: { state: "outcome unknown", reason: STEP_TEXT.noPublishedId } };
+    },
+    row: (field, intended, readBack, matches) => tally.row(field, intended, readBack, matches),
+    kept: (text) => tally.kept.push(text),
+    exists: (text) => tally.exists.push(text),
+    blockedText: (blocked) => STEP_TEXT.setBlocked(blocked),
+    progress: (done, total) => progress(step, done, total),
+  });
+
   const questionSetStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     const tally = new Tally();
     if (only) return { state: "done", message: STEP_TEXT.onlyOther };
+    if (plan.later?.existing) return tally.outcome(await runAddPages(addPagesRun(step, tally)));
     const { settings, pages } = setRecords(step);
     if (!settings) return tally.outcome({ state: "failed", reason: "The step has no question-set settings, so Assist did not save the question set." });
     const scheme = entryOf(map, schemeKey);
@@ -1329,6 +1357,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     save();
     const tally = new Tally();
     if (only) return { state: "done", message: STEP_TEXT.onlyOther };
+    if (plan.later?.existing) return tally.outcome(await runAddPagesPublish(addPagesRun(step, tally)));
     if (plan.later && !plan.steps.some(({ kind }) => kind === "question-set")) return laterPublishStep(step, tally);
     const draft = plan.steps.find((item) => item.kind === "question-set" && item.included);
     const { settings, pages } = draft ? setRecords(draft) : { settings: undefined, pages: [] };

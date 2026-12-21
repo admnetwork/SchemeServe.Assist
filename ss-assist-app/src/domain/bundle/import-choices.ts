@@ -103,7 +103,7 @@ const isRuleChoice = (value: unknown): value is RuleChoice => value === "add" ||
 const isPriority = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && Math.abs(value) <= MAX_ID;
 
 const EDIT_KEYS = ["removedInsurers", "addedInsurers", "leftOutSteps", "leftOutUnits", "publish"] as const;
-const EDIT_OPTIONAL = ["schemeName", "templateTypes", "ruleChoices", "rulePriorities", "questionNames", "questionNamesScheme", "endorsementUpdates", "keptRatings", "indexStrips"] as const;
+const EDIT_OPTIONAL = ["schemeName", "templateTypes", "ruleChoices", "rulePriorities", "questionNames", "questionNamesScheme", "pageRenames", "endorsementUpdates", "keptRatings", "indexStrips"] as const;
 
 // The edits as the format holds them. onlyLoaded and withoutSettings are not kept: the panel sets both from its own
 // state at each build of the plan.
@@ -144,6 +144,11 @@ function toEdits(value: unknown): ImportEdits | undefined {
     const record = toRecord(value.questionNames, isText);
     if (!record) return undefined;
     edits.questionNames = record;
+  }
+  if (value.pageRenames !== undefined) {
+    const record = toRecord(value.pageRenames, isText);
+    if (!record) return undefined;
+    edits.pageRenames = record;
   }
   if (value.questionNamesScheme !== undefined) {
     if (!isId(value.questionNamesScheme) || value.questionNamesScheme < 1) return undefined;
@@ -281,16 +286,17 @@ export function fitImportChoices(kept: KeptChoices, mappings: readonly Mapping[]
   return { choices, edits: edits.questionNamesScheme === undefined ? withoutQuestionNames(edits) : edits };
 }
 
+// Slice 10 Task 18: the new names of the questions of added pages are for one target scheme too.
 function withoutQuestionNames(edits: ImportEdits): ImportEdits {
-  if (edits.questionNames === undefined && edits.questionNamesScheme === undefined) return edits;
-  const { questionNames: _names, questionNamesScheme: _scheme, ...rest } = edits;
+  if (edits.questionNames === undefined && edits.questionNamesScheme === undefined && edits.pageRenames === undefined) return edits;
+  const { questionNames: _names, questionNamesScheme: _scheme, pageRenames: _renames, ...rest } = edits;
   return rest;
 }
 
 // Review N1: the edits without the question names when they are of another target scheme than the one that Assist
 // read. The same edits when they fit.
 export function questionNamesFit(edits: ImportEdits, schemeId: number): ImportEdits {
-  return edits.questionNames !== undefined && edits.questionNamesScheme !== schemeId ? withoutQuestionNames(edits) : edits;
+  return (edits.questionNames !== undefined || edits.pageRenames !== undefined) && edits.questionNamesScheme !== schemeId ? withoutQuestionNames(edits) : edits;
 }
 
 // True when the run ended the import: no step failed, is held, or has an unknown outcome, and the import map has every

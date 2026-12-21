@@ -1,6 +1,7 @@
 import type { CheckResult, Finding } from "../checks/types";
 import { ENVIRONMENTS, type EnvironmentName } from "../environments";
 import type { Destination, Issue, Proposal, RecordValues, Source, Step } from "../proposal";
+import { ADD_PAGES_TEXT, addedPageKey, pageIdOfRecord, pageTriggerRecords, planAddedPages, publishedPageKey, savedPageRenames, type QuestionClash } from "./add-pages";
 import { endorsementLabel } from "./endorsement-label";
 import { endorsementCreateOpen } from "./endorsement-create-check";
 import { endorsementMatchesOf, endorsementOpenOf, importMapTarget, withEndorsementMatches, type EndorsementMatch } from "./endorsement-update";
@@ -42,6 +43,8 @@ import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type Sc
 // the plan is a later batch: it adds to that scheme and has no insurer or scheme step.
 // Slice 10 Task 4: an import into an existing scheme is a mode of the later batch (target-scheme.ts). It has no scheme,
 // question-set, or Publish step. Each question-set and page unit is left out with the reason.
+// Slice 10 Task 18 (Nic, 2026-12-21): in that mode, each page that the saved set of the target does not have is added.
+// One step saves them all, and Publish follows. The pure part is in add-pages.ts.
 
 export type ImportEdits = {
   // Undefined keeps the name of the source scheme.
@@ -71,6 +74,9 @@ export type ImportEdits = {
   // Slice 10 Task 5: the person's map of a question name that the published set of the existing target does not have,
   // to a question of that set (question-map.ts).
   questionNames?: Readonly<Record<string, string>>;
+  // Slice 10 Task 18: the new name of each question of an added page whose name the target set has, by the bundle name
+  // of the question (add-pages.ts). questionNamesScheme holds its target scheme too.
+  pageRenames?: Readonly<Record<string, string>>;
   // Slice 2a Task 13, review N1: the target scheme of the question names. Browser storage keeps the names with it, and
   // drops them when the target scheme changes. The plan does not read it.
   questionNamesScheme?: number;
@@ -201,6 +207,24 @@ export type ImportPlan = {
   // Slice 12 Task 5: each kept rating, with its targets, its group, and its mapping (rating-plan.ts). Absent when the
   // loaded batches hold no rating.
   ratings?: PlannedRating[];
+  // Slice 10 Task 18, existing mode only: the pages that the import adds to the target. `basis` is the saved set of the
+  // target that the proposal read. The step saves only when the saved set still equals it. `pending` holds the pages that
+  // an earlier run saved and did not publish. `renames` holds the valid new names, by bundle question name, and
+  // `renameTargets` adds each derived name.
+  addedPages?: AddedPages;
+};
+
+export type AddedPage = { key: string; sourceId: SourceId; label: string };
+
+export type AddedPages = {
+  schemeId: number;
+  basis: unknown;
+  pages: AddedPage[];
+  pending: AddedPage[];
+  clashes: QuestionClash[];
+  renames: Record<string, string>;
+  renameTargets: Record<string, string>;
+  triggers: number;
 };
 
 export type TemplateTypeOffer = { key: string; name: string; from: string; to: string; set: boolean };
@@ -273,6 +297,9 @@ export const PLAN_TEXT = {
   shared: (environment: string) =>
     `Shared on the source. Import creates the new scheme as not shared, because a shared scheme shows in the shared schemes list of every account on ${environment}. Tick Shared scheme on ${environment} by hand if this copy must be shared.`,
   existingSet: "Import into an existing scheme does not change its question set.",
+  // Slice 10 Task 18.
+  pageAdded: "An earlier run of this import added this page to the target.",
+  pagesNotLive: "Publish is off. Import saves the new pages and does not publish them. The new pages are saved and not live.",
   schemeCounts: (fields: number, settings: number) => `${plural(fields, "field", "fields")} and ${plural(settings, "setting", "settings")} from the source.`,
 } as const;
 
@@ -407,6 +434,25 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
 
   // The units of the bundle and what each needs.
   const questionSetUnit = records.find(({ unit }) => unit.kind === "question-set");
+  // Slice 10 Task 18: in existing mode, the pages that the saved set of the target does not have (add-pages.ts). Without
+  // the sets of the target read, no page is added, as in Task 4.
+  const pageRecords = records.filter(({ unit }) => unit.kind === "page");
+  const pageKeysInMap = (keyOf: (sourceId: SourceId) => string) => new Set(pageRecords.filter((record) => inMap(keyOf(record.unit.sourceId)) !== undefined).map((record) => planUnitKey(record.unit)));
+  const addPlan =
+    existing?.read && targetScheme?.sets
+      ? planAddedPages({
+          schemeId: existing.schemeId,
+          pages: pageRecords.map((record) => ({ key: planUnitKey(record.unit), record })),
+          settings: questionSetUnit,
+          saved: targetScheme.sets.saved,
+          published: targetScheme.sets.published,
+          leftOut: new Set(edits.leftOutUnits),
+          added: pageKeysInMap(addedPageKey),
+          publishedByMap: pageKeysInMap(publishedPageKey),
+          renames: { ...savedPageRenames(ownMap, existing.schemeId), ...edits.pageRenames },
+        })
+      : undefined;
+  const newPages = new Set(addPlan?.newPages ?? []);
   const schemeKey = mappingKey("scheme", sourceSchemeId(manifest));
   for (const record of records) {
     const key = planUnitKey(record.unit);
@@ -415,8 +461,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       unit = { key, label: unitLabel(record), kind: record.unit.kind, needs: [], units: [], insurers: [], otherInsurers: [], steps: [] };
       if (record.unit.kind === "lookup") unit.own = mappingKey("lookup", record.unit.sourceId);
       if (SCHEME_UNITS.has(record.unit.kind)) unit.needs.push(schemeKey);
-      // In existing mode a rule tests the question set of the target, so it does not need the question-set unit.
-      if (questionSetUnit && (record.unit.kind === "page" || (record.unit.kind === "rule" && !existing))) unit.units.push(planUnitKey(questionSetUnit.unit));
+      // In existing mode a rule tests the question set of the target, so it does not need the question-set unit. An added
+      // page does not need it either: the save body is the saved set of the target (slice 10 Task 18).
+      if (questionSetUnit && !existing && (record.unit.kind === "page" || record.unit.kind === "rule")) unit.units.push(planUnitKey(questionSetUnit.unit));
       units.set(key, unit);
     }
     const need = (mapping: string) => {
@@ -460,6 +507,16 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           if (named && (held.length === 0 || named.state !== "broken")) need(named.key);
         }
       }
+    }
+  }
+
+  // Slice 10 Task 18: an added page needs each id of its page triggers, which the question-set unit holds.
+  for (const trigger of addPlan ? pageTriggerRecords(questionSetUnit, new Set(pageRecords.filter((record) => newPages.has(planUnitKey(record.unit))).map(pageIdOfRecord))) : []) {
+    const unit = units.get(planUnitKey({ kind: "page", sourceId: String((trigger.body as Record<string, unknown>).pageName) }));
+    for (const slot of trigger.sourceIds) {
+      if ((CORE_SET_IDS.has(slot.idKind) && slot.idKind !== "risk-group") || !REFERENCE_KIND_SET.has(slot.idKind)) continue;
+      const mapping = mappingKey(slot.idKind, slot.sourceId);
+      if (unit && !unit.needs.includes(mapping)) unit.needs.push(mapping);
     }
   }
 
@@ -565,8 +622,14 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     ["ratings", ["rating"]],
   ];
   for (const [kind, unitKinds] of stepKinds) {
-    // An import into an existing scheme has no question-set step and no Publish (slice 10 Task 4).
-    if (existing && kind === "question-set") continue;
+    // An import into an existing scheme has no question-set step and no Publish (slice 10 Task 4). Slice 10 Task 18: one
+    // step adds the new pages, and Publish follows. Publish also follows the pages that an earlier run saved.
+    if (existing && kind === "question-set") {
+      const pages = (addPlan?.newPages ?? []).filter((key) => units.has(key));
+      if (pages.length > 0) drafts.push({ key: "add-pages", kind: "question-set", batch: null, units: pages });
+      if (pages.length > 0 || (addPlan?.pending.length ?? 0) > 0) drafts.push({ key: "publish", kind: "publish", batch: null, units: [] });
+      continue;
+    }
     for (const batch of manifest.batches) {
       let list = batchUnits(batch.file, unitKinds);
       if (kind === "lookups") {
@@ -642,7 +705,11 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   // Slice 10 Task 5: the usable map of the question names. The rule match and the rules step rewrite these names.
   // Slice 10 Task 16: the choices that the import map saved for this scheme apply, unless the person changed them.
   const earlierQuestions = existing?.read ? savedQuestionNames(ownMap, existing.schemeId) : {};
-  const questionTargets = existing?.read && targetScheme ? questionTargetsOf(chosenQuestionNames(edits.questionNames, earlierQuestions), targetScheme.published) : {};
+  const chosenTargets = existing?.read && targetScheme ? questionTargetsOf(chosenQuestionNames(edits.questionNames, earlierQuestions), targetScheme.published) : {};
+  // Slice 10 Task 18: a rule or a rating of the import that names a renamed question of an added page gets the new name.
+  // The names of the added pages count as names of the target set, so that a rule needs no question-name choice for them.
+  const questionTargets: Record<string, string> = addPlan ? { ...chosenTargets, ...addPlan.renameTargets } : chosenTargets;
+  const withAdded = (names: readonly string[] | null): readonly string[] | null => (addPlan ? [...(names ?? []), ...addPlan.addedNames] : names);
   const knownTarget = (idKind: IdKind, sourceId: SourceId): number | undefined => {
     const found = mapResolver(ownMap ?? emptyImportMap(manifest.bundleId, environment))(idKind, sourceId);
     if (found !== undefined) return found;
@@ -668,8 +735,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
         })
       : undefined;
   for (const unit of units.values()) {
-    if (existing && (unit.kind === "question-set" || unit.kind === "page")) {
-      left.set(unit.key, { by: "target", reason: PLAN_TEXT.existingSet, causes: [] });
+    if (existing && (unit.kind === "question-set" || (unit.kind === "page" && !newPages.has(unit.key)))) {
+      const added = unit.kind === "page" && pageRecords.some((record) => planUnitKey(record.unit) === unit.key && inMap(addedPageKey(record.unit.sourceId)) !== undefined);
+      left.set(unit.key, { by: "target", reason: added ? PLAN_TEXT.pageAdded : PLAN_TEXT.existingSet, causes: [] });
       continue;
     }
     if (leftUnits.has(unit.key)) left.set(unit.key, { by: "you", reason: PLAN_TEXT.you, causes: [] });
@@ -802,7 +870,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       ? existingNeedsOf(unit, ruleBodies.get(unit.key), {
           schemeId: existing.schemeId,
           schemeInsurers: targetScheme.insurers,
-          published: targetScheme.published,
+          published: withAdded(targetScheme.published),
           questionTargets,
           insurerTarget,
           mappingOf: (key) => {
@@ -836,6 +904,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     const refused = endorsementCreateOpenUnits.get(unit.key);
     if (refused) list.unshift(refused);
     if (firstSaveOpen && unit.kind === "question-set") list.unshift(firstSaveOpen);
+    // Slice 10 Task 18: the blocks of an added page.
+    for (const item of addPlan?.blocks.get(unit.key) ?? []) list.push({ key: item.key, idKind: item.idKind, sourceId: null, name: item.name, state: "unresolved", open: true, reason: item.reason });
     return list;
   };
   const order = new Map(review.mappings.map((mapping, index) => [mapping.key, index]));
@@ -862,6 +932,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     const first = firstSaveOf(questionSetUnit, keptPages);
     if (!first.ok) firstSaveOpen = { key: "first-save", idKind: "question-set", sourceId: null, name: "first save", state: "unresolved", open: true, reason: first.reason };
   }
+  const addedBundleNames = new Set(addPlan?.bundleNames ?? []);
   const steps: ImportStep[] = [];
   drafts.forEach((draft, index) => {
     const n = index + 1;
@@ -887,14 +958,22 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       for (const step of unit.steps) if (step < index) depends.add(step + 1);
       // A rule or a rating that names a held risk group by id waits for Publish, which gives the id (Task 11).
       if ((unit.kind === "rule" || unit.kind === "rating") && publishIndex >= 0 && heldRiskGroupText(unit).length > 0) depends.add(publishIndex + 1);
+      // Slice 10 Task 18: a rule that tests a question of an added page runs after the add step, and after Publish when
+      // Publish is on.
+      if (unit.kind === "rule" && addPlan && testedQuestionNames(ruleBodies.get(unit.key)).some((name) => addedBundleNames.has(name))) {
+        if (qsIndex >= 0 && qsIndex !== index) depends.add(qsIndex + 1);
+        if (publishIndex >= 0 && edits.publish && !leftSteps.has("publish")) depends.add(publishIndex + 1);
+      }
     }
-    if (draft.kind === "publish" && qsIndex >= 0) depends.add(qsIndex + 1);
+    // Slice 10 Task 18: Publish of the pages that an earlier run saved does not wait for an add step that is left out.
+    const pendingOnly = existing !== undefined && (addPlan?.pending.length ?? 0) > 0 && qsIndex >= 0 && steps[qsIndex]?.included === false;
+    if (draft.kind === "publish" && qsIndex >= 0 && !pendingOnly) depends.add(qsIndex + 1);
     let leftOut: ImportStep["leftOut"];
     if (leftSteps.has(draft.key) && !(draft.kind === "publish" && required)) leftOut = { by: "you", reason: "You left out this step." };
     else if (draft.kind === "publish") {
       const save = steps[qsIndex];
-      if (!edits.publish && !required) leftOut = { by: "off", reason: "Publish is off. Import saves the question set and does not publish it." };
-      else if (save && !save.included) leftOut = { by: "dependency", reason: `Depends on step ${qsIndex + 1}, which is left out.` };
+      if (!edits.publish && !required) leftOut = { by: "off", reason: existing ? PLAN_TEXT.pagesNotLive : "Publish is off. Import saves the question set and does not publish it." };
+      else if (save && !save.included && !pendingOnly) leftOut = { by: "dependency", reason: `Depends on step ${qsIndex + 1}, which is left out.` };
     } else if (members.length > 0 && kept.length === 0) {
       const states = members.map(({ key }) => left.get(key)).filter((state): state is LeftState => state !== undefined);
       const causes = [...new Set(states.flatMap(({ causes }) => causes))].filter((cause) => cause !== n).sort((a, b) => a - b);
@@ -999,6 +1078,15 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
         }
         break;
       case "question-set": {
+        // Slice 10 Task 18: the pages that the import adds to the existing scheme.
+        if (existing && addPlan) {
+          step.title = `Add ${plural(step.count, "page", "pages")} to the question set of scheme ${existing.schemeId}`;
+          step.after = { pages: shown.map(({ label }) => label.replace(/^Page /, "")), "page triggers": addPlan.triggers };
+          const shownKeys = new Set(shown.map(({ key }) => key));
+          const renamed = addPlan.clashes.filter((clash) => shownKeys.has(clash.page) && addPlan.renames[clash.name] !== undefined);
+          if (renamed.length > 0) step.notes = renamed.map((clash) => ADD_PAGES_TEXT.renamedNote(clash.name, addPlan.renames[clash.name], clash.pageLabel));
+          break;
+        }
         const pages = shown.filter(({ kind }) => kind === "page").length;
         // Publish creates the risk groups of the saved set, not the save (Task 11, review R1).
         const groups = review.mappings.filter(({ idKind, state }) => idKind === "risk-group" && state === "create").length;
@@ -1117,6 +1205,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     if (record.unit.kind !== "page") continue;
     const unit = units.get(planUnitKey(record.unit));
     if (!unit) continue;
+    if (existing && left.get(unit.key)?.by === "target") continue;
     for (const name of pageQuestions(record.body)) {
       if (left.has(unit.key)) leftQuestions.set(name, unit.label.replace(/^Page /, ""));
       else keptQuestions.add(name);
@@ -1124,13 +1213,16 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   }
   const questionFindings: Finding[] = [];
   // In existing mode the pages of the bundle are left out, and the rules test the published set of the target.
-  for (const record of existing ? [] : records) {
+  // Slice 10 Task 18: an added page that is left out for another reason than the target counts too. A name of the
+  // target set does not count.
+  const targetNames = new Set(existing ? (withAdded(targetScheme?.published ?? null) ?? []) : []);
+  for (const record of existing && !addPlan ? [] : records) {
     if (record.unit.kind !== "rule") continue;
     const key = planUnitKey(record.unit);
     if (left.has(key)) continue;
     for (const name of testedQuestionNames(record.body)) {
       const page = leftQuestions.get(name);
-      if (page !== undefined && !keptQuestions.has(name)) {
+      if (page !== undefined && !keptQuestions.has(name) && !targetNames.has(name)) {
         questionFindings.push({ target: key, message: `${units.get(key)?.label ?? "A rule"} tests question ${name} on page ${page}, which is left out. After import the rule tests a question that does not exist.` });
       }
     }
@@ -1165,8 +1257,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   const questions = existing?.read && targetScheme
     ? questionReview({
         rules: [...ruleBodies].filter(([key]) => units.has(key) && !left.has(key)).map(([key, body]) => ({ key, label: units.get(key)?.label ?? key, body })),
-        published: targetScheme.published,
-        saved: targetScheme.saved,
+        published: withAdded(targetScheme.published),
+        saved: withAdded(targetScheme.saved),
         targets: questionTargets,
         earlier: earlierQuestions,
       })
@@ -1223,7 +1315,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
             const mapping = existing && idKind === "insurer" ? createdBy(idKind, sourceId) : undefined;
             return mapping ? RATING_PLAN_TEXT.newInsurer(mapping.name || String(mapping.sourceId)) : undefined;
           },
-          ...ratingTargets(existing ? { existing: existing.read ? targetScheme : undefined } : later ? { later: schemeInsurers } : { insurers: targetIds }),
+          ...ratingTargets(existing ? { existing: existing.read ? withAddedRatingNames(targetScheme, addPlan?.addedRatingNames) : undefined } : later ? { later: schemeInsurers } : { insurers: targetIds }),
           // Slice 12 Task 10b: a name warning names the set of the existing target scheme.
           ...(existing ? { namesSet: RATING_IMPORT_TEXT.savedSet(existing.schemeId) } : {}),
           questionNames: questionTargets,
@@ -1271,7 +1363,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   if (ruleMatch && ruleMatch.unverified.length > 0) issues.push({ id: "import:rule-reread", title: "The target rules of the rule match", reason: RULE_MATCH_TEXT.reread(ruleMatch.unverified.length), blocking: true });
   const badPriorities = (ruleMatch?.rows ?? []).filter((row) => row.choice === "add" && !row.priorityValid && !left.has(row.key)).map(({ label }) => label);
   if (badPriorities.length > 0) issues.push({ id: "import:rule-priority", title: "The priority of an added rule", reason: RULE_MATCH_TEXT.badPriority(badPriorities), blocking: true });
-  if (!steps.some(({ included, kind }) => included && kind !== "publish")) issues.push({ id: "import:nothing", title: "Nothing to import", reason: PLAN_TEXT.nothing, blocking: true });
+  // Slice 10 Task 18: in existing mode, a Publish of the pages that an earlier run saved is something to do.
+  if (!steps.some(({ included, kind }) => included && (kind !== "publish" || existing !== undefined))) issues.push({ id: "import:nothing", title: "Nothing to import", reason: PLAN_TEXT.nothing, blocking: true });
   const ready = issues.length === 0 && checks.every(({ level, state }) => level !== "fail" || state === "passed");
   return {
     bundleId: manifest.bundleId,
@@ -1297,8 +1390,40 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     ...(questions ? { questions: { rows: questions.rows, map: questionTargets, cleared: clearedQuestionNames(edits.questionNames) } } : {}),
     ...(endorsementMatches.length > 0 ? { endorsementMatches: endorsementMatches.filter(({ key }) => !left.has(key)) } : {}),
     ...(ratings ? { ratings } : {}),
+    ...(addPlan && existing ? { addedPages: addedPagesOf(addPlan, existing.schemeId, targetScheme?.sets?.saved, pageRecords, (key) => !left.has(key), units) } : {}),
     ...(ruleMatch ? { ruleMatch: { rows: ruleMatch.rows, unverified: ruleMatch.unverified, targetRuleIds: ruleMatch.targetRuleIds, priorities: ruleMatch.priorities, setByYou: ruleMatch.setByYou } } : {}),
   };
+}
+
+// Slice 10 Task 18: the added pages of the plan, for the step and the panel.
+function addedPagesOf(
+  addPlan: ReturnType<typeof planAddedPages>,
+  schemeId: number,
+  basis: unknown,
+  pageRecords: readonly BundleRecord[],
+  kept: (key: string) => boolean,
+  units: ReadonlyMap<string, PlanUnit>,
+): AddedPages {
+  const page = (key: string): AddedPage[] => {
+    const record = pageRecords.find((item) => planUnitKey(item.unit) === key);
+    return record ? [{ key, sourceId: record.unit.sourceId, label: (units.get(key)?.label ?? "").replace(/^Page /, "") }] : [];
+  };
+  return {
+    schemeId,
+    basis,
+    pages: addPlan.newPages.filter((key) => kept(key) && units.has(key)).flatMap(page),
+    pending: addPlan.pending.flatMap(page),
+    clashes: addPlan.clashes,
+    renames: addPlan.renames,
+    renameTargets: addPlan.renameTargets,
+    triggers: addPlan.triggers,
+  };
+}
+
+// The target scheme with the rating names of the added pages, which the save adds to the saved set (slice 10 Task 18).
+function withAddedRatingNames(scheme: TargetScheme | undefined, names: readonly string[] | undefined): TargetScheme | undefined {
+  if (!scheme || !names || names.length === 0) return scheme;
+  return { ...scheme, ratingNames: [...(scheme.ratingNames ?? []), ...names] };
 }
 
 // The values of the endorsement update step, by "<identifier>: <target title>".

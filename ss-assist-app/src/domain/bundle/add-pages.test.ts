@@ -225,12 +225,12 @@ describe("checkAddedPages", () => {
     const changedA = { ...TARGET_PAGE_A, pageTitle: "Other" };
     const read = { ...SAVED_SET, questionPages: [changedA, TARGET_PAGE_B] };
     const checked = checkAddedPages(SAVED_SET, sent, read);
-    expect(checked.missing).toEqual(["a change to page PageA", "page PageNew1"]);
+    expect(checked.missing).toEqual(["page PageA changed", "page PageNew1 is not present"]);
   });
 
   it("names a risk group that the read does not have", () => {
     const read = { ...SAVED_SET, questionPages: sent.questionPages, riskGroups: [(SAVED_SET.riskGroups as Json[])[0]] };
-    expect(checkAddedPages(SAVED_SET, sent, read).missing).toEqual(["risk group Buildings"]);
+    expect(checkAddedPages(SAVED_SET, sent, read).missing).toEqual(["risk group Buildings is not present"]);
   });
 });
 

@@ -17,6 +17,8 @@ import { mappedTemplateIds, templatePickItems, withTemplatePicks, type TemplateP
 import { RuleMatchReview } from "./RuleMatchReview";
 import { questionNamesFit } from "../../domain/bundle/import-choices";
 import { withQuestionName } from "../../domain/bundle/question-map";
+import { withPageRename } from "../../domain/bundle/add-pages";
+import { AddedPagesReview } from "./AddedPagesReview";
 import { importMapTarget, withEndorsementMatches } from "../../domain/bundle/endorsement-update";
 import { TargetChoice, type TargetMode } from "./TargetChoice";
 import type { TargetChooser } from "./useTargetScheme";
@@ -102,6 +104,7 @@ const SECTION_TEXT = {
   review: "Mapping review",
   ruleMatch: "Rule match",
   questions: "Question names",
+  pages: "New pages",
   proposal: "Import proposal",
   problems: "Problems in the bundle",
   map: IMPORT_TEXT.mapPlace,
@@ -832,6 +835,7 @@ export function ImportPanel({
     review: Boolean(whole && reviewed && mapping.status === "ready"),
     ruleMatch: Boolean(plan?.ruleMatch),
     questions: Boolean(plan?.questions && targetScheme),
+    pages: Boolean(plan?.addedPages && plan.addedPages.clashes.length > 0 && targetScheme),
     proposal: Boolean(plan && targetInsurers),
     problems: Boolean(checked && !whole),
     map: true,
@@ -1059,6 +1063,16 @@ export function ImportPanel({
             rows={plan.questions.rows}
             published={targetScheme.published ?? []}
             onMap={(name, to) => setEdits({ ...withQuestionName(questionNamesFit(edits, targetScheme.schemeId), name, to), questionNamesScheme: targetScheme.schemeId })}
+            onLeaveOut={(keys) => setEdits({ ...edits, leftOutUnits: [...new Set([...edits.leftOutUnits, ...keys])] })}
+          />
+        </div>
+      )}
+      {plan?.addedPages && plan.addedPages.clashes.length > 0 && targetScheme && (
+        <div id={sectionId("pages")} className="import-section">
+          <AddedPagesReview
+            schemeId={targetScheme.schemeId}
+            clashes={plan.addedPages.clashes}
+            onRename={(name, newName) => setEdits(withPageRename(questionNamesFit(edits, targetScheme.schemeId), name, newName, targetScheme.schemeId))}
             onLeaveOut={(keys) => setEdits({ ...edits, leftOutUnits: [...new Set([...edits.leftOutUnits, ...keys])] })}
           />
         </div>
