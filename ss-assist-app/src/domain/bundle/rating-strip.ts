@@ -1,4 +1,4 @@
-import { checkedQuestionNames, ratingNameKey, unknownItemNames, type RatingBody, type RatingItemBody } from "../change/rating-names";
+import { checkedQuestionNames, itemNameHead, ratingNameKey, unknownItemNames, type RatingBody, type RatingItemBody } from "../change/rating-names";
 import { parseQuestionSet } from "../question-set/parse";
 import type { Resolve } from "./remap";
 import { ratingNamesOf } from "./target-scheme";
@@ -10,7 +10,9 @@ import type { BundleRecord } from "./types";
 //
 // Core's post check (RA/BLL/RatingsService.cs:63-160) refuses the whole rating at the first item that fails, with a 400:
 // - the part of the item name before ":" must be in the enum ConditionNames or ActionNames (:127-131, :145-149,
-//   :462-543). The enums are CONDITION_NAMES and ACTION_NAMES of rating-names.ts.
+//   :462-543). The enums are CONDITION_NAMES and ACTION_NAMES of rating-names.ts. Enum.TryParse ignores the white space
+//   at the start and end of the part, so Assist reads each name with no such space (itemNameHead, Task 10f). The body
+//   keeps each name as it is.
 // - for an item that refers to a question (:432-452), the parameter part before the first "|" must be a name of the last
 //   saved set, with no case (:132-140, :150-158).
 // stripForPost gives the body that the import posts, from the bundle body after the mapping (mappedRating):
@@ -25,7 +27,9 @@ import type { BundleRecord } from "./types";
 //    post (2026-12-21), and Core request R23 (docs/core-issues/r23-rating-post-index-level-names.md) waits for more facts.
 //    So by default the strip keeps the table, and the name blocks the post. Nic (2026-12-21): the person can strip each
 //    such table (indexStrips). Then the post body does not have the table.
-// 4. An item name that is not in Core's enums, such as GetCover in an action, blocks the post.
+// 4. Task 10f: an item name that is not in Core's enums, such as GetCover in an action, is not historic data either. Nic
+//    (2026-12-21): the person chooses, as for an IndexLevel name. By default the strip keeps the table, and the name
+//    blocks the post. The person can strip the table (indexStrips). One choice for each table covers both kinds of name.
 // 5. A post body with no table left blocks the post. The block is of the post only: the rating file keeps each table.
 // The bundle body, and so the rating file, keeps each table and GetCover.
 // An item that refers to a question with a null parameter is not checked, as Core does not check it (:132-134).
@@ -37,13 +41,25 @@ export type StrippedTable = { table: number; names: string[] };
 // index of the item + 1.
 export type CoverChange = { table: number; row: number; column: number };
 
-// A table that is not historic and that has a reserved IndexLevel name that the target names do not have. stripped: true
-// when the person strips the table from the post.
-export type IndexLevelTable = { table: number; names: string[]; stripped: boolean };
+// A table that is not historic and that the person can strip from the post: its place, from 1, and its names. stripped:
+// true when the person strips the table from the post.
+export type ChoiceTable = { table: number; names: string[]; stripped: boolean };
+// A choice table with a reserved IndexLevel name that the target names do not have.
+export type IndexLevelTable = ChoiceTable;
+// Task 10f: a choice table with a condition or action name that is not in Core's enums.
+export type UnknownNameTable = ChoiceTable;
 
-// body: the post body. tables: the historic tables. blocks: each reason that blocks the post of the body. Empty when
-// Core's check can accept it.
-export type RatingStrip = { body: RatingBody; tables: StrippedTable[]; indexTables: IndexLevelTable[]; covers: CoverChange[]; blocks: string[] };
+// body: the post body. tables: the historic tables. indexTables and unknownTables: the choice tables. A table with both
+// kinds of name is in both lists. blocks: each reason that blocks the post of the body. Empty when Core's check can
+// accept it.
+export type RatingStrip = {
+  body: RatingBody;
+  tables: StrippedTable[];
+  indexTables: IndexLevelTable[];
+  unknownTables: UnknownNameTable[];
+  covers: CoverChange[];
+  blocks: string[];
+};
 
 // The strip that the proposal shows: the strip with no post body. The body of a pending rating holds placeholder ids, so
 // it does not leave the plan.
@@ -69,24 +85,22 @@ export function isReservedName(name: string): boolean {
   return INDEX_LEVEL.test(name);
 }
 
-function headOf(name: string): string {
-  return name.split(":")[0];
-}
-
-// indexStrips: the tables, from 1, with an IndexLevel name that the person strips.
+// indexStrips: the choice tables, from 1, that the person strips: a table with an IndexLevel name or an unknown name.
 export function stripForPost(body: RatingBody, targetNames: readonly string[], indexStrips: ReadonlySet<number> = new Set()): RatingStrip {
   const names = new Set(targetNames.map(ratingNameKey));
   const missing = (name: string) => !names.has(ratingNameKey(name));
   const changes: CoverChange[] = [];
   const cover = (item: RatingItemBody, table: number, row: number): RatingItemBody => {
-    if (headOf(item.name) !== GET_COVER) return item;
+    if (itemNameHead(item.name) !== GET_COVER) return item;
     changes.push({ table: table + 1, row: row + 1, column: item.columnIndex + 1 });
-    return { ...item, name: COVER + item.name.slice(GET_COVER.length) };
+    // Only the word GetCover changes. A space around it stays. The head holds the first GetCover of the name.
+    return { ...item, name: item.name.replace(GET_COVER, COVER) };
   };
   const converted = body.tables.map((table, t) => ({ rows: table.rows.map((row, r) => ({ conditions: row.conditions.map((item) => cover(item, t, r)), actions: row.actions })) }));
 
   const stripped: StrippedTable[] = [];
   const indexTables: IndexLevelTable[] = [];
+  const unknownTables: UnknownNameTable[] = [];
   const kept: number[] = [];
   converted.forEach((table, t) => {
     const checked = checkedQuestionNames({ ...body, tables: [table] }).filter(missing);
@@ -96,8 +110,10 @@ export function stripForPost(body: RatingBody, targetNames: readonly string[], i
       return;
     }
     const reserved = checked.filter((name) => isReservedName(name));
-    const strip = reserved.length > 0 && indexStrips.has(t + 1);
+    const unknown = unknownItemNames({ ...body, tables: [table] });
+    const strip = (reserved.length > 0 || unknown.length > 0) && indexStrips.has(t + 1);
     if (reserved.length > 0) indexTables.push({ table: t + 1, names: reserved, stripped: strip });
+    if (unknown.length > 0) unknownTables.push({ table: t + 1, names: unknown, stripped: strip });
     if (!strip) kept.push(t);
   });
   const posted: RatingBody = { ...body, tables: kept.map((t) => converted[t]) };
@@ -109,28 +125,30 @@ export function stripForPost(body: RatingBody, targetNames: readonly string[], i
       .map(RATING_STRIP_TEXT.reserved),
     ...unknownItemNames(posted).map(RATING_STRIP_TEXT.unknownName),
   ];
-  return { body: posted, tables: stripped, indexTables, covers, blocks };
+  return { body: posted, tables: stripped, indexTables, unknownTables, covers, blocks };
 }
 
 // True when the post body differs from the bundle body or Core's check refuses it.
 export function stripChanges(strip: RatingStrip): boolean {
-  return strip.tables.length > 0 || strip.indexTables.length > 0 || strip.covers.length > 0 || strip.blocks.length > 0;
+  return strip.tables.length > 0 || strip.indexTables.length > 0 || strip.unknownTables.length > 0 || strip.covers.length > 0 || strip.blocks.length > 0;
 }
 
-// The key of the person's strip of an IndexLevel table in the import edits (indexStrips): the unit key of the rating and
-// the table, from 1.
+// The key of the person's strip of a choice table in the import edits (indexStrips): the unit key of the rating and the
+// table, from 1. Task 10f: the same key holds the strip of a table with an IndexLevel name or an unknown name, so an edit
+// that an earlier build saved still loads.
 export function indexStripKey(key: string, table: number): string {
   return `${key}#table:${table}`;
 }
 
 // The key of a strip, to compare the strip of the run with the strip of the proposal (review item 2c): the historic tables
-// with their names, with no case, each IndexLevel table and the person's strip of it, and each GetCover change. No strip
-// has the key of a strip with no change.
+// with their names, with no case, each IndexLevel table and each unknown-name table with the person's strip of it, and
+// each GetCover change. No strip has the key of a strip with no change.
 export function stripKey(strip: RatingStripView | undefined): string {
-  if (!strip) return JSON.stringify([[], [], []]);
+  if (!strip) return JSON.stringify([[], [], [], []]);
   return JSON.stringify([
     strip.tables.map(({ table, names }) => [table, names.map(ratingNameKey)]),
     strip.indexTables.map(({ table, stripped }) => [table, stripped]),
+    strip.unknownTables.map(({ table, names, stripped }) => [table, names, stripped]),
     strip.covers.map(({ table, row, column }) => [table, row, column]),
   ]);
 }

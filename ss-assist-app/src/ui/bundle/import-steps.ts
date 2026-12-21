@@ -1540,7 +1540,12 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       // Task 10d: the person's choices of the strip, from the proposal.
       kept: (key) => (plan.ratings ?? []).some((rating) => rating.key === key && rating.kept === true),
       indexStrips: (key, table) =>
-        (plan.ratings ?? []).some((rating) => rating.key === key && rating.mapping.state !== "blocked" && (rating.mapping.strip?.indexTables ?? []).some((item) => item.table === table && item.stripped)),
+        (plan.ratings ?? []).some(
+          (rating) =>
+            rating.key === key &&
+            rating.mapping.state !== "blocked" &&
+            [...(rating.mapping.strip?.indexTables ?? []), ...(rating.mapping.strip?.unknownTables ?? [])].some((item) => item.table === table && item.stripped),
+        ),
       // Task 10b: a rating that the proposal showed as not moved keeps that state.
       proposed: new Map((plan.ratings ?? []).map((rating) => [rating.key, ratingRoute(rating).route === "not moved" ? "not moved" : rating.mapping.state])),
       // The name on the target: from the mapping review for a matched insurer, else from the import map.

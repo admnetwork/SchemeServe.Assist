@@ -46,12 +46,13 @@ import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 // on by default:
 // - `warnings` of the mapping are of the bundle body. strip.warnings are of the post body: an empty item only, because
 //   the strip shows the missing names and its blocks show the unknown item names.
-// - a block of the strip, such as a reserved IndexLevel name or no table left, stops the post. It is a block of the post
-//   only: the rating goes in the rating files when a file can hold it.
+// - a block of the strip, such as a reserved IndexLevel name, an unknown item name, or no table left, stops the post. It
+//   is a block of the post only: the rating goes in the rating files when a file can hold it.
 // The person's Keep (`kept` of the input, keptRatings of the edits) turns the strip off for a rating with a historic
 // table. The rating goes in the rating files when a file can hold it. Apart from the Keep, the person can strip each table
 // with an IndexLevel name (`indexStrips` of the input and of the edits). Core request R23
-// (docs/core-issues/r23-rating-post-index-level-names.md) asks about these names.
+// (docs/core-issues/r23-rating-post-index-level-names.md) asks about these names. Task 10f: the same choice strips a
+// table with a condition or action name that is not in Core's enums.
 // Review item 2: a pending rating gets its strip too, so the proposal shows it. Without the target names, the strip uses
 // `stripNames`: the names of the bundle's own question set (bundleRatingNames). The run compares its strip with the strip
 // of the proposal (rating-post-step.ts). The strip of a pending rating has no body, and a placeholder in a name changes
@@ -129,7 +130,8 @@ export type RatingPlanInput = {
   leftOut?: (sourceId: SourceId) => boolean;
   // Slice 12 Task 10d: true for the unit key of a rating whose historic tables the person keeps.
   kept?: (key: string) => boolean;
-  // Slice 12 Task 10d: true for a table, from 1, with an IndexLevel name that the person strips (R23).
+  // Slice 12 Task 10d: true for a table, from 1, with an IndexLevel name that the person strips (R23). Task 10f: or with
+  // an unknown item name.
   indexStrips?: (key: string, table: number) => boolean;
   // Slice 12 Task 10d, review item 2a: the names of the bundle's question set, for the strip when targetNames is
   // undefined. Undefined when the bundle has no question set.
@@ -454,6 +456,7 @@ function restoredStrip(view: PlannedStrip, restored: (text: string) => string): 
     ...view,
     tables: view.tables.map((table) => ({ ...table, names: table.names.map(restored) })),
     indexTables: view.indexTables.map((table) => ({ ...table, names: table.names.map(restored) })),
+    unknownTables: view.unknownTables.map((table) => ({ ...table, names: table.names.map(restored) })),
     blocks: view.blocks.map(restored),
     warnings: view.warnings.map(restored),
   };

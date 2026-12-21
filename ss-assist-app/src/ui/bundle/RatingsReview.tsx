@@ -20,8 +20,9 @@ import { plural } from "../text";
 // Slice 12 Task 10d: a First Premium rating with a strip (rating-strip.ts) shows each historic table that the post strips,
 // with its missing names, and each GetCover that the post changes to Cover. Keep turns the strip of the historic tables
 // off, and Strip puts it back. Apart from these, each table with an IndexLevel name shows with its own Strip action and
-// undo (Core request R23, docs/core-issues/r23-rating-post-index-level-names.md). The edits keep each choice
-// (keptRatings, indexStrips), so a choice stays after a reload.
+// undo (Core request R23, docs/core-issues/r23-rating-post-index-level-names.md). Task 10f: each table with a condition or
+// action name that Core does not know shows in its own list, with the same Strip action and undo. The edits keep each
+// choice (keptRatings, indexStrips), so a choice stays after a reload.
 
 export const RATINGS_REVIEW_TEXT = {
   heading: "Ratings",
@@ -78,6 +79,12 @@ export const RATINGS_REVIEW_TEXT = {
     "These tables refer to an IndexLevel name. The post check of SchemeServe refuses these names, so Assist does not post a table with one. Strip a table from the post, or upload the rating file. Core request R23 asks about these names.",
   indexList: (label: string) => `IndexLevel tables of ${label}`,
   indexTable: (table: number, names: readonly string[], stripped: boolean) =>
+    `Table ${table}: ${names.join(", ")}. ${stripped ? "Assist strips this table from the post." : "The post keeps this table."}`,
+  // Task 10f.
+  unknownTables:
+    "These tables refer to a condition or action name that the post check of SchemeServe does not accept. So Assist does not post a table with one. Strip a table from the post, or upload the rating file.",
+  unknownList: (label: string) => `Tables with unknown names of ${label}`,
+  unknownTable: (table: number, names: readonly string[], stripped: boolean) =>
     `Table ${table}: ${names.join(", ")}. ${stripped ? "Assist strips this table from the post." : "The post keeps this table."}`,
   stripIndex: (label: string, table: number) => `Strip table ${table} of ${label}`,
   keepIndex: (label: string, table: number) => `Put back table ${table} of ${label}`,
@@ -167,7 +174,7 @@ function PostFacts({ rating }: { rating: PlannedRating }) {
 }
 
 // Task 10d: the strip of the rating, with the person's choices. onKeep turns the strip of the historic tables off (true) or
-// on (false). onIndex strips an IndexLevel table (true) or puts it back (false).
+// on (false). onIndex strips an IndexLevel table or a table with an unknown name (true), or puts it back (false).
 type StripChoices = { onKeep: (key: string, keep: boolean) => void; onIndex: (key: string, table: number, strip: boolean) => void };
 
 function StripFacts({ rating, onKeep, onIndex }: { rating: PlannedRating } & StripChoices) {
@@ -216,6 +223,21 @@ function StripFacts({ rating, onKeep, onIndex }: { rating: PlannedRating } & Str
             {strip.indexTables.map(({ table, names, stripped }) => (
               <li key={table} className="compare__note">
                 {RATINGS_REVIEW_TEXT.indexTable(table, names, stripped)}{" "}
+                <button type="button" className="small-button" onClick={() => onIndex(key, table, !stripped)}>
+                  {stripped ? RATINGS_REVIEW_TEXT.keepIndex(label, table) : RATINGS_REVIEW_TEXT.stripIndex(label, table)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {!kept && strip.unknownTables.length > 0 && (
+        <>
+          <p className="compare__note">{RATINGS_REVIEW_TEXT.unknownTables}</p>
+          <ul className="mapping-list" aria-label={RATINGS_REVIEW_TEXT.unknownList(label)}>
+            {strip.unknownTables.map(({ table, names, stripped }) => (
+              <li key={table} className="compare__note">
+                {RATINGS_REVIEW_TEXT.unknownTable(table, names, stripped)}{" "}
                 <button type="button" className="small-button" onClick={() => onIndex(key, table, !stripped)}>
                   {stripped ? RATINGS_REVIEW_TEXT.keepIndex(label, table) : RATINGS_REVIEW_TEXT.stripIndex(label, table)}
                 </button>

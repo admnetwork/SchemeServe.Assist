@@ -49,8 +49,8 @@ export type RatingFilesInput = {
   proposed?: ReadonlyMap<string, RatingMapping["state"] | "not moved">;
   // Slice 12 Task 10: the unit key of each rating that is on the target from a post.
   posted?: ReadonlySet<string>;
-  // Slice 12 Task 10d: the person's Keep of the historic tables, and the person's strip of an IndexLevel table, as in the
-  // plan. A kept rating with no table left after the strip is not blocked, so it gets a file.
+  // Slice 12 Task 10d: the person's Keep of the historic tables, and the person's strip of an IndexLevel table or (Task
+  // 10f) of a table with an unknown name, as in the plan. A kept rating with no table left after the strip is not blocked, so it gets a file.
   kept?: (key: string) => boolean;
   indexStrips?: (key: string, table: number) => boolean;
 };

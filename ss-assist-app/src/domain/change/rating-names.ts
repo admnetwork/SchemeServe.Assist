@@ -203,15 +203,24 @@ export function rebuildLimits(read: RatingRead): string[] {
   return limits;
 }
 
-// Each item name that is not in the ConditionNames or ActionNames enums that Assist knows, once.
+// Each item name that is not in the ConditionNames or ActionNames enums that Assist knows, once, with no space at the
+// start or end (itemNameHead).
 export function unknownItemNames(body: RatingBody): string[] {
   const unknown = new Set<string>();
   for (const { item, condition } of itemsOf(body)) {
-    const head = item.name.split(":")[0];
-    if (head.trim() === "") continue;
-    if (!(condition ? CONDITION_NAMES : ACTION_NAMES).has(head)) unknown.add(head);
+    const name = itemNameHead(item.name);
+    if (name === "") continue;
+    if (!(condition ? CONDITION_NAMES : ACTION_NAMES).has(name)) unknown.add(name);
   }
   return [...unknown];
+}
+
+// The part of an item name before the first ":", with no white space at the start or end. Core checks this part with
+// Enum.TryParse (RS:126-127, :144-145), which ignores white space at the start and end. Core accepted the action
+// "RemoveAllEndorsements " at a post (slice 12 Task 10f, 2026-12-21). Use it only to classify a name. The body keeps the
+// name as it is.
+export function itemNameHead(name: string): string {
+  return name.split(":")[0].trim();
 }
 
 // The content of a rating in a fixed form: a range of 0 is left out, because the read leaves it out. The items of a row
@@ -270,8 +279,9 @@ type Probe = "names" | "tokens";
 
 const TOKEN = /\[([^[\]]+)\]/g;
 
+// Slice 12 Task 10f: the head with no space at the start or end, as Core's name check reads it (itemNameHead).
 function head(name: string): string {
-  return name.split(":")[0];
+  return itemNameHead(name);
 }
 
 // A change of a place, with the text of the place.
@@ -436,7 +446,9 @@ function savedSetNames(set: QuestionSet): Set<string> {
 }
 
 // Each question reference that the post checks: the parameter part before the first "|" of each item that the post
-// checks (RS:133-140, :151-158). The order of the rating, each name once.
+// checks (RS:133-140, :151-158). The order of the rating, each name once. Slice 12 Task 10f: the check reads the name with
+// no space at the start or end (head). Core compares the name with no trim here (RS:134, :152), so for a name with a space
+// Core does not check the parameter. Assist checks it, which is the safe side.
 export function checkedQuestionNames(body: RatingBody): string[] {
   const names = new Set<string>();
   for (const { item } of itemsOf(body)) if (item.parameter !== null && CHECKED_BY_CORE.has(head(item.name))) names.add(item.parameter.split("|")[0]);

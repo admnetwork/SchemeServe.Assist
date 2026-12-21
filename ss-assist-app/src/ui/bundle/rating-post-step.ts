@@ -36,7 +36,7 @@ import { readLiveRatings, type LiveRating } from "./target-read";
 //    No later rating is posted, and no file is given. A run again continues from that rating.
 // After the last rating, Assist reads the ratings list again and names each posted rating that is not live.
 // Slice 12 Task 10d: Assist posts the post body of the run (`strip` of the mapping, rating-strip.ts): no historic table,
-// no IndexLevel table that the person stripped, and Cover in place of GetCover. The check for the same content and the
+// no IndexLevel table or unknown-name table (Task 10f) that the person stripped, and Cover in place of GetCover. The check for the same content and the
 // read-back compare with the post body. A block of the strip at run time, such as a reserved name of a rating that was
 // pending in the proposal, stops the post of the rating. It goes in the rating files when a file can hold it.
 // Review item 2c: the person saw the strip of the proposal. When the strip of the run differs from it (stripKey), Assist
@@ -250,7 +250,10 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
     if (!matches) return stop("failed", RATING_POST_TEXT.differs(label, id));
     known.set(id, { id, insurerId: parsed.body.insurerId, riskGroupId: parsed.body.riskGroupId, recordType: parsed.body.recordType, body: parsed.body });
     const stripped = rating.mapping.state === "mapped" ? rating.mapping.strip : undefined;
-    const tables = stripped ? [...stripped.tables, ...stripped.indexTables.filter((table) => table.stripped)].sort((a, b) => a.table - b.table) : [];
+    // Task 10f: a table with an IndexLevel name and an unknown name is in both lists. The line names it once, with each name.
+    const choices = new Map<number, string[]>();
+    for (const { table, names } of stripped ? [...stripped.indexTables, ...stripped.unknownTables].filter((item) => item.stripped) : []) choices.set(table, [...(choices.get(table) ?? []), ...names]);
+    const tables = stripped ? [...stripped.tables, ...[...choices].map(([table, names]) => ({ table, names }))].sort((a, b) => a.table - b.table) : [];
     const note = RATING_POST_TEXT.stripped(tables, stripped?.covers.length ?? 0);
     skip(note === "" ? RATING_POST_TEXT.posted(label, id) : `${RATING_POST_TEXT.posted(label, id)} ${note}`);
   }
