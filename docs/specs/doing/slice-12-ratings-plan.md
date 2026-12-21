@@ -266,7 +266,8 @@ Status: done. `rating-post-step.ts` posts each First Premium rating that the rul
 - [ ] Before the post, Assist checks each item name and parameter with Core's rules. A table with a question name that the target names do not have is a historic table.
 - [ ] The posted body has no historic table. Each other table, row, and item is the same as in the bundle. A rating with no table left is blocked.
 - [ ] In the posted body, each condition `GetCover` is `Cover`, with the same parameter. A rating file keeps `GetCover`.
-- [ ] An `_IndexLevel<n>` name that the target names do not have is not historic. It blocks the post, and the rating goes in the rating files when a file can hold it.
+- [ ] An `_IndexLevel<n>` name that the target names do not have is not historic. Assist does not strip its table by default, so the rating goes in the rating files when a file can hold it.
+- [ ] For each table with an `_IndexLevel<n>` name, the proposal gives a Strip action. After the strip, the rating has the post route if no other block applies. The choice stays after a reload, and the person can undo it. See [R23](/docs/core-issues/r23-rating-post-index-level-names.md).
 - [ ] An unknown condition or action name other than `GetCover` blocks the post.
 - [ ] The proposal shows each stripped table, with its index and its missing names, and each `GetCover` change. The strip is on by default. A Keep action sends the rating to the rating files and stays after a reload.
 - [ ] The step state is "failed" when the step moves no rating. The result gives one line for each rating.
