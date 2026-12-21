@@ -58,6 +58,7 @@ describe("stripForPost", () => {
     expect(strip.body.tables[0].rows[0].actions[0].name).toBe("GetCover");
     expect(strip.covers).toEqual([]);
     expect(strip.blocks).toEqual([RATING_STRIP_TEXT.unknownName("GetCover")]);
+    expect(strip.unknownTables).toEqual([{ table: 1, names: ["GetCover"], stripped: false }]);
   });
 
   // Nic, 2026-12-21: an IndexLevel name is not historic, so by default the strip keeps its table. See R23.
@@ -98,11 +99,67 @@ describe("stripForPost", () => {
     expect(strip.blocks).toEqual([]);
   });
 
-  it("blocks the post for a condition or action name that is not in Core's enums, and not for RemoveAllEndorsements", () => {
+  // Task 10f: an unknown name does not make a hard block. By default the strip keeps the table, and the name blocks the
+  // post, as for an IndexLevel name.
+  it("keeps a table with a condition or action name that is not in Core's enums by default, and blocks the post with it", () => {
     const body = bodyOf([{ conditions: [item("Answer", "Years", "3", 0), item("SynthCondition", null, "1", 1)], actions: [item("RemoveAllEndorsements", null, "", 2), item("SynthAction", null, "1", 3)] }]);
     const strip = stripForPost(body, NAMES);
     expect(strip.blocks).toEqual([RATING_STRIP_TEXT.unknownName("SynthCondition"), RATING_STRIP_TEXT.unknownName("SynthAction")]);
     expect(strip.tables).toEqual([]);
+    expect(strip.unknownTables).toEqual([{ table: 1, names: ["SynthCondition", "SynthAction"], stripped: false }]);
+    expect(strip.body).toEqual(body);
+  });
+
+  it("strips a table with an unknown name that the person strips, and then gives no block for it", () => {
+    const flagRow: Row = { conditions: [item("SynthFlag", null, "Yes", 0)], actions: [item("SetRate", "Basic_19501", "1", 1)] };
+    const body = bodyOf([keepRow], [flagRow]);
+    const strip = stripForPost(body, NAMES, new Set([2]));
+    expect(strip.unknownTables).toEqual([{ table: 2, names: ["SynthFlag"], stripped: true }]);
+    expect(strip.body.tables).toEqual([{ rows: [keepRow] }]);
+    expect(strip.blocks).toEqual([]);
+    expect(strip.indexTables).toEqual([]);
+  });
+
+  it("gives no unknown-name table for a historic table, as the strip removes it", () => {
+    const body = bodyOf([keepRow], [{ conditions: [item("Answer", "SynthOldQuestion", "A", 0), item("SynthFlag", null, "1", 1)], actions: [] }]);
+    const strip = stripForPost(body, NAMES);
+    expect(strip.tables).toEqual([{ table: 2, names: ["SynthOldQuestion"] }]);
+    expect(strip.unknownTables).toEqual([]);
+    expect(strip.blocks).toEqual([]);
+  });
+
+  it("gives another strip key when the person strips a table with an unknown name", () => {
+    const body = bodyOf([keepRow], [{ conditions: [item("SynthFlag", null, "1", 0)], actions: [] }]);
+    expect(stripKey(stripForPost(body, NAMES, new Set([2])))).not.toBe(stripKey(stripForPost(body, NAMES)));
+  });
+
+  // Task 10f: Core checks a name with Enum.TryParse (RA/BLL/RatingsService.cs:126-127), which accepts spaces at the start
+  // and end. Core accepted the action "RemoveAllEndorsements " at a post (2026-12-21).
+  it("trims the spaces of a name before the check, and keeps the name as it is in the post body", () => {
+    const body = bodyOf([{ conditions: [item(" Answer", "Years", "3", 0)], actions: [item("RemoveAllEndorsements ", null, "", 1)] }]);
+    const strip = stripForPost(body, NAMES);
+    expect(strip.blocks).toEqual([]);
+    expect(strip.unknownTables).toEqual([]);
+    expect(strip.body).toEqual(body);
+    expect(strip.body.tables[0].rows[0].actions[0].name).toBe("RemoveAllEndorsements ");
+  });
+
+  it("trims the spaces of a name before the check for a question name", () => {
+    const body = bodyOf([keepRow], [{ conditions: [item("Answer ", "SynthOldQuestion", "A", 0)], actions: [] }]);
+    expect(stripForPost(body, NAMES).tables).toEqual([{ table: 2, names: ["SynthOldQuestion"] }]);
+  });
+
+  it("trims the spaces of GetCover, and changes only the name GetCover to Cover", () => {
+    const body = bodyOf([{ conditions: [item(" GetCover ", "Total", "1", 0)], actions: [] }]);
+    const strip = stripForPost(body, NAMES);
+    expect(strip.body.tables[0].rows[0].conditions[0].name).toBe(" Cover ");
+    expect(strip.covers).toEqual([{ table: 1, row: 1, column: 1 }]);
+    expect(strip.blocks).toEqual([]);
+  });
+
+  it("trims the spaces of a name before the check for an IndexLevel name", () => {
+    const body = bodyOf([{ conditions: [item("Answer", "Years", "3", 0)], actions: [item("SetValue ", "Commission_19501_IndexLevel0", "1", 1)] }]);
+    expect(stripForPost(body, NAMES).indexTables).toEqual([{ table: 1, names: ["Commission_19501_IndexLevel0"], stripped: false }]);
   });
 
   it("matches a name with no case after the cut at |, as Core does", () => {

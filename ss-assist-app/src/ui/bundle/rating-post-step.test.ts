@@ -757,6 +757,34 @@ describe("the strip of the ratings step", () => {
     expect(step?.state).toBe("done");
   });
 
+  // Task 10f: Nic, 2026-12-21: the person strips a table with a name that Core does not know. The line of the posted
+  // rating names the table.
+  it("posts a rating with no unknown-name table after the person strips it, and names the table in the result", async () => {
+    const flag = { conditions: [item("SynthFlag", null, "Yes", 0)], actions: [item("SetValue", "Town", "1", 1)] };
+    const plain = { conditions: [item("Answer", "Town", "A", 0)], actions: [item("SetValue", "Town", "2", 1)] };
+    const rating = tabled(6101, 11, "First Premium", [[plain], [flag]]);
+    const byDefault = setup({ ratings: [rating] });
+    expect(byDefault.plan.ratings?.[0].post).toEqual({ post: false, reason: RATING_STRIP_TEXT.unknownName("SynthFlag") });
+    const built = setup({ ratings: [rating], edits: { ...NO_EDITS, indexStrips: [indexStripKey(planUnitKey({ kind: "rating", sourceId: 6101 }), 2)] } });
+    expect(built.plan.ratings?.[0].post).toEqual({ post: true });
+    const core = fakeCore();
+    const { step } = await run(built, core);
+    expect(posts(core).map(({ tables }) => tables)).toEqual([[{ rows: [plain] }]]);
+    expect(step?.state).toBe("done");
+    expect(step?.message?.split("\n")).toContain(`${RATING_POST_TEXT.posted("Rating 6101", 9001)} ${RATING_POST_TEXT.stripped([{ table: 2, names: ["SynthFlag"] }], 0)}`);
+  });
+
+  // Task 10f: Core accepted the action "RemoveAllEndorsements " with a space at the end (2026-12-21). The post body keeps
+  // the name as it is.
+  it("posts a rating with a space at the end of a known action name, and keeps the name", async () => {
+    const row = { conditions: [item("Answer", "Town", "A", 0)], actions: [item("RemoveAllEndorsements ", null, "Yes", 1)] };
+    const built = setup({ ratings: [tabled(6101, 11, "First Premium", [[row]])] });
+    expect(built.plan.ratings?.[0].post).toEqual({ post: true });
+    const core = fakeCore();
+    await run(built, core);
+    expect(posts(core).map(({ tables }) => tables)).toEqual([[{ rows: [row] }]]);
+  });
+
   it("fails the step when it moves no rating, and gives one line for each rating", async () => {
     const ranged = { ...item("Answer", "Town", "A", 0), rangeMin: 1, rangeMax: 5 };
     const built = setup({ ratings: [tabled(6101, 11, "First Premium", [[{ conditions: [ranged], actions: [item("SetValue", "Town", "1", 1)] }]]), tabled(6103, 0, "First Premium", [[{ conditions: [ranged], actions: [item("SetValue", "Town", "1", 1)] }]])] });

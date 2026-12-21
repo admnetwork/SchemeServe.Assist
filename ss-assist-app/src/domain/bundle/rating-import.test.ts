@@ -151,8 +151,9 @@ describe("mappedRating", () => {
   it("does not block a line break in a name or in a parameter", () => {
     const inName = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer\n", "Years", "3", 0)], actions: [] }] }] });
     const inParameter = rawRating({ tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Years\r", "3", 0)], actions: [] }] }] });
-    // Each gets a warning for another reason: an unknown name, and a question name that the target set does not hold.
-    expect(warningsOf(inName)).toEqual([RATING_IMPORT_TEXT.unknownName("Answer\n")]);
+    // Task 10f: the name check trims the white space at the end of a name, as Core's Enum.TryParse does. The parameter gets a
+    // warning for another reason: a question name that the target set does not hold.
+    expect(warningsOf(inName)).toEqual([]);
     expect(warningsOf(inParameter)).toEqual([RATING_IMPORT_TEXT.missingQuestion("Years\r")]);
   });
 

@@ -336,6 +336,7 @@ describe("The ratings step in the import proposal", () => {
       { table: 3, row: 1, column: 1 },
     ],
     indexTables: [],
+    unknownTables: [],
     blocks: [],
     warnings: [],
   };
@@ -414,6 +415,25 @@ describe("The ratings step in the import proposal", () => {
     fireEvent.click(list.getByRole("button", { name: RATINGS_REVIEW_TEXT.stripIndex("Rating 6101", 3) }));
     expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ indexStrips: [indexStripKey(key(6101), 5), indexStripKey(key(6101), 3)] }));
     fireEvent.click(list.getByRole("button", { name: RATINGS_REVIEW_TEXT.keepIndex("Rating 6101", 5) }));
+    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ indexStrips: [] }));
+  });
+
+  // Task 10f: Nic, 2026-12-21: a table with a name that Core does not know stays by default. It shows with its own label,
+  // a Strip action, and its undo. The choice uses the same edit as an IndexLevel table.
+  it("shows each table with an unknown name apart, with a Strip action and its undo", () => {
+    const reason = RATING_STRIP_TEXT.unknownName("SynthFlag");
+    const strip: PlannedStrip & { body: RatingBody } = { ...STRIP, tables: [], covers: [], unknownTables: [{ table: 2, names: ["SynthFlag"], stripped: false }, { table: 4, names: ["SynthAction"], stripped: true }], blocks: [reason] };
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, indexStrips: [indexStripKey(key(6101), 4)] };
+    const onEdit = renderWith([makeRating(6101, { mapping: { state: "mapped", body: BODY, strip }, post: { post: false, reason } })], vi.fn(), edits);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.unknownTables)).toBeTruthy();
+    expect(row.queryByText(RATINGS_REVIEW_TEXT.indexTables)).toBeNull();
+    const list = within(row.getByRole("list", { name: RATINGS_REVIEW_TEXT.unknownList("Rating 6101") }));
+    expect(list.getByText(RATINGS_REVIEW_TEXT.unknownTable(2, ["SynthFlag"], false))).toBeTruthy();
+    expect(list.getByText(RATINGS_REVIEW_TEXT.unknownTable(4, ["SynthAction"], true))).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: RATINGS_REVIEW_TEXT.stripIndex("Rating 6101", 2) }));
+    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ indexStrips: [indexStripKey(key(6101), 4), indexStripKey(key(6101), 2)] }));
+    fireEvent.click(list.getByRole("button", { name: RATINGS_REVIEW_TEXT.keepIndex("Rating 6101", 4) }));
     expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ indexStrips: [] }));
   });
 

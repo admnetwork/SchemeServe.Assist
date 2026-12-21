@@ -400,6 +400,20 @@ describe("planRatings: the route of each rating", () => {
     expect(stripped.post).toEqual({ post: true });
   });
 
+  // Task 10f: Nic, 2026-12-21: the person can strip a table with a name that Core does not know, as for an IndexLevel name.
+  it("posts a First Premium rating after the person strips its table with an unknown name", () => {
+    const flag = { name: "SynthFlag", parameter: null, value: "Yes", columnIndex: 0 };
+    const twoTables = tablesOfRoute(1, [[{ conditions: [years], actions: [] }], [{ conditions: [flag], actions: [] }]]);
+    const names = ["Years", ...rateNames([19501])];
+    const [byDefault] = planRatings(input([twoTables], { targetNames: names }));
+    expect(byDefault.mapping.state === "mapped" && byDefault.mapping.strip?.unknownTables).toEqual([{ table: 2, names: ["SynthFlag"], stripped: false }]);
+    expect(byDefault.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.unknownName("SynthFlag") });
+    const [stripped] = planRatings(input([twoTables], { targetNames: names, indexStrips: (key, table) => key === "r1" && table === 2 }));
+    expect(stripped.mapping.state === "mapped" && stripped.mapping.strip?.unknownTables).toEqual([{ table: 2, names: ["SynthFlag"], stripped: true }]);
+    expect(stripped.mapping.state === "mapped" && stripped.mapping.strip?.body.tables).toHaveLength(1);
+    expect(stripped.post).toEqual({ post: true });
+  });
+
   it("gives the route not moved to a First Premium rating with a reserved name that a rating file cannot hold", () => {
     const [planned] = planRatings(input([withItems(1, 9501, "First Premium", [ranged], [reserved])], { targetNames: ["Years", ...rateNames([19501])] }));
     expect(ratingRoute(planned)).toMatchObject({ route: "not moved" });

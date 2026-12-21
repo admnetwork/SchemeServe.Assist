@@ -14,6 +14,8 @@ import {
   sameRatingContent,
   type RatingBody,
   type RatingRead,
+  checkedQuestionNames,
+  unknownItemNames,
 } from "./rating-names";
 import { findSystemIdReferences, type OutsideReads, type RatingRecord } from "./system-id-references";
 
@@ -443,5 +445,26 @@ describe("applyRatingChanges", () => {
   it("gives undefined when a place does not hold the name before", () => {
     const body = read(rawRating(801, oneTable([{ name: "Answer", parameter: "Other|Yes", value: "Yes", columnIndex: 0 }]))).body;
     expect(applyRatingChanges(body, [{ table: 0, row: 0, item: "condition", index: 0, field: "parameter", slot: part(0), before: "Shop", after: "Store" }])).toBeUndefined();
+  });
+});
+
+// Slice 12 Task 10f: Core checks a name with Enum.TryParse (RA/BLL/RatingsService.cs:126-127, :144-145), which accepts
+// spaces at the start and end of the name.
+describe("name checks with spaces", () => {
+  const body = (name: string, parameter: string | null): RatingBody => ({
+    schemeId: 1,
+    insurerId: 2,
+    riskGroupId: 0,
+    recordType: "First Premium",
+    tables: [{ rows: [{ conditions: [], actions: [{ name, parameter, value: "1", columnIndex: 0 }] }] }],
+  });
+
+  it("trims the spaces of a name before the check against the enums", () => {
+    expect(unknownItemNames(body("RemoveAllEndorsements ", null))).toEqual([]);
+    expect(unknownItemNames(body(" SynthAction :x", null))).toEqual(["SynthAction"]);
+  });
+
+  it("trims the spaces of a name before the check for a question reference", () => {
+    expect(checkedQuestionNames(body(" SetValue ", "Years|1"))).toEqual(["Years"]);
   });
 });
