@@ -97,6 +97,16 @@ describe("the kept choices of an import", () => {
     expect(loadImportChoices(storage, "b-1", "dev")).toEqual(given);
   });
 
+  // Slice 10 Task 18: the new name of a question of an added page stays after a reload.
+  it("keeps the new names of the questions of added pages, with the target scheme", () => {
+    const storage = fakeStorage();
+    const given = kept([], { ...NO_EDITS, pageRenames: { Limit: "LimitNew" }, questionNamesScheme: 1501 });
+    saveImportChoices(storage, "b-1", "dev", given);
+    expect(loadImportChoices(storage, "b-1", "dev")).toEqual(given);
+    const fitted = questionNamesFit(given.edits, 1502);
+    expect(fitted.pageRenames).toBeUndefined();
+  });
+
   // Slice 12 Task 10d: the Keep of a rating with historic tables stays after a reload, as a leave-out does.
   it("keeps the ratings whose historic tables the person keeps", () => {
     const storage = fakeStorage();

@@ -106,6 +106,8 @@ describe("readTargetScheme", () => {
           { id: 7001, insurerId: 1007, riskGroupId: 1011, recordType: "Renewal" },
         ],
       },
+      // Slice 10 Task 18: the two sets as Core gave them, for the pages that the import adds.
+      sets: { saved: savedSet(), published: setWithPages([question("Town", "Text", [column("Code")]), question("Zone")]) },
     });
     expect(fake.calls.every(({ init }) => (init.method ?? "GET") === "GET")).toBe(true);
     // The rules come from the list route, in one call (R9: the read by id comes in Task 7, for the matched rules only).
@@ -117,6 +119,7 @@ describe("readTargetScheme", () => {
     const read = await readTargetScheme(api, SCHEME);
     if (!read.ok) throw new Error(read.reason);
     expect(read.target.published).toBeNull();
+    expect(read.target.sets?.published).toBeNull();
   });
 
   it("marks the scheme gone when the target has no such scheme", async () => {
