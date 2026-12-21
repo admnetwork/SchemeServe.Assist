@@ -256,6 +256,23 @@ describe("The ratings step in the import proposal", () => {
     expect(RATINGS_REVIEW_TEXT.routes(1, 1, 2)).toContain('the ratings that show "not moved" or "blocked"');
   });
 
+  // Slice 12 Task 10e: the value text of a range condition holds the range, so a rating file can hold the rating.
+  it("shows a rating whose ranges equal their value text as a rating that goes in the rating files, and counts it", () => {
+    const matched: RatingBody = {
+      schemeId: 1501,
+      insurerId: 7 + OFFSET,
+      riskGroupId: 0,
+      recordType: "Adjustment",
+      tables: [{ rows: [{ conditions: [{ name: "Answer", parameter: "Town", value: "1-9", columnIndex: 0, rangeMin: 1, rangeMax: 9 }], actions: [] }] }],
+    };
+    const adjustment = RATING_POST_RULE_TEXT.recordType("Adjustment");
+    renderWith([makeRating(6101), makeRating(6103, { recordType: "Adjustment", mapping: { state: "mapped", body: matched }, post: { post: false, reason: adjustment } })]);
+    const row = rowOf("Rating 6103");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.toFiles(adjustment))).toBeTruthy();
+    expect(row.queryByText(RATINGS_REVIEW_TEXT.notMoved)).toBeNull();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(1, 1, 0))).toBeTruthy();
+  });
+
   it("counts only the ratings of a group that the import posts, and shows no replace text for a rating that it does not post", () => {
     const live = [{ id: 812, insurerId: 1007, riskGroupId: 0, recordType: "First Premium" }];
     const group = JSON.stringify(["1501", "1007", "0"]);

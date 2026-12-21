@@ -426,6 +426,15 @@ describe("planRatings: the route of each rating", () => {
     expect(ratingRouteCounts(plan)).toEqual({ post: 1, files: 1, notMoved: 2, blocked: 0, pending: 0 });
   });
 
+  // Task 10e: the value text of a range condition holds the range, so a rating file can hold the rating.
+  it("gives the route files to a rating that the import does not post and whose ranges equal their value text", () => {
+    const matched = { ...years, value: "1-5", rangeMin: 1, rangeMax: 5 };
+    const plan = planRatings(input([withItems(1, 9501, "First Premium", [years], []), withItems(2, 9501, "Adjustment", [matched], []), withItems(3, 0, "Renewal", [ranged], [])]));
+    expect(ratingRoute(plan[1])).toEqual({ route: "files", reason: RATING_POST_RULE_TEXT.recordType("Adjustment") });
+    expect(ratingRoute(plan[2]).route).toBe("not moved");
+    expect(ratingRouteCounts(plan)).toEqual({ post: 1, files: 1, notMoved: 1, blocked: 0, pending: 0 });
+  });
+
   it("counts a blocked rating apart from not moved, and a pending rating that the import does not post as pending", () => {
     const newGroup: Resolve = (idKind, sourceId) => (idKind === "risk-group" ? undefined : resolve(idKind, sourceId));
     const blocked = planRatings(input([withItems(1, 9501, "Renewal", [years], [])], { targetInsurers: new Set([10006]) }));

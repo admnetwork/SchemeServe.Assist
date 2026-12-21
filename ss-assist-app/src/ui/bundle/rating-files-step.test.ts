@@ -33,8 +33,8 @@ function recordOf(raw: Json): Rating {
   return result;
 }
 
-// 6101: insurer 7, risk group 11. 6102: the main rating of insurer 7, with "£" and a quoted comma. 6103: a range, which a
-// file cannot hold. 6104: insurer 9, which is not on the target scheme.
+// 6101: insurer 7, risk group 11. 6102: the main rating of insurer 7, with "£" and a quoted comma. 6103: a range that its
+// value text does not give, which a file cannot hold. 6104: insurer 9, which is not on the target scheme.
 const R1 = recordOf(rawRating(6101, 7, 11, "First Premium", [{ conditions: [item("Answer", "Town", "A", 0)], actions: [item("SetRate", "Basic_11", "1.5", 1)] }]));
 const R2 = recordOf(rawRating(6102, 7, 0, "Renewal", [{ conditions: [item("Answer", "Town", 'B "North", East', 0)], actions: [item("SetValue", "Town", "£25", 1)] }]));
 const R3 = recordOf(rawRating(6103, 7, 0, "Adjustment", [{ conditions: [item("Answer", "Town", "5", 0, { rangeMin: 1, rangeMax: 9 })], actions: [item("SetValue", "Town", "2", 1)] }]));
@@ -107,7 +107,7 @@ describe("ratingFilesOf", () => {
     const { outcome, files } = ratingFilesOf(input([R1, R3, R4], { leftOut: [{ label: "Rating 6105", reason: "You left it out." }] }));
     expect(outcome.state).toBe("done");
     expect(files?.files).toBe(1);
-    expect(outcome.message).toContain(RATING_FILES_TEXT.refused("Rating 6103", [RATING_CSV_TEXT.range]));
+    expect(outcome.message).toContain(RATING_FILES_TEXT.refused("Rating 6103", [RATING_CSV_TEXT.range(1, 1, 1, "5", 1, 9)]));
     expect(outcome.message).toContain(RATING_FILES_TEXT.blocked("Rating 6104", [RATING_IMPORT_TEXT.insurer(1009)]));
     expect(outcome.message).toContain(RATING_FILES_TEXT.leftOut("Rating 6105", "You left it out."));
   });
@@ -140,6 +140,19 @@ describe("ratingFilesOf", () => {
     expect(ratingCsvItems(text(zip["rating-scheme1501-insurer1007-riskgroup0-renewal-2026-01-01.csv"]))).toEqual([
       { name: "Answer", parameter: "Town", value: "A" },
       { name: "SynthCustomAction", parameter: "Town", value: "2" },
+    ]);
+  });
+
+  // Slice 12 Task 10e: the value text of a range condition holds the range.
+  it("builds the file of a rating whose range conditions give their range in the value text, with the value text as it is", () => {
+    const ranged = recordOf(rawRating(6109, 7, 0, "Adjustment", [{ conditions: [item("Answer", "Town", "0.1-499", 0, { rangeMin: 0.1, rangeMax: 499 })], actions: [item("SetValue", "Town", "2", 1)] }]));
+    const { outcome, files } = ratingFilesOf(input([ranged]));
+    expect(outcome.state).toBe("done");
+    expect(files?.files).toBe(1);
+    const zip = unzipSync(files?.bytes ?? new Uint8Array());
+    expect(ratingCsvItems(text(zip["rating-scheme1501-insurer1007-riskgroup0-adjustment-2026-01-01.csv"]))).toEqual([
+      { name: "Answer", parameter: "Town", value: "0.1-499" },
+      { name: "SetValue", parameter: "Town", value: "2" },
     ]);
   });
 

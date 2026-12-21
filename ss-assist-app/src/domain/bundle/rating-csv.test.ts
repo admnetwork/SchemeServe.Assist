@@ -184,11 +184,46 @@ describe("ratingCsv", () => {
     expect(result).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.emptyHeader(1)] });
   });
 
-  it("refuses a condition with a range, because a file cannot hold a range", () => {
-    const result = ratingCsv(
-      body({ tables: [{ rows: [row([item("Answer", "Years", "3", 0, { rangeMin: 1, rangeMax: 5 })], [item("SetRate", "Basic_19501", "1.5", 1)])] }] }),
-    );
-    expect(result).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.range] });
+  // Slice 12 Task 10e: the value text of a range condition holds the range, such as "1-999". A file holds only the value.
+  const ranged = (value: string | null, rangeMin: number, rangeMax: number, extra: RatingRowBody[] = []) =>
+    body({ tables: [{ rows: [row([item("Answer", "Years", value, 0, { rangeMin, rangeMax })], [item("SetRate", "Basic_19501", "1.5", 1)]), ...extra] }] });
+
+  it("refuses a condition whose value text does not give its range, and names the table, row, column, value, and range", () => {
+    const result = ratingCsv(ranged("3", 1, 5));
+    expect(result).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.range(1, 1, 1, "3", 1, 5)] });
+  });
+
+  it("writes a condition whose value text is its range, with the value text as it is", () => {
+    expect(csvOf(ranged("1-999", 1, 999)).split("\r\n")[1]).toBe('"1-999","1.5"');
+  });
+
+  it("compares the range as exact decimals, so that 0.1 equals 0.1 and 1.50 equals 1.5", () => {
+    expect(ratingCsv(ranged("0.1-499", 0.1, 499)).ok).toBe(true);
+    expect(ratingCsv(ranged("1.50-2.0", 1.5, 2)).ok).toBe(true);
+    expect(ratingCsv(ranged("0.3-1", 0.1 + 0.2, 1))).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.range(1, 1, 1, "0.3-1", 0.1 + 0.2, 1)] });
+  });
+
+  it("allows spaces around the parts of the value text, and writes the spaces", () => {
+    expect(csvOf(ranged(" 1 - 999 ", 1, 999)).split("\r\n")[1]).toBe('" 1 - 999 ","1.5"');
+  });
+
+  it("reads a negative minimum before the separator", () => {
+    expect(ratingCsv(ranged("-5-10", -5, 10)).ok).toBe(true);
+    expect(ratingCsv(ranged("-10--5", -10, -5)).ok).toBe(true);
+    expect(ratingCsv(ranged("5-10", -5, 10)).ok).toBe(false);
+  });
+
+  it("refuses a range with no value, a value that does not parse, or a range of the wrong order", () => {
+    expect(ratingCsv(ranged(null, 1, 5))).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.range(1, 1, 1, null, 1, 5)] });
+    expect(ratingCsv(ranged("1 to 5", 1, 5)).ok).toBe(false);
+    expect(ratingCsv(ranged("5-1", 1, 5)).ok).toBe(false);
+    expect(ratingCsv(ranged("1-5-9", 1, 5)).ok).toBe(false);
+  });
+
+  it("gives the range reason of the first such condition only", () => {
+    const second = row([item("Answer", "Years", "7", 0, { rangeMin: 6, rangeMax: 9 })], [item("SetRate", "Basic_19501", "2", 1)]);
+    const third = row([item("Answer", "Years", "8", 0, { rangeMin: 7, rangeMax: 9 })], [item("SetRate", "Basic_19501", "3", 1)]);
+    expect(ratingCsv(ranged("1-5", 1, 5, [second, third]))).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.range(1, 2, 1, "7", 6, 9)] });
   });
 
   it("writes a condition with a range of 0 as a condition with no range", () => {
