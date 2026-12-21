@@ -31,8 +31,7 @@ import type { BundleRecord, IdKind, SourceId } from "./types";
 //      empty value (spec, "What the build found", "Review of a ratings-only import"). A rating file holds an empty
 //      value (RA/BLL/RatingsService.cs:391-394). The slice 15 rebuild keeps this limit as a block (rebuildLimits).
 //    Any other check blocks the rating.
-// 5. Slice 12 Task 10b: a reserved name <base>_IndexLevel<n>, where <base> is a rate name of a target risk group, gives no
-//    warning. Core's post check in the source accepts only the four rate names of each risk group
+// 5. Slice 12 Task 10b: a reserved name <base>_IndexLevel<n> gives no warning. Task 10d review item 4: whatever its base. Core's post check in the source accepts only the four rate names of each risk group
 //    (RA/BLL/RatingsService.cs:108-112, :133-139). Nic reports other reserved names, such as
 //    Commission_<id>_IndexLevel0, that no question set holds. Task 10d: Core refused such a name at a post (2026-12-21),
 //    so it blocks the post of a First Premium rating (rating-strip.ts). A rating file holds it.
@@ -120,7 +119,7 @@ function missingQuestions(body: RatingBody, input: MappedRatingInput): string[] 
   if (input.targetNames === undefined) return [];
   const names = new Set(input.targetNames.map(ratingNameKey));
   return checkedQuestionNames(body)
-    .filter((name) => !names.has(ratingNameKey(name)) && !isReservedName(name, names))
+    .filter((name) => !names.has(ratingNameKey(name)) && !isReservedName(name))
     .map((name) => RATING_IMPORT_TEXT.missingQuestion(name, input.namesSet));
 }
 

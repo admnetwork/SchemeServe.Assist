@@ -7,8 +7,8 @@ import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { buildMappings, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
 import type { RatingBody } from "../../domain/change/rating-names";
 import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
-import { RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, type PlannedRating } from "../../domain/bundle/rating-plan";
-import { indexStripKey, RATING_STRIP_TEXT, type RatingStrip } from "../../domain/bundle/rating-strip";
+import { RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, type PlannedRating, type PlannedStrip } from "../../domain/bundle/rating-plan";
+import { indexStripKey, RATING_STRIP_TEXT } from "../../domain/bundle/rating-strip";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { unitKeyText, type BundleRecord, type Manifest, type ManifestRating, type SourceId } from "../../domain/bundle/types";
 import { ImportPanel } from "./ImportPanel";
@@ -307,7 +307,7 @@ describe("The ratings step in the import proposal", () => {
   // Slice 12 Task 10d: the strip before the post. It is on by default. Keep sends the rating to the rating files, and the
   // person can put the strip back.
   const BODY: RatingBody = { schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium", tables: [] };
-  const STRIP: RatingStrip = {
+  const STRIP: PlannedStrip & { body: RatingBody } = {
     body: BODY,
     tables: [
       { table: 2, names: ["SynthOldQuestion", "SynthOldTotal"] },
@@ -385,7 +385,7 @@ describe("The ratings step in the import proposal", () => {
   // removes it from the post, and the person can undo it. See R23.
   it("shows each IndexLevel table apart, with a Strip action and its undo", () => {
     const reason = RATING_STRIP_TEXT.reserved("Commission_19501_IndexLevel0");
-    const strip: RatingStrip = { ...STRIP, tables: [], covers: [], indexTables: [{ table: 3, names: ["Commission_19501_IndexLevel0"], stripped: false }, { table: 5, names: ["Net_19501_IndexLevel1"], stripped: true }], blocks: [reason] };
+    const strip: PlannedStrip & { body: RatingBody } = { ...STRIP, tables: [], covers: [], indexTables: [{ table: 3, names: ["Commission_19501_IndexLevel0"], stripped: false }, { table: 5, names: ["Net_19501_IndexLevel1"], stripped: true }], blocks: [reason] };
     const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, indexStrips: [indexStripKey(key(6101), 5)] };
     const onEdit = renderWith([makeRating(6101, { mapping: { state: "mapped", body: BODY, strip }, post: { post: false, reason } })], vi.fn(), edits);
     const row = rowOf("Rating 6101");

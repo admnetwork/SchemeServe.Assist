@@ -1,4 +1,8 @@
 import { checkedQuestionNames, ratingNameKey, unknownItemNames, type RatingBody, type RatingItemBody } from "../change/rating-names";
+import { parseQuestionSet } from "../question-set/parse";
+import type { Resolve } from "./remap";
+import { ratingNamesOf } from "./target-scheme";
+import type { BundleRecord } from "./types";
 
 // The strip of a rating before the post, slice 12 Task 10d. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 10d.
 // Spec: docs/specs/doing/slice-12-ratings.md, "Import of scheme 4047 from labs into scheme 88393 on dev". RA is
@@ -16,13 +20,15 @@ import { checkedQuestionNames, ratingNameKey, unknownItemNames, type RatingBody,
 // 2. A table with a question name that the target names do not have is historic data (Ben, 2026-12-21). The post body
 //    does not have the table. Each other table, row, and item stays as it is. A table is the block between two "####"
 //    lines of a rating file.
-// 3. A reserved name <base>_IndexLevel<n>, where <base> is a rate name in the target names, and the target names do not
-//    have the whole name, is not historic data. The engine uses these names. Core refused Commission_<id>_IndexLevel0 at a
+// 3. A reserved name <anything>_IndexLevel<n> that the target names do not have is not historic data (review item 4: the
+//    base of the name does not matter). The engine uses these names. Core refused Commission_<id>_IndexLevel0 at a
 //    post (2026-12-21), and Core request R23 (docs/core-issues/r23-rating-post-index-level-names.md) waits for more facts.
 //    So by default the strip keeps the table, and the name blocks the post. Nic (2026-12-21): the person can strip each
 //    such table (indexStrips). Then the post body does not have the table.
 // 4. An item name that is not in Core's enums, such as GetCover in an action, blocks the post.
+// 5. A post body with no table left blocks the post. The block is of the post only: the rating file keeps each table.
 // The bundle body, and so the rating file, keeps each table and GetCover.
+// An item that refers to a question with a null parameter is not checked, as Core does not check it (:132-134).
 
 // A stripped table: its place in the bundle body, from 1, and each question name that the target names do not have.
 export type StrippedTable = { table: number; names: string[] };
@@ -39,28 +45,28 @@ export type IndexLevelTable = { table: number; names: string[]; stripped: boolea
 // Core's check can accept it.
 export type RatingStrip = { body: RatingBody; tables: StrippedTable[]; indexTables: IndexLevelTable[]; covers: CoverChange[]; blocks: string[] };
 
+// The strip that the proposal shows: the strip with no post body. The body of a pending rating holds placeholder ids, so
+// it does not leave the plan.
+export type RatingStripView = Omit<RatingStrip, "body">;
+
 // Fixed text from code. Names come from the bundle. A block says why Assist does not post the rating. The route says
 // where the rating goes.
 export const RATING_STRIP_TEXT = {
   reserved: (name: string) =>
     `The rating refers to the reserved name ${name}. The engine uses it, but the post check of SchemeServe accepts only the names of the question set. So Assist does not post the rating.`,
   unknownName: (name: string) => `The item name ${name} is not a condition or action name that the post check of SchemeServe accepts. So Assist does not post the rating.`,
-  noTable: "Each table of the rating refers to a name that the target question set does not have. No table is left to post, so the rating is blocked.",
+  noTable: "After the strip, the rating has no table left to post. So Assist does not post the rating.",
   kept: "You keep the tables that refer to names that the target question set does not have. SchemeServe refuses a post with these names, so Assist does not post the rating.",
 } as const;
 
 const GET_COVER = "GetCover";
 const COVER = "Cover";
 
-// The prefixes of the rate names that Core's post check accepts for each risk group (RA/BLL/RatingsService.cs:108-112).
-const RATE_NAME = /^(?:Basic|Net|Commission|CommissionFromInsurer)_[0-9]+$/i;
-const INDEX_LEVEL = /^(.+)_IndexLevel[0-9]+$/i;
+const INDEX_LEVEL = /^.+_IndexLevel[0-9]+$/i;
 
-// True for a reserved name <base>_IndexLevel<n>, where <base> is a rate name in the names, with no case. names holds the
-// keys of ratingNameKey.
-export function isReservedName(name: string, names: ReadonlySet<string>): boolean {
-  const base = INDEX_LEVEL.exec(name)?.[1];
-  return base !== undefined && RATE_NAME.test(base) && names.has(ratingNameKey(base));
+// True for a reserved name <anything>_IndexLevel<n>, with no case.
+export function isReservedName(name: string): boolean {
+  return INDEX_LEVEL.test(name);
 }
 
 function headOf(name: string): string {
@@ -84,12 +90,12 @@ export function stripForPost(body: RatingBody, targetNames: readonly string[], i
   const kept: number[] = [];
   converted.forEach((table, t) => {
     const checked = checkedQuestionNames({ ...body, tables: [table] }).filter(missing);
-    const gone = checked.filter((name) => !isReservedName(name, names));
+    const gone = checked.filter((name) => !isReservedName(name));
     if (gone.length > 0) {
       stripped.push({ table: t + 1, names: gone });
       return;
     }
-    const reserved = checked.filter((name) => isReservedName(name, names));
+    const reserved = checked.filter((name) => isReservedName(name));
     const strip = reserved.length > 0 && indexStrips.has(t + 1);
     if (reserved.length > 0) indexTables.push({ table: t + 1, names: reserved, stripped: strip });
     if (!strip) kept.push(t);
@@ -97,8 +103,9 @@ export function stripForPost(body: RatingBody, targetNames: readonly string[], i
   const posted: RatingBody = { ...body, tables: kept.map((t) => converted[t]) };
   const covers = changes.filter(({ table }) => kept.includes(table - 1));
   const blocks = [
+    ...(posted.tables.length === 0 ? [RATING_STRIP_TEXT.noTable] : []),
     ...checkedQuestionNames(posted)
-      .filter((name) => missing(name) && isReservedName(name, names))
+      .filter((name) => missing(name) && isReservedName(name))
       .map(RATING_STRIP_TEXT.reserved),
     ...unknownItemNames(posted).map(RATING_STRIP_TEXT.unknownName),
   ];
@@ -114,4 +121,44 @@ export function stripChanges(strip: RatingStrip): boolean {
 // the table, from 1.
 export function indexStripKey(key: string, table: number): string {
   return `${key}#table:${table}`;
+}
+
+// The key of a strip, to compare the strip of the run with the strip of the proposal (review item 2c): the historic tables
+// with their names, with no case, each IndexLevel table and the person's strip of it, and each GetCover change. No strip
+// has the key of a strip with no change.
+export function stripKey(strip: RatingStripView | undefined): string {
+  if (!strip) return JSON.stringify([[], [], []]);
+  return JSON.stringify([
+    strip.tables.map(({ table, names }) => [table, names.map(ratingNameKey)]),
+    strip.indexTables.map(({ table, stripped }) => [table, stripped]),
+    strip.covers.map(({ table, row, column }) => [table, row, column]),
+  ]);
+}
+
+// Review item 2a: the names that Core's post check would build from the bundle's own question set (ratingNamesOf), for
+// the proposal of a new scheme or a later batch, where Assist does not know the names of the target set before the run.
+// A risk group gives its rate names only with a target id. A risk group that the import creates gives them through the
+// placeholder of the rating (planRatings). Undefined when the bundle has no question set, or when the set does not parse.
+export function bundleRatingNames(records: readonly BundleRecord[], resolve: Resolve): string[] | undefined {
+  const settings = records.find(({ unit }) => unit.kind === "question-set");
+  if (!settings) return undefined;
+  const pages = records.filter(({ unit }) => unit.kind === "page").map(({ body }) => body);
+  // The record has no scheme id and no account id: the export moves ids in slots. The names do not use them.
+  const parsed = parseQuestionSet({ schemeId: 0, masterAccountId: 0, ...(settings.body as object), questionPages: pages });
+  if (!parsed.ok) return undefined;
+  const names = ratingNamesOf({ ...parsed.set, riskGroups: [] });
+  // The target id of each risk group, from its id slot riskGroups.<n>.id. A slot with no target gives no rate names.
+  const targetOf = new Map<number, number>();
+  for (const slot of settings.sourceIds) {
+    const at = /^riskGroups\.([0-9]+)\.id$/.exec(slot.path)?.[1];
+    if (slot.idKind !== "risk-group" || at === undefined || slot.match !== undefined) continue;
+    const id = resolve(slot.idKind, slot.sourceId);
+    if (id !== undefined) targetOf.set(Number(at), id);
+  }
+  parsed.set.riskGroups.forEach((group, at) => {
+    const id = targetOf.get(at);
+    if (id !== undefined) names.push(`Basic_${id}`, `Net_${id}`, `Commission_${id}`, `CommissionFromInsurer_${id}`);
+    for (const modifier of group.modifiers) if (modifier.formName !== null) names.push(modifier.formName);
+  });
+  return names;
 }

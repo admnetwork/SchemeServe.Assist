@@ -3,6 +3,7 @@ import { createRating, getRating, listRatingIds } from "../../client/ratings";
 import type { CreateResult } from "../../client/write-issues";
 import { ratingCsv } from "../../domain/bundle/rating-csv";
 import { isFirstPremium, RATING_POST_RULE_TEXT, type PlannedRating } from "../../domain/bundle/rating-plan";
+import { stripKey } from "../../domain/bundle/rating-strip";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
 import type { SourceId } from "../../domain/bundle/types";
 import { parseRatingRead, sameRatingContent, type RatingBody } from "../../domain/change/rating-names";
@@ -38,11 +39,23 @@ import { readLiveRatings, type LiveRating } from "./target-read";
 // no IndexLevel table that the person stripped, and Cover in place of GetCover. The check for the same content and the
 // read-back compare with the post body. A block of the strip at run time, such as a reserved name of a rating that was
 // pending in the proposal, stops the post of the rating. It goes in the rating files when a file can hold it.
+// Review item 2c: the person saw the strip of the proposal. When the strip of the run differs from it (stripKey), Assist
+// does not post the rating, and it goes in the rating files. Review item 2d: the line of a posted rating names each
+// table that the post stripped and the count of GetCover changes.
 
 // Fixed text from code. Labels come from the plan, ids and record types from SchemeServe reads.
 export const RATING_POST_TEXT = {
   live: "Live is read-only. Assist posted no rating and built no rating file.",
   posted: (label: string, id: number) => `Assist posted ${label} as rating ${id}. It reads back with the same content.`,
+  // Task 10d. Tables count from 1.
+  stripped: (tables: readonly { table: number; names: readonly string[] }[], covers: number) =>
+    [
+      tables.length === 0 ? "" : `The post did not have ${tables.map(({ table, names }) => `table ${table} (${names.join(", ")})`).join(", ")}.`,
+      covers === 0 ? "" : `The post had Cover in place of GetCover in ${covers === 1 ? "1 condition" : `${covers} conditions`}.`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  stripChanged: "The strip of the rating at run time differs from the strip that the proposal showed, so Assist does not post the rating.",
   already: (label: string, id: number) => `${label} is rating ${id} on the target from an earlier run, so Assist did not post it again.`,
   found: (label: string, id: number) =>
     `${label}: the newest live rating of its group, rating ${id}, has the same content. An earlier post wrote it, so Assist did not post the rating again. Assist added rating ${id} to the import map.`,
@@ -148,8 +161,10 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
     // A rating that the run does not map gets its note from the rating files (rating-files-step.ts).
     if (rating.mapping.state !== "mapped") continue;
     const { strip } = rating.mapping;
-    if (strip && strip.blocks.length > 0) {
-      if (ratingCsv(rating.mapping.body).ok) lines.push(RATING_POST_TEXT.notPosted(rating.label, strip.blocks.join(" ")));
+    const shown = proposal.mapping.state === "blocked" ? undefined : proposal.mapping.strip;
+    const reason = stripKey(strip) !== stripKey(shown) ? RATING_POST_TEXT.stripChanged : strip && strip.blocks.length > 0 ? strip.blocks.join(" ") : undefined;
+    if (reason !== undefined) {
+      if (ratingCsv(rating.mapping.body).ok) lines.push(RATING_POST_TEXT.notPosted(rating.label, reason));
       continue;
     }
     // The rule never posts to an unread group. The check stays here, so that no change of the rule can post to one.
@@ -234,7 +249,10 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
     rows.push({ field: `${label} (rating ${id})`, intended: ratingShape(body), readBack: ratingShape(parsed.body), matches });
     if (!matches) return stop("failed", RATING_POST_TEXT.differs(label, id));
     known.set(id, { id, insurerId: parsed.body.insurerId, riskGroupId: parsed.body.riskGroupId, recordType: parsed.body.recordType, body: parsed.body });
-    skip(RATING_POST_TEXT.posted(label, id));
+    const stripped = rating.mapping.state === "mapped" ? rating.mapping.strip : undefined;
+    const tables = stripped ? [...stripped.tables, ...stripped.indexTables.filter((table) => table.stripped)].sort((a, b) => a.table - b.table) : [];
+    const note = RATING_POST_TEXT.stripped(tables, stripped?.covers.length ?? 0);
+    skip(note === "" ? RATING_POST_TEXT.posted(label, id) : `${RATING_POST_TEXT.posted(label, id)} ${note}`);
   }
 
   let state: StepState = "done";

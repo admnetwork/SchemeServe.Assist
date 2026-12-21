@@ -1,7 +1,7 @@
 import type { ImportEdits } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
 import { ratingCsv } from "../../domain/bundle/rating-csv";
-import { RATING_PLAN_TEXT, ratingRoute, ratingRouteCounts, type PlannedRating, type RatingTarget } from "../../domain/bundle/rating-plan";
+import { RATING_PLAN_TEXT, ratingRoute, ratingRouteCounts, stripApplies, type PlannedRating, type RatingTarget } from "../../domain/bundle/rating-plan";
 import { indexStripKey } from "../../domain/bundle/rating-strip";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
 import type { EnvironmentName } from "../../domain/environments";
@@ -172,8 +172,9 @@ type StripChoices = { onKeep: (key: string, keep: boolean) => void; onIndex: (ke
 
 function StripFacts({ rating, onKeep, onIndex }: { rating: PlannedRating } & StripChoices) {
   const { mapping, label, key } = rating;
-  const strip = mapping.state === "pending" ? undefined : mapping.strip;
-  if (!strip) return null;
+  // Review item 3: a rating that the group rule does not post shows no strip.
+  if (mapping.state === "blocked" || !mapping.strip || !stripApplies(rating)) return null;
+  const { strip } = mapping;
   const kept = rating.kept === true;
   const covers = new Map<number, number>();
   for (const { table } of strip.covers) covers.set(table, (covers.get(table) ?? 0) + 1);
@@ -232,6 +233,8 @@ type RowProps = { rating: PlannedRating; environment: string; targetInsurers: re
 function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, onKeep, onIndex }: RowProps) {
   const { mapping } = rating;
   const notMoved = ratingRoute(rating).route === "not moved";
+  // Task 10d: when the strip applies, the warnings are of the post body (strip.warnings).
+  const warnings = mapping.state === "blocked" ? [] : mapping.strip && stripApplies(rating) && !rating.kept ? mapping.strip.warnings : (mapping.warnings ?? []);
   const rowClass = notMoved ? "unresolved" : ROW_CLASS[mapping.state];
   return (
     <li className={`mapping-row mapping-row--${rowClass}`} aria-label={rating.label}>
@@ -245,11 +248,11 @@ function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, on
       {rating.post.post && posted > 1 && <p className="compare__note">{RATINGS_REVIEW_TEXT.group(posted)}</p>}
       {mapping.state === "mapped" && !notMoved && <p className="compare__note">{RATINGS_REVIEW_TEXT.mapped}</p>}
       {mapping.state === "pending" && <p className="compare__note">{RATINGS_REVIEW_TEXT.waitsFor(mapping.waitsFor)}</p>}
-      {mapping.state !== "blocked" && mapping.warnings && mapping.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <>
           <p className="compare__note">{warningText(rating)}</p>
           <ul className="mapping-list" aria-label={RATINGS_REVIEW_TEXT.warningList(rating.label)}>
-            {mapping.warnings.map((warning, index) => (
+            {warnings.map((warning, index) => (
               <li key={index} className="compare__note">
                 {warning}
               </li>

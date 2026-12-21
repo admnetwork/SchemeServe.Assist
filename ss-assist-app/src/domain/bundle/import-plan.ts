@@ -15,7 +15,7 @@ import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } fr
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
 import { planRatings, RATING_PLAN_TEXT, ratingTargets, type PlannedRating } from "./rating-plan";
-import { indexStripKey } from "./rating-strip";
+import { bundleRatingNames, indexStripKey } from "./rating-strip";
 import { RATING_IMPORT_TEXT } from "./rating-import";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
@@ -1207,6 +1207,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     const creator = mapping ? creatorOf(mapping) : undefined;
     return creator !== undefined && units.has(creator) ? mapping : undefined;
   };
+  const bundleNames = ratingRecords.length > 0 ? bundleRatingNames(records, knownTarget) : undefined;
   const ratings =
     ratingRecords.length > 0
       ? planRatings({
@@ -1231,6 +1232,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           // Slice 12 Task 10d: the person's Keep of the historic tables, and the person's strip of an IndexLevel table.
           kept: (ratingKey) => edits.keptRatings?.includes(ratingKey) ?? false,
           indexStrips: (ratingKey, table) => edits.indexStrips?.includes(indexStripKey(ratingKey, table)) ?? false,
+          // Review item 2a: with no target names, the strip of the proposal uses the names of the bundle's set.
+          ...(bundleNames === undefined ? {} : { stripNames: bundleNames }),
         })
       : undefined;
   // Slice 12 Task 6: a rating whose target group Assist could not read gets a warning on the ratings step. It does not

@@ -2,7 +2,7 @@ import { parseRatingRead, type RatingBody } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
 import { ratingCsv } from "./rating-csv";
 import { emptyItemWarning, mappedRating } from "./rating-import";
-import { RATING_STRIP_TEXT, stripChanges, stripForPost, type RatingStrip } from "./rating-strip";
+import { RATING_STRIP_TEXT, stripChanges, stripForPost, type RatingStrip, type RatingStripView } from "./rating-strip";
 import type { Resolve } from "./remap";
 import type { TargetRating, TargetScheme } from "./target-scheme";
 import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
@@ -40,18 +40,24 @@ import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 // Slice 12 Task 10b: ratingRoute gives the one route of each rating: the post, a rating file, not moved, blocked, or
 // pending. Task 10c: an empty item gives a warning only (mappedRating), so it does not change the route. A pending rating that Assist does not post gets its route at run time, because its body is not known.
 //
-// Slice 12 Task 10d: the strip before the post (rating-strip.ts). For a mapped First Premium rating, `strip` gives the
-// post body when it differs from the bundle body, or when Core's check refuses it. The bundle body stays in `body` for
-// the rating file. The strip of the historic tables is on by default:
-// - the stripped tables and the unknown item names replace the name warnings. An empty item keeps its warning.
-// - a rating with no table left is blocked, with the strip.
-// - a block of the strip, such as a reserved IndexLevel name, stops the post. The rating goes in the rating files when a
-//   file can hold it.
+// Slice 12 Task 10d: the strip before the post (rating-strip.ts). For a First Premium rating, `strip` gives what the post
+// changes when it differs from the bundle body, or when Core's check refuses it. A mapped rating has the post body in
+// strip.body. The bundle body stays in `body` for the rating file, with each table. The strip of the historic tables is
+// on by default:
+// - `warnings` of the mapping are of the bundle body. strip.warnings are of the post body: an empty item only, because
+//   the strip shows the missing names and its blocks show the unknown item names.
+// - a block of the strip, such as a reserved IndexLevel name or no table left, stops the post. It is a block of the post
+//   only: the rating goes in the rating files when a file can hold it.
 // The person's Keep (`kept` of the input, keptRatings of the edits) turns the strip off for a rating with a historic
-// table. The rating keeps its name warnings and goes in the rating files when a file can hold it. Apart from the Keep, the
-// person can strip each table with an IndexLevel name (`indexStrips` of the input and of the edits). Core request R23
-// (docs/core-issues/r23-rating-post-index-level-names.md) asks about these names. A pending rating gets its strip at run
-// time.
+// table. The rating goes in the rating files when a file can hold it. Apart from the Keep, the person can strip each table
+// with an IndexLevel name (`indexStrips` of the input and of the edits). Core request R23
+// (docs/core-issues/r23-rating-post-index-level-names.md) asks about these names.
+// Review item 2: a pending rating gets its strip too, so the proposal shows it. Without the target names, the strip uses
+// `stripNames`: the names of the bundle's own question set (bundleRatingNames). The run compares its strip with the strip
+// of the proposal (rating-post-step.ts). The strip of a pending rating has no body, and a placeholder in a name changes
+// back to its source id.
+// Review item 3: the group rule comes first. The strip applies only to a rating that the rule otherwise allows
+// (stripApplies).
 
 // The target of an id: the target id, the label of the item that the import creates, or no target.
 export type RatingTarget = { id: number } | { pending: string } | { missing: true };
@@ -59,9 +65,12 @@ export type RatingTarget = { id: number } | { pending: string } | { missing: tru
 export type TargetGroupRatings = { state: "read"; live: TargetRating[]; replaces?: TargetRating } | { state: "new" } | { state: "unread"; reason: string };
 
 export type RatingMapping =
-  | { state: "mapped"; body: RatingBody; warnings?: string[]; strip?: RatingStrip }
-  | { state: "pending"; waitsFor: string[]; warnings?: string[] }
-  | { state: "blocked"; reasons: string[]; strip?: RatingStrip };
+  | { state: "mapped"; body: RatingBody; warnings?: string[]; strip?: PlannedStrip & { body: RatingBody } }
+  | { state: "pending"; waitsFor: string[]; warnings?: string[]; strip?: PlannedStrip }
+  | { state: "blocked"; reasons: string[] };
+
+// Slice 12 Task 10d: the strip of a rating in the plan, with the warnings of the post body.
+export type PlannedStrip = RatingStripView & { warnings: string[] };
 
 // Slice 12 Task 10: true when the import posts the rating (firstPremiumPost), else the reason that it goes in the rating
 // files.
@@ -122,6 +131,9 @@ export type RatingPlanInput = {
   kept?: (key: string) => boolean;
   // Slice 12 Task 10d: true for a table, from 1, with an IndexLevel name that the person strips (R23).
   indexStrips?: (key: string, table: number) => boolean;
+  // Slice 12 Task 10d, review item 2a: the names of the bundle's question set, for the strip when targetNames is
+  // undefined. Undefined when the bundle has no question set.
+  stripNames?: readonly string[];
 };
 
 // Fixed text from code: what a pending rating waits for, apart from the items that the import creates.
@@ -202,9 +214,6 @@ export function isFirstPremium(recordType: string): boolean {
 function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly Omit<PlannedRating, "post">[], input: RatingPlanInput): RatingPost {
   if (!isFirstPremium(rating.recordType)) return { post: false, reason: RATING_POST_RULE_TEXT.recordType(rating.recordType) };
   if (rating.mapping.state === "blocked") return { post: false, reason: RATING_POST_RULE_TEXT.blocked };
-  // Task 10d: the person keeps the historic tables, or Core's check refuses the post body.
-  if (rating.kept) return { post: false, reason: RATING_STRIP_TEXT.kept };
-  if (rating.mapping.state === "mapped" && rating.mapping.strip && rating.mapping.strip.blocks.length > 0) return { post: false, reason: rating.mapping.strip.blocks.join(" ") };
   const inPlan = planned.filter((other) => other.group === rating.group && isFirstPremium(other.recordType)).length;
   const own = input.entries.find((entry) => String(entry.sourceId) === String(rating.sourceId));
   // checkBundle makes sure that each rating unit has a manifest entry. Without one, the rule fails closed.
@@ -235,7 +244,21 @@ function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly
   if (target.state === "read" && target.replaces && !isFirstPremium(target.replaces.recordType)) {
     return { post: false, reason: RATING_POST_RULE_TEXT.newestOther(target.replaces.id, target.replaces.recordType) };
   }
+  // Task 10d, review item 3: after the group rule, the person keeps the historic tables, or Core's check refuses the post
+  // body.
+  if (rating.kept) return { post: false, reason: RATING_STRIP_TEXT.kept };
+  const { mapping } = rating;
+  if (mapping.strip && mapping.strip.blocks.length > 0) return { post: false, reason: mapping.strip.blocks.join(" ") };
   return { post: true };
+}
+
+// Slice 12 Task 10d, review item 3: true when the proposal shows the strip of the rating and its actions. The strip
+// applies to a rating that the post rule allows, or that the strip itself keeps from the post: the Keep, or a block of
+// the strip. A rating that the group rule does not post shows the group reason only.
+export function stripApplies(rating: Pick<PlannedRating, "mapping" | "post" | "kept">): boolean {
+  const { mapping, post } = rating;
+  if (mapping.state === "blocked" || !mapping.strip) return false;
+  return post.post || rating.kept === true || post.reason === mapping.strip.blocks.join(" ");
 }
 
 // Publish makes these rates for each risk group id (spec, Core fact 18). The post accepts them as a question reference.
@@ -317,7 +340,7 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     return { target: label === undefined ? { missing: true } : { pending: label }, part };
   };
 
-  const mappingOf = (record: BundleRecord, insurer: RatingTarget): RatingMapping => {
+  const mappingOf = (record: BundleRecord, insurer: RatingTarget, firstPremium: boolean, key: string): { mapping: RatingMapping; kept?: true } => {
     const waitsFor: string[] = [];
     const refusals: string[] = [];
     // The source id of each placeholder that this rating uses.
@@ -346,6 +369,11 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
       if (slot.idKind === "risk-group") names?.push(...rateNames([id]));
     }
     if (names === undefined) waitsFor.push(RATING_PLAN_TEXT.names);
+    const placeholderRateNames = record.sourceIds.flatMap((slot) => {
+      if (slot.idKind !== "risk-group" || input.resolve(slot.idKind, slot.sourceId) !== undefined) return [];
+      const id = resolve(slot.idKind, slot.sourceId);
+      return id === undefined ? [] : rateNames([id]);
+    });
     if (input.targetInsurers === undefined) {
       waitsFor.push(RATING_PLAN_TEXT.insurers);
       if ("id" in insurer) insurers.add(insurer.id);
@@ -358,23 +386,30 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
       ...(input.namesSet === undefined ? {} : { namesSet: input.namesSet }),
     });
     const reasons = [...refusals, ...(result.ok ? [] : result.reasons.map(restored))];
-    if (reasons.length > 0 || !result.ok) return { state: "blocked", reasons: [...new Set(reasons)] };
+    if (reasons.length > 0 || !result.ok) return { mapping: { state: "blocked", reasons: [...new Set(reasons)] } };
     const warnings = [...new Set(result.warnings.map(restored))];
     const warned = warnings.length > 0 ? { warnings } : {};
-    return waitsFor.length > 0 ? { state: "pending", waitsFor, ...warned } : { state: "mapped", body: result.body, ...warned };
+    // Task 10d: the strip of a First Premium rating, with the target names, else with the names of the bundle's set. Each
+    // placeholder risk group has its rate names in both.
+    const stripNames = names ?? (input.stripNames === undefined ? undefined : [...input.stripNames, ...placeholderRateNames]);
+    const strip = firstPremium && stripNames !== undefined ? stripOf(result.body, stripNames, key) : undefined;
+    const kept = strip !== undefined && strip.tables.length > 0 && (input.kept?.(key) ?? false) ? ({ kept: true } as const) : {};
+    if (waitsFor.length > 0) {
+      if (!strip) return { mapping: { state: "pending", waitsFor, ...warned } };
+      const { body: _body, ...view } = strip;
+      return { mapping: { state: "pending", waitsFor, ...warned, strip: restoredStrip(view, restored) }, ...kept };
+    }
+    return { mapping: { state: "mapped", body: result.body, ...warned, ...(strip ? { strip } : {}) }, ...kept };
   };
 
-  // Task 10d: the strip of a mapped First Premium rating. A mapped rating has no placeholder, so the strip uses the target
-  // names of the input.
-  const stripOf = (mapping: RatingMapping, recordType: string, key: string): { mapping: RatingMapping; kept?: true } => {
-    if (mapping.state !== "mapped" || !isFirstPremium(recordType) || input.targetNames === undefined) return { mapping };
-    const tables = new Set(mapping.body.tables.map((_table, t) => t + 1).filter((table) => input.indexStrips?.(key, table) ?? false));
-    const strip = stripForPost(mapping.body, input.targetNames, tables);
-    if (!stripChanges(strip)) return { mapping };
-    if (strip.tables.length > 0 && (input.kept?.(key) ?? false)) return { mapping: { ...mapping, strip }, kept: true };
-    if (strip.body.tables.length === 0) return { mapping: { state: "blocked", reasons: [RATING_STRIP_TEXT.noTable], strip } };
-    const empty = emptyItemWarning(mapping.body);
-    return { mapping: { state: "mapped", body: mapping.body, ...(empty === undefined ? {} : { warnings: [empty] }), strip } };
+  // Task 10d: the strip of the body of a First Premium rating, or undefined when the post body is the bundle body and
+  // Core's check can accept it.
+  const stripOf = (body: RatingBody, names: readonly string[], key: string): (PlannedStrip & { body: RatingBody }) | undefined => {
+    const tables = new Set(body.tables.map((_table, t) => t + 1).filter((table) => input.indexStrips?.(key, table) ?? false));
+    const strip = stripForPost(body, names, tables);
+    if (!stripChanges(strip)) return undefined;
+    const empty = emptyItemWarning(body);
+    return { ...strip, warnings: empty === undefined ? [] : [empty] };
   };
 
   // The live ratings of the group of the target ids. A target that the import creates has no live rating yet.
@@ -392,7 +427,7 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     const riskGroup = targetAt(record, "riskGroupId");
     const entry = input.entries.find((item) => item.sourceId === record.unit.sourceId);
     const size = sizeOf(record, entry);
-    const { mapping, kept } = stripOf(mappingOf(record, insurer.target), size.recordType, key);
+    const { mapping, kept } = mappingOf(record, insurer.target, isFirstPremium(size.recordType), key);
     return {
       key,
       label,
@@ -411,4 +446,15 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
   for (const { group } of planned) sizes.set(group, (sizes.get(group) ?? 0) + 1);
   const sized = planned.map((rating) => ({ ...rating, groupSize: sizes.get(rating.group) ?? 1 }));
   return sized.map((rating) => ({ ...rating, post: firstPremiumPost(rating, sized, input) }));
+}
+
+// Each placeholder in a name of the strip changes back to its source id, so no placeholder leaves the plan.
+function restoredStrip(view: PlannedStrip, restored: (text: string) => string): PlannedStrip {
+  return {
+    ...view,
+    tables: view.tables.map((table) => ({ ...table, names: table.names.map(restored) })),
+    indexTables: view.indexTables.map((table) => ({ ...table, names: table.names.map(restored) })),
+    blocks: view.blocks.map(restored),
+    warnings: view.warnings.map(restored),
+  };
 }

@@ -243,11 +243,13 @@ describe("buildImportPlan: the ratings step of an existing scheme", () => {
   });
 
   // Slice 12 Task 10d: a name that the saved set does not hold makes its table historic. The post strips the table. With
-  // no table left, the rating is blocked. The person's Keep, kept in the edits, sends the rating to the rating files.
-  it("blocks a First Premium rating whose only table refers to a name that the saved set of the target does not hold", () => {
+  // no table left, Assist does not post the rating, and the rating file keeps each table (review item 1). The person's
+  // Keep, kept in the edits, sends the rating to the rating files too.
+  it("does not post a First Premium rating whose only table refers to a name that the saved set of the target does not hold", () => {
     const roof = recordOf(rawRating(6107, 7, 0, "First Premium", { tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Roof", "A", 0)], actions: [] }] }] }));
     const rating = planned(existing([roof]), 6107);
-    expect(rating?.mapping).toMatchObject({ state: "blocked", reasons: [RATING_STRIP_TEXT.noTable], strip: { tables: [{ table: 1, names: ["Roof"] }] } });
+    expect(rating?.mapping).toMatchObject({ state: "mapped", strip: { tables: [{ table: 1, names: ["Roof"] }], blocks: [RATING_STRIP_TEXT.noTable] } });
+    expect(rating?.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.noTable });
     const kept = planned(planOf([roof], { keptRatings: [key(6107)] }, () => [], TARGET_SCHEME), 6107);
     expect(kept?.kept).toBe(true);
     expect(kept?.mapping).toMatchObject({ state: "mapped", warnings: [RATING_IMPORT_TEXT.missingQuestion("Roof", SET)] });
@@ -336,6 +338,6 @@ describe("buildImportPlan: the live ratings of the target", () => {
     const scheme = { ...TARGET_SCHEME, ratingNames: [...(TARGET_SCHEME.ratingNames ?? []), "Town_Excess", "NoClaims"] };
     expect(planned(existing([charge], scheme), 6110)?.mapping.state).toBe("mapped");
     // Slice 12 Task 10d: without the charge and the modifier, the only table is historic.
-    expect(planned(existing([charge], TARGET_SCHEME), 6110)?.mapping).toMatchObject({ state: "blocked", strip: { tables: [{ table: 1, names: ["Town_Excess", "NoClaims"] }] } });
+    expect(planned(existing([charge], TARGET_SCHEME), 6110)?.mapping).toMatchObject({ state: "mapped", strip: { tables: [{ table: 1, names: ["Town_Excess", "NoClaims"] }] } });
   });
 });
