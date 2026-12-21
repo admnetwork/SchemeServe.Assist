@@ -310,6 +310,39 @@ Status: done (2026-12-21). `rating-csv.ts` gives a file when each range conditio
 
 Status: built (2026-12-21), and waits for Nic's check on dev. A table with a name that Core does not know uses the same Strip choice as an `_IndexLevel<n>` table. On the bundle of scheme 4047, one table has an unknown name: `Terrorism`, in table 78 of rating 118259. Two items have a name with a space at the end, and none of them refers to a question. Assist also trims the spaces of a name before the question check, but Core does not. So Assist can strip a table that Core would accept, if the name has spaces and its question is not on the target. The person sees such a strip in the proposal, and Keep sends the rating to the files. The criterion of Task 10d that an unknown name blocks the post now means: until the person strips the table.
 
+#### Task 10g: An id of the import map that is not live
+
+**Description:** Ben imported the ratings of scheme 4047 into scheme 88393 on dev (2026-12-21). The import map of his browser held the ids of 9 posted ratings that were no longer live. A later run with another import map had posted the same ratings again, and Core deleted the older ones. The step said that each rating "is not live after the last post", but each First Premium rating was on dev with a new id.
+
+**Acceptance criteria:**
+- [ ] Before the step trusts an id of the import map, it checks that the id is live.
+- [ ] When the id is not live, Assist looks at the live ratings of the same insurer and risk group. The newest live First Premium rating can have the same content as the post body. Then Assist records its id in the import map and says so. Otherwise the rating goes back to the post rule.
+- [ ] The final check uses the same match. "Not live" shows only when no live rating of the group has the content.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 10f.
+**Estimated scope:** S.
+
+#### Task 10h: Risk group ids in more forms in a rating
+
+**Description:** A rating file of scheme 4047 on dev still named labs risk group ids (2026-12-21). The bundle has 213 items in 4 forms that the export did not map:
+
+- `[RiskGroup_<id>].Insurer.Name` in a `Formula` parameter (117).
+- The parameter `SetRiskGroupMinNet:<id>` (87), and the same with `|OVERWRITE` (7).
+- `[PreviousAnswer_Basic_<id>_Object.InsurerId]` in a `SetCover` value (2).
+ The question set of the bundle has none of them.
+
+**Acceptance criteria:**
+- [ ] The export maps `RiskGroup_<id>` in each name, parameter, and value of a rating item.
+- [ ] The export maps the parameter of `SetRiskGroupMinNet` when it is `<id>` or `<id>|<text>`.
+- [ ] The export maps `Basic_<id>`, `Net_<id>`, `Commission_<id>`, and `CommissionFromInsurer_<id>` inside a longer name. An example is `PreviousAnswer_Basic_<id>_Object`.
+- [ ] In each form, `<id>` must be a risk group id of the source set. A bundle that an earlier build made gets the new slots when Assist reads it.
+- [ ] Some numbers in a rating item can equal a source risk group id but have no slot. The proposal shows each one as a warning, with its table, row, and column.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic starts a new import map and imports the ratings of scheme 4047 into scheme 88393 on dev. The posted ratings and the rating files name the dev risk group ids.
+**Dependencies:** Task 10f.
+**Estimated scope:** M.
+
 ### Checkpoint: The First Premium post
 - [ ] Tests pass and the build is clean.
 - [ ] Nic moves a labs scheme. The First Premium ratings are live, and he uploads the other files.
