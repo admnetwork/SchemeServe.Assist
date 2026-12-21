@@ -8,7 +8,7 @@ timestamp: 2026-11-26T00:00:00Z
 
 # R3: Rule POST refuses insurer 0
 
-Status: done in Core on 2026-11-26. Simon merged PR #611 to master as `73a86e308`. Nic can deploy a branch of each service to dev and labs, so pre-production can run any fix at once. Beta and live take it with the next master deploy of the Rules API.
+Status: done in Core on 2026-11-26. Simon merged PR #611 to master as `73a86e308`. Nic can deploy a branch of each service to dev and labs, so pre-production can run any fix at once. Dev, labs, beta, and live now run master with this fix (Nic, 2026-12-21). Live took the tip of master at 15:00 on 2026-12-18.
 
 ## Problem
 
@@ -27,7 +27,7 @@ Core at commit `247c7db`, master, 2026-11-24, and again at `e4dafc793`, master, 
 
 ## Proposed change
 
-None. Check that beta and live run a Rules API build from `73a86e308` or later before Assist copies an any-insurer rule there.
+None. Each environment runs a Rules API build from `73a86e308` or later.
 
 ## Effect on Assist
 
