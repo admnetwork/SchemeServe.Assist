@@ -4,7 +4,9 @@ import { endorsementRecordTitle } from "./endorsement-label";
 import { ENDORSEMENT_ACTIONS } from "./rules";
 import { pickedRiskGroup, riskGroupByName } from "./risk-group-map";
 import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "./scheme";
+import { refreshRatingSlots } from "./ratings";
 import { CORE_SET_IDS } from "./slots";
+import { bundleRiskGroupIds } from "./template-ids";
 import { clearUnheldTemplates, unheldTemplateIds } from "./unheld-templates";
 import type { TargetType } from "./type-table";
 import { sourceSchemeId, sourceSchemeName } from "./origin";
@@ -195,7 +197,17 @@ export function mappingKey(idKind: IdKind, sourceId: SourceId | null, name = "")
 // no records: checkBundle has refused such a bundle before the review. Each template field that names a template the
 // bundle does not hold, on a question that is not a document control, is cleared here (Nic, 2026-11-30,
 // unheld-templates.ts), so that the review, the proposal, and the steps all see the same body.
+// Slice 12 Task 10h: each rating record gets the item slots of this build (refreshRatingSlots), so that a bundle of an
+// earlier build gets the slots of the newer risk group forms. The source risk group ids are those of the references and
+// of the slots of the bundle (bundleRiskGroupIds). An id that neither names has no name, so the import could not map it.
 export function bundleRecords(files: { get(name: string): Uint8Array | undefined }, manifest: Manifest): BundleRecord[] {
+  const records = storedRecords(files, manifest);
+  if (!records.some(({ unit }) => unit.kind === "rating")) return records;
+  const riskGroupIds = bundleRiskGroupIds(manifest, records);
+  return records.map((record) => refreshRatingSlots(record, riskGroupIds));
+}
+
+function storedRecords(files: { get(name: string): Uint8Array | undefined }, manifest: Manifest): BundleRecord[] {
   const unheld = unheldTemplateIds(manifest);
   const records: BundleRecord[] = [];
   const decoder = new TextDecoder();

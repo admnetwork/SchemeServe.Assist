@@ -22,6 +22,18 @@ import type { BundleRecord, ManifestRating, SourceId, SourceIdSlot } from "./typ
 //   (QuestionSetsApi/DAL/QuestionSetsData.cs:652-677, :748-773). A rating can name them. The same rules as for the
 //   commission names apply: the name must stand alone, and n must be a risk group id of the source set.
 // - In each parameter: the lookup that the item names by its id, as the rating engine reads it (lookupIdOf).
+// - Slice 12 Task 10h. A real bundle had these forms with no slot. In each, n must be a risk group id of the source set:
+//   - RiskGroup_<n> in a name, a parameter, or a value, such as [RiskGroup_<n>].Insurer.Name in a Formula parameter.
+//     No letter or digit can come just before it, and no letter or digit just after the number. The match is
+//     case-sensitive, as the bundle holds it. No Core source names this form, so Assist does not guess at other cases.
+//     The coverage check (unslottedRiskGroupIds) shows a number in another case as a warning. RISKGROUP_ID_<n> stays a
+//     token of tokenSlots, and this pattern cannot match it.
+//   - The parameter of SetRiskGroupMinNet: <n>, or <n>|<text> such as <n>|OVERWRITE. Core's comment gives
+//     SetRiskGroupMinNet:RISKGROUP_ID (RA/BLL/RatingsService.cs:526). The name check trims the spaces at the start and
+//     end, as Task 10f does, and it is case-sensitive, as Core's Enum.TryParse is (RA/BLL/RatingsService.cs:146).
+//   - Basic_<n>, Net_<n>, Commission_<n>, and CommissionFromInsurer_<n> inside a longer name, such as
+//     PreviousAnswer_Basic_<n>_Object. A "_" can come just before or after. A letter or a digit cannot. The question
+//     set keeps the rule that a commission name stands alone (tokenSlots).
 //
 // A rating names a question by its name, not by an id. So a question name gets no slot, and the body keeps it.
 
@@ -29,7 +41,15 @@ export type RatingRecordResult = { ok: true; record: BundleRecord; entry: Manife
 
 type Json = Record<string, unknown>;
 
-const RATE_NAME = /(?<![A-Za-z0-9_])(?:Basic|Net)_([0-9]+)(?![0-9A-Za-z])/g;
+// Task 10h: a rate or commission name, also inside a longer name. tokenSlots gives a commission name that stands alone,
+// so textSlots skips a match at the same offset.
+const RATE_NAME = /(?<![A-Za-z0-9])(?:Basic|Net|Commission(?:FromInsurer)?)_([0-9]+)(?![0-9A-Za-z])/g;
+const RISK_GROUP_NAME = /(?<![A-Za-z0-9])RiskGroup_([0-9]+)(?![0-9A-Za-z])/g;
+// The parameter of SetRiskGroupMinNet: the id, then the end or "|". Spaces around the id are allowed.
+const MIN_NET_ACTION = "SetRiskGroupMinNet";
+const MIN_NET_PARAMETER = /^(\s*)([0-9]+)\s*(?:\||$)/;
+// A run of digits with no digit next to it, for the coverage check.
+const NUMBER = /(?<![0-9])[0-9]+(?![0-9])/g;
 const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}/;
 const ITEM_FIELDS = ["name", "parameter", "value"] as const;
 // The fields of the read that the post or a rating file needs.
@@ -54,9 +74,17 @@ function textSlots(path: string, field: (typeof ITEM_FIELDS)[number], item: Json
   const text = item[field];
   if (typeof text !== "string") return [];
   const slots = tokenSlots(path, text, riskGroupIds);
-  for (const found of text.matchAll(RATE_NAME)) {
-    const sourceId = idOf(found[1]);
-    if (riskGroupIds.has(sourceId)) slots.push({ path, idKind: "risk-group", sourceId, match: found[0], at: found.index });
+  const taken = new Set(slots.map((slot) => slot.at));
+  for (const pattern of [RATE_NAME, RISK_GROUP_NAME]) {
+    for (const found of text.matchAll(pattern)) {
+      const sourceId = idOf(found[1]);
+      if (riskGroupIds.has(sourceId) && !taken.has(found.index)) slots.push({ path, idKind: "risk-group", sourceId, match: found[0], at: found.index });
+    }
+  }
+  if (field === "parameter" && typeof item.name === "string" && item.name.trim() === MIN_NET_ACTION) {
+    const found = MIN_NET_PARAMETER.exec(text);
+    const sourceId = found ? idOf(found[2]) : undefined;
+    if (found && sourceId !== undefined && riskGroupIds.has(sourceId)) slots.push({ path, idKind: "risk-group", sourceId, match: found[2], at: found[1].length });
   }
   if (field === "parameter" && typeof item.name === "string") {
     const lookup = lookupIdOf({ name: item.name, parameter: text, value: typeof item.value === "string" ? item.value : null });
@@ -112,4 +140,62 @@ export function ratingRecord(raw: unknown, riskGroupIds: ReadonlySet<SourceId>, 
     expired: effectiveToDate !== undefined && effectiveToDate.slice(0, 10) < exportDate.slice(0, 10),
   };
   return { ok: true, record: { unit: { kind: "rating", sourceId: read.ratingId }, sourceIds: slots, body: bodyOf(raw) }, entry };
+}
+
+// Slice 12 Task 10h: the record with the item slots of this build. A bundle that an earlier build made holds the slots of
+// that build, so the load of a bundle (bundleRecords in mapping.ts) calls this for each rating record. The slots of the
+// scheme, the insurer, and the risk group of the rating stay as they are. Each stored item slot stays, and each item slot
+// that this build finds and the record does not hold is added. riskGroupIds holds the source risk group ids that the
+// bundle knows. A record of another unit kind, or a body that is not a rating, comes back as it is.
+export function refreshRatingSlots(record: BundleRecord, riskGroupIds: ReadonlySet<SourceId>): BundleRecord {
+  if (record.unit.kind !== "rating" || !isObject(record.body)) return record;
+  const keyOf = (slot: SourceIdSlot) => JSON.stringify([slot.path, slot.idKind, typeof slot.sourceId, slot.sourceId, slot.match ?? null, slot.at ?? null]);
+  const held = new Set(record.sourceIds.map(keyOf));
+  const added = itemSlots(record.body, riskGroupIds).filter((slot) => !held.has(keyOf(slot)));
+  if (added.length === 0) return record;
+  // Item slots go in the order of the read: by table, row, list, item, and field, then by offset.
+  const order = new Map(itemSlots(record.body, riskGroupIds).map((slot, index) => [keyOf(slot), index]));
+  const top = record.sourceIds.filter((slot) => !slot.path.startsWith("tables."));
+  const items = [...record.sourceIds.filter((slot) => slot.path.startsWith("tables.")), ...added];
+  const rank = (slot: SourceIdSlot) => order.get(keyOf(slot)) ?? Number.MAX_SAFE_INTEGER;
+  return { ...record, sourceIds: [...top, ...items.sort((a, b) => rank(a) - rank(b))] };
+}
+
+// Slice 12 Task 10h: the place of a number in a rating item that equals a source risk group id but has no slot. Tables,
+// rows, and columns count from 1, as the other reasons of the import do. The column is the columnIndex of the item.
+export type UnslottedRiskGroupId = { table: number; row: number; column: number; sourceId: SourceId };
+
+// Slice 12 Task 10h: each number in a name, a parameter, or a value of a rating item that equals a source risk group id
+// and that no slot of the record covers. Only a run of digits with no digit next to it counts. A slot of any id kind
+// covers it, such as a lookup slot. In the order of the read.
+export function unslottedRiskGroupIds(record: BundleRecord, riskGroupIds: ReadonlySet<SourceId>): UnslottedRiskGroupId[] {
+  if (riskGroupIds.size === 0) return [];
+  const ids = new Map([...riskGroupIds].map((id) => [String(id), id]));
+  const found: UnslottedRiskGroupId[] = [];
+  listOf(isObject(record.body) ? record.body.tables : undefined).forEach((table, t) => {
+    listOf(isObject(table) ? table.rows : undefined).forEach((row, r) => {
+      if (!isObject(row)) return;
+      for (const list of ["conditions", "actions"] as const) {
+        listOf(row[list]).forEach((item, i) => {
+          if (!isObject(item)) return;
+          const column = typeof item.columnIndex === "number" ? item.columnIndex + 1 : i + 1;
+          for (const field of ITEM_FIELDS) {
+            const text = item[field];
+            if (typeof text !== "string") continue;
+            const path = `tables.${t}.rows.${r}.${list}.${i}.${field}`;
+            const ranges = record.sourceIds.flatMap((slot) => (slot.path === path && slot.match !== undefined && slot.at !== undefined ? [[slot.at, slot.at + slot.match.length]] : []));
+            for (const number of text.matchAll(NUMBER)) {
+              const sourceId = ids.get(String(idOf(number[0])));
+              if (sourceId === undefined) continue;
+              const start = number.index;
+              const end = start + number[0].length;
+              if (ranges.some(([from, to]) => from <= start && end <= to)) continue;
+              found.push({ table: t + 1, row: r + 1, column, sourceId });
+            }
+          }
+        });
+      }
+    });
+  });
+  return found;
 }

@@ -1234,6 +1234,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           indexStrips: (ratingKey, table) => edits.indexStrips?.includes(indexStripKey(ratingKey, table)) ?? false,
           // Review item 2a: with no target names, the strip of the proposal uses the names of the bundle's set.
           ...(bundleNames === undefined ? {} : { stripNames: bundleNames }),
+          // Slice 12 Task 10h: the warning of a risk group id with no slot.
+          sourceRiskGroupIds: bundleRiskGroupIds(manifest, records),
         })
       : undefined;
   // Slice 12 Task 6: a rating whose target group Assist could not read gets a warning on the ratings step. It does not

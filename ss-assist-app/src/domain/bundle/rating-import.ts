@@ -1,6 +1,7 @@
 import { applyRatingChanges, checkedQuestionNames, parseRatingRead, RATING_LIMIT_TEXT, ratingNameChanges, ratingNameKey, rebuildLimits, unknownItemNames, type RatingBody } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
 import { isReservedName } from "./rating-strip";
+import { unslottedRiskGroupIds } from "./ratings";
 import { remapRecord, type RemapBlock, type Resolve } from "./remap";
 import type { BundleRecord, IdKind, SourceId } from "./types";
 
@@ -30,6 +31,8 @@ import type { BundleRecord, IdKind, SourceId } from "./types";
 //      (RA/Models/Rating.cs:182, :184). But the source was wrong for names before, and a range condition can have an
 //      empty value (spec, "What the build found", "Review of a ratings-only import"). A rating file holds an empty
 //      value (RA/BLL/RatingsService.cs:391-394). The slice 15 rebuild keeps this limit as a block (rebuildLimits).
+//    - Slice 12 Task 10h: a number in a rating item that equals a source risk group id and has no slot
+//      (unslottedRiskGroupIds in ratings.ts). The number can be a risk group id in a form that the export does not know.
 //    Any other check blocks the rating.
 // 5. Slice 12 Task 10b: a reserved name <base>_IndexLevel<n> gives no warning. Task 10d review item 4: whatever its base. Core's post check in the source accepts only the four rate names of each risk group
 //    (RA/BLL/RatingsService.cs:108-112, :133-139). Nic reports other reserved names, such as
@@ -61,6 +64,9 @@ export type MappedRatingInput = {
   // Slice 12 Task 10b: the words for the set of targetNames in a warning, such as RATING_IMPORT_TEXT.savedSet(id).
   // Undefined: the target question set after the import.
   namesSet?: string;
+  // Slice 12 Task 10h: the risk group ids of the source set that the bundle knows (bundleRiskGroupIds). Each number in a
+  // rating item that equals one of them and has no slot gives a warning. Undefined: no such check.
+  sourceRiskGroupIds?: ReadonlySet<SourceId>;
 };
 
 // warnings: the names and the empty items that Assist cannot confirm. Empty when Assist can confirm each item.
@@ -85,6 +91,9 @@ export const RATING_IMPORT_TEXT = {
     `Table ${table}, row ${row}, column ${column} has an empty name or an empty value${
       others === 0 ? "" : `, and ${others === 1 ? "1 other item is" : `${others} other items are`} empty`
     }.`,
+  // Slice 12 Task 10h: a warning only. Tables, rows, and columns count from 1.
+  unmappedRiskGroupId: (table: number, row: number, column: number, sourceId: SourceId) =>
+    `Table ${table}, row ${row}, column ${column} holds the number ${sourceId}. It is a risk group id of the bundle, but Assist does not change it to the target id. Make sure that the number is not a risk group id.`,
   colon: (name: string, parameter: string) =>
     `The parameter ${parameter} of ${name} holds ":". The rating file reader keeps only the part after the first ":" up to the next ":", so a rating file cannot hold this parameter.`,
   nameColon: (name: string) =>
@@ -140,6 +149,13 @@ export function emptyItemWarning(body: RatingBody): string | undefined {
   return first === undefined ? undefined : RATING_IMPORT_TEXT.emptyItem(first.table, first.row, first.column, places.length - 1);
 }
 
+// Slice 12 Task 10h: the warning of each number in a rating item that equals a source risk group id and has no slot.
+// With no source risk group ids, no warning.
+export function unmappedRiskGroupWarnings(record: BundleRecord, sourceRiskGroupIds: ReadonlySet<SourceId> | undefined): string[] {
+  if (sourceRiskGroupIds === undefined) return [];
+  return unslottedRiskGroupIds(record, sourceRiskGroupIds).map(({ table, row, column, sourceId }) => RATING_IMPORT_TEXT.unmappedRiskGroupId(table, row, column, sourceId));
+}
+
 // The post body of one rating record for the target, or each reason that blocks it.
 export function mappedRating(record: BundleRecord, input: MappedRatingInput): MappedRatingResult {
   const remapped = remapRecord(record, input.resolve);
@@ -164,6 +180,7 @@ export function mappedRating(record: BundleRecord, input: MappedRatingInput): Ma
     ...unknownItemNames(read.body).map((name) => RATING_IMPORT_TEXT.unknownName(name)),
     ...missingQuestions(body, input),
     ...(empty === undefined ? [] : [empty]),
+    ...unmappedRiskGroupWarnings(record, input.sourceRiskGroupIds),
   ];
   return { ok: true, body, warnings: [...new Set(warnings)] };
 }

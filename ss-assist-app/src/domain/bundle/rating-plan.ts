@@ -1,7 +1,7 @@
 import { parseRatingRead, type RatingBody } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
 import { ratingCsv } from "./rating-csv";
-import { emptyItemWarning, mappedRating } from "./rating-import";
+import { emptyItemWarning, mappedRating, unmappedRiskGroupWarnings } from "./rating-import";
 import { RATING_STRIP_TEXT, stripChanges, stripForPost, type RatingStrip, type RatingStripView } from "./rating-strip";
 import type { Resolve } from "./remap";
 import type { TargetRating, TargetScheme } from "./target-scheme";
@@ -45,7 +45,8 @@ import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 // strip.body. The bundle body stays in `body` for the rating file, with each table. The strip of the historic tables is
 // on by default:
 // - `warnings` of the mapping are of the bundle body. strip.warnings are of the post body: an empty item only, because
-//   the strip shows the missing names and its blocks show the unknown item names.
+//   the strip shows the missing names and its blocks show the unknown item names. Task 10h: strip.warnings also give each
+//   risk group id with no slot, with the tables of the bundle.
 // - a block of the strip, such as a reserved IndexLevel name, an unknown item name, or no table left, stops the post. It
 //   is a block of the post only: the rating goes in the rating files when a file can hold it.
 // The person's Keep (`kept` of the input, keptRatings of the edits) turns the strip off for a rating with a historic
@@ -136,6 +137,9 @@ export type RatingPlanInput = {
   // Slice 12 Task 10d, review item 2a: the names of the bundle's question set, for the strip when targetNames is
   // undefined. Undefined when the bundle has no question set.
   stripNames?: readonly string[];
+  // Slice 12 Task 10h: the source risk group ids that the bundle knows, for the warning of a risk group id with no slot
+  // (MappedRatingInput).
+  sourceRiskGroupIds?: ReadonlySet<SourceId>;
 };
 
 // Fixed text from code: what a pending rating waits for, apart from the items that the import creates.
@@ -386,6 +390,7 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
       targetInsurers: insurers,
       ...(names ? { targetNames: names } : {}),
       ...(input.namesSet === undefined ? {} : { namesSet: input.namesSet }),
+      ...(input.sourceRiskGroupIds === undefined ? {} : { sourceRiskGroupIds: input.sourceRiskGroupIds }),
     });
     const reasons = [...refusals, ...(result.ok ? [] : result.reasons.map(restored))];
     if (reasons.length > 0 || !result.ok) return { mapping: { state: "blocked", reasons: [...new Set(reasons)] } };
@@ -394,7 +399,9 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     // Task 10d: the strip of a First Premium rating, with the target names, else with the names of the bundle's set. Each
     // placeholder risk group has its rate names in both.
     const stripNames = names ?? (input.stripNames === undefined ? undefined : [...input.stripNames, ...placeholderRateNames]);
-    const strip = firstPremium && stripNames !== undefined ? stripOf(result.body, stripNames, key) : undefined;
+    // Task 10h: the strip shows the warnings of a risk group id with no slot too, with the tables of the bundle.
+    const unmapped = unmappedRiskGroupWarnings(record, input.sourceRiskGroupIds);
+    const strip = firstPremium && stripNames !== undefined ? stripOf(result.body, stripNames, key, unmapped) : undefined;
     const kept = strip !== undefined && strip.tables.length > 0 && (input.kept?.(key) ?? false) ? ({ kept: true } as const) : {};
     if (waitsFor.length > 0) {
       if (!strip) return { mapping: { state: "pending", waitsFor, ...warned } };
@@ -406,12 +413,12 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
 
   // Task 10d: the strip of the body of a First Premium rating, or undefined when the post body is the bundle body and
   // Core's check can accept it.
-  const stripOf = (body: RatingBody, names: readonly string[], key: string): (PlannedStrip & { body: RatingBody }) | undefined => {
+  const stripOf = (body: RatingBody, names: readonly string[], key: string, unmapped: readonly string[]): (PlannedStrip & { body: RatingBody }) | undefined => {
     const tables = new Set(body.tables.map((_table, t) => t + 1).filter((table) => input.indexStrips?.(key, table) ?? false));
     const strip = stripForPost(body, names, tables);
     if (!stripChanges(strip)) return undefined;
     const empty = emptyItemWarning(body);
-    return { ...strip, warnings: empty === undefined ? [] : [empty] };
+    return { ...strip, warnings: [...(empty === undefined ? [] : [empty]), ...unmapped] };
   };
 
   // The live ratings of the group of the target ids. A target that the import creates has no live rating yet.

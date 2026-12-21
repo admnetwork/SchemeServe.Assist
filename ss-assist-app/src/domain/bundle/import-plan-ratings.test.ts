@@ -353,4 +353,17 @@ describe("buildImportPlan: a risk group id with no slot", () => {
     const rating = planned(planOf([odd], {}, () => [], scheme), 6111);
     expect(rating?.mapping).toMatchObject({ state: "mapped", warnings: [RATING_IMPORT_TEXT.unmappedRiskGroupId(1, 1, 2, 11)] });
   });
+
+  it("gives the warning with the strip too, so the proposal shows it for a rating with a historic table", () => {
+    const odd = recordOf(
+      rawRating(6112, 7, 0, "First Premium", {
+        tables: [
+          { runIndex: 0, rows: [{ conditions: [item("Answer", "Roof", "A", 0)], actions: [] }] },
+          { runIndex: 1, rows: [{ conditions: [item("Answer", "Town", "A", 0)], actions: [item("SetValue", "Zone", "Group 11", 1)] }] },
+        ],
+      }),
+    );
+    const rating = planned(planOf([odd], {}, () => [], TARGET_SCHEME), 6112);
+    expect(rating?.mapping).toMatchObject({ state: "mapped", strip: { tables: [{ table: 1, names: ["Roof"] }], warnings: [RATING_IMPORT_TEXT.unmappedRiskGroupId(2, 1, 2, 11)] } });
+  });
 });
