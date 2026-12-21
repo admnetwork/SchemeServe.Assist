@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RATING_IMPORT_TEXT } from "./rating-import";
+import { RATING_STRIP_TEXT } from "./rating-strip";
 import { isFirstPremium, planRatings, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, rateNames, ratingRoute, ratingRouteCounts, ratingTargets, type RatingPlanInput } from "./rating-plan";
 import { ratingRecord } from "./ratings";
 import type { Resolve } from "./remap";
@@ -266,10 +267,10 @@ describe("planRatings: the First Premium post rule", () => {
   });
 });
 
-// Core's source checks these names (RA/BLL/RatingsService.cs:83-158). Nic reports (2026-12-18) that Core accepts system
-// reserved names, such as CurrentInsurer, Claims_Table_RowCount, or MP_*. So a name that the target set does not hold, and
-// an item name that Assist does not know, give a warning only. The rating keeps its state and its post rule. Core decides
-// at the post.
+// Core's source checks these names (RA/BLL/RatingsService.cs:83-158). Slice 12 Task 10d (Nic and Ben, 2026-12-21): for a
+// First Premium rating, a name that the target set does not hold makes its table historic, and the post strips the table
+// (rating-strip.ts). An item name that is not in Core's enums blocks the post. A rating of another record type, and a
+// pending rating, keep the name warnings.
 describe("planRatings: the name warnings", () => {
   const custom = (ratingId: number, insurerId: number, riskGroupId: number, recordType: string, action: { name: string; parameter: string }) => {
     const raw: Json = {
@@ -293,18 +294,27 @@ describe("planRatings: the name warnings", () => {
   const unknownName = { name: "SynthCustomAction", parameter: "Years" };
   const systemName = { name: "SetValue", parameter: "SynthSystemCount" };
 
-  it("keeps a rating with an item name that Assist does not know mapped, with a warning, and posts it", () => {
+  it("keeps a First Premium rating with an item name that is not in Core's enums mapped, and does not post it", () => {
     const [planned] = planRatings(input([custom(1, 5, 9501, "First Premium", unknownName)]));
     expect(planned.mapping.state).toBe("mapped");
     expect(planned.mapping.state === "mapped" && planned.mapping.body.insurerId).toBe(10005);
-    expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toEqual([RATING_IMPORT_TEXT.unknownName("SynthCustomAction")]);
-    expect(planned.post).toEqual({ post: true });
+    expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toBeUndefined();
+    expect(planned.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.unknownName("SynthCustomAction") });
+    expect(ratingRoute(planned)).toEqual({ route: "files", reason: RATING_STRIP_TEXT.unknownName("SynthCustomAction") });
   });
 
-  it("keeps a rating with a name that the target set does not hold mapped, with a warning, and posts it", () => {
+  it("keeps the name warnings of a rating of another record type", () => {
+    const [unknown, missing] = planRatings(input([custom(1, 5, 9501, "Renewal", unknownName), custom(2, 6, 9501, "Renewal", systemName)]));
+    expect(unknown.mapping.state === "mapped" && unknown.mapping.warnings).toEqual([RATING_IMPORT_TEXT.unknownName("SynthCustomAction")]);
+    expect(missing.mapping.state === "mapped" && missing.mapping.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("SynthSystemCount")]);
+  });
+
+  it("blocks a First Premium rating whose only table has a name that the target set does not hold", () => {
     const [planned] = planRatings(input([custom(1, 5, 9501, "First Premium", systemName)]));
-    expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("SynthSystemCount")]);
-    expect(planned.post).toEqual({ post: true });
+    expect(planned.mapping).toMatchObject({ state: "blocked", reasons: [RATING_STRIP_TEXT.noTable] });
+    expect(planned.mapping.state === "blocked" && planned.mapping.strip?.tables).toEqual([{ table: 1, names: ["SynthSystemCount"] }]);
+    expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.blocked });
+    expect(ratingRoute(planned).route).toBe("blocked");
   });
 
   it("keeps the warning of a rating that is pending", () => {
@@ -357,11 +367,17 @@ describe("planRatings: the route of each rating", () => {
     expect(ratingRoute(planned)).toEqual({ route: "post" });
   });
 
-  it("posts a First Premium rating with a reserved name, with no name warning: Core decides at the post", () => {
+  // Task 10d: Core refuses a reserved name at the post. The name is not historic, so Assist does not strip its table.
+  it("does not post a First Premium rating with a reserved name, and puts it in the rating files with no name warning", () => {
     const [planned] = planRatings(input([withItems(1, 9501, "First Premium", [years], [reserved])], { targetNames: ["Years", ...rateNames([19501])] }));
     expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toBeUndefined();
-    expect(planned.post).toEqual({ post: true });
-    expect(ratingRoute(planned).route).toBe("post");
+    expect(planned.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.reserved("Commission_19501_IndexLevel0") });
+    expect(ratingRoute(planned)).toEqual({ route: "files", reason: RATING_STRIP_TEXT.reserved("Commission_19501_IndexLevel0") });
+  });
+
+  it("gives the route not moved to a First Premium rating with a reserved name that a rating file cannot hold", () => {
+    const [planned] = planRatings(input([withItems(1, 9501, "First Premium", [ranged], [reserved])], { targetNames: ["Years", ...rateNames([19501])] }));
+    expect(ratingRoute(planned)).toMatchObject({ route: "not moved" });
   });
 
   it("counts a First Premium rating with an empty item in its group, so neither First Premium rating of the group is posted", () => {
@@ -399,5 +415,87 @@ describe("planRatings: the route of each rating", () => {
     expect(RATING_POST_RULE_TEXT.twoInGroup(2)).not.toMatch(/rating files/);
     expect(RATING_POST_RULE_TEXT.unread).not.toMatch(/rating files/);
     expect(RATING_POST_RULE_TEXT.newestOther(40, "Renewal")).not.toMatch(/rating files/);
+  });
+});
+
+// Slice 12 Task 10d: the strip before the post (spec, "Import of scheme 4047 from labs into scheme 88393 on dev"). A table
+// with a question name that the target names do not have is historic, and the post body has no historic table. The
+// condition GetCover is Cover in the post body. The bundle body, and so the rating file, keeps each table and GetCover.
+describe("planRatings: the strip before the post", () => {
+  const tablesOf = (ratingId: number, riskGroupId: number, recordType: string, tables: { conditions: Json[]; actions: Json[] }[][]) => {
+    const raw: Json = {
+      ratingId,
+      isMainRiskGroup: riskGroupId === 0,
+      schemeId: 101,
+      insurerId: 5,
+      riskGroupId,
+      recordType,
+      tables: tables.map((rows, runIndex) => ({ runIndex, rows })),
+    };
+    const result = ratingRecord(raw, new Set([9501]), "2026-12-18T10:00:00.000Z");
+    if (!result.ok) throw new Error("expected a rating record");
+    return result;
+  };
+  const years = { name: "Answer", parameter: "Years", value: "3", columnIndex: 0 };
+  const gone = { name: "Answer", parameter: "SynthOldQuestion", value: "A", columnIndex: 0 };
+  const getCover = { name: "GetCover", parameter: "Years", value: "1", columnIndex: 1 };
+  const ranged = { ...years, rangeMin: 1, rangeMax: 5 };
+  const mixed = (recordType = "First Premium", first: Json = years) => tablesOf(1, 9501, recordType, [[{ conditions: [first, getCover], actions: [] }], [{ conditions: [gone], actions: [] }]]);
+
+  it("posts a First Premium rating with its historic tables stripped and GetCover changed, and keeps the bundle body", () => {
+    const [planned] = planRatings(input([mixed()]));
+    expect(planned.mapping.state).toBe("mapped");
+    if (planned.mapping.state !== "mapped") return;
+    expect(planned.mapping.body.tables).toHaveLength(2);
+    expect(planned.mapping.body.tables[0].rows[0].conditions[1].name).toBe("GetCover");
+    expect(planned.mapping.strip?.tables).toEqual([{ table: 2, names: ["SynthOldQuestion"] }]);
+    expect(planned.mapping.strip?.covers).toEqual([{ table: 1, row: 1, column: 2 }]);
+    expect(planned.mapping.strip?.body.tables).toEqual([{ rows: [{ conditions: [years, { ...getCover, name: "Cover" }], actions: [] }] }]);
+    // The strip shows the missing names, so the rating has no name warning for them.
+    expect(planned.mapping.warnings).toBeUndefined();
+    expect(planned.post).toEqual({ post: true });
+    expect(ratingRoute(planned)).toEqual({ route: "post" });
+  });
+
+  it("gives no strip to a rating of another record type: it goes in the rating files as in the bundle", () => {
+    const [planned] = planRatings(input([mixed("Renewal")]));
+    expect(planned.mapping.state === "mapped" && planned.mapping.strip).toBeUndefined();
+    expect(ratingRoute(planned).route).toBe("files");
+  });
+
+  it("gives no strip when the post body is the bundle body", () => {
+    const [planned] = planRatings(input([rating(1, 5, 9501)]));
+    expect(planned.mapping.state === "mapped" && planned.mapping.strip).toBeUndefined();
+  });
+
+  it("sends a rating that the person keeps to the rating files, with its name warnings and the strip that it does not use", () => {
+    const [planned] = planRatings(input([mixed()], { kept: (key) => key === "r1" }));
+    expect(planned.kept).toBe(true);
+    expect(planned.mapping.state).toBe("mapped");
+    expect(planned.mapping.state === "mapped" && planned.mapping.strip?.tables).toEqual([{ table: 2, names: ["SynthOldQuestion"] }]);
+    expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toEqual([RATING_IMPORT_TEXT.unknownName("GetCover"), RATING_IMPORT_TEXT.missingQuestion("SynthOldQuestion")]);
+    expect(planned.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.kept });
+    expect(ratingRoute(planned)).toEqual({ route: "files", reason: RATING_STRIP_TEXT.kept });
+  });
+
+  it("gives the route not moved to a kept rating that a rating file cannot hold", () => {
+    const [planned] = planRatings(input([mixed("First Premium", ranged)], { kept: () => true }));
+    expect(ratingRoute(planned)).toMatchObject({ route: "not moved", reasons: [RATING_STRIP_TEXT.kept] });
+  });
+
+  it("ignores a keep for a rating with no historic table", () => {
+    const [planned] = planRatings(input([rating(1, 5, 9501)], { kept: () => true }));
+    expect(planned.kept).toBeUndefined();
+    expect(planned.post).toEqual({ post: true });
+  });
+
+  it("blocks a rating with no table left, and a keep sends it to the rating files", () => {
+    const allGone = tablesOf(1, 9501, "First Premium", [[{ conditions: [gone], actions: [] }]]);
+    const [blocked] = planRatings(input([allGone]));
+    expect(ratingRoute(blocked)).toEqual({ route: "blocked", reasons: [RATING_STRIP_TEXT.noTable] });
+    expect(ratingRouteCounts([blocked])).toEqual({ post: 0, files: 0, notMoved: 0, blocked: 1, pending: 0 });
+    const [kept] = planRatings(input([allGone], { kept: () => true }));
+    expect(ratingRoute(kept)).toEqual({ route: "files", reason: RATING_STRIP_TEXT.kept });
+    expect(ratingRouteCounts([kept])).toEqual({ post: 0, files: 1, notMoved: 0, blocked: 0, pending: 0 });
   });
 });

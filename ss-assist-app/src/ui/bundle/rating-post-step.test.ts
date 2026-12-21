@@ -6,11 +6,12 @@ import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { question, setWithPages, validSet } from "../../../test/question-set-builder";
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
-import { buildImportPlan, importProposal, NO_EDITS } from "../../domain/bundle/import-plan";
+import { buildImportPlan, importProposal, NO_EDITS, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { emptyImportMap, postedRatingOf, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, reviewMappings } from "../../domain/bundle/mapping";
 import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
 import { RATING_POST_RULE_TEXT } from "../../domain/bundle/rating-plan";
+import { RATING_STRIP_TEXT } from "../../domain/bundle/rating-strip";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { riskGroupItems } from "../../domain/bundle/risk-group-map";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
@@ -162,9 +163,9 @@ function fakeCore(options: CoreOptions = {}) {
   return { api: createApiClient(opened.session, { fetch: fake.fetch }), calls: fake.calls, log, live };
 }
 
-type Setup = { ratings: readonly { record: BundleRecord; entry: ManifestRating }[]; live?: Json[]; unread?: boolean; map?: ImportMap; environment?: EnvironmentName };
+type Setup = { ratings: readonly { record: BundleRecord; entry: ManifestRating }[]; live?: Json[]; unread?: boolean; map?: ImportMap; environment?: EnvironmentName; edits?: ImportEdits };
 
-function setup({ ratings, live = [], unread = false, map, environment = "dev" }: Setup) {
+function setup({ ratings, live = [], unread = false, map, environment = "dev", edits = NO_EDITS }: Setup) {
   const manifest = manifestOf(ratings);
   const records = ratings.map(({ record }) => record);
   const target = { ...TARGET, riskGroups: riskGroupItems(TARGET_SCHEME) };
@@ -177,7 +178,7 @@ function setup({ ratings, live = [], unread = false, map, environment = "dev" }:
     environment,
     targetInsurers: TARGET.insurers,
     settingsReadable: true,
-    edits: NO_EDITS,
+    edits,
     targetScheme: scheme,
     ...(map ? { map } : {}),
   });
@@ -601,14 +602,17 @@ describe("the routes of the ratings step at run time", () => {
     expect(files).toEqual([]);
   });
 
-  it("posts a First Premium rating with a reserved name, with no name warning", async () => {
+  // Task 10d: Core refuses a reserved name at the post (RA/BLL/RatingsService.cs:150-158), so Assist does not post it.
+  it("does not post a First Premium rating with a reserved name, with no name warning, and gives it a file", async () => {
     const built = setup({ ratings: [custom(6101, 11, "First Premium", item("SetValue", "Commission_11_IndexLevel0", "1", 1))] });
     const [planned] = built.plan.ratings ?? [];
     expect(planned?.mapping.state === "mapped" && planned.mapping.warnings).toBeUndefined();
-    expect(planned?.post).toEqual({ post: true });
+    expect(planned?.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.reserved(`Commission_${GROUP}_IndexLevel0`) });
     const core = fakeCore();
-    await run(built, core);
-    expect(posts(core)).toHaveLength(1);
+    const { step, files } = await run(built, core);
+    expect(posts(core)).toHaveLength(0);
+    expect(step?.message).toContain(RATING_POST_TEXT.notPosted("Rating 6101", RATING_STRIP_TEXT.reserved(`Commission_${GROUP}_IndexLevel0`)));
+    expect(files[0]?.files).toBe(1);
   });
 
   // Task 10c: the proposal posts the rating, and the run maps it again and finds an empty item. The run posts it, and
@@ -627,5 +631,101 @@ describe("the routes of the ratings step at run time", () => {
     const built = setup({ ratings: [custom(6102, 0, "Renewal", item("SetValue", "SynthGone", "1", 1))] });
     const [planned] = built.plan.ratings ?? [];
     expect(planned?.mapping.state === "mapped" && planned.mapping.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("SynthGone", RATING_IMPORT_TEXT.savedSet(TARGET_SCHEME_ID))]);
+  });
+});
+
+// Slice 12 Task 10d: the step posts the post body of the plan: no historic table, and Cover in place of GetCover (spec,
+// "Import of scheme 4047 from labs into scheme 88393 on dev"). The rating file keeps the bundle body. The read-back and
+// the check for the same content compare with the post body. A step that moves no rating fails, and the result gives one
+// line for each rating.
+describe("the strip of the ratings step", () => {
+  function tabled(ratingId: number, riskGroupId: number, recordType: string, tables: Json[][]): { record: BundleRecord; entry: ManifestRating } {
+    const raw = {
+      ratingId,
+      isMainRiskGroup: riskGroupId === 0,
+      schemeId: 501,
+      insurerId: 7,
+      riskGroupId,
+      recordType,
+      effectiveFromDate: "2026-01-01T00:00:00",
+      tables: tables.map((rows, runIndex) => ({ runIndex, rows })),
+    };
+    const result = ratingRecord(raw, new Set([11]), "2026-12-18T10:00:00.000Z");
+    if (!result.ok) throw new Error("expected a rating record");
+    return result;
+  }
+
+  const kept = { conditions: [item("Answer", "Town", "A", 0), item("GetCover", "Town", "1", 1)], actions: [item("SetValue", "Town", "2", 2)] };
+  const historic = { conditions: [item("Answer", "SynthOldQuestion", "A", 0)], actions: [item("SetValue", "Town", "3", 1)] };
+  const MIXED = tabled(6101, 11, "First Premium", [[kept], [historic]]);
+  const postedTables = [{ rows: [{ conditions: [item("Answer", "Town", "A", 0), item("Cover", "Town", "1", 1)], actions: [item("SetValue", "Town", "2", 2)] }] }];
+
+  it("posts the rating with no historic table and with Cover, and reads it back with the same content", async () => {
+    const built = setup({ ratings: [MIXED] });
+    expect(built.plan.ratings?.[0].post).toEqual({ post: true });
+    const core = fakeCore();
+    const { step, map, files } = await run(built, core);
+    expect(posts(core).map(({ tables }) => tables)).toEqual([postedTables]);
+    expect(step?.state).toBe("done");
+    expect(step?.check).toBe("matches");
+    expect(postedRatingOf(map, 6101)).toBe(9001);
+    expect(step?.message).toContain(RATING_POST_TEXT.posted("Rating 6101", 9001));
+    expect(files).toEqual([]);
+  });
+
+  it("records a live rating with the content of the post body from an earlier post with an unknown outcome", async () => {
+    const earlier = {
+      ratingId: 800,
+      isMainRiskGroup: false,
+      schemeId: TARGET_SCHEME_ID,
+      insurerId: 7 + OFFSET,
+      riskGroupId: GROUP,
+      recordType: "FirstPremium",
+      effectiveFromDate: "2026-01-01T00:00:00",
+      tables: postedTables.map((table, runIndex) => ({ runIndex, rows: table.rows })),
+    };
+    const built = setup({ ratings: [MIXED] });
+    const core = fakeCore({ live: [{ ...earlier, recordType: "First Premium" }] });
+    const { step, map } = await run(built, core);
+    expect(posts(core)).toHaveLength(0);
+    expect(postedRatingOf(map, 6101)).toBe(800);
+    expect(step?.message).toContain(RATING_POST_TEXT.found("Rating 6101", 800));
+  });
+
+  it("puts a rating that the person keeps in the rating files with each table and GetCover, and posts nothing", async () => {
+    const built = setup({ ratings: [MIXED], edits: { ...NO_EDITS, keptRatings: [planUnitKey({ kind: "rating", sourceId: 6101 })] } });
+    expect(built.plan.ratings?.[0].post).toEqual({ post: false, reason: RATING_STRIP_TEXT.kept });
+    const core = fakeCore();
+    const { step, files } = await run(built, core);
+    expect(posts(core)).toHaveLength(0);
+    expect(step?.state).toBe("done");
+    expect(step?.message).toContain(RATING_POST_TEXT.notPosted("Rating 6101", RATING_STRIP_TEXT.kept));
+    const csv = new TextDecoder().decode(Object.values(unzipSync(files[0].bytes))[0]);
+    expect(csv).toContain("GetCover:Town");
+    expect(csv).toContain("SynthOldQuestion");
+  });
+
+  it("fails the step when it moves no rating, and gives one line for each rating", async () => {
+    const ranged = { ...item("Answer", "Town", "A", 0), rangeMin: 1, rangeMax: 5 };
+    const built = setup({ ratings: [tabled(6101, 11, "First Premium", [[{ conditions: [ranged], actions: [item("SetValue", "Town", "1", 1)] }]]), tabled(6103, 0, "First Premium", [[{ conditions: [ranged], actions: [item("SetValue", "Town", "1", 1)] }]])] });
+    const core = fakeCore({ onPost: () => json(400, { title: "Refused." }) });
+    const { step, files } = await run(built, core);
+    expect(posts(core)).toHaveLength(2);
+    expect(files).toEqual([]);
+    expect(step?.state).toBe("failed");
+    const lines = step?.message?.split("\n") ?? [];
+    expect(lines).toContain(RATING_POST_TEXT.refusedPost("Rating 6101", "Refused."));
+    expect(lines).toContain(RATING_POST_TEXT.refusedPost("Rating 6103", "Refused."));
+  });
+
+  it("gives one line for each posted rating and each rating file note", async () => {
+    const built = setup({ ratings: [R1, R2, R3] });
+    const core = fakeCore();
+    const { step } = await run(built, core);
+    expect(step?.state).toBe("done");
+    const lines = step?.message?.split("\n") ?? [];
+    expect(lines).toContain(RATING_POST_TEXT.posted("Rating 6101", 9001));
+    expect(lines).toContain(RATING_POST_TEXT.posted("Rating 6103", 9002));
+    expect(lines).toContain(RATING_FILES_TEXT.done(1, "dev"));
   });
 });

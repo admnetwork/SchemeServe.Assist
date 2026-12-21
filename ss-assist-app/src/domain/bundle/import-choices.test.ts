@@ -96,6 +96,14 @@ describe("the kept choices of an import", () => {
     expect(loadImportChoices(storage, "b-1", "dev")).toEqual(given);
   });
 
+  // Slice 12 Task 10d: the Keep of a rating with historic tables stays after a reload, as a leave-out does.
+  it("keeps the ratings whose historic tables the person keeps", () => {
+    const storage = fakeStorage();
+    const given = kept([], { ...NO_EDITS, keptRatings: [planUnitKey({ kind: "rating", sourceId: 6101 })] });
+    saveImportChoices(storage, "b-1", "dev", given);
+    expect(loadImportChoices(storage, "b-1", "dev")).toEqual(given);
+  });
+
   it("does not throw when the storage throws or is absent", () => {
     const throwing = {
       getItem: () => {

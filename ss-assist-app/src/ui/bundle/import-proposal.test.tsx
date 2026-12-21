@@ -178,6 +178,19 @@ describe("The import proposal", () => {
     expect(onDownloadRatingFiles).toHaveBeenCalledTimes(1);
   });
 
+  // Slice 12 Task 10d: the ratings step gives one line for each rating, so each line of a step message shows apart.
+  it("shows each line of a step message on its own", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const steps = [{ n: 1, state: "failed" as const, message: "Line one of the step.\nLine two of the step." }];
+    const finished = { status: "finished" as const, run: { result: { steps, readBack: [], sideEffects: [] }, loadAgain: false } };
+    const run = { state: finished, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing: [], onRecreate: vi.fn() };
+    render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={run} />);
+    const result = within(screen.getByRole("listitem", { name: "Result of step 1" }));
+    expect(result.getByText("Line one of the step.")).toBeTruthy();
+    expect(result.getByText("Line two of the step.")).toBeTruthy();
+  });
+
   it("offers to create a missing item again, behind its own Confirm (Nic, 2026-11-30)", () => {
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
     const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));

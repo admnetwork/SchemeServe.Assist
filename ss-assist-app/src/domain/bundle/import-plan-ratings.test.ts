@@ -6,6 +6,7 @@ import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from ".
 import { RATING_LIMIT_TEXT } from "../change/rating-names";
 import { RATING_IMPORT_TEXT } from "./rating-import";
 import { RATING_PLAN_TEXT } from "./rating-plan";
+import { RATING_STRIP_TEXT } from "./rating-strip";
 import { ratingRecord } from "./ratings";
 import { riskGroupItems } from "./risk-group-map";
 import type { TargetScheme } from "./target-scheme";
@@ -241,12 +242,16 @@ describe("buildImportPlan: the ratings step of an existing scheme", () => {
     expect(planned(plan, 6101)?.riskGroup).toEqual({ id: 11 + OFFSET });
   });
 
-  // Assist cannot confirm a name that the saved set does not hold (Nic reports system reserved names), so it gives a warning.
-  it("maps a rating that refers to a name that the saved set of the target does not hold, with a warning, and posts it", () => {
+  // Slice 12 Task 10d: a name that the saved set does not hold makes its table historic. The post strips the table. With
+  // no table left, the rating is blocked. The person's Keep, kept in the edits, sends the rating to the rating files.
+  it("blocks a First Premium rating whose only table refers to a name that the saved set of the target does not hold", () => {
     const roof = recordOf(rawRating(6107, 7, 0, "First Premium", { tables: [{ runIndex: 0, rows: [{ conditions: [item("Answer", "Roof", "A", 0)], actions: [] }] }] }));
     const rating = planned(existing([roof]), 6107);
-    expect(rating?.mapping).toMatchObject({ state: "mapped", warnings: [RATING_IMPORT_TEXT.missingQuestion("Roof", SET)] });
-    expect(rating?.post).toEqual({ post: true });
+    expect(rating?.mapping).toMatchObject({ state: "blocked", reasons: [RATING_STRIP_TEXT.noTable], strip: { tables: [{ table: 1, names: ["Roof"] }] } });
+    const kept = planned(planOf([roof], { keptRatings: [key(6107)] }, () => [], TARGET_SCHEME), 6107);
+    expect(kept?.kept).toBe(true);
+    expect(kept?.mapping).toMatchObject({ state: "mapped", warnings: [RATING_IMPORT_TEXT.missingQuestion("Roof", SET)] });
+    expect(kept?.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.kept });
   });
 
   it("blocks a rating whose insurer is not on the target scheme", () => {
@@ -330,9 +335,7 @@ describe("buildImportPlan: the live ratings of the target", () => {
     );
     const scheme = { ...TARGET_SCHEME, ratingNames: [...(TARGET_SCHEME.ratingNames ?? []), "Town_Excess", "NoClaims"] };
     expect(planned(existing([charge], scheme), 6110)?.mapping.state).toBe("mapped");
-    expect(planned(existing([charge], TARGET_SCHEME), 6110)?.mapping).toMatchObject({
-      state: "mapped",
-      warnings: [RATING_IMPORT_TEXT.missingQuestion("Town_Excess", SET), RATING_IMPORT_TEXT.missingQuestion("NoClaims", SET)],
-    });
+    // Slice 12 Task 10d: without the charge and the modifier, the only table is historic.
+    expect(planned(existing([charge], TARGET_SCHEME), 6110)?.mapping).toMatchObject({ state: "blocked", strip: { tables: [{ table: 1, names: ["Town_Excess", "NoClaims"] }] } });
   });
 });

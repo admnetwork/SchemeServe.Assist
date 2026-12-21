@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { RATING_LIMIT_TEXT } from "../change/rating-names";
 import { csvReasons, mappedRating, RATING_IMPORT_TEXT, type MappedRatingInput } from "./rating-import";
+import { RATING_STRIP_TEXT } from "./rating-strip";
 import { ratingRecord } from "./ratings";
 import type { Resolve } from "./remap";
 import type { BundleRecord, IdKind, SourceId } from "./types";
@@ -252,7 +253,9 @@ describe("mappedRating", () => {
 // The source marks Name and Value as [Required] (RA/Models/Rating.cs:182, :184). But the source was wrong for names before,
 // and a range condition can have an empty value. Core decides at the post, as for a name warning. Core's post check in the
 // source accepts only four rate names for each risk group (RA/BLL/RatingsService.cs:108-112, :133-139). Nic reports other
-// reserved names, such as Commission_<id>_IndexLevel0, that no question set holds. Assist gives them no warning.
+// reserved names, such as Commission_<id>_IndexLevel0, that no question set holds. Assist gives them no warning. Task 10d:
+// Core refused such a name at a post, so the strip check blocks the post of a First Premium rating with one
+// (rating-strip.ts).
 describe("mappedRating: the empty items and the reserved names", () => {
   const oneRow = (conditions: Json[], actions: Json[]) => rawRating({ tables: [{ runIndex: 0, rows: [{ conditions, actions }] }] });
 
@@ -324,8 +327,9 @@ describe("mappedRating: the empty items and the reserved names", () => {
     expect(result.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("Gross_9501_IndexLevel0")]);
   });
 
-  it("has no text that says that Core refuses a reserved name", () => {
+  it("gives the block of a reserved name in the strip check, not in a warning", () => {
     expect(Object.keys(RATING_IMPORT_TEXT)).not.toContain("reservedName");
+    expect(RATING_STRIP_TEXT.reserved("Commission_19501_IndexLevel0")).toMatch(/does not post the rating/);
   });
 });
 

@@ -8,6 +8,7 @@ import { buildMappings, reviewMappings, type MappingChoice } from "../../domain/
 import type { RatingBody } from "../../domain/change/rating-names";
 import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
 import { RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, type PlannedRating } from "../../domain/bundle/rating-plan";
+import { RATING_STRIP_TEXT, type RatingStrip } from "../../domain/bundle/rating-strip";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { unitKeyText, type BundleRecord, type Manifest, type ManifestRating, type SourceId } from "../../domain/bundle/types";
 import { ImportPanel } from "./ImportPanel";
@@ -301,6 +302,64 @@ describe("The ratings step in the import proposal", () => {
   it("offers no expired action when no kept rating has expired", () => {
     renderWith([makeRating(6101)]);
     expect(screen.queryByRole("button", { name: /expired/ })).toBeNull();
+  });
+
+  // Slice 12 Task 10d: the strip before the post. It is on by default. Keep sends the rating to the rating files, and the
+  // person can put the strip back.
+  const BODY: RatingBody = { schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium", tables: [] };
+  const STRIP: RatingStrip = {
+    body: BODY,
+    tables: [
+      { table: 2, names: ["SynthOldQuestion", "SynthOldTotal"] },
+      { table: 4, names: ["SynthOldRate"] },
+    ],
+    covers: [
+      { table: 1, row: 1, column: 2 },
+      { table: 1, row: 3, column: 2 },
+      { table: 3, row: 1, column: 1 },
+    ],
+    blocks: [],
+  };
+
+  it("shows each stripped table with its index and missing names, and each GetCover change, with a Keep action", () => {
+    const onEdit = renderWith([makeRating(6101, { mapping: { state: "mapped", body: BODY, strip: STRIP } })]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.stripped)).toBeTruthy();
+    const tables = within(row.getByRole("list", { name: RATINGS_REVIEW_TEXT.strippedList("Rating 6101") }));
+    expect(tables.getByText(RATINGS_REVIEW_TEXT.strippedTable(2, ["SynthOldQuestion", "SynthOldTotal"]))).toBeTruthy();
+    expect(tables.getByText(RATINGS_REVIEW_TEXT.strippedTable(4, ["SynthOldRate"]))).toBeTruthy();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.covers)).toBeTruthy();
+    const covers = within(row.getByRole("list", { name: RATINGS_REVIEW_TEXT.coverList("Rating 6101") }));
+    expect(covers.getByText(RATINGS_REVIEW_TEXT.coverTable(1, 2))).toBeTruthy();
+    expect(covers.getByText(RATINGS_REVIEW_TEXT.coverTable(3, 1))).toBeTruthy();
+    fireEvent.click(row.getByRole("button", { name: RATINGS_REVIEW_TEXT.keep("Rating 6101") }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ keptRatings: [key(6101)] }));
+  });
+
+  it("shows the strip and Keep of a rating that is blocked because no table is left", () => {
+    renderWith([makeRating(6101, { mapping: { state: "blocked", reasons: [RATING_STRIP_TEXT.noTable], strip: { ...STRIP, covers: [] } }, post: { post: false, reason: RATING_POST_RULE_TEXT.blocked } })]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATING_STRIP_TEXT.noTable)).toBeTruthy();
+    expect(row.getByRole("button", { name: RATINGS_REVIEW_TEXT.keep("Rating 6101") })).toBeTruthy();
+    expect(row.queryByText(RATINGS_REVIEW_TEXT.covers)).toBeNull();
+  });
+
+  it("shows a kept rating with the tables that it keeps, sends it to the files, and puts the strip back", () => {
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, keptRatings: [key(6101)] };
+    const onEdit = renderWith([makeRating(6101, { kept: true, mapping: { state: "mapped", body: BODY, strip: STRIP }, post: { post: false, reason: RATING_STRIP_TEXT.kept } })], vi.fn(), edits);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.keptTables)).toBeTruthy();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.toFiles(RATING_STRIP_TEXT.kept))).toBeTruthy();
+    expect(row.queryByText(RATINGS_REVIEW_TEXT.covers)).toBeNull();
+    expect(row.queryByRole("button", { name: RATINGS_REVIEW_TEXT.keep("Rating 6101") })).toBeNull();
+    fireEvent.click(row.getByRole("button", { name: RATINGS_REVIEW_TEXT.strip("Rating 6101") }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ keptRatings: [] }));
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(0, 1, 0))).toBeTruthy();
+  });
+
+  it("says in the intro that the post strips the historic tables and changes GetCover", () => {
+    expect(RATINGS_REVIEW_TEXT.intro).toMatch(/historic/);
+    expect(RATINGS_REVIEW_TEXT.intro).toMatch(/GetCover/);
   });
 
   it("shows no ratings part for a bundle with no ratings", () => {
