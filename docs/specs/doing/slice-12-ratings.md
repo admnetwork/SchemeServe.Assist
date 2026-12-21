@@ -212,6 +212,15 @@ Review of a ratings-only import (Nic, 2026-12-19, Task 10b):
 - In a post, Core checks each question name against the names of the set. In the source, Core's post check also accepts only four names for each risk group: `Basic_<id>`, `Net_<id>`, `Commission_<id>`, and `CommissionFromInsurer_<id>` (`RA/BLL/RatingsService.cs:108-112`, `:133-139`). Nic reports other reserved names of SchemeServe, such as `Commission_<id>_IndexLevel0`. No question set holds them. Assist gives no warning for them, and Core decides at the post.
 - The group note counts only the ratings that the import posts. A rating that the import does not post shows no replace text.
 
+Import of scheme 4047 from labs into scheme 88393 on dev (Nic and Ben, 2026-12-21, Task 10d):
+
+- Core refused all 12 posts with a 400 and wrote nothing. The posts that Core refused for a question name failed on names that the last saved question set of scheme 88393 does not have. Core compares the whole name, with no case, after a cut at `|` (`RA/BLL/RatingsService.cs:132-140`, `:150-158`). Core gives only the first failure of a post.
+- Ben says that these names are historic data. Each one sits in a table that the rating no longer needs. In a rating file, a table is the block between two `####` lines. So before the post, Assist strips each table that has a missing question name. It keeps each other table as it is. The proposal shows each stripped table and its missing names. This is on by default. A Keep action sends the rating to the rating files.
+- `GetCover` is not in Core's list of condition names (`RA/BLL/RatingsService.cs:462-492`), so Core refuses it at the post. Ben says that the condition `Cover` does the same work. So for the post, Assist changes the condition name `GetCover` to `Cover` and keeps the parameter. A rating file keeps `GetCover`.
+- Core also refused `Commission_104908_IndexLevel0`. The post check holds only `Commission_<id>` for the risk group, and the whole name must be equal. The engine uses `_IndexLevel<n>` names, so they are not historic data. Assist does not strip them. Such a name blocks the post, and the rating goes in the rating files when a file can hold it. A Core request asks the post check to accept these names.
+- 11 of the refused ratings have a condition range, so the rating files could not hold them. When Assist strips the historic tables, it can post these ratings.
+- The step state showed "Done" when no rating moved. The result was one paragraph.
+
 Rates (Tasks 11 to 13) wait for a Core request. A test read of `GET /rates` on labs gave rows that do not agree with the Rates & Fees panel. The rows have insurer 0 in place of the insurer of the panel. They have a risk group that is not on the scheme. The query in `RA/DAL/RatesDb.cs:60-123` appears to put the template id and the scheme id in the wrong columns. It also appears to filter the risk groups with the insurer ids. A rate row gives a question name id, and no Assist read gives the name of that id. Nic checks the rows on the database first. Then the agent writes the Core request.
 
 ## Part A: rates in the bundle

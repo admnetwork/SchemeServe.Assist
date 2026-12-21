@@ -114,7 +114,7 @@ Status: done. Ratings is chosen by default with the question set, so a default e
 **Files likely touched:** `src/domain/bundle/rating-import.ts` (new), `src/domain/bundle/remap.ts`, tests.
 **Estimated scope:** M.
 
-Status: done. `mappedRating` in `rating-import.ts` takes `resolve` from `mapResolver` and a list of target names. Task 5 gives the target names after the import, the target rate names such as `Basic_<id>` included. `rating-names.ts` exports `ratingNameChanges`, `checkedQuestionNames`, and `ratingNameKey`, and slice 15 uses the same functions. Insurer 0 blocks a rating, because Core refuses it (`Rating.cs:18`). A colon in an item name or a parameter, or a line break, blocks a rating for the CSV file. A post can send a formula with a colon, so Task 10 must check the CSV limits only for the ratings that go in the files.
+Status: done. `mappedRating` in `rating-import.ts` takes `resolve` from `mapResolver` and a list of target names. Task 5 gives the target names after the import. They include the target rate names, such as `Basic_<id>`. `rating-names.ts` exports `ratingNameChanges`, `checkedQuestionNames`, and `ratingNameKey`. Slice 15 uses the same functions. Insurer 0 blocks a rating, because Core refuses it (`Rating.cs:18`). A colon in an item name or a parameter, or a line break, blocks a rating for the CSV file. A post can send a formula with a colon. So Task 10 must check the CSV limits only for the ratings that go in the files.
 
 #### Task 5: The ratings step in the import plan
 
@@ -146,7 +146,7 @@ Status: done. `rating-plan.ts` gives `planRatings`. Each rating is `mapped` (wit
 **Files likely touched:** `src/ui/bundle/target-read.ts`, `src/domain/bundle/target-scheme.ts`, `src/domain/bundle/rating-plan.ts`, tests.
 **Estimated scope:** M.
 
-Status: done. Each planned rating gets a `target` state: `read` (the live ratings of its group, newest first, and `replaces`, the newest one that a post would delete), `new` (the import creates the scheme, insurer, or risk group), or `unread` (with the reason). The newest rating has the highest id, as Core's delete picks it (`RatingsDb.cs:341-345`). A failed target read gives a warning, not a block. Core lists ratings only for schemes of the user's master account (`RatingsDb.cs:92`), but its post does not refuse a shared scheme. So Assist reads the target ratings only when the scheme's owner account is the session account. A missing value, another owner, or a scheme shared to the session account gives `unread`. Task 10 must not post to a group that is `unread`. The target names now come from the saved set, as Core's post check builds them (`RatingsService.cs:83-119`), the charge and modifier names included.
+Status: done. Each planned rating gets a `target` state. `read` gives the live ratings of its group, newest first, and `replaces`, the newest one that a post would delete. `new` means that the import creates the scheme, insurer, or risk group. `unread` gives the reason. The newest rating has the highest id, as Core's delete picks it (`RatingsDb.cs:341-345`). A failed target read gives a warning, not a block. Core lists ratings only for schemes of the user's master account (`RatingsDb.cs:92`), but its post does not refuse a shared scheme. So Assist reads the target ratings only when the scheme's owner account is the session account. A missing value, another owner, or a scheme shared to the session account gives `unread`. Task 10 must not post to a group that is `unread`. The target names now come from the saved set, as Core's post check builds them (`RatingsService.cs:83-119`), the charge and modifier names included.
 
 #### Task 7: The ratings in the proposal
 
@@ -162,7 +162,7 @@ Status: done. Each planned rating gets a `target` state: `read` (the live rating
 **Files likely touched:** `src/ui/bundle/RatingsReview.tsx` (new), `src/ui/bundle/ImportProposal.tsx`, `src/ui/bundle/useImport.ts`, tests.
 **Estimated scope:** M.
 
-Status: done. `RatingsReview.tsx` shows the ratings step under Steps in the import proposal: the step text, the counts, each rating with its facts, state, marks, and target facts, and the leave-out actions. A leave-out goes through `edits.leftOutUnits`, so it stays after a reload, and Put back works. In a group of more than one rating, the text says that only the first post replaces the live rating, and only the last post stays live. Risk groups show by target id or as the main rating, because the plan has no risk group names.
+Status: done. `RatingsReview.tsx` shows the ratings step under Steps in the import proposal. It shows the step text and the counts. It shows each rating with its facts, state, marks, target facts, and leave-out action. A leave-out goes through `edits.leftOutUnits`, so it stays after a reload, and Put back works. In a group of more than one rating, the text says that only the first post replaces the live rating. It also says that only the last post stays live. Risk groups show by target id or as the main rating, because the plan has no risk group names.
 
 ### Checkpoint: The import plan
 - [ ] Tests pass and the build is clean.
@@ -184,7 +184,7 @@ Status: done. `RatingsReview.tsx` shows the ratings step under Steps in the impo
 **Files likely touched:** `src/domain/bundle/rating-csv.ts` (new), tests.
 **Estimated scope:** S.
 
-Status: done. `rating-csv.ts` gives `ratingCsv`, `ratingFileName`, `ratingFileList`, and `ratingFileListCsv`. A CSV file cannot hold a condition range: Core's reader and writer use only the value (`RatingsService.cs:290-298`, `:383-386`). So the builder refuses a rating with a range other than 0, and that rating needs the post. Each line ends with CRLF. Two ratings with the same name get a `-2`, `-3` suffix. The list gives the insurer by id; Task 9 can add the names.
+Status: done. `rating-csv.ts` gives `ratingCsv`, `ratingFileName`, `ratingFileList`, and `ratingFileListCsv`. A CSV file cannot hold a condition range: Core's reader and writer use only the value (`RatingsService.cs:290-298`, `:383-386`). So the builder refuses a rating with a range other than 0, and that rating needs the post. Each line ends with CRLF. Two ratings with the same name get a `-2`, `-3` suffix. The list gives the insurer by id. Task 9 can add the names.
 
 #### Task 9: The ratings step gives the files
 
@@ -200,7 +200,7 @@ Status: done. `rating-csv.ts` gives `ratingCsv`, `ratingFileName`, `ratingFileLi
 **Files likely touched:** `src/ui/bundle/rating-files-step.ts` (new), `src/ui/bundle/import-steps.ts`, `src/ui/bundle/useImportEnd.ts`, `src/ui/bundle/import-result.ts`, tests.
 **Estimated scope:** M.
 
-Status: done. `rating-files-step.ts` runs `planRatings` again with the import map, builds a file for each mapped rating that is kept, and gives the files and `rating-files.csv` as one ZIP in memory. The list holds insurer and risk group names. The step sends only GET requests. A batch with a ratings step is never recorded as done, so each run builds the files again; Task 10 must record each posted rating in the map. The step fails only on a read failure. A rating with no file is listed with its reason, and a rating whose state changed since the proposal gets a note.
+Status: done. `rating-files-step.ts` runs `planRatings` again with the import map. It builds a file for each mapped rating that is kept. It gives the files and `rating-files.csv` as one ZIP in memory. The list holds insurer and risk group names. The step sends only GET requests. A batch with a ratings step is never recorded as done, so each run builds the files again. Task 10 must record each posted rating in the map. The step fails only on a read failure. A rating with no file is listed with its reason, and a rating whose state changed since the proposal gets a note.
 
 ### Checkpoint: The client move
 - [ ] Tests pass and the build is clean.
@@ -223,7 +223,7 @@ Status: done. `rating-files-step.ts` runs `planRatings` again with the import ma
 **Files likely touched:** `src/ui/bundle/rating-post-step.ts` (new), `src/domain/bundle/rating-plan.ts`, `src/domain/bundle/import-map.ts`, tests.
 **Estimated scope:** M.
 
-Status: done. `rating-post-step.ts` posts each First Premium rating that the rule allows, one at a time, then reads it back and records its id in the import map. The rule counts the First Premium ratings of each target group across all manifest entries, and an unknown target blocks the post. Before each post, Assist reads the scheme and the live ratings of the group again, with the owner check. It does not post when the group changed since the proposal, when the newest live rating is not First Premium, or when the newest live rating is one that Assist posted for another source rating. Such a rating goes to the files with the reason. A new live First Premium rating with the same content is recorded as posted, so an unknown result never gives a second post. A colon or a line break blocks only the file, not the post. Live is refused before any request. The first post reads about 60 ratings, and each later post makes 3 requests.
+Status: done. `rating-post-step.ts` posts each First Premium rating that the rule allows, one at a time, then reads it back and records its id in the import map. The rule counts the First Premium ratings of each target group across all manifest entries, and an unknown target blocks the post. Before each post, Assist reads the scheme and the live ratings of the group again, with the owner check. It does not post when the group changed since the proposal, or when the newest live rating is not First Premium. It also does not post when Assist posted the newest live rating for another source rating. Such a rating goes to the files with the reason. A new live First Premium rating with the same content is recorded as posted, so an unknown result never gives a second post. A colon or a line break blocks only the file, not the post. Live is refused before any request. The first post reads about 60 ratings, and each later post makes 3 requests.
 
 #### Task 10b: The ratings review text and the routes of a rating
 
@@ -231,13 +231,13 @@ Status: done. `rating-post-step.ts` posts each First Premium rating that the rul
 
 **Acceptance criteria:**
 - [ ] An empty item name or value blocks only the post. An Adjustment or Renewal rating with an empty item goes in the files. A First Premium rating with an empty item goes in the files, with the reason. The text names the table, the row, and the column of the first empty item, and gives the count of the others.
-- [ ] A name of the form `<base>_IndexLevel<n>` is a reserved name when `<base>` is `Basic_<id>`, `Net_<id>`, `Commission_<id>`, or `CommissionFromInsurer_<id>` for a target risk group. It gives no "cannot confirm" warning. The rating keeps its post route, and Core decides at the post.
-- [ ] A rating that neither the post nor a file can move shows the state "not moved" with the reason. The summary counts it apart from "mapped", and the proposal says that Confirm does not move it.
+- [ ] A name of the form `<base>_IndexLevel<n>` is a reserved name when `<base>` is `Basic_<id>`, `Net_<id>`, `Commission_<id>`, or `CommissionFromInsurer_<id>` for a target risk group. It gives no name warning. The rating keeps its post route, and Core decides at the post.
+- [ ] A rating that neither the post nor a file can move shows the state "not moved" with the reason. The summary counts it apart from "mapped", and the proposal says that the `Confirm` button does not move it.
 - [ ] The group note counts only the ratings of the group that Assist posts. "Only the last post stays live" and "Each later post" show only when the import posts more than one rating of the group. A rating that Assist does not post shows no replace text.
 - [ ] A name warning on a rating that Assist does not post has no post sentence. In existing mode, a name warning names "the last saved question set of scheme <id>", not "the target question set after the import".
 - [ ] In existing mode, the Scheme row of the mapping review shows the target scheme as matched. The question set and page id rows do not show "Create".
 - [ ] For a bundle with no rules, the import-into text and the rule match section do not talk about rules.
-- [ ] The Confirm text lists only the kinds of the included steps. The time estimate counts only the rules of the included steps.
+- [ ] The text of the `Confirm` button lists only the kinds of the included steps. The time estimate counts only the rules of the included steps.
 - [ ] The ready text of the proposal gives the counts of ratings to post, ratings in the files, and ratings not moved.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual check: Nic loads the ratings-only bundle into scheme 89131 on dev, and each rating shows one route with a clear reason.
@@ -257,6 +257,24 @@ Status: done. `rating-post-step.ts` posts each First Premium rating that the rul
 **Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the ratings-only bundle into scheme 89131 on dev. Ratings 153035 and 153037 show the route "post" with the warning.
 **Dependencies:** Task 10b.
 **Estimated scope:** S.
+
+#### Task 10d: Strip historic tables and change GetCover before the post
+
+**Description:** Nic imported the ratings of scheme 4047 from labs into scheme 88393 on dev (2026-12-21). Core refused each of the 12 posts. Most posts failed on question names that scheme 88393 does not have. Ben says that these names are historic data. One post failed on the condition name `GetCover`, and Ben says that `Cover` does the same work. See the spec, "Import of scheme 4047 from labs into scheme 88393 on dev".
+
+**Acceptance criteria:**
+- [ ] Before the post, Assist checks each item name and parameter with Core's rules. A table with a question name that the target names do not have is a historic table.
+- [ ] The posted body has no historic table. Each other table, row, and item is the same as in the bundle. A rating with no table left is blocked.
+- [ ] In the posted body, each condition `GetCover` is `Cover`, with the same parameter. A rating file keeps `GetCover`.
+- [ ] An `_IndexLevel<n>` name that the target names do not have is not historic. It blocks the post, and the rating goes in the rating files when a file can hold it.
+- [ ] An unknown condition or action name other than `GetCover` blocks the post.
+- [ ] The proposal shows each stripped table, with its index and its missing names, and each `GetCover` change. The strip is on by default. A Keep action sends the rating to the rating files and stays after a reload.
+- [ ] The step state is "failed" when the step moves no rating. The result gives one line for each rating.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the ratings of scheme 4047 into scheme 88393 on dev. The China rating 118259 is live after the run.
+**Dependencies:** Task 10c.
+**Files likely touched:** `src/domain/bundle/rating-import.ts`, `src/domain/bundle/rating-plan.ts`, `src/ui/bundle/rating-post-step.ts`, `src/ui/bundle/RatingsReview.tsx`, `src/ui/bundle/import-steps.ts`, tests.
+**Estimated scope:** M.
 
 ### Checkpoint: The First Premium post
 - [ ] Tests pass and the build is clean.
