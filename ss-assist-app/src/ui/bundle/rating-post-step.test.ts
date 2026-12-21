@@ -11,7 +11,7 @@ import { emptyImportMap, postedRatingOf, type ImportMap } from "../../domain/bun
 import { buildMappings, reviewMappings } from "../../domain/bundle/mapping";
 import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
 import { RATING_POST_RULE_TEXT } from "../../domain/bundle/rating-plan";
-import { RATING_STRIP_TEXT } from "../../domain/bundle/rating-strip";
+import { indexStripKey, RATING_STRIP_TEXT } from "../../domain/bundle/rating-strip";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { riskGroupItems } from "../../domain/bundle/risk-group-map";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
@@ -703,6 +703,21 @@ describe("the strip of the ratings step", () => {
     const csv = new TextDecoder().decode(Object.values(unzipSync(files[0].bytes))[0]);
     expect(csv).toContain("GetCover:Town");
     expect(csv).toContain("SynthOldQuestion");
+  });
+
+  // Nic, 2026-12-21: the person strips a table with an IndexLevel name. See R23.
+  it("posts a rating with no IndexLevel table after the person strips it", async () => {
+    const index = { conditions: [item("Answer", "Town", "A", 0)], actions: [item("SetValue", "Commission_11_IndexLevel0", "1", 1)] };
+    const plain = { conditions: [item("Answer", "Town", "A", 0)], actions: [item("SetValue", "Town", "2", 1)] };
+    const rating = tabled(6101, 11, "First Premium", [[plain], [index]]);
+    const byDefault = setup({ ratings: [rating] });
+    expect(byDefault.plan.ratings?.[0].post).toEqual({ post: false, reason: RATING_STRIP_TEXT.reserved(`Commission_${GROUP}_IndexLevel0`) });
+    const built = setup({ ratings: [rating], edits: { ...NO_EDITS, indexStrips: [indexStripKey(planUnitKey({ kind: "rating", sourceId: 6101 }), 2)] } });
+    expect(built.plan.ratings?.[0].post).toEqual({ post: true });
+    const core = fakeCore();
+    const { step } = await run(built, core);
+    expect(posts(core).map(({ tables }) => tables)).toEqual([[{ rows: [plain] }]]);
+    expect(step?.state).toBe("done");
   });
 
   it("fails the step when it moves no rating, and gives one line for each rating", async () => {

@@ -13,6 +13,7 @@ import {
 } from "./import-choices";
 import { addDoneBatch, emptyImportMap, withTotal } from "./import-map";
 import { NO_EDITS, planUnitKey } from "./import-plan";
+import { indexStripKey } from "./rating-strip";
 import type { MappingChoice } from "./mapping";
 
 // Slice 2a Task 13: the mapping choices and the edits of an import stay in browser storage until the import closes or
@@ -99,7 +100,7 @@ describe("the kept choices of an import", () => {
   // Slice 12 Task 10d: the Keep of a rating with historic tables stays after a reload, as a leave-out does.
   it("keeps the ratings whose historic tables the person keeps", () => {
     const storage = fakeStorage();
-    const given = kept([], { ...NO_EDITS, keptRatings: [planUnitKey({ kind: "rating", sourceId: 6101 })] });
+    const given = kept([], { ...NO_EDITS, keptRatings: [planUnitKey({ kind: "rating", sourceId: 6101 })], indexStrips: [indexStripKey(planUnitKey({ kind: "rating", sourceId: 6101 }), 2)] });
     saveImportChoices(storage, "b-1", "dev", given);
     expect(loadImportChoices(storage, "b-1", "dev")).toEqual(given);
   });

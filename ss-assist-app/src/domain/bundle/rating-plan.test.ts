@@ -349,6 +349,12 @@ describe("planRatings: the route of each rating", () => {
   const emptyValue = { name: "SetValue", parameter: "Years", value: "", columnIndex: 1 };
   const ranged = { ...years, rangeMin: 1, rangeMax: 5 };
   const reserved = { name: "SetValue", parameter: "Commission_9501_IndexLevel0", value: "1", columnIndex: 1 };
+  const tablesOfRoute = (ratingId: number, tables: { conditions: Json[]; actions: Json[] }[][]) => {
+    const raw: Json = { ratingId, isMainRiskGroup: false, schemeId: 101, insurerId: 5, riskGroupId: 9501, recordType: "First Premium", tables: tables.map((rows, runIndex) => ({ runIndex, rows })) };
+    const result = ratingRecord(raw, new Set([9501]), "2026-12-18T10:00:00.000Z");
+    if (!result.ok) throw new Error("expected a rating record");
+    return result;
+  };
 
   // Task 10c: an empty item gives a warning only. Core decides at the post.
   it("maps a rating with an empty value with a warning, and posts a First Premium rating with one", () => {
@@ -373,6 +379,19 @@ describe("planRatings: the route of each rating", () => {
     expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toBeUndefined();
     expect(planned.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.reserved("Commission_19501_IndexLevel0") });
     expect(ratingRoute(planned)).toEqual({ route: "files", reason: RATING_STRIP_TEXT.reserved("Commission_19501_IndexLevel0") });
+  });
+
+  // Nic, 2026-12-21: the person can strip a table with a reserved name. See R23.
+  it("posts a First Premium rating after the person strips its table with a reserved name", () => {
+    const [planned] = planRatings(
+      input([withItems(1, 9501, "First Premium", [years], [reserved])], { targetNames: ["Years", ...rateNames([19501])], indexStrips: (key, table) => key === "r1" && table === 1 }),
+    );
+    expect(planned.mapping).toMatchObject({ state: "blocked", reasons: [RATING_STRIP_TEXT.noTable] });
+    const twoTables = tablesOfRoute(1, [[{ conditions: [years], actions: [] }], [{ conditions: [years], actions: [reserved] }]]);
+    const [stripped] = planRatings(input([twoTables], { targetNames: ["Years", ...rateNames([19501])], indexStrips: (key, table) => key === "r1" && table === 2 }));
+    expect(stripped.mapping.state === "mapped" && stripped.mapping.strip?.indexTables).toEqual([{ table: 2, names: ["Commission_19501_IndexLevel0"], stripped: true }]);
+    expect(stripped.mapping.state === "mapped" && stripped.mapping.strip?.body.tables).toHaveLength(1);
+    expect(stripped.post).toEqual({ post: true });
   });
 
   it("gives the route not moved to a First Premium rating with a reserved name that a rating file cannot hold", () => {

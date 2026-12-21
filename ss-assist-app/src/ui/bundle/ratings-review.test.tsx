@@ -8,7 +8,7 @@ import { buildMappings, reviewMappings, type MappingChoice } from "../../domain/
 import type { RatingBody } from "../../domain/change/rating-names";
 import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
 import { RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, type PlannedRating } from "../../domain/bundle/rating-plan";
-import { RATING_STRIP_TEXT, type RatingStrip } from "../../domain/bundle/rating-strip";
+import { indexStripKey, RATING_STRIP_TEXT, type RatingStrip } from "../../domain/bundle/rating-strip";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { unitKeyText, type BundleRecord, type Manifest, type ManifestRating, type SourceId } from "../../domain/bundle/types";
 import { ImportPanel } from "./ImportPanel";
@@ -318,6 +318,7 @@ describe("The ratings step in the import proposal", () => {
       { table: 1, row: 3, column: 2 },
       { table: 3, row: 1, column: 1 },
     ],
+    indexTables: [],
     blocks: [],
   };
 
@@ -355,6 +356,25 @@ describe("The ratings step in the import proposal", () => {
     fireEvent.click(row.getByRole("button", { name: RATINGS_REVIEW_TEXT.strip("Rating 6101") }));
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ keptRatings: [] }));
     expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(0, 1, 0))).toBeTruthy();
+  });
+
+  // Nic, 2026-12-21: a table with an IndexLevel name stays by default, apart from the historic tables. Its Strip action
+  // removes it from the post, and the person can undo it. See R23.
+  it("shows each IndexLevel table apart, with a Strip action and its undo", () => {
+    const reason = RATING_STRIP_TEXT.reserved("Commission_19501_IndexLevel0");
+    const strip: RatingStrip = { ...STRIP, tables: [], covers: [], indexTables: [{ table: 3, names: ["Commission_19501_IndexLevel0"], stripped: false }, { table: 5, names: ["Net_19501_IndexLevel1"], stripped: true }], blocks: [reason] };
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, indexStrips: [indexStripKey(key(6101), 5)] };
+    const onEdit = renderWith([makeRating(6101, { mapping: { state: "mapped", body: BODY, strip }, post: { post: false, reason } })], vi.fn(), edits);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.indexTables)).toBeTruthy();
+    const list = within(row.getByRole("list", { name: RATINGS_REVIEW_TEXT.indexList("Rating 6101") }));
+    expect(list.getByText(RATINGS_REVIEW_TEXT.indexTable(3, ["Commission_19501_IndexLevel0"], false))).toBeTruthy();
+    expect(list.getByText(RATINGS_REVIEW_TEXT.indexTable(5, ["Net_19501_IndexLevel1"], true))).toBeTruthy();
+    expect(row.queryByRole("list", { name: RATINGS_REVIEW_TEXT.strippedList("Rating 6101") })).toBeNull();
+    fireEvent.click(list.getByRole("button", { name: RATINGS_REVIEW_TEXT.stripIndex("Rating 6101", 3) }));
+    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ indexStrips: [indexStripKey(key(6101), 5), indexStripKey(key(6101), 3)] }));
+    fireEvent.click(list.getByRole("button", { name: RATINGS_REVIEW_TEXT.keepIndex("Rating 6101", 5) }));
+    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ indexStrips: [] }));
   });
 
   it("says in the intro that the post strips the historic tables and changes GetCover", () => {
