@@ -27,7 +27,7 @@ import { ratingRoute } from "../../domain/bundle/rating-plan";
 import { TARGET_TEXT, withExistingTarget } from "../../domain/bundle/target-scheme";
 import { runEndorsementUpdates } from "./endorsement-update-step";
 import { runAddPages, runAddPagesPublish, type AddPagesRun } from "./add-pages-step";
-import { withSavedPageRenames } from "../../domain/bundle/add-pages";
+import { withoutStalePages, withSavedPageRenames } from "../../domain/bundle/add-pages";
 import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "../../domain/bundle/template-type";
 import { bundleRiskGroupIds, mapTemplateFile, templateIdNotes } from "../../domain/bundle/template-ids";
@@ -470,6 +470,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   if (plan.later?.existing && plan.questions) prepared = withSavedQuestionNames(prepared, plan.later.schemeId, plan.questions.rows, plan.questions.cleared);
   // Slice 10 Task 18: the new names of the questions of added pages join the map too, for the target scheme.
   if (plan.later?.existing && plan.addedPages) prepared = withSavedPageRenames(prepared, plan.addedPages.schemeId, plan.addedPages.renames);
+  // Review O1: a page that the map names as added and the saved set does not have is added again. Its old entries go.
+  if (plan.later?.existing && plan.addedPages) prepared = withoutStalePages(prepared, plan.addedPages.stale);
   let preparedSaved = prepared === input.map;
   let map = prepared;
 

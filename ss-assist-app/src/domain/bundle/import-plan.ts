@@ -221,6 +221,9 @@ export type AddedPages = {
   basis: unknown;
   pages: AddedPage[];
   pending: AddedPage[];
+  // The source ids of the kept new pages that the import map names as added. The run drops those entries first, and
+  // adds the pages again (review O1).
+  stale: SourceId[];
   clashes: QuestionClash[];
   renames: Record<string, string>;
   renameTargets: Record<string, string>;
@@ -438,7 +441,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   // the sets of the target read, no page is added, as in Task 4.
   const pageRecords = records.filter(({ unit }) => unit.kind === "page");
   const pageKeysInMap = (keyOf: (sourceId: SourceId) => string) => new Set(pageRecords.filter((record) => inMap(keyOf(record.unit.sourceId)) !== undefined).map((record) => planUnitKey(record.unit)));
-  const addPlan =
+  // The first pass counts only the pages that the person left out. Which pages are new does not depend on that. The
+  // final pass after the left-out units counts every page that does not run (review R1).
+  const addPlanOf = (leftOut: ReadonlySet<string>) =>
     existing?.read && targetScheme?.sets
       ? planAddedPages({
           schemeId: existing.schemeId,
@@ -446,13 +451,14 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           settings: questionSetUnit,
           saved: targetScheme.sets.saved,
           published: targetScheme.sets.published,
-          leftOut: new Set(edits.leftOutUnits),
+          leftOut,
           added: pageKeysInMap(addedPageKey),
           publishedByMap: pageKeysInMap(publishedPageKey),
           renames: { ...savedPageRenames(ownMap, existing.schemeId), ...edits.pageRenames },
         })
       : undefined;
-  const newPages = new Set(addPlan?.newPages ?? []);
+  const firstAdd = addPlanOf(new Set(edits.leftOutUnits));
+  const newPages = new Set(firstAdd?.newPages ?? []);
   const schemeKey = mappingKey("scheme", sourceSchemeId(manifest));
   for (const record of records) {
     const key = planUnitKey(record.unit);
@@ -511,7 +517,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   }
 
   // Slice 10 Task 18: an added page needs each id of its page triggers, which the question-set unit holds.
-  for (const trigger of addPlan ? pageTriggerRecords(questionSetUnit, new Set(pageRecords.filter((record) => newPages.has(planUnitKey(record.unit))).map(pageIdOfRecord))) : []) {
+  for (const trigger of firstAdd ? pageTriggerRecords(questionSetUnit, new Set(pageRecords.filter((record) => newPages.has(planUnitKey(record.unit))).map(pageIdOfRecord))) : []) {
     const unit = units.get(planUnitKey({ kind: "page", sourceId: String((trigger.body as Record<string, unknown>).pageName) }));
     for (const slot of trigger.sourceIds) {
       if ((CORE_SET_IDS.has(slot.idKind) && slot.idKind !== "risk-group") || !REFERENCE_KIND_SET.has(slot.idKind)) continue;
@@ -625,9 +631,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     // An import into an existing scheme has no question-set step and no Publish (slice 10 Task 4). Slice 10 Task 18: one
     // step adds the new pages, and Publish follows. Publish also follows the pages that an earlier run saved.
     if (existing && kind === "question-set") {
-      const pages = (addPlan?.newPages ?? []).filter((key) => units.has(key));
+      const pages = (firstAdd?.newPages ?? []).filter((key) => units.has(key));
       if (pages.length > 0) drafts.push({ key: "add-pages", kind: "question-set", batch: null, units: pages });
-      if (pages.length > 0 || (addPlan?.pending.length ?? 0) > 0) drafts.push({ key: "publish", kind: "publish", batch: null, units: [] });
+      if (pages.length > 0 || (firstAdd?.pending.length ?? 0) > 0) drafts.push({ key: "publish", kind: "publish", batch: null, units: [] });
       continue;
     }
     for (const batch of manifest.batches) {
@@ -686,8 +692,6 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     }
   };
 
-  // Left-out units, to a fixed point.
-  const left = new Map<string, LeftState>();
   const leftSteps = new Set(edits.leftOutSteps);
   const leftUnits = new Set(edits.leftOutUnits);
   // The held risk groups that a unit names by id inside text. Publish creates them from the saved set and gives their
@@ -700,6 +704,81 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     const mapping = byKey.get(key);
     return inMap(key)?.targetId ?? (mapping?.state === "matched" ? mapping.target?.id : undefined);
   };
+  // Left-out units, to a fixed point. `match` gives the rules that the rule match skips. A page never depends on a
+  // rule, so the left-out pages are the same with or without it (slice 10 Task 18, review R1).
+  const leftOf = (match: ReturnType<typeof planRuleMatch> | undefined): Map<string, LeftState> => {
+    const left = new Map<string, LeftState>();
+    for (const unit of units.values()) {
+      if (existing && (unit.kind === "question-set" || (unit.kind === "page" && !newPages.has(unit.key)))) {
+        const added = unit.kind === "page" && pageRecords.some((record) => planUnitKey(record.unit) === unit.key && inMap(addedPageKey(record.unit.sourceId)) !== undefined);
+        left.set(unit.key, { by: "target", reason: added ? PLAN_TEXT.pageAdded : PLAN_TEXT.existingSet, causes: [] });
+        continue;
+      }
+      if (leftUnits.has(unit.key)) left.set(unit.key, { by: "you", reason: PLAN_TEXT.you, causes: [] });
+      else {
+        const step = unit.steps.find((index) => leftSteps.has(drafts[index].key));
+        if (step !== undefined) left.set(unit.key, { by: "you", reason: PLAN_TEXT.youStep(step + 1), causes: [step + 1] });
+      }
+      if (left.has(unit.key)) continue;
+      const skipped = match?.skipped.get(unit.key);
+      if (skipped) {
+        left.set(unit.key, { ...skipped, causes: [] });
+        continue;
+      }
+      const gone = unit.insurers.find((key) => removed.has(key));
+      if (gone !== undefined) {
+        const mapping = byKey.get(gone);
+        left.set(unit.key, { by: "insurer", reason: PLAN_TEXT.insurer(mapping ? mapping.name || String(mapping.sourceId) : ""), causes: [] });
+        continue;
+      }
+      // Review R3: a later batch keeps the insurers of the scheme on the target. A unit that names any other insurer, in its
+      // insurerId or in another insurer slot, is left out, so that it never shows ready and then fails at run time.
+      if (later && schemeInsurers && !existing) {
+        const off = [...unit.insurers, ...unit.otherInsurers.map(({ key }) => key)].find((key) => {
+          // Slice 10 Task 12: a template of an insurer that is not on the source scheme keeps that insurer. Its target id
+          // comes from the import map or from a pick of a target insurer (insurerTarget), never from the bundle.
+          if (unit.kind === "template" && templateInsurerKeySet.has(key)) return false;
+          const id = insurerTarget(key);
+          return id !== undefined && id !== 0 && !schemeInsurers.includes(id);
+        });
+        if (off !== undefined) {
+          const mapping = byKey.get(off);
+          left.set(unit.key, { by: "insurer", reason: PLAN_TEXT.notOnScheme(mapping?.name || inMap(off)?.name || String(mapping?.sourceId ?? ""), later.targetId), causes: [] });
+          continue;
+        }
+      }
+      const broken = unit.needs.map((key) => byKey.get(key)).find((mapping) => mapping?.state === "broken" && mapping.sourceId !== null && !inMap(mapping.key));
+      if (broken) left.set(unit.key, { by: "broken", reason: PLAN_TEXT.brokenLookup(mappingLabel(broken)), causes: [] });
+    }
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const unit of units.values()) {
+        if (left.has(unit.key)) continue;
+        // A removed insurer that the unit names outside its insurerId blocks the unit (openOf), so it is not followed here.
+        const needed: { key: string; label: string; reason?: string }[] = [
+          ...unit.needs.flatMap((key) => {
+            const mapping = byKey.get(key);
+            if (!mapping || removed.has(key)) return [];
+            const creator = creatorOf(mapping);
+            // An item that no unit of this plan creates and that the import map has comes from an earlier run (Task 12).
+            if (creator !== undefined && !units.has(creator) && inMap(mapping.create?.kind === "held-template" ? mapping.create.key : key)) return [];
+            // In existing mode nothing creates a risk group. A review without the risk groups of the target scheme leaves
+            // it in the create state, and the reason names it.
+            const reason = existing && mapping.idKind === "risk-group" ? { reason: TARGET_TEXT.riskGroupNotMapped(mapping.name || String(mapping.sourceId)) } : {};
+            return creator !== undefined && creator !== unit.key ? [{ key: creator, label: units.get(creator)?.label ?? mappingLabel(mapping), ...reason }] : [];
+          }),
+          ...unit.units.map((key) => ({ key, label: units.get(key)?.label ?? "an item of the bundle" })),
+        ];
+        const gone = needed.find(({ key }) => left.has(key) || !units.has(key));
+        if (gone === undefined) continue;
+        const cause = left.get(gone.key);
+        left.set(unit.key, { by: "dependency", reason: gone.reason ?? PLAN_TEXT.needs(gone.label), causes: cause ? cause.causes : [] });
+        changed = true;
+      }
+    }
+    return left;
+  };
+  const addPlan = firstAdd ? addPlanOf(new Set([...leftOf(undefined).keys()].filter((key) => newPages.has(key)))) : undefined;
   // Slice 10 Task 7: in existing mode, each rule against the rules of the target scheme (rule-match.ts). The target ids
   // come from the import map, then from a matched mapping of the review. A target id never comes from the bundle.
   // Slice 10 Task 5: the usable map of the question names. The rule match and the rules step rewrite these names.
@@ -734,74 +813,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           ...(edits.rulePriorities ? { priorities: edits.rulePriorities } : {}),
         })
       : undefined;
-  for (const unit of units.values()) {
-    if (existing && (unit.kind === "question-set" || (unit.kind === "page" && !newPages.has(unit.key)))) {
-      const added = unit.kind === "page" && pageRecords.some((record) => planUnitKey(record.unit) === unit.key && inMap(addedPageKey(record.unit.sourceId)) !== undefined);
-      left.set(unit.key, { by: "target", reason: added ? PLAN_TEXT.pageAdded : PLAN_TEXT.existingSet, causes: [] });
-      continue;
-    }
-    if (leftUnits.has(unit.key)) left.set(unit.key, { by: "you", reason: PLAN_TEXT.you, causes: [] });
-    else {
-      const step = unit.steps.find((index) => leftSteps.has(drafts[index].key));
-      if (step !== undefined) left.set(unit.key, { by: "you", reason: PLAN_TEXT.youStep(step + 1), causes: [step + 1] });
-    }
-    if (left.has(unit.key)) continue;
-    const skipped = ruleMatch?.skipped.get(unit.key);
-    if (skipped) {
-      left.set(unit.key, { ...skipped, causes: [] });
-      continue;
-    }
-    const gone = unit.insurers.find((key) => removed.has(key));
-    if (gone !== undefined) {
-      const mapping = byKey.get(gone);
-      left.set(unit.key, { by: "insurer", reason: PLAN_TEXT.insurer(mapping ? mapping.name || String(mapping.sourceId) : ""), causes: [] });
-      continue;
-    }
-    // Review R3: a later batch keeps the insurers of the scheme on the target. A unit that names any other insurer, in its
-    // insurerId or in another insurer slot, is left out, so that it never shows ready and then fails at run time.
-    if (later && schemeInsurers && !existing) {
-      const off = [...unit.insurers, ...unit.otherInsurers.map(({ key }) => key)].find((key) => {
-        // Slice 10 Task 12: a template of an insurer that is not on the source scheme keeps that insurer. Its target id
-        // comes from the import map or from a pick of a target insurer (insurerTarget), never from the bundle.
-        if (unit.kind === "template" && templateInsurerKeySet.has(key)) return false;
-        const id = insurerTarget(key);
-        return id !== undefined && id !== 0 && !schemeInsurers.includes(id);
-      });
-      if (off !== undefined) {
-        const mapping = byKey.get(off);
-        left.set(unit.key, { by: "insurer", reason: PLAN_TEXT.notOnScheme(mapping?.name || inMap(off)?.name || String(mapping?.sourceId ?? ""), later.targetId), causes: [] });
-        continue;
-      }
-    }
-    const broken = unit.needs.map((key) => byKey.get(key)).find((mapping) => mapping?.state === "broken" && mapping.sourceId !== null && !inMap(mapping.key));
-    if (broken) left.set(unit.key, { by: "broken", reason: PLAN_TEXT.brokenLookup(mappingLabel(broken)), causes: [] });
-  }
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const unit of units.values()) {
-      if (left.has(unit.key)) continue;
-      // A removed insurer that the unit names outside its insurerId blocks the unit (openOf), so it is not followed here.
-      const needed: { key: string; label: string; reason?: string }[] = [
-        ...unit.needs.flatMap((key) => {
-          const mapping = byKey.get(key);
-          if (!mapping || removed.has(key)) return [];
-          const creator = creatorOf(mapping);
-          // An item that no unit of this plan creates and that the import map has comes from an earlier run (Task 12).
-          if (creator !== undefined && !units.has(creator) && inMap(mapping.create?.kind === "held-template" ? mapping.create.key : key)) return [];
-          // In existing mode nothing creates a risk group. A review without the risk groups of the target scheme leaves
-          // it in the create state, and the reason names it.
-          const reason = existing && mapping.idKind === "risk-group" ? { reason: TARGET_TEXT.riskGroupNotMapped(mapping.name || String(mapping.sourceId)) } : {};
-          return creator !== undefined && creator !== unit.key ? [{ key: creator, label: units.get(creator)?.label ?? mappingLabel(mapping), ...reason }] : [];
-        }),
-        ...unit.units.map((key) => ({ key, label: units.get(key)?.label ?? "an item of the bundle" })),
-      ];
-      const gone = needed.find(({ key }) => left.has(key) || !units.has(key));
-      if (gone === undefined) continue;
-      const cause = left.get(gone.key);
-      left.set(unit.key, { by: "dependency", reason: gone.reason ?? PLAN_TEXT.needs(gone.label), causes: cause ? cause.causes : [] });
-      changed = true;
-    }
-  }
+  const left = leftOf(ruleMatch);
 
   // The needs of a unit with their mappings.
   const neededId = (key: string): NeededId => {
@@ -959,10 +971,11 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       // A rule or a rating that names a held risk group by id waits for Publish, which gives the id (Task 11).
       if ((unit.kind === "rule" || unit.kind === "rating") && publishIndex >= 0 && heldRiskGroupText(unit).length > 0) depends.add(publishIndex + 1);
       // Slice 10 Task 18: a rule that tests a question of an added page runs after the add step, and after Publish when
-      // Publish is on.
+      // Publish is on. Only a step that runs counts (review R1): the names of a page that does not run are not added
+      // names, so the rule gets the left-out-page warning and a question-name choice in its place.
       if (unit.kind === "rule" && addPlan && testedQuestionNames(ruleBodies.get(unit.key)).some((name) => addedBundleNames.has(name))) {
-        if (qsIndex >= 0 && qsIndex !== index) depends.add(qsIndex + 1);
-        if (publishIndex >= 0 && edits.publish && !leftSteps.has("publish")) depends.add(publishIndex + 1);
+        if (qsIndex >= 0 && qsIndex !== index && steps[qsIndex]?.included) depends.add(qsIndex + 1);
+        if (publishIndex >= 0 && publishIndex < index && steps[publishIndex]?.included) depends.add(publishIndex + 1);
       }
     }
     // Slice 10 Task 18: Publish of the pages that an earlier run saved does not wait for an add step that is left out.
@@ -1084,7 +1097,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           step.after = { pages: shown.map(({ label }) => label.replace(/^Page /, "")), "page triggers": addPlan.triggers };
           const shownKeys = new Set(shown.map(({ key }) => key));
           const renamed = addPlan.clashes.filter((clash) => shownKeys.has(clash.page) && addPlan.renames[clash.name] !== undefined);
-          if (renamed.length > 0) step.notes = renamed.map((clash) => ADD_PAGES_TEXT.renamedNote(clash.name, addPlan.renames[clash.name], clash.pageLabel));
+          const stale = shown.filter(({ key }) => addPlan.stale.includes(key)).map(({ label }) => label.replace(/^Page /, ""));
+          const notes = [...renamed.map((clash) => ADD_PAGES_TEXT.renamedNote(clash.name, addPlan.renames[clash.name], clash.pageLabel)), ...stale.map((page) => ADD_PAGES_TEXT.stale(page, existing.schemeId))];
+          if (notes.length > 0) step.notes = notes;
           break;
         }
         const pages = shown.filter(({ kind }) => kind === "page").length;
@@ -1216,6 +1231,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   // Slice 10 Task 18: an added page that is left out for another reason than the target counts too. A name of the
   // target set does not count.
   const targetNames = new Set(existing ? (withAdded(targetScheme?.published ?? null) ?? []) : []);
+  const targetOwnNames = new Set(existing ? (targetScheme?.published ?? []) : []);
   for (const record of existing && !addPlan ? [] : records) {
     if (record.unit.kind !== "rule") continue;
     const key = planUnitKey(record.unit);
@@ -1224,6 +1240,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       const page = leftQuestions.get(name);
       if (page !== undefined && !keptQuestions.has(name) && !targetNames.has(name)) {
         questionFindings.push({ target: key, message: `${units.get(key)?.label ?? "A rule"} tests question ${name} on page ${page}, which is left out. After import the rule tests a question that does not exist.` });
+      } else if (existing && addPlan && page !== undefined && !keptQuestions.has(name) && targetOwnNames.has(name)) {
+        // Slice 10 Task 18, review O5: the target has its own question of that name, so the rule silently tests it.
+        questionFindings.push({ target: key, message: ADD_PAGES_TEXT.otherQuestion(units.get(key)?.label ?? "A rule", name, page, existing.schemeId) });
       }
     }
   }
@@ -1413,6 +1432,7 @@ function addedPagesOf(
     basis,
     pages: addPlan.newPages.filter((key) => kept(key) && units.has(key)).flatMap(page),
     pending: addPlan.pending.flatMap(page),
+    stale: addPlan.stale.filter((key) => kept(key) && units.has(key)).flatMap(page).map(({ sourceId }) => sourceId),
     clashes: addPlan.clashes,
     renames: addPlan.renames,
     renameTargets: addPlan.renameTargets,
@@ -1518,7 +1538,13 @@ function pageQuestions(body: unknown, into: string[] = []): string[] {
   else if (isObject(body)) {
     for (const [key, value] of Object.entries(body)) {
       if (key === "questions" && Array.isArray(value)) {
-        for (const question of value) if (isObject(question) && typeof question.name === "string") into.push(question.name);
+        // Core names a question by formName (QSA/Models/QuestionSets/Question.cs:107-108). Slice 10 Task 18: the older
+        // fixtures use name, so both count.
+        for (const question of value) {
+          if (!isObject(question)) continue;
+          const name = typeof question.formName === "string" ? question.formName : question.name;
+          if (typeof name === "string") into.push(name);
+        }
       }
       if (typeof value === "object" && value !== null) pageQuestions(value, into);
     }

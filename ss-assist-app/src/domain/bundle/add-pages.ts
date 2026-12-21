@@ -89,6 +89,10 @@ export const ADD_PAGES_TEXT = {
   notSaved: (schemeId: number) => `The import map has no page that this import added to scheme ${schemeId}, so Assist did not publish.`,
   lostPage: (page: string, schemeId: number) =>
     `The import map names page ${page} as added to scheme ${schemeId}, and the saved set does not have it. Assist did not publish. Build the proposal again.`,
+  stale: (page: string, schemeId: number) =>
+    `The import map names page ${page} as added to scheme ${schemeId}, and the saved set does not have it. Someone removed it after the earlier run. Assist adds it again.`,
+  otherQuestion: (rule: string, name: string, page: string, schemeId: number) =>
+    `${rule} tests question ${name}. Page ${page} has a question of that name, and it is left out. After import the rule tests question ${name} of scheme ${schemeId}, which is a different question.`,
   notEqual: (schemeId: number) => `After Publish, the published question set of scheme ${schemeId} is not the same as its saved set.`,
   unread: (version: "saved" | "published", schemeId: number) => `Assist could not read the ${version} question set of scheme ${schemeId}.`,
   noPlan: "The proposal has no pages to add, so Assist wrote nothing.",
@@ -281,6 +285,9 @@ export type AddPagesPlan = {
   onTarget: string[];
   // The page units that an earlier run of this import saved and did not publish.
   pending: string[];
+  // The new pages that the import map names as added. The saved set does not have them, so someone removed them after
+  // the earlier run. The import adds them again.
+  stale: string[];
   targetBlock?: string;
   blocks: Map<string, PageBlock[]>;
   clashes: QuestionClash[];
@@ -306,7 +313,9 @@ function derivedRenames(question: Json, name: string, newName: string): Record<s
 function nameProblem(newName: string, question: Json, schemeId: number, target: ReadonlySet<string>, others: ReadonlySet<string>): string | undefined {
   if (newName === "") return ADD_PAGES_TEXT.why.empty;
   if (hasWhiteSpace(newName)) return ADD_PAGES_TEXT.why.space;
-  if (isReservedName(newName)) return ADD_PAGES_TEXT.why.reserved;
+  // Core also refuses a reserved "<question>_<column>" name of a multi-row question (QuestionSetsService.cs:415-420).
+  const columns = isMultiRow(controlTypeOf(question)) ? objects(question.columns).flatMap((column) => (textOf(column.formName) === undefined ? [] : [`${newName}_${String(column.formName)}`])) : [];
+  if ([newName, ...columns].some(isReservedName)) return ADD_PAGES_TEXT.why.reserved;
   const names = uniqueNames(question, newName);
   if (names.some((item) => target.has(item))) return ADD_PAGES_TEXT.why.inTarget(schemeId);
   if (names.some((item) => others.has(item))) return ADD_PAGES_TEXT.why.inNew;
@@ -328,8 +337,8 @@ export function planAddedPages(input: AddPagesInput): AddPagesPlan {
   const pendingIds = new Set(input.pages.filter(({ key }) => pending.includes(key)).map(({ record }) => pageIdOfRecord(record)));
   const targetBlock = targetProblem(schemeId, input.saved, input.published, pendingIds);
   const kept = input.pages.filter(({ key }) => newPages.includes(key) && !input.leftOut.has(key));
-  const targetPages = savedPages.filter((page) => !pendingIds.has(pageIdOf(page) ?? ""));
-  const targetUnique = new Set(targetPages.flatMap((page) => questionsOf(page).flatMap((question) => uniqueNames(question))));
+  // Each page of the saved set counts, also a page that an earlier run saved: Core checks the names of the whole set.
+  const targetUnique = new Set(savedPages.flatMap((page) => questionsOf(page).flatMap((question) => uniqueNames(question))));
 
   const blocks = new Map<string, PageBlock[]>();
   const block = (key: string, item: PageBlock) => blocks.set(key, [...(blocks.get(key) ?? []), item]);
@@ -406,6 +415,7 @@ export function planAddedPages(input: AddPagesInput): AddPagesPlan {
     newPages,
     onTarget,
     pending,
+    stale: newPages.filter((key) => input.added.has(key) || input.publishedByMap.has(key)),
     ...(targetBlock !== undefined ? { targetBlock } : {}),
     blocks,
     clashes,
@@ -558,4 +568,12 @@ export function withSavedPageRenames(map: ImportMap, schemeId: number, renames: 
 // The edits with the new name of one question. The new names are for one target scheme, so the edits name it too.
 export function withPageRename<T extends { pageRenames?: Readonly<Record<string, string>>; questionNamesScheme?: number }>(edits: T, name: string, newName: string, schemeId: number): T {
   return { ...edits, pageRenames: { ...edits.pageRenames, [name]: newName }, questionNamesScheme: schemeId };
+}
+
+// The map without the entries of the pages that the plan adds again (AddPagesPlan.stale). The add step and Publish then
+// record them again with the new target ids.
+export function withoutStalePages(map: ImportMap, sourceIds: readonly SourceId[]): ImportMap {
+  const keys = new Set(sourceIds.flatMap((sourceId) => [addedPageKey(sourceId), publishedPageKey(sourceId)]));
+  const entries = map.entries.filter(({ key }) => !keys.has(key));
+  return entries.length === map.entries.length ? map : { ...map, entries };
 }

@@ -5,7 +5,6 @@ import type { Manifest } from "./types";
 import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { ADD_PAGES_TEXT, addedPageKey, withSavedPageRenames } from "./add-pages";
 import { addEntry, emptyImportMap } from "./import-map";
-import { mappingKey } from "./mapping";
 import { PLAN_TEXT, planUnitKey, type ImportPlan } from "./import-plan";
 
 // Slice 10 Task 18: the plan of an import into an existing scheme that adds the pages that the target does not have.
@@ -106,7 +105,6 @@ describe("buildImportPlan: added pages that do not run (review R1, O1, O5)", () 
     expect(body?.tables[0].rows[0].conditions[0].parameter).toBe("LimitNew");
     expect(body?.tables[0].rows[0].actions[0].parameter).toBe("Excess");
     expect(rating?.mapping).not.toHaveProperty("strip");
-    expect(mappingKey("rating", 6201)).toBeDefined();
   });
 });
 
