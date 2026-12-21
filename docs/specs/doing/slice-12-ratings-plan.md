@@ -277,6 +277,8 @@ Status: done. `rating-post-step.ts` posts each First Premium rating that the rul
 **Files likely touched:** `src/domain/bundle/rating-import.ts`, `src/domain/bundle/rating-plan.ts`, `src/ui/bundle/rating-post-step.ts`, `src/ui/bundle/RatingsReview.tsx`, `src/ui/bundle/import-steps.ts`, tests.
 **Estimated scope:** M.
 
+Status: done (2026-12-21). `rating-strip.ts` builds the posted body. The strip applies only to a First Premium rating that the group rule posts. A rating with no table left after the strip keeps its file, and the file holds each table. With no target names, the proposal strips a pending rating with the names of the bundle's own question set. The run posts a rating only when its strip at run time is the same as the strip in the proposal. Otherwise the rating goes in the rating files. In a later batch with no question set in the bundle, the proposal shows no strip. So a rating with a strip at run time goes in the rating files, also when its only change is `GetCover`. The wiring of the bundle names in `buildImportPlan` has no test of the whole path yet.
+
 ### Checkpoint: The First Premium post
 - [ ] Tests pass and the build is clean.
 - [ ] Nic moves a labs scheme. The First Premium ratings are live, and he uploads the other files.
