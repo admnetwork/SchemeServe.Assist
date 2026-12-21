@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { RatingBody, RatingItemBody } from "../change/rating-names";
-import { indexStripKey, RATING_STRIP_TEXT, stripForPost } from "./rating-strip";
+import { question, setWithPages, validSet } from "../../../test/question-set-builder";
+import { questionSetRecords } from "./question-set";
+import { bundleRatingNames, indexStripKey, RATING_STRIP_TEXT, stripForPost, stripKey } from "./rating-strip";
+import type { Resolve } from "./remap";
 
 // The strip of a rating before the post, slice 12 Task 10d. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 10d.
 // Spec: docs/specs/doing/slice-12-ratings.md, "Import of scheme 4047 from labs into scheme 88393 on dev". Synthetic names
@@ -107,10 +110,46 @@ describe("stripForPost", () => {
     expect(stripForPost(body, NAMES).tables).toEqual([]);
   });
 
-  it("leaves no table when each table is historic", () => {
+  // Review item 1: no table left blocks the post only. The rating file keeps each table.
+  it("blocks the post when each table is historic", () => {
     const strip = stripForPost(bodyOf([goneRow], [goneRow]), NAMES);
     expect(strip.body.tables).toEqual([]);
     expect(strip.tables.map(({ table }) => table)).toEqual([1, 2]);
+    expect(strip.blocks).toEqual([RATING_STRIP_TEXT.noTable]);
+  });
+
+  it("blocks the post when the person strips the last table, an IndexLevel table", () => {
+    const body = bodyOf([{ conditions: [item("Answer", "Years", "3", 0)], actions: [item("SetValue", "Commission_19501_IndexLevel0", "1", 1)] }]);
+    const strip = stripForPost(body, NAMES, new Set([1]));
+    expect(strip.body.tables).toEqual([]);
+    expect(strip.blocks).toEqual([RATING_STRIP_TEXT.noTable]);
+  });
+
+  // Review item 4: each <anything>_IndexLevel<n> name is reserved, whatever its base.
+  it("keeps a table with an IndexLevel name of any base, and blocks the post with it", () => {
+    const body = bodyOf([{ conditions: [item("Answer", "Years", "3", 0)], actions: [item("SetValue", "SynthGross_IndexLevel0", "1", 1), item("SetRate", "Basic_99_IndexLevel3", "1", 2)] }]);
+    const strip = stripForPost(body, NAMES);
+    expect(strip.tables).toEqual([]);
+    expect(strip.indexTables).toEqual([{ table: 1, names: ["SynthGross_IndexLevel0", "Basic_99_IndexLevel3"], stripped: false }]);
+    expect(strip.blocks).toEqual([RATING_STRIP_TEXT.reserved("SynthGross_IndexLevel0"), RATING_STRIP_TEXT.reserved("Basic_99_IndexLevel3")]);
+  });
+
+  // Review item 5: Core checks a question reference only when the parameter is not null (RA/BLL/RatingsService.cs:132-134).
+  it("does not check an item that refers to a question when its parameter is null", () => {
+    const body = bodyOf([{ conditions: [item("Answer", null, "3", 0)], actions: [item("SetValue", null, "1", 1)] }]);
+    const strip = stripForPost(body, NAMES);
+    expect(strip.tables).toEqual([]);
+    expect(strip.blocks).toEqual([]);
+    expect(strip.body).toEqual(body);
+  });
+
+  it("gives the same key to two strips with the same tables and changes, and another key when they differ", () => {
+    const body = bodyOf([keepRow, { conditions: [item("GetCover", "Years", "1", 0)], actions: [] }], [goneRow]);
+    const a = stripForPost(body, NAMES);
+    const b = stripForPost(body, NAMES.map((name) => name.toLowerCase()));
+    expect(stripKey(a)).toBe(stripKey(b));
+    expect(stripKey(stripForPost(body, [...NAMES, "SynthOldQuestion", "SynthOldTotal"]))).not.toBe(stripKey(a));
+    expect(stripKey(undefined)).toBe(stripKey(stripForPost(bodyOf([keepRow]), NAMES)));
   });
 
   it("gives block texts that say that Assist does not post the rating, and not that it goes in the rating files", () => {
@@ -118,6 +157,36 @@ describe("stripForPost", () => {
       expect(text).toMatch(/does not post the rating/);
       expect(text).not.toMatch(/rating files/);
     }
-    expect(RATING_STRIP_TEXT.noTable).toMatch(/blocked/);
+    expect(RATING_STRIP_TEXT.noTable).toMatch(/does not post the rating/);
+    expect(RATING_STRIP_TEXT.noTable).not.toMatch(/historic|refers to a name|rating files/);
+  });
+});
+
+// Review item 2a: in a new scheme and in a later batch, the proposal has no target names. The strip of the proposal uses
+// the names of the bundle's own question set, built as Core builds them, with the target id of each risk group that the
+// import map gives.
+describe("bundleRatingNames", () => {
+  const SET = {
+    ...setWithPages([question("Town")], [question("Zone")]),
+    schemeId: 501,
+    riskGroups: [
+      { ...validSet().riskGroups[0], id: 11, name: "Buildings" },
+      { ...validSet().riskGroups[0], id: 12, name: "Contents" },
+    ],
+  };
+  const records = questionSetRecords(SET as unknown as Record<string, unknown>).records;
+  const resolve: Resolve = (idKind, sourceId) => (idKind === "risk-group" && sourceId === 11 ? 1011 : undefined);
+
+  it("gives the question names, and the rate names of each risk group with a target id", () => {
+    const names = bundleRatingNames(records, resolve) ?? [];
+    expect(names).toContain("Town");
+    expect(names).toContain("Zone");
+    expect(names).toEqual(expect.arrayContaining(["Basic_1011", "Net_1011", "Commission_1011", "CommissionFromInsurer_1011"]));
+    expect(names.some((name) => name.endsWith("_11") || name.endsWith("_12"))).toBe(false);
+  });
+
+  it("gives no names when the bundle has no question set, or when its set does not parse", () => {
+    expect(bundleRatingNames([], resolve)).toBeUndefined();
+    expect(bundleRatingNames([{ unit: { kind: "question-set", sourceId: 900 }, sourceIds: [], body: { riskGroups: [{ name: "Buildings" }] } }], resolve)).toBeUndefined();
   });
 });

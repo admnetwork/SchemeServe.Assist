@@ -313,18 +313,19 @@ describe("mappedRating: the empty items and the reserved names", () => {
     expect(result.warnings).toEqual([]);
   });
 
-  it("keeps the warning of an IndexLevel name whose rate name is not of a target risk group", () => {
+  // Review item 4 of Task 10d: each <anything>_IndexLevel<n> name is reserved, whatever its base.
+  it("gives no warning to an IndexLevel name whose rate name is not of a target risk group", () => {
     const raw = oneRow([item("Answer", "Years", "3", 0)], [item("SetValue", "Basic_9502_IndexLevel0", "1", 1)]);
     const result = mappedRating(recordOf(raw), input({ targetNames: ["Years", "Area", "Total", "Basic_19501"] }));
     if (!result.ok) throw new Error(result.reasons.join(" "));
-    expect(result.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("Basic_19502_IndexLevel0")]);
+    expect(result.warnings).toEqual([]);
   });
 
-  it("keeps the warning of an IndexLevel name whose base is not a rate name of a target risk group", () => {
+  it("gives no warning to an IndexLevel name whose base is not a rate name", () => {
     const raw = oneRow([item("Answer", "Years", "3", 0)], [item("SetValue", "Gross_9501_IndexLevel0", "1", 1)]);
     const result = mappedRating(recordOf(raw), input({ targetNames: [...TARGET_NAMES, "Commission_19501"] }));
     if (!result.ok) throw new Error(result.reasons.join(" "));
-    expect(result.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("Gross_9501_IndexLevel0")]);
+    expect(result.warnings).toEqual([]);
   });
 
   it("gives the block of a reserved name in the strip check, not in a warning", () => {

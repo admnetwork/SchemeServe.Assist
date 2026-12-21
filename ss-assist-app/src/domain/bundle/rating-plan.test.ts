@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { RATING_IMPORT_TEXT } from "./rating-import";
 import { RATING_STRIP_TEXT } from "./rating-strip";
-import { isFirstPremium, planRatings, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, rateNames, ratingRoute, ratingRouteCounts, ratingTargets, type RatingPlanInput } from "./rating-plan";
+import { isFirstPremium, planRatings, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, rateNames, ratingRoute, ratingRouteCounts, ratingTargets, stripApplies, type RatingPlanInput } from "./rating-plan";
 import { ratingRecord } from "./ratings";
 import type { Resolve } from "./remap";
 import type { TargetRating, TargetScheme } from "./target-scheme";
@@ -298,7 +298,9 @@ describe("planRatings: the name warnings", () => {
     const [planned] = planRatings(input([custom(1, 5, 9501, "First Premium", unknownName)]));
     expect(planned.mapping.state).toBe("mapped");
     expect(planned.mapping.state === "mapped" && planned.mapping.body.insurerId).toBe(10005);
-    expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toBeUndefined();
+    // The mapping keeps each warning of the bundle body. The strip gives the warnings of the post body.
+    expect(planned.mapping.state === "mapped" && planned.mapping.warnings).toEqual([RATING_IMPORT_TEXT.unknownName("SynthCustomAction")]);
+    expect(planned.mapping.state === "mapped" && planned.mapping.strip?.warnings).toEqual([]);
     expect(planned.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.unknownName("SynthCustomAction") });
     expect(ratingRoute(planned)).toEqual({ route: "files", reason: RATING_STRIP_TEXT.unknownName("SynthCustomAction") });
   });
@@ -309,19 +311,22 @@ describe("planRatings: the name warnings", () => {
     expect(missing.mapping.state === "mapped" && missing.mapping.warnings).toEqual([RATING_IMPORT_TEXT.missingQuestion("SynthSystemCount")]);
   });
 
-  it("blocks a First Premium rating whose only table has a name that the target set does not hold", () => {
+  // Review item 1: no table left blocks the post only. The rating file keeps each table.
+  it("does not post a First Premium rating whose only table has a name that the target set does not hold, and puts it in the files", () => {
     const [planned] = planRatings(input([custom(1, 5, 9501, "First Premium", systemName)]));
-    expect(planned.mapping).toMatchObject({ state: "blocked", reasons: [RATING_STRIP_TEXT.noTable] });
-    expect(planned.mapping.state === "blocked" && planned.mapping.strip?.tables).toEqual([{ table: 1, names: ["SynthSystemCount"] }]);
-    expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.blocked });
-    expect(ratingRoute(planned).route).toBe("blocked");
+    expect(planned.mapping.state).toBe("mapped");
+    expect(planned.mapping.state === "mapped" && planned.mapping.strip?.tables).toEqual([{ table: 1, names: ["SynthSystemCount"] }]);
+    expect(planned.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.noTable });
+    expect(ratingRoute(planned)).toEqual({ route: "files", reason: RATING_STRIP_TEXT.noTable });
   });
 
   it("keeps the warning of a rating that is pending", () => {
     const newGroup: Resolve = (idKind, sourceId) => (idKind === "risk-group" ? undefined : resolve(idKind, sourceId));
     const [planned] = planRatings(input([custom(1, 5, 9501, "First Premium", systemName)], { resolve: newGroup, pending: () => "Risk group Buildings" }));
-    expect(planned.mapping).toEqual({ state: "pending", waitsFor: ["Risk group Buildings"], warnings: [RATING_IMPORT_TEXT.missingQuestion("SynthSystemCount")] });
-    expect(planned.post).toEqual({ post: true });
+    expect(planned.mapping).toMatchObject({ state: "pending", waitsFor: ["Risk group Buildings"], warnings: [RATING_IMPORT_TEXT.missingQuestion("SynthSystemCount")] });
+    // Review item 2: the proposal shows the strip of a pending rating too.
+    expect(planned.mapping.state === "pending" && planned.mapping.strip?.tables).toEqual([{ table: 1, names: ["SynthSystemCount"] }]);
+    expect(planned.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.noTable });
   });
 
   it("gives no warning when each name is known", () => {
@@ -386,7 +391,8 @@ describe("planRatings: the route of each rating", () => {
     const [planned] = planRatings(
       input([withItems(1, 9501, "First Premium", [years], [reserved])], { targetNames: ["Years", ...rateNames([19501])], indexStrips: (key, table) => key === "r1" && table === 1 }),
     );
-    expect(planned.mapping).toMatchObject({ state: "blocked", reasons: [RATING_STRIP_TEXT.noTable] });
+    expect(planned.mapping.state).toBe("mapped");
+    expect(planned.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.noTable });
     const twoTables = tablesOfRoute(1, [[{ conditions: [years], actions: [] }], [{ conditions: [years], actions: [reserved] }]]);
     const [stripped] = planRatings(input([twoTables], { targetNames: ["Years", ...rateNames([19501])], indexStrips: (key, table) => key === "r1" && table === 2 }));
     expect(stripped.mapping.state === "mapped" && stripped.mapping.strip?.indexTables).toEqual([{ table: 2, names: ["Commission_19501_IndexLevel0"], stripped: true }]);
@@ -470,8 +476,10 @@ describe("planRatings: the strip before the post", () => {
     expect(planned.mapping.strip?.tables).toEqual([{ table: 2, names: ["SynthOldQuestion"] }]);
     expect(planned.mapping.strip?.covers).toEqual([{ table: 1, row: 1, column: 2 }]);
     expect(planned.mapping.strip?.body.tables).toEqual([{ rows: [{ conditions: [years, { ...getCover, name: "Cover" }], actions: [] }] }]);
-    // The strip shows the missing names, so the rating has no name warning for them.
-    expect(planned.mapping.warnings).toBeUndefined();
+    // The strip shows the missing names, so the post body has no name warning for them. The bundle body keeps them.
+    expect(planned.mapping.strip?.warnings).toEqual([]);
+    expect(planned.mapping.warnings).toEqual([RATING_IMPORT_TEXT.unknownName("GetCover"), RATING_IMPORT_TEXT.missingQuestion("SynthOldQuestion")]);
+    expect(stripApplies(planned)).toBe(true);
     expect(planned.post).toEqual({ post: true });
     expect(ratingRoute(planned)).toEqual({ route: "post" });
   });
@@ -510,13 +518,54 @@ describe("planRatings: the strip before the post", () => {
     expect(planned.post).toEqual({ post: true });
   });
 
-  it("blocks a rating with no table left, and a keep sends it to the rating files", () => {
+  it("puts a rating with no table left in the rating files, and a keep does too", () => {
     const allGone = tablesOf(1, 9501, "First Premium", [[{ conditions: [gone], actions: [] }]]);
     const [blocked] = planRatings(input([allGone]));
-    expect(ratingRoute(blocked)).toEqual({ route: "blocked", reasons: [RATING_STRIP_TEXT.noTable] });
-    expect(ratingRouteCounts([blocked])).toEqual({ post: 0, files: 0, notMoved: 0, blocked: 1, pending: 0 });
+    expect(ratingRoute(blocked)).toEqual({ route: "files", reason: RATING_STRIP_TEXT.noTable });
+    expect(ratingRouteCounts([blocked])).toEqual({ post: 0, files: 1, notMoved: 0, blocked: 0, pending: 0 });
     const [kept] = planRatings(input([allGone], { kept: () => true }));
     expect(ratingRoute(kept)).toEqual({ route: "files", reason: RATING_STRIP_TEXT.kept });
     expect(ratingRouteCounts([kept])).toEqual({ post: 0, files: 1, notMoved: 0, blocked: 0, pending: 0 });
+  });
+
+  // Review item 3: the group rule comes first. A rating that it does not post shows no strip.
+  it("gives the group reason first, and the strip does not apply to a rating that the group rule does not post", () => {
+    const plan = planRatings(input([mixed(), tablesOf(2, 9501, "First Premium", [[{ conditions: [years], actions: [] }]])]));
+    expect(plan[0].post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) });
+    expect(stripApplies(plan[0])).toBe(false);
+    const [kept] = planRatings(input([mixed(), tablesOf(2, 9501, "First Premium", [[{ conditions: [years], actions: [] }]])], { kept: (key) => key === "r1" }));
+    expect(kept.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) });
+  });
+
+  it("applies the strip to a rating that it keeps from the post, and to a kept rating", () => {
+    const [allGone] = planRatings(input([tablesOf(1, 9501, "First Premium", [[{ conditions: [gone], actions: [] }]])]));
+    expect(stripApplies(allGone)).toBe(true);
+    const [kept] = planRatings(input([mixed()], { kept: () => true }));
+    expect(stripApplies(kept)).toBe(true);
+    const [plain] = planRatings(input([rating(1, 5, 9501)]));
+    expect(stripApplies(plain)).toBe(false);
+  });
+
+  // Review item 2a: with no target names, the strip of a pending rating uses the names of the bundle's question set.
+  it("strips a pending rating with the names of the bundle's question set when the target names are not known", () => {
+    const newGroup: Resolve = (idKind, sourceId) => (idKind === "risk-group" ? undefined : resolve(idKind, sourceId));
+    const fields = { resolve: newGroup, pending: () => "Risk group Buildings", targetNames: undefined, stripNames: ["Years"] };
+    const [planned] = planRatings(input([mixed()], fields));
+    expect(planned.mapping.state).toBe("pending");
+    if (planned.mapping.state !== "pending") return;
+    expect(planned.mapping.strip?.tables).toEqual([{ table: 2, names: ["SynthOldQuestion"] }]);
+    expect(planned.mapping.strip?.covers).toEqual([{ table: 1, row: 1, column: 2 }]);
+    expect("body" in (planned.mapping.strip ?? {})).toBe(false);
+    expect(planned.post).toEqual({ post: true });
+    expect(stripApplies(planned)).toBe(true);
+    const [kept] = planRatings(input([mixed()], { ...fields, kept: () => true }));
+    expect(kept.kept).toBe(true);
+    expect(kept.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.kept });
+  });
+
+  it("gives no strip to a pending rating when neither the target names nor the bundle names are known", () => {
+    const newGroup: Resolve = (idKind, sourceId) => (idKind === "risk-group" ? undefined : resolve(idKind, sourceId));
+    const [planned] = planRatings(input([mixed()], { resolve: newGroup, pending: () => "Risk group Buildings", targetNames: undefined }));
+    expect(planned.mapping.state === "pending" && planned.mapping.strip).toBeUndefined();
   });
 });

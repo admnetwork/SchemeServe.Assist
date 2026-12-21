@@ -320,6 +320,7 @@ describe("The ratings step in the import proposal", () => {
     ],
     indexTables: [],
     blocks: [],
+    warnings: [],
   };
 
   it("shows each stripped table with its index and missing names, and each GetCover change, with a Keep action", () => {
@@ -337,12 +338,34 @@ describe("The ratings step in the import proposal", () => {
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ keptRatings: [key(6101)] }));
   });
 
-  it("shows the strip and Keep of a rating that is blocked because no table is left", () => {
-    renderWith([makeRating(6101, { mapping: { state: "blocked", reasons: [RATING_STRIP_TEXT.noTable], strip: { ...STRIP, covers: [] } }, post: { post: false, reason: RATING_POST_RULE_TEXT.blocked } })]);
+  // Review item 1: no table left blocks the post only, so the rating goes in the rating files.
+  it("shows the strip and Keep of a rating with no table left to post, which goes in the rating files", () => {
+    const strip = { ...STRIP, covers: [], blocks: [RATING_STRIP_TEXT.noTable] };
+    renderWith([makeRating(6101, { mapping: { state: "mapped", body: BODY, strip }, post: { post: false, reason: RATING_STRIP_TEXT.noTable } })]);
     const row = rowOf("Rating 6101");
-    expect(row.getByText(RATING_STRIP_TEXT.noTable)).toBeTruthy();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.toFiles(RATING_STRIP_TEXT.noTable))).toBeTruthy();
     expect(row.getByRole("button", { name: RATINGS_REVIEW_TEXT.keep("Rating 6101") })).toBeTruthy();
     expect(row.queryByText(RATINGS_REVIEW_TEXT.covers)).toBeNull();
+  });
+
+  // Review item 3: the group rule comes first. A rating that it does not post shows the group reason and no strip.
+  it("shows no strip for a rating that the group rule does not post", () => {
+    renderWith([makeRating(6101, { mapping: { state: "mapped", body: BODY, strip: STRIP }, post: { post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) } })]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.toFiles(RATING_POST_RULE_TEXT.twoInGroup(2)))).toBeTruthy();
+    expect(row.queryByText(RATINGS_REVIEW_TEXT.stripped)).toBeNull();
+    expect(row.queryByRole("button", { name: RATINGS_REVIEW_TEXT.keep("Rating 6101") })).toBeNull();
+  });
+
+  // Review item 2b: a pending rating shows its strip and the Keep action, as a mapped rating does.
+  it("shows the strip and Keep of a pending rating", () => {
+    const { body: _body, ...view } = STRIP;
+    const onEdit = renderWith([makeRating(6101, { mapping: { state: "pending", waitsFor: ["Risk group Buildings"], strip: view } })]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.stripped)).toBeTruthy();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.covers)).toBeTruthy();
+    fireEvent.click(row.getByRole("button", { name: RATINGS_REVIEW_TEXT.keep("Rating 6101") }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ keptRatings: [key(6101)] }));
   });
 
   it("shows a kept rating with the tables that it keeps, sends it to the files, and puts the strip back", () => {

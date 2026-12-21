@@ -106,6 +106,8 @@ type CoreOptions = {
   afterPost?: (n: number, live: Map<number, Json>) => void;
   // Changes the read of a rating.
   read?: (raw: Json) => Json;
+  // The saved set of the target at run time. Undefined: SAVED_SET.
+  savedSet?: Json;
 };
 
 function fakeCore(options: CoreOptions = {}) {
@@ -144,7 +146,7 @@ function fakeCore(options: CoreOptions = {}) {
     }
     if (method !== "GET") return json(404, {});
     if (pathname === `/schemes/${TARGET_SCHEME_ID}`) return json(200, { schemeId: TARGET_SCHEME_ID, name: "Synth Home Dev", insurers: [7 + OFFSET], masterAccountId: options.owner ?? ACCOUNT });
-    if (pathname === `/questionsets/scheme/${TARGET_SCHEME_ID}/saved`) return json(200, SAVED_SET);
+    if (pathname === `/questionsets/scheme/${TARGET_SCHEME_ID}/saved`) return json(200, options.savedSet ?? SAVED_SET);
     if (pathname === "/ratings/") {
       const ids = [...live.keys()];
       if (ids.length === 0) return json(200, { skip: 0, size: 100, totalItemCount: 0, items: [] });
@@ -463,15 +465,28 @@ describe("the First Premium post of the ratings step", () => {
   // Nic reports (2026-12-18) that Core accepts system reserved names, such as CurrentInsurer or Claims_Table_RowCount.
   // Slice 12 Task 10d (Nic and Ben, 2026-12-21): a missing name makes its table historic, and an item name that is not in
   // Core's enums blocks the post. So Assist posts neither rating below.
-  it("blocks a First Premium rating whose only table refers to a name that the saved set does not hold, and posts nothing", async () => {
+  // Review item 1: no table left blocks the post only. The rating file keeps each table.
+  it("does not post a First Premium rating whose only table refers to a name that the saved set does not hold, and gives it a file", async () => {
     const built = setup({ ratings: [rating(6108, 11, "First Premium", "SynthSystemCount")] });
     const [planned] = built.plan.ratings ?? [];
-    expect(planned?.mapping).toMatchObject({ state: "blocked", reasons: [RATING_STRIP_TEXT.noTable] });
+    expect(planned?.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.noTable });
     const core = fakeCore();
     const { step, files } = await run(built, core);
     expect(posts(core)).toHaveLength(0);
-    expect(files).toEqual([]);
-    expect(step?.state).toBe("failed");
+    expect(files[0]?.files).toBe(1);
+    expect(step?.state).toBe("done");
+  });
+
+  it("gives a file to a First Premium rating with each table historic, in a group where the rule does not post it", async () => {
+    const built = setup({ ratings: [rating(6108, 11, "First Premium", "SynthSystemCount"), rating(6110, 11, "First Premium")] });
+    expect(built.plan.ratings?.map(({ post }) => post)).toEqual([
+      { post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) },
+      { post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(2) },
+    ]);
+    const core = fakeCore();
+    const { files } = await run(built, core);
+    expect(posts(core)).toHaveLength(0);
+    expect(files[0]?.files).toBe(2);
   });
 
   it("does not post a First Premium rating with an item name that is not in Core's enums, and gives it a file", async () => {
@@ -677,7 +692,22 @@ describe("the strip of the ratings step", () => {
     expect(step?.check).toBe("matches");
     expect(postedRatingOf(map, 6101)).toBe(9001);
     expect(step?.message).toContain(RATING_POST_TEXT.posted("Rating 6101", 9001));
+    // Review item 2d: the run line names each stripped table and the count of GetCover changes.
+    expect(step?.message?.split("\n")).toContain(`${RATING_POST_TEXT.posted("Rating 6101", 9001)} ${RATING_POST_TEXT.stripped([{ table: 2, names: ["SynthOldQuestion"] }], 1)}`);
     expect(files).toEqual([]);
+  });
+
+  // Review items 2c and 5: the run strip differs from the strip of the proposal, so the person did not see this post body.
+  it("does not post a rating whose strip at run time differs from the strip of the proposal, and gives it a file", async () => {
+    const built = setup({ ratings: [MIXED] });
+    expect(built.plan.ratings?.[0].post).toEqual({ post: true });
+    // At run time the saved set has SynthOldQuestion too, so table 2 is not historic.
+    const savedSet = { ...SAVED_SET, ...setWithPages([question("Town"), question("SynthOldQuestion")]), schemeId: TARGET_SCHEME_ID, riskGroups: SAVED_SET.riskGroups };
+    const core = fakeCore({ savedSet });
+    const { step, files } = await run(built, core);
+    expect(posts(core)).toHaveLength(0);
+    expect(step?.message).toContain(RATING_POST_TEXT.notPosted("Rating 6101", RATING_POST_TEXT.stripChanged));
+    expect(files[0]?.files).toBe(1);
   });
 
   it("records a live rating with the content of the post body from an earlier post with an unknown outcome", async () => {
