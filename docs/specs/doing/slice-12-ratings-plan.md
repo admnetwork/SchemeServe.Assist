@@ -295,6 +295,19 @@ Status: done (2026-12-21). `rating-strip.ts` builds the posted body. The strip a
 
 Status: built (2026-12-21), and waits for the upload test on dev. `rating-csv.ts` gives a file when each range condition has the value `<min>-<max>` with the same decimals as its range. On the bundle of scheme 4047, each of the 37 ratings passes, and the 24 ratings with a range get a file. The check also accepts spaces, negative bounds, and zeros at the start or end of a number. The bundle has only zeros at the end, such as `9.00-9.00`. The upload test must use a file that Assist builds. The file must have a range of whole numbers, a decimal range, and a range with zeros at the end.
 
+#### Task 10f: Names with spaces, and a choice to strip a table with an unknown name
+
+**Description:** Two ratings of scheme 4047 have the action `RemoveAllEndorsements ` with a space at the end. Assist refuses the post, but Core accepts the name. One rating has the condition `Terrorism`, which Core does not know. Nic decided that the person can strip such a table, as for an `_IndexLevel<n>` name. See the spec, "Import of scheme 4047 from labs into scheme 88393 on dev".
+
+**Acceptance criteria:**
+- [ ] Assist trims the spaces at the start and end of a condition or action name before it checks the name. The posted body and the file keep the name as it is in the bundle.
+- [ ] A table with a condition or action name that Core does not know, other than `GetCover`, is not stripped by default. The rating goes in the rating files when a file can hold it.
+- [ ] For each such table, the proposal gives a Strip action with the unknown names. After the strip, the rating has the post route if no other block applies. The choice stays after a reload, and the person can undo it.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the ratings of scheme 4047 into scheme 88393 on dev. Ratings 141723 and 157253 show no block for `RemoveAllEndorsements`. Rating 118259 offers a Strip action for table 77.
+**Dependencies:** Task 10e.
+**Estimated scope:** S.
+
 ### Checkpoint: The First Premium post
 - [ ] Tests pass and the build is clean.
 - [ ] Nic moves a labs scheme. The First Premium ratings are live, and he uploads the other files.
