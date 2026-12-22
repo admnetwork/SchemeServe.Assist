@@ -679,7 +679,7 @@ The rule is in the Workers repo (`workers/AGENTS.md:24-25`). An `app` folder is 
 | Entry | `src/worker/ui.ts`, new | `src/worker/index.ts` |
 | Routes | `/apps/assist` and `/apps/assist/*`, as today | None. `workers_dev` and the preview URLs are off. |
 | Bindings | `ASSETS`, and a service binding `API` to the API Worker | `AI`, the key slots, the issuer, and the audience |
-| Work | The security headers, the static files, the page gate, and the forward of `/apps/assist/api/*` to `API` | The access check, each API route, and the usage delivery |
+| Work | The security headers, the static files, the page gate (the built CSS files are public, slice 2a Task 22), and the forward of `/apps/assist/api/*` to `API` | The access check, each API route, and the usage delivery |
 
 The UI Worker forwards the API paths through the service binding, for three reasons:
 

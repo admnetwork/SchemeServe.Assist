@@ -122,6 +122,7 @@ Assist copies it:
 2. Assist records to the project "SchemeServe platform", which covers `*.schemeserve.com` (Nic, 2026-12-22). This reverses his decision of 2026-12-03 for a separate project. The tag `app` is `assist` on a SchemeServe host and `assist-local` in local dev. Use it to filter the Assist sessions. The project id comes from the configuration of the UI Worker in each environment, and that Worker writes it into the page. No id means Clarity is off. Assist has no GrowthBook, so the id is the switch.
 3. Clarity loads only after the access check passes, so only `Administrators` and `AdmSuperUsers` are recorded.
 4. Assist marks each panel that can show case or client data with `data-clarity-mask="true"`: the context, the proposal, the ingestion views, and the conversation. The project settings can change, so the code enforces the mask. This keeps case and client data out of Clarity.
+5. The built CSS files are public (Nic, 2026-12-22). Clarity does not record the CSS. Its replay loads each file from our host with no session. Behind the page gate, the file gives a 401 and the replay has no styles. The UI Worker serves only a real CSS file under `/assets/` without a session. The page, the scripts, and the API stay behind the check. A deploy that changes the CSS replaces the file, so an older recording can lose its styles. A local recording has no styles, because the file is on `localhost`.
 
 ## Core request
 

@@ -467,7 +467,7 @@ Status: in progress. Each task records its E1 result in `docs/model-results.md`.
 
 #### Task 22: Turn on Clarity in the platform project
 
-Status: built on 2026-12-22. The manual check on dev is open. Before the next copy, `infra/scripts/deploy-assist.mjs` in the Workers repo must allow `CLARITY_PROJECT_ID` in the dev `vars` of the UI Worker. Without that change, its checks refuse the deploy. `ss-assist-app/README.md` lists the change.
+Status: on dev since 2026-12-22. The deploy script in the Workers repo allows `CLARITY_PROJECT_ID` for the UI Worker. The first local recording showed masked panels but no styles. The built CSS files are now public (Nic, 2026-12-22). The manual check on dev is open.
 
 **Description:** Assist records to the Clarity project "SchemeServe platform" (Nic, 2026-12-22). This replaces the plan for a separate Assist project. Set `CLARITY_PROJECT_ID` in `[env.dev.vars]` of `wrangler.toml` only (Nic, 2026-12-22). After the access check, the UI Worker writes the id into the page as the meta tag `clarity-project-id`, and allows the Clarity hosts in the CSP. The API Worker does not know Clarity. This replaces the id in the session answer of Task 19. A page from Vite on port 5174 has no tag, so it does not record. Give each session an `app` tag: `assist` on a SchemeServe host, and `assist-local` in local dev. Set the labs id at the labs release.
 
@@ -475,9 +475,10 @@ Status: built on 2026-12-22. The manual check on dev is open. Before the next co
 - [ ] Dev records to the platform project, with masked panels.
 - [x] Each session has one `app` tag.
 - [x] Labs, beta, and live have no id.
+- [x] The UI Worker serves a built CSS file without a session. Every other path stays behind the page gate.
 
 **Verification:**
-- [ ] Manual check on dev: a recording with the tag `app=assist` shows masked panels.
+- [ ] Manual check on dev: a recording with the tag `app=assist` shows masked panels, with styles.
 
 **Dependencies:** Task 19.
 **Files likely touched:** `wrangler.toml`, `src/worker/ui.ts`, `src/worker/index.ts`, `src/worker/routes/session.ts`, `src/domain/clarity.ts`, `src/ui/clarity.ts`, `src/ui/App.tsx`, `README.md`
