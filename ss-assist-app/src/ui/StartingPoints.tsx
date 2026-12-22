@@ -1,3 +1,5 @@
+import { Fragment } from "react";
+
 // The empty proposal column, from the Main artboard. "Update rules" opens the rules view of a scheme. "Quote a case from
 // a submission" opens the submission drop of a scheme. The other cards stay inactive until a later slice.
 
@@ -6,11 +8,6 @@ const STARTING_POINTS = [
     title: "Change a scheme",
     example: "“Add a question on the Business activities page of Tradesman Liability.”",
     reads: "Reads the scheme and its triggers",
-  },
-  {
-    title: "Build a scheme from a specification",
-    example: "“Build Commercial Combined 2027 from the attached specification.”",
-    reads: "Reads the attachment, in parts",
   },
   {
     title: "Update rules",
@@ -58,37 +55,46 @@ const IMPORT_POINT = {
   reads: "Reads the files of an export in the browser",
 } as const;
 
-// The "Build from a source" starting point, slice 11 Task 7. It shows only with onBuild, with the rule of the import
-// point: no scheme open, dev, labs, and beta. It never shows on live.
+// The "Build from a source" starting point, slice 11 Task 7. It is the one card for both sources: an Acturis workbook,
+// and later a written specification (Task 22). It shows after "Change a scheme", and only with onBuild, with the rule of
+// the import point: no scheme open, dev, labs, and beta. It never shows on live.
 const BUILD_POINT = {
   title: "Build from a source",
   example: "Drop an Acturis workbook. Starts with no scheme open. Dev, labs and beta only.",
   reads: "Reads the workbook in the browser",
+  later: "Assist only reads an Acturis workbook now. The build of a scheme, and a written specification, come in a later slice.",
 } as const;
 
 // onRules makes the "Update rules" card active. onSubmission makes the "Quote a case from a submission" card active.
 // Without them, every card is inactive. onImport adds the active "Import a scheme bundle" card. onBuild adds the active "Build from a source" card.
 type StartProps = { onRules?: () => void; onSubmission?: () => void; onImport?: () => void; onBuild?: () => void };
 
+const BUILD_AFTER = "Change a scheme";
+
 export function StartingPoints({ onRules, onSubmission, onImport, onBuild }: StartProps) {
+  const buildCard = onBuild && (
+    <button type="button" className="card starting-point" onClick={onBuild}>
+      <span className="starting-point__title">{BUILD_POINT.title}</span>
+      <span className="starting-point__example">{BUILD_POINT.example}</span>
+      <span className="starting-point__reads">{BUILD_POINT.reads}</span>
+      <span className="starting-point__later">{BUILD_POINT.later}</span>
+    </button>
+  );
   return (
     <div className="starting-points">
       {STARTING_POINTS.map((point) => {
         const onPick = point.title === RULES_TITLE ? onRules : point.title === SUBMISSION_TITLE ? onSubmission : undefined;
         const active = onPick !== undefined;
         return (
-          <button
-            key={point.title}
-            type="button"
-            className="card starting-point"
-            disabled={!active}
-            onClick={onPick}
-          >
-            <span className="starting-point__title">{point.title}</span>
-            <span className="starting-point__example">{point.example}</span>
-            <span className="starting-point__reads">{point.reads}</span>
-            {!active && <span className="starting-point__later">Comes in a later slice</span>}
-          </button>
+          <Fragment key={point.title}>
+            <button type="button" className="card starting-point" disabled={!active} onClick={onPick}>
+              <span className="starting-point__title">{point.title}</span>
+              <span className="starting-point__example">{point.example}</span>
+              <span className="starting-point__reads">{point.reads}</span>
+              {!active && <span className="starting-point__later">Comes in a later slice</span>}
+            </button>
+            {point.title === BUILD_AFTER && buildCard}
+          </Fragment>
         );
       })}
       {onImport && (
@@ -96,13 +102,6 @@ export function StartingPoints({ onRules, onSubmission, onImport, onBuild }: Sta
           <span className="starting-point__title">{IMPORT_POINT.title}</span>
           <span className="starting-point__example">{IMPORT_POINT.example}</span>
           <span className="starting-point__reads">{IMPORT_POINT.reads}</span>
-        </button>
-      )}
-      {onBuild && (
-        <button type="button" className="card starting-point" onClick={onBuild}>
-          <span className="starting-point__title">{BUILD_POINT.title}</span>
-          <span className="starting-point__example">{BUILD_POINT.example}</span>
-          <span className="starting-point__reads">{BUILD_POINT.reads}</span>
         </button>
       )}
     </div>
