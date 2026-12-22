@@ -58,7 +58,7 @@ const apiConfig = parse(apiSource) as Table;
 const apiEnv = table(apiConfig, "env") ?? {};
 
 // Slice 2a Task 22: Assist records to the Clarity project of the SchemeServe platform. Only dev has the id for now.
-// Both Workers need it: the API Worker gives the id to the page, and the UI Worker allows the Clarity hosts in the CSP.
+// Only the UI Worker has it: it writes the id into the page and allows the Clarity hosts in the CSP.
 const CLARITY_IDS: Record<(typeof ENVIRONMENTS)[number], string | undefined> = {
   dev: "xxozb9ao2d",
   labs: undefined,
@@ -226,11 +226,10 @@ describe("wrangler.api.toml API Worker settings", () => {
         expect(table(settings, "ai")).toEqual({ binding: "AI" });
       });
 
-      it("sets AI_MODEL, DEPLOYMENT_ENV, and the Clarity id only", () => {
+      it("sets AI_MODEL and DEPLOYMENT_ENV only", () => {
         expect(table(settings, "vars")).toEqual({
           AI_MODEL: "@cf/zai-org/glm-5.3",
           DEPLOYMENT_ENV: environment,
-          ...clarityVars(environment),
         });
       });
 
@@ -248,18 +247,13 @@ describe("wrangler.api.toml API Worker settings", () => {
   }
 });
 
-for (const [file, text] of CONFIGS) {
-  describe(`${file} Clarity`, () => {
-    const parsed = parse(text) as Table;
-
-    it("sets no CLARITY_PROJECT_ID at the top level", () => {
-      expect(parsed).not.toHaveProperty("CLARITY_PROJECT_ID");
-      expect(table(parsed, "vars") ?? {}).not.toHaveProperty("CLARITY_PROJECT_ID");
-    });
-
-    it.each(ENVIRONMENTS)("sets the expected CLARITY_PROJECT_ID for %s", (name) => {
-      const scope = table(table(parsed, "env") ?? {}, name) ?? {};
-      expect(table(scope, "vars")?.CLARITY_PROJECT_ID).toBe(CLARITY_IDS[name]);
-    });
+describe("Clarity configuration", () => {
+  it("sets no CLARITY_PROJECT_ID at the top level of wrangler.toml", () => {
+    expect(config).not.toHaveProperty("CLARITY_PROJECT_ID");
+    expect(table(config, "vars") ?? {}).not.toHaveProperty("CLARITY_PROJECT_ID");
   });
-}
+
+  it("names no Clarity setting in wrangler.api.toml", () => {
+    expect(apiSource).not.toMatch(/clarity/i);
+  });
+});

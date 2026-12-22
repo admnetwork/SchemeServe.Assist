@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, tokenResponse, type FetchHandler } from "../../test/fake-fetch";
 import type { SessionIdentity } from "../client/session";
 import { App } from "./App";
-import { clarityTags, isClarityProjectId, loadClarity, startClarity, type ClarityApi, type ClarityLoader } from "./clarity";
+import { isClarityProjectId } from "../domain/clarity";
+import { clarityTags, loadClarity, pageClarityProjectId, startClarity, type ClarityApi, type ClarityLoader } from "./clarity";
 import appSource from "./App.tsx?raw";
 import claritySource from "./clarity.ts?raw";
 
@@ -27,7 +28,16 @@ afterEach(() => {
   fakeClarity.calls.length = 0;
   localStorage.clear();
   sessionStorage.clear();
+  document.head.querySelector('meta[name="clarity-project-id"]')?.remove();
 });
+
+// The UI Worker writes this tag into the page (src/worker/ui.ts).
+function setPageId(content: string): void {
+  const meta = document.createElement("meta");
+  meta.name = "clarity-project-id";
+  meta.content = content;
+  document.head.append(meta);
+}
 
 const ID = "synthid42";
 const SESSION_URL = "/apps/assist/api/session";
@@ -70,6 +80,22 @@ describe("isClarityProjectId", () => {
 
   it("accepts letters and digits", () => {
     expect(isClarityProjectId(ID)).toBe(true);
+  });
+});
+
+describe("pageClarityProjectId", () => {
+  it("gives undefined when the page has no tag", () => {
+    expect(pageClarityProjectId()).toBeUndefined();
+  });
+
+  it("reads the id from the tag of the page", () => {
+    setPageId(ID);
+    expect(pageClarityProjectId()).toBe(ID);
+  });
+
+  it("refuses a value that is not an id", () => {
+    setPageId("bad id");
+    expect(pageClarityProjectId()).toBeUndefined();
   });
 });
 
@@ -161,7 +187,7 @@ describe("App and Clarity", () => {
 
   const COOKIE_PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: DEV_HOST };
 
-  it("loads no Clarity code when the session gives no id", async () => {
+  it("loads no Clarity code when the page has no id", async () => {
     const fake = recorder();
     const api = routes({ [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }) });
     render(<App fetch={api.fetch} page={COOKIE_PAGE} clarity={fake.load} />);
@@ -171,6 +197,7 @@ describe("App and Clarity", () => {
   });
 
   it("loads no Clarity code when the access check fails", async () => {
+    setPageId(ID);
     const fake = recorder();
     const api = routes({ [SESSION_URL]: () => json(403, { error: "forbidden" }) });
     render(<App fetch={api.fetch} page={COOKIE_PAGE} clarity={fake.load} />);
@@ -180,13 +207,14 @@ describe("App and Clarity", () => {
   });
 
   it("starts Clarity only after the access check passes", async () => {
+    setPageId(ID);
     const fake = recorder();
     const answer = deferred<Response>();
     const api = routes({ [SESSION_URL]: () => answer.promise });
     render(<App fetch={api.fetch} page={COOKIE_PAGE} clarity={fake.load} />);
     await act(async () => {});
     expect(fake.load).not.toHaveBeenCalled();
-    answer.resolve(json(200, { environment: "dev", accessGroup: "Administrators", userId: 42, clarityProjectId: ID }));
+    answer.resolve(json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }));
     await screen.findByText("DEV");
     await vi.waitFor(() => expect(fake.calls[0]).toEqual(["init", ID]));
     expect(fake.calls).toContainEqual(["identify", "42"]);
@@ -195,9 +223,10 @@ describe("App and Clarity", () => {
   });
 
   it("starts Clarity in local dev mode only after the own sign-in, with app=assist-local", async () => {
+    setPageId(ID);
     const fake = recorder();
     const api = routes({
-      [SESSION_URL]: () => json(200, { mode: "local", clarityProjectId: ID }),
+      [SESSION_URL]: () => json(200, { mode: "local" }),
       [`${DEV}/auth/token`]: () => tokenResponse(),
       [`${DEV}/users/self`]: () => json(200, { firstname: "Ada", surname: "Lovelace" }),
     });
@@ -215,9 +244,10 @@ describe("App and Clarity", () => {
   });
 
   it("does not start Clarity after an own sign-in of a group that may not open Assist", async () => {
+    setPageId(ID);
     const fake = recorder();
     const api = routes({
-      [SESSION_URL]: () => json(200, { mode: "local", clarityProjectId: ID }),
+      [SESSION_URL]: () => json(200, { mode: "local" }),
       [`${DEV}/auth/token`]: () => tokenResponse(fakeAccessToken({ AccessGroup: "Brokers" })),
       [`${DEV}/users/self`]: () => json(200, { firstname: "Ada", surname: "Lovelace" }),
     });

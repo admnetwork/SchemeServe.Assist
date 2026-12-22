@@ -185,14 +185,76 @@ describe("ui worker page gate", () => {
       expect(response.headers.get("Content-Security-Policy")).toBe(csp(`'self' ${BASES[deployment]} ${FILES[deployment]}`));
     }
   });
+});
 
-  it("allows the Clarity hosts in the CSP of a page when the var holds an id", async () => {
-    const { env } = fake();
-    env.CLARITY_PROJECT_ID = "abc123XYZ";
+// Slice 2a Task 22: the UI Worker writes the Clarity project id into the page, after the page gate. No id means off.
+describe("ui worker Clarity", () => {
+  const ID = "synthid42";
+  const META = `<meta name="clarity-project-id" content="${ID}" />`;
+  const PAGE = "<!doctype html><html><head><title>Assist</title></head><body></body></html>";
+  const PAGE_WITH_ID = `<!doctype html><html><head><title>Assist</title>${META}</head><body></body></html>`;
+  const page = async () =>
+    new Response(PAGE, { headers: { "Content-Type": "text/html", "Content-Length": String(PAGE.length), ETag: '"built"' } });
+
+  it.each(["/apps/assist", "/apps/assist/", "/apps/assist/index.html", "/apps/assist/cases/1"])("writes the id into the page at %s", async (path) => {
+    const { env } = fake("dev", session(200), page);
+    env.CLARITY_PROJECT_ID = ID;
+    const response = await worker.fetch(get(`${DEV}${path}`), env);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(PAGE_WITH_ID);
+  });
+
+  it("removes the length and the tag of the built page, because the body changed", async () => {
+    const { env } = fake("dev", session(200), page);
+    env.CLARITY_PROJECT_ID = ID;
     const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
-    const policy = response.headers.get("Content-Security-Policy") ?? "";
-    expect(policy).toContain(`script-src 'self' ${CLARITY_HOSTS}`);
-    expect(policy).toContain(`connect-src 'self' ${BASES.dev} ${FILES.dev} ${CLARITY_HOSTS}`);
+    expect(response.headers.has("Content-Length")).toBe(false);
+    expect(response.headers.has("ETag")).toBe(false);
+  });
+
+  it.each([undefined, "", "  ", "bad id", "a/b", '"><script>', "x".repeat(33)])("treats the var %j as no id", async (value) => {
+    const { env } = fake("dev", session(200), page);
+    env.CLARITY_PROJECT_ID = value;
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect(await response.text()).toBe(PAGE);
+    expect(response.headers.get("Content-Security-Policy")).toBe(CSP_DEV);
+  });
+
+  it("does not change an asset that is not a page", async () => {
+    const script = "const page = '<head></head>';";
+    const { env } = fake("dev", session(200), async () => new Response(script, { headers: { "Content-Type": "text/javascript" } }));
+    env.CLARITY_PROJECT_ID = ID;
+    const response = await worker.fetch(get(`${DEV}/apps/assist/assets/app-1a2b.js`), env);
+    expect(await response.text()).toBe(script);
+  });
+
+  it("gives no id and no Clarity host to a denied request", async () => {
+    const { env } = fake("dev", session(401), page);
+    env.CLARITY_PROJECT_ID = ID;
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect(response.status).toBe(401);
+    expect(await response.text()).not.toContain(ID);
+    expect(response.headers.get("Content-Security-Policy")).toBe(CSP_DEV);
+  });
+
+  it("gives the full CSP with an id: the Clarity hosts added, no unsafe source, other directives unchanged", async () => {
+    const { env } = fake("dev", session(200), page);
+    env.CLARITY_PROJECT_ID = ID;
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect(response.headers.get("Content-Security-Policy")).toBe(
+      [
+        "default-src 'self'",
+        `script-src 'self' ${CLARITY_HOSTS}`,
+        `img-src 'self' ${CLARITY_HOSTS}`,
+        `connect-src 'self' ${BASES.dev} ${FILES.dev} ${CLARITY_HOSTS}`,
+        "font-src 'self' https://frontend.schemeserve.com",
+        "style-src 'self'",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "object-src 'none'",
+        "form-action 'self'",
+      ].join("; "),
+    );
   });
 });
 
