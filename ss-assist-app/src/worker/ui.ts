@@ -2,6 +2,7 @@
 // forwards each API path to the API Worker, and serves the static files.
 // This Worker binds no key. The API Worker makes each access decision.
 
+import { CLARITY_META_NAME, isClarityProjectId } from "../domain/clarity";
 import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
 import { isLocalDev } from "./access";
 import {
@@ -16,7 +17,6 @@ import {
   withPrivateCache,
   withSecurityHeaders,
 } from "./headers";
-import { clarityProjectId } from "./routes/session";
 
 type Binding = { fetch(request: Request): Promise<Response> };
 
@@ -59,6 +59,17 @@ async function pageGate(request: Request, env: UiEnv, url: URL): Promise<Respons
   return text(UNAVAILABLE_TEXT, 503);
 }
 
+// Write the Clarity project id into the head of a page. The id holds letters and digits only, so it needs no escape.
+// The body changes, so the length and the tag of the built file no longer apply.
+async function withClarityId(response: Response, id: string): Promise<Response> {
+  const html = await response.text();
+  const headers = new Headers(response.headers);
+  headers.delete("Content-Length");
+  headers.delete("ETag");
+  const body = html.replace("</head>", `<meta name="${CLARITY_META_NAME}" content="${id}" /></head>`);
+  return new Response(body, { status: response.status, statusText: response.statusText, headers });
+}
+
 export default {
   async fetch(request: Request, env: UiEnv): Promise<Response> {
     const url = new URL(request.url);
@@ -93,15 +104,18 @@ export default {
       if (denied !== null) return withSecurityHeaders(denied, bases);
     }
 
-    // Clarity hosts go in the policy only after a passed page gate, and only when the configuration gives an id.
-    const clarity = clarityProjectId(env.CLARITY_PROJECT_ID) !== undefined;
+    // The Clarity id and hosts go out only after a passed page gate, and only when the configuration gives an id.
+    const clarityId = isClarityProjectId(env.CLARITY_PROJECT_ID) ? env.CLARITY_PROJECT_ID : undefined;
     // ASSETS needs no cookie. Remove it so that the token goes nowhere past the gate.
     url.pathname = path;
     const headers = new Headers(request.headers);
     headers.delete("Cookie");
-    const response = await env.ASSETS.fetch(new Request(url, { method: request.method, headers }));
+    let response = await env.ASSETS.fetch(new Request(url, { method: request.method, headers }));
     // The two entry URLs and index.html serve the built HTML, not a download.
     const serveAppShell = response.status === 200 && (path === "/" || path === "/index.html");
-    return withSecurityHeaders(withPrivateCache(response, isHashedAsset(path, response)), bases, serveAppShell, clarity);
+    // The assets layer also serves the page for a path that is no file, such as /cases/1.
+    const isPage = serveAppShell || (response.status === 200 && (response.headers.get("Content-Type") ?? "").toLowerCase().startsWith("text/html"));
+    if (clarityId !== undefined && isPage) response = await withClarityId(response, clarityId);
+    return withSecurityHeaders(withPrivateCache(response, isHashedAsset(path, response)), bases, serveAppShell, clarityId !== undefined);
   },
 };

@@ -5,20 +5,18 @@ import { loadAccessConfig, type KeyEnv } from "./keys";
 import { workersAiDecider, workersAiModel, type ModelEnv } from "./model";
 import { act } from "./routes/act";
 import { convert } from "./routes/convert";
-import { clarityProjectId, session } from "./routes/session";
+import { session } from "./routes/session";
 
 // The API Worker entry (slice 14, Phase 0). It serves the API paths only. The UI Worker (ui.ts) serves the pages and
 // sends each API path to this Worker through its service binding API.
 export interface Env extends KeyEnv, ModelEnv {
   DEPLOYMENT_ENV: string;
-  // The Clarity project id. Absent means that Clarity is off. Neither Wrangler config sets one (slice 2a Task 19).
-  CLARITY_PROJECT_ID?: string;
 }
 
 async function api(request: Request, env: Env, pathname: string, access: AccessAllowed | "local"): Promise<Response> {
   if (pathname === `${API_PATH}/session`) {
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-    return json(session(access, clarityProjectId(env.CLARITY_PROJECT_ID)));
+    return json(session(access));
   }
   if (pathname === `${API_PATH}/act`) {
     const result = await act(request, env, access, workersAiModel(env), workersAiDecider(env));
@@ -64,8 +62,6 @@ export default {
       access = result;
     }
 
-    // Clarity hosts go in the policy only after a passed access check, and only when the configuration gives an id.
-    const clarity = clarityProjectId(env.CLARITY_PROJECT_ID) !== undefined;
-    return withSecurityHeaders(withPrivateCache(await api(request, env, url.pathname, access), false), bases, false, clarity);
+    return withSecurityHeaders(withPrivateCache(await api(request, env, url.pathname, access), false), bases);
   },
 };

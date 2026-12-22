@@ -45,7 +45,7 @@ service = "ss-assist-api-dev"
 [env.dev.vars]
 DEPLOYMENT_ENV = "dev"
 # The Clarity project of the SchemeServe platform. No id means that Clarity is off.
-# The UI Worker allows the Clarity hosts in the CSP. wrangler.api.toml has the same id.
+# Only this Worker has the id. It writes the id into the page and allows the Clarity hosts in the CSP.
 CLARITY_PROJECT_ID = "xxozb9ao2d"
 
 [env.labs]
