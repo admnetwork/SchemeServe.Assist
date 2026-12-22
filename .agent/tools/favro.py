@@ -3,7 +3,8 @@
 
 The local files are the record. Favro shows them to the team. This tool reads
 Favro credentials from KDE Wallet, creates or updates one card for each spec
-file, and one child card for each "#### Task N:" section of a plan file.
+file, and one child card for each "#### Task N:" section of a plan file, where N
+is a number with an optional letter, such as 10 or 10b.
 A map file records the card of each local key, so a second run updates the
 same cards and creates no duplicate.
 
@@ -160,14 +161,14 @@ def frontmatter(text):
 
 def tasks(text):
     out = []
-    for m in re.finditer(r'^#### Task (\d+): (.+)$', text, re.M):
+    for m in re.finditer(r'^#### Task (\d+[a-z]?): (.+)$', text, re.M):
         rest = text[m.end():]
         end = re.search(r'^#{1,4} ', rest, re.M)
         body = (rest[:end.start()] if end else rest).strip()
         deps = re.search(r'^\*\*Dependencies:\*\*(.*)$', body, re.M)
         out.append({'n': m[1], 'title': m[2].strip(), 'body': body,
                     'done': bool(re.search(r'^Status: done', body, re.M)),
-                    'deps': re.findall(r'Task (\d+)', deps[1]) if deps else []})
+                    'deps': re.findall(r'Task (\d+[a-z]?)\b', deps[1]) if deps else []})
     return out
 
 

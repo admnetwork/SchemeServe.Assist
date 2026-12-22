@@ -9,7 +9,7 @@ As in `.agent/skills/create-ticket/adapters/favro-local.md`. The spec card must 
 ## Process
 
 1. Follow `adapters/none.md`. The plan document is the record that `/build` reads.
-2. Make sure that each task in the plan is a `#### Task N: <title>` heading. The tool makes one card for each heading. It reads `Status: done` and `**Dependencies:** Task 1, Task 3` lines in the task body.
+2. Make sure that each task in the plan is a `#### Task N: <title>` heading. N is a number, with an optional letter for a task added later, such as `10b`. The tool makes one card for each heading. It reads `Status: done` and `**Dependencies:** Task 1, Task 3` lines in the task body.
 3. Run a dry run: `python3 .agent/tools/favro.py sync <plan file>`. A plan named `<spec>-plan.md` nests its tasks under the card of `<spec>.md`. Use `--parent <ref>` to choose a different card.
 4. Show the dry run to the user. Continue only after an explicit yes.
 5. Run the same command with `--apply`. The tool creates the task cards, links each dependency, and records each card in the map file.
