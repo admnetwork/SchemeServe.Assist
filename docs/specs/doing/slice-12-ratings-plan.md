@@ -245,6 +245,8 @@ Status: done. `rating-post-step.ts` posts each First Premium rating that the rul
 **Files likely touched:** `src/domain/change/rating-names.ts`, `src/domain/bundle/rating-import.ts`, `src/domain/bundle/rating-plan.ts`, `src/domain/bundle/import-plan.ts`, `src/ui/bundle/RatingsReview.tsx`, `src/ui/bundle/MappingReview.tsx`, `src/ui/bundle/ImportPanel.tsx`, tests.
 **Estimated scope:** M.
 
+Status: built. The code commits are `bb853206`, `912e78b7`, and `0c192b1f`, with the RED commits before them. The plan records no check on dev.
+
 #### Task 10c: Try the post of a rating with an empty item
 
 **Description:** Task 10b made an empty item name or value block the post. Nic tested ratings 153035 and 153037 on dev (2026-12-19). Each has 22 empty items and a range condition, so neither the post nor a file moved it. The empty items can be the values of range conditions, and the source of Core was wrong for names before. See the spec, "Review of a ratings-only import".
@@ -257,6 +259,8 @@ Status: done. `rating-post-step.ts` posts each First Premium rating that the rul
 **Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the ratings-only bundle into scheme 89131 on dev. Ratings 153035 and 153037 show the route "post" with the warning.
 **Dependencies:** Task 10b.
 **Estimated scope:** S.
+
+Status: built. The code commit is `408cab08`, with the RED commit `ca5fe28d`. The plan records no check on dev.
 
 #### Task 10d: Strip historic tables and change GetCover before the post
 
