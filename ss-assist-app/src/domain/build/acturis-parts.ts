@@ -1,6 +1,6 @@
 import type { QuestionUnit } from "./units";
 
-// The place of each source unit in the parts of the workbook (slice 11 Task 10): its section, and the repeated part
+// The place of each source unit in the parts of the workbook (slice 11 Tasks 10 and 11): its section, and the repeated part
 // that holds it. The build and the choice groups use it. Plan:
 // docs/specs/doing/slice-11-build-from-specification-plan.md.
 //
@@ -22,9 +22,17 @@ export type Placement = {
   section: number;
   // The outermost part with a repeat limit above 1, or null.
   repeated: PartRun | null;
-  // True when a part above the unit has no row of its own, and no part outside it repeats. Its repeat limit is unknown.
+  // The parts of the unit inside the repeated part, outermost first. Empty when repeated is null.
+  nested: PartRun[];
+  // True when a part above the unit has no row of its own, so its repeat limit is unknown. When repeated is null, that
+  // part can be the outermost repeated part. When repeated is a part, the unknown part is one of nested.
   unknown: boolean;
 };
+
+// The parts of nested with a repeat limit above 1.
+export function nestedRepeats(place: Placement): PartRun[] {
+  return place.nested.filter((part) => part.max !== null && part.max > 1);
+}
 
 export type Section = {
   // The path of the section: the top part alone for the questions of the top part itself.
@@ -79,10 +87,13 @@ export function placeUnits(units: readonly QuestionUnit[]): PlacedUnits {
     // The top part is the product. The read takes it as one part when it has no row of its own.
     const first = parts.findIndex((part, depth) => (part.max === null ? depth > 0 : part.max > 1));
     const part = first < 0 ? null : parts[first];
+    const repeated = part !== null && part.max !== null ? part : null;
+    const nested = repeated === null ? [] : parts.slice(first + 1);
     byUnit.set(unit.id, {
       section: position.get(homes[index]) ?? 0,
-      repeated: part !== null && part.max !== null ? part : null,
-      unknown: part !== null && part.max === null,
+      repeated,
+      nested,
+      unknown: (part !== null && part.max === null) || nested.some((item) => item.max === null),
     });
   });
   return { sections, byUnit };

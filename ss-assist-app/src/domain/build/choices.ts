@@ -3,7 +3,7 @@ import { placeUnits, type Placement } from "./acturis-parts";
 import type { ConventionId } from "./conventions";
 import type { QuestionUnit } from "./units";
 
-// The choices of the person for an Acturis build (slice 11 Task 10). docs/acturis-conventions.md, "Defaults and
+// The choices of the person for an Acturis build (slice 11 Tasks 10 and 11). docs/acturis-conventions.md, "Defaults and
 // choices", gives the groups. The choices view (Task 25) shows this list.
 //
 // The choice for a question wins over the choice for its group, and that wins over the default. A choice that the build
@@ -42,6 +42,10 @@ function outsideTable(place: Placement): boolean {
   return place.repeated === null && !place.unknown;
 }
 
+function insideTable(place: Placement): boolean {
+  return place.repeated !== null && !place.unknown;
+}
+
 // A question whose only answers are Yes and No (yes-no-text).
 export function isYesNo(unit: QuestionUnit): boolean {
   return unit.answerType === "Drop Down" && unit.answers.length === 2 && unit.answers.includes("Yes") && unit.answers.includes("No");
@@ -53,7 +57,7 @@ export function isLongList(unit: QuestionUnit): boolean {
 }
 
 // The short drop-downs and the Multiple Answers of a repeated part are in their groups too. Their choice applies to the
-// columns that Task 11 builds.
+// columns.
 export const CHOICE_GROUPS = [
   {
     id: "short-drop-down",
@@ -86,6 +90,30 @@ export const CHOICE_GROUPS = [
     defaultOption: "text",
     options: [TEXT, { id: "percentage", label: "Percentage", controlType: "Percentage" }],
     holds: (unit, place) => unit.answerType === "Percentage 2.dp" && outsideTable(place),
+  },
+  {
+    id: "currency-column",
+    title: "Currency in a MultiPage",
+    conventions: ["type-currency"],
+    defaultOption: "money",
+    options: [{ id: "money", label: "Money", controlType: "Money" }, TEXT],
+    holds: (unit, place) => unit.answerType === "Currency 0.dp" && insideTable(place),
+  },
+  {
+    id: "number-column",
+    title: "Number in a MultiPage",
+    conventions: ["type-number"],
+    defaultOption: "number",
+    options: [{ id: "number", label: "Number", controlType: "Number" }, TEXT],
+    holds: (unit, place) => unit.answerType === "Number 0.dp" && insideTable(place),
+  },
+  {
+    id: "percentage-column",
+    title: "Percentage in a MultiPage",
+    conventions: ["type-percentage"],
+    defaultOption: "percentage",
+    options: [{ id: "percentage", label: "Percentage", controlType: "Percentage" }, TEXT],
+    holds: (unit, place) => unit.answerType === "Percentage 2.dp" && insideTable(place),
   },
   {
     id: "multiple-answers",
@@ -121,6 +149,10 @@ export type BuildChoices = {
   groups: Readonly<Partial<Record<ChoiceGroupId, OptionId>>>;
   // Keyed by unit id.
   questions: Readonly<Record<string, QuestionChoice>>;
+  // The number for each repeated part, keyed by the firstUnitId of the part. For an outermost repeated part it is the
+  // row limit of the MultiPage. For a nested repeat it is the number of instances. The default is the limit of the
+  // workbook. resolveRepeats in repeats.ts reads it.
+  repeats?: Readonly<Record<string, number>>;
 };
 
 export const NO_CHOICES: BuildChoices = { groups: {}, questions: {} };
@@ -132,9 +164,21 @@ export const NO_CHOICES: BuildChoices = { groups: {}, questions: {} };
 // - no-choice: the question is in no group, so it has no options.
 // - no-reason: the choice leaves out a question and gives no reason. The question stays.
 // - needs-answers: the option needs answers, and the source gives none. The option "text" applies.
-export type ChoiceProblemKind = "unknown-unit" | "unknown-group" | "option-not-allowed" | "no-choice" | "no-reason" | "needs-answers";
+// - unknown-part: the choice names a part that is not in the source, that does not repeat, or that the build cannot number.
+// - ambiguous-part: two repeated parts start at the same question, so the choice does not identify one of them.
+// - number-not-allowed: the number is not a whole number from 1 to the limit of the workbook.
+export type ChoiceProblemKind =
+  | "unknown-unit"
+  | "unknown-group"
+  | "option-not-allowed"
+  | "no-choice"
+  | "no-reason"
+  | "needs-answers"
+  | "unknown-part"
+  | "ambiguous-part"
+  | "number-not-allowed";
 
-export type ChoiceProblem = { kind: ChoiceProblemKind; message: string; unitId?: string; group?: string; option?: string };
+export type ChoiceProblem = { kind: ChoiceProblemKind; message: string; unitId?: string; group?: string; option?: string; partId?: string };
 
 export type ResolvedChoice =
   | { kind: "option"; group: ChoiceGroupId; option: ChoiceOption; from: "question" | "group" | "default" }
@@ -150,7 +194,7 @@ function optionOf(group: ChoiceGroup, id: string | undefined): ChoiceOption | un
   return group.options.find((option) => option.id === id);
 }
 
-// The choice for each unit, and each choice that the build cannot use.
+// The choice for each unit, and each choice for a group or a question that the build cannot use.
 export function resolveChoices(units: readonly QuestionUnit[], choices: BuildChoices): { byUnit: Map<string, ResolvedChoice>; problems: ChoiceProblem[] } {
   const problems: ChoiceProblem[] = [];
   const groupOptions = new Map<string, ChoiceOption>();

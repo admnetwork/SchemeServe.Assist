@@ -1,18 +1,19 @@
 import { newPage, newQuestion } from "../change/apply";
 import type { ControlType } from "../question-set/control-types";
-import type { Question, QuestionSet } from "../question-set/types";
-import { placeUnits, type Placement } from "./acturis-parts";
+import type { Question, QuestionSet, TableColumn } from "../question-set/types";
+import { nestedRepeats, placeUnits, type PartRun, type PlacedUnits, type Placement } from "./acturis-parts";
 import { isLongList, resolveChoices, singleQuestionTypes, type BuildChoices, type ChoiceOption, type ChoiceProblem, type ResolvedChoice } from "./choices";
 import type { UnitRecord } from "./coverage";
-import { answerWords, assignNames, questionWords, takenNames, type NameRequest } from "./names";
+import { answerWords, assignNames, instanceName, multiPageWords, questionWords, takenNames, type NameRequest } from "./names";
+import { columnTexts, limitOf, nameOf, newColumn, newMultiPage, repeatedParts, resolveRepeats, type RepeatedPart } from "./repeats";
 import type { AnswerType, QuestionUnit } from "./units";
 
-// The build of a question set from the source units of an Acturis workbook (slice 11 Task 10). Plan:
+// The build of a question set from the source units of an Acturis workbook (slice 11 Tasks 10 and 11). Plan:
 // docs/specs/doing/slice-11-build-from-specification-plan.md. docs/acturis-conventions.md gives the rules, and
 // choices.ts applies the choices of the person.
 //
-// This task builds the questions that are not in a repeated part. A question in a repeated part (Task 11), a long list
-// (Task 12), and each FOLLOWS trigger (Task 13) are not built, with the reason "next task".
+// A repeated part becomes a MultiPage on a page of its own (repeats.ts). A long list (Task 12) and each FOLLOWS trigger
+// (Task 13) are not built, with the reason "next task".
 //
 // Each record and each link has the key of the unit id. The workbooks repeat whole blocks with the same part and
 // question text, so the build never finds a unit by its text.
@@ -23,6 +24,8 @@ export const BUILD_REASONS = {
   nextTask: "next task",
   noQuestion: "the row has no question",
   repeatUnknown: "No row gives the repeat limit of a part above the question, so the question can be in a repeated part.",
+  nestedRepeatUnknown: "No row gives the repeat limit of a nested part above the question, so the number of its columns is unknown.",
+  repeatTooDeep: "The question is in a repeated part inside a nested repeat. The build cannot number its columns.",
 } as const;
 
 export type BuildInput = {
@@ -34,18 +37,47 @@ export type BuildInput = {
   choices: BuildChoices;
 };
 
-// A question of the built set, and the source units that it came from.
+// A question or a column of the built set, and the source units that it came from. A MultiPage has no item, because it
+// comes from a part. BuiltPart records it.
 export type BuiltItem = {
   pageId: string;
+  // The form name of the question, or of the column inside its MultiPage.
   formName: string;
   unitIds: string[];
   // The answer of a CheckBox of a Multiple Answers question.
   answer?: string;
+  // For a column: the form name of its MultiPage.
+  multiPage?: string;
+  // For a column of a nested repeat: the instance, from 1.
+  instance?: number;
 };
 
 // A section of the workbook and its page. The page is in the set only when the section has a built question. The page
-// id does not change when the page is not in the set.
+// id does not change when the page is not in the set. A repeated part below the section has a page of its own, which
+// BuiltPart records. Its units are also units of the section.
 export type BuiltSection = { pageId: string; title: string; path: string[]; unitIds: string[]; built: boolean };
+
+// A repeated part of the workbook and its MultiPage. The MultiPage and its page are in the set only when it has a
+// column. firstUnitId is the key of the part in BuildChoices.repeats.
+export type BuiltPart = {
+  firstUnitId: string;
+  path: string[];
+  pageId: string;
+  title: string;
+  formName: string;
+  built: boolean;
+  // The repeat limit of the workbook, and the row limit of the MultiPage.
+  limit: number;
+  rowLimit: number;
+  // The number of built columns.
+  columns: number;
+  unitIds: string[];
+  // The repeated parts inside it: the repeat limit of the workbook, and the number of instances in the build.
+  nested: { firstUnitId: string; path: string[]; limit: number; instances: number }[];
+};
+
+// The size of the built set. A MultiPage is one question. bytes is the size of the JSON of the set in UTF-8.
+export type SetSize = { pages: number; questions: number; columns: number; bytes: number };
 
 export type TriggerRecord = { unitId: string; trigger: string; state: "not-built"; reason: string };
 
@@ -53,10 +85,13 @@ export type ActurisBuild = {
   set: QuestionSet;
   // One record for each unit, in the order of the units. coverageOf() takes it.
   records: UnitRecord[];
-  // The questions of the set, in the order of the units.
+  // The questions and the columns of the set, in the order of the units, then of the instances.
   items: BuiltItem[];
   // In the order of the pages.
   sections: BuiltSection[];
+  // The repeated parts, in the order of the pages.
+  parts: BuiltPart[];
+  size: SetSize;
   // One record for each different trigger of a unit.
   triggers: TriggerRecord[];
   // The choices that the build could not use. The set is complete without them, so show each one to the person.
@@ -83,11 +118,13 @@ function fixedOption(unit: QuestionUnit): ChoiceOption {
 export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBuild {
   const placed = placeUnits(units);
   const resolved = resolveChoices(units, choices);
-  const names = buildNames(units, placed.byUnit, base);
-  const titles = sectionTitles(placed.sections.map((section) => section.path));
-  const pageIds = newPageIds(placed.sections.length, base);
+  const repeated = repeatedParts(units, placed);
+  const { counts, problems } = resolveRepeats(repeated, choices);
+  const { names, partNames } = buildNames(units, placed.byUnit, repeated, base);
+  const pages = planPages(placed.sections, repeated, base);
 
   const questions: Question[][] = placed.sections.map(() => []);
+  const tables = new Map(repeated.map((part) => [part.run, { pageId: pages.parts.get(part.run)?.pageId ?? "", formName: partNames.get(part.run) ?? "", textOf: columnTexts(part), blocks: [] as ColumnBlock[] }]));
   const records: UnitRecord[] = [];
   const items: BuiltItem[] = [];
   for (const unit of units) {
@@ -100,92 +137,213 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
       records.push(open);
       continue;
     }
-    const pageId = pageIds[place.section];
-    for (const { question, answer } of unitQuestions(unit, choice, names)) {
-      questions[place.section].push(question);
-      items.push({ pageId, formName: question.formName ?? "", unitIds: [unit.id], ...(answer === undefined ? {} : { answer }) });
+    const table = place.repeated === null ? undefined : tables.get(place.repeated);
+    if (table === undefined) {
+      const { pageId } = pages.sections[place.section];
+      for (const { key, text, answer, ...control } of unitControls(unit, choice)) {
+        const formName = names.get(key) ?? "";
+        const flags = { showOnFirstPremiumQuote: control.shown, showOnMtaQuote: control.shown, showOnRenewalQuote: control.shown };
+        questions[place.section].push(newQuestion({ formName, controlType: control.controlType, text, required: false, ...flags, options: control.options }));
+        items.push({ pageId, formName, unitIds: [unit.id], ...(answer === undefined ? {} : { answer }) });
+      }
+    } else {
+      const nested = nestedRepeats(place)[0] ?? null;
+      const block = blockOf(table.blocks, nested);
+      const instances = nested === null ? 1 : (counts.get(nested) ?? 1);
+      for (let instance = 1; instance <= instances; instance += 1) {
+        for (const { key, text, answer, ...control } of unitControls(unit, choice)) {
+          const base = names.get(key) ?? "";
+          const formName = nested === null ? base : instanceName(base, instance);
+          (block.byInstance[instance - 1] ??= []).push(newColumn({ ...control, formName, text: table.textOf(unit, text, nested, instance) }));
+          items.push({
+            pageId: table.pageId,
+            formName,
+            unitIds: [unit.id],
+            ...(answer === undefined ? {} : { answer }),
+            multiPage: table.formName,
+            ...(nested === null ? {} : { instance }),
+          });
+        }
+      }
     }
     records.push({ unitId: unit.id, state: "built" });
   }
 
-  const sections = placed.sections.map(
-    ({ path, unitIds }, index): BuiltSection => ({ pageId: pageIds[index], title: titles[index], path, unitIds, built: questions[index].length > 0 }),
-  );
+  const pageQuestions = new Map<string, Question[]>(pages.sections.map(({ pageId }, index) => [pageId, questions[index]]));
+  const parts = repeated.map(({ run, units: own, nested }): BuiltPart => {
+    const { pageId, title } = pages.parts.get(run) ?? { pageId: "", title: "" };
+    const { formName, blocks } = tables.get(run) ?? { formName: "", blocks: [] };
+    const columns = blocks.flatMap((block) => block.byInstance.flat());
+    const rowLimit = counts.get(run) ?? limitOf(run);
+    if (columns.length > 0) pageQuestions.set(pageId, [newMultiPage({ formName, text: title, linkText: nameOf(run), rowLimit, columns })]);
+    return {
+      firstUnitId: run.firstUnitId,
+      path: run.path,
+      pageId,
+      title,
+      formName,
+      built: columns.length > 0,
+      limit: limitOf(run),
+      rowLimit,
+      columns: columns.length,
+      unitIds: own.map((unit) => unit.id),
+      nested: nested.map((item) => ({ firstUnitId: item.firstUnitId, path: item.path, limit: limitOf(item), instances: counts.get(item) ?? limitOf(item) })),
+    };
+  });
+  const isBuilt = (pageId: string) => (pageQuestions.get(pageId) ?? []).length > 0;
+
+  const set: QuestionSet = {
+    ...structuredClone({ ...base, questionPages: [], pageTriggers: [] }),
+    questionPages: pages.inOrder.flatMap(({ pageId, title }) =>
+      isBuilt(pageId) ? [{ ...newPage({ questionPageId: pageId, pageTitle: title, stubTitle: title }), questions: pageQuestions.get(pageId) ?? [] }] : [],
+    ),
+  };
   return {
-    set: {
-      ...structuredClone({ ...base, questionPages: [], pageTriggers: [] }),
-      questionPages: sections.flatMap(({ pageId, title, built }, index) =>
-        built ? [{ ...newPage({ questionPageId: pageId, pageTitle: title, stubTitle: title }), questions: questions[index] }] : [],
-      ),
-    },
+    set,
     records,
     items,
-    sections,
+    sections: placed.sections.map(({ path, unitIds }, index): BuiltSection => ({ ...pages.sections[index], path, unitIds, built: isBuilt(pages.sections[index].pageId) })),
+    parts,
+    size: sizeOf(set),
     triggers: units.flatMap((unit) => unit.triggers.map((trigger): TriggerRecord => ({ unitId: unit.id, trigger, state: "not-built", reason: BUILD_REASONS.nextTask }))),
-    problems: resolved.problems,
+    problems: [...resolved.problems, ...problems],
   };
 }
 
-// The record of a unit that this task does not build, or null.
+function sizeOf(set: QuestionSet): SetSize {
+  const questions = set.questionPages.flatMap((page) => page.questions);
+  return {
+    pages: set.questionPages.length,
+    questions: questions.length,
+    columns: questions.reduce((sum, question) => sum + question.columns.length, 0),
+    bytes: new TextEncoder().encode(JSON.stringify(set)).byteLength,
+  };
+}
+
+// The columns of adjacent questions of one nested repeat, for each instance. So the columns of instance 1 come before the
+// columns of instance 2. The questions outside a nested repeat are in a block with one instance.
+type ColumnBlock = { nested: PartRun | null; byInstance: TableColumn[][] };
+
+function blockOf(blocks: ColumnBlock[], nested: PartRun | null): ColumnBlock {
+  const last = blocks[blocks.length - 1];
+  if (last !== undefined && last.nested === nested) return last;
+  const block: ColumnBlock = { nested, byInstance: [] };
+  blocks.push(block);
+  return block;
+}
+
+// The record of a unit that the build does not build, or null.
 function openRecord(unit: QuestionUnit, place: Placement, choice: ResolvedChoice): UnitRecord | null {
   if (choice.kind === "leave-out") return { unitId: unit.id, state: "not-built", reason: choice.reason };
   if (unit.question === "") return { unitId: unit.id, state: "not-built", reason: BUILD_REASONS.noQuestion };
-  if (place.unknown) return { unitId: unit.id, state: "failed", reason: BUILD_REASONS.repeatUnknown };
-  if (place.repeated !== null || isLongList(unit)) return { unitId: unit.id, state: "not-built", reason: BUILD_REASONS.nextTask };
+  if (place.unknown) return { unitId: unit.id, state: "failed", reason: place.repeated === null ? BUILD_REASONS.repeatUnknown : BUILD_REASONS.nestedRepeatUnknown };
+  if (nestedRepeats(place).length > 1) return { unitId: unit.id, state: "failed", reason: BUILD_REASONS.repeatTooDeep };
+  if (isLongList(unit)) return { unitId: unit.id, state: "not-built", reason: BUILD_REASONS.nextTask };
   return null;
 }
 
-// The questions of one unit: one for each answer, or one for the unit. No question is required (not-required), and the
-// text is the text of the workbook (question-text, type-multiple-answers).
-function unitQuestions(unit: QuestionUnit, choice: ResolvedChoice, names: ReadonlyMap<string, string>): { question: Question; answer?: string }[] {
+type Control = { key: string; controlType: ControlType; text: string; shown: boolean; options: { key: string; value: string }[]; answer?: string };
+
+// The controls of one unit, for a question or a column: one for each answer, or one for the unit. The text is the text
+// of the workbook (question-text, type-multiple-answers). No control is required (not-required).
+function unitControls(unit: QuestionUnit, choice: ResolvedChoice): Control[] {
   const option = choice.kind === "option" ? choice.option : fixedOption(unit);
-  const shown = option.hidden !== true;
-  const make = (key: string, text: string) =>
-    newQuestion({
-      formName: names.get(key) ?? "",
-      controlType: option.controlType,
-      text,
-      required: false,
-      showOnFirstPremiumQuote: shown,
-      showOnMtaQuote: shown,
-      showOnRenewalQuote: shown,
-      ...(option.controlType === "DropDown" ? { options: unit.answers.map((answer) => ({ key: answer, value: answer })) } : {}),
-    });
-  if (option.perAnswer === true) return unit.answers.map((answer, index) => ({ question: make(answerKey(unit, index), answer), answer }));
-  return [{ question: make(unit.id, unit.question) }];
+  const control = {
+    controlType: option.controlType,
+    shown: option.hidden !== true,
+    options: option.controlType === "DropDown" ? unit.answers.map((answer) => ({ key: answer, value: answer })) : [],
+  };
+  if (option.perAnswer === true) return unit.answers.map((answer, index) => ({ ...control, key: answerKey(unit, index), text: answer, answer }));
+  return [{ ...control, key: unit.id, text: unit.question }];
 }
 
 function answerKey(unit: QuestionUnit, index: number): string {
   return `${unit.id}/${index}`;
 }
 
-// A name for each question outside a repeated part, and for each answer of a Multiple Answers question. The key is the
-// unit id or the answer key. A question gets its name even when it is not built, or when its option does not use the
-// name. So the names do not depend on the choices. The questions get their names before the answers.
-function buildNames(units: readonly QuestionUnit[], places: ReadonlyMap<string, Placement>, base: QuestionSet): Map<string, string> {
+type BuildNames = {
+  // The key is the unit id or the answer key. For a column of a nested repeat, the name is the base of instanceName.
+  names: Map<string, string>;
+  partNames: Map<PartRun, string>;
+};
+
+// A name for each question, each MultiPage, each column, and each answer of a Multiple Answers question. A question gets
+// its name even when it is not built, or when its option does not use the name. A column gets the names of all the
+// instances of the workbook. So the names do not depend on the choices.
+//
+// The questions outside a repeated part get their names first, then their answers, the MultiPages, the columns, and the
+// answers of the columns. So a column never takes the name of a question.
+function buildNames(units: readonly QuestionUnit[], places: ReadonlyMap<string, Placement>, repeated: readonly RepeatedPart[], base: QuestionSet): BuildNames {
+  const used = takenNames(base);
+  const outside = nameRequests(units.filter((unit) => places.get(unit.id)?.repeated === null), places);
+  const names = new Map([...assignNames(outside.forUnits, used), ...assignNames(outside.forAnswers, used)]);
+
+  const tableNames = assignNames(
+    repeated.map(({ run }, index) => ({ key: String(index), words: (limit) => multiPageWords(nameOf(run), limit), controlTypes: ["MultiPage"] })),
+    used,
+  );
+  const partNames = new Map(repeated.map(({ run }, index) => [run, tableNames.get(String(index)) ?? ""]));
+
+  const inside = nameRequests(units.filter((unit) => (places.get(unit.id)?.repeated ?? null) !== null), places, partNames);
+  for (const requests of [inside.forUnits, inside.forAnswers]) for (const [key, name] of assignNames(requests, used)) names.set(key, name);
+  return { names, partNames };
+}
+
+function nameRequests(units: readonly QuestionUnit[], places: ReadonlyMap<string, Placement>, partNames: ReadonlyMap<PartRun, string> = new Map()) {
   const forUnits: NameRequest[] = [];
   const forAnswers: NameRequest[] = [];
   for (const unit of units) {
     const place = places.get(unit.id);
-    if (place === undefined || place.repeated !== null || unit.question === "") continue;
+    if (place === undefined || unit.question === "") continue;
     const part = unit.partPath[unit.partPath.length - 1] ?? "";
+    const [nested] = nestedRepeats(place);
+    const column = {
+      ...(place.repeated === null ? {} : { within: partNames.get(place.repeated) }),
+      ...(nested === undefined ? {} : { instances: limitOf(nested) }),
+    };
     const controlTypes = [fixedOption(unit).controlType, ...singleQuestionTypes(unit, place)];
-    forUnits.push({ key: unit.id, words: (limit) => questionWords(part, unit.question, limit), controlTypes });
+    forUnits.push({ key: unit.id, words: (limit) => questionWords(part, unit.question, limit), controlTypes, ...column });
     if (unit.answerType !== "Multiple Answers") continue;
     unit.answers.forEach((_, index) => {
-      forAnswers.push({ key: answerKey(unit, index), words: (limit) => answerWords(part, unit.question, unit.answers, limit)[index], controlTypes: ["CheckBox"] });
+      forAnswers.push({ key: answerKey(unit, index), words: (limit) => answerWords(part, unit.question, unit.answers, limit)[index], controlTypes: ["CheckBox"], ...column });
     });
   }
-  const used = takenNames(base);
-  return new Map([...assignNames(forUnits, used), ...assignNames(forAnswers, used)]);
+  return { forUnits, forAnswers };
 }
 
-// The page title of each section: "Client Details" for the top part, or the name of the part. A number ends the title
-// of a section that occurs again (repeated-block-numbered).
-function sectionTitles(paths: readonly (readonly string[])[]): string[] {
+// A page of the build: the page of a section, or the page of a repeated part.
+type PlannedPage = { pageId: string; title: string };
+type PagePlan = { inOrder: PlannedPage[]; sections: PlannedPage[]; parts: ReadonlyMap<PartRun, PlannedPage> };
+
+// The page of each section, then the pages of the repeated parts below it (multipage-own-page). A repeated part that is
+// a section uses the page of the section. The sections get their titles before the parts, so a repeated part changes no
+// title of a section.
+function planPages(sections: PlacedUnits["sections"], repeated: readonly RepeatedPart[], base: QuestionSet): PagePlan {
+  const isSection = ({ run }: RepeatedPart) => run.path.length === 2;
+  const own = repeated.filter((part) => !isSection(part));
+  const titles = uniqueTitles([...sections.map(({ path }) => (path.length > 1 ? path[1] : CLIENT_DETAILS)), ...own.map(({ run }) => nameOf(run))]);
+  const pageIds = newPageIds(titles.length, base);
+
+  const plan: PagePlan & { parts: Map<PartRun, PlannedPage> } = { inOrder: [], sections: [], parts: new Map() };
+  const add = (title: string): PlannedPage => {
+    const page = { pageId: pageIds[plan.inOrder.length], title };
+    plan.inOrder.push(page);
+    return page;
+  };
+  sections.forEach((_, index) => {
+    const page = add(titles[index]);
+    plan.sections.push(page);
+    for (const part of repeated) {
+      if (part.section === index) plan.parts.set(part.run, isSection(part) ? page : add(titles[sections.length + own.indexOf(part)]));
+    }
+  });
+  return plan;
+}
+
+// A number ends a title that occurs again (repeated-block-numbered).
+function uniqueTitles(names: readonly string[]): string[] {
   const used = new Set<string>();
-  return paths.map((path) => {
-    const name = path.length > 1 ? path[1] : CLIENT_DETAILS;
+  return names.map((name) => {
     let title = name;
     for (let number = 2; used.has(title); number += 1) title = `${name} ${number}`;
     used.add(title);

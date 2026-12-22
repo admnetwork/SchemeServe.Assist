@@ -4,7 +4,7 @@ import { buildNameIndex } from "../question-set/names";
 import { RESERVED_NAMES } from "../question-set/reserved-names";
 import type { QuestionSet } from "../question-set/types";
 
-// The form names of the Acturis build (slice 11 Task 10). docs/acturis-conventions.md gives the rules:
+// The form names of the Acturis build (slice 11 Tasks 10 and 11). docs/acturis-conventions.md gives the rules:
 // form-name-style, form-name-prefix, form-name-length, and repeated-block-numbered.
 //
 // A name depends on the source and the base set only, never on a choice. So a choice renames no question.
@@ -75,6 +75,11 @@ export function questionWords(part: string, question: string, limit: number = FO
   return join(partWords(part), orWord(wordsOf(question), "Question"), limit);
 }
 
+// The words of the form name of a MultiPage: the name of its part.
+export function multiPageWords(part: string, limit: number = FORM_NAME_LIMIT): string[] {
+  return shorten(partWords(part), limit);
+}
+
 // The words of the form name of each answer of a Multiple Answers question: the part and the question, then the answer.
 // The names of one question start with the same words, which leave space for its longest answer. An answer can always
 // use half of the limit.
@@ -116,7 +121,21 @@ export function takenNames(base: QuestionSet): NameSet {
 
 // One name to assign. words gives the words of the name in a limit, so that a numbered name keeps its question and its
 // answer. controlTypes holds each type that the question can have, so that its composite names are free.
-export type NameRequest = { key: string; words: (limit: number) => readonly string[]; controlTypes: readonly string[] };
+export type NameRequest = {
+  key: string;
+  words: (limit: number) => readonly string[];
+  controlTypes: readonly string[];
+  // For a column: the form name of its MultiPage. The name "<question>_<column>" must be free too.
+  within?: string;
+  // For a column of a nested repeat: the repeat limit of the workbook. The assigned name is then the base of the names
+  // of all the instances. instanceName gives each one, and all of them are free.
+  instances?: number;
+};
+
+// The form name of one instance of a column. The number ends the name (nested-repeat-numbered).
+export function instanceName(base: string, instance: number): string {
+  return `${base}${instance}`;
+}
 
 // A name for each request. It adds the names, with their composite names, to used.
 // A name goes to the first request that asks for it. After that, each copy gets the name with the first free number.
@@ -124,17 +143,21 @@ export type NameRequest = { key: string; words: (limit: number) => readonly stri
 // copy.
 export function assignNames(requests: readonly NameRequest[], used: NameSet): Map<string, string> {
   const names = new Map<string, string>();
-  const claim = ({ key, controlTypes }: NameRequest, name: string): boolean => {
-    const all = [name, ...controlTypes.flatMap((type) => compositeSuffixes(type).map((suffix) => `${name}_${suffix}`))];
-    if (RESERVED.has(name) || all.some((item) => used.has(item))) return false;
+  const claim = ({ key, controlTypes, within, instances }: NameRequest, name: string): boolean => {
+    const own = instances === undefined ? [name] : Array.from({ length: instances }, (_, index) => instanceName(name, index + 1));
+    const whole = within === undefined ? own : own.flatMap((item) => [item, `${within}_${item}`]);
+    const suffixes = controlTypes.flatMap(compositeSuffixes);
+    const all = whole.flatMap((item) => [item, ...suffixes.map((suffix) => `${item}_${suffix}`)]);
+    if (whole.some((item) => RESERVED.has(item)) || all.some((item) => used.has(item))) return false;
     for (const item of all) used.add(item);
     names.set(key, name);
     return true;
   };
-  const copies = requests.filter((request) => !claim(request, request.words(FORM_NAME_LIMIT).join("")));
+  const limitFor = ({ instances }: NameRequest) => FORM_NAME_LIMIT - (instances === undefined ? 0 : String(instances).length);
+  const copies = requests.filter((request) => !claim(request, request.words(limitFor(request)).join("")));
   for (const request of copies) {
     let number = 2;
-    while (!claim(request, `${request.words(FORM_NAME_LIMIT - String(number).length).join("")}${number}`)) number += 1;
+    while (!claim(request, `${request.words(limitFor(request) - String(number).length).join("")}${number}`)) number += 1;
   }
   // The order of the requests, not the order of the claims.
   return new Map(requests.map(({ key }) => [key, names.get(key) ?? ""]));

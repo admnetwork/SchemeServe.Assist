@@ -311,15 +311,17 @@ Status: done. Merged to `main` on 2026-12-16. With the defaults, Property Owners
 
 #### Task 11: Repeated parts
 
+Status: built, in review. With the defaults, Property Owners gives 87 questions and 355 columns on 11 pages, from 186 of 190 units. The JSON of the set has about 175 KB. Commercial Combined gives 150 questions and 466 columns on 27 pages, from 328 of 338 units, with about 250 KB. The other units are long lists for Task 12, or have no question. The premises MultiPage has 349 columns now. The 370 columns of [Acturis Conventions](../../acturis-conventions.md#facts-about-the-workbooks) include 21 columns of long lists, which Task 12 adds. A repeat inside a nested repeat is a failed unit, because no fixture has one. `BuildChoices.repeats` holds the number for each part, keyed by its first unit.
+
 **Description:** A part with a repeat limit above 1 becomes a MultiPage with one column for each question, by the answer to open question 4. A nested part flattens into the columns of its parent, with its path in the column text. A nested repeat gets numbered columns for all its instances. The person can choose fewer instances, or a lower row limit, for each repeated part. The build records the repeat limit. The set size is measured and shown.
 
 **Acceptance criteria:**
-- [ ] The premises and commercial occupant parts of Property Owners each have a coverage state for every unit.
-- [ ] Column names are unique in each MultiPage and pass the "<question>_<column>" reserved name check.
-- [ ] The size of the built set shows in the build view data.
+- [x] The premises and commercial occupant parts of Property Owners each have a coverage state for every unit.
+- [x] Column names are unique in each MultiPage and pass the "<question>_<column>" reserved name check.
+- [x] The size of the built set shows in the build view data.
 
 **Verification:**
-- [ ] Unit tests and the Property Owners fixture test.
+- [x] Unit tests and the Property Owners fixture test.
 
 **Dependencies:** Task 10.
 **Files likely touched:** `src/domain/build/acturis-build.ts`, `src/domain/build/repeats.ts`, their tests.
