@@ -232,22 +232,27 @@ describe("wrangler.api.toml API Worker settings", () => {
   }
 });
 
-// Slice 2a Task 19: no id means Clarity is off. This task sets no id in any environment, so a deploy stays off until
-// Task 22. The local id is in the git-ignored .dev.vars only.
+// Slice 2a Task 22: Assist records to the Clarity project of the SchemeServe platform. Only dev has the id for now.
+// Both Workers need it: the API Worker gives the id to the page, and the UI Worker allows the Clarity hosts in the CSP.
+const CLARITY_IDS: Record<(typeof ENVIRONMENTS)[number], string | undefined> = {
+  dev: "xxozb9ao2d",
+  labs: undefined,
+  beta: undefined,
+  live: undefined,
+};
+
 for (const [file, text] of CONFIGS) {
   describe(`${file} Clarity`, () => {
-    it("sets no CLARITY_PROJECT_ID at the top level or in any environment", () => {
-      const parsed = parse(text) as Table;
-      const environments = table(parsed, "env") ?? {};
-      const scopes: [string, Table][] = [
-        ["top level", parsed],
-        ...ENVIRONMENTS.map((name): [string, Table] => [name, table(environments, name) ?? {}]),
-      ];
-      for (const [name, scope] of scopes) {
-        expect(scope, name).not.toHaveProperty("CLARITY_PROJECT_ID");
-        expect(table(scope, "vars") ?? {}, name).not.toHaveProperty("CLARITY_PROJECT_ID");
-      }
-      expect(text).not.toContain("CLARITY_PROJECT_ID");
+    const parsed = parse(text) as Table;
+
+    it("sets no CLARITY_PROJECT_ID at the top level", () => {
+      expect(parsed).not.toHaveProperty("CLARITY_PROJECT_ID");
+      expect(table(parsed, "vars") ?? {}).not.toHaveProperty("CLARITY_PROJECT_ID");
+    });
+
+    it.each(ENVIRONMENTS)("sets the expected CLARITY_PROJECT_ID for %s", (name) => {
+      const scope = table(table(parsed, "env") ?? {}, name) ?? {};
+      expect(table(scope, "vars")?.CLARITY_PROJECT_ID).toBe(CLARITY_IDS[name]);
     });
   });
 }

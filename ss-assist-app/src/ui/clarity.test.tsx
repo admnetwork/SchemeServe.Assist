@@ -80,6 +80,7 @@ describe("clarityTags", () => {
       ["userId", "42"],
       ["accessGroup", "Administrators"],
       ["masterUrl", `https://${DEV_HOST}`],
+      ["app", "assist"],
     ]);
   });
 
@@ -87,8 +88,10 @@ describe("clarityTags", () => {
     expect(clarityTags(identity({ mode: "own" }), LOCAL_PAGE)).toContainEqual(["app", "assist-local"]);
   });
 
-  it("adds no app tag on a SchemeServe host", () => {
-    expect(clarityTags(identity(), DEV_PAGE).some(([key]) => key === "app")).toBe(false);
+  it("gives one app tag per session, so a filter on app=assist leaves out local sessions", () => {
+    const appTags = (page: typeof DEV_PAGE) => clarityTags(identity(), page).filter(([key]) => key === "app");
+    expect(appTags(DEV_PAGE)).toEqual([["app", "assist"]]);
+    expect(appTags(LOCAL_PAGE)).toEqual([["app", "assist-local"]]);
   });
 });
 
@@ -117,6 +120,7 @@ describe("startClarity", () => {
       ["setTag", "userId", "42"],
       ["setTag", "accessGroup", "Administrators"],
       ["setTag", "masterUrl", `https://${DEV_HOST}`],
+      ["setTag", "app", "assist"],
     ]);
   });
 
