@@ -311,7 +311,7 @@ Status: done. Merged to `main` on 2026-12-16. With the defaults, Property Owners
 
 #### Task 11: Repeated parts
 
-Status: built, in review. With the defaults, Property Owners gives 87 questions and 355 columns on 11 pages, from 186 of 190 units. The JSON of the set has about 175 KB. Commercial Combined gives 150 questions and 466 columns on 27 pages, from 328 of 338 units, with about 250 KB. The other units are long lists for Task 12, or have no question. The premises MultiPage has 349 columns now. The 370 columns of [Acturis Conventions](../../acturis-conventions.md#facts-about-the-workbooks) include 21 columns of long lists, which Task 12 adds. A repeat inside a nested repeat is a failed unit, because no fixture has one. `BuildChoices.repeats` holds the number for each part, keyed by its first unit.
+Status: built, in review. With the defaults, Property Owners gives 87 questions and 355 columns on 11 pages, from 186 of 190 units. The JSON of the set has about 172 KB. Commercial Combined gives 150 questions and 466 columns on 27 pages, from 328 of 338 units, with about 244 KB. The other units are long lists for Task 12, or have no question. The premises MultiPage has 349 columns now. The 370 columns of [Acturis Conventions](../../acturis-conventions.md#facts-about-the-workbooks) include 21 columns of long lists, which Task 12 adds. A repeat inside a nested repeat is a failed unit, because no fixture has one. `BuildChoices.repeats` holds the number for each part, keyed by its first unit.
 
 **Description:** A part with a repeat limit above 1 becomes a MultiPage with one column for each question, by the answer to open question 4. A nested part flattens into the columns of its parent, with its path in the column text. A nested repeat gets numbered columns for all its instances. The person can choose fewer instances, or a lower row limit, for each repeated part. The build records the repeat limit. The set size is measured and shown.
 
@@ -396,6 +396,10 @@ Nic added this task on 2026-12-16. It comes before Task 15.
 - [ ] Manual check: Nic changes one group and one question, and sees both in the built set.
 
 **Note from the Task 10 review:** a choice that the build cannot use is in `problems`, and it does not block the build. Show each one, and decide whether it blocks the import.
+
+**Notes from the Task 11 review:**
+- A part in `parts`, or in its `nested` list, can have the flag `ambiguous`. Another repeated part then starts at the same row, and `BuildChoices.repeats` cannot name one of them. Disable the number input of such a part, and give the reason. The limits of the workbook apply to it.
+- Two answer columns of one MultiPage can have the same text. The premises of Property Owners have three CheckBoxes with the text "None". With the option `check-boxes-on`, the person sees all three. Show the question of each one in the view, and tell the person about the repeated text when they choose this option.
 
 **Dependencies:** Task 14.
 **Files likely touched:** `src/ui/build/ChoicesView.tsx`, `src/ui/build/BuildPanel.tsx`, their tests.

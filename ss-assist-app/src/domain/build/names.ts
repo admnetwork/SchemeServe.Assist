@@ -119,6 +119,14 @@ export function takenNames(base: QuestionSet): NameSet {
   return taken;
 }
 
+// The value of a key that the build always sets. A missing one is a fault of the build, so it stops. An empty form name
+// would hide it.
+export function mustGet<K, V>(map: ReadonlyMap<K, V>, key: K): V {
+  const value = map.get(key);
+  if (value === undefined) throw new Error("The Acturis build has no value for one of its own keys.");
+  return value;
+}
+
 // One name to assign. words gives the words of the name in a limit, so that a numbered name keeps its question and its
 // answer. controlTypes holds each type that the question can have, so that its composite names are free.
 export type NameRequest = {
@@ -160,5 +168,5 @@ export function assignNames(requests: readonly NameRequest[], used: NameSet): Ma
     while (!claim(request, `${request.words(limitFor(request) - String(number).length).join("")}${number}`)) number += 1;
   }
   // The order of the requests, not the order of the claims.
-  return new Map(requests.map(({ key }) => [key, names.get(key) ?? ""]));
+  return new Map(requests.map(({ key }) => [key, mustGet(names, key)]));
 }

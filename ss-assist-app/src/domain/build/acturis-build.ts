@@ -4,7 +4,7 @@ import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { nestedRepeats, placeUnits, type PartRun, type PlacedUnits, type Placement } from "./acturis-parts";
 import { isLongList, resolveChoices, singleQuestionTypes, type BuildChoices, type ChoiceOption, type ChoiceProblem, type ResolvedChoice } from "./choices";
 import type { UnitRecord } from "./coverage";
-import { answerWords, assignNames, instanceName, multiPageWords, questionWords, takenNames, type NameRequest } from "./names";
+import { answerWords, assignNames, instanceName, multiPageWords, mustGet, questionWords, takenNames, type NameRequest } from "./names";
 import { columnTexts, limitOf, nameOf, newColumn, newMultiPage, repeatedParts, resolveRepeats, type RepeatedPart } from "./repeats";
 import type { AnswerType, QuestionUnit } from "./units";
 
@@ -66,6 +66,9 @@ export type BuiltPart = {
   title: string;
   formName: string;
   built: boolean;
+  // True when another repeated part has the same firstUnitId. A choice then cannot name this part, and the limits of the
+  // workbook apply.
+  ambiguous: boolean;
   // The repeat limit of the workbook, and the row limit of the MultiPage.
   limit: number;
   rowLimit: number;
@@ -73,7 +76,7 @@ export type BuiltPart = {
   columns: number;
   unitIds: string[];
   // The repeated parts inside it: the repeat limit of the workbook, and the number of instances in the build.
-  nested: { firstUnitId: string; path: string[]; limit: number; instances: number }[];
+  nested: { firstUnitId: string; path: string[]; ambiguous: boolean; limit: number; instances: number }[];
 };
 
 // The size of the built set. A MultiPage is one question. bytes is the size of the JSON of the set in UTF-8.
@@ -119,12 +122,12 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
   const placed = placeUnits(units);
   const resolved = resolveChoices(units, choices);
   const repeated = repeatedParts(units, placed);
-  const { counts, problems } = resolveRepeats(repeated, choices);
+  const { counts, ambiguous, problems } = resolveRepeats(repeated, choices);
   const { names, partNames } = buildNames(units, placed.byUnit, repeated, base);
-  const pages = planPages(placed.sections, repeated, base);
+  const pages = planPages(units, placed, repeated, base);
 
   const questions: Question[][] = placed.sections.map(() => []);
-  const tables = new Map(repeated.map((part) => [part.run, { pageId: pages.parts.get(part.run)?.pageId ?? "", formName: partNames.get(part.run) ?? "", textOf: columnTexts(part), blocks: [] as ColumnBlock[] }]));
+  const tables = new Map(repeated.map((part) => [part.run, { ...mustGet(pages.parts, part.run), formName: mustGet(partNames, part.run), textOf: columnTexts(part), blocks: [] as ColumnBlock[] }]));
   const records: UnitRecord[] = [];
   const items: BuiltItem[] = [];
   for (const unit of units) {
@@ -137,22 +140,22 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
       records.push(open);
       continue;
     }
-    const table = place.repeated === null ? undefined : tables.get(place.repeated);
-    if (table === undefined) {
+    if (place.repeated === null) {
       const { pageId } = pages.sections[place.section];
       for (const { key, text, answer, ...control } of unitControls(unit, choice)) {
-        const formName = names.get(key) ?? "";
+        const formName = mustGet(names, key);
         const flags = { showOnFirstPremiumQuote: control.shown, showOnMtaQuote: control.shown, showOnRenewalQuote: control.shown };
         questions[place.section].push(newQuestion({ formName, controlType: control.controlType, text, required: false, ...flags, options: control.options }));
         items.push({ pageId, formName, unitIds: [unit.id], ...(answer === undefined ? {} : { answer }) });
       }
     } else {
+      const table = mustGet(tables, place.repeated);
       const nested = nestedRepeats(place)[0] ?? null;
       const block = blockOf(table.blocks, nested);
-      const instances = nested === null ? 1 : (counts.get(nested) ?? 1);
+      const instances = nested === null ? 1 : mustGet(counts, nested);
       for (let instance = 1; instance <= instances; instance += 1) {
         for (const { key, text, answer, ...control } of unitControls(unit, choice)) {
-          const base = names.get(key) ?? "";
+          const base = mustGet(names, key);
           const formName = nested === null ? base : instanceName(base, instance);
           (block.byInstance[instance - 1] ??= []).push(newColumn({ ...control, formName, text: table.textOf(unit, text, nested, instance) }));
           items.push({
@@ -171,10 +174,9 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
 
   const pageQuestions = new Map<string, Question[]>(pages.sections.map(({ pageId }, index) => [pageId, questions[index]]));
   const parts = repeated.map(({ run, units: own, nested }): BuiltPart => {
-    const { pageId, title } = pages.parts.get(run) ?? { pageId: "", title: "" };
-    const { formName, blocks } = tables.get(run) ?? { formName: "", blocks: [] };
+    const { pageId, title, formName, blocks } = mustGet(tables, run);
     const columns = blocks.flatMap((block) => block.byInstance.flat());
-    const rowLimit = counts.get(run) ?? limitOf(run);
+    const rowLimit = mustGet(counts, run);
     if (columns.length > 0) pageQuestions.set(pageId, [newMultiPage({ formName, text: title, linkText: nameOf(run), rowLimit, columns })]);
     return {
       firstUnitId: run.firstUnitId,
@@ -183,11 +185,12 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
       title,
       formName,
       built: columns.length > 0,
+      ambiguous: ambiguous.has(run),
       limit: limitOf(run),
       rowLimit,
       columns: columns.length,
       unitIds: own.map((unit) => unit.id),
-      nested: nested.map((item) => ({ firstUnitId: item.firstUnitId, path: item.path, limit: limitOf(item), instances: counts.get(item) ?? limitOf(item) })),
+      nested: nested.map((item) => ({ firstUnitId: item.firstUnitId, path: item.path, ambiguous: ambiguous.has(item), limit: limitOf(item), instances: mustGet(counts, item) })),
     };
   });
   const isBuilt = (pageId: string) => (pageQuestions.get(pageId) ?? []).length > 0;
@@ -235,10 +238,17 @@ function blockOf(blocks: ColumnBlock[], nested: PartRun | null): ColumnBlock {
 // The record of a unit that the build does not build, or null.
 function openRecord(unit: QuestionUnit, place: Placement, choice: ResolvedChoice): UnitRecord | null {
   if (choice.kind === "leave-out") return { unitId: unit.id, state: "not-built", reason: choice.reason };
+  const never = neverBuilt(unit, place);
+  if (never !== null) return never;
+  if (isLongList(unit)) return { unitId: unit.id, state: "not-built", reason: BUILD_REASONS.nextTask };
+  return null;
+}
+
+// The record of a unit that no choice can build, or null. It depends on the source only.
+function neverBuilt(unit: QuestionUnit, place: Placement): UnitRecord | null {
   if (unit.question === "") return { unitId: unit.id, state: "not-built", reason: BUILD_REASONS.noQuestion };
   if (place.unknown) return { unitId: unit.id, state: "failed", reason: place.repeated === null ? BUILD_REASONS.repeatUnknown : BUILD_REASONS.nestedRepeatUnknown };
   if (nestedRepeats(place).length > 1) return { unitId: unit.id, state: "failed", reason: BUILD_REASONS.repeatTooDeep };
-  if (isLongList(unit)) return { unitId: unit.id, state: "not-built", reason: BUILD_REASONS.nextTask };
   return null;
 }
 
@@ -282,7 +292,7 @@ function buildNames(units: readonly QuestionUnit[], places: ReadonlyMap<string, 
     repeated.map(({ run }, index) => ({ key: String(index), words: (limit) => multiPageWords(nameOf(run), limit), controlTypes: ["MultiPage"] })),
     used,
   );
-  const partNames = new Map(repeated.map(({ run }, index) => [run, tableNames.get(String(index)) ?? ""]));
+  const partNames = new Map(repeated.map(({ run }, index) => [run, mustGet(tableNames, String(index))]));
 
   const inside = nameRequests(units.filter((unit) => (places.get(unit.id)?.repeated ?? null) !== null), places, partNames);
   for (const requests of [inside.forUnits, inside.forAnswers]) for (const [key, name] of assignNames(requests, used)) names.set(key, name);
@@ -298,7 +308,7 @@ function nameRequests(units: readonly QuestionUnit[], places: ReadonlyMap<string
     const part = unit.partPath[unit.partPath.length - 1] ?? "";
     const [nested] = nestedRepeats(place);
     const column = {
-      ...(place.repeated === null ? {} : { within: partNames.get(place.repeated) }),
+      ...(place.repeated === null ? {} : { within: mustGet(partNames, place.repeated) }),
       ...(nested === undefined ? {} : { instances: limitOf(nested) }),
     };
     const controlTypes = [fixedOption(unit).controlType, ...singleQuestionTypes(unit, place)];
@@ -317,11 +327,24 @@ type PagePlan = { inOrder: PlannedPage[]; sections: PlannedPage[]; parts: Readon
 
 // The page of each section, then the pages of the repeated parts below it (multipage-own-page). A repeated part that is
 // a section uses the page of the section. The sections get their titles before the parts, so a repeated part changes no
-// title of a section.
-function planPages(sections: PlacedUnits["sections"], repeated: readonly RepeatedPart[], base: QuestionSet): PagePlan {
+// title of a section. A page that no choice can build takes no title from another page. The titles do not depend on the
+// choices, so a page that a choice leaves out keeps its title.
+function planPages(units: readonly QuestionUnit[], { sections, byUnit }: PlacedUnits, repeated: readonly RepeatedPart[], base: QuestionSet): PagePlan {
   const isSection = ({ run }: RepeatedPart) => run.path.length === 2;
   const own = repeated.filter((part) => !isSection(part));
-  const titles = uniqueTitles([...sections.map(({ path }) => (path.length > 1 ? path[1] : CLIENT_DETAILS)), ...own.map(({ run }) => nameOf(run))]);
+  // The sections and the repeated parts that can have a question on their own page. A repeated part that is a section
+  // counts as its section.
+  const possible = new Set<number | PartRun>();
+  for (const unit of units) {
+    const place = mustGet(byUnit, unit.id);
+    if (neverBuilt(unit, place) !== null) continue;
+    if (place.repeated === null || place.repeated.path.length === 2) possible.add(place.section);
+    else possible.add(place.repeated);
+  }
+  const titles = uniqueTitles([
+    ...sections.map(({ path }, index) => ({ name: path.length > 1 ? path[1] : CLIENT_DETAILS, possible: possible.has(index) })),
+    ...own.map(({ run }) => ({ name: nameOf(run), possible: possible.has(run) })),
+  ]);
   const pageIds = newPageIds(titles.length, base);
 
   const plan: PagePlan & { parts: Map<PartRun, PlannedPage> } = { inOrder: [], sections: [], parts: new Map() };
@@ -340,10 +363,11 @@ function planPages(sections: PlacedUnits["sections"], repeated: readonly Repeate
   return plan;
 }
 
-// A number ends a title that occurs again (repeated-block-numbered).
-function uniqueTitles(names: readonly string[]): string[] {
+// A number ends a title that occurs again (repeated-block-numbered). A page that is not possible keeps its plain name.
+function uniqueTitles(pages: readonly { name: string; possible: boolean }[]): string[] {
   const used = new Set<string>();
-  return names.map((name) => {
+  return pages.map(({ name, possible }) => {
+    if (!possible) return name;
     let title = name;
     for (let number = 2; used.has(title); number += 1) title = `${name} ${number}`;
     used.add(title);

@@ -46,8 +46,9 @@ export function nameOf(run: PartRun): string {
 }
 
 // The rows of each MultiPage and the instances of each nested repeat, and each choice that the build cannot use. A
-// part with no choice, or with a choice that the build cannot use, has the limit of the workbook.
-export function resolveRepeats(parts: readonly RepeatedPart[], choices: BuildChoices): { counts: ReadonlyMap<PartRun, number>; problems: ChoiceProblem[] } {
+// part with no choice, or with a choice that the build cannot use, has the limit of the workbook. ambiguous holds each
+// part that shares its first unit with another repeated part, so no choice can name it.
+export function resolveRepeats(parts: readonly RepeatedPart[], choices: BuildChoices): { counts: ReadonlyMap<PartRun, number>; ambiguous: ReadonlySet<PartRun>; problems: ChoiceProblem[] } {
   const counts = new Map<PartRun, number>();
   const byFirstUnit = new Map<string, PartRun[]>();
   for (const run of parts.flatMap((part) => [part.run, ...part.nested])) {
@@ -66,7 +67,8 @@ export function resolveRepeats(parts: readonly RepeatedPart[], choices: BuildCho
       problems.push({ kind: "number-not-allowed", partId, message: `The part ${partId} cannot have the number ${String(count)}. Use a whole number from 1 to ${limit}. The limit of the workbook applies.` });
     } else counts.set(runs[0], count);
   }
-  return { counts, problems };
+  const ambiguous = new Set([...byFirstUnit.values()].filter((runs) => runs.length > 1).flat());
+  return { counts, ambiguous, problems };
 }
 
 // The text of a column (question-text). A column of a nested repeat always names its part and its instance, because
@@ -118,12 +120,14 @@ export function newMultiPage(fields: { formName: string; text: string; linkText:
 }
 
 // A new column in Core's read form, so that the read-back after the save matches it.
-// - The read sets each field here (SER:760-818). It gives the default time 0 and the calculation ProRata, and it joins
-//   the upload types to "".
+// - The read sets most of the fields (SER:760-818). It joins the upload types to "", and a column with no default time
+//   gets the time 0.
+// - The read does not set the calculation or reOrdered. They keep the defaults of the class: ProRata and false
+//   (QSA/Models/QuestionSets/TableColumn.cs:137, :145).
 // - The save ignores the group of a column (SER:68-105), so the column has no group.
-// - excludeValueFromMatrixPageRow is true, as the Mono editor sets it for a new question
-//   (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/data/index.js:523). The columns of the reference scheme
-//   that show on a quote have it too.
+// - excludeValueFromMatrixPageRow is true for a column that shows on a quote, as in the reference scheme. The Mono editor
+//   also sets it for a new question (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/data/index.js:523). The
+//   hidden columns of the reference scheme do not have it. Core leaves out a false value (TableColumn.cs:41-42).
 // - No column is the key column, because no convention names one.
 export function newColumn(fields: { formName: string; controlType: string; text: string; shown: boolean; options: QuestionOption[] }): TableColumn {
   return {
@@ -131,7 +135,7 @@ export function newColumn(fields: { formName: string; controlType: string; text:
     required: false,
     resetIfHidden: false,
     sum: false,
-    excludeValueFromMatrixPageRow: true,
+    ...(fields.shown ? { excludeValueFromMatrixPageRow: true } : {}),
     controlType: fields.controlType,
     defaultTime: "00:00:00",
     options: fields.options,
