@@ -61,7 +61,7 @@ User stories:
 | Name | Slice 2a, feedback from user (Nic, 2026-12-03). Most items are slice 2 follow-ups. |
 | Step-through | Keep one Confirm for each change (James and Nic, 2026-12-03, recording 01:09:55 to 01:10:41). People must build trust first. Phase B adds a read-only list of all planned changes. One Confirm for all is a later decision. |
 | Previous proposal | The next request gets a short record of the previous proposal only (Nic, 2026-12-03). Names only, no case data. |
-| Clarity | Copy the SchemeServe frontend implementation, with a Clarity project of its own (Nic, 2026-12-03), and add masks in code. See [Phase F](#phase-f-clarity). |
+| Clarity | Copy the SchemeServe frontend implementation, record to the Clarity project of the SchemeServe platform (Nic, 2026-12-22), and add masks in code. See [Phase F](#phase-f-clarity). |
 | Risk groups on a copy | No work (Nic, 2026-12-03). The ids that James saw were the source ids of a bundle. |
 | Phase order | A and B, then E, then C, D, and F (Nic took the recommendation, 2026-12-03). A and B fix the silent miss, which costs trust. E stops the loss of work at a session end. |
 | Bulk rule read | No new route. The export reads each rule by id because of R9 (`src/ui/bundle/useExport.ts:399`). Raise R9 with the new evidence. |
@@ -119,7 +119,7 @@ The SchemeServe frontend (`../SchemeServe.Frontend`, branch `trunk`) runs Clarit
 Assist copies it:
 
 1. The same package, `Clarity.init`, `consentV2`, `identify`, and the same tags. The tags hold staff data only.
-2. Assist uses a Clarity project of its own, apart from the SchemeServe frontend (Nic, 2026-12-03). The project id comes from the Worker configuration of each environment. No id means Clarity is off. Assist has no GrowthBook, so the id is the switch.
+2. Assist records to the project "SchemeServe platform", which covers `*.schemeserve.com` (Nic, 2026-12-22). This reverses his decision of 2026-12-03 for a separate project. The tag `app` is `assist` on a SchemeServe host and `assist-local` in local dev. Use it to filter the Assist sessions. The project id comes from the Worker configuration of each environment. No id means Clarity is off. Assist has no GrowthBook, so the id is the switch.
 3. Clarity loads only after the access check passes, so only `Administrators` and `AdmSuperUsers` are recorded.
 4. Assist marks each panel that can show case or client data with `data-clarity-mask="true"`: the context, the proposal, the ingestion views, and the conversation. The project settings can change, so the code enforces the mask. This keeps case and client data out of Clarity.
 
@@ -207,4 +207,4 @@ Never:
 
 ## Open questions
 
-None. Nic answered the last question on 2026-12-03: Assist uses a Clarity project of its own.
+None. Nic changed the last answer on 2026-12-22: Assist records to the Clarity project of the SchemeServe platform.

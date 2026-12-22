@@ -416,7 +416,7 @@ Status: done. Merged to `main` on 2026-12-04, last code commit `ef1bbbfc` before
 
 ### Phase F: Clarity, R9, and docs
 
-Task 22 waits for the Assist Clarity project. It can run after Task 21.
+Task 22 can run after Task 21.
 
 #### Task 19: Clarity
 
@@ -465,19 +465,22 @@ Status: in progress. Each task records its E1 result in `docs/model-results.md`.
 **Files likely touched:** `docs/rewrite-brief.md`, `docs/specs/`
 **Estimated scope:** Small
 
-#### Task 22: Switch to the Assist Clarity project
+#### Task 22: Turn on Clarity in the platform project
 
-**Description:** Nic creates the Assist Clarity project (expected 2026-12-08) and gives the project id of each environment. Set `CLARITY_PROJECT_ID` in `[env.dev.vars]` first, then in `[env.labs.vars]` for the labs release. Delete the frontend id from `.dev.vars` (Nic) and drop the `app=assist-local` tag if the Assist project makes it unnecessary.
+Status: built on 2026-12-22. The manual check on dev is open. Before the next copy, `infra/scripts/deploy-assist.mjs` in the Workers repo must allow `CLARITY_PROJECT_ID` in the dev `vars` of both Workers. Without that change, its checks refuse the deploy. `ss-assist-app/README.md` lists the change.
+
+**Description:** Assist records to the Clarity project "SchemeServe platform" (Nic, 2026-12-22). This replaces the plan for a separate Assist project. Set `CLARITY_PROJECT_ID` in `[env.dev.vars]` of `wrangler.toml` and `wrangler.api.toml`. The API Worker gives the id to the page, and the UI Worker allows the Clarity hosts in the CSP. Give each session an `app` tag: `assist` on a SchemeServe host, and `assist-local` in local dev. Set the labs id at the labs release.
 
 **Acceptance criteria:**
-- [ ] Dev records to the Assist project, with masked panels.
-- [ ] No environment records to the frontend project.
+- [ ] Dev records to the platform project, with masked panels.
+- [x] Each session has one `app` tag.
+- [x] Labs, beta, and live have no id.
 
 **Verification:**
-- [ ] Manual check on dev: a recording shows in the Assist project.
+- [ ] Manual check on dev: a recording with the tag `app=assist` shows masked panels.
 
-**Dependencies:** Task 19. Nic gives the project ids.
-**Files likely touched:** `wrangler.toml`, `src/ui/clarity.ts`
+**Dependencies:** Task 19.
+**Files likely touched:** `wrangler.toml`, `wrangler.api.toml`, `src/ui/clarity.ts`, `src/worker/config.test.ts`, `README.md`
 **Estimated scope:** Small
 
 ## Decisions from Nic
@@ -495,7 +498,6 @@ Decisions for Nic:
 
 1. **Count rule.** The head of the context pane leaves out the 2 pages that SchemeServe makes when Debug is off. The source cards count them. Use one rule for both, or add a label on the head (Task 8).
 2. **Ben's action type.** Name the action type of the rule that clears an answer and sets it again, for the safe list of Task 15.
-3. **The Assist Clarity ids.** Task 22 needs the project id of each environment.
 
 Manual checks by Nic:
 
