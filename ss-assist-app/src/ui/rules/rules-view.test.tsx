@@ -796,12 +796,12 @@ describe("the Update rules starting point", () => {
   it("is active with the submission card, the import and the build on dev", async () => {
     await start();
     const all = cards();
-    expect(all).toHaveLength(8);
+    expect(all).toHaveLength(7);
     expect(all.filter((button) => !button.hasAttribute("disabled")).map((button) => button.textContent?.slice(0, 12))).toEqual([
+      "Build from a",
       "Update rules",
       "Quote a case",
       "Import a sch",
-      "Build from a",
     ]);
     expect(card("Update rules").textContent).not.toContain("Comes in a later slice");
   });

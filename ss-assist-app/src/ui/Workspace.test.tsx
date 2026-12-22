@@ -460,16 +460,28 @@ describe("Workspace with the Context rail", () => {
 });
 
 describe("Empty proposal", () => {
-  it("shows six inactive starting points, each with the note", () => {
+  it("shows five inactive starting points, each with the note", () => {
     render(<StartingPoints />);
     const cards = screen.getAllByRole("button");
-    expect(cards).toHaveLength(6);
+    expect(cards).toHaveLength(5);
     for (const card of cards) {
       expect(card.hasAttribute("disabled")).toBe(true);
       expect(within(card).getByText("Comes in a later slice")).toBeTruthy();
     }
     expect(screen.getByRole("button", { name: /Change a scheme/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Renew a policy/ })).toBeTruthy();
+  });
+
+  it("shows one build card for both sources, in the second place, and says that the specification build is not ready", () => {
+    let picked = 0;
+    render(<StartingPoints onBuild={() => picked++} />);
+    const builds = screen.getAllByRole("button", { name: /Build/ });
+    expect(builds).toHaveLength(1);
+    expect(screen.getAllByRole("button")[1]).toBe(builds[0]);
+    expect(builds[0].hasAttribute("disabled")).toBe(false);
+    expect(within(builds[0]).getByText("Assist only reads an Acturis workbook now. The build of a scheme, and a written specification, come in a later slice.")).toBeTruthy();
+    fireEvent.click(builds[0]);
+    expect(picked).toBe(1);
   });
 
   it("makes the submission card active with onSubmission, and calls it on a click", () => {
