@@ -467,9 +467,9 @@ Status: in progress. Each task records its E1 result in `docs/model-results.md`.
 
 #### Task 22: Turn on Clarity in the platform project
 
-Status: built on 2026-12-22. The manual check on dev is open. Before the next copy, `infra/scripts/deploy-assist.mjs` in the Workers repo must allow `CLARITY_PROJECT_ID` in the dev `vars` of both Workers. Without that change, its checks refuse the deploy. `ss-assist-app/README.md` lists the change.
+Status: built on 2026-12-22. The manual check on dev is open. Before the next copy, `infra/scripts/deploy-assist.mjs` in the Workers repo must allow `CLARITY_PROJECT_ID` in the dev `vars` of the UI Worker. Without that change, its checks refuse the deploy. `ss-assist-app/README.md` lists the change.
 
-**Description:** Assist records to the Clarity project "SchemeServe platform" (Nic, 2026-12-22). This replaces the plan for a separate Assist project. Set `CLARITY_PROJECT_ID` in `[env.dev.vars]` of `wrangler.toml` and `wrangler.api.toml`. The API Worker gives the id to the page, and the UI Worker allows the Clarity hosts in the CSP. Give each session an `app` tag: `assist` on a SchemeServe host, and `assist-local` in local dev. Set the labs id at the labs release.
+**Description:** Assist records to the Clarity project "SchemeServe platform" (Nic, 2026-12-22). This replaces the plan for a separate Assist project. Set `CLARITY_PROJECT_ID` in `[env.dev.vars]` of `wrangler.toml` only (Nic, 2026-12-22). After the access check, the UI Worker writes the id into the page as the meta tag `clarity-project-id`, and allows the Clarity hosts in the CSP. The API Worker does not know Clarity. This replaces the id in the session answer of Task 19. A page from Vite on port 5174 has no tag, so it does not record. Give each session an `app` tag: `assist` on a SchemeServe host, and `assist-local` in local dev. Set the labs id at the labs release.
 
 **Acceptance criteria:**
 - [ ] Dev records to the platform project, with masked panels.
@@ -480,7 +480,7 @@ Status: built on 2026-12-22. The manual check on dev is open. Before the next co
 - [ ] Manual check on dev: a recording with the tag `app=assist` shows masked panels.
 
 **Dependencies:** Task 19.
-**Files likely touched:** `wrangler.toml`, `wrangler.api.toml`, `src/ui/clarity.ts`, `src/worker/config.test.ts`, `README.md`
+**Files likely touched:** `wrangler.toml`, `src/worker/ui.ts`, `src/worker/index.ts`, `src/worker/routes/session.ts`, `src/domain/clarity.ts`, `src/ui/clarity.ts`, `src/ui/App.tsx`, `README.md`
 **Estimated scope:** Small
 
 ## Decisions from Nic

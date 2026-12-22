@@ -119,7 +119,7 @@ The SchemeServe frontend (`../SchemeServe.Frontend`, branch `trunk`) runs Clarit
 Assist copies it:
 
 1. The same package, `Clarity.init`, `consentV2`, `identify`, and the same tags. The tags hold staff data only.
-2. Assist records to the project "SchemeServe platform", which covers `*.schemeserve.com` (Nic, 2026-12-22). This reverses his decision of 2026-12-03 for a separate project. The tag `app` is `assist` on a SchemeServe host and `assist-local` in local dev. Use it to filter the Assist sessions. The project id comes from the Worker configuration of each environment. No id means Clarity is off. Assist has no GrowthBook, so the id is the switch.
+2. Assist records to the project "SchemeServe platform", which covers `*.schemeserve.com` (Nic, 2026-12-22). This reverses his decision of 2026-12-03 for a separate project. The tag `app` is `assist` on a SchemeServe host and `assist-local` in local dev. Use it to filter the Assist sessions. The project id comes from the configuration of the UI Worker in each environment, and that Worker writes it into the page. No id means Clarity is off. Assist has no GrowthBook, so the id is the switch.
 3. Clarity loads only after the access check passes, so only `Administrators` and `AdmSuperUsers` are recorded.
 4. Assist marks each panel that can show case or client data with `data-clarity-mask="true"`: the context, the proposal, the ingestion views, and the conversation. The project settings can change, so the code enforces the mask. This keeps case and client data out of Clarity.
 
