@@ -258,6 +258,74 @@ describe("ui worker Clarity", () => {
   });
 });
 
+// Clarity loads the CSS of a recorded page from our host with no session, so the built CSS files are public
+// (Nic, 2026-12-22). Every other path stays behind the page gate.
+describe("ui worker public CSS", () => {
+  const CSS = "/apps/assist/assets/index-Omh_wMgi.css";
+  const css = async () => new Response("body{}", { headers: { "Content-Type": "text/css; charset=utf-8" } });
+
+  it("serves a built CSS file without a session and without a call to the API Worker", async () => {
+    const { env, api, assets } = fake("dev", session(401), css);
+    const response = await worker.fetch(get(`${DEV}${CSS}`, null), env);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("body{}");
+    expect(response.headers.get("Content-Type")).toBe("text/css; charset=utf-8");
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(response.headers.has("Vary")).toBe(false);
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(response.headers.get("Content-Security-Policy")).toBe(CSP_DEV);
+    expect(api).toEqual([]);
+    expect(assets).toHaveLength(1);
+  });
+
+  it("sends no Cookie header to ASSETS for a CSS file", async () => {
+    const { env, assets } = fake("dev", session(200), css);
+    await worker.fetch(get(`${DEV}${CSS}`), env);
+    expect(assets).toHaveLength(1);
+    expect(assets[0].headers.get("Cookie")).toBeNull();
+  });
+
+  // The assets layer serves the page for a path that is no file.
+  it("does not serve the page without a session for a CSS file that does not exist", async () => {
+    const { env } = fake("dev", session(401));
+    env.CLARITY_PROJECT_ID = "synthid42";
+    const response = await worker.fetch(get(`${DEV}/apps/assist/assets/old-1a2b.css`, null), env);
+    expect(response.status).toBe(401);
+    expect(await response.text()).toBe("Sign in to SchemeServe first.");
+    expect(response.headers.has("Access-Control-Allow-Origin")).toBe(false);
+  });
+
+  it.each([
+    "/apps/assist/",
+    "/apps/assist/assets/index-1a2b.js",
+    "/apps/assist/assets/index-1a2b.css.map",
+    "/apps/assist/assets/index-1a2b.css/x",
+    "/apps/assist/assets/a%2Fb.css",
+    "/apps/assist/cases/1.css",
+    "/apps/assist/index.css",
+  ])("keeps %s behind the page gate", async (path) => {
+    const { env, assets } = fake("dev", session(401), css);
+    const response = await worker.fetch(get(`${DEV}${path}`, null), env);
+    expect(response.status).toBe(401);
+    expect(assets).toEqual([]);
+  });
+
+  it("keeps a CSS request that is not a GET or a HEAD behind the page gate", async () => {
+    const { env, assets } = fake("dev", session(401), css);
+    const response = await worker.fetch(new Request(`${DEV}${CSS}`, { method: "POST" }), env);
+    expect(response.status).toBe(401);
+    expect(assets).toEqual([]);
+  });
+
+  it("keeps the host check for a CSS file", async () => {
+    const { env, assets } = fake("dev", session(200), css);
+    const response = await worker.fetch(get(`https://acme.labs.schemeserve.com${CSS}`, null), env);
+    expect(response.status).toBe(404);
+    expect(assets).toEqual([]);
+  });
+});
+
 describe("ui worker denials", () => {
   it.each([
     [401, { error: "unauthenticated" }, "Sign in to SchemeServe first."],
