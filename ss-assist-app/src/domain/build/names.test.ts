@@ -122,6 +122,27 @@ describe("assignNames", () => {
   });
 });
 
+describe("assignNames for columns", () => {
+  const request = (key: string, name: string, fields: object = {}) => ({ key, words: () => [name], controlTypes: ["Text"], ...fields });
+
+  it("gives one base name whose numbered names are all free", () => {
+    const used = new NameSet(["Item3"]);
+    expect([...assignNames([request("a", "Item", { instances: 3 }), request("b", "Cover", { instances: 2 })], used).values()]).toEqual(["Item2", "Cover"]);
+    expect(["Item21", "Item22", "Item23", "Cover1", "Cover2"].every((name) => used.has(name))).toBe(true);
+  });
+
+  it("keeps space for the largest number", () => {
+    const words = (limit: number) => ["x".repeat(limit)];
+    expect(assignNames([{ key: "a", words, controlTypes: [], instances: 100 }], new NameSet()).get("a")).toHaveLength(FORM_NAME_LIMIT - 3);
+  });
+
+  it("keeps the name inside the MultiPage free too, and refuses one that SchemeServe reserves", () => {
+    expect(assignNames([request("a", "Name", { within: "Home" })], new NameSet(["home_name"])).get("a")).toBe("Name2");
+    expect(isReservedName("DD_Amount")).toBe(true);
+    expect(assignNames([request("a", "Amount", { within: "DD" })], new NameSet()).get("a")).toBe("Amount2");
+  });
+});
+
 describe("takenNames", () => {
   it("holds the questions, the composite names, the calculation page, the charges, the discounts, and the risk group modifiers of the base set", () => {
     const base = baseSet();

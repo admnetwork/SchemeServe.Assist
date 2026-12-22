@@ -43,10 +43,10 @@ describe("page-per-section", () => {
   });
 
   it("makes no page for a section with no built question, and keeps the page ids of the others", () => {
-    const { set, sections } = build([{ part: ["Premises"], max: 5, question: "Name" }, { part: ["Money"], question: "Excess" }]);
+    const { set, sections } = build([{ part: ["Trades"], question: "Trade", type: "Power List", answers: ["Baker"] }, { part: ["Money"], question: "Excess" }]);
     expect(set.questionPages.map((page) => page.questionPageId)).toEqual(["Page3"]);
     expect(sections.map(({ pageId, title, built }) => ({ pageId, title, built }))).toEqual([
-      { pageId: "Page2", title: "Premises", built: false },
+      { pageId: "Page2", title: "Trades", built: false },
       { pageId: "Page3", title: "Money", built: true },
     ]);
   });
@@ -178,8 +178,8 @@ describe("the state of each unit", () => {
       { unitId: "risk-capture:2", state: "not-built", reason: "the row has no question" },
       { unitId: "risk-capture:3", ...nextTask },
       { unitId: "risk-capture:4", ...nextTask },
-      { unitId: "risk-capture:5", ...nextTask },
-      { unitId: "risk-capture:6", ...nextTask },
+      { unitId: "risk-capture:5", state: "built" },
+      { unitId: "risk-capture:6", state: "built" },
       { unitId: "risk-capture:7", state: "built" },
       { unitId: "risk-capture:8", state: "not-built", reason: "Not used." },
     ]);
@@ -200,8 +200,8 @@ describe("the state of each unit", () => {
 
   it("takes the largest repeat limit that the rows of a part give", () => {
     for (const [first, second] of [[5, 1], [1, 5]]) {
-      const { records } = build([{ part: ["Premises"], max: first, question: "Name" }, { part: ["Premises"], max: second, question: "Use" }]);
-      expect(records.map((record) => record.reason)).toEqual([BUILD_REASONS.nextTask, BUILD_REASONS.nextTask]);
+      const { parts } = build([{ part: ["Premises"], max: first, question: "Name" }, { part: ["Premises"], max: second, question: "Use" }]);
+      expect(parts).toMatchObject([{ limit: 5, columns: 2 }]);
     }
   });
 

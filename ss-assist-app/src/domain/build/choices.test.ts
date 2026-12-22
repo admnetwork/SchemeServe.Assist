@@ -16,12 +16,15 @@ function resolved(units: QuestionUnit[], choices: BuildChoices = NO_CHOICES) {
 }
 
 describe("CHOICE_GROUPS", () => {
-  it("has the groups, the options, and the defaults of docs/acturis-conventions.md that Task 10 builds", () => {
+  it("has the groups, the options, and the defaults of docs/acturis-conventions.md that Tasks 10 and 11 build", () => {
     expect(CHOICE_GROUPS.map((group) => [group.id, group.defaultOption, group.options.map((option) => option.id)])).toEqual([
       ["short-drop-down", "text", ["text", "drop-down"]],
       ["currency-question", "text", ["text", "money"]],
       ["number-question", "text", ["text", "number"]],
       ["percentage-question", "text", ["text", "percentage"]],
+      ["currency-column", "money", ["money", "text"]],
+      ["number-column", "number", ["number", "text"]],
+      ["percentage-column", "percentage", ["percentage", "text"]],
       ["multiple-answers", "check-boxes-off", ["check-boxes-off", "check-boxes-on", "text"]],
     ]);
   });
@@ -53,19 +56,21 @@ describe("the group of a question", () => {
     expect(resolved(makeUnits(fields)).short).toEqual([expected]);
   });
 
-  it("leaves the amounts of a repeated part to the groups of Task 11, and keeps its short drop-downs", () => {
+  it("puts the amounts of a repeated part in the groups for a MultiPage, and keeps its short drop-downs", () => {
     const part = ["Premises"];
     const units = makeUnits({ part, max: 5, question: "Sum", type: "Currency 0.dp" }, { part: ["Premises", "Contents"], question: "Sum", type: "Currency 0.dp" }, { part, max: 5, ...dropDown(["A"]) });
-    expect(resolved(units).short).toEqual(["fixed", "fixed", "short-drop-down:text:default"]);
+    expect(resolved(units).short).toEqual(["currency-column:money:default", "currency-column:money:default", "short-drop-down:text:default"]);
   });
 
   // docs/acturis-conventions.md counts 59 Drop Downs in Property Owners. One of them is the long list of 975 answers.
   it("counts the questions of each group in the fixtures, as docs/acturis-conventions.md gives them", () => {
     expect(countGroups(loadActurisFixture(ACTURIS_FIXTURES.propertyOwners).units)).toEqual({
       "short-drop-down": 58, "currency-question": 5, "number-question": 0, "percentage-question": 0, "multiple-answers": 11,
+      "currency-column": 16, "number-column": 8, "percentage-column": 10,
     });
     expect(countGroups(loadActurisFixture(ACTURIS_FIXTURES.commercialCombined).units)).toEqual({
       "short-drop-down": 48, "currency-question": 54, "number-question": 3, "percentage-question": 4, "multiple-answers": 19,
+      "currency-column": 34, "number-column": 31, "percentage-column": 15,
     });
   });
 });
