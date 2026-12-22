@@ -55,6 +55,30 @@ describe("the page of a repeated part", () => {
     expect(columnNames(set)).toEqual(["SafeSum", "SafeSum2"]);
   });
 
+  it("uses the name of the part with no number as the link text", () => {
+    const safe: UnitFields = { part: ["Money", "Safe"], max: 3, question: "Sum" };
+    const { set } = build([{ part: ["Money"], question: "Excess" }, safe, { part: ["Money"], question: "Limit" }, safe]);
+    expect(tables(set).map((table) => [table.text, table.linkText])).toEqual([["Safe", "Safe"], ["Safe 2", "Safe"]]);
+  });
+
+  it("gives a title with no number when the other part of the same name can never have a page", () => {
+    const { set } = build([
+      { part: ["Region"], question: "", type: null },
+      { part: ["Region", "Region"], max: 3, question: "Name" },
+      { part: ["Money"], question: "", type: null },
+      { part: ["Glass"], question: "Excess" },
+      { part: ["Money"], question: "Excess" },
+    ]);
+    expect(set.questionPages.map((page) => page.pageTitle)).toEqual(["Region", "Glass", "Money"]);
+  });
+
+  it("does not change a title when a choice leaves out the questions of another page", () => {
+    const rows: UnitFields[] = [{ part: ["Region"], question: "Kind" }, { part: ["Region", "Region"], max: 3, question: "Name" }];
+    expect(build(rows).set.questionPages.map((page) => page.pageTitle)).toEqual(["Region", "Region 2"]);
+    const { set } = build(rows, { groups: {}, questions: { [id(2)]: { kind: "leave-out", reason: "Not used." } } });
+    expect(set.questionPages.map((page) => page.pageTitle)).toEqual(["Region 2"]);
+  });
+
   it("makes one MultiPage of the whole source when the top part repeats", () => {
     const { set, parts } = build([{ max: 4, question: "Trade" }, { part: ["Money"], question: "Excess" }]);
     expect(pages(set)).toEqual([["Synth Product", ["SynthProduct"]]]);
@@ -80,6 +104,15 @@ describe("nested-part-columns", () => {
     ]);
     expect(columnNames(set)).toEqual(["PremisesName", "BuildingsExcess", "GlassDeclaredValue", "ContentsEXCESS"]);
     expect(texts(set)).toEqual(["Name", "Buildings: Excess", "Declared value", "Contents: EXCESS"]);
+  });
+
+  it("names only the last part when no other nested part has its name", () => {
+    const { set } = build([
+      { ...PREMISES, question: "Excess" },
+      { part: ["Premises", "Buildings"], question: "Kind" },
+      { part: ["Premises", "Buildings", "Glass"], question: "Excess" },
+    ]);
+    expect(texts(set)).toEqual(["Excess", "Kind", "Glass: Excess"]);
   });
 
   it("names the parent too when two nested parts have the same name", () => {
@@ -130,6 +163,15 @@ describe("nested-repeat-numbered", () => {
     }
   });
 
+  it("keeps the names of all the instances free, with each number of instances", () => {
+    const rows: UnitFields[] = [PREMISES, { part: ["Premises", "Item"], max: 12, question: "X" }, { part: ["Premises", "Item"], max: 12, question: "X 1" }];
+    const all = columnNames(build(rows).set);
+    expect(all).toHaveLength(25);
+    expect(new Set(all).size).toBe(25);
+    expect(all.slice(0, 5)).toEqual(["PremisesName", "ItemX1", "ItemX121", "ItemX2", "ItemX122"]);
+    expect(columnNames(build(rows, repeats({ [id(3)]: 1 })).set)).toEqual(all.slice(0, 3));
+  });
+
   it("fails a repeat inside a nested repeat", () => {
     const { records, set } = build([...ITEMS, { part: ["Premises", "Item", "Part"], max: 2, question: "Name" }]);
     expect(records[3]).toEqual({ unitId: id(5), state: "failed", reason: BUILD_REASONS.repeatTooDeep });
@@ -140,6 +182,12 @@ describe("nested-repeat-numbered", () => {
     const { records, set } = build([PREMISES, { part: ["Premises", "Contents", "Item"], max: 5, question: "Kind" }]);
     expect(records[1]).toEqual({ unitId: id(3), state: "failed", reason: BUILD_REASONS.nestedRepeatUnknown });
     expect(columnNames(set)).toEqual(["PremisesName"]);
+  });
+
+  it("does not offer a nested repeat below a part with no repeat limit", () => {
+    const { parts, problems } = build([PREMISES, { part: ["Premises", "Contents", "Item"], max: 5, question: "Kind" }], repeats({ [id(3)]: 2 }));
+    expect(parts[0].nested).toEqual([]);
+    expect(problems.map((problem) => problem.kind)).toEqual(["unknown-part"]);
   });
 });
 
@@ -154,11 +202,12 @@ describe("the choice of instances and rows", () => {
         title: "Premises",
         formName: "Premises",
         built: true,
+        ambiguous: false,
         limit: 280,
         rowLimit: 280,
         columns: 7,
         unitIds: [id(2), id(3), id(4)],
-        nested: [{ firstUnitId: id(3), path: ["Synth Product", "Premises", "Item"], limit: 3, instances: 3 }],
+        nested: [{ firstUnitId: id(3), path: ["Synth Product", "Premises", "Item"], ambiguous: false, limit: 3, instances: 3 }],
       },
     ]);
   });
@@ -194,7 +243,7 @@ describe("the choice of instances and rows", () => {
   it("reports a choice that names two parts with the same first unit", () => {
     const { problems, parts } = build([ITEMS[1], PREMISES], repeats({ [id(2)]: 2 }));
     expect(problems.map((problem) => problem.kind)).toEqual(["ambiguous-part"]);
-    expect(parts[0]).toMatchObject({ rowLimit: 280, nested: [{ instances: 3 }] });
+    expect(parts[0]).toMatchObject({ ambiguous: true, rowLimit: 280, nested: [{ ambiguous: true, instances: 3 }] });
   });
 
   it("gives the problems of the questions and of the parts together", () => {
@@ -253,6 +302,13 @@ describe("the columns", () => {
         reOrdered: false,
       },
     ]);
+  });
+
+  it("leaves only the values of the shown columns out of the row summary, as the reference scheme does", () => {
+    const rows: UnitFields[] = [PREMISES, { ...PREMISES, question: "Facts", type: "Multiple Answers", answers: ["A"] }];
+    const flags = (choices: BuildChoices) => columns(build(rows, choices).set).map((item) => item.excludeValueFromMatrixPageRow);
+    expect(flags(NO_CHOICES)).toEqual([true, undefined]);
+    expect(flags({ groups: { "multiple-answers": "check-boxes-on" }, questions: {} })).toEqual([true, true]);
   });
 
   it("does not build a long list as a column, and leaves out a question with its reason", () => {
