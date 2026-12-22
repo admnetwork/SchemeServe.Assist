@@ -1,5 +1,6 @@
 // The UI Worker entry (slice 14, Phase 0). It checks the host, gates each page on the session route of the API Worker,
 // forwards each API path to the API Worker, and serves the static files.
+// The built CSS files are the one exception to the page gate: see publicCss.
 // This Worker binds no key. The API Worker makes each access decision.
 
 import { CLARITY_META_NAME, isClarityProjectId } from "../domain/clarity";
@@ -70,6 +71,30 @@ async function withClarityId(response: Response, id: string): Promise<Response> 
   return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }
 
+// Clarity does not record the CSS of a page. Its replay loads each CSS file from our host with no session, so the built
+// CSS files are public (Nic, 2026-12-22). They hold styles only. Any other answer gives null, and the page gate then
+// applies: the assets layer serves the page for a path that is no file.
+const CSS_FILE = /^\/assets\/[A-Za-z0-9_.-]+\.css$/;
+
+async function publicCss(request: Request, env: UiEnv, url: URL, path: string): Promise<Response | null> {
+  if (!CSS_FILE.test(path) || (request.method !== "GET" && request.method !== "HEAD")) return null;
+  const target = new URL(url);
+  target.pathname = path;
+  const headers = new Headers(request.headers);
+  headers.delete("Cookie");
+  const response = await env.ASSETS.fetch(new Request(target, { method: request.method, headers }));
+  const type = (response.headers.get("Content-Type") ?? "").toLowerCase();
+  // A 304 has no type. It confirms a copy that the browser already has.
+  if (response.status !== 304 && !(response.status === 200 && type.startsWith("text/css"))) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  const publicHeaders = new Headers(response.headers);
+  publicHeaders.set("Cache-Control", "public, max-age=31536000, immutable");
+  publicHeaders.set("Access-Control-Allow-Origin", "*");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers: publicHeaders });
+}
+
 export default {
   async fetch(request: Request, env: UiEnv): Promise<Response> {
     const url = new URL(request.url);
@@ -98,6 +123,9 @@ export default {
         return withSecurityHeaders(json({ error: "access_unavailable" }, 503), bases);
       }
     }
+
+    const css = await publicCss(request, env, url, path);
+    if (css !== null) return withSecurityHeaders(css, bases);
 
     if (!local) {
       const denied = await pageGate(request, env, url);
