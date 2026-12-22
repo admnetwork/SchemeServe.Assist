@@ -57,6 +57,21 @@ const env = table(config, "env") ?? {};
 const apiConfig = parse(apiSource) as Table;
 const apiEnv = table(apiConfig, "env") ?? {};
 
+// Slice 2a Task 22: Assist records to the Clarity project of the SchemeServe platform. Only dev has the id for now.
+// Both Workers need it: the API Worker gives the id to the page, and the UI Worker allows the Clarity hosts in the CSP.
+const CLARITY_IDS: Record<(typeof ENVIRONMENTS)[number], string | undefined> = {
+  dev: "xxozb9ao2d",
+  labs: undefined,
+  beta: undefined,
+  live: undefined,
+};
+
+// The Clarity key of the vars of an environment. An environment with no id has no key.
+function clarityVars(name: (typeof ENVIRONMENTS)[number]): Table {
+  const id = CLARITY_IDS[name];
+  return id === undefined ? {} : { CLARITY_PROJECT_ID: id };
+}
+
 for (const [file, text] of CONFIGS) {
   const parsed = parse(text) as Table;
   const environments = table(parsed, "env") ?? {};
@@ -165,8 +180,8 @@ describe("wrangler.toml UI Worker settings", () => {
         expect(settings).not.toHaveProperty("ai");
       });
 
-      it("sets DEPLOYMENT_ENV only", () => {
-        expect(table(settings, "vars")).toEqual({ DEPLOYMENT_ENV: environment });
+      it("sets DEPLOYMENT_ENV and the Clarity id only", () => {
+        expect(table(settings, "vars")).toEqual({ DEPLOYMENT_ENV: environment, ...clarityVars(environment) });
       });
     });
   }
@@ -211,10 +226,11 @@ describe("wrangler.api.toml API Worker settings", () => {
         expect(table(settings, "ai")).toEqual({ binding: "AI" });
       });
 
-      it("sets AI_MODEL and DEPLOYMENT_ENV", () => {
+      it("sets AI_MODEL, DEPLOYMENT_ENV, and the Clarity id only", () => {
         expect(table(settings, "vars")).toEqual({
           AI_MODEL: "@cf/zai-org/glm-5.3",
           DEPLOYMENT_ENV: environment,
+          ...clarityVars(environment),
         });
       });
 
@@ -231,15 +247,6 @@ describe("wrangler.api.toml API Worker settings", () => {
     });
   }
 });
-
-// Slice 2a Task 22: Assist records to the Clarity project of the SchemeServe platform. Only dev has the id for now.
-// Both Workers need it: the API Worker gives the id to the page, and the UI Worker allows the Clarity hosts in the CSP.
-const CLARITY_IDS: Record<(typeof ENVIRONMENTS)[number], string | undefined> = {
-  dev: "xxozb9ao2d",
-  labs: undefined,
-  beta: undefined,
-  live: undefined,
-};
 
 for (const [file, text] of CONFIGS) {
   describe(`${file} Clarity`, () => {

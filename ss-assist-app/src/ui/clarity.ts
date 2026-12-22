@@ -28,8 +28,9 @@ export function isClarityProjectId(value: unknown): value is string {
 
 // The tag names come from the SchemeServe frontend: initClarity in
 // SchemeServe.Frontend/src/modules/Tracking/initTrackingScripts.ts. Assist leaves out the email and the user name tags,
-// and the accountId tag, because the token gives the master account id only. A local session gets app=assist-local, so
-// that the frontend team can filter it out.
+// and the accountId tag, because the token gives the master account id only.
+// Assist shares the Clarity project of the SchemeServe platform (slice 2a Task 22), so each session gets an app tag:
+// app=assist on a SchemeServe host, and app=assist-local in local dev.
 export function clarityTags(identity: SessionIdentity, page: ClarityPage): [string, string][] {
   const tags: [string, string][] = [
     ["masterAccountId", String(identity.accountId)],
@@ -37,7 +38,7 @@ export function clarityTags(identity: SessionIdentity, page: ClarityPage): [stri
   ];
   if (identity.accessGroup !== undefined) tags.push(["accessGroup", identity.accessGroup]);
   tags.push(["masterUrl", page.origin]);
-  if (LOOPBACK.has(page.hostname)) tags.push(["app", "assist-local"]);
+  tags.push(["app", LOOPBACK.has(page.hostname) ? "assist-local" : "assist"]);
   return tags;
 }
 
