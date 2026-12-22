@@ -149,6 +149,12 @@
   "sequentialId": 9884,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9884"
  },
+ "core:R24": {
+  "cardId": "cd86549af152957f276a86f4",
+  "parent": "core-group:QuoteApi",
+  "sequentialId": 9906,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9906"
+ },
  "core:R3": {
   "cardId": "719bc342aec1fdec0f582aea",
   "parent": "core-group:RulesApi",
