@@ -692,6 +692,10 @@ export type ChangeProblem =
   // add-columns. formName is the form name of the table. See checkAddColumns.
   | { kind: "not-a-table"; formName: string }
   | { kind: "no-new-columns"; formName: string }
+  // Only a specification build refuses these. The name index of a build (src/domain/build/spec-index.ts) cannot hold the
+  // name, the page id, or the page title, because it is longer than max characters or has a control character.
+  | { kind: "name-not-in-index"; formName: string; max: number }
+  | { kind: "page-not-in-index"; page: string; part: "id" | "title"; max: number }
   // change-system-id. systemId is the system id before the change. newName is a full system id after the change: the
   // new system id, or a name that SchemeServe makes from it. See checkChangeSystemId.
   | { kind: "system-id-not-found"; systemId: string }

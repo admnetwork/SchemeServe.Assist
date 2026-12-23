@@ -146,7 +146,7 @@ export type ReadPageReply = { lines: string[] | null; model: string; durationMs:
 // coverage check. A problem holds a section id of the request or a place in the reply, never an id of the model.
 export type BuildPlanReply = { plan: SpecPlan | null; problems: PlanProblem[]; model: string; durationMs: number; issues: Issue[] };
 
-// The reply of the build-page task. reply is null when the model reply does not parse, or when it has no operation and no
+// The reply of the build-page task. reply is null when the model reply does not parse, or when it builds nothing and has no
 // reason. issues then holds one blocking issue. The browser records a null reply as a failed section (recordSection in
 // spec-build.ts).
 export type BuildPageReply = { reply: SectionReply | null; model: string; durationMs: number; issues: Issue[] };
@@ -290,8 +290,8 @@ const UNREADABLE_BUILD_PAGE: Issue = {
 
 const EMPTY_BUILD_PAGE: Issue = {
   id: "act:build-page-empty",
-  title: "The model gave no change and no reason for the section",
-  reason: "A section must have changes, or a reason for no change. The section is not built. Run the section again.",
+  title: "The model built no part of the section and gave no reason",
+  reason: "A section must have a change that is more than a new page, or a reason. The section is not built. Run the section again.",
   blocking: true,
 };
 

@@ -101,7 +101,7 @@ A section has one of these states:
 | State | Meaning |
 |---|---|
 | `built` | At least one change came from the section. `reason` holds the words of the model for a part that the call did not build. |
-| `not-built` | The section call gave no change. `reason` holds the words of the model. |
+| `not-built` | The section call gave no change, or only a new page. Code does not keep that page. `reason` holds the words of the model. |
 | `failed` | The section call failed, or its changes did not apply. |
 | `not-used` | The plan put the section on no page. `reason` holds the words of the model. |
 | `not-run` | No section call ran for the section, or the plan is not usable. |

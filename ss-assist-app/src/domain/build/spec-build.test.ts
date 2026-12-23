@@ -512,6 +512,13 @@ describe("recordSection: every problem of a failed section", () => {
     expect(problemsAfterFirst(addTable([newColumn("Name")], { controlType: "Text" }), addColumns("Tenants", newColumn("Email"), newColumn("Name")))).toEqual([{ index: 2, problems: [{ kind: "name-refused", formName: "Tenants_Name" }] }]);
   });
 
+  it("keeps the type of a table when only a column has a wrong type", () => {
+    const wall: Column = { ...newColumn("Wall", "Radio"), options: [{ key: "1", value: "Brick" }] };
+    expect(problemsAfterFirst(addTable([newColumn("Name"), newColumn("Site", "Address")], { controlType: "TableControl" }), addColumns("Tenants", wall))).toEqual([
+      { index: 2, problems: [{ kind: "new-column-type-not-allowed", formName: "Tenants", column: "Wall", controlType: "Radio", parentType: "TableControl" }] },
+    ]);
+  });
+
   it("does not check an option when two questions of the reply have its form name", () => {
     expect(problemsAfterFirst(select("WallType"), addQuestion("WallType"), option("WallType", "1", "Stone"))).toEqual([{ index: 2, problems: [{ kind: "name-refused", formName: "WallType" }] }]);
   });

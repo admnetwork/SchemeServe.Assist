@@ -16,10 +16,11 @@
 //    build, then the section as title and text.
 
 import { SECTION_REPLY_SCHEMA, sectionReplySchema, type IndexPage, type IndexTable, type SpecNameIndex } from "../../domain/build/spec-build";
+import { MAX_INDEX_NAME_CHARS, MAX_PAGE_TITLE_CHARS, isIndexName, isIndexTitle } from "../../domain/build/spec-index";
 import { MULTI_ROW_TYPES } from "../../domain/question-set/control-types";
 import { RESERVED_NAMES } from "../../domain/question-set/reserved-names";
 import type { ChatMessage, ModelRequest } from "../model";
-import { MAX_PAGE_TITLE_CHARS, MAX_SECTION_TITLE_CHARS } from "./build-plan";
+import { MAX_SECTION_TITLE_CHARS } from "./build-plan";
 
 // The name of the schema for the response_format method.
 export const BUILD_PAGE_OUTPUT_NAME = "build_page";
@@ -30,7 +31,6 @@ export const BUILD_PAGE_OUTPUT_NAME = "build_page";
 export const MAX_SECTION_TEXT_CHARS = 200_000;
 export const MAX_INDEX_PAGES = 500;
 export const MAX_INDEX_NAMES = 50_000;
-export const MAX_INDEX_NAME_CHARS = 200;
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
@@ -63,13 +63,13 @@ const RULES = [
   "Rules:",
   '1. Each change has one op: "add-page", "add-question", "add-table", "add-columns", or "add-option". Give the changes in the order that they must apply. A later change can name a page or a question that an earlier change adds.',
   '2. "notBuilt" is null when the changes build all that the section asks for. Otherwise, it names each part of the section that gives no change, with the reason, in short sentences. A part gives no change only when it asks no question of the person, or when it asks for something that the ops cannot build, such as a rule, a trigger, or a risk group. Give the changes for each other part of the section. When the section gives no change at all, give an empty list of changes and the reason.',
-  '3. The page to build has a "title" and an "id". When the "id" is null, the set does not have the page yet: give "add-page" first, with "pageTitle" set to the title. When the "id" is not null, the set has the page: do not give "add-page", and use that id. Add each new question and each new table of the section to the page to build.',
+  '3. The page to build has a "title" and an "id". When the "id" is null, the set does not have the page yet: give "add-page" first, with "pageTitle" set to the title. When the "id" is not null, the set has the page: do not give "add-page", and use that id. When the section builds no question, no table, no column, and no option, do not give "add-page" for it: give an empty list of changes and the reason in "notBuilt", as rule 2 says. A later section then adds the page. Add each new question and each new table of the section to the page to build.',
   '4. A new page id ("questionPageId") starts with "Page", is PascalCase, has no white space, and must not equal a page id that exists. Never use PageCalculation or PageUnderwriting, also not in another case, and never add a question or a table to them. They are pages of SchemeServe, and the list of pages leaves them out. The page to build can have the same title as one of them. It is then a new page. "stubTitle" is a short title. Use the title when you have no shorter one.',
   '5. "add-question" adds one question. "page" is the id of the page. Give the questions in the order of the section. Code puts them in that order after the questions of the earlier sections.',
   '6. "add-table" adds one question that has rows, together with all its columns. Use it when the specification asks for a table, or asks the same questions again for each item, such as each property. "page" is as in "add-question". Use "MultiPage" when each row has many questions, because each row then has its own page. Use "TableControl" for a table with a few short columns.',
   '7. "columns" of "add-table" has one column for each question of a row, in the order of the specification. A column has the fields of a question. Give each column its own form name in the table. SchemeServe joins the two names as "<form name of the table>_<form name of the column>".',
-  '8. "add-columns" adds columns to a table that the set so far has. "formName" is the form name of the table. Use it when the section asks for more questions for each row of that table. Then do not add the table again. The list of pages shows each table with its "type" and its "columns". Code puts the new columns after the columns of the earlier sections. When the section asks for more questions for each row of a table that the set does not have, and the section does not describe that table, name them in "notBuilt".',
-  '9. "keyColumn" is the formName of the column that the specification names as the one that identifies a row, or null when it names none. "linkText" is the text of the link that adds a row, or null when the specification gives none. "rowLimit" is the largest number of rows, or null when the specification gives none. A TableControl has at most 200 rows. Never guess one of these values: code suggests each value that is null.',
+  '8. "add-columns" adds columns to a table that the set so far has. "formName" is the form name of the table. Use it when the section asks for more questions for each row of that table. Then do not add the table again. The list of pages shows each table with its "type" and its "columns". Code puts the new columns after the columns of the earlier sections. "add-columns" cannot set the key question, the link text, or the row limit of the table. When the section gives one of these values for a table that the set so far has, name the value in "notBuilt". When the section asks for more questions for each row of a table that the set does not have, and the section does not describe that table, name them in "notBuilt".',
+  '9. Only "add-table" has the next three values. "keyColumn" is the formName of the column that the specification names as the one that identifies a row, or null when it names none. "linkText" is the text of the link that adds a row, or null when the specification gives none. "rowLimit" is the largest number of rows, or null when the specification gives none. A TableControl has at most 200 rows. Never guess one of these values: code suggests each value that is null.',
   '10. A table cannot hold a table. When the specification asks for a table inside a row, give one TextArea column for its details, and name each part that the specification asks for in the text of that column. A TableControl cannot have a Radio column. Use "YesNoDropDown" for a Yes or No answer and "DropDown" for another choice.',
   "11. A new form name is PascalCase: letters and digits only, it starts with a capital letter, and it has no white space. It must not equal a form name of the set so far or of an earlier change. The name of a column must only differ from the other columns of its table. Two names that differ only in case are equal.",
   `12. SchemeServe keeps these names for its own use, so a new question or a new table must not have one of them: ${RESERVED_SINGLE}. The joined name of a column must not be one of these: ${RESERVED_JOINED}. Upper case and lower case do not matter. A column can have a name of the first list, because only its joined name counts.`,
@@ -123,15 +123,6 @@ function hasExactly(value: Record<string, unknown>, keys: readonly string[]): bo
 
 function isTitle(value: unknown, limit: number): value is string {
   return typeof value === "string" && value.trim() !== "" && value.length <= limit && !CONTROL.test(value);
-}
-
-// A page title of the index may be empty, because a page of the set can have no title.
-function isIndexTitle(value: unknown): value is string {
-  return typeof value === "string" && value.length <= MAX_PAGE_TITLE_CHARS && !CONTROL.test(value);
-}
-
-function isIndexName(value: unknown): value is string {
-  return isTitle(value, MAX_INDEX_NAME_CHARS);
 }
 
 function readSection(value: unknown): BuildSection | string {

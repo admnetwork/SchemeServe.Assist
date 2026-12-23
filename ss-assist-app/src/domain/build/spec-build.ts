@@ -1,4 +1,4 @@
-import { applyChange, newPage, type ApplyProblem } from "../change/apply";
+import { applyChange, newColumn, newPage, newQuestion, newTable, type ApplyProblem } from "../change/apply";
 import {
   RESERVED_PAGE_IDS,
   caseOnlyProblems,
@@ -10,6 +10,7 @@ import {
   type AddOption,
   type AddPage,
   type AddQuestion,
+  type AddTable,
   type BuildOnlyChange,
 } from "../change/one-change";
 import { ONE_CHANGE_SCHEMA, addColumnsVariant, addTableVariants } from "../change/one-change-schema";
@@ -20,6 +21,7 @@ import { isMultiRow, loadOrDiscountType, parseControlType } from "../question-se
 import { buildNameIndex } from "../question-set/names";
 import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionPage, QuestionSet } from "../question-set/types";
+import { MAX_INDEX_NAME_CHARS, MAX_PAGE_TITLE_CHARS, isIndexName, isIndexTitle } from "./spec-index";
 import { pageKey, type PlanPage } from "./spec-plan";
 import { resolveTable, type ColumnsOperation, type TableOperation, type TableSettingRecords } from "./spec-table";
 
@@ -73,7 +75,7 @@ export type BuiltItem =
 // - call-failed: the browser records a failure of the call itself, such as a time-out, with the error code of the act
 //   route.
 // - unreadable: the reply does not parse.
-// - empty-reply: the reply has no operation and no reason.
+// - empty-reply: the reply builds nothing (buildsNothing) and has no reason.
 // - not-applied: each operation that does not apply, by its place in the reply from 0, with all its problems.
 export type SectionFailure =
   | { kind: "call-failed"; error: string }
@@ -227,9 +229,15 @@ export function parseSectionReply(value: unknown): { ok: true; reply: SectionRep
   }
 }
 
-// True for a reply with no operation and no reason. The section must run again.
+// True when no operation builds a question, a column, or an option. A new page alone builds nothing: a section that
+// counted as built with only a page could never run again, and no record would say that it has no question.
+function buildsNothing(operations: readonly BuildChange[]): boolean {
+  return operations.every(({ op }) => op === "add-page");
+}
+
+// True for a reply that builds nothing and gives no reason. The section must run again.
 export function isEmptyReply({ operations, notBuilt }: SectionReply): boolean {
-  return operations.length === 0 && notBuilt === null;
+  return buildsNothing(operations) && notBuilt === null;
 }
 
 function isListed({ questionPageId: id }: QuestionPage): boolean {
@@ -381,51 +389,119 @@ function prepare(operation: BuildChange, sectionId: string, set: QuestionSet, la
   }
 }
 
+// The names that the name index cannot hold (spec-index.ts). fullName gives the name that the problem shows.
+function nameProblems(formNames: readonly string[], fullName = (name: string) => name): ApplyProblem[] {
+  return formNames.filter((name) => !isIndexName(name)).map((name) => ({ kind: "name-not-in-index", formName: fullName(name), max: MAX_INDEX_NAME_CHARS }));
+}
+
+function pageProblems({ questionPageId: page, pageTitle }: AddPage["page"]): ApplyProblem[] {
+  return [
+    ...corePageIdProblems(page),
+    ...(isIndexName(page) ? [] : [{ kind: "page-not-in-index" as const, page, part: "id" as const, max: MAX_INDEX_NAME_CHARS }]),
+    ...(isIndexTitle(pageTitle) ? [] : [{ kind: "page-not-in-index" as const, page, part: "title" as const, max: MAX_PAGE_TITLE_CHARS }]),
+  ];
+}
+
+function columnNameProblems(formName: string, columns: readonly { formName: string }[]): ApplyProblem[] {
+  return nameProblems(columns.map((column) => column.formName), (name) => `${formName}_${name}`);
+}
+
 // The problems that only a build refuses.
 // - checkOneChange compares the names of a table with no case. A question gets the same check here, so that the order of
 //   the two does not matter.
 // - No new item can go on one of Core's own pages, and no new page can have an id that looks like one of theirs.
+// - The name index must be able to hold each new name and title (spec-index.ts).
 function buildProblems(change: Prepared["change"], set: QuestionSet): ApplyProblem[] {
   switch (change.op) {
     case "add-page":
-      return corePageIdProblems(change.page.questionPageId);
+      return pageProblems(change.page);
     case "add-question":
-      return [...caseOnlyProblems(change.question, buildNameIndex(set)), ...corePageProblems(change.page, change.question.formName)];
-    case "add-table":
-      return corePageProblems(change.page, change.question.formName);
+      return [...caseOnlyProblems(change.question, buildNameIndex(set)), ...nameProblems([change.question.formName]), ...corePageProblems(change.page, change.question.formName)];
+    case "add-table": {
+      const { formName, columns } = change.question;
+      return [...nameProblems([formName]), ...columnNameProblems(formName, columns), ...corePageProblems(change.page, formName)];
+    }
     case "add-columns":
-      return corePageProblems(pageWith(set, change.formName)?.questionPageId ?? null, change.formName);
+      return [...columnNameProblems(change.formName, change.columns), ...corePageProblems(pageWith(set, change.formName)?.questionPageId ?? null, change.formName)];
     case "add-option":
-      return [];
+      return corePageProblems(pageWith(set, change.formName)?.questionPageId ?? null, change.formName);
   }
+}
+
+const TYPE_PROBLEMS: readonly ApplyProblem["kind"][] = ["unknown-control-type", "control-type-not-allowed", "field-not-allowed"];
+
+// True when the control type of a question or a table that failed can be the fault, so its right type is not known. A
+// problem with the type of a column is not a fault of the table.
+function isTypeFault(change: AddQuestion | AddTable, problems: readonly ApplyProblem[]): boolean {
+  return change.op === "add-table" ? !isMultiRow(change.question.controlType) : problems.some(({ kind }) => TYPE_PROBLEMS.includes(kind));
+}
+
+// The copy with a question that failed, on a page of its own that has no id. The question takes the place of a question
+// of the set with the same form name, so that a later option or column gets its checks against this question.
+function withFailedQuestion(set: QuestionSet, change: AddQuestion | AddTable): QuestionSet {
+  const { formName } = change.question;
+  const question = change.op === "add-table" ? newTable({ ...change.question, columns: change.question.columns.map(newColumn) }) : newQuestion(change.question);
+  const pages = set.questionPages.map((page) => ({ ...page, questions: page.questions.filter((item) => item.formName !== formName) }));
+  const own: QuestionPage = { ...newPage({ questionPageId: "", pageTitle: "", stubTitle: "" }), questionPageId: null, questions: [question] };
+  return { ...set, questionPages: [...pages, own] };
+}
+
+function withControlType(set: QuestionSet, formName: string, controlType: string): QuestionSet {
+  const typed = (question: Question) => (question.formName === formName ? { ...question, controlType } : question);
+  return { ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.map(typed) })) };
+}
+
+// The copy with a page that failed, at the position of the change.
+function withFailedPage(set: QuestionSet, { page, after }: AddPage): QuestionSet {
+  if (set.questionPages.some((item) => item.questionPageId === page.questionPageId)) return set;
+  const index = after === null ? 0 : set.questionPages.findIndex((item) => item.questionPageId === after) + 1;
+  return { ...set, questionPages: [...set.questionPages.slice(0, index), newPage(page), ...set.questionPages.slice(index)] };
 }
 
 // Apply each operation to a copy of the set. When one does not apply, the others still get their checks, so that the
 // failure gives every problem of the reply. A problem that exists only because an earlier operation failed is left out:
 // - A page that failed still goes in the copy, so a question of that page is checked on its own.
-// - An option or a column for a question that failed gets no check, because code cannot tell what the question would be.
+// - A question or a table that failed goes in the copy too, so its later options and columns are checked. When its
+//   control type is the fault, an option gets the checks of a DropDown, and a column the checks of a MultiPage.
+// Two checks are not possible or not made:
+// - When a question fails and an earlier operation of the reply has the same form name, or failed with it, code cannot
+//   tell which of the two a later option or column is for. So that option or column gets no check.
+// - The new columns or the option of an operation that failed do not go in the copy. So a later operation that repeats
+//   one of them gets no problem for that until the first one is correct.
 function applyAll(set: QuestionSet, operations: readonly BuildChange[], sectionId: string, later: readonly BuiltItem[]): { set: QuestionSet; items: BuiltItem[]; failed: { index: number; problems: ApplyProblem[] }[] } {
   let current = set;
   const items: BuiltItem[] = [];
   const failed: { index: number; problems: ApplyProblem[] }[] = [];
   const failedPages = new Set<string>();
-  const failedNames = new Set<string>();
+  // The new questions and tables of the reply so far, by form name, and those of them that share a name or have
+  // a wrong type.
+  const names = new Set<string>();
+  const ambiguous = new Set<string>();
+  const typeFaults = new Set<string>();
   for (const [index, operation] of operations.entries()) {
-    if ((operation.op === "add-option" || operation.op === "add-columns") && failedNames.has(operation.formName)) continue;
-    const prepared = prepare(operation, sectionId, current, later);
-    const applied = applyChange(current, prepared.change);
-    const problems = [...(applied.ok ? [] : applied.problems), ...buildProblems(prepared.change, current)].filter((problem) => !(problem.kind === "core-page-question" && failedPages.has(problem.page)));
-    if (problems.length > 0) {
-      failed.push({ index, problems });
-      if (operation.op === "add-page") {
-        const id = operation.page.questionPageId;
-        failedPages.add(id);
-        if (!current.questionPages.some((page) => page.questionPageId === id)) current = { ...current, questionPages: [...current.questionPages, newPage(operation.page)] };
-      } else if (operation.op === "add-question" || operation.op === "add-table") failedNames.add(operation.question.formName);
-      continue;
+    if (operation.op === "add-option" || operation.op === "add-columns") {
+      if (ambiguous.has(operation.formName)) continue;
+      if (typeFaults.has(operation.formName)) current = withControlType(current, operation.formName, operation.op === "add-option" ? "DropDown" : "MultiPage");
     }
-    if (applied.ok) current = applied.set;
-    items.push(...prepared.items);
+    const { change, items: built } = prepare(operation, sectionId, current, later);
+    const applied = applyChange(current, change);
+    const problems = [...(applied.ok ? [] : applied.problems), ...buildProblems(change, current)].filter((problem) => !(problem.kind === "core-page-question" && failedPages.has(problem.page)));
+    if (applied.ok && problems.length === 0) {
+      current = applied.set;
+      items.push(...built);
+    } else {
+      failed.push({ index, problems });
+      if (change.op === "add-page") {
+        failedPages.add(change.page.questionPageId);
+        current = withFailedPage(current, change);
+      } else if (change.op === "add-question" || change.op === "add-table") {
+        const { formName } = change.question;
+        if (names.has(formName)) ambiguous.add(formName);
+        else current = withFailedQuestion(current, change);
+        if (isTypeFault(change, problems)) typeFaults.add(formName);
+      }
+    }
+    if (change.op === "add-question" || change.op === "add-table") names.add(change.question.formName);
   }
   return { set: current, items, failed };
 }
@@ -447,7 +523,8 @@ export function recordSection(build: SpecBuild, sectionId: string, outcome: Sect
   const fail = (failure: SectionFailure) => withState({ sectionId, state: "failed", failure });
   if ("failure" in outcome) return fail(outcome.failure);
   const { operations, notBuilt } = outcome.reply;
-  if (operations.length === 0) return notBuilt === null ? fail({ kind: "empty-reply" }) : withState({ sectionId, state: "not-built", reason: notBuilt });
+  // A page with no question is not kept. The next section that builds adds the page.
+  if (buildsNothing(operations)) return notBuilt === null ? fail({ kind: "empty-reply" }) : withState({ sectionId, state: "not-built", reason: notBuilt });
   const applied = applyAll(build.set, operations, sectionId, itemsAfter(build, sectionId));
   if (applied.failed.length > 0) return fail({ kind: "not-applied", operations: applied.failed });
   const checks = checksOf(applied.set, options);

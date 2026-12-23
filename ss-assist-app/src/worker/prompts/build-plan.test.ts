@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { MAX_PAGE_TITLE_CHARS } from "../../domain/build/spec-index";
 import { PLAN_SCHEMA, planSchema } from "../../domain/build/spec-plan";
-import { BUILD_PLAN_OUTPUT_NAME, buildPlanFixedPart, buildPlanMessages, buildPlanRequest, readBuildPlanInput, MAX_PAGE_TITLES, MAX_PLAN_SECTIONS, MAX_PAGE_TITLE_CHARS, MAX_SECTION_TITLE_CHARS } from "./build-plan";
+import { BUILD_PLAN_OUTPUT_NAME, buildPlanFixedPart, buildPlanMessages, buildPlanRequest, readBuildPlanInput, MAX_PAGE_TITLES, MAX_PLAN_SECTIONS, MAX_SECTION_TITLE_CHARS } from "./build-plan";
 
 // The prompt of the plan call of a specification build (slice 11 Task 20). All values are synthetic.
 
