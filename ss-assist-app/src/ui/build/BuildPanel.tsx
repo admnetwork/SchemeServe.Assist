@@ -2,7 +2,12 @@ import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import { rowAccount, type ActurisSource, type FailedUnit, type QuestionUnit, type SheetAccount } from "../../domain/build/units";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
+import { BuildOutcome, BuildStatus, FailedRows } from "./BuildOutcome";
+import { countChoices } from "./choice-edits";
+import { ChoicesView } from "./ChoicesView";
+import { MultiPageStep } from "./MultiPageStep";
 import { partTree, readSourceBytes, repeatText, typeCounts, type PartNode, type SourceRead } from "./read-view";
+import { useActurisBuild } from "./useActurisBuild";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
 // with the Task 6 read and shows the product, the parts as a tree with their repeat limits, the questions and the
@@ -10,7 +15,8 @@ import { partTree, readSourceBytes, repeatText, typeCounts, type PartNode, type 
 // - The read makes no request. The Worker never receives the workbook.
 // - The read result stays in the React state of this panel only. It goes when the panel closes. Nothing is stored.
 // - A question shows its answer count, never its answers, so a long list stays one line.
-// - No write. The build of a scheme from the units comes in a later task.
+// - Below the read, the person changes the choices of the build (Task 25), and sees the result of each change at once.
+// - No write. Task 15 adds the scheme name, the view of the built set, and the import.
 // LoopWorkspace offers the panel with the rule of the import panel: no scheme open, dev, labs, and beta only.
 
 export const BUILD_TEXT = {
@@ -30,13 +36,14 @@ export const BUILD_TEXT = {
   noFailed: "None. Assist read every row.",
   notOnCover: "Not on the cover",
   noType: "No type",
-  later: "Assist cannot build a scheme from these units yet.",
+  later: "Assist cannot import the built scheme yet.",
+  stopped: "Assist has a fault: the build stopped. Change the last choice back, or load the workbook again.",
   firstOnly: "Assist read only the first file.",
   unreadable: "The browser could not read the file.",
   notRead: "Assist reads the workbook in this browser. It reads no environment.",
 } as const;
 
-type ReadState = { status: "empty" } | { status: "reading" } | { status: "read"; read: SourceRead; firstOnly: boolean };
+type ReadState = { status: "empty" } | { status: "reading" } | { status: "read"; read: SourceRead; readId: number; firstOnly: boolean };
 
 export function BuildPanel() {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -65,7 +72,7 @@ export function BuildPanel() {
     } catch {
       read = { ok: false, reason: BUILD_TEXT.unreadable };
     }
-    if (mine === token.current) setState({ status: "read", read, firstOnly });
+    if (mine === token.current) setState({ status: "read", read, readId: mine, firstOnly });
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
@@ -77,6 +84,8 @@ export function BuildPanel() {
   const read = state.status === "read" ? state.read : undefined;
   const refused = read && !read.ok ? read.reason : undefined;
   const source = read?.ok ? read.source : undefined;
+  const { choices, change, defaults, result, stopped } = useActurisBuild(source);
+  const changed = countChoices(choices);
   const stages: Stage[] = [
     {
       name: "Load",
@@ -84,7 +93,12 @@ export function BuildPanel() {
       done: source !== undefined,
       current: source === undefined,
     },
-    { name: "Act", status: "not built", done: false, current: source !== undefined },
+    {
+      name: "Act",
+      status: result === undefined ? "not built" : changed === 0 ? "built with the defaults" : `built with ${plural(changed, "change", "changes")}`,
+      done: result !== undefined,
+      current: source !== undefined,
+    },
     { name: "Apply", status: "nothing to apply", done: false, current: false },
   ];
   const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over", refused && "submission-drop__zone--refused"].filter(Boolean).join(" ");
@@ -100,6 +114,22 @@ export function BuildPanel() {
       {state.status === "reading" && <p className="compare__note">{BUILD_TEXT.reading}</p>}
       {state.status === "read" && state.firstOnly && <p className="compare__note">{BUILD_TEXT.firstOnly}</p>}
       {source && <ActurisReadView source={source} />}
+      {stopped && (
+        <p className="error" role="alert">
+          {BUILD_TEXT.stopped}
+        </p>
+      )}
+      {source && defaults && result && (
+        // A new workbook starts with closed lists and with no accepted suggestion.
+        <div key={state.status === "read" ? state.readId : 0} className="build-steps">
+          <BuildStatus result={result} />
+          <FailedRows source={source} defaults={defaults} choices={choices} onChange={change} />
+          <ChoicesView units={source.units} build={result.build} problems={result.problems} choices={choices} onChange={change} />
+          <MultiPageStep parts={result.build.parts} units={source.units} problems={result.problems} choices={choices} onChange={change} />
+          <BuildOutcome result={result} />
+          <p className="compare__note">{BUILD_TEXT.later}</p>
+        </div>
+      )}
       <div
         role="group"
         aria-label="Workbook drop"
@@ -228,7 +258,6 @@ export function ActurisReadView({ source }: { source: ActurisSource }) {
           <PartItem key={`${index}:${node.name}`} node={node} />
         ))}
       </ul>
-      <p className="compare__note">{BUILD_TEXT.later}</p>
     </section>
   );
 }

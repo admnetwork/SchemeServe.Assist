@@ -483,3 +483,146 @@
   max-height: 240px;
   overflow-y: auto;
 }
+
+/* The choices of an Acturis build, slice 11 Task 25. The rows use the classes of the mapping review. The status line stays
+   in view while the person scrolls through the choices. */
+.build-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.build-steps .compare__note {
+  margin: 0;
+}
+
+.build-steps th.export-table__number {
+  text-align: right;
+}
+
+.build-steps .export-table td:last-child {
+  min-width: 0;
+}
+
+.build-status {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+}
+
+.build-limits {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.build-limits__lead {
+  margin: 0 0 4px;
+}
+
+.build-open {
+  min-width: 0;
+}
+
+.build-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The question and its control are on one line when the width permits. All else takes a line of its own. */
+.build-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-soft);
+}
+
+.build-item > p,
+.build-item > form,
+.build-item > .build-open {
+  flex: 1 0 100%;
+}
+
+.build-item > .export-row,
+.build-item .mapping-row__picker {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.build-item__name {
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.build-terms {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.build-terms dt {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.build-terms dd {
+  margin: 0 0 6px;
+  color: var(--text);
+}
+
+.import-facts dd.build-mark {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--info-surface);
+  color: var(--info-text);
+  font-size: 11px;
+}
+
+.import-facts dd.build-mark--person {
+  background: var(--success-surface);
+  color: var(--success-text);
+}
+
+.build-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.build-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.build-field .field__label {
+  flex: 0 0 9rem;
+}
+
+.build-field select {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.build-input {
+  flex: 0 1 320px;
+  min-width: 0;
+  height: 30px;
+  font-size: 13px;
+}
+
+.build-input--number {
+  flex: 0 0 80px;
+}

@@ -5,7 +5,7 @@ import { buildNameIndex } from "../question-set/names";
 import type { PageTrigger, Question, QuestionPage, QuestionSet, Rule } from "../question-set/types";
 import { buildFromUnits, sizeOf, type ActurisBuild, type BuildInput } from "./acturis-build";
 import type { UnitRecord } from "./coverage";
-import { NameSet, takenNames } from "./names";
+import { NameSet, ROW_COUNTS, takenNames } from "./names";
 
 // The fixed pages of an Acturis build (slice 11 Task 13): the pages that the workbook does not hold. The build copies them
 // from the reference set. docs/acturis-conventions.md gives the rules, under "Fixed pages".
@@ -186,10 +186,6 @@ function staysHidden(page: QuestionPage, triggers: readonly PageTrigger[]): bool
   const never = (rule: Rule) => rule.testType === "EQUAL" && rule.testValueType === "String" && NEVER_SHOW.test(rule.testValue ?? "");
   return triggers.some((trigger) => trigger.action === "Show" && trigger.rules.some(never));
 }
-
-// The answers that Core makes for each multi-row question (SchemeServe.QuoteApi/Models/SchemeServeObjects/TableChild.cs:10-11).
-// They are not in the name index, so assignNames does not keep them free.
-const ROW_COUNTS = ["RowCount", "DeletedRowCount"];
 
 // The units whose built name is also a name of a copied page, each with the name.
 // With fixed.base as the base of the build, assignNames blocks each copied name, so one clash remains: a copied question

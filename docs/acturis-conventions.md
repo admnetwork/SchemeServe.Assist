@@ -65,6 +65,21 @@ When a default is in doubt, it accepts whatever Acturis sends and loses no data.
 
 The key question, the link text, and the system id are suggested values, as Nic decided on 2026-12-23. When the source gives one of them, the value of the source wins. An Acturis workbook gives none of them.
 
+The build panel shows the defaults, the reasons, and the choices. The reason and the limits of a default come from its record in `conventions.ts` (`reason` and `limits`). `src/domain/build/choices.ts` holds the default of each group. To change the default of the long lists, change `defaultOption` of the group `long-list`, its tests, and this page.
+
+The person can also set these things:
+
+- A question that is not built, with a reason.
+- A row that Assist cannot read, or cannot build. The person marks it as not built, with a reason. The coverage then counts each trigger of the row as not built.
+
+When the build cannot use a choice, it uses the suggestion or the default, and it reports the problem.
+
+- **System id.** It has 1 to 80 characters. Each one is a letter from A to Z, a digit, an underscore, or a parenthesis. It is not reserved, and no other name is equal to it without case. The same rules apply to each "<question>_<column>" name, each composite name, and the name of the row count. The names of the columns do not change with the system id.
+- **Key question.** It is a column of the MultiPage that can hold an answer. A CheckBox that is off and a column of a nested repeat cannot be the key. When a later choice removes the key, the build uses the suggestion again.
+- **Page split.** A MultiPage stays alone on its page. A shared page keeps the title of the section that it belongs to.
+
+Each choice that the build cannot use blocks the import, until the person changes it. A default that falls back to Text does not block, because the person chose nothing. The view shows both. Each failed row, and each failure that `runChecks` finds, also blocks the import.
+
 These parts are not choices, because they are SchemeServe limits or safety rules:
 
 - Each form name is unique, valid, and not reserved.

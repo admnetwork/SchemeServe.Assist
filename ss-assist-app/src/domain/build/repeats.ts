@@ -1,6 +1,6 @@
 import type { BuiltColumn } from "../change/apply";
 import { nestedRepeats, type PartRun, type PlacedUnits } from "./acturis-parts";
-import type { BuildChoices, ChoiceProblem } from "./choices";
+import type { BuildChoices, ChoiceProblem, ColumnRef } from "./choices";
 import type { AnswerType, QuestionUnit } from "./units";
 
 // The repeated parts of an Acturis build (slice 11 Task 11): each part that becomes a MultiPage, its nested repeats, the
@@ -59,12 +59,12 @@ export function resolveRepeats(parts: readonly RepeatedPart[], choices: BuildCho
   for (const [partId, count] of Object.entries(choices.repeats ?? {})) {
     const runs = byFirstUnit.get(partId) ?? [];
     if (runs.length === 0) {
-      problems.push({ kind: "unknown-part", partId, message: `A choice names the part ${partId}, which is not a repeated part that the build uses.` });
+      problems.push({ kind: "unknown-part", blocks: true, partId, message: `A choice names the part ${partId}, which is not a repeated part that the build uses.` });
     } else if (runs.length > 1) {
-      problems.push({ kind: "ambiguous-part", partId, message: `A choice names the part ${partId}, and more than one repeated part starts there. The limits of the workbook apply.` });
+      problems.push({ kind: "ambiguous-part", blocks: true, partId, message: `A choice names the part ${partId}, and more than one repeated part starts there. The limits of the workbook apply.` });
     } else if (!Number.isInteger(count) || count < 1 || count > limitOf(runs[0])) {
       const limit = limitOf(runs[0]);
-      problems.push({ kind: "number-not-allowed", partId, message: `The part ${partId} cannot have the number ${String(count)}. Use a whole number from 1 to ${limit}. The limit of the workbook applies.` });
+      problems.push({ kind: "number-not-allowed", blocks: true, partId, message: `The part "${nameOf(runs[0])}" cannot have the number ${String(count)}. Use a whole number from 1 to ${limit}. The limit of the workbook applies.` });
     } else counts.set(runs[0], count);
   }
   const ambiguous = new Set([...byFirstUnit.values()].filter((runs) => runs.length > 1).flat());
@@ -116,23 +116,38 @@ export function suggestKey<T>(columns: readonly T[], isAddress: (column: T) => b
   return columns.find(isAddress) ?? columns.find(canIdentify);
 }
 
-// A built column of a MultiPage, with the question that it came from. repeats is true in a nested repeat.
-export type KeyCandidate = { unit: QuestionUnit; column: BuiltColumn; repeats: boolean };
+// A built column of a MultiPage, with the question that it came from. answer and instance are as in BuiltItem.
+export type KeyCandidate = { unit: QuestionUnit; column: BuiltColumn; answer?: string; instance?: number };
 
 // The answer types that do not identify a row: the amounts and the numbers. A CheckBox of a Multiple Answers question
 // does not identify a row either.
 const NOT_KEY_TYPES: readonly (AnswerType | null)[] = ["Currency 0.dp", "Number 0.dp", "Percentage 2.dp", "Multiple Answers"];
 
-// Make one column of a MultiPage its key question, and give it back (multipage-key-question). It is the first Address,
+function isShown({ column }: KeyCandidate): boolean {
+  return column.showOnFirstPremiumQuote || column.showOnMtaQuote || column.showOnRenewalQuote;
+}
+
+// The columns that the person can choose as the key question. A column of a nested repeat occurs more than one time in a
+// row, and nobody can answer a column that is off. So neither can identify a row.
+export function keyOptions(candidates: readonly KeyCandidate[]): KeyCandidate[] {
+  return candidates.filter((item) => item.instance === undefined && isShown(item));
+}
+
+// The column that a choice names. fault is the reason that the build cannot use it.
+export function chosenKey(candidates: readonly KeyCandidate[], { unitId, answer, instance }: ColumnRef): { key: KeyCandidate } | { fault: "key-not-found" | "key-not-allowed" } {
+  const key = candidates.find((item) => item.unit.id === unitId && item.answer === answer && item.instance === instance);
+  if (key === undefined) return { fault: "key-not-found" };
+  return keyOptions([key]).length === 1 ? { key } : { fault: "key-not-allowed" };
+}
+
+// The key question that Assist suggests (multipage-key-question). It is the first Address,
 // then the first question that is not in NOT_KEY_TYPES. A question in a nested repeat is not used. When no question
 // qualifies, it is the first column. The answer type of the source decides, so the choice of a type does not move the
 // key. Undefined when the MultiPage has no column.
 //
 // Core marks the endorsements that are linked to the answer of the key question as deleted when the row is deleted
 // (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1401-1414). The read gives the key back (SER:762).
-export function markKeyColumn(candidates: readonly KeyCandidate[]): KeyCandidate | undefined {
-  const outside = candidates.filter((item) => !item.repeats);
-  const key = suggestKey(outside, ({ unit }) => unit.answerType === "Address", ({ unit }) => !NOT_KEY_TYPES.includes(unit.answerType)) ?? candidates[0];
-  if (key !== undefined) key.column.key = true;
-  return key;
+export function suggestedKey(candidates: readonly KeyCandidate[]): KeyCandidate | undefined {
+  const outside = candidates.filter((item) => item.instance === undefined);
+  return suggestKey(outside, ({ unit }) => unit.answerType === "Address", ({ unit }) => !NOT_KEY_TYPES.includes(unit.answerType)) ?? candidates[0];
 }

@@ -2,6 +2,7 @@ import { lookupRecord } from "../bundle/library";
 import type { BundleRecord } from "../bundle/types";
 import type { UnitRecord } from "./coverage";
 import { mustGet } from "./names";
+import { oncePer } from "./once-per-source";
 import { unitId, type QuestionUnit } from "./units";
 
 // The long lists of an Acturis build as lookups (slice 11 Task 12). docs/acturis-conventions.md gives the rules:
@@ -54,12 +55,12 @@ const REFUSED_CHARACTER = "]";
 // Why the answers cannot be a lookup without a change, or undefined. The build never cuts an answer.
 // An answer with "/" is not a fault here, but a quote refuses it. docs/acturis-conventions.md gives this limit under
 // power-list-lookup.
-export function lookupFault(answers: readonly string[]): string | undefined {
+export const lookupFault = oncePer((answers: readonly string[]): string | undefined => {
   if (answers.some((answer) => answer.length > LOOKUP_ANSWER_LIMIT)) return `An answer has more than ${LOOKUP_ANSWER_LIMIT} characters.`;
   if (!answers.every(fitsVarChar)) return "An answer has a character that a lookup of SchemeServe cannot hold.";
   if (answers.some((answer) => answer.includes(REFUSED_CHARACTER))) return `An answer has the character "${REFUSED_CHARACTER}". SchemeServe refuses a quote with that answer on a lookup.`;
   return undefined;
-}
+});
 
 // The first column is the primary key of the lookup table (DL/DAL/DataLookupData.cs:56-57, DB:513-528), and the match of
 // an answer ignores case (DL/Models/DataLookupOptions.cs:10). So two answers that differ only in case are one row.
@@ -67,12 +68,14 @@ export function keyOf(answer: string): string {
   return answer.toLowerCase();
 }
 
-// The rows of a lookup: the answers of the unit in sheet order, once each without case. The first one stays.
-function lookupRows(unit: QuestionUnit): string[] {
-  const rows = new Map<string, string>();
-  for (const answer of unit.answers) if (!rows.has(keyOf(answer))) rows.set(keyOf(answer), answer);
-  return [...rows.values()];
-}
+// The rows of a lookup: the answers of the unit in sheet order, once each without case. The first one stays. key is the
+// same for equal lists only.
+const lookupRows = oncePer((unit: QuestionUnit): { rows: string[]; key: string } => {
+  const byKey = new Map<string, string>();
+  for (const answer of unit.answers) if (!byKey.has(keyOf(answer))) byKey.set(keyOf(answer), answer);
+  const rows = [...byKey.values()];
+  return { rows, key: JSON.stringify(rows) };
+});
 
 // A list of the source. Equal lists have the same answers in the same order. The order counts, so that a lookup never
 // changes the order of another question.
@@ -85,8 +88,7 @@ export function longLists(units: readonly QuestionUnit[]): Map<string, LongList>
   const byUnit = new Map<string, LongList>();
   const names = new Set<string>();
   for (const unit of units) {
-    const rows = lookupRows(unit);
-    const key = JSON.stringify(rows);
+    const { rows, key } = lookupRows(unit);
     const list = lists.get(key) ?? { sourceId: SOURCE_ID_BASE + lists.size + 1, name: lookupName(unit, names), rows };
     lists.set(key, list);
     byUnit.set(unit.id, list);
@@ -136,7 +138,22 @@ export type LongListUnit = { unit: QuestionUnit; off: { state: "not-built" | "fa
 
 // The lookups that the units use, and a record for each answer row of the units. Give it each unit with a long list, in
 // sheet order. A list that no question uses gives no lookup.
-export function buildLookups(units: readonly LongListUnit[], lists: ReadonlyMap<string, LongList>): { lookups: BuiltLookup[]; answers: AnswerRecord[] } {
+// Most changes of the person do not touch a long list, so the last result for the same lists is used again. Then the
+// coverage can also use its last result for the same answers.
+export function buildLookups(units: readonly LongListUnit[], lists: ReadonlyMap<string, LongList>): BuiltLookups {
+  const state = JSON.stringify(units.map(({ unit, off }) => [unit.id, off]));
+  const last = lastLookups.get(lists);
+  if (last?.state === state) return last.built;
+  const built = makeLookups(units, lists);
+  lastLookups.set(lists, { state, built });
+  return built;
+}
+
+type BuiltLookups = { lookups: BuiltLookup[]; answers: AnswerRecord[] };
+
+const lastLookups = new WeakMap<ReadonlyMap<string, LongList>, { state: string; built: BuiltLookups }>();
+
+function makeLookups(units: readonly LongListUnit[], lists: ReadonlyMap<string, LongList>): BuiltLookups {
   const lookups = new Map<LongList, BuiltLookup>();
   const answers: AnswerRecord[] = [];
   for (const { unit, off } of units) {

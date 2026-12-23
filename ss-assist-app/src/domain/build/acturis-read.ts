@@ -326,6 +326,7 @@ function failedQuestion(row: ParsedRow, answers: ParsedRow[], code: FailedCode):
     part: row.part.trim(),
     question: row.question.trim(),
     partPath: knownPath(row),
+    triggers: distinct(answers.map((answer) => answer.follows)),
   };
 }
 
@@ -346,6 +347,7 @@ function orphanAnswers(rows: ParsedRow[]): FailedUnit {
     part: first.part.trim(),
     question: first.question.trim(),
     partPath: knownPath(first),
+    triggers: distinct(rows.map((row) => row.follows)),
   };
 }
 

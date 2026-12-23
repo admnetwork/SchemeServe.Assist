@@ -1,11 +1,10 @@
 import type { ActurisBuild } from "./acturis-build";
-import { ANSWERS_SHEET } from "./acturis-read";
-import { isLongList } from "./choices";
+import { NO_CHOICES, isLongList, resolveRefusedRows, type BuildChoices } from "./choices";
 import { countParts, coverageOf, type Coverage, type CoverageError, type CoverageErrorKind, type PartCount, type UnitRecord } from "./coverage";
 import { ANSWER_REASONS, keyOf, lookupAnswers, type AnswerRecord } from "./lookups";
-import { triggerCoverage, triggerIds } from "./triggers";
-import { placeOf, rowAccount, unitId, type ActurisSource, type QuestionUnit, type UnitSheet } from "./units";
-import { RISK_CAPTURE_SHEET } from "./xlsx";
+import { lastOf, oncePer } from "./once-per-source";
+import { triggerCoverage, triggerIds, triggerRecords } from "./triggers";
+import { SHEET_NAMES, placeOf, rowAccount, unitId, type ActurisSource, type FailedUnit, type QuestionUnit, type UnitSheet } from "./units";
 
 // The coverage of a whole Acturis build (slice 11 Task 14): the questions, the answer rows of the long lists, and the
 // triggers, each with its own counts. The build view (Task 15) and the choices view (Task 25) show it.
@@ -14,8 +13,8 @@ import { RISK_CAPTURE_SHEET } from "./xlsx";
 // total of each kind does not depend on the choices. A record that says "built" counts only when the set and the lookups
 // of the build hold the unit.
 //
-// A row that the reader refused is a failed unit of the questions. The read gives no triggers for such a row, so only the
-// failed unit shows that triggers can be missing. It blocks the import.
+// A row that the reader refused is a failed unit of the questions, and it blocks the import. The person can mark it as not
+// built with a reason (BuildChoices.refusedRows). Its triggers count as not built in both cases, as each other trigger does.
 
 export type CoverageKind = "question" | "answer" | "trigger";
 
@@ -70,20 +69,27 @@ export const COVERAGE_FAULTS = {
 
 type Build = Pick<ActurisBuild, "set" | "items" | "records" | "answers" | "lookups" | "triggers">;
 
-// Give it the source that made the build.
-export function acturisCoverage(source: ActurisSource, build: Build): ActurisCoverage {
-  const units = sourceUnits(source);
-  const ofKind = (kind: CoverageKind) => units.filter((unit) => unit.kind === kind);
-  const [questionUnits, answerUnits, triggerUnits] = [ofKind("question"), ofKind("answer"), ofKind("trigger")];
+// Give it the source and the choices that made the build.
+export function acturisCoverage(source: ActurisSource, build: Build, choices: BuildChoices = NO_CHOICES): ActurisCoverage {
+  const facts = sourceFacts(source);
+  const { units, ofKind, account } = facts;
+  const { question: questionUnits, answer: answerUnits, trigger: triggerUnits } = ofKind;
   const controls = controlsByUnit(build);
 
   // The refused rows come first, because coverageOf keeps the first record of a unit.
-  const refused = source.failed.map(({ id, reason }): UnitRecord => ({ unitId: id, state: "failed", reason }));
+  const refused = resolveRefusedRows(source.failed, choices).records;
   const built = build.records.map((record) => (record.state === "built" && !controls.has(record.unitId) ? failed(record.unitId, COVERAGE_FAULTS.notInSet) : record));
   const questions = withParts(coverageOf(idsOf(questionUnits), [...refused, ...built]), questionUnits);
   const failedQuestions = new Set(questions.units.filter((record) => record.state === "failed").map((record) => record.unitId));
-  const answers = withParts(coverageOf(idsOf(answerUnits), checkedAnswers(answerUnits, build, controls, failedQuestions)), answerUnits);
-  const triggers = withParts(triggerCoverage(source.units, build.triggers), triggerUnits);
+  // The answer rows and the triggers are thousands, and most changes of the person do not touch them. So the last result
+  // is used again when each input is the same.
+  const answerState = [...new Set(answerUnits.map((unit) => unit.questionId))].map((id) => [id, controls.get(id), failedQuestions.has(id)]);
+  const answers = facts.answers([build.answers, build.lookups, JSON.stringify(answerState)], () =>
+    withParts(coverageOf(idsOf(answerUnits), checkedAnswers(answerUnits, build, controls, failedQuestions)), answerUnits),
+  );
+  const triggers = facts.triggers([build.triggers], () =>
+    withParts(triggerCoverage([...source.units, ...source.failed], [...build.triggers, ...triggerRecords(source.failed)]), triggerUnits),
+  );
 
   const openRecords = { question: openById(questions), answer: openById(answers), trigger: openById(triggers) };
   const open = units.flatMap((unit): OpenUnit[] => {
@@ -93,13 +99,20 @@ export function acturisCoverage(source: ActurisSource, build: Build): ActurisCov
   const reasons = [
     ...failedReasons(open),
     // The account proves that the units hold each row of the sheets. coverageOf proves that each unit has a state.
-    ...rowAccount(source).problems,
+    ...account.problems,
     ...errorReasons("question", questions.errors),
     ...errorReasons("answer", answers.errors),
     ...errorReasons("trigger", triggers.errors),
   ];
   return { questions, answers, triggers, open, openGroups: groupsOf(open), importBlock: { blocked: reasons.length > 0, reasons } };
 }
+
+// The parts of the coverage that no choice changes.
+const sourceFacts = oncePer((source: ActurisSource) => {
+  const units = sourceUnits(source);
+  const ofKind = (kind: CoverageKind) => units.filter((unit) => unit.kind === kind);
+  return { units, ofKind: { question: ofKind("question"), answer: ofKind("answer"), trigger: ofKind("trigger") }, account: rowAccount(source), answers: lastOf<KindCoverage>(), triggers: lastOf<KindCoverage>() };
+});
 
 function idsOf(units: readonly SourceUnit[]): string[] {
   return units.map((unit) => unit.unitId);
@@ -166,18 +179,20 @@ function openById(coverage: Coverage): Map<string, UnitRecord> {
 
 function groupsOf(open: readonly OpenUnit[]): OpenGroup[] {
   const groups = new Map<string, OpenGroup>();
+  // The rows of one question follow each other, so most rows are in the group of the row before and need no text key.
+  let last: OpenGroup | undefined;
   for (const { unitId: _, text: __, ...unit } of open) {
-    const key = JSON.stringify([unit.kind, unit.questionId, unit.state, unit.reason]);
-    const group = groups.get(key);
-    if (group === undefined) groups.set(key, { ...unit, count: 1 });
-    else group.count += 1;
+    if (last === undefined || last.questionId !== unit.questionId || last.kind !== unit.kind || last.state !== unit.state || last.reason !== unit.reason) {
+      const key = JSON.stringify([unit.kind, unit.questionId, unit.state, unit.reason]);
+      last = groups.get(key) ?? { ...unit, count: 0 };
+      groups.set(key, last);
+    }
+    last.count += 1;
   }
   return [...groups.values()];
 }
 
 const KINDS: readonly CoverageKind[] = ["question", "answer", "trigger"];
-
-const SHEET_NAMES: Readonly<Record<UnitSheet, string>> = { "risk-capture": RISK_CAPTURE_SHEET, "with-answers": ANSWERS_SHEET };
 
 type Place = { sheet: UnitSheet; row: number };
 type Noun = readonly [one: string, more: string];
@@ -236,9 +251,11 @@ function errorReasons(kind: CoverageKind, errors: readonly CoverageError[]): str
 // Every unit of the source, in the order of the source.
 function sourceUnits(source: ActurisSource): SourceUnit[] {
   const read = source.units.map((unit) => ({ sheet: "risk-capture" as const, row: unit.row, units: unitsOf(unit) }));
-  const refused = source.failed.map(({ id, sheet, questionRow, answerRows, partPath, part, question }) => {
+  const refused = source.failed.map((unit) => {
+    const { id, sheet, questionRow, answerRows, partPath, part, question } = unit;
     const row = questionRow ?? answerRows[0];
-    return { sheet, row, units: [{ kind: "question", unitId: id, questionId: id, sheet, row, partPath, part, question } satisfies SourceUnit] };
+    const own = { questionId: id, sheet, row, partPath, part, question };
+    return { sheet, row, units: [{ kind: "question" as const, unitId: id, ...own }, ...triggerUnits(unit, own)] };
   });
   const sheetOrder = (sheet: UnitSheet) => (sheet === "risk-capture" ? 0 : 1);
   return [...read, ...refused].sort((a, b) => sheetOrder(a.sheet) - sheetOrder(b.sheet) || a.row - b.row).flatMap((item) => item.units);
@@ -252,6 +269,10 @@ function unitsOf(unit: QuestionUnit): SourceUnit[] {
   return [
     { kind: "question", unitId: unit.id, ...own },
     ...answerRows.map(({ row, answer }): SourceUnit => ({ kind: "answer", unitId: unitId("with-answers", row), sheet: "with-answers", row, ...place, text: answer.trim() })),
-    ...triggerIds(unit).map((id, index): SourceUnit => ({ kind: "trigger", unitId: id, ...own, text: unit.triggers[index] })),
+    ...triggerUnits(unit, own),
   ];
+}
+
+function triggerUnits(unit: QuestionUnit | FailedUnit, place: Omit<UnitPlace, "kind">): SourceUnit[] {
+  return triggerIds(unit).map((id, index) => ({ kind: "trigger", unitId: id, ...place, text: unit.triggers[index] }));
 }

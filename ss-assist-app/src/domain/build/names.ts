@@ -17,6 +17,13 @@ import type { QuestionSet } from "../question-set/types";
 export class NameSet {
   private readonly names = new Set<string>();
 
+  // A copy that does not have the names.
+  without(names: Iterable<string>): NameSet {
+    const copy = new NameSet(this.names);
+    for (const name of names) copy.names.delete(name.toLowerCase());
+    return copy;
+  }
+
   constructor(names: Iterable<string> = []) {
     for (const name of names) this.add(name);
   }
@@ -169,4 +176,67 @@ export function assignNames(requests: readonly NameRequest[], used: NameSet): Ma
   }
   // The order of the requests, not the order of the claims.
   return new Map(requests.map(({ key }) => [key, mustGet(names, key)]));
+}
+
+// The answers that Core makes for each multi-row question (SchemeServe.QuoteApi/Models/SchemeServeObjects/TableChild.cs:10-11).
+// They are not in the name index, so assignNames does not keep them free.
+export const ROW_COUNTS = ["RowCount", "DeletedRowCount"];
+
+// The rule and the limit of the Mono editor for a system id
+// (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/validations/question/index.ts:359-368).
+const SYSTEM_ID = /^[A-Za-z0-9()_]+$/;
+export const SYSTEM_ID_LIMIT = 80;
+
+// The system id that the person gives to a MultiPage. columns holds each column of the MultiPage, with its instances of
+// the workbook. suggested is the system id that assignNames gave.
+export type SystemIdRequest = { key: string; systemId: string; suggested: string; columns: readonly Pick<NameRequest, "key" | "controlTypes" | "instances">[] };
+
+// Each name that the columns get from the system id of their MultiPage: "<question>_<column>" and its composite names.
+function namesFrom(systemId: string, columns: SystemIdRequest["columns"], names: ReadonlyMap<string, string>): string[] {
+  return columns.flatMap(({ key, controlTypes, instances }) => {
+    const base = mustGet(names, key);
+    const own = instances === undefined ? [base] : Array.from({ length: instances }, (_, index) => instanceName(base, index + 1));
+    const suffixes = controlTypes.flatMap(compositeSuffixes);
+    return own.flatMap((item) => [`${systemId}_${item}`, ...suffixes.map((suffix) => `${systemId}_${item}_${suffix}`)]);
+  });
+}
+
+function systemIdFault(systemId: string, names: readonly string[], used: NameSet): string | undefined {
+  if (systemId === "") return "A system id cannot be empty.";
+  if (!SYSTEM_ID.test(systemId)) return "A system id can have only letters, digits, underscores, and parentheses.";
+  if (systemId.length > SYSTEM_ID_LIMIT) return `A system id can have up to ${SYSTEM_ID_LIMIT} characters.`;
+  const all = [systemId, ...ROW_COUNTS.map((suffix) => `${systemId}_${suffix}`), ...names];
+  const reserved = all.find((name) => RESERVED.has(name));
+  if (reserved !== undefined) return `SchemeServe keeps the name "${reserved}" for its own use.`;
+  const taken = all.find((name) => used.has(name));
+  return taken === undefined ? undefined : `The scheme already has the name "${taken}".`;
+}
+
+// The system ids that the build can use, and the fault of each other one, by key. used holds the names of assignNames. This
+// function does not change it. No other question changes its name.
+// A MultiPage gives up its suggested names only when the build accepts its new system id. Then a system id that needs one of
+// these names gets a second check. When two parts ask for the same system id, the first one gets it.
+export function acceptSystemIds(requests: readonly SystemIdRequest[], names: ReadonlyMap<string, string>, used: NameSet): { accepted: Map<string, string>; faults: Map<string, string> } {
+  const accepted = new Map<string, string>();
+  const faults = new Map<string, string>();
+  let free = used;
+  let open = requests;
+  for (let before = Infinity; open.length > 0 && open.length < before; ) {
+    before = open.length;
+    open = open.filter(({ key, systemId, suggested, columns }) => {
+      const others = free.without([suggested, ...namesFrom(suggested, columns, names)]);
+      const own = namesFrom(systemId, columns, names);
+      const fault = systemIdFault(systemId, own, others);
+      if (fault !== undefined) {
+        faults.set(key, fault);
+        return true;
+      }
+      faults.delete(key);
+      accepted.set(key, systemId);
+      for (const name of [systemId, ...own]) others.add(name);
+      free = others;
+      return false;
+    });
+  }
+  return { accepted, faults };
 }

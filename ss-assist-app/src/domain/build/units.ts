@@ -8,6 +8,8 @@
 // "Risk capture with answers" sheet.
 export type UnitSheet = "risk-capture" | "with-answers";
 
+export const SHEET_NAMES: Readonly<Record<UnitSheet, string>> = { "risk-capture": "Risk capture", "with-answers": "Risk capture with answers" };
+
 // The stable id of a unit: the sheet and the row number of its first row, such as "risk-capture:12".
 export function unitId(sheet: UnitSheet, row: number): string {
   return `${sheet}:${row}`;
@@ -103,6 +105,9 @@ export type FailedUnit = {
   // The names of the parts from the top part to the part of the row, as in QuestionUnit. Empty when the read does not know
   // the place of the part: no-part, part-indent, part-depth, and answer rows with such a fault.
   partPath: string[];
+  // The distinct FOLLOWS triggers of the answer rows, as in QuestionUnit. The coverage counts them, so they are not lost
+  // when the person marks the row as not built.
+  triggers: string[];
 };
 
 // A row with no text in any cell.
@@ -133,8 +138,8 @@ export type RowAccount = {
 // The check that every row of both sheets is in a unit, a failed unit, or the list of blank rows, and in one only.
 export function rowAccount(source: ActurisSource): RowAccount {
   const problems: string[] = [];
-  const question = tally("Risk capture", source.counts.questionRows, problems);
-  const answer = tally("Risk capture with answers", source.counts.answerRows, problems);
+  const question = tally(SHEET_NAMES["risk-capture"], source.counts.questionRows, problems);
+  const answer = tally(SHEET_NAMES["with-answers"], source.counts.answerRows, problems);
 
   for (const unit of source.units) {
     question.add("units", unit.row);

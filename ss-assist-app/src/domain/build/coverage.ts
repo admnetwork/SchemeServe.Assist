@@ -111,11 +111,17 @@ export type PartCount = { path: string[]; total: number; counts: Record<UnitStat
 // The counts of each part, in the order of first use. Two units with the same path are in the same part.
 export function countParts<Unit extends { state: UnitState }>(units: readonly Unit[], pathOf: (unit: Unit) => readonly string[]): PartCount[] {
   const parts = new Map<string, PartCount>();
+  // The units of one question give the same array, so most units need no text key.
+  const byArray = new Map<readonly string[], PartCount>();
   for (const unit of units) {
     const path = pathOf(unit);
-    const key = JSON.stringify(path);
-    const part = parts.get(key) ?? { path: [...path], total: 0, counts: noCounts() };
-    parts.set(key, part);
+    let part = byArray.get(path);
+    if (part === undefined) {
+      const key = JSON.stringify(path);
+      part = parts.get(key) ?? { path: [...path], total: 0, counts: noCounts() };
+      parts.set(key, part);
+      byArray.set(path, part);
+    }
     part.total += 1;
     part.counts[unit.state] += 1;
   }

@@ -2,11 +2,13 @@ import { newColumn, newPage, newQuestion, newTable } from "../change/apply";
 import type { ControlType } from "../question-set/control-types";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { nestedRepeats, placeUnits, type PartRun, type PlacedUnits, type Placement } from "./acturis-parts";
-import { isLongList, resolveChoices, singleQuestionTypes, type BuildChoices, type ChoiceOption, type ChoiceProblem, type ResolvedChoice } from "./choices";
+import { isLongList, resolveChoices, singleQuestionTypes, type BuildChoices, type ChoiceOption, type ChoiceProblem, type ColumnRef, type ResolvedChoice } from "./choices";
 import type { UnitRecord } from "./coverage";
 import { ANSWER_REASONS, buildLookups, longLists, lookupFault, type AnswerRecord, type BuiltLookup, type LongList, type LongListUnit } from "./lookups";
-import { answerWords, assignNames, instanceName, multiPageWords, mustGet, questionWords, takenNames, type NameRequest } from "./names";
-import { columnTexts, limitOf, linkTextOf, markKeyColumn, nameOf, repeatedParts, resolveRepeats, type KeyCandidate, type RepeatedPart } from "./repeats";
+import { acceptSystemIds, answerWords, assignNames, instanceName, multiPageWords, mustGet, questionWords, takenNames, type NameRequest } from "./names";
+import { oncePer } from "./once-per-source";
+import { resolvePageSplit, sectionId } from "./page-split";
+import { chosenKey, columnTexts, keyOptions, limitOf, linkTextOf, nameOf, repeatedParts, resolveRepeats, suggestedKey, type KeyCandidate, type RepeatedPart } from "./repeats";
 import { triggerRecords, type TriggerRecord } from "./triggers";
 import type { AnswerType, QuestionUnit } from "./units";
 
@@ -56,11 +58,30 @@ export type BuiltItem = {
 // A section of the workbook and its page. The page is in the set only when the section has a built question. The page
 // id does not change when the page is not in the set. A repeated part below the section has a page of its own, which
 // BuiltPart records. Its units are also units of the section.
-export type BuiltSection = { pageId: string; title: string; path: string[]; unitIds: string[]; built: boolean };
+export type BuiltSection = {
+  // The page of the questions of the section. Another section can have the same page (page-split.ts).
+  pageId: string;
+  title: string;
+  path: string[];
+  unitIds: string[];
+  // True when the set has a question of the section, or its MultiPage when the section is a repeated part.
+  built: boolean;
+  // The key of the section in BuildChoices.pages.
+  firstUnitId: string;
+  // The title of its own page, also when it uses the page of another section.
+  name: string;
+  // The firstUnitId of the section whose page it uses. Null when it has its own page.
+  onPageOf: string | null;
+  // False for a section with no question outside a MultiPage. It cannot share a page.
+  canShare: boolean;
+};
 
 // A value that the source does not give. Assist suggests it, and the person can change it in the choices view (Task 25).
-// A value from a source wins over a suggestion, but an Acturis workbook gives none of these values.
-export type Suggested<T> = { value: T; from: "suggestion" };
+// A value from a source wins over a suggestion, but an Acturis workbook gives none of these values. from tells who gave
+// value. suggestion is always the value of Assist.
+export type Setting<T> = { value: T; from: "suggestion" | "person"; suggestion: T };
+
+export type KeyQuestion = ColumnRef & { formName: string; text: string };
 
 // A repeated part of the workbook and its MultiPage. The MultiPage and its page are in the set only when it has a
 // column. firstUnitId is the key of the part in BuildChoices.repeats.
@@ -70,10 +91,12 @@ export type BuiltPart = {
   pageId: string;
   title: string;
   // The form name of the MultiPage, and the text of the link that adds a row.
-  systemId: Suggested<string>;
-  linkText: Suggested<string>;
+  systemId: Setting<string>;
+  linkText: Setting<string>;
   // The column that identifies a row. Null when the part has no column.
-  keyQuestion: Suggested<{ unitId: string; formName: string; text: string }> | null;
+  keyQuestion: Setting<KeyQuestion> | null;
+  // The columns that the person can choose as the key question. The suggestion can be outside this list.
+  keyOptions: KeyQuestion[];
   built: boolean;
   // True when another repeated part has the same firstUnitId. A choice then cannot name this part, and the limits of the
   // workbook apply.
@@ -109,6 +132,8 @@ export type ActurisBuild = {
   size: SetSize;
   // One record for each different trigger of a unit.
   triggers: TriggerRecord[];
+  // The choice that applies to each unit, by unit id.
+  resolved: ReadonlyMap<string, ResolvedChoice>;
   // The choices that the build could not use. The set is complete without them, so show each one to the person.
   problems: ChoiceProblem[];
 };
@@ -130,19 +155,26 @@ function fixedOption(unit: QuestionUnit): ChoiceOption {
   return { id: "fixed", label: controlType, controlType };
 }
 
+// The names and the ids of the lists do not depend on a choice.
+const listsOf = oncePer((units: readonly QuestionUnit[]) => longLists(units.filter(isLongList)));
+
 export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBuild {
   const placed = placeUnits(units);
   const resolved = resolveChoices(units, choices);
   const repeated = repeatedParts(units, placed);
   const { counts, ambiguous, problems } = resolveRepeats(repeated, choices);
-  const { names, partNames } = buildNames(units, placed.byUnit, repeated, base);
+  const { names, suggestedIds, systemIds, problems: idProblems } = buildNames(units, placed.byUnit, repeated, base, choices);
   const pages = planPages(units, placed, repeated, base);
+  const sectionNames = pages.sections.map((page) => page.title);
+  const split = resolvePageSplit(placed.sections, pages.canShare, sectionNames, choices);
+  const sectionPages = split.pageOf.map((index) => pages.sections[index]);
+  const partProblems = [...idProblems, ...unknownMultiPages(repeated, choices)];
 
   const questions: Question[][] = placed.sections.map(() => []);
-  const tables = new Map(repeated.map((part) => [part.run, { ...mustGet(pages.parts, part.run), formName: mustGet(partNames, part.run), textOf: columnTexts(part), blocks: [] as ColumnBlock[], candidates: [] as KeyCandidate[] }]));
+  const tables = new Map(repeated.map((part) => [part.run, { ...mustGet(pages.parts, part.run), formName: systemIds.get(part.run) ?? mustGet(suggestedIds, part.run), textOf: columnTexts(part), blocks: [] as ColumnBlock[], candidates: [] as KeyCandidate[] }]));
   const records: UnitRecord[] = [];
   const items: BuiltItem[] = [];
-  const lists = longLists(units.filter(isLongList));
+  const lists = listsOf(units);
   const longListUnits: LongListUnit[] = [];
   const noLookup = new Set(resolved.problems.filter((problem) => problem.kind === "lookup-not-possible").map((problem) => problem.unitId));
   for (const unit of units) {
@@ -158,7 +190,7 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
       continue;
     }
     if (place.repeated === null) {
-      const { pageId } = pages.sections[place.section];
+      const { pageId } = sectionPages[place.section];
       for (const { key, text, answer, ...control } of unitControls(unit, choice, list)) {
         const formName = mustGet(names, key);
         questions[place.section].push(newQuestion({ formName, text, ...fieldsOf(control) }));
@@ -175,7 +207,7 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
           const formName = nested === null ? base : instanceName(base, instance);
           const column = newColumn({ formName, text: table.textOf(unit, text, nested, instance), ...fieldsOf(control) });
           (block.byInstance[instance - 1] ??= []).push(column);
-          table.candidates.push({ unit, column, repeats: nested !== null });
+          table.candidates.push({ unit, column, ...(answer === undefined ? {} : { answer }), ...(nested === null ? {} : { instance }) });
           items.push({
             pageId: table.pageId,
             formName,
@@ -190,22 +222,25 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
     records.push({ unitId: unit.id, state: "built" });
   }
 
-  const pageQuestions = new Map<string, Question[]>(pages.sections.map(({ pageId }, index) => [pageId, questions[index]]));
+  // The questions of a shared page are in the order of the source.
+  const pageQuestions = new Map<string, Question[]>();
+  sectionPages.forEach(({ pageId }, index) => pageQuestions.set(pageId, [...(pageQuestions.get(pageId) ?? []), ...questions[index]]));
   const parts = repeated.map(({ run, units: own, nested }): BuiltPart => {
     const { pageId, title, formName, blocks, candidates } = mustGet(tables, run);
     const columns = blocks.flatMap((block) => block.byInstance.flat());
     const rowLimit = mustGet(counts, run);
-    const linkText = linkTextOf(run);
-    const key = markKeyColumn(candidates);
-    if (columns.length > 0) pageQuestions.set(pageId, [newTable({ formName, controlType: "MultiPage", text: title, required: false, linkText, rowLimit, columns })]);
+    const { linkText, keyQuestion, problems: found } = multiPageSettings(run, candidates, title, choices);
+    partProblems.push(...found);
+    if (columns.length > 0) pageQuestions.set(pageId, [newTable({ formName, controlType: "MultiPage", text: title, required: false, linkText: linkText.value, rowLimit, columns })]);
     return {
       firstUnitId: run.firstUnitId,
       path: run.path,
       pageId,
       title,
-      systemId: { value: formName, from: "suggestion" },
-      linkText: { value: linkText, from: "suggestion" },
-      keyQuestion: key === undefined ? null : { value: { unitId: key.unit.id, formName: key.column.formName, text: key.column.text }, from: "suggestion" },
+      systemId: { value: formName, from: systemIds.has(run) ? "person" : "suggestion", suggestion: mustGet(suggestedIds, run) },
+      linkText,
+      keyQuestion,
+      keyOptions: keyOptions(candidates).map(keyQuestionOf),
       built: columns.length > 0,
       ambiguous: ambiguous.has(run),
       limit: limitOf(run),
@@ -227,13 +262,57 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
     set,
     records,
     items,
-    sections: placed.sections.map(({ path, unitIds }, index): BuiltSection => ({ ...pages.sections[index], path, unitIds, built: isBuilt(pages.sections[index].pageId) })),
+    sections: placed.sections.map((section, index): BuiltSection => ({
+      ...sectionPages[index],
+      path: section.path,
+      unitIds: section.unitIds,
+      built: questions[index].length > 0 || (!pages.canShare[index] && isBuilt(pages.sections[index].pageId)),
+      firstUnitId: sectionId(section),
+      name: sectionNames[index],
+      onPageOf: split.pageOf[index] === index ? null : sectionId(placed.sections[split.pageOf[index]]),
+      canShare: pages.canShare[index],
+    })),
     parts,
     ...buildLookups(longListUnits, lists),
     size: sizeOf(set),
     triggers: triggerRecords(units),
-    problems: [...resolved.problems, ...problems],
+    resolved: resolved.byUnit,
+    problems: [...resolved.problems, ...problems, ...partProblems, ...split.problems],
   };
+}
+
+function keyQuestionOf({ unit, column, answer, instance }: KeyCandidate): KeyQuestion {
+  return { unitId: unit.id, formName: column.formName, text: column.text, ...(answer === undefined ? {} : { answer }), ...(instance === undefined ? {} : { instance }) };
+}
+
+// The link text and the key question of a MultiPage, and the choices for them that the build cannot use. It marks one
+// column as the key. A MultiPage with no column has no key question, so a choice for it waits and is no problem.
+function multiPageSettings(run: PartRun, candidates: readonly KeyCandidate[], title: string, { multiPages = {} }: BuildChoices) {
+  const own = Object.hasOwn(multiPages, run.firstUnitId) ? multiPages[run.firstUnitId] : {};
+  const problems: ChoiceProblem[] = [];
+  const suggestion = linkTextOf(run);
+  let linkText: Setting<string> = { value: suggestion, from: "suggestion", suggestion };
+  const text = own.linkText?.trim();
+  if (text === "") problems.push({ kind: "link-text-not-allowed", blocks: true, partId: run.firstUnitId, message: `The link text of the MultiPage "${title}" is empty. SchemeServe needs one. The build uses the suggestion "${suggestion}".` });
+  else if (text !== undefined) linkText = { value: text, from: "person", suggestion };
+
+  const suggested = suggestedKey(candidates);
+  if (suggested === undefined) return { linkText, keyQuestion: null, problems };
+  const chosen = own.keyQuestion === undefined ? undefined : chosenKey(candidates, own.keyQuestion);
+  if (chosen !== undefined && "fault" in chosen) {
+    const why = chosen.fault === "key-not-found" ? "The MultiPage does not have that column now" : "That column is off, or it occurs more than one time in a row";
+    problems.push({ kind: chosen.fault, blocks: true, partId: run.firstUnitId, message: `The build cannot use the key question that you chose for the MultiPage "${title}". ${why}. The build uses the suggestion "${suggested.column.text}".` });
+  }
+  const given = chosen !== undefined && "key" in chosen ? chosen.key : undefined;
+  const key = given ?? suggested;
+  key.column.key = true;
+  const keyQuestion: Setting<KeyQuestion> = { value: keyQuestionOf(key), from: given === undefined ? "suggestion" : "person", suggestion: keyQuestionOf(suggested) };
+  return { linkText, keyQuestion, problems };
+}
+
+function unknownMultiPages(repeated: readonly RepeatedPart[], { multiPages = {} }: BuildChoices): ChoiceProblem[] {
+  const known = new Set(repeated.map((part) => part.run.firstUnitId));
+  return Object.keys(multiPages).flatMap((partId) => (known.has(partId) ? [] : [{ kind: "unknown-part" as const, blocks: true, partId, message: `A choice names the MultiPage ${partId}, which is not in the source.` }]));
 }
 
 export function sizeOf(set: QuestionSet): SetSize {
@@ -310,16 +389,20 @@ function answerKey(unit: QuestionUnit, index: number): string {
 type BuildNames = {
   // The key is the unit id or the answer key. For a column of a nested repeat, the name is the base of instanceName.
   names: Map<string, string>;
-  partNames: Map<PartRun, string>;
+  // The system id of each MultiPage: the suggestion, and the one that the person gave when the build can use it.
+  suggestedIds: Map<PartRun, string>;
+  systemIds: Map<PartRun, string>;
+  problems: ChoiceProblem[];
 };
 
 // A name for each question, each MultiPage, each column, and each answer of a Multiple Answers question. A question gets
 // its name even when it is not built, or when its option does not use the name. A column gets the names of all the
-// instances of the workbook. So the names do not depend on the choices.
+// instances of the workbook. So the names do not depend on the choices. One choice comes after that: the system id that
+// the person gives to a MultiPage. It changes the name of that MultiPage only.
 //
 // The questions outside a repeated part get their names first, then their answers, the MultiPages, the columns, and the
 // answers of the columns. So a column never takes the name of a question.
-function buildNames(units: readonly QuestionUnit[], places: ReadonlyMap<string, Placement>, repeated: readonly RepeatedPart[], base: QuestionSet): BuildNames {
+function buildNames(units: readonly QuestionUnit[], places: ReadonlyMap<string, Placement>, repeated: readonly RepeatedPart[], base: QuestionSet, { multiPages = {} }: BuildChoices): BuildNames {
   const used = takenNames(base);
   const outside = nameRequests(units.filter((unit) => places.get(unit.id)?.repeated === null), places);
   const names = new Map([...assignNames(outside.forUnits, used), ...assignNames(outside.forAnswers, used)]);
@@ -328,11 +411,26 @@ function buildNames(units: readonly QuestionUnit[], places: ReadonlyMap<string, 
     repeated.map(({ run }, index) => ({ key: String(index), words: (limit) => multiPageWords(nameOf(run), limit), controlTypes: ["MultiPage"] })),
     used,
   );
-  const partNames = new Map(repeated.map(({ run }, index) => [run, mustGet(tableNames, String(index))]));
+  const suggestedIds = new Map(repeated.map(({ run }, index) => [run, mustGet(tableNames, String(index))]));
 
-  const inside = nameRequests(units.filter((unit) => (places.get(unit.id)?.repeated ?? null) !== null), places, partNames);
+  const inside = nameRequests(units.filter((unit) => (places.get(unit.id)?.repeated ?? null) !== null), places, suggestedIds);
   for (const requests of [inside.forUnits, inside.forAnswers]) for (const [key, name] of assignNames(requests, used)) names.set(key, name);
-  return { names, partNames };
+
+  const columns = [...inside.forUnits, ...inside.forAnswers];
+  const requests = repeated.flatMap(({ run }) => {
+    const systemId = Object.hasOwn(multiPages, run.firstUnitId) ? multiPages[run.firstUnitId].systemId?.trim() : undefined;
+    const suggested = mustGet(suggestedIds, run);
+    return systemId === undefined ? [] : [{ key: run.firstUnitId, systemId, suggested, columns: columns.filter((column) => column.within === suggested) }];
+  });
+  const { accepted, faults } = acceptSystemIds(requests, names, used);
+  return {
+    names,
+    suggestedIds,
+    systemIds: new Map(repeated.flatMap(({ run }) => (accepted.has(run.firstUnitId) ? [[run, mustGet(accepted, run.firstUnitId)] as const] : []))),
+    problems: requests.flatMap(({ key, systemId, suggested }): ChoiceProblem[] =>
+      faults.has(key) ? [{ kind: "system-id-not-allowed", blocks: true, partId: key, message: `The build cannot use the system id "${systemId}". ${mustGet(faults, key)} The build uses the suggestion "${suggested}".` }] : [],
+    ),
+  };
 }
 
 function nameRequests(units: readonly QuestionUnit[], places: ReadonlyMap<string, Placement>, partNames: ReadonlyMap<PartRun, string> = new Map()) {
@@ -359,7 +457,8 @@ function nameRequests(units: readonly QuestionUnit[], places: ReadonlyMap<string
 
 // A page of the build: the page of a section, or the page of a repeated part.
 type PlannedPage = { pageId: string; title: string };
-type PagePlan = { inOrder: PlannedPage[]; sections: PlannedPage[]; parts: ReadonlyMap<PartRun, PlannedPage> };
+// canShare is true for a section that can have a question outside a MultiPage.
+type PagePlan = { inOrder: PlannedPage[]; sections: PlannedPage[]; canShare: boolean[]; parts: ReadonlyMap<PartRun, PlannedPage> };
 
 // The page of each section, then the pages of the repeated parts below it (multipage-own-page). A repeated part that is
 // a section uses the page of the section. The sections get their titles before the parts, so a repeated part changes no
@@ -371,9 +470,11 @@ function planPages(units: readonly QuestionUnit[], { sections, byUnit }: PlacedU
   // The sections and the repeated parts that can have a question on their own page. A repeated part that is a section
   // counts as its section.
   const possible = new Set<number | PartRun>();
+  const sharing = new Set<number>();
   for (const unit of units) {
     const place = mustGet(byUnit, unit.id);
     if (neverBuilt(unit, place) !== null) continue;
+    if (place.repeated === null) sharing.add(place.section);
     if (place.repeated === null || place.repeated.path.length === 2) possible.add(place.section);
     else possible.add(place.repeated);
   }
@@ -383,7 +484,7 @@ function planPages(units: readonly QuestionUnit[], { sections, byUnit }: PlacedU
   ]);
   const pageIds = newPageIds(titles.length, base);
 
-  const plan: PagePlan & { parts: Map<PartRun, PlannedPage> } = { inOrder: [], sections: [], parts: new Map() };
+  const plan: PagePlan & { parts: Map<PartRun, PlannedPage> } = { inOrder: [], sections: [], canShare: sections.map((_, index) => sharing.has(index)), parts: new Map() };
   const add = (title: string): PlannedPage => {
     const page = { pageId: pageIds[plan.inOrder.length], title };
     plan.inOrder.push(page);
