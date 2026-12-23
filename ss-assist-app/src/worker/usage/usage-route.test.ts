@@ -124,7 +124,7 @@ const CASES: Record<ModelTask, () => Case> = {
   }),
   "build-plan": () => ({ body: { sections: SECTIONS, pageTitles: ["Proposer"] }, step: glm({}) }),
   "build-page": () => ({
-    body: { pageTitle: "Property", sections: [{ ...SECTIONS[0], text: "Ask the year built." }], index: { pages: [], formNames: [] } },
+    body: { pageTitle: "Property", pageId: null, section: { title: "Property", text: "Ask the year built." }, index: { pages: [], otherNames: [] } },
     step: glm({}),
   }),
   echo: () => ({ body: { message: "Say hello", sources: [] }, step: glm("Hello.") }),

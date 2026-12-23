@@ -141,11 +141,11 @@ describe("scoreSet: textOnAnyPage", () => {
   });
 });
 
-describe("the reach of the page call", () => {
+describe("the reach of the section calls", () => {
   const FLAGS = { showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true };
   const PAGES = expectedSet().questionPages.filter((page) => page.questionPageId !== "PageCalculation");
 
-  // The fields that the model gives for a question or a column. The page call cannot add an ApiCallback column, because
+  // The fields that the model gives for a question or a column. The section call cannot add an ApiCallback column, because
   // that type needs a setting outside the question set. So the best answer is a Text column.
   function fieldsOf({ formName, controlType, text, required, options }: Item) {
     const isSelect = controlType === "Radio" || controlType === "DropDown";

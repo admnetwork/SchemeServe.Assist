@@ -1,6 +1,7 @@
 // The E4 scorer. README.md gives the rules. It compares a built question set with the expected set through
 // compareBundles, the compare of the product, so that the evaluation and the compare view give the same measures.
 
+import { takesAnswer } from "../../src/domain/change/one-change";
 import { compareBundles, totalsOf, type CompareItem, type CompareTotals } from "../../src/domain/bundle/compare";
 import { folded } from "../../src/domain/bundle/mapping";
 import { questionSetRecords } from "../../src/domain/bundle/question-set";
@@ -52,13 +53,16 @@ function isCoreQuestion({ pageId, parent, formName }: CompareItem): boolean {
 // Match each expected question with a built question of the same text, on any page and with any form name or type.
 // - The text matches with no case and no extra spaces, as in compareBundles. A blank text never matches.
 // - Each built question is in at most one match. When several have the same text, the choice has no effect on the count.
+// - A type that takes no answer, such as Title, is not a question. So it is in no match, and it does not count in of.
 // - A question never matches a column, as in compareBundles. A column can match a column of any table.
-function matchTexts(expected: readonly CompareItem[], built: readonly CompareItem[]): TextMatches {
+function matchTexts(allExpected: readonly CompareItem[], built: readonly CompareItem[]): TextMatches {
+  const isAnswered = ({ controlType }: CompareItem) => controlType === null || takesAnswer(controlType);
+  const expected = allExpected.filter(isAnswered);
   const keyOf = ({ kind, text }: CompareItem) => (text === null || isBlank(text) ? null : JSON.stringify([kind, folded(text)]));
   const waiting = new Map<string, CompareItem[]>();
   for (const item of built) {
     const key = keyOf(item);
-    if (key !== null && !isCoreQuestion(item)) waiting.set(key, [...(waiting.get(key) ?? []), item]);
+    if (key !== null && isAnswered(item) && !isCoreQuestion(item)) waiting.set(key, [...(waiting.get(key) ?? []), item]);
   }
   const matches = expected.flatMap((item) => {
     const key = keyOf(item);

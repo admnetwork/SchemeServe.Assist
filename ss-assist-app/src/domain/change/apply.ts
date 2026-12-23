@@ -8,10 +8,12 @@ import {
   findColumn,
   checkRiskGroupEdit,
   type SetInsurer,
+  type AddColumns,
   type AddOption,
   type AddPage,
   type AddQuestion,
   type AddTable,
+  type BuildOnlyChange,
   type ChangeProblem,
   type LoadedLookups,
   type NewPage,
@@ -137,7 +139,7 @@ export type BuiltColumn = TableColumn & { formName: string; text: string };
 //   also sets it for a new question (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/data/index.js:523). The
 //   hidden columns of the reference scheme do not have it. Core leaves out a false value (TableColumn.cs:41-42).
 // - The column has no key. The caller gives the key to one column of the table.
-// - fileLookup is only for the Acturis build, which holds a long list as a lookup. add-table gives none.
+// - fileLookup is only for the Acturis build, which holds a long list as a lookup. add-table and add-columns give none.
 export function newColumn(fields: NewQuestion): BuiltColumn {
   const { showOnFirstPremiumQuote = true, showOnMtaQuote = true, showOnRenewalQuote = true } = fields;
   return {
@@ -166,6 +168,15 @@ function addTable(set: QuestionSet, change: AddTable): QuestionSet {
   const { keyColumn, columns, ...fields } = change.question;
   const built = columns.map((column) => ({ ...(column.formName === keyColumn ? { key: true } : {}), ...newColumn(column) }));
   return insertQuestion(set, change, newTable({ ...fields, columns: built }));
+}
+
+// The new columns of a table that exists have no key, because the table has its key question.
+function addColumns(set: QuestionSet, change: AddColumns): QuestionSet {
+  const { question } = findQuestion(set, change.formName);
+  // checkOneChange returns a problem when after is not a column, so -1 means null here: the start of the table.
+  const index = question.columns.findIndex((item) => item.formName === change.after) + 1;
+  question.columns.splice(index, 0, ...change.columns.map(newColumn));
+  return set;
 }
 
 function addQuestion(set: QuestionSet, change: AddQuestion): QuestionSet {
@@ -314,12 +325,14 @@ function setInsurer(set: QuestionSet, change: SetInsurer, insurerId: number): Qu
   return set;
 }
 
-function applyTo(set: QuestionSet, change: OneChange | AddTable): QuestionSet {
+function applyTo(set: QuestionSet, change: OneChange | BuildOnlyChange): QuestionSet {
   switch (change.op) {
     case "add-question":
       return addQuestion(set, change);
     case "add-table":
       return addTable(set, change);
+    case "add-columns":
+      return addColumns(set, change);
     case "update-question":
       return updateQuestion(set, change);
     case "remove-question":
@@ -356,7 +369,7 @@ function applyTo(set: QuestionSet, change: OneChange | AddTable): QuestionSet {
 // account's insurer list, as checkOneChange takes them. A risk group insurer change gets its id from the list, and
 // checkRiskGroupEdit checks the result. An add of an insurer to the scheme gives a copy of the set with no change.
 // It never changes the input and never throws.
-export function applyChange(set: QuestionSet, change: OneChange | AddTable, lookups?: LoadedLookups, insurers?: InsurerList, accountInsurers?: InsurerList): ApplyResult {
+export function applyChange(set: QuestionSet, change: OneChange | BuildOnlyChange, lookups?: LoadedLookups, insurers?: InsurerList, accountInsurers?: InsurerList): ApplyResult {
   try {
     const problems = checkOneChange(change, set, buildNameIndex(set), lookups, insurers, accountInsurers);
     if (problems.length > 0) return { ok: false, problems };

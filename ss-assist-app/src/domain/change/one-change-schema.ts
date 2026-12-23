@@ -163,18 +163,29 @@ export const ONE_CHANGE_SCHEMA = {
   ],
 } as const satisfies Record<string, unknown>;
 
+// A new column of a table of the type (newColumnTypes).
+function newColumnSchema(tableType: string): Record<string, unknown> {
+  return object({ formName: name, controlType: field(...newColumnTypes(tableType)), text, required: boolean, options: { type: "array", items: option }, ...flags });
+}
+
 // The variants of add-table (slice 11 Task 26): one for each table type, so that a strict reply cannot hold a column type
 // that the table does not permit. A question and all its columns are one change, so a table is never without columns.
-// extra gives the fields that a caller adds to each column. keyColumn, linkText, and rowLimit are null when the source
-// gives no value. ONE_CHANGE_SCHEMA does not hold these variants, because the chat does not add a table.
-export function addTableVariants(extra: Record<string, unknown> = {}): Record<string, unknown>[] {
+// keyColumn, linkText, and rowLimit are null when the source gives no value. ONE_CHANGE_SCHEMA does not hold these
+// variants, because the chat does not add a table.
+export function addTableVariants(): Record<string, unknown>[] {
   const orNull = (value: Record<string, unknown>) => ({ anyOf: [value, { type: "null" }] });
   return ["MultiPage", "TableControl"].map((type) => {
-    const column = object({ ...extra, formName: name, controlType: field(...newColumnTypes(type)), text, required: boolean, options: { type: "array", items: option }, ...flags });
     const settings = { keyColumn: orNull(name), linkText: orNull(name), rowLimit: orNull({ type: "integer" }) };
-    const table = object({ formName: name, controlType: field(type), text, required: boolean, ...flags, ...settings, columns: { type: "array", items: column } });
+    const table = object({ formName: name, controlType: field(type), text, required: boolean, ...flags, ...settings, columns: { type: "array", items: newColumnSchema(type) } });
     return object({ op: op("add-table"), page: name, after, question: table }, `Add a new ${type} question to a page, with all its columns.`);
   });
+}
+
+// The variant of add-columns (slice 11 Task 28). A schema cannot know the type of the table that formName names, so a
+// column has the types of a MultiPage, which include the types of a TableControl. checkOneChange refuses a type that the
+// table does not permit. ONE_CHANGE_SCHEMA does not hold this variant, because the chat does not add a column.
+export function addColumnsVariant(): Record<string, unknown> {
+  return object({ op: op("add-columns"), formName: name, after, columns: { type: "array", items: newColumnSchema("MultiPage") } }, "Add columns to a table that exists. formName is the form name of the table.");
 }
 
 // The JSON schema of the reply of the model: an ordered list of changes (parseChanges in one-change.ts). Plan:

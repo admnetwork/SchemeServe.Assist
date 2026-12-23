@@ -50,7 +50,7 @@ describe("buildPageFixedPart", () => {
   });
 
   it("asks for a reason for each part that gives no change, also beside changes", () => {
-    const line = fixed.split("\n").find((item) => item.includes('"notBuilt"') && item.includes("null"))!;
+    const line = fixed.split("\n").find((item) => item.includes('"notBuilt" is null when'))!;
     for (const word of ["a rule", "a trigger", "a risk group"]) expect(line).toContain(word);
     expect(line).toMatch(/Give the changes for each other part/);
   });

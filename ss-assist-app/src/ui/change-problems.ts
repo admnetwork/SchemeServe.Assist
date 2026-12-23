@@ -159,6 +159,11 @@ export function problemText(problem: ApplyProblem): string {
       return `The new table ${shown(problem.formName)} has no question ${shown(problem.column)} that can be its key question.`;
     case "row-limit-not-allowed":
       return `The row limit of the new table ${shown(problem.formName)} is not a whole number from 1 to ${problem.max}.`;
+    // Slice 11 Task 28. New columns for a table that exists.
+    case "not-a-table":
+      return `The question ${shown(problem.formName)} is not a table, so Assist cannot add a column to it.`;
+    case "no-new-columns":
+      return `The change adds no column to the table ${shown(problem.formName)}.`;
     // Slice 15 Task 1. A change of a system id. newName is a full system id after the change.
     case "system-id-not-found":
       return `The question set has no system id ${shown(problem.systemId)}.`;

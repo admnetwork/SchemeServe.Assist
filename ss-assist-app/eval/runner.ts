@@ -19,8 +19,8 @@
 // - Before the first call it compares the prompt hash of eval/prompt.ts with the hash of the lines in the file.
 // - It stops when the eval Worker refuses a request or does not answer. The file keeps the lines so far.
 // E4 builds one question set (docs/specs/doing/slice-11-build-from-specification-plan.md, Task 18). It posts the plan
-// call to /e4, then the call of each page, one at a time and in the order of the plan. Each page gets the names of the
-// set so far, so its body comes from the lines before it (e4/build.ts). E4 starts only when no other test run is active.
+// call to /e4, then one call for each section of each page (Task 28), one at a time and in the order of the plan. Each
+// section gets the names of the set so far, so its body comes from the lines before it (e4/build.ts). E4 starts only when no other test run is active.
 // Progress text holds counts only. It never holds request text or a reply.
 
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
@@ -79,7 +79,7 @@ import {
   type E3Totals,
 } from "./e3/score";
 import { refuseOtherRuns } from "./active-runs";
-import { E4_PLAN_ID, e4PageId, loadE4, pageBody, planBody, planOf, summarizeE4, type E4Summary } from "./e4/build";
+import { E4_PLAN_ID, e4Calls, loadE4, planBody, planOf, sectionBody, summarizeE4, type E4Summary } from "./e4/build";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
 
@@ -116,7 +116,7 @@ export const E3_DEFAULT_CONFIGURATIONS: readonly Configuration[] = [
   CLEF_FLASH_CONFIGURATION,
 ];
 
-// E4 measures the build of the act route, which has one method for the plan call and the page call.
+// E4 measures the build of the act route, which has one method for the plan call and the section call.
 export const E4_CONFIGURATIONS: readonly Configuration[] = CONFIGURATIONS.filter((config) => config.key === "response_format:strict-on");
 
 function isClef(config: Configuration): boolean {
@@ -172,9 +172,9 @@ export type RunOptions = {
   maxRetries?: number;
   backoffMs?: number;
   // The other fields of the body of a case, such as the context and the submission of an E3 unit. The runner calls it just
-  // before the call of the case, with each line so far. An E4 page takes its body from the lines before it.
+  // before the call of the case, with each line so far. An E4 section takes its body from the lines before it.
   extraBody?: (caseId: string, lines: readonly E1Line[]) => Record<string, unknown>;
-  // E4 pages only: a 400 of the eval Worker gives a line with its text, and the run continues. The model wrote a part of
+  // E4 sections only: a 400 of the eval Worker gives a line with its text, and the run continues. The model wrote a part of
   // the body, so the 400 is a result of the build. In another set, a 400 is a fault of the runner and stops the run.
   recordRefusals?: boolean;
   // The most calls in flight at one time. Default 1. intervalMs still spaces the starts.
@@ -794,13 +794,12 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, existing, () => planBody(input), workerHash);
       const read = planOf(lines, input);
       if (read.ok) {
-        const pages = read.plan.pages.map((_, index) => ({ id: e4PageId(index) }));
-        lines = await run(pages, hash, args.configurations, lines, (id, soFar) => pageBody(read.plan, id, soFar, input), workerHash, 1, true);
+        lines = await run(e4Calls(read.plan), hash, args.configurations, lines, (id, soFar) => sectionBody(read.plan, id, soFar, input), workerHash, 1, true);
       } else {
-        io.progress(`e4: no usable plan (${read.error}), so no page call.`);
+        io.progress(`e4: no usable plan (${read.error}), so no section call.`);
       }
     } catch (error) {
-      // A run that stops also gives its report, because page time-outs can stop each resume. The lines are in the file.
+      // A run that stops also gives its report, because section time-outs can stop each resume. The lines are in the file.
       // The lines of other inputs give no report of this build, so the report in the folder stays.
       const kept = readLines(io.read(files.resultsFile) ?? "");
       if (kept.every((line) => line.promptHash === hash)) {

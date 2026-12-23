@@ -97,7 +97,7 @@ E3 measures the mapping of a broker submission (slice 5 Task 9). GLM 5.3 gives t
 
 ## Run E4
 
-E4 measures the build of a question set from a written specification (slice 11 Task 18). GLM 5.3 plans the pages, then builds one page in each call, with the messages of the `build-plan` and `build-page` act tasks. The fixture, the scoring rules, and the run steps are in `eval/e4/README.md`. An agent session runs it at Task 23 of the slice 11 plan.
+E4 measures the build of a question set from a written specification (slice 11 Task 18). GLM 5.3 plans the pages, then builds one section of a page in each call, with the messages of the `build-plan` and `build-page` act tasks. The fixture, the scoring rules, and the run steps are in `eval/e4/README.md`. An agent session runs it at Task 23 of the slice 11 plan.
 
 1. Select Node 22: `nvm use 22`.
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`. The same Worker answers E4 at `/e4`.

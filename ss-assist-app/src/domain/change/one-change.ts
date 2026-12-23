@@ -100,13 +100,21 @@ type TableWith<Settings> = {
 };
 
 // Add a TableControl or a MultiPage question together with its columns (slice 11 Task 26). page and after are as in
-// add-question. Only the page call of a specification build gives this op (src/domain/build/spec-table.ts). It is not in
-// OneChange, OPS, or ONE_CHANGE_SCHEMA, so the chat does not offer it, and E1 measures the same prompt. checkOneChange
-// and applyChange take it.
+// add-question. Only the section call of a specification build gives this op (src/domain/build/spec-table.ts). It is not
+// in OneChange, OPS, or ONE_CHANGE_SCHEMA, so the chat does not offer it, and E1 measures the same prompt.
+// checkOneChange and applyChange take it.
 export type AddTable = TableWith<TableSettings>;
 
 // The change as the model gives it: a setting that the source does not give is null.
 export type OpenAddTable = TableWith<OpenTableSettings>;
+
+// Add columns to a TableControl or a MultiPage question that exists (slice 11 Task 28). formName is the form name of the
+// table. after is the form name of the column before the new columns, or null for the start. The table keeps its key
+// question and its settings. Like add-table, only a specification build gives this op, and the chat does not offer it.
+export type AddColumns = { op: "add-columns"; formName: string; after: string | null; columns: NewTableColumn[] };
+
+// The changes that only a specification build makes.
+export type BuildOnlyChange = AddTable | AddColumns;
 
 export type RemoveQuestion = { op: "remove-question"; formName: string };
 
@@ -307,6 +315,12 @@ class Reader {
     return this.question(value, path);
   }
 
+  columns(value: unknown, path: string): NewTableColumn[] {
+    if (Array.isArray(value)) return value.map((column, index) => this.column(column, `${path}[${index}]`));
+    this.issue(path, "expected a list");
+    return [];
+  }
+
   // A text that is not blank, or null.
   textOrNull(value: unknown, path: string): string | null {
     if (value === null || (typeof value === "string" && !isBlank(value))) return value;
@@ -329,10 +343,6 @@ class Reader {
     const table = this.object(fields.question, path, ["formName", "controlType", "text", "required", ...QUOTE_TYPE_FLAGS, "keyColumn", "linkText", "rowLimit", "columns"]);
     if (table === null) return null;
     const { keyColumn, linkText, rowLimit, columns, ...own } = table;
-    if (!Array.isArray(columns)) {
-      this.issue(`${path}.columns`, "expected a list");
-      return null;
-    }
     return {
       op: "add-table",
       page: this.string(fields.page, "$.page", true),
@@ -342,8 +352,20 @@ class Reader {
         keyColumn: this.textOrNull(keyColumn, `${path}.keyColumn`),
         linkText: this.textOrNull(linkText, `${path}.linkText`),
         rowLimit: this.numberOrNull(rowLimit, `${path}.rowLimit`),
-        columns: columns.map((column, index) => this.column(column, `${path}.columns[${index}]`)),
+        columns: this.columns(columns, `${path}.columns`),
       },
+    };
+  }
+
+  addColumns(json: unknown): AddColumns | null {
+    const fields = this.object(json, "$", ["op", "formName", "after", "columns"]);
+    if (fields === null) return null;
+    if (fields.op !== "add-columns") this.issue("$.op", "expected add-columns");
+    return {
+      op: "add-columns",
+      formName: this.string(fields.formName, "$.formName", true),
+      after: this.after(fields.after, "$.after"),
+      columns: this.columns(fields.columns, "$.columns"),
     };
   }
 
@@ -518,11 +540,22 @@ export function parseOneChange(json: unknown): ParseOneChangeResult {
   return { ok: true, change };
 }
 
+type ReadChange<T> = { ok: true; change: T } | { ok: false; issues: ParseIssue[] };
+
 // Read one add-table change from JSON, as strictly as parseOneChange reads a change. It never throws.
-export function parseAddTable(json: unknown): { ok: true; change: OpenAddTable } | { ok: false; issues: ParseIssue[] } {
+export function parseAddTable(json: unknown): ReadChange<OpenAddTable> {
+  return readBuildOnly((reader) => reader.addTable(json));
+}
+
+// Read one add-columns change from JSON, in the same way.
+export function parseAddColumns(json: unknown): ReadChange<AddColumns> {
+  return readBuildOnly((reader) => reader.addColumns(json));
+}
+
+function readBuildOnly<T>(read: (reader: Reader) => T | null): ReadChange<T> {
   const reader = new Reader();
   try {
-    const change = reader.addTable(json);
+    const change = read(reader);
     return change === null || reader.issues.length > 0 ? { ok: false, issues: reader.issues } : { ok: true, change };
   } catch {
     // A getter or a proxy in the input can throw. Fixed text only.
@@ -656,6 +689,9 @@ export type ChangeProblem =
   | { kind: "key-column-not-found"; formName: string; column: string }
   // max is the largest row limit of the table type.
   | { kind: "row-limit-not-allowed"; formName: string; max: number }
+  // add-columns. formName is the form name of the table. See checkAddColumns.
+  | { kind: "not-a-table"; formName: string }
+  | { kind: "no-new-columns"; formName: string }
   // change-system-id. systemId is the system id before the change. newName is a full system id after the change: the
   // new system id, or a name that SchemeServe makes from it. See checkChangeSystemId.
   | { kind: "system-id-not-found"; systemId: string }
@@ -804,11 +840,10 @@ export function caseOnlyProblems({ formName, controlType }: NewQuestion, nameInd
   });
 }
 
-// The problems of the names of a new table: its form name, each "<question>_<column>" name, and each name that Core
-// makes for a part of a column. Core's save check and its serializer refuse a name that occurs twice
-// (name-collisions.ts). Core compares with case, but the answer match ignores case
-// (docs/core-contract-questions.md:195), so two names that differ only in case would share one answer.
-function tableNameProblems({ formName, columns }: AddTable["question"], nameIndex: NameIndex): ChangeProblem[] {
+type NameClaims = { problems: ChangeProblem[]; claim: (name: string) => void };
+
+// Claim names one at a time. A name that the set or an earlier claim has gives a problem.
+function nameClaims(nameIndex: NameIndex): NameClaims {
   const problems: ChangeProblem[] = [];
   const taken = takenNames(nameIndex);
   const claim = (name: string) => {
@@ -817,11 +852,11 @@ function tableNameProblems({ formName, columns }: AddTable["question"], nameInde
     else if (existing === name) problems.push({ kind: "name-refused", formName: name });
     else problems.push({ kind: "name-case-only", formName: name, existing });
   };
-  // Core refuses white space and a reserved name in a question name and in a "<question>_<column>" name
-  // (QuestionSetsService.cs:377-401, :417-444). It does not check the name of a part.
-  if (hasWhiteSpace(formName)) problems.push({ kind: "name-has-whitespace", formName });
-  if (isReservedName(formName)) problems.push({ kind: "name-reserved", formName });
-  claim(formName);
+  return { problems, claim };
+}
+
+// Claim the names of new columns of the table formName, with the rules of tableNameProblems.
+function claimColumns(formName: string, columns: readonly NewTableColumn[], { problems, claim }: NameClaims): void {
   for (const column of columns) {
     const name = `${formName}_${column.formName}`;
     if (hasWhiteSpace(column.formName)) problems.push({ kind: "name-has-whitespace", formName: name });
@@ -829,11 +864,26 @@ function tableNameProblems({ formName, columns }: AddTable["question"], nameInde
     claim(name);
     for (const suffix of compositeSuffixes(column.controlType)) claim(`${name}_${suffix}`);
   }
+}
+
+// The problems of the names of a new table: its form name, each "<question>_<column>" name, and each name that Core
+// makes for a part of a column. Core's save check and its serializer refuse a name that occurs twice
+// (name-collisions.ts). Core compares with case, but the answer match ignores case
+// (docs/core-contract-questions.md:195), so two names that differ only in case would share one answer.
+function tableNameProblems({ formName, columns }: AddTable["question"], nameIndex: NameIndex): ChangeProblem[] {
+  const claims = nameClaims(nameIndex);
+  const { problems, claim } = claims;
+  // Core refuses white space and a reserved name in a question name and in a "<question>_<column>" name
+  // (QuestionSetsService.cs:377-401, :417-444). It does not check the name of a part.
+  if (hasWhiteSpace(formName)) problems.push({ kind: "name-has-whitespace", formName });
+  if (isReservedName(formName)) problems.push({ kind: "name-reserved", formName });
+  claim(formName);
+  claimColumns(formName, columns, claims);
   return problems;
 }
 
-// The problems of one column of a new table: its type and its options.
-function newColumnProblems({ formName, controlType: parentType }: AddTable["question"], column: NewTableColumn): ChangeProblem[] {
+// The problems of one new column of a table: its type and its options.
+function newColumnProblems({ formName, controlType: parentType }: { formName: string; controlType: string }, column: NewTableColumn): ChangeProblem[] {
   const { controlType, options = [] } = column;
   const type = parseControlType(controlType);
   // TableLoad and TableDiscount are not in CONTROL_TYPES, but Assist names them as load and discount types.
@@ -876,6 +926,21 @@ function checkAddTable(change: AddTable, set: QuestionSet, nameIndex: NameIndex)
   return problems;
 }
 
+// The problems of new columns for a table that exists. The question is a TableControl or a MultiPage, after names one of
+// its columns, and each new column follows the rules of a column of a new table.
+function checkAddColumns({ formName, after, columns }: AddColumns, question: Question, nameIndex: NameIndex): ChangeProblem[] {
+  const { controlType } = question;
+  if (controlType === null || !isMultiRow(controlType)) return [{ kind: "not-a-table", formName }];
+  if (columns.length === 0) return [{ kind: "no-new-columns", formName }];
+  const claims = nameClaims(nameIndex);
+  claimColumns(formName, columns, claims);
+  return [
+    ...(after === null || findColumn(question, after) !== undefined ? [] : [{ kind: "column-not-found" as const, formName, column: after }]),
+    ...claims.problems,
+    ...columns.flatMap((column) => newColumnProblems({ formName, controlType }, column)),
+  ];
+}
+
 // The page ids that Core gives a meaning. The match is case-sensitive, as Core's is.
 // - PageCalculation: Core computes IsCalculationPage from it (QSA/Models/QuestionSets/QuestionPage.cs:42). The save
 //   adds Core's own calculation page when no page has it (QSA/BLL/QuestionSetSerializerService.cs:924-936), and writes
@@ -884,11 +949,18 @@ function checkAddTable(change: AddTable, set: QuestionSet, nameIndex: NameIndex)
 //   Endorsements page (QSA/Models/QuestionSets/QuestionSetInput.cs:72-77).
 export const RESERVED_PAGE_IDS: readonly string[] = [CALCULATION_PAGE_ID, "PageUnderwriting"];
 
-// The problem of a new question or a new table on one of Core's own pages. Only a specification build uses this check
-// (src/domain/build/spec-build.ts), because the model puts a question there by the title of the page. The chat permits
-// such a place, because a person can ask for it.
-export function corePageProblems({ page, question }: AddQuestion | AddTable): ChangeProblem[] {
-  return RESERVED_PAGE_IDS.includes(page) ? [{ kind: "core-page-question", page, formName: question.formName }] : [];
+// The problem of a new question, a new table, or new columns on one of Core's own pages. formName is the form name of the
+// question or the table. Only a specification build uses this check (src/domain/build/spec-build.ts), because the model
+// can put a question there by the title of the page. The chat permits such a place, because a person can ask for it.
+export function corePageProblems(page: string | null, formName: string): ChangeProblem[] {
+  return page !== null && RESERVED_PAGE_IDS.includes(page) ? [{ kind: "core-page-question", page, formName }] : [];
+}
+
+// The problem of a new page id that differs only in case from one of Core's own page ids. Core's match is case-sensitive,
+// so such a page would be a normal page that looks like Core's own. Only a specification build uses this check.
+// checkAddPage refuses the exact id, also for the chat.
+export function corePageIdProblems(id: string): ChangeProblem[] {
+  return !RESERVED_PAGE_IDS.includes(id) && RESERVED_PAGE_IDS.some((reserved) => caseKey(reserved) === caseKey(id)) ? [{ kind: "page-id-reserved", page: id }] : [];
 }
 
 // The problems of a new page. Source: ../SchemeServe.Core at 247c7db46. SER is
@@ -1022,7 +1094,7 @@ export function checkRiskGroupEdit(before: QuestionSet, after: QuestionSet, risk
 // gets the problem insurers-not-read. accountInsurers is the account's insurer list, for an add of an insurer to the
 // scheme. A caller that has no list gives none, and then each add gets the problem account-insurers-not-read.
 export function checkOneChange(
-  change: OneChange | AddTable,
+  change: OneChange | BuildOnlyChange,
   set: QuestionSet,
   nameIndex: NameIndex,
   lookups?: LoadedLookups,
@@ -1066,6 +1138,8 @@ export function checkOneChange(
     }
     case "update-column":
       return checkUpdateColumn(change, question);
+    case "add-columns":
+      return checkAddColumns(change, question, nameIndex);
     case "duplicate":
       return [];
   }

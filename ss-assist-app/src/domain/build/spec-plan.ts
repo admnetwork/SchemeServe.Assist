@@ -130,8 +130,8 @@ export function parsePlan(value: unknown): { ok: true; plan: SpecPlan } | { ok: 
   return { ok: true, plan: { pages: pages as PlanPage[], notUsed: notUsed as NotUsedSection[] } };
 }
 
-// The title of a page as the duplicate check compares it: trimmed, each run of white space made one space, lower case.
-function pageKey(title: string): string {
+// The title of a page as the duplicate check and the build compare it: trimmed, each run of white space made one space, lower case.
+export function pageKey(title: string): string {
   return title.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
