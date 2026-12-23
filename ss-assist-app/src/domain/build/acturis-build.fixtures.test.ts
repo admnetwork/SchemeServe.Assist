@@ -52,6 +52,10 @@ describe.each([
       "Engineering - Unspecified Cover",
     ],
     size: { pages: 11, questions: 87, columns: 355 },
+    keys: [
+      "CorePremisesCoverSectionsPremisesAddress",
+      "EmployeeGroupEmployeeCategory",
+    ],
     parts: [
       ["Core Premises Cover Sections", 280, 349, [["Content Item", 5], ["Commercial Occupant(s)", 20], ["Residential Occupant(s)", 20]]],
       ["Employee Group", 10, 6, []],
@@ -92,6 +96,20 @@ describe.each([
       "Cyber",
     ],
     size: { pages: 27, questions: 150, columns: 466 },
+    keys: [
+      "TradeElectronicProductsAreManufactured",
+      "EmployeeGroupEmployeeType",
+      "MaterialDamageRiskAddress",
+      "MainCoverCoverBasis",
+      "AdditionalCoverCoverBasis",
+      "MoneyInLockedSafeOutOfHoursSafeLocation",
+      "MoneyInLockedSafeOutOfHoursSafeLocation2",
+      "MoneyInLockedSafeOutOfHoursSafeLocation3",
+      "MoneyInLockedSafeOutOfHoursSafeLocation4",
+      "AllRisksItemItemType",
+      "PersonalAccidentGroupGroupName",
+      "StockAtThirdPartyPremisesThirdPartyPremisesAddress",
+    ],
     parts: [
       ["Trade", 3, 184, [["Entertainment Activity", 20]]],
       ["Employee Group", 40, 9, []],
@@ -107,7 +125,7 @@ describe.each([
       ["Stock at Third Party Premises", 3, 2, []],
     ],
   },
-])("the build of $file", ({ file, total, built, notBuilt, pages, size, parts }) => {
+])("the build of $file", ({ file, total, built, notBuilt, pages, size, parts, keys }) => {
   const { units } = loadActurisFixture(file);
   const ids = units.map((unit) => unit.id);
   const defaults = buildFromUnits({ units, base: baseSet(), choices: NO_CHOICES });
@@ -134,10 +152,16 @@ describe.each([
     for (const part of defaults.parts) {
       expect(part.rowLimit).toBe(part.limit);
       const page = defaults.set.questionPages.find((item) => item.questionPageId === part.pageId);
-      expect(page?.questions).toMatchObject([{ formName: part.formName, controlType: "MultiPage", maxPageLimit: part.limit }]);
+      expect(page?.questions).toMatchObject([{ formName: part.systemId.value, controlType: "MultiPage", maxPageLimit: part.limit, linkText: part.linkText.value }]);
     }
     expect(defaults.size).toMatchObject(size);
     expect(defaults.size.bytes).toBe(Buffer.byteLength(JSON.stringify(defaults.set)));
+  });
+
+  it.each(VARIANTS)("gives each MultiPage one key question with %s", (_, choices) => {
+    const { set } = build(choices);
+    const tables = set.questionPages.flatMap((page) => page.questions.filter((question) => question.controlType === "MultiPage"));
+    expect(tables.map((table) => table.columns.filter((column) => column.key === true).map((column) => column.formName))).toEqual(keys.map((key) => [key]));
   });
 
   it("links each question and column of the set to one built unit, and each built unit to a question or a column", () => {
@@ -167,7 +191,7 @@ describe.each([
 
   it.each(VARIANTS)("gives unique and valid names with %s, and does not rename a question that keeps its option", (_, choices) => {
     const result = build(choices);
-    const names = [...result.items.map((item) => item.formName), ...result.parts.filter((part) => part.built).map((part) => part.formName)];
+    const names = [...result.items.map((item) => item.formName), ...result.parts.filter((part) => part.built).map((part) => part.systemId.value)];
     const inTables = result.items.flatMap((item) => (item.multiPage === undefined ? [] : [`${item.multiPage}_${item.formName}`]));
     expect(inTables.filter(isReservedName)).toEqual([]);
     const all = [...buildNameIndex(result.set).entries].map((entry) => entry.name.toLowerCase());

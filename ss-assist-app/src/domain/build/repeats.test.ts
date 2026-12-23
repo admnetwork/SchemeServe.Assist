@@ -32,7 +32,7 @@ describe("the page of a repeated part", () => {
   it("makes one MultiPage as the only question of the page of a section that repeats", () => {
     const { set } = build([{ question: "Trade" }, PREMISES, { part: ["Money"], question: "Excess" }]);
     expect(pages(set)).toEqual([["Client Details", ["SynthProductTrade"]], ["Premises", ["Premises"]], ["Money", ["MoneyExcess"]]]);
-    expect(tables(set)[0]).toMatchObject({ controlType: "MultiPage", text: "Premises", linkText: "Premises", maxPageLimit: 280, required: false, showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true });
+    expect(tables(set)[0]).toMatchObject({ controlType: "MultiPage", text: "Premises", linkText: "Add another Premises", maxPageLimit: 280, required: false, showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true });
   });
 
   it("gives a repeated part below a section a second page, after the page of its section", () => {
@@ -55,10 +55,10 @@ describe("the page of a repeated part", () => {
     expect(columnNames(set)).toEqual(["SafeSum", "SafeSum2"]);
   });
 
-  it("uses the name of the part with no number as the link text", () => {
+  it('uses "Add another" and the name of the part with no number as the link text', () => {
     const safe: UnitFields = { part: ["Money", "Safe"], max: 3, question: "Sum" };
     const { set } = build([{ part: ["Money"], question: "Excess" }, safe, { part: ["Money"], question: "Limit" }, safe]);
-    expect(tables(set).map((table) => [table.text, table.linkText])).toEqual([["Safe", "Safe"], ["Safe 2", "Safe"]]);
+    expect(tables(set).map((table) => [table.text, table.linkText])).toEqual([["Safe", "Add another Safe"], ["Safe 2", "Add another Safe"]]);
   });
 
   it("gives a title with no number when the other part of the same name can never have a page", () => {
@@ -79,6 +79,17 @@ describe("the page of a repeated part", () => {
     expect(set.questionPages.map((page) => page.pageTitle)).toEqual(["Region 2"]);
   });
 
+  it("numbers the title of a repeated section that occurs again, and keeps the order of the pages", () => {
+    const { set } = build([{ ...PREMISES, max: 5 }, { part: ["Money"], question: "Excess" }, { ...PREMISES, max: 5 }]);
+    expect(pages(set)).toEqual([["Premises", ["Premises"]], ["Money", ["MoneyExcess"]], ["Premises 2", ["Premises2"]]]);
+  });
+
+  it("keeps the title of a section that has only a long list, because a lookup can build it", () => {
+    const { set, sections } = build([{ part: ["Trade"], question: "Kind", type: "Power List", answers: ["Baker"] }, { part: ["Trade", "Trade"], max: 3, question: "Name" }]);
+    expect(sections.map((section) => section.title)).toEqual(["Trade"]);
+    expect(set.questionPages.map((page) => page.pageTitle)).toEqual(["Trade 2"]);
+  });
+
   it("makes one MultiPage of the whole source when the top part repeats", () => {
     const { set, parts } = build([{ max: 4, question: "Trade" }, { part: ["Money"], question: "Excess" }]);
     expect(pages(set)).toEqual([["Synth Product", ["SynthProduct"]]]);
@@ -95,7 +106,7 @@ describe("the page of a repeated part", () => {
 });
 
 describe("nested-part-columns", () => {
-  it("adds the questions of a nested part, and names the part only when another text of the table is the same", () => {
+  it("adds the questions of a nested part, and always names the part", () => {
     const { set } = build([
       PREMISES,
       { part: ["Premises", "Buildings"], question: "Excess", type: "Currency 0.dp" },
@@ -103,7 +114,7 @@ describe("nested-part-columns", () => {
       { part: ["Premises", "Contents"], question: "EXCESS", type: "Currency 0.dp" },
     ]);
     expect(columnNames(set)).toEqual(["PremisesName", "BuildingsExcess", "GlassDeclaredValue", "ContentsEXCESS"]);
-    expect(texts(set)).toEqual(["Name", "Buildings: Excess", "Declared value", "Contents: EXCESS"]);
+    expect(texts(set)).toEqual(["Name", "Buildings: Excess", "Glass: Declared value", "Contents: EXCESS"]);
   });
 
   it("names only the last part when no other nested part has its name", () => {
@@ -112,7 +123,7 @@ describe("nested-part-columns", () => {
       { part: ["Premises", "Buildings"], question: "Kind" },
       { part: ["Premises", "Buildings", "Glass"], question: "Excess" },
     ]);
-    expect(texts(set)).toEqual(["Excess", "Kind", "Glass: Excess"]);
+    expect(texts(set)).toEqual(["Excess", "Buildings: Kind", "Glass: Excess"]);
   });
 
   it("names the parent too when two nested parts have the same name", () => {
@@ -123,16 +134,16 @@ describe("nested-part-columns", () => {
       { part: ["Premises", "Contents"], question: "Use" },
       { part: ["Premises", "Contents", "Extra"], question: "Sum" },
     ]);
-    expect(texts(set)).toEqual(["Sum", "Kind", "Buildings - Extra: Sum", "Use", "Contents - Extra: Sum"]);
+    expect(texts(set)).toEqual(["Sum", "Buildings: Kind", "Buildings - Extra: Sum", "Contents: Use", "Contents - Extra: Sum"]);
     expect(columnNames(set)).toEqual(["PremisesSum", "BuildingsKind", "ExtraSum", "ContentsUse", "ExtraSum2"]);
   });
 
-  it("names the part of an answer that occurs again in the table", () => {
+  it("names the part of each answer of a nested part", () => {
     const { set } = build([
       { ...PREMISES, question: "Facts", type: "Multiple Answers", answers: ["None"] },
       { part: ["Premises", "Glass"], question: "Covers", type: "Multiple Answers", answers: ["None", "Signs"] },
     ]);
-    expect(texts(set)).toEqual(["None", "Glass: None", "Signs"]);
+    expect(texts(set)).toEqual(["None", "Glass: None", "Glass: Signs"]);
   });
 });
 
@@ -200,7 +211,9 @@ describe("the choice of instances and rows", () => {
         path: ["Synth Product", "Premises"],
         pageId: set.questionPages[0].questionPageId,
         title: "Premises",
-        formName: "Premises",
+        systemId: { value: "Premises", from: "suggestion" },
+        linkText: { value: "Add another Premises", from: "suggestion" },
+        keyQuestion: { value: { unitId: id(2), formName: "PremisesName", text: "Name" }, from: "suggestion" },
         built: true,
         ambiguous: false,
         limit: 280,
@@ -285,6 +298,7 @@ describe("the columns", () => {
   it("has the fields that SchemeServe gives back after a save", () => {
     expect(columns(build([PREMISES]).set)).toEqual([
       {
+        key: true,
         formName: "PremisesName",
         required: false,
         resetIfHidden: false,
@@ -318,6 +332,57 @@ describe("the columns", () => {
     );
     expect(records.map((record) => [record.state, record.reason])).toEqual([["built", undefined], ["not-built", BUILD_REASONS.nextTask], ["not-built", "Not used."]]);
     expect(columnNames(set)).toEqual(["PremisesName"]);
+  });
+});
+
+describe("multipage-key-question", () => {
+  const NAME: UnitFields = { ...PREMISES };
+  const HOME: UnitFields = { ...PREMISES, question: "Home", type: "Address" };
+  const SUM: UnitFields = { ...PREMISES, question: "Sum", type: "Currency 0.dp" };
+  const FACTS: UnitFields = { ...PREMISES, question: "Facts", type: "Multiple Answers", answers: ["A", "B"] };
+  // The form name of the key column of each MultiPage. It also checks that each one has exactly one key, and that
+  // parts gives the same question.
+  const keys = (rows: UnitFields[], choices?: BuildChoices) => {
+    const { set, parts } = build(rows, choices);
+    const found = tables(set).map((table) => table.columns.filter((item) => item.key !== undefined));
+    for (const list of found) expect(list).toHaveLength(1);
+    for (const list of found) expect(list[0].key).toBe(true);
+    expect(parts.filter((part) => part.built).map((part) => part.keyQuestion?.value.formName)).toEqual(found.map((list) => list[0].formName));
+    return found.map((list) => list[0].formName);
+  };
+
+  it.each([
+    ["the first Address", [NAME, HOME, { ...HOME, question: "Office" }], "PremisesHome"],
+    ["an Address of a nested part with a limit of 1", [NAME, { ...HOME, part: ["Premises", "Agent"], max: 1 }], "AgentHome"],
+    ["the first question that is not an amount or a number", [SUM, { ...SUM, type: "Number 0.dp" }, { ...SUM, type: "Percentage 2.dp" }, NAME, { ...NAME, question: "Use" }], "PremisesName"],
+    ["no Multiple Answers question", [FACTS, NAME], "PremisesName"],
+    ["no question of a nested repeat", [SUM, { ...HOME, part: ["Premises", "Item"], max: 3 }, NAME], "PremisesName"],
+    ["the first column when no question qualifies", [SUM, { ...FACTS }, { ...HOME, part: ["Premises", "Item"], max: 3 }], "PremisesSum"],
+    ["the first instance when each question is in a nested repeat", [{ ...NAME, question: "", type: null }, { ...NAME, part: ["Premises", "Item"], max: 3 }], "ItemName1"],
+  ] as [string, UnitFields[], string][])("uses %s", (_, rows, expected) => {
+    expect(keys(rows)).toEqual([expected]);
+  });
+
+  it("does not move when the type of a question changes", () => {
+    for (const group of CHOICE_GROUPS) {
+      for (const option of group.options) expect(keys([SUM, FACTS, NAME], { groups: { [group.id]: option.id }, questions: {} })).toEqual(["PremisesName"]);
+    }
+  });
+
+  it("moves to the next question when a choice leaves out the key question", () => {
+    expect(keys([NAME, HOME], { groups: {}, questions: { [id(3)]: { kind: "leave-out", reason: "Not used." } } })).toEqual(["PremisesName"]);
+  });
+
+  it("does not use a long list, because it is not built", () => {
+    expect(keys([{ ...NAME, question: "Trade", type: "Power List", answers: ["Baker"] }, NAME])).toEqual(["PremisesName"]);
+  });
+
+  it("gives no key question for a part with no column", () => {
+    expect(build([{ ...NAME, type: "Power List", answers: ["Baker"] }]).parts[0].keyQuestion).toBeNull();
+  });
+
+  it("gives each MultiPage its own key", () => {
+    expect(keys([HOME, { part: ["Staff"], max: 4, question: "Role" }])).toEqual(["PremisesHome", "StaffRole"]);
   });
 });
 
