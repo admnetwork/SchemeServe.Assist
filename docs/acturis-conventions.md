@@ -151,7 +151,8 @@ These parts are not choices, because they are SchemeServe limits or safety rules
 ### `multipage-key-question`
 
 - Rule: Each MultiPage has exactly one key question, which identifies a row. It is the first Address. If there is none, it is the first question that is not Currency, Number, Percentage, or Multiple Answers. A question in a nested repeat is not used. If no question qualifies, it is the first column.
-- Source: Nic, 2026-12-23. The person can change it.
+- Source: Nic, 2026-12-23, for the Address and for the first question that is not an amount or a number. The person can change it.
+- Details that Assist chose: the rule skips Multiple Answers and nested repeats, and it uses the first column if no question qualifies. One answer or one nested item does not identify a row. Nic did not confirm these details one by one.
 - Evidence in the set: it agrees. 3 of 3 MultiPages have one key question: the premises address, the title of the person, and the name of the group. This rule gives the same three. The Mono editor also makes the first question the key (`apps/questionseteditor/src/reducers/dataReducers/index.js:23`).
 - The answer type of the workbook decides. So a choice of a type does not move the key. A choice to leave out the key question moves it.
 - Reason, renewal: both editors warn about a change of the key question. They say that manually added endorsements are then not carried over at renewal (Mono, `apps/questionseteditor/locales/en/questionseteditor.json:246`).
