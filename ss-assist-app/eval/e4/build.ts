@@ -65,6 +65,8 @@ export function planOf(lines: readonly E1Line[], input: E4Input): E4Plan {
 
 // What the call of a page gave. The act route refuses a reply with a section problem, and the failure is the same.
 function outcomeOf(line: E1Line, sectionIds: readonly string[]): PageOutcome {
+  // The code of a 400 of the act route, which the product records for the page.
+  if (line.refusal !== undefined) return { failure: { kind: "call-failed", error: "bad_request" } };
   if (line.error !== undefined) return { failure: { kind: "call-failed", error: line.error } };
   const parsed = parsePageReply(line.value);
   if (!parsed.ok) return { failure: { kind: "unreadable" } };
@@ -117,11 +119,15 @@ export type E4Call = {
   attempts: number;
   promptTokens: number | null;
   completionTokens: number | null;
+  // The text of the eval Worker when it refused the input of the call.
+  refusal?: string;
 };
 
 export type E4Summary = {
-  // True when the plan is usable and the call of each page has a model result. A page that failed can have one.
+  // True when the run did not stop, the plan is usable, and each page has a result. A page that failed can have one.
   complete: boolean;
+  // Why the run stopped before its end, or null.
+  stopped: string | null;
   models: string[];
   promptHashes: string[];
   score: E4Score;
@@ -148,8 +154,9 @@ function distinct(values: readonly (string | null)[]): string[] {
   return [...new Set(values.filter((value): value is string => value !== null))];
 }
 
-// The report of a run. hasResult tells whether a line has a model result (isModelResult of the runner).
-export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult: (line: E1Line) => boolean): E4Summary {
+// The report of a run. hasResult tells whether a line has a result (isDone of the runner). stopped is the reason of a
+// run that stopped before its end, or null.
+export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult: (line: E1Line) => boolean, stopped: string | null): E4Summary {
   const read = planOf(lines, input);
   const plan = read.ok ? read.plan : null;
   const build = plan === null ? null : buildOf(plan, lines, input);
@@ -157,7 +164,8 @@ export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult:
   const items = sectionRecords(input, plan, build);
   const byState = Object.fromEntries(SECTION_STATES.map((state) => [state, items.filter((item) => item.state === state).length])) as Record<E4SectionState, number>;
   return {
-    complete: plan !== null && plan.pages.every((_, index) => done.has(e4PageId(index))),
+    complete: stopped === null && plan !== null && plan.pages.every((_, index) => done.has(e4PageId(index))),
+    stopped,
     models: distinct(lines.map(({ model }) => model)),
     promptHashes: distinct(lines.map(({ promptHash }) => promptHash)),
     score: scoreSet(input.expected, build?.set ?? input.base),
@@ -182,6 +190,7 @@ export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult:
       attempts: line.attempts,
       promptTokens: line.promptTokens ?? null,
       completionTokens: line.completionTokens ?? null,
+      ...(line.refusal === undefined ? {} : { refusal: line.refusal }),
     })),
   };
 }

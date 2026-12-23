@@ -41,7 +41,7 @@ import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import { scoreRun as scoreE5Run, viewRequestContext, type CaseScore as E5CaseScore, type E5Case, type E5Context, type E5Totals } from "./e5/score";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
-import { e1PromptHash, e5PromptHash } from "./prompt";
+import { e1PromptHash, e3InputHash, e3PromptHash, e4InputHash, e4PromptHash, e5PromptHash, e6PromptHash } from "./prompt";
 import e6CasesJson from "./e6/cases.json";
 import {
   scoreRun as scoreE6Run,
@@ -52,7 +52,6 @@ import {
   type Measure,
   type StatusScore,
 } from "./e6/score";
-import { e6PromptHash } from "./prompt";
 import type { E1CallResult, EvalMethod } from "./worker";
 import type { Fact } from "../src/domain/ingest/facts";
 import { curatedContext, namedLookupIds, type MappingContext } from "../src/domain/ingest/mapping-context";
@@ -79,10 +78,8 @@ import {
   noJoinReports,
   type E3Totals,
 } from "./e3/score";
-import { e3InputHash, e3PromptHash } from "./prompt";
 import { refuseOtherRuns } from "./active-runs";
 import { E4_PLAN_ID, e4PageId, loadE4, pageBody, planBody, planOf, summarizeE4, type E4Summary } from "./e4/build";
-import { e4InputHash, e4PromptHash } from "./prompt";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
 
@@ -148,6 +145,8 @@ export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> &
   rateLimited: number;
   attempts: number;
   attemptDurationsMs: number[];
+  // The fixed text of a 400 of the eval Worker (recordRefusals). The Worker made no model call.
+  refusal?: string;
 };
 
 export type RunOptions = {
@@ -175,6 +174,9 @@ export type RunOptions = {
   // The other fields of the body of a case, such as the context and the submission of an E3 unit. The runner calls it just
   // before the call of the case, with each line so far. An E4 page takes its body from the lines before it.
   extraBody?: (caseId: string, lines: readonly E1Line[]) => Record<string, unknown>;
+  // E4 pages only: a 400 of the eval Worker gives a line with its text, and the run continues. The model wrote a part of
+  // the body, so the 400 is a result of the build. In another set, a 400 is a fault of the runner and stops the run.
+  recordRefusals?: boolean;
   // The most calls in flight at one time. Default 1. intervalMs still spaces the starts.
   concurrency?: number;
 };
@@ -204,9 +206,13 @@ export function isModelResult(line: { error?: ModelErrorKind }): boolean {
   return line.error === undefined || line.error === "bad-reply";
 }
 
-// A pair is done when it has a line with a model result.
+// A pair is done when it has a line with a model result, or a line of a refusal. The same body gets the same refusal.
+export function isDone(line: Pick<E1Line, "error" | "refusal">): boolean {
+  return isModelResult(line) || line.refusal !== undefined;
+}
+
 function donePairs(lines: readonly E1Line[]): Set<string> {
-  return new Set(lines.filter(isModelResult).map((line) => pairKey(line.configuration, line.caseId)));
+  return new Set(lines.filter(isDone).map((line) => pairKey(line.configuration, line.caseId)));
 }
 
 // Read the body of an eval Worker answer for the pair, or throw with fixed text.
@@ -302,6 +308,16 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
       attempts += 1;
       const response = await post(body);
       const parsed: unknown = await response.json().catch(() => undefined);
+      if (options.recordRefusals === true && response.status === 400 && isObject(parsed) && typeof parsed.message === "string") {
+        const refused = { caseId: c.id, method: config.method, strict: config.strict ?? null, model: null, promptHash: options.promptHash };
+        const line: E1Line = { ...refused, durationMs: null, error: "bad-request", refusal: parsed.message, configuration: config.key, rateLimited, attempts, attemptDurationsMs };
+        await options.append(`${JSON.stringify(line)}\n`);
+        lines.push(line);
+        setupErrors = 0;
+        counts.count += 1;
+        options.progress(`${evalSet} ${config.key}: ${counts.count}/${counts.total}, the eval Worker refused the input`);
+        return;
+      }
       if (response.status !== 200 && response.status !== 429 && response.status !== 502) {
         throw new Error(`The eval Worker answered ${response.status}. The run stops.`);
       }
@@ -711,6 +727,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     extraBody?: RunOptions["extraBody"],
     workerHash?: string,
     concurrency?: number,
+    recordRefusals?: boolean,
   ) => {
     io.progress(`${args.set}: ${configurations.length} configurations, ${cases.length} cases, results in ${outDir}`);
     const options: RunOptions = {
@@ -729,6 +746,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       extraBody,
       workerHash,
       concurrency,
+      recordRefusals,
     };
     return runSet(args.set, options);
   };
@@ -771,15 +789,28 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     const input = loadE4();
     const hash = await e4InputHash(input);
     const workerHash = await e4PromptHash();
-    let lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, existing, () => planBody(input), workerHash);
-    const read = planOf(lines, input);
-    if (read.ok) {
-      const pages = read.plan.pages.map((_, index) => ({ id: e4PageId(index) }));
-      lines = await run(pages, hash, args.configurations, lines, (id, soFar) => pageBody(read.plan, id, soFar, input), workerHash);
-    } else {
-      io.progress(`e4: no usable plan (${read.error}), so no page call.`);
+    let lines = existing;
+    try {
+      lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, existing, () => planBody(input), workerHash);
+      const read = planOf(lines, input);
+      if (read.ok) {
+        const pages = read.plan.pages.map((_, index) => ({ id: e4PageId(index) }));
+        lines = await run(pages, hash, args.configurations, lines, (id, soFar) => pageBody(read.plan, id, soFar, input), workerHash, 1, true);
+      } else {
+        io.progress(`e4: no usable plan (${read.error}), so no page call.`);
+      }
+    } catch (error) {
+      // A run that stops also gives its report, because page time-outs can stop each resume. The lines are in the file.
+      // The lines of other inputs give no report of this build, so the report in the folder stays.
+      const kept = readLines(io.read(files.resultsFile) ?? "");
+      if (kept.every((line) => line.promptHash === hash)) {
+        const reason = error instanceof Error ? error.message : "The run failed.";
+        io.write(files.summaryFile, `${JSON.stringify(summarizeE4(kept, input, isDone, reason), null, 2)}\n`);
+        io.progress(`e4: wrote an incomplete ${files.summaryFile}`);
+      }
+      throw error;
     }
-    summary = summarizeE4(lines, input, isModelResult);
+    summary = summarizeE4(lines, input, isDone, null);
   } else if (args.set === "e6") {
     const { cases } = loadE6();
     const hash = await e6PromptHash();

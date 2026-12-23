@@ -61,7 +61,25 @@ import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
-import { E1_OUTPUT_NAME, E5_OUTPUT_NAME, E6_OUTPUT_NAME, e1Messages, e1PromptHash, e5Messages, e5PromptHash, e6Messages, e6PromptHash, e6StatusDecision } from "./prompt";
+import {
+  E1_OUTPUT_NAME,
+  e1Messages,
+  e1PromptHash,
+  E3_EXTRACT_OUTPUT_NAME,
+  E3_OUTPUT_NAME,
+  e3ClefDecision,
+  e3ExtractMessages,
+  e3Messages,
+  e3PromptHash,
+  e4PromptHash,
+  E5_OUTPUT_NAME,
+  e5Messages,
+  e5PromptHash,
+  E6_OUTPUT_NAME,
+  e6Messages,
+  e6PromptHash,
+  e6StatusDecision,
+} from "./prompt";
 import { readPreviousProposal, type PreviousProposal } from "../src/domain/change/context";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import { VIEW_REQUEST_SCHEMA } from "../src/domain/rules/view-request-schema";
@@ -74,11 +92,9 @@ import { CLEF, CLEF_FLASH, type ClefModel } from "../src/worker/decision";
 import { readChooseOptionInput } from "../src/worker/prompts/choose-option";
 import e3CasesJson from "./e3/cases.json";
 import { clefItems, type E3Cases } from "./e3/score";
-import { E3_EXTRACT_OUTPUT_NAME, E3_OUTPUT_NAME, e3ClefDecision, e3ExtractMessages, e3Messages, e3PromptHash } from "./prompt";
 import type { Fact } from "../src/domain/ingest/facts";
 import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
 import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
-import { e4PromptHash } from "./prompt";
 import { READ_PAGE_SCHEMA, readPageInput, readPageRequest, VISION_MODEL } from "../src/worker/prompts/read-page";
 
 export type EvalEnv = ModelEnv;

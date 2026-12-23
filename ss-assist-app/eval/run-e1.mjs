@@ -1,6 +1,7 @@
 // The E1, E3, E4, E5, and E6 runner. Run it with Node 22 from ss-assist-app/: pnpm eval:e1 [options], pnpm eval:e3
-// [options], pnpm eval:e4 [options], pnpm eval:e5 [options], or pnpm eval:e6 [options]. Start the eval Worker first: pnpm eval:worker. See
-// README.md, "Run E1", "Run E5", and "Run E6", eval/e3/README.md, "Run E3", and eval/e4/README.md, "Run E4".
+// [options], pnpm eval:e4 [options], pnpm eval:e5 [options], or pnpm eval:e6 [options]. Start the eval Worker first:
+// pnpm eval:worker. See README.md, "Run E1", "Run E5", and "Run E6", eval/e3/README.md, "Run E3", and
+// eval/e4/README.md, "Run E4".
 //
 // Options:
 //   --set <name>         e1, e3, e4, e5, or e6. Default e1. pnpm eval:e3 gives --set e3, pnpm eval:e4 gives --set e4,
@@ -29,7 +30,8 @@
 //   E3 runs up to 4 calls in flight at one time. --interval-ms still spaces their starts.
 //
 // The output folder gets e1.jsonl (one line for each result, appended as it arrives) and summary.json for E1,
-// e3.jsonl and e3-summary.json for E3, e4.jsonl and e4-summary.json for E4, e5.jsonl and e5-summary.json for E5, or e6.jsonl and e6-summary.json for E6.
+// e3.jsonl and e3-summary.json for E3, e4.jsonl and e4-summary.json for E4, e5.jsonl and e5-summary.json for E5, or
+// e6.jsonl and e6-summary.json for E6.
 // The line format is the same for each set. The summary format is the same for each set but E4 (eval/e4/README.md).
 // A second run with the same folder resumes: it skips each case and configuration pair that has a model result
 // (a value or a bad-reply) in the .jsonl file of the set.

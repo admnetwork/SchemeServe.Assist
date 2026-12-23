@@ -31,7 +31,7 @@ Each call uses `response_format` with `strict: true`, the model's default effort
 2. A column of a MultiPage or of a TableControl counts as a question.
 3. The 9 questions of `PageCalculation` do not count, because each new scheme has them. 76 of the 85 items remain.
 4. The scorer finds a risk group when the built set has a risk group with the same name. The case must also be the same.
-5. The scorer counts the question triggers of each set. It does not match them, so the built count can be more than 20.
+5. The scorer counts the question triggers of each set. It does not match them, so the built count can be more than 20. Before you measure a trigger operation, change the scorer to match the triggers.
 
 | Measure | Of | Meaning |
 |---|---|---|
@@ -44,7 +44,9 @@ Each call uses `response_format` with `strict: true`, the model's default effort
 
 The base set alone scores 0 questions, 1 risk group (Main), and 0 triggers. `extra` always holds `AdditionalNotes`, a question of the base set.
 
-The page call has no change for a risk group, a trigger, or a column, and it cannot add a MultiPage or a TableControl. So a run now gives 1 risk group and 0 triggers. It also cannot build 41 of the 76 questions: the 39 columns, `MP`, and `Claims`. The highest possible score is 35 of 76, which is below the 42 of the experiment. 8 of those 35 are on the page Calculations, and the specification does not ask for them.
+The page call has no change for a risk group, a trigger, or a column, and it cannot add a MultiPage or a TableControl. So a run now gives 1 risk group and 0 triggers. It also cannot build the 39 columns, `MP`, and `Claims` as they are in the expected set.
+
+A TextArea with the form name `MP` or `Claims` still matches by form name. So the highest possible score is 37 of 76 for `found` and `byFormName`, and 35 for `sameType`. Each is below the 42 of the experiment. 8 of the 37 are on the page Calculations, and the specification does not ask for them.
 
 ## Run E4
 
@@ -62,7 +64,9 @@ The results go to `inputs/eval-runs/<YYYY-MM-DD>/` in the repo root. Git ignores
 - `e4.jsonl` holds one line for each call, in the line format of E1. The case id is `plan`, or `page-1` and so on.
 - `e4-summary.json` holds the report.
 
-If a run stops, start it again with the same folder. The runner reads the build from the lines and continues. A page with a platform error, such as a time-out, gets a new call. That page then sees the set so far, as with "Run again" in the product. The run stops after 3 platform errors in a row, and it then writes no summary.
+If a run stops, start it again with the same folder. The runner reads the build from the lines and continues. A page with a platform error, such as a time-out, gets a new call. That page then sees the set so far, as with "Run again" in the product. The run stops after 3 platform errors in a row. It then writes a report with `complete` false and the reason in `stopped`.
+
+When the Worker refuses the input of a page, such as a page title that is too long, the page fails and the run continues. A second run does not call that page again.
 
 One folder holds one build. To measure a second build, or to replace a plan that code refused, give a new `--out` folder.
 
@@ -70,7 +74,8 @@ One folder holds one build. To measure a second build, or to replace a plan that
 
 | Field | Contents |
 |---|---|
-| `complete` | True when the plan is usable and each page has a model result. A page that failed can have a model result. |
+| `complete` | True when the run did not stop, the plan is usable, and each page has a result. A page that failed can have a result. |
+| `stopped` | The reason of a run that stopped before its end, or null. |
 | `score` | The measures of the scoring rules, and the names of the missing questions, the questions of a wrong type, and the extra questions. |
 | `plan` | The pages, the section count, and the size of the schema in bytes. For a plan that code refused, the problems. |
 | `sections` | One record for each section, with its state, and the count of each state. |
