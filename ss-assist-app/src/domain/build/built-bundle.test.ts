@@ -44,7 +44,7 @@ describe("builtContent and builtBundle", () => {
     expect((await checkBundle(files)).problems).toEqual([]);
     expect(manifest.references.filter((item) => item.kind === "lookup")).toEqual([{ kind: "lookup", sourceId: 9_000_000_000_001, name: "Synth Product - Trade", held: true }]);
     expect(manifest.origin).toEqual({ kind: "built", file: FILE, fileKind: "acturis", schemeName: "Synth", builtAt: ID.builtAt });
-    expect(manifest.scheme).toEqual({ primaryCategory: { sourceId: 0, name: "" }, insurers: [] });
+    expect(manifest.scheme).toEqual({ primaryCategory: { sourceId: 0, name: "" }, insurers: [], fields: [{ name: "description", value: "" }, { name: "schemeRef", value: "" }, { name: "taxName", value: "" }] });
     expect(bundleSummary(manifest)).toContain("It has no reference bundle.");
   });
 
@@ -121,6 +121,9 @@ describe.each([
     expect(plan.ready).toBe(true);
     expect(plan.schemeName).toBe(name);
     expect(plan.primaryCategory?.id).toBe(withReference ? 4 : 9004);
+    // A scheme step that fails also stops the lookups, so the import leaves no lookup without a scheme.
+    const schemeStep = plan.steps.find((step) => step.kind === "scheme");
+    for (const step of plan.steps.filter((item) => item.kind === "lookups")) expect(step.dependsOn).toContain(schemeStep?.n);
     expect(plan.steps.filter((step) => step.kind === "lookups").reduce((sum, step) => sum + step.count, 0)).toBe(lookups);
 
     const zip = await zipOf(bundle);

@@ -196,8 +196,8 @@ describe("A held lookup that the target already has", () => {
     key: "lookup-40", idKind: "lookup", sourceId: 40, name: "Synth Trades", state: "matched", byName: "matched", target: { id: 1040, name: "Synth Trades" },
     candidates: [], held: true, columns, rowCount: 3, problems: [], uses: [], ...overrides,
   });
-  const show = (mapping: ReviewedMapping) => {
-    render(<MappingReview schemeName="Synth" environment="dev" review={{ mappings: [mapping], counts: { matched: 1, choice: 0, create: 0, unresolved: 0, broken: 0 } }} insurers={[]} lookups={[]} onChoose={() => {}} />);
+  const show = (mapping: ReviewedMapping, importMapKeys?: ReadonlySet<string>) => {
+    render(<MappingReview schemeName="Synth" environment="dev" review={{ mappings: [mapping], counts: { matched: 1, choice: 0, create: 0, unresolved: 0, broken: 0 } }} insurers={[]} lookups={[]} onChoose={() => {}} {...(importMapKeys ? { importMapKeys } : {})} />);
     return within(screen.getByRole("listitem", { name: "Lookup Synth Trades" }));
   };
 
@@ -205,6 +205,14 @@ describe("A held lookup that the target already has", () => {
     const text = show(row({})).getByText(reusedLookupText("dev")).textContent;
     expect(text).toContain("did not compare the rows");
     expect(text).toContain('press "Create it from the bundle"');
+  });
+
+  it("does not say so for a lookup that the import map of the bundle holds", () => {
+    expect(show(row({}), new Set(["lookup-40"])).queryByText(reusedLookupText("dev"))).toBeNull();
+  });
+
+  it("says so when the import map holds only other items", () => {
+    expect(show(row({}), new Set(["lookup-41"])).getByText(reusedLookupText("dev"))).toBeTruthy();
   });
 
   it("does not say so for a lookup that the bundle does not hold", () => {

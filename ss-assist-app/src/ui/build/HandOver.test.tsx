@@ -3,14 +3,15 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { referenceSet } from "../../../test/acturis-reference";
 import { makeUnits, type UnitFields } from "../../../test/acturis-units";
-import { loadedFile, referenceBundle, referenceLookup, setOnLookup, zipOf } from "../../../test/reference-bundle";
+import { loadedFile, referenceBundle, REFERENCE_SCHEME, referenceLookup, setOnLookup, zipOf } from "../../../test/reference-bundle";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { HAND_OVER_TEXT } from "../../domain/build/hand-over";
+import { REFERENCE_READ_TEXT } from "../../domain/build/reference-bundle";
 import type { ActurisSource } from "../../domain/build/units";
 import { checkBundle } from "../../domain/bundle/check";
 import { readBundleFiles } from "../../domain/bundle/read";
 import { BuildPanel, type BuildHandOver } from "./BuildPanel";
-import { STEP_TEXT } from "./HandOverStep";
+import { FROM_TEXT, STEP_TEXT } from "./HandOverStep";
 import type * as ReadModule from "./read-view";
 import { REFERENCE_TEXT } from "./ReferenceStep";
 
@@ -77,6 +78,15 @@ describe("the scheme name", () => {
     expect(screen.queryByText(STEP_TEXT.suggested)).toBeNull();
   });
 
+  it("starts again with the suggestion of a new workbook", async () => {
+    await open();
+    setName("Other");
+    mocks.source = sourceOf([{ question: "Trade" }]);
+    fireEvent.change(screen.getByLabelText("Source workbook"), { target: { files: [new File(["y"], "Second.xlsx")] } });
+    await waitFor(() => expect(nameInput().value).toBe("Synth Product"));
+    expect(screen.getByText(STEP_TEXT.suggested)).toBeTruthy();
+  });
+
   it("turns off both actions with its reason when SchemeServe refuses it", async () => {
     const { imported } = await open();
     setName("x".repeat(65));
@@ -96,9 +106,11 @@ describe("the import and the download", () => {
     press(STEP_TEXT.import);
     press(STEP_TEXT.import);
     await waitFor(() => expect(imported).toHaveLength(1));
-    await waitFor(() => expect(button(STEP_TEXT.download).disabled).toBe(false));
+    await waitFor(() => expect(screen.queryByText(STEP_TEXT.working)).toBeNull());
     press(STEP_TEXT.download);
     await waitFor(() => expect(saved).toHaveLength(1));
+    // The second click made no second bundle: the download came after it, and there is still one import.
+    expect(imported).toHaveLength(1);
     expect(saved[0].name).toBe("assist-build-synth-product.zip");
     const read = await readBundleFiles([loadedFile("built.zip", saved[0].bytes)]);
     if (!read.ok) throw new Error(read.refusal);
@@ -126,6 +138,17 @@ describe("the import and the download", () => {
     expect(button(STEP_TEXT.import).disabled).toBe(false);
   });
 
+  it("say what a change does after an import, for the same name and for a new name", () => {
+    const text = STEP_TEXT.made("Synth", 77, "dev");
+    expect(text).toContain("With the same name, the import stops");
+    expect(text).toContain("With a new name, it makes a second scheme");
+  });
+
+  it("tell the person to download the bundle before the import", async () => {
+    await open();
+    expect(screen.getByText(STEP_TEXT.keepZip)).toBeTruthy();
+  });
+
   it("wait while a run is in progress", async () => {
     await open({ off: true });
     expect(button(STEP_TEXT.import).disabled).toBe(true);
@@ -141,7 +164,69 @@ describe("the import and the download", () => {
   });
 });
 
+// A file whose bytes come when the test calls release.
+function slowFile(bytes: Uint8Array, name: string) {
+  let release = () => {};
+  const file = new File([bytes as BlobPart], name);
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  Object.defineProperty(file, "arrayBuffer", { value: async () => (await wait, bytes.slice().buffer) });
+  return { file, release };
+}
+const chooseReference = (file: File) => fireEvent.change(screen.getByLabelText(REFERENCE_TEXT.input), { target: { files: [file] } });
+
 describe("the reference scheme", () => {
+  it("turns off both actions while Assist reads it, also when it replaces a loaded one", async () => {
+    const { imported, saved } = await open();
+    await loadReference();
+    await screen.findByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"));
+    const slow = slowFile(await zipOf(await referenceBundle()), "reference.zip");
+    chooseReference(slow.file);
+    await screen.findByText(REFERENCE_TEXT.reading);
+    expect([button(STEP_TEXT.import).disabled, button(STEP_TEXT.download).disabled]).toEqual([true, true]);
+    expect(within(screen.getByRole("list", { name: "Reasons that block the import" })).getByText(HAND_OVER_TEXT.reading)).toBeTruthy();
+    press(STEP_TEXT.import);
+    press(STEP_TEXT.download);
+    slow.release();
+    await screen.findByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"));
+    expect([button(STEP_TEXT.import).disabled, button(STEP_TEXT.download).disabled]).toEqual([false, false]);
+    expect([imported, saved]).toEqual([[], []]);
+  });
+
+  it("is the last one that the person chose, when an earlier one takes longer to read", async () => {
+    await open();
+    const slow = slowFile(new Uint8Array([1]), "damaged.zip");
+    chooseReference(slow.file);
+    await loadReference();
+    await screen.findByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"));
+    slow.release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"))).toBeTruthy();
+    expect(screen.queryByText(new RegExp(REFERENCE_TEXT.refused))).toBeNull();
+  });
+
+  it("asks for the full export when its risk groups are cut", async () => {
+    await open();
+    await loadReference({ cut: ["Contents"] });
+    expect(await screen.findByText(new RegExp(REFERENCE_READ_TEXT.riskGroupCut))).toBeTruthy();
+  });
+
+  it("shows what comes from it: the insurers, each setting with an effect, and the count of the other settings", async () => {
+    await open();
+    expect(screen.queryByRole("region", { name: FROM_TEXT.title("Synth Reference") })).toBeNull();
+    await loadReference({
+      scheme: { ...REFERENCE_SCHEME, fields: [{ name: "autoOnCover", value: true }], settings: [{ key: "AutomaticallyInviteAgents", value: "True" }, { key: "DaysQuoteValid", value: "30" }] },
+    });
+    const part = within(await screen.findByRole("region", { name: FROM_TEXT.title("Synth Reference") }));
+    expect(part.getByText(FROM_TEXT.lead("Synth Reference"))).toBeTruthy();
+    expect(part.getByText(FROM_TEXT.insurers(["Synth Insurer"]))).toBeTruthy();
+    const automatic = within(part.getByRole("list", { name: FROM_TEXT.effects.automatic }));
+    expect(automatic.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["autoOnCover: true", "AutomaticallyInviteAgents: True"]);
+    expect(part.queryByText(/DaysQuoteValid/)).toBeNull();
+    fireEvent.click(part.getByRole("button", { name: "Open the 1 other setting" }));
+    expect(part.getByText("DaysQuoteValid: 30")).toBeTruthy();
+  });
+
+
   it("adds the fixed pages, and shows the copied pages and what the build does not copy", async () => {
     const { imported } = await open();
     await loadReference();

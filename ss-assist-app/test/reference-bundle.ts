@@ -35,9 +35,9 @@ export function setOnLookup(lookupId = REFERENCE_LOOKUP_ID): QuestionSet {
   return withFixedPage("Rate Versions", (page) => ({ ...page, questions: page.questions.map((question) => ({ ...question, controlType: "FileLookup", fileLookup: String(lookupId) })) }));
 }
 
-type Options = { set?: QuestionSet; scheme?: BundleScheme; lookups?: BundleRecord[]; limits?: BatchLimits; cut?: string[] };
+type Options = { set?: QuestionSet; scheme?: BundleScheme; lookups?: BundleRecord[]; limits?: BatchLimits; cut?: string[]; insurerCut?: string[] };
 
-export async function referenceBundle({ set = referenceSet(), scheme = REFERENCE_SCHEME, lookups = [], limits = DEFAULT_BATCH_LIMITS, cut = [] }: Options = {}): Promise<{ manifest: Manifest; files: Map<string, Uint8Array> }> {
+export async function referenceBundle({ set = referenceSet(), scheme = REFERENCE_SCHEME, lookups = [], limits = DEFAULT_BATCH_LIMITS, cut = [], insurerCut = [] }: Options = {}): Promise<{ manifest: Manifest; files: Map<string, Uint8Array> }> {
   const own = { ...set, schemeId: REFERENCE_SOURCE.schemeId };
   const { records } = questionSetRecords(own);
   const names = new Map(lookups.map(({ unit, body }) => [unit.sourceId, (body as { displayName: string }).displayName]));
@@ -51,7 +51,7 @@ export async function referenceBundle({ set = referenceSet(), scheme = REFERENCE
     bundleId,
     source: { environment: "labs", schemeId: REFERENCE_SOURCE.schemeId, schemeName: REFERENCE_SOURCE.schemeName, questionSetVersion: "saved", readAt: "2026-12-20T10:00:00.000Z" },
     scheme,
-    cut: { kinds: ["question-set", "lookups"], riskGroups: cut.map((name, index) => ({ sourceId: index + 1, name })), insurers: [] },
+    cut: { kinds: ["question-set", "lookups"], riskGroups: cut.map((name, index) => ({ sourceId: index + 1, name })), insurers: insurerCut.map((name, index) => ({ sourceId: index + 5, name })) },
     batches,
     references,
     unmoved: [],

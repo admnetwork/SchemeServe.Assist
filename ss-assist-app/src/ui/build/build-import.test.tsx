@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { addEntry, emptyImportMap, saveImportMap } from "../../domain/bundle/import-map";
+import { mappingKey } from "../../domain/bundle/mapping";
 import { App } from "../App";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
@@ -30,7 +32,7 @@ async function openImport(): Promise<string> {
   return bundleId();
 }
 
-it("opens the import panel with the built bundle, keeps the build, and sends and stores nothing", async () => {
+async function openBuild() {
   const api = fakeFetch((url) => {
     if (url.endsWith("/api/session")) return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
     if (url.endsWith("/users/self")) return json(200, { firstname: "Test", surname: "Person" });
@@ -43,6 +45,29 @@ it("opens the import panel with the built bundle, keeps the build, and sends and
   const calls = api.calls.length;
   fireEvent.change(panel().getByLabelText("Source workbook"), { target: { files: [new File([PROPERTY_OWNERS], "Property Owners.xlsx")] } });
   await panel().findByRole("heading", { name: STEP_TEXT.title });
+  return { api, calls };
+}
+
+it("warns in the build when the stored import map of its bundle holds a scheme that the import made", async () => {
+  await openBuild();
+  const id = await openImport();
+  const scheme = { key: mappingKey("scheme", id), idKind: "scheme", sourceId: id, name: "Property Owners", targetId: 77 } as const;
+  saveImportMap(localStorage, addEntry(emptyImportMap(id, "dev"), { ...scheme, how: "created" }));
+  press(BUILD_TEXT.back);
+  expect(panel().getByText(STEP_TEXT.made("Property Owners", 77, "dev"))).toBeTruthy();
+}, 30000);
+
+it("closes the hidden build when the person leaves the import panel for another view", async () => {
+  await openBuild();
+  await openImport();
+  fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Import a bundle/ }));
+  await panel().findByLabelText(/bundle/i, { selector: "input" });
+  expect(panel().queryByRole("button", { name: BUILD_TEXT.back })).toBeNull();
+}, 30000);
+
+it("opens the import panel with the built bundle, keeps the build, and sends and stores nothing", async () => {
+  const { api, calls } = await openBuild();
   fireEvent.change(choice(), { target: { value: "drop-down" } });
 
   const first = await openImport();

@@ -24,7 +24,7 @@ describe("readReferenceBundle", () => {
 
   it("gives the scheme record without the insurers of templates, because the build copies no template", async () => {
     const { templateInsurers: _none, ...scheme } = REFERENCE_SCHEME;
-    expect((await read()).scheme).toEqual(scheme);
+    expect((await read()).scheme).toEqual({ ...scheme, fields: [...(scheme.fields ?? []), { name: "description", value: "" }, { name: "schemeRef", value: "" }] });
   });
 
   it("keeps each lookup that a copied page uses, whole, and no other lookup", async () => {
@@ -34,9 +34,24 @@ describe("readReferenceBundle", () => {
     expect(reference.lookups[0].unit.sourceId).toBe(REFERENCE_LOOKUP_ID);
   });
 
-  it("names the risk groups of a cut export", async () => {
-    expect((await read({ cut: ["Contents"] })).riskGroupCut).toEqual(["Contents"]);
-    expect((await read()).riskGroupCut).toEqual([]);
+  it("refuses an export with a risk group cut, and asks for the full export", async () => {
+    expect(await readReferenceBundle([await referenceFile({ cut: ["Contents"] })])).toEqual({ ok: false, kind: "unusable", text: REFERENCE_READ_TEXT.riskGroupCut });
+    expect(REFERENCE_READ_TEXT.riskGroupCut).toContain("Export the scheme in full");
+  });
+
+  it("names the insurers of an export with an insurer cut", async () => {
+    expect((await read({ insurerCut: ["Synth Insurer"] })).insurerCut).toEqual(["Synth Insurer"]);
+    expect((await read()).insurerCut).toEqual([]);
+  });
+
+  it("does not take the description, the reference, and the live date of the other scheme", async () => {
+    const fields = [
+      { name: "allowMonthly", value: true },
+      { name: "description", value: "Synth description" },
+      { name: "schemeRef", value: "SYNTH-1" },
+      { name: "schemeSetLiveDate", value: "2026-01-01T00:00:00" },
+    ];
+    expect((await read({ scheme: { ...REFERENCE_SCHEME, fields } })).scheme.fields).toEqual([{ name: "allowMonthly", value: true }, { name: "description", value: "" }, { name: "schemeRef", value: "" }]);
   });
 
   it("gives the refusal of the file read, and the problems of the check", async () => {

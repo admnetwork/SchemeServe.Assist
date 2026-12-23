@@ -164,6 +164,39 @@ describe("fixed-pages-hidden", () => {
     expect(build([TRADE], reference).fixedPages.problems).toEqual([]);
   });
 
+  const YES = { testValue: "Yes" };
+  const withTrigger = (name: string, fields: Partial<Parameters<typeof rule>[1]> = YES) => {
+    const reference = referenceSet();
+    reference.pageTriggers[0] = { ...reference.pageTriggers[0], rules: [rule(name, fields)] };
+    return reference;
+  };
+
+  it.each([["a built question", "SynthProductTrade"], ["a copied question", "SynthPolicyExcess"]])("keeps the test question of a real condition on %s", (_, name) => {
+    const { set, fixedPages } = build([TRADE], withTrigger(name));
+    expect(set.pageTriggers[0].rules[0]).toEqual(rule(name, YES));
+    expect(set.pageTriggers[1].rules[0].testQuestionName).toBe("SynthProductTrade");
+    expect(fixedPages.dangling).toEqual([]);
+    expect(fixedPages.pages[0].triggerTests).toEqual([]);
+  });
+
+  it("changes no real condition that loses its question, and lists the page and the question", () => {
+    const { set, fixedPages } = build([TRADE], withTrigger("SynthPartners"));
+    expect(set.pageTriggers[0].rules[0]).toEqual(rule("SynthPartners", YES));
+    expect(fixedPages.dangling).toEqual([{ pageId: "Page17", pageTitle: "Underwriting", place: "page-trigger-test", name: "SynthPartners", question: null, inReference: true }]);
+  });
+
+  it("lists a real condition whose question the reference scheme does not have, as not there", () => {
+    expect(build([TRADE], withTrigger("SynthNowhere")).fixedPages.dangling).toMatchObject([{ name: "SynthNowhere", inReference: false }]);
+  });
+
+  it("points each test of a trigger that never shows its page at the built question", () => {
+    const reference = referenceSet();
+    reference.pageTriggers[0] = { ...reference.pageTriggers[0], rules: [rule("SynthPartners"), rule("SynthCompanyName", YES)] };
+    const { set, fixedPages } = build([TRADE], reference);
+    expect(set.pageTriggers[0].rules.map((item) => item.testQuestionName)).toEqual(["SynthProductTrade", "SynthProductTrade"]);
+    expect(fixedPages.dangling).toEqual([]);
+  });
+
   it("reports a copied page that has no trigger and is on", () => {
     const reference = referenceSet();
     reference.pageTriggers = reference.pageTriggers.slice(1);

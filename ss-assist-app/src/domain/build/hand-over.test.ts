@@ -21,11 +21,11 @@ function sourceOf(rows: UnitFields[] = [{ question: "Trade" }], failed: FailedUn
 
 const REFUSED: FailedUnit = { id: "risk-capture:50", sheet: "risk-capture", questionRow: 50, answerRows: [900], code: "answer-type", reason: "The type is unknown.", part: "Money", question: "Sum", partPath: ["Synth Product", "Money"], triggers: [] };
 
-type Given = { source?: ActurisSource; set?: QuestionSet; loaded?: LoadedReference; choices?: BuildChoices; stopped?: boolean; schemeName?: string };
+type Given = { source?: ActurisSource; set?: QuestionSet; loaded?: LoadedReference; choices?: BuildChoices; stopped?: boolean; schemeName?: string; reading?: boolean };
 
-function state({ source = sourceOf(), set, loaded, choices = NO_CHOICES, stopped = false, schemeName = "Synth Product" }: Given = {}) {
+function state({ source = sourceOf(), set, loaded, choices = NO_CHOICES, stopped = false, schemeName = "Synth Product", reading = false }: Given = {}) {
   const reference = loaded ?? (set === undefined ? undefined : { source: REFERENCE_SOURCE, set });
-  return handOver({ result: acturisResult({ source, choices, reference }), stopped, schemeName, reference: loaded });
+  return handOver({ result: acturisResult({ source, choices, reference }), stopped, reading, schemeName, reference: loaded });
 }
 
 describe("what blocks the import and the download", () => {
@@ -35,6 +35,26 @@ describe("what blocks the import and the download", () => {
 
   it("is a build that stopped", () => {
     expect(state({ stopped: true })).toMatchObject({ canGo: false, reasons: [HAND_OVER_TEXT.stopped] });
+  });
+
+  it("is a reference bundle that Assist still reads", () => {
+    expect(state({ reading: true })).toMatchObject({ canGo: false, reasons: [HAND_OVER_TEXT.reading] });
+  });
+
+  it("is a reference scheme with none of the fixed pages", () => {
+    const base = referenceSet();
+    const set = { ...base, questionPages: base.questionPages.slice(0, 3), pageTriggers: [] };
+    expect(state({ set })).toMatchObject({ canGo: false, reasons: [HAND_OVER_TEXT.notActuris] });
+    expect(HAND_OVER_TEXT.notActuris).toContain("not an Acturis scheme that Assist knows");
+  });
+
+  it("is a real condition of a copied page that loses its question, with the page and the question", () => {
+    const set = referenceSet();
+    set.pageTriggers[0] = { ...set.pageTriggers[0], rules: [rule("SynthPartners", { testValue: "Yes" })] };
+    const { canGo, reasons } = state({ set });
+    expect(canGo).toBe(false);
+    expect(reasons).toEqual([HAND_OVER_TEXT.lostTrigger("Underwriting", "SynthPartners")]);
+    expect(reasons[0]).toMatch(/"Underwriting".*"SynthPartners"/);
   });
 
   it("is a failed row, a choice that the build cannot use, and a check that fails, each with its text", () => {
@@ -82,6 +102,14 @@ describe("what does not block", () => {
     const { canGo, notes } = state({ set });
     expect(canGo).toBe(true);
     expect(notes).toContain(HAND_OVER_TEXT.brokenBefore("Excess", "SynthNowhere"));
+  });
+
+  it("is a reference with an insurer cut, with a note that names the insurers", async () => {
+    const read = await readReferenceBundle([await referenceFile({ insurerCut: ["Synth Insurer"] })]);
+    if (!read.ok) throw new Error("expected a reference");
+    const { canGo, notes } = state({ loaded: read.reference });
+    expect(canGo).toBe(true);
+    expect(notes).toContain(HAND_OVER_TEXT.insurerCut(["Synth Insurer"]));
   });
 
   it("is a missing page, a repeated title, and a page that can show, each with its note", () => {
