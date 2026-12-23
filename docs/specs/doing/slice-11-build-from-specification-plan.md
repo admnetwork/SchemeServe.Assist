@@ -664,6 +664,7 @@ Assist added this task on 2026-12-23, after the second E4 run. One wrong positio
 - A built section keeps its result, so do not offer "Run again" for it. This includes a built section with a `notBuilt` text. Show that text.
 - A plan can give a page title over 200 characters, or with a line end. Each section of that page then gets a 400. Refuse such a plan before the first page call, and let the person run the plan again.
 - If the base set is a reference scheme, `add-columns` can change one of its tables. Show the table and the section of each such column.
+- A section can add a page and then only change a question on another page. The empty page stays in the set. Show a page that has no question.
 
 **Note from Task 26:** the result of a page has the key question, link text, and row limit of each table. It marks each one as `specification` or `suggestion`. Show each suggestion, as the guided step of Task 25 does.
 
