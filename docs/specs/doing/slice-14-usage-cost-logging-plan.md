@@ -204,16 +204,18 @@ Status: done. Merged to `main` on 2026-12-07. The record holds the ids in lowerc
 
 #### Task 7: The System JWT signer
 
+Status: done. Merged to `main` on 2026-12-23. The token also has the standard .NET name claim, because Core and the other Workers set it on their tokens. A bad slot does not stop the other slot. A key id must have 40 hex characters, as in `api-framework`. A key record with no `alg` is RS512. The signer gives null for each fault and writes no log line, so the sink of Task 8 must write the failure line. No code calls the signer until Task 8.
+
 **Description:** Spec phase A, step 7. Add `worker/usage/signing.ts`, the signer of [What Assist reuses](slice-14-usage-cost-logging.md#what-assist-reuses). It reads the A and B slots. It takes the first key that is approved for signing and valid for 120 s plus 60 s. The algorithm comes from the key record, and RS512 is the only accepted value. `keys.ts` does not change.
 
 **Acceptance criteria:**
-- [ ] The claims are `UserId`, `Username`, `MasterAccountId`, `AccountId`, `ClientId` 0, `TokenType` `FULL`, and `AccessGroup` `System`. `Username` is `SchemeServe-ss-assist` or the user name. The token has the two sink permissions and no other. It has `iss`, `aud`, `iat`, `nbf`, and `exp` 120 s later. The header is `RS512` with the `kid`.
-- [ ] A slot can have no approved key, a public key only, an expired key, or another algorithm. Each such slot gives no token and no error text.
-- [ ] A token signed by the signer passes the existing `access.ts` verification with the test keys.
+- [x] The claims are `UserId`, `Username`, `MasterAccountId`, `AccountId`, `ClientId` 0, `TokenType` `FULL`, and `AccessGroup` `System`. `Username` is `SchemeServe-ss-assist` or the user name. The token has the two sink permissions and no other. It has `iss`, `aud`, `iat`, `nbf`, and `exp` 120 s later. The header is `RS512` with the `kid`.
+- [x] A slot can have no approved key, a public key only, an expired key, or another algorithm. Each such slot gives no token and no error text.
+- [x] A token signed by the signer passes the existing `access.ts` verification with the test keys.
 
 **Verification:**
-- [ ] `signing.test.ts` passes, with the keys of `test/jwt.ts`.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `signing.test.ts` passes, with the keys of `test/jwt.ts`.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 3. The signer needs the key slots in the API Worker only.
 
