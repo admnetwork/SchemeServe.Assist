@@ -30,6 +30,8 @@ timestamp: 2026-12-02T00:00:00Z
 - [E3 after Task 9p: 2026-11-30](#e3-after-task-9p-2026-11-30)
 - [E3 after Tasks 9q to 9ac and 18d to 18f: 2026-11-30](#e3-after-tasks-9q-to-9ac-and-18d-to-18f-2026-11-30)
 - [Vision read of wrapped-label pages: 2026-11-29 (watch only)](#vision-read-of-wrapped-label-pages-2026-11-29-watch-only)
+- [E4 run 1, a question set from a specification: 2026-12-23](#e4-run-1-a-question-set-from-a-specification-2026-12-23)
+- [E4 run 2](#e4-run-2)
 - [Choices](#choices)
 
 ## How to read this page
@@ -766,6 +768,69 @@ Task 9m records a real labs run of a broker presentation of 8 pages. The transcr
 - Task 9m does not change the vision check. Watch for a page of this layout that still goes to the vision model.
 
 No client data is recorded here.
+
+## E4 run 1, a question set from a specification: 2026-12-23
+
+E4 measures the build of a question set from a written specification (slice 11 Task 23). The specification and the expected set are fake. The rules and the measures are in `ss-assist-app/eval/e4/README.md`.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3`, `response_format` with strict on, at the default reasoning effort |
+| Prompt hash | `a66b97df91c9af01b76b3cc94ae0888a25b8407c730dc0a1cba36355180b6148` |
+| Specification | 41 sections. The schema of the plan has 2,039 bytes. |
+| Calls | 1 plan call, then 5 page calls, one at a time. Each call had one attempt and no error. |
+| Raw results | `inputs/eval-runs/e4-2026-12-23/` |
+
+### Measures
+
+| Measure | Result |
+|---|---|
+| Found | 2 / 76 |
+| By form name | 2 / 76 |
+| Same type | 1 / 76 |
+| Exact | 0 / 76 |
+| Risk groups | 1 / 8 |
+| Triggers | 0 / 20 |
+| Found by text on any page | 41 / 76 |
+
+- The gate compares the result by form name with the 42 of 76 of the experiment. This run does not pass it.
+- Task 27 added the last measure after the run. The new scorer read the saved replies with the build code of the run, and no model call ran. The other measures stayed the same.
+- 29 of the 41 matches by text are on "Cover Details", which is Core's calculation page. One of the 29 has another meaning: `Claims.ClaimsDetails` matches the claims details of a property.
+- The code of Task 27 refuses the page "Cover Details" of these replies. The measure by text is then 12 of 76.
+
+### Plan and pages
+
+The plan put 7 sections on 5 pages. It did not use the other 34 sections.
+
+| Page | Sections | Result |
+|---|---|---|
+| Client Details | 1 | Failed: the form name `CorrespondenceAddress` is reserved |
+| General Questions | 2 | Built |
+| Cover Details | 2 | Built, on Core's calculation page |
+| Additional Notes | 1 | Built |
+| Endorsements | 1 | Not built. The model gave the reason that the section holds rules and asks no question. |
+
+### Duration and tokens
+
+| Call | Duration | Tokens in | Tokens out |
+|---|---|---|---|
+| Plan | 161 s | 1,301 | 19,036 |
+| Client Details | 129 s | 3,559 | 14,712 |
+| General Questions | 127 s | 3,741 | 16,873 |
+| Cover Details | 229 s | 4,540 | 31,291 |
+| Additional Notes | 44 s | 3,902 | 5,695 |
+| Endorsements | 11 s | 4,190 | 1,214 |
+
+The run used 21,233 tokens in and 88,821 tokens out. The 229 s of "Cover Details" is close to the Workers AI time limit of about 235 s. A larger page can pass that limit.
+
+### Findings
+
+- The plan call saw the title "Cover Details", and its prompt asks the model to use such a title again. So the plan put the property schedule and the cover selection on `PageCalculation`. Task 27 removes the titles of Core's own pages from the calls, and code refuses a question on those pages.
+- The page prompt did not name the reserved form names. One reserved name made the whole page "Client Details" fail. The reply also had a second reserved name, `BrokerName`. Task 27 adds the reserved names to the prompt.
+
+## E4 run 2
+
+This run is not done. It measures the build after Task 27.
 
 ## Choices
 
