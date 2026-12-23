@@ -25,6 +25,8 @@ const ALGORITHMS = { RS512: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-512" } } as 
 type Algorithm = keyof typeof ALGORITHMS;
 
 const PRIVATE_PEM = /^-----BEGIN PRIVATE KEY-----\s+([A-Za-z0-9+/=\s]+?)\s+-----END PRIVATE KEY-----\s*$/;
+// Each signer of the platform needs this form (signing-key-bundle.ts in api-framework).
+const KEY_ID = /^[A-Fa-f0-9]{40}$/;
 const RAW_BASE64 = /^\s*([A-Za-z0-9+/=\s]+?)\s*$/;
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
 
@@ -39,7 +41,8 @@ function base64Url(bytes: Uint8Array): string {
 
 const jsonPart = (value: unknown): string => base64Url(new TextEncoder().encode(JSON.stringify(value)));
 
-const positiveId = (value: number): boolean => Number.isSafeInteger(value) && value > 0;
+// Core reads each id as a 32-bit integer.
+const positiveId = (value: number): boolean => Number.isSafeInteger(value) && value > 0 && value <= 2147483647;
 
 // Read one slot. Null means that the slot has no key to sign with. One bad slot does not stop the other one.
 async function readSlot(store: SecretBinding): Promise<SigningSlot | null> {
@@ -47,7 +50,7 @@ async function readSlot(store: SecretBinding): Promise<SigningSlot | null> {
     const slot = JSON.parse(await store.get()) as Record<string, unknown> | null;
     if (slot === null || slot.approvedForSigning !== true || slot.publicKeyPem !== undefined) return null;
     const { keyId, privateKeyPem: pem, alg = "RS512" } = slot;
-    if (typeof keyId !== "string" || !keyId.trim() || typeof pem !== "string") return null;
+    if (typeof keyId !== "string" || !KEY_ID.test(keyId) || typeof pem !== "string") return null;
     if (typeof alg !== "string" || !Object.hasOwn(ALGORITHMS, alg)) return null;
     return { keyId, pem, alg: alg as Algorithm, notBefore: utcSeconds(slot.notBefore), expiresAt: utcSeconds(slot.expiresAt) };
   } catch {
