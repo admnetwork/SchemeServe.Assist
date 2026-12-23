@@ -354,6 +354,7 @@ describe("readActurisWorkbook", () => {
           code: "part-indent",
           reason: "The spaces before the part are not a multiple of six.",
           part: "Address",
+          partPath: [],
           question: "Line 1",
         },
       ]);
@@ -529,6 +530,27 @@ describe("readActurisWorkbook", () => {
         ],
       );
       expect(source.failed.map((unit) => unit.answerRows)).toEqual([[2, 3]]);
+    });
+
+    it("gives a failed unit its part path, and an empty path when the read does not know the place of the part", () => {
+      const source = failed(
+        [
+          ["1", "1", "Proposer", "Name", "Text"],
+          ["1", "1", pad(1, "Money"), "Sum", "Slider"],
+          ["1", "1", pad(3, "Safe"), "Make", "Text"],
+          ["1", "1", "", "Age", "Text"],
+        ],
+        [
+          ["1", "1", "Proposer", "Name", "", "Text", ""],
+          ["1", "1", pad(1, "Glass"), "Sign", "", "Text", ""],
+        ],
+      );
+      expect(source.failed.map((unit) => [unit.id, unit.part, unit.partPath]).sort()).toEqual([
+        ["risk-capture:3", "Money", ["Proposer", "Money"]],
+        ["risk-capture:4", "Safe", []],
+        ["risk-capture:5", "", []],
+        ["with-answers:3", "Glass", ["Proposer", "Glass"]],
+      ]);
     });
 
     it("holds fixed text only in each reason", () => {
