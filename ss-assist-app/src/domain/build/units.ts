@@ -94,6 +94,9 @@ export type FailedUnit = {
   // The part and the question of the first row, without leading and trailing spaces, for the read view.
   part: string;
   question: string;
+  // The names of the parts from the top part to the part of the row, as in QuestionUnit. Empty when the read does not know
+  // the place of the part: no-part, part-indent, part-depth, and answer rows with such a fault.
+  partPath: string[];
 };
 
 // A row with no text in any cell.

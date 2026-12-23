@@ -325,7 +325,13 @@ function failedQuestion(row: ParsedRow, answers: ParsedRow[], code: FailedCode):
     reason: REASONS[code],
     part: row.part.trim(),
     question: row.question.trim(),
+    partPath: knownPath(row),
   };
+}
+
+// The part path of a refused row, or an empty path when the part itself has a fault.
+function knownPath(row: ParsedRow): string[] {
+  return row.partFault === undefined ? [...row.parents, row.part.trim()] : [];
 }
 
 function orphanAnswers(rows: ParsedRow[]): FailedUnit {
@@ -339,6 +345,7 @@ function orphanAnswers(rows: ParsedRow[]): FailedUnit {
     reason: REASONS["orphan-answer-rows"],
     part: first.part.trim(),
     question: first.question.trim(),
+    partPath: knownPath(first),
   };
 }
 

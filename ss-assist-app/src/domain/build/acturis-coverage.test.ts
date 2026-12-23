@@ -196,8 +196,10 @@ describe.each([
     expect(coverage.importBlock).toEqual({ blocked: false, reasons: [] });
     expect(total).toBe(source.counts.questionRows - source.blank.filter((row) => row.sheet === "risk-capture").length);
 
-    // The answer rows of the units that have a FileLookup in the set.
-    const onLookup = new Set(build.lookups.flatMap((lookup) => lookup.unitIds));
+    // The answer rows of the units whose question or column in the set is a FileLookup. No two of them have one form name.
+    const controls = build.set.questionPages.flatMap((page) => page.questions.flatMap((question) => [question, ...question.columns]));
+    const lookupNames = new Set(controls.filter((control) => control.controlType === "FileLookup").map((control) => control.formName));
+    const onLookup = new Set(build.items.filter((item) => lookupNames.has(item.formName)).flatMap((item) => item.unitIds));
     const answerRows = source.units.filter((unit) => onLookup.has(unit.id)).flatMap((unit) => unit.answerRows).length;
     const triggers = source.units.reduce((sum, unit) => sum + unit.triggers.length, 0);
     const notBuilt = left + noQuestion;

@@ -135,8 +135,8 @@ describe("ActurisReadView", () => {
       cover: { category: null, policyType: null, productTarget: null },
       units: [],
       failed: [
-        { id: "risk-capture:2", sheet: "risk-capture", questionRow: 2, answerRows: [2], code: "no-part", reason: "The row has no part.", part: "", question: "Floor area" },
-        { id: "with-answers:9", sheet: "with-answers", questionRow: null, answerRows: [9, 10], code: "orphan-answer-rows", reason: "These answer rows match no row.", part: "Premises", question: "Roof" },
+        { id: "risk-capture:2", sheet: "risk-capture", questionRow: 2, answerRows: [2], code: "no-part", reason: "The row has no part.", part: "", question: "Floor area", partPath: [] },
+        { id: "with-answers:9", sheet: "with-answers", questionRow: null, answerRows: [9, 10], code: "orphan-answer-rows", reason: "These answer rows match no row.", part: "Premises", question: "Roof", partPath: [] },
       ],
       blank: [],
       // One question row more than the places hold, so the row account is not complete.
