@@ -1,0 +1,591 @@
+# Property Owners Scheme Specification
+
+## 1. Purpose of this Specification
+
+This specification describes the requirements for a Property Owners insurance scheme to be built and tested in SchemeServe.
+
+The specification is written from the perspective of the MGA. It describes what the product should do, what questions should be asked, how the premium should be calculated, which risks should refer or decline, which endorsements should apply, and which documents and reports should be produced.
+
+This is not intended to be a technical build file. It is intended to be the agreed business specification that can later be converted into SchemeServe configuration, including the question set, rating guide, rules, endorsements, documents, and bordereau report.
+
+## 2. Scheme Overview
+
+| Item | Requirement |
+| --- | --- |
+| Scheme name | Example Property Owners Scheme |
+| Product type | Commercial and residential property owners insurance |
+| Insured customer | Individual, partnership, limited company, charity, trust, or other legal entity owning one or more properties |
+| Distribution | Broker-distributed through approved agents |
+| Insurer | To be confirmed by MGA |
+| Policy term | 12 months as standard |
+| Currency | GBP |
+| Territory | United Kingdom, excluding Northern Ireland unless agreed by underwriter |
+| Maximum number of properties | Up to 10 properties per policy as standard |
+| Cover basis | Per property, with policy-level optional covers where stated |
+| Minimum premium | GBP 250 plus IPT and fees |
+| Policy fee | GBP 50 new business and renewal; GBP 25 MTA |
+| Commission | 25% insurer commission unless otherwise agreed by broker or insurer |
+| IPT | Apply at the prevailing UK IPT rate |
+
+## 3. Target Business
+
+The scheme is intended for small to medium property-owning clients with straightforward property schedules.
+
+Acceptable risks include:
+
+- Residential let properties
+- Mixed-use properties where the residential element is the majority occupancy
+- Small commercial let properties
+- Blocks of flats
+- Houses in multiple occupation, subject to referral
+- Unoccupied properties, subject to referral and endorsement
+
+The scheme is not intended for:
+
+- Heavy industrial premises
+- Buildings awaiting demolition
+- Buildings with known structural movement unless agreed by the underwriter
+- Properties used for illegal, adult entertainment, nightclub, waste processing, chemical, or high-fire-risk trades
+- Properties outside the approved territory
+
+## 4. Policy Journey
+
+The quote journey should capture enough information to:
+
+- Identify the proposer and broker
+- Capture one or more properties
+- Confirm required cover sections
+- Rate the buildings, contents, property owners liability, and optional covers
+- Identify risks that must refer to an underwriter
+- Decline risks outside appetite
+- Apply endorsements where required
+- Produce a Statement of Fact, policy schedule, and monthly bordereau output
+
+The product should support:
+
+- New business
+- Mid-term adjustments
+- Renewals
+- Cancellations
+
+New business, MTA, and renewal rating may use the same core rating guide, but MTA and renewal handling should allow for different fees and pro-rata or renewal adjustment rules where required.
+
+## 5. Question Set
+
+Questions should be presented in a clear broker-facing journey. Where the same property questions need to be repeated, they should be captured once per property.
+
+### 5.1 Proposer and Broker Details
+
+| Ref | Question | Answer type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| Q1 | Proposer name | Text | Yes | Legal name of the insured |
+| Q2 | Proposer type | Dropdown | Yes | Individual, partnership, limited company, charity, trust, other |
+| Q3 | Company registration number | Text | Conditional | Required where proposer type is limited company |
+| Q4 | Correspondence address | Address | Yes | May differ from property address |
+| Q5 | Contact name | Text | Yes | Main contact for documentation |
+| Q6 | Contact email | Email | Yes | Used for policy correspondence |
+| Q7 | Contact telephone | Telephone | Yes | Used for underwriting queries |
+| Q8 | Broker name | Text | Yes | Usually known from broker account, but should appear on documents |
+| Q9 | Broker reference | Text | No | Optional broker reference |
+
+### 5.2 Policy Details
+
+| Ref | Question | Answer type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| Q10 | Required policy start date | Date | Yes | Used for quote, documents, rating version, and policy period |
+| Q11 | Policy term | Dropdown | Yes | 12 months as standard |
+| Q12 | Has cover previously been declined, cancelled, voided, or had special terms imposed? | Yes/No | Yes | Yes triggers referral |
+| Q13 | Has the proposer, director, partner, or trustee had any criminal convictions, insolvency, bankruptcy, CCJ, or IVA? | Yes/No | Yes | Yes triggers referral |
+| Q14 | Has the proposer ever had insurance refused or cancelled for fraud, misrepresentation, or non-disclosure? | Yes/No | Yes | Yes triggers decline |
+| Q15 | Are all properties owned by the proposer or held under a legally recognised insurable interest? | Yes/No | Yes | No triggers decline |
+
+### 5.3 Property Schedule
+
+Each policy can include up to 10 properties as standard. The following questions should be repeated for each property.
+
+| Ref | Question | Answer type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| P1 | Property address | Address | Yes | Full risk address |
+| P2 | Property postcode | Postcode | Yes | Used for rating territory and flood/subsidence referral checks |
+| P3 | Property type | Dropdown | Yes | House, flat, block of flats, mixed use, shop with flat, office, warehouse, other |
+| P4 | Occupancy type | Dropdown | Yes | Owner occupied, let residential, let commercial, mixed occupancy, HMO, unoccupied, other |
+| P5 | Tenant type | Dropdown | Yes | Professional, student, DSS/housing benefit, asylum seeker/refugee, commercial tenant, family member, vacant, other |
+| P6 | Year built | Number | Yes | Used for age referral |
+| P7 | Construction type | Dropdown | Yes | Standard brick/stone/concrete with slate/tile roof, timber frame, flat roof, non-standard, other |
+| P8 | Percentage of flat roof | Percentage | Yes | Referral over 50%; decline over 75% unless agreed |
+| P9 | Listed building status | Dropdown | Yes | Not listed, Grade II, Grade II*, Grade I |
+| P10 | Number of storeys | Number | Yes | Referral over 5 storeys |
+| P11 | Number of units | Number | Conditional | Required for blocks and HMOs |
+| P12 | Is the property in a good state of repair? | Yes/No | Yes | No triggers referral |
+| P13 | Is the property undergoing building works? | Yes/No | Yes | Yes triggers follow-up questions and referral if above threshold |
+| P14 | Description of building works | Text area | Conditional | Required if building works are declared |
+| P15 | Contract value of works | Money | Conditional | Referral over GBP 25,000; decline over GBP 100,000 unless agreed |
+| P16 | Is the property unoccupied? | Yes/No | Yes | Yes triggers unoccupancy questions and endorsement |
+| P17 | If unoccupied, how many consecutive days has it been or will it be unoccupied? | Number | Conditional | Referral over 30 days; decline over 180 days unless agreed |
+| P18 | Is the property inspected at least every 7 days while unoccupied? | Yes/No | Conditional | No triggers referral |
+| P19 | Are all services isolated while unoccupied except those needed for alarms/heating? | Yes/No | Conditional | No triggers referral |
+| P20 | Buildings sum insured | Money | Conditional | Required where buildings cover selected |
+| P21 | Contents sum insured | Money | Conditional | Required where contents cover selected |
+| P22 | Loss of rent sum insured | Money | Conditional | Required where loss of rent selected |
+| P23 | Declared rebuild value based on professional valuation within last 5 years? | Yes/No | Yes | No triggers referral if buildings SI exceeds GBP 1,000,000 |
+| P24 | Is there a burglar alarm? | Yes/No | Yes | Used for discount/endorsement |
+| P25 | Alarm type | Dropdown | Conditional | Bells only, monitored, police response, not applicable |
+| P26 | Are minimum security protections in place? | Yes/No | Yes | No triggers endorsement and referral |
+| P27 | Any history of flood at the premises or within 250 metres? | Yes/No | Yes | Yes triggers referral |
+| P28 | Any history of subsidence, landslip, or heave? | Yes/No | Yes | Yes triggers referral |
+| P29 | Any claims or losses at this property in the last 5 years? | Yes/No | Yes | Yes triggers claims details |
+| P30 | Claims details | Table | Conditional | Required if claims declared |
+
+### 5.4 Cover Selection
+
+| Ref | Question | Answer type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| C1 | Buildings cover required? | Yes/No | Yes | At least one of buildings or contents must be selected |
+| C2 | Contents cover required? | Yes/No | Yes | At least one of buildings or contents must be selected |
+| C3 | Property owners liability required? | Yes/No | Yes | Standard limit GBP 5,000,000 |
+| C4 | Employers liability required? | Yes/No | Yes | Only available where the insured has employees |
+| C5 | Loss of rent required? | Yes/No | Yes | Rated as percentage of buildings premium |
+| C6 | Terrorism cover required? | Yes/No | Yes | Refer if selected unless pre-agreed facility exists |
+| C7 | Legal expenses cover required? | Yes/No | Yes | Flat add-on premium |
+| C8 | Accidental damage cover required? | Yes/No | Yes | Applies per property |
+
+### 5.5 Claims History
+
+| Ref | Question | Answer type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| CL1 | Has the proposer had any property, liability, or tenant-related claims in the last 5 years? | Yes/No | Yes | Yes triggers claims table |
+| CL2 | Claims table | Table | Conditional | Date, type, amount paid/outstanding, status, description, remedial action |
+| CL3 | Total incurred claims in last 5 years | Money | Calculated or entered | Used for referral and claims loading |
+| CL4 | Number of claims in last 5 years | Number | Calculated or entered | Used for referral and claims loading |
+
+### 5.6 Assumptions and Declarations
+
+The broker must confirm the following before quote acceptance:
+
+| Ref | Declaration | Required answer |
+| --- | --- | --- |
+| D1 | The proposer has answered all questions honestly and to the best of their knowledge. | Yes |
+| D2 | All properties are maintained in a good state of repair. | Yes |
+| D3 | All properties comply with statutory obligations, including gas, electrical, fire, and tenancy requirements where applicable. | Yes |
+| D4 | No property is used for excluded or hazardous activities unless disclosed. | Yes |
+| D5 | The sums insured are adequate and represent the proposer’s responsibility. | Yes |
+| D6 | The proposer accepts that cover may be subject to endorsements, exclusions, excesses, and referral terms. | Yes |
+
+Any No answer to these declarations should refer, except where stated as a decline in the rules section.
+
+## 6. Rating Guide
+
+The rating guide below is intended to produce a testable product shape. Rates are illustrative and should be replaced by the MGA’s approved rating tables before live use.
+
+### 6.1 Rating Sections
+
+| Section | Rating basis | Risk group |
+| --- | --- | --- |
+| Buildings | Buildings sum insured x rate | Buildings |
+| Contents | Contents sum insured x rate | Contents |
+| Property owners liability | Flat premium or included | Liability |
+| Employers liability | Flat premium where selected | Liability |
+| Loss of rent | Percentage of buildings premium | Loss of Rent |
+| Accidental damage | Percentage of buildings and/or contents premium | Add-ons |
+| Legal expenses | Flat add-on premium | Legal Expenses |
+| Terrorism | Refer unless rated separately | Terrorism |
+| Policy fee | Flat fee | Fees |
+| Commission | Percentage of premium | Commission |
+| IPT | Percentage of taxable premium and fees | Tax |
+
+### 6.2 Buildings Base Rates
+
+Rate per GBP 1,000 buildings sum insured:
+
+| Property type | Standard construction | Non-standard construction | Notes |
+| --- | --- | --- | --- |
+| House | GBP 0.85 | Refer | Standard residential let |
+| Flat | GBP 0.75 | Refer | Individual flat |
+| Block of flats | GBP 0.95 | Refer | Up to 5 storeys without referral |
+| Mixed use | GBP 1.25 | Refer | Residential majority only |
+| Shop with flat | GBP 1.40 | Refer | Excluding high-risk trade |
+| Office | GBP 1.10 | Refer | Low-hazard occupancy |
+| Warehouse | GBP 1.75 | Refer | Light storage only |
+| Other | Refer | Refer | Underwriter review required |
+
+### 6.3 Contents Base Rates
+
+Rate per GBP 1,000 contents sum insured:
+
+| Occupancy type | Rate |
+| --- | --- |
+| Residential let | GBP 2.00 |
+| Commercial let | GBP 2.50 |
+| Mixed occupancy | GBP 3.00 |
+| HMO | GBP 3.50 |
+| Unoccupied | Refer |
+| Other | Refer |
+
+### 6.4 Property Owners Liability
+
+| Limit | Premium |
+| --- | --- |
+| GBP 2,000,000 | Included |
+| GBP 5,000,000 | GBP 50 |
+| GBP 10,000,000 | Refer |
+
+Default limit should be GBP 5,000,000 unless the MGA confirms otherwise.
+
+### 6.5 Employers Liability
+
+| Selection | Premium |
+| --- | --- |
+| Not required | GBP 0 |
+| Required for clerical/property management employees only | GBP 150 |
+| Required for manual employees, caretakers, or maintenance staff | Refer |
+
+### 6.6 Optional Covers
+
+| Cover | Rating basis |
+| --- | --- |
+| Loss of rent | 10% of buildings premium, subject to minimum GBP 50 |
+| Accidental damage | 15% of buildings and contents premium for the relevant property |
+| Legal expenses | GBP 35 flat add-on premium |
+| Terrorism | Refer |
+
+### 6.7 Loadings and Discounts
+
+| Factor | Loading or discount |
+| --- | --- |
+| No claims in last 5 years | 10% discount |
+| One claim under GBP 10,000 in last 5 years | No loading |
+| Two claims or total claims GBP 10,000 to GBP 25,000 | 15% loading and referral |
+| Three or more claims or total claims over GBP 25,000 | Referral |
+| Monitored alarm | 5% discount on theft-exposed covers |
+| Police response alarm | 7.5% discount on theft-exposed covers |
+| No minimum security protections | 10% loading, referral, and endorsement |
+| Property unoccupied 31 to 90 days | 25% loading, referral, and endorsement |
+| Property unoccupied 91 to 180 days | 50% loading, referral, and endorsement |
+| Flat roof between 25% and 50% | 10% loading |
+| Flat roof over 50% | Referral |
+| Listed Grade II | 10% loading and referral |
+| Listed Grade II* or Grade I | Referral |
+
+### 6.8 Minimum Premiums, Fees, Commission, and IPT
+
+| Item | Requirement |
+| --- | --- |
+| Minimum policy premium | GBP 250 before IPT and policy fee |
+| Minimum property premium | GBP 75 per property before IPT and policy fee |
+| New business policy fee | GBP 50 |
+| Renewal policy fee | GBP 50 |
+| MTA policy fee | GBP 25 |
+| Commission | 25% of insurer premium unless broker-specific agreement applies |
+| IPT | Apply to taxable premium and taxable fees |
+
+### 6.9 MTA Rating
+
+MTAs should calculate the change in premium from the effective date of the adjustment to policy expiry. The MTA fee should be GBP 25.
+
+Examples of MTA changes:
+
+- Add property
+- Remove property
+- Amend sum insured
+- Add or remove optional cover
+- Change occupancy
+- Change unoccupancy status
+- Correct risk information
+
+Any MTA that increases risk, introduces a referral condition, or changes a previously accepted underwriting answer should refer.
+
+### 6.10 Renewal Rating
+
+Renewals should use the current rating guide unless the MGA supplies a renewal-specific rate version.
+
+Default renewal rules:
+
+- Apply a 5% renewal uplift to expiring premium unless the MGA confirms a different approach.
+- Re-check claims history.
+- Re-check occupancy, unoccupancy, sums insured, and property condition.
+- Remove or reapply endorsements based on current answers.
+- Refer any policy with open referrals, unresolved claims concerns, or material risk changes.
+
+## 7. Underwriting Rules
+
+### 7.1 Referral Rules
+
+The following risks should not be automatically declined, but must be referred to an underwriter before cover can be bound.
+
+| Rule ref | Referral trigger | Authority level | Reason shown to underwriter |
+| --- | --- | --- | --- |
+| R1 | Prior insurance declined, cancelled, voided, or special terms imposed | 10 | Prior insurance history requires review |
+| R2 | Criminal conviction, bankruptcy, insolvency, CCJ, or IVA disclosed | 10 | Disclosure requires underwriter review |
+| R3 | Any property outside England, Wales, or Scotland | 10 | Territory outside standard appetite |
+| R4 | More than 10 properties on one policy | 9 | Property count exceeds standard limit |
+| R5 | Total buildings sum insured over GBP 5,000,000 | 10 | Total exposure exceeds automatic authority |
+| R6 | Any single property buildings sum insured over GBP 1,500,000 | 10 | Single-location exposure exceeds automatic authority |
+| R7 | Non-standard construction | 10 | Non-standard construction requires review |
+| R8 | Flat roof over 50% | 9 | Significant flat roof exposure |
+| R9 | Listed Grade II building | 9 | Listed building requires review |
+| R10 | Listed Grade II* or Grade I building | 10 | Higher listed status requires specialist review |
+| R11 | HMO occupancy | 9 | HMO occupancy requires underwriting review |
+| R12 | Unoccupied over 30 days | 9 | Unoccupied property requires review |
+| R13 | Unoccupied over 90 days | 10 | Long-term unoccupancy requires senior review |
+| R14 | Building works contract value over GBP 25,000 | 9 | Building works exceed automatic threshold |
+| R15 | Property not in good repair | 10 | Poor repair condition requires review |
+| R16 | Flood history or flood concern declared | 10 | Flood exposure requires review |
+| R17 | Subsidence, landslip, or heave history declared | 10 | Ground movement exposure requires review |
+| R18 | Two or more claims in last 5 years | 10 | Claims frequency requires review |
+| R19 | Total incurred claims over GBP 25,000 | 10 | Claims severity requires review |
+| R20 | Terrorism cover requested | 10 | Terrorism cover requires separate underwriting |
+| R21 | Employers liability for manual employees, caretakers, or maintenance staff | 9 | Employers liability exposure requires review |
+| R22 | Any declaration answered No, unless decline applies | 10 | Declaration exception requires review |
+
+### 7.2 Decline Rules
+
+The following risks should be declined automatically unless the MGA confirms they should refer instead.
+
+| Rule ref | Decline trigger | Decline reason |
+| --- | --- | --- |
+| DCL1 | Proposer has had insurance refused or cancelled for fraud, misrepresentation, or non-disclosure | Outside scheme appetite |
+| DCL2 | Proposer has no insurable interest in the property | No acceptable insurable interest |
+| DCL3 | Property is outside the United Kingdom | Outside territorial limits |
+| DCL4 | Property is in Northern Ireland without prior underwriter agreement | Outside standard territory |
+| DCL5 | Property is awaiting demolition | Outside scheme appetite |
+| DCL6 | Property is derelict or not wind and watertight | Outside scheme appetite |
+| DCL7 | Property is used for illegal activity, adult entertainment, nightclub, waste processing, chemical, or high-fire-risk trade | Prohibited occupancy |
+| DCL8 | Building works contract value exceeds GBP 100,000 without prior agreement | Works exposure exceeds scheme appetite |
+| DCL9 | Property unoccupied over 180 days without agreed renovation or management plan | Long-term unoccupancy outside scheme appetite |
+| DCL10 | Buildings sum insured is zero where buildings cover is requested | Invalid cover requirement |
+| DCL11 | Contents sum insured is zero where contents cover is requested | Invalid cover requirement |
+| DCL12 | Neither buildings nor contents cover is selected | No insurable property cover selected |
+
+### 7.3 Validation Warnings
+
+The following warnings should appear before quote submission, but should not automatically stop the quote unless paired with a referral or decline rule.
+
+| Warning trigger | Warning wording |
+| --- | --- |
+| Buildings sum insured over GBP 1,000,000 and no professional valuation within last 5 years | Please confirm the buildings sum insured is adequate and supported by valuation evidence. |
+| Contents sum insured over GBP 250,000 | Please review contents exposure and confirm this is within authority. |
+| Flat roof over 25% | Please confirm the roof condition, age, and maintenance arrangements. |
+| Any property built before 1900 | Please confirm the property is in good repair and of standard construction. |
+| Claims declared | Please check claims details are complete before submission. |
+| Unoccupied property declared | Please check unoccupancy protections and inspection arrangements. |
+
+## 8. Endorsements
+
+Endorsements should be applied when the relevant answer or underwriting decision requires additional policy wording. The wording below is sample MGA wording for testing and should be replaced with approved policy wording before live use.
+
+| Endorsement ID | Title | Trigger | Applies to | Wording summary |
+| --- | --- | --- | --- | --- |
+| 0001 | Unoccupied Property Conditions | Any property unoccupied over 30 consecutive days | Property-specific | Property must be inspected every 7 days, services isolated where appropriate, letterbox sealed where practical, and records retained. |
+| 0002 | Minimum Security Condition | Minimum security protections not confirmed | Property-specific | External doors and accessible windows must meet stated security standards. Theft cover may be restricted if protections are not in place. |
+| 0003 | Flat Roof Condition | Flat roof percentage over 25% | Property-specific | Flat roof must be inspected annually by a competent contractor and defects repaired promptly. |
+| 0004 | Building Works Condition | Building works declared and accepted | Property-specific | Cover excludes damage arising from works unless agreed; contractors must hold suitable insurance. |
+| 0005 | Subsidence Exclusion | Subsidence history accepted with restriction | Property-specific | Subsidence, landslip, and heave excluded unless otherwise agreed. |
+| 0006 | Flood Exclusion or Increased Flood Excess | Flood exposure accepted with restriction | Property-specific | Flood cover excluded or subject to increased excess as confirmed by underwriter. |
+| 0007 | HMO Condition | HMO occupancy accepted | Property-specific | Insured must comply with licensing, fire safety, tenancy, and inspection requirements. |
+| 0008 | Listed Building Condition | Listed building accepted | Property-specific | Repairs must use appropriate materials and comply with listed building obligations. |
+| 0009 | Manual Employees Exclusion | Employers liability declined or restricted | Policy-level | No cover for manual employees unless specifically agreed. |
+| 0010 | Terrorism Exclusion | Terrorism cover not purchased | Policy-level | Terrorism is excluded unless specifically shown as insured. |
+
+### 8.1 Endorsement Trigger Rules
+
+| Trigger | Endorsement action |
+| --- | --- |
+| Property unoccupied for 31 days or more | Apply 0001 |
+| Minimum security protections answered No | Apply 0002 |
+| Flat roof percentage over 25% | Apply 0003 |
+| Building works declared and accepted | Apply 0004 |
+| Subsidence history accepted with restriction | Apply 0005 |
+| Flood history accepted with flood exclusion or increased excess | Apply 0006 |
+| HMO occupancy accepted | Apply 0007 |
+| Listed building accepted | Apply 0008 |
+| Employers liability restricted | Apply 0009 |
+| Terrorism cover not selected | Apply 0010 |
+
+## 9. Document Requirements
+
+The following documents should be produced for the product.
+
+| Document | When produced | Recipient | Purpose |
+| --- | --- | --- | --- |
+| Statement of Fact | Quote and bind | Broker/client | Records answers and declarations used for underwriting |
+| Policy Schedule | On cover, MTA, and renewal | Broker/client | Confirms insured, property schedule, cover, premium, excesses, endorsements, and policy period |
+| Quote Summary | Quote | Broker | Summarises premium and referral status |
+| Debit Note or Invoice | On cover and MTA where applicable | Broker/client | Confirms amount payable |
+| Renewal Invitation | Renewal | Broker/client | Confirms renewal premium and required review |
+| Cancellation Confirmation | Cancellation | Broker/client | Confirms cancellation date and return premium where applicable |
+
+## 10. Statement of Fact Requirements
+
+The Statement of Fact should include the following sections:
+
+1. Proposer details
+2. Broker details
+3. Policy start date and term
+4. Property schedule
+5. Cover selections and sums insured
+6. Claims history
+7. Material disclosures
+8. Assumptions and declarations
+9. Referral notes where applicable
+10. Date generated
+
+The document should make clear that the insurer has relied on the information provided and that incorrect or incomplete information may affect cover.
+
+### 10.1 Statement of Fact Example Content
+
+The SOF should show one row per property with:
+
+| Field |
+| --- |
+| Property address |
+| Property type |
+| Occupancy type |
+| Tenant type |
+| Year built |
+| Construction type |
+| Buildings sum insured |
+| Contents sum insured |
+| Loss of rent sum insured |
+| Unoccupancy status |
+| Building works status |
+| Claims declared |
+| Flood or subsidence disclosures |
+
+## 11. Policy Schedule Requirements
+
+The policy schedule should include:
+
+| Section | Required content |
+| --- | --- |
+| Policy heading | Scheme name, policy number, insurer, policy period |
+| Insured details | Proposer name, correspondence address, contact details |
+| Broker details | Broker name and reference |
+| Property schedule | Each insured property and selected covers |
+| Cover summary | Buildings, contents, liability, loss of rent, accidental damage, legal expenses, terrorism |
+| Limits | Policy and section limits |
+| Excesses | Standard and special excesses |
+| Premium summary | Net premium, fees, commission if shown, IPT, gross premium |
+| Endorsements | All policy-level and property-level endorsements |
+| Important notices | Duty of fair presentation, claims notification, cancellation wording |
+
+### 11.1 Standard Excesses
+
+| Cover | Standard excess |
+| --- | --- |
+| Buildings and contents | GBP 250 |
+| Escape of water | GBP 500 |
+| Subsidence, landslip, and heave | GBP 1,000 |
+| Flood | GBP 500 unless varied by endorsement |
+| Malicious damage by tenants | GBP 500 |
+| Property owners liability | Nil |
+| Employers liability | Nil |
+
+Special excesses applied by underwriter should override the standard excess for the relevant property or cover section.
+
+## 12. Bordereau Requirement
+
+One monthly policy bordereau is required for insurer reporting.
+
+### 12.1 Bordereau Name
+
+Property Owners Monthly Policy Bordereau
+
+### 12.2 Reporting Basis
+
+| Item | Requirement |
+| --- | --- |
+| Frequency | Monthly |
+| Date basis | Inception date for new business and renewals; effective date for MTAs and cancellations |
+| Output format | CSV or Excel |
+| Scope | All bound transactions in the reporting period |
+| Recipient | MGA operations team and insurer bordereau contact |
+
+### 12.3 Bordereau Columns
+
+| Column | Description |
+| --- | --- |
+| Reporting month | Month being reported |
+| Transaction type | New business, renewal, MTA, cancellation |
+| Policy number | Unique policy reference |
+| Previous policy number | Required for renewal where available |
+| Insured name | Legal name of proposer |
+| Broker name | Producing broker |
+| Broker reference | Broker's own reference where supplied |
+| Insurer | Capacity provider |
+| Product | Property Owners |
+| Policy inception date | Start date of policy period |
+| Policy expiry date | End date of policy period |
+| Transaction effective date | Effective date for MTA or cancellation |
+| Property count | Number of insured properties |
+| Main risk postcode | First or lead property postcode |
+| Total buildings sum insured | Total across all properties |
+| Total contents sum insured | Total across all properties |
+| Loss of rent sum insured | Total across all properties |
+| Liability limit | Selected property owners liability limit |
+| Net premium | Premium before IPT and fees |
+| Policy fee | Policy fee charged |
+| Commission amount | Commission payable |
+| IPT amount | Insurance Premium Tax |
+| Gross premium | Total premium payable |
+| Referral indicator | Yes/No |
+| Decline indicator | Yes/No |
+| Endorsements applied | List of endorsement IDs |
+| Cancellation date | Required for cancellation transactions |
+| Cancellation return premium | Required for cancellation transactions |
+| Claims count declared | Number of declared historic claims |
+| Notes | Free-text operational notes |
+
+## 13. Testing Scenarios
+
+The following test cases should be run before the product is treated as ready.
+
+| Test ref | Scenario | Expected outcome |
+| --- | --- | --- |
+| T1 | One standard residential let property, buildings only, no claims | Quote rates without referral |
+| T2 | Two properties, buildings and contents, no claims | Quote rates per property and totals correctly |
+| T3 | HMO property | Referral and HMO endorsement |
+| T4 | Unoccupied property for 45 days | Referral, unoccupied loading, and unoccupied endorsement |
+| T5 | Property unoccupied over 180 days | Decline unless manually changed by underwriter |
+| T6 | Non-standard construction | Referral |
+| T7 | Fraud-related insurance refusal disclosed | Decline |
+| T8 | Two claims in last 5 years | Referral and claims loading |
+| T9 | Terrorism selected | Referral |
+| T10 | MTA adding a property mid-term | Adjustment premium and MTA fee calculated |
+| T11 | Renewal with unchanged risk | Renewal premium produced and renewal documents generated |
+| T12 | Policy schedule generation with two property-specific endorsements | Schedule lists endorsements against correct properties |
+| T13 | Monthly bordereau for bound new business and MTA | BDX includes correct transaction rows and premium figures |
+
+## 14. Open Points for MGA Confirmation
+
+The following points should be confirmed before this is converted into live build configuration:
+
+| Area | Confirmation needed |
+| --- | --- |
+| Insurer | Capacity provider and insurer-specific wording |
+| Rates | Approved rating tables and minimum premiums |
+| Commission | Default and broker-specific commission rules |
+| IPT | Applicable tax treatment for fees and add-ons |
+| Territory | Whether Northern Ireland is excluded, referred, or accepted |
+| Property count | Maximum number of properties before referral or decline |
+| Sums insured | Maximum automatic authority levels |
+| Endorsements | Approved legal wording |
+| Documents | Approved SOF, schedule, invoice, renewal, and cancellation templates |
+| BDX | Insurer-required bordereau columns and reporting basis |
+| Authority | Referral authority levels and users who may clear them |
+| Cancellation | Refund rules and any minimum retained premium |
+
+## 15. Notes for Later SchemeServe Module Import
+
+This specification has been deliberately structured so it can later be split into module-specific text:
+
+| Future module/file | Source section in this specification |
+| --- | --- |
+| Question set editor | Section 5 |
+| Rating guide or rating matrix | Section 6 |
+| Rules and referrals | Section 7 |
+| Endorsements | Section 8 |
+| Documents | Sections 9 to 11 |
+| Bordereau/report | Section 12 |
+| Testing pack | Section 13 |
+
+The later import files should use the final agreed wording, approved endorsement text, exact question labels, approved rating values, and confirmed document/report fields.
