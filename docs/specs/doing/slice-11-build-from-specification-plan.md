@@ -397,7 +397,7 @@ Status: done. Merged to `main` on 2026-12-23. `acturisCoverage` gives the covera
 
 Status: done. Merged to `main` on 2026-12-23. Nic has not done the manual check yet. Nic added this task on 2026-12-16. It comes before Task 15.
 
-`acturisResult` gives the build, the coverage, the problems, and `importState`. `useActurisBuild` holds the choices in React state. If a change stops the build, the last good view stays, and one action sets the change back. One change of the long lists of Commercial Combined takes 54 to 63 ms on a fast CPU, and about 235 ms on a slow one. No person tested the view with a screen reader.
+`acturisResult` gives the build, the coverage, the problems, and `importState`. `useActurisBuild` holds the choices in React state. If a change stops the build, the last good view stays, and one action sets the change back. One change of the long lists of Commercial Combined takes 54 to 63 ms on a fast CPU. On a slow one, it takes about 235 ms. No person tested the view with a screen reader.
 
 **Description:** After the read, the build panel shows each choice group with its default, the count of its questions, and the reason for the default. The person can accept all the defaults, or change a group. The person can open a group and change one question, or leave it out with a reason. The built set and the coverage change at once. The view marks each question that differs from its group, and can set it back. The page split is also a choice: the person can put two or more sections on one page. The choices stay in memory only.
 
