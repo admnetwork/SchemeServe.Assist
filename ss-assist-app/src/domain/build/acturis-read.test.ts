@@ -356,6 +356,7 @@ describe("readActurisWorkbook", () => {
           part: "Address",
           partPath: [],
           question: "Line 1",
+          triggers: [],
         },
       ]);
     });
@@ -550,6 +551,26 @@ describe("readActurisWorkbook", () => {
         ["risk-capture:4", "Safe", []],
         ["risk-capture:5", "", []],
         ["with-answers:3", "Glass", ["Proposer", "Glass"]],
+      ]);
+    });
+
+    it("keeps each different trigger of a refused row, and of answer rows with no question row", () => {
+      const source = failed(
+        [
+          ["1", "1", "Proposer", "Name", "Text"],
+          ["1", "1", "Proposer", "Sum", "Slider"],
+        ],
+        [
+          ["1", "1", "Proposer", "Name", "", "Text", ""],
+          ["1", "1", "Proposer", "Sum", "", "Slider", " Trade = Baker "],
+          ["1", "1", "Proposer", "Sum", "", "Slider", "Trade = Baker"],
+          ["1", "1", "Proposer", "Sum", "", "Slider", "Trade = Grocer"],
+          ["1", "1", "Proposer", "Lost", "", "Text", "Name = X"],
+        ],
+      );
+      expect(source.failed.map((unit) => [unit.id, unit.triggers]).sort()).toEqual([
+        ["risk-capture:3", ["Trade = Baker", "Trade = Grocer"]],
+        ["with-answers:6", ["Name = X"]],
       ]);
     });
 

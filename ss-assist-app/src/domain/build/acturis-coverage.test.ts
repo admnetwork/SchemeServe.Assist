@@ -264,9 +264,9 @@ describe("a row that the reader refuses", () => {
   const { source } = read;
   const coverage = acturisCoverage(source, buildOf(source));
 
-  it("is a failed unit that blocks the import, and has no trigger", () => {
+  it("is a failed unit that blocks the import, and its trigger is not built", () => {
     expect(coverage.questions).toMatchObject({ total: 5, counts: { ...NO_COUNTS, built: 2, failed: 3 } });
-    expect(coverage.triggers.total).toBe(0);
+    expect(coverage.triggers).toMatchObject({ total: 1, counts: { ...NO_COUNTS, "not-built": 1 }, errors: [] });
     expect(coverage.importBlock).toEqual({
       blocked: true,
       reasons: [
@@ -280,6 +280,7 @@ describe("a row that the reader refuses", () => {
   it("is in the open list in the order of the rows, and the answer rows with no question come last", () => {
     expect(coverage.open.map((unit) => [unit.unitId, unit.part, unit.question, unit.sheet, unit.row])).toEqual([
       ["risk-capture:3", "Money", "Sum", "risk-capture", 3],
+      ["risk-capture:3/trigger:1", "Money", "Sum", "risk-capture", 3],
       ["risk-capture:5", "Glass", "Sign", "risk-capture", 5],
       ["with-answers:3", "Product", "Lost", "with-answers", 3],
     ]);
@@ -291,6 +292,23 @@ describe("a row that the reader refuses", () => {
       [["Product", "Money"], 1, 1],
       [[], 0, 1],
     ]);
+  });
+
+  it("is not built, and does not block, when the person marks it with a reason", () => {
+    const refusedRows = { "risk-capture:3": "Not needed.", "risk-capture:5": "Not needed.", "with-answers:3": "Old rows." };
+    const choices: BuildChoices = { ...NO_CHOICES, refusedRows };
+    const marked = acturisCoverage(source, buildOf(source, choices), choices);
+    expect(marked.questions).toMatchObject({ total: 5, counts: { ...NO_COUNTS, built: 2, "not-built": 3 } });
+    expect(marked.importBlock).toEqual({ blocked: false, reasons: [] });
+    // The trigger of the row stays in the list with its text.
+    expect(marked.open.map((unit) => [unit.unitId, unit.state, unit.reason, unit.text])).toEqual([
+      ["risk-capture:3", "not-built", "Not needed.", undefined],
+      ["risk-capture:3/trigger:1", "not-built", TRIGGER_REASON, "Trade = Baker"],
+      ["risk-capture:5", "not-built", "Not needed.", undefined],
+      ["with-answers:3", "not-built", "Old rows.", undefined],
+    ]);
+    const one: BuildChoices = { ...NO_CHOICES, refusedRows: { "risk-capture:3": "Not needed." } };
+    expect(acturisCoverage(source, buildOf(source, one), one).importBlock.reasons).toHaveLength(2);
   });
 
   it("stays failed when the build also has a record for it", () => {

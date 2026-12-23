@@ -81,6 +81,23 @@ describe("The read view of an Acturis workbook", () => {
     expect(setItem).not.toHaveBeenCalled();
   }, 30000);
 
+  it("shows the result of the defaults below the read, keeps a change in memory only, and drops it for a new workbook", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const bytes = new Uint8Array(readFileSync(PROPERTY_OWNERS));
+    render(<BuildPanel />);
+    drop(bytes, "Property Owners.xlsx");
+    await screen.findByRole("heading", { name: "Choices" });
+    expect(screen.getByText("built with the defaults")).toBeTruthy();
+    const drops = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Choice for Short drop-downs" });
+    fireEvent.change(drops(), { target: { value: "drop-down" } });
+    expect(drops().value).toBe("drop-down");
+    expect(screen.getByText("built with 1 change")).toBeTruthy();
+    expect(setItem).not.toHaveBeenCalled();
+    drop(bytes, "Property Owners.xlsx");
+    await screen.findByText("built with the defaults");
+    expect(drops().value).toBe("text");
+  }, 30000);
+
   it("shows the counts of Commercial Combined", async () => {
     render(<BuildPanel />);
     drop(new Uint8Array(readFileSync(COMMERCIAL_COMBINED)), "Commercial Combined Package.xlsx");
@@ -135,8 +152,8 @@ describe("ActurisReadView", () => {
       cover: { category: null, policyType: null, productTarget: null },
       units: [],
       failed: [
-        { id: "risk-capture:2", sheet: "risk-capture", questionRow: 2, answerRows: [2], code: "no-part", reason: "The row has no part.", part: "", question: "Floor area", partPath: [] },
-        { id: "with-answers:9", sheet: "with-answers", questionRow: null, answerRows: [9, 10], code: "orphan-answer-rows", reason: "These answer rows match no row.", part: "Premises", question: "Roof", partPath: [] },
+        { id: "risk-capture:2", sheet: "risk-capture", questionRow: 2, answerRows: [2], code: "no-part", reason: "The row has no part.", part: "", question: "Floor area", partPath: [], triggers: [] },
+        { id: "with-answers:9", sheet: "with-answers", questionRow: null, answerRows: [9, 10], code: "orphan-answer-rows", reason: "These answer rows match no row.", part: "Premises", question: "Roof", partPath: [], triggers: [] },
       ],
       blank: [],
       // One question row more than the places hold, so the row account is not complete.

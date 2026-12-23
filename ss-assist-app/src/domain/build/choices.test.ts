@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ACTURIS_FIXTURES, loadActurisFixture, makeUnits } from "../../../test/acturis-units";
-import { CHOICE_GROUPS, NO_CHOICES, countGroups, resolveChoices, type BuildChoices, type ChoiceGroupId, type OptionId } from "./choices";
+import { CHOICE_GROUPS, GROUPS, NO_CHOICES, countGroups, defaultReasons, resolveChoices, resolveRefusedRows, type BuildChoices, type ChoiceGroupId, type OptionId } from "./choices";
 import { CONVENTIONS } from "./conventions";
-import type { QuestionUnit } from "./units";
+import type { FailedUnit, QuestionUnit } from "./units";
 
 const dropDown = (answers: string[]) => ({ question: "Kind", type: "Drop Down" as const, answers });
 
@@ -28,6 +28,16 @@ describe("CHOICE_GROUPS", () => {
       ["multiple-answers", "check-boxes-off", ["check-boxes-off", "check-boxes-on", "text"]],
       ["long-list", "lookup", ["lookup", "text"]],
     ]);
+  });
+
+  it("gives a reason for each default in plain words, also when the default of a group changes", () => {
+    for (const group of GROUPS) {
+      expect(defaultReasons(group).length).toBeGreaterThan(0);
+      expect(defaultReasons(group).join(" ")).not.toMatch(/[a-z]-[a-z]+-[a-z]/);
+    }
+    const longList = GROUPS.find((group) => group.id === "long-list")!;
+    expect(defaultReasons({ ...longList, defaultOption: "lookup" })[0]).toContain("James chose a lookup");
+    expect(defaultReasons({ ...longList, defaultOption: "text" })).toEqual([expect.stringContaining("SchemeServe accepts each answer on a Text")]);
   });
 
   it("gives each group its reason in the conventions, and a text option that needs no answers", () => {
@@ -76,6 +86,26 @@ describe("the group of a question", () => {
       "short-drop-down": 48, "currency-question": 54, "number-question": 3, "percentage-question": 4, "multiple-answers": 19,
       "currency-column": 34, "number-column": 31, "percentage-column": 15, "long-list": 6,
     });
+  });
+});
+
+describe("resolveRefusedRows", () => {
+  const row = (number: number): FailedUnit => ({ id: `risk-capture:${number}`, sheet: "risk-capture", questionRow: number, answerRows: [], code: "answer-type", reason: "Unknown type.", part: "Money", question: "Sum", partPath: [], triggers: [] });
+
+  it("gives a row the state not built when the person gave a reason", () => {
+    expect(resolveRefusedRows([row(3), row(4)], { ...NO_CHOICES, refusedRows: { "risk-capture:4": " Not needed. " } })).toEqual({
+      records: [{ unitId: "risk-capture:3", state: "failed", reason: "Unknown type." }, { unitId: "risk-capture:4", state: "not-built", reason: "Not needed." }],
+      problems: [],
+    });
+  });
+
+  it("keeps a row failed with an empty reason, and reports that and an unknown row", () => {
+    const { records, problems } = resolveRefusedRows([row(3)], { ...NO_CHOICES, refusedRows: { "risk-capture:3": " ", "with-answers:9": "x" } });
+    expect(records.map((record) => record.state)).toEqual(["failed"]);
+    expect(problems.map((problem) => [problem.kind, problem.blocks, problem.message])).toEqual([
+      ["no-reason", true, 'The choice not to build row 3 of the sheet "Risk capture" has no reason. Give a reason.'],
+      ["unknown-row", true, 'A choice names row 9 of the sheet "Risk capture with answers", which Assist did not refuse.'],
+    ]);
   });
 });
 
@@ -146,9 +176,13 @@ describe("resolveChoices", () => {
     const rows = makeUnits({ question: "Which", type: "Multiple Answers" }, { part: ["Premises"], max: 5, ...dropDown([]) });
     const { problems } = resolveChoices(rows, { groups: { "short-drop-down": "drop-down" }, questions: {} });
     expect(problems.map((problem) => problem.message)).toEqual([
-      "The source gives no answers for the question risk-capture:2, and the option check-boxes-off needs answers. The option text applies to this question.",
-      "The source gives no answers for the question risk-capture:3, and the option drop-down needs answers. The option text applies to this question.",
+      'The workbook gives no answers for the question "Which" (row 2), and the option "CheckBoxes, off for new business, adjustment, and renewal" needs answers. The build makes it a Text.',
+      'The workbook gives no answers for the question "Kind" (row 3), and the option "DropDown with options" needs answers. The build makes it a Text. To accept that, choose "Text" for this question.',
     ]);
+    // Nobody asked for the default, so only the second one blocks.
+    expect(problems.map((problem) => problem.blocks)).toEqual([false, true]);
+    const accepted = resolveChoices(rows, { groups: { "short-drop-down": "drop-down" }, questions: { [rows[1].id]: { kind: "option", option: "text" } } });
+    expect(accepted.problems.map((problem) => problem.blocks)).toEqual([false]);
   });
 
   it("gives each problem a text that names its unit, group, or option", () => {

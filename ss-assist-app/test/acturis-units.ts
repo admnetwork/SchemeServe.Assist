@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { readActurisWorkbook, type ActurisSource } from "../src/domain/build/acturis-read";
 import { unitId, type QuestionUnit } from "../src/domain/build/units";
 import { readWorkbook } from "../src/domain/build/xlsx";
@@ -9,8 +10,9 @@ import type { QuestionSet } from "../src/domain/question-set/types";
 
 export const ACTURIS_FIXTURES = { propertyOwners: "Property Owners.xlsx", commercialCombined: "Commercial Combined Package.xlsx" } as const;
 
+// vitest runs from ss-assist-app/. In jsdom, import.meta.url is not a file URL, so the path starts at that folder.
 export function loadActurisFixture(file: string): ActurisSource {
-  const workbook = readWorkbook(new Uint8Array(readFileSync(new URL(`./fixtures/acturis/${file}`, import.meta.url))));
+  const workbook = readWorkbook(new Uint8Array(readFileSync(resolve("test/fixtures/acturis", file))));
   if (!workbook.ok) throw new Error(`refused: ${workbook.refusal}`);
   const result = readActurisWorkbook(workbook.workbook);
   if (!result.ok) throw new Error(`refused: ${result.refusal}`);

@@ -208,15 +208,17 @@ describe("nested-repeat-numbered", () => {
 describe("the choice of instances and rows", () => {
   it("uses the workbook limits by default, and records them", () => {
     const { parts, set } = build(ITEMS);
+    const key = { unitId: id(2), formName: "PremisesName", text: "Name" };
     expect(parts).toEqual([
       {
         firstUnitId: id(2),
         path: ["Synth Product", "Premises"],
         pageId: set.questionPages[0].questionPageId,
         title: "Premises",
-        systemId: { value: "Premises", from: "suggestion" },
-        linkText: { value: "Add another Premises", from: "suggestion" },
-        keyQuestion: { value: { unitId: id(2), formName: "PremisesName", text: "Name" }, from: "suggestion" },
+        systemId: { value: "Premises", from: "suggestion", suggestion: "Premises" },
+        linkText: { value: "Add another Premises", from: "suggestion", suggestion: "Add another Premises" },
+        keyQuestion: { value: key, from: "suggestion", suggestion: key },
+        keyOptions: [key],
         built: true,
         ambiguous: false,
         limit: 280,
