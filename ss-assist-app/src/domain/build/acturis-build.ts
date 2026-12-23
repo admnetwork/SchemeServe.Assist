@@ -4,18 +4,18 @@ import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { nestedRepeats, placeUnits, type PartRun, type PlacedUnits, type Placement } from "./acturis-parts";
 import { isLongList, resolveChoices, singleQuestionTypes, type BuildChoices, type ChoiceOption, type ChoiceProblem, type ResolvedChoice } from "./choices";
 import type { UnitRecord } from "./coverage";
+import { buildLookups, longLists, type AnswerRecord, type BuiltLookup, type LongList } from "./lookups";
 import { answerWords, assignNames, instanceName, multiPageWords, mustGet, questionWords, takenNames, type NameRequest } from "./names";
 import { columnTexts, limitOf, linkTextOf, markKeyColumn, nameOf, newColumn, newMultiPage, repeatedParts, resolveRepeats, type KeyCandidate, type RepeatedPart } from "./repeats";
 import { triggerRecords, type TriggerRecord } from "./triggers";
 import type { AnswerType, QuestionUnit } from "./units";
 
-// The build of a question set from the source units of an Acturis workbook (slice 11 Tasks 10 and 11). Plan:
+// The build of a question set from the source units of an Acturis workbook (slice 11 Tasks 10 to 12). Plan:
 // docs/specs/doing/slice-11-build-from-specification-plan.md. docs/acturis-conventions.md gives the rules, and
 // choices.ts applies the choices of the person.
 //
-// A repeated part becomes a MultiPage on a page of its own (repeats.ts). A long list (Task 12) is not built,
-// with the reason "next task". A FOLLOWS trigger is never built (triggers.ts). fixed-pages.ts adds the pages of the
-// reference set.
+// A repeated part becomes a MultiPage on a page of its own (repeats.ts). A long list becomes a lookup
+// (lookups.ts). A FOLLOWS trigger is never built (triggers.ts). fixed-pages.ts adds the pages of the reference set.
 //
 // Each record and each link has the key of the unit id. The workbooks repeat whole blocks with the same part and
 // question text, so the build never finds a unit by its text.
@@ -102,6 +102,10 @@ export type ActurisBuild = {
   sections: BuiltSection[];
   // The repeated parts, in the order of the pages.
   parts: BuiltPart[];
+  // The lookups that the questions and the columns of the set use. The set names each one by its source id.
+  lookups: BuiltLookup[];
+  // One record for each answer row of a question that uses a lookup. coverageOf() takes them, apart from records.
+  answers: AnswerRecord[];
   size: SetSize;
   // One record for each different trigger of a unit.
   triggers: TriggerRecord[];
@@ -138,22 +142,26 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
   const tables = new Map(repeated.map((part) => [part.run, { ...mustGet(pages.parts, part.run), formName: mustGet(partNames, part.run), textOf: columnTexts(part), blocks: [] as ColumnBlock[], candidates: [] as KeyCandidate[] }]));
   const records: UnitRecord[] = [];
   const items: BuiltItem[] = [];
+  const lists = longLists(units.filter(isLongList));
+  const onLookup: QuestionUnit[] = [];
   for (const unit of units) {
     const place = placed.byUnit.get(unit.id);
     const choice = resolved.byUnit.get(unit.id);
     // placeUnits and resolveChoices give a value for each unit. Without one, coverageOf gives the unit the state failed.
     if (place === undefined || choice === undefined) continue;
     const open = openRecord(unit, place, choice);
+    const list = choice.kind === "option" && choice.option.controlType === "FileLookup" ? mustGet(lists, unit.id) : undefined;
     if (open !== null) {
       records.push(open);
       continue;
     }
+    if (list !== undefined) onLookup.push(unit);
     if (place.repeated === null) {
       const { pageId } = pages.sections[place.section];
-      for (const { key, text, answer, ...control } of unitControls(unit, choice)) {
+      for (const { key, text, answer, ...control } of unitControls(unit, choice, list)) {
         const formName = mustGet(names, key);
         const flags = { showOnFirstPremiumQuote: control.shown, showOnMtaQuote: control.shown, showOnRenewalQuote: control.shown };
-        questions[place.section].push(newQuestion({ formName, controlType: control.controlType, text, required: false, ...flags, options: control.options }));
+        questions[place.section].push(newQuestion({ formName, controlType: control.controlType, text, required: false, ...flags, options: control.options, fileLookup: control.fileLookup }));
         items.push({ pageId, formName, unitIds: [unit.id], ...(answer === undefined ? {} : { answer }) });
       }
     } else {
@@ -162,7 +170,7 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
       const block = blockOf(table.blocks, nested);
       const instances = nested === null ? 1 : mustGet(counts, nested);
       for (let instance = 1; instance <= instances; instance += 1) {
-        for (const { key, text, answer, ...control } of unitControls(unit, choice)) {
+        for (const { key, text, answer, ...control } of unitControls(unit, choice, list)) {
           const base = mustGet(names, key);
           const formName = nested === null ? base : instanceName(base, instance);
           const column = newColumn({ ...control, formName, text: table.textOf(unit, text, nested, instance) });
@@ -221,6 +229,7 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
     items,
     sections: placed.sections.map(({ path, unitIds }, index): BuiltSection => ({ ...pages.sections[index], path, unitIds, built: isBuilt(pages.sections[index].pageId) })),
     parts,
+    ...buildLookups(onLookup, lists),
     size: sizeOf(set),
     triggers: triggerRecords(units),
     problems: [...resolved.problems, ...problems],
@@ -252,10 +261,7 @@ function blockOf(blocks: ColumnBlock[], nested: PartRun | null): ColumnBlock {
 // The record of a unit that the build does not build, or null.
 function openRecord(unit: QuestionUnit, place: Placement, choice: ResolvedChoice): UnitRecord | null {
   if (choice.kind === "leave-out") return { unitId: unit.id, state: "not-built", reason: choice.reason };
-  const never = neverBuilt(unit, place);
-  if (never !== null) return never;
-  if (isLongList(unit)) return { unitId: unit.id, state: "not-built", reason: BUILD_REASONS.nextTask };
-  return null;
+  return neverBuilt(unit, place);
 }
 
 // The record of a unit that no choice can build, or null. It depends on the source only.
@@ -266,16 +272,18 @@ function neverBuilt(unit: QuestionUnit, place: Placement): UnitRecord | null {
   return null;
 }
 
-type Control = { key: string; controlType: ControlType; text: string; shown: boolean; options: { key: string; value: string }[]; answer?: string };
+type Control = { key: string; controlType: ControlType; text: string; shown: boolean; options: { key: string; value: string }[]; fileLookup?: string; answer?: string };
 
 // The controls of one unit, for a question or a column: one for each answer, or one for the unit. The text is the text
 // of the workbook (question-text, type-multiple-answers). No control is required (not-required).
-function unitControls(unit: QuestionUnit, choice: ResolvedChoice): Control[] {
+// list is the long list of a control on a lookup.
+function unitControls(unit: QuestionUnit, choice: ResolvedChoice, list?: LongList): Control[] {
   const option = choice.kind === "option" ? choice.option : fixedOption(unit);
   const control = {
     controlType: option.controlType,
     shown: option.hidden !== true,
     options: option.controlType === "DropDown" ? unit.answers.map((answer) => ({ key: answer, value: answer })) : [],
+    ...(list === undefined ? {} : { fileLookup: String(list.sourceId) }),
   };
   if (option.perAnswer === true) return unit.answers.map((answer, index) => ({ ...control, key: answerKey(unit, index), text: answer, answer }));
   return [{ ...control, key: unit.id, text: unit.question }];

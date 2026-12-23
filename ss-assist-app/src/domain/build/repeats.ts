@@ -153,7 +153,7 @@ export function newMultiPage(fields: { formName: string; text: string; linkText:
 //   also sets it for a new question (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/data/index.js:523). The
 //   hidden columns of the reference scheme do not have it. Core leaves out a false value (TableColumn.cs:41-42).
 // - The column has no key. markKeyColumn gives the key to one column of the MultiPage.
-export function newColumn(fields: { formName: string; controlType: string; text: string; shown: boolean; options: QuestionOption[] }): NewColumn {
+export function newColumn(fields: { formName: string; controlType: string; text: string; shown: boolean; options: QuestionOption[]; fileLookup?: string }): NewColumn {
   return {
     formName: fields.formName,
     required: false,
@@ -163,6 +163,7 @@ export function newColumn(fields: { formName: string; controlType: string; text:
     controlType: fields.controlType,
     defaultTime: "00:00:00",
     options: fields.options,
+    ...(fields.fileLookup === undefined ? {} : { fileLookup: fields.fileLookup }),
     text: fields.text,
     showOnFirstPremiumQuote: fields.shown,
     showOnMtaQuote: fields.shown,

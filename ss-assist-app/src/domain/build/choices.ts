@@ -1,9 +1,10 @@
 import type { ControlType } from "../question-set/control-types";
 import { placeUnits, type Placement } from "./acturis-parts";
 import type { ConventionId } from "./conventions";
+import { lookupFault } from "./lookups";
 import type { QuestionUnit } from "./units";
 
-// The choices of the person for an Acturis build (slice 11 Tasks 10 and 11). docs/acturis-conventions.md, "Defaults and
+// The choices of the person for an Acturis build (slice 11 Tasks 10 to 12). docs/acturis-conventions.md, "Defaults and
 // choices", gives the groups. The choices view (Task 25) shows this list.
 //
 // The choice for a question wins over the choice for its group, and that wins over the default. A choice that the build
@@ -134,6 +135,16 @@ export const CHOICE_GROUPS = [
     ],
     holds: (unit) => unit.answerType === "Multiple Answers",
   },
+  {
+    id: "long-list",
+    title: "Long lists",
+    conventions: ["power-list-lookup", "long-drop-down-lookup", "lookup-shape"],
+    defaultOption: "lookup",
+    // FileLookup is the drop-down on a lookup. Core clears the lookup of a DropDown question
+    // (SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:108-113, :1043-1046).
+    options: [{ id: "lookup", label: "Drop-down on a lookup", controlType: "FileLookup", needsAnswers: true }, TEXT],
+    holds: isLongList,
+  },
 ] as const satisfies readonly ChoiceGroup[];
 
 export type ChoiceGroupId = (typeof CHOICE_GROUPS)[number]["id"];
@@ -164,6 +175,7 @@ export const NO_CHOICES: BuildChoices = { groups: {}, questions: {} };
 // - no-choice: the question is in no group, so it has no options.
 // - no-reason: the choice leaves out a question and gives no reason. The question stays.
 // - needs-answers: the option needs answers, and the source gives none. The option "text" applies.
+// - lookup-not-possible: a lookup of SchemeServe cannot hold an answer of the question. The option "text" applies.
 // - unknown-part: the choice names a part that is not in the source, that does not repeat, or that the build cannot number.
 // - ambiguous-part: two repeated parts start at the same question, so the choice does not identify one of them.
 // - number-not-allowed: the number is not a whole number from 1 to the limit of the workbook.
@@ -174,6 +186,7 @@ export type ChoiceProblemKind =
   | "no-choice"
   | "no-reason"
   | "needs-answers"
+  | "lookup-not-possible"
   | "unknown-part"
   | "ambiguous-part"
   | "number-not-allowed";
@@ -254,6 +267,17 @@ export function resolveChoices(units: readonly QuestionUnit[], choices: BuildCho
         group: group.id,
         option: option.id,
         message: `The source gives no answers for the question ${unit.id}, and the option ${option.id} needs answers. The option ${TEXT.id} applies to this question.`,
+      });
+      option = TEXT;
+    }
+    const fault = option.controlType === "FileLookup" ? lookupFault(unit.answers) : undefined;
+    if (fault !== undefined) {
+      problems.push({
+        kind: "lookup-not-possible",
+        unitId: unit.id,
+        group: group.id,
+        option: option.id,
+        message: `The question ${unit.id} cannot use a lookup. ${fault} The option ${TEXT.id} applies to this question.`,
       });
       option = TEXT;
     }

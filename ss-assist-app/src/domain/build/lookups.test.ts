@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { baseSet, makeUnits, type UnitFields } from "../../../test/acturis-units";
 import { deepFreeze } from "../../../test/deep-freeze";
-import { MAX_ID } from "../../client/allowlist";
 import type { QuestionSet } from "../question-set/types";
 import { buildFromUnits } from "./acturis-build";
 import { LONG_LIST_ABOVE, NO_CHOICES, type BuildChoices } from "./choices";
@@ -14,6 +13,8 @@ function build(rows: UnitFields[], choices: BuildChoices = NO_CHOICES) {
   return buildFromUnits({ units: makeUnits(...rows), base: baseSet(), choices });
 }
 
+// The largest int, which is the type of an id of Core.
+const MAX_ID = 2_147_483_647;
 const id = (row: number) => `risk-capture:${row}`;
 const TRADE: UnitFields = { question: "Trade", type: "Power List", answers: ["Baker", "Butcher"] };
 const TEXT: BuildChoices = { groups: { "long-list": "text" }, questions: {} };

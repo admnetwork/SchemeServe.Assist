@@ -1,7 +1,7 @@
 import { DEFAULT_BATCH_LIMITS, planBatches } from "../src/domain/bundle/batch";
 import { buildManifest } from "../src/domain/bundle/manifest";
 import { bundleRecords } from "../src/domain/bundle/mapping";
-import { questionSetRecords, questionSetReferences } from "../src/domain/bundle/question-set";
+import { questionSetRecords, questionSetReferences, riskGroupIdsOf } from "../src/domain/bundle/question-set";
 import type { BatchLimits } from "../src/domain/bundle/types";
 import type { ActurisBuild } from "../src/domain/build/acturis-build";
 import { builtInput, type BuiltBundle } from "./built-bundle";
@@ -21,7 +21,7 @@ export async function acturisBundle(build: Pick<ActurisBuild, "set" | "lookups">
     limits,
     lookups: build.lookups.map((lookup) => lookup.record),
     endorsements: [],
-    questionSet: { records, riskGroups: build.set.riskGroups.map((group) => group.id) },
+    questionSet: { records, riskGroups: [...riskGroupIdsOf(build.set)] },
     rules: [],
   });
   const result = await buildManifest({ ...input, batches, references, limits });

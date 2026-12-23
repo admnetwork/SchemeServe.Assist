@@ -88,6 +88,8 @@ These parts are not choices, because they are SchemeServe limits or safety rules
 
 - Rule: Hold the answers of a Power List as a lookup in the bundle. The question is a DropDown on that lookup. Assist can update the rows later.
 - Source: James's own answer to question 3 gives the lookup. Nic's answer of 2026-12-03 gives the DropDown.
+- Control type: SchemeServe calls a drop-down on a lookup `FileLookup`. The save clears the lookup of a question with the type DropDown (`SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:108-113`, `:1043-1046`).
+- Limit: a quote refuses an answer that is not in the lookup. The current Core code can also refuse a lookup question with no answer. [R24](core-issues/r24-empty-table-lookup-column-fails.md) gives the cause. The choice "Text" prevents both.
 - Evidence in the set: it differs. See [Where James and the reference set differ](#where-james-and-the-reference-set-differ).
 
 ### `repeated-part-multipage`
@@ -158,7 +160,7 @@ These parts are not choices, because they are SchemeServe limits or safety rules
 - Reason, renewal: both editors warn about a change of the key question. They say that manually added endorsements are then not carried over at renewal (Mono, `apps/questionseteditor/locales/en/questionseteditor.json:246`).
 - Reason, removed rows: when a person removes a row, Core also removes the endorsements of its key answer. It marks them with a date and keeps the records (`SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1401-1414`).
 - Not proved: Ben thinks that reports use the key question. Michaela can confirm it.
-- Cases: the premises address in Property Owners. In Commercial Combined, the Trade part gets a Yes/No question until `power-list-lookup` builds the trade itself.
+- Cases: the premises address in Property Owners. In Commercial Combined, the trade in the Trade part, and the make and model of the safe in each of the 4 safe parts. These two are long lists. The choice "Text" for a long list does not move the key.
 
 ### `multipage-link-text`
 
@@ -250,7 +252,14 @@ These parts are not choices, because they are SchemeServe limits or safety rules
 
 - Rule: Make one lookup for each different list. Its name has the product and the question. It has one column, for the answer.
 - Source: Nic, 2026-12-16.
-- Cases: 5 different Power Lists in the two workbooks.
+- Details that Assist chose: Nic did not confirm these details one by one.
+  - Two lists are the same when they have the same answers in the same order.
+  - The name is "Property Owners - Previous insurer", from the first question with the list. It keeps whole words up to 100 characters. A number ends a name that occurs again.
+  - The column has the name "Answer".
+  - An answer that occurs again adds no row. Case does not count, because the answer is the primary key of the lookup table and the match ignores case (`SchemeServe.DataLookupsApi/DAL/DataLookupDb.cs:513-528`, `Models/DataLookupOptions.cs:10`).
+- Limit: the column holds 900 characters of Windows-1252 (`DataLookupDb.cs:480`, `:508`). If an answer does not fit, the question becomes Text, and the build reports it. No fixture has such an answer.
+- Limit: the import uses a lookup of the target again when its name and its columns are the same. It does not compare the rows. So a later build with other answers can use the old rows.
+- Cases: 6 lookups, 3 for each workbook. They hold the 5 different Power Lists and the long Drop Down.
 
 ### `type-dynamic`
 
@@ -397,7 +406,7 @@ The set agrees with James's answers on triggers and fixed pages.
 
 - The Trade list of Commercial Combined has 1,782 different answers, not 15,500. The Trades section has 15,594 answer rows, because the sheet repeats the follow-on questions for each trigger.
 - The safe list has 3,063 different answers. Commercial Combined has 4 copies of the same list, with 3,076 rows each.
-- Property Owners has 2 Power Lists: the previous insurer with 418 answers, and the commercial occupant type with 975.
+- Property Owners has 2 Power Lists: the previous insurer with 418 answers, and the commercial occupant type with 975. The Drop Down for the previous commercial occupant type also has 975 answers. One answer differs, so the two occupant lists are two lookups.
 - The premises MultiPage of Property Owners gets 206 columns with one instance of each nested repeat. It gets 370 columns with all the instances of the workbook. The premises MultiPage of the reference set has 1,410 columns.
 
 ## Answered questions
