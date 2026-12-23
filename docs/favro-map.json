@@ -386,7 +386,7 @@
   "cardId": "8e34e87a8e999603798e891e",
   "column": "Doing",
   "deps": [],
-  "hash": "79d5b5f3e54878b3",
+  "hash": "bef3acc0fc2a1c32",
   "path": "docs/specs/doing/slice-14-usage-cost-logging.md",
   "sequentialId": 9689,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9689"
@@ -1631,9 +1631,9 @@
  },
  "task:slice-14-usage-cost-logging-plan.md#8": {
   "cardId": "9df5eda950386db020f21aae",
-  "column": "doing",
+  "column": "Done",
   "deps": [],
-  "hash": "24fdd4ae3e8b3214",
+  "hash": "d0ac14595ba62bde",
   "path": "docs/specs/doing/slice-14-usage-cost-logging-plan.md",
   "sequentialId": 9709,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9709"
