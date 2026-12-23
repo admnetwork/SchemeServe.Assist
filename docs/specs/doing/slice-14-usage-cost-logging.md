@@ -3,18 +3,18 @@ type: Guide
 title: "Spec: Slice 14, usage and cost logging"
 description: Record what each Assist job costs SchemeServe in model tokens and neurons, Worker load, and SchemeServe API calls. Each record has the site, the user, the job, the workflow, and the input size. The Worker writes each usage event to Arden through the logs sink, with its own System token. A usage page in Assist reads Arden and gives the cost for each site, workflow, and job. It gates the deploy to labs and beta.
 tags: [spec, slice-14, usage, cost, logging, observability, arden, workers-ai]
-timestamp: 2026-12-04T00:00:00Z
+timestamp: 2026-12-23T00:00:00Z
 ---
 
 # Spec: Slice 14, usage and cost logging
 
-Status: draft for CTO sign-off, 2026-12-04. Nic approved the work on dev on 2026-12-04, before the sign-off. The sign-off gates labs and beta only.
+Status: approved by Nic. The design needs no CTO sign-off (Nic, 2026-12-23): it follows the CTO's steer of 2026-12-04, and other apps in the Workers repo already deliver to Arden in this way. One CTO gate stays: he accepts the first cost report before labs and beta.
 Source: the CTO's request, and Nic's decisions of 2026-12-04 in session, on the CTO's steer.
 Core facts cite `../SchemeServe.Core` at commit `96789ef9a` (master, 2026-11-30). Workers repo facts cite `../SchemeServe.CloudFlare.Workers` at commit `55bdb33` (2026-11-26). Phase 0 cites `workers/AGENTS.md`, `workers/ss-workflows-app`, and `.circleci/WORKER-PIPELINES.md` at `origin/main` commit `b4fde81`. Cloudflare facts cite the official docs, read on 2026-12-04.
 Gate: this slice gates the deploy of Assist to labs and beta. See [The gate](#the-gate).
 Depends on: [Slice 0](../done/slice-0-skeleton.md) for the model adapter and the access check, and [Slice 5](slice-5-ingestion-and-quotes.md) for the ingestion job.
 
-## Summary for sign-off
+## Summary
 
 1. **What it measures.** One usage event for each Workers AI call and each file conversion: model, tokens, computed neurons, duration, and outcome. Each event has the site, the user, the job, the workflow, and the input size.
 2. **Where it goes.** The Assist Worker posts each event to Arden through `POST /logs/sink`, with its own short-lived System JWT. This is the `api-framework` pattern of the Workers repo. Assist adds no store.
@@ -27,7 +27,7 @@ Depends on: [Slice 0](../done/slice-0-skeleton.md) for the model adapter and the
 9. **Post-quantum.** The token stays RS512, as Core and every SchemeServe token are today. The signer takes the algorithm from the key, so it moves to ML-DSA with the platform. [Post-quantum readiness](#post-quantum-readiness) lists the changes in Assist and the Workers repo.
 10. **Open for the CTO.** The price unit (O2), with the context of the build so far, and the loss tolerance (O6).
 
-- [Summary for sign-off](#summary-for-sign-off)
+- [Summary](#summary)
 - [Objective](#objective)
 - [The gate](#the-gate)
 - [Decisions for this slice](#decisions-for-this-slice)
@@ -128,7 +128,7 @@ The last four rows are Nic's answers of the same day to earlier open questions.
 | Calibration period | Not set in this spec. The test data shows when there is enough. |
 | CSV export reminder | None. Nic exports the CSV by hand when he needs a copy past the retention (2026-12-07). |
 
-This spec also makes seven proposals, for sign-off with it. Each home section marks its proposal and gives the reason.
+This spec also makes seven proposals. They are part of the design, with no separate sign-off. Each home section marks its proposal and gives the reason.
 
 - `Status` of the Arden record is null, not `usage`: [The Arden record](#the-arden-record).
 - `IsAdmEndpoint` is true on each usage record: [The Arden record](#the-arden-record).
@@ -463,7 +463,7 @@ Assist adds these points to the framework's method:
 | The Worker never puts the `ss_access` token or the System JWT in a record or in a log line. The record has no header field with content, so there is nothing to redact. `checkUsageEvent` allows no free text, so a token cannot enter a field. | Credential safety, as `redactCredentials` gives the framework. |
 | The message id is the event id, which the Worker makes once for each event. | A stable id for a dedup. Arden's row key is the start date with the message id. The usage page also drops a repeated message id. |
 | Only the Arden sink loads the signing key. The access check still receives public keys only. Only the API Worker binds the key slots (Phase 0). | The smallest use of the private key. |
-| Proposal: the delivery runs on each deployed environment, live included. | A usage event is not a business write. Model calls cost money on live too. The product rule "Live is read-only" covers business writes. If the CTO does not accept this, the exception ends at beta, and live delivers nothing. |
+| Proposal: the delivery runs on each deployed environment, live included. | A usage event is not a business write. Model calls cost money on live too. The product rule "Live is read-only" covers business writes. |
 | A token with no `MasterAccountId` gives an `accountId` of null (`src/worker/access.ts:12`, `:164`). The Worker then delivers nothing for that request, and writes one failure line with the code `usage_no_site`. | A record with no site cannot go into the cost of a site. The failure lines count these calls. |
 | Proposal: local dev mode delivers nothing. | It has no verified site and no verified user (`src/worker/index.ts:135-138`). |
 
@@ -479,7 +479,7 @@ Nic decided on 2026-12-04, on the CTO's steer, on one narrow exception:
 - The Worker makes no business read and no business write. Every other SchemeServe call stays in the browser, with the user's own token.
 
 `CLAUDE.md` also says: "Every write uses the signed-in user's own token. Do not use a shared service credential." That rule stays for every business write. The System JWT signs the delivery of a usage record and nothing else, so the wording of the exception must name it too.
-Plan Task 8 adds the exception to `CLAUDE.md`, marked "pending CTO sign-off" (Nic, 2026-12-04). A test pins the exception: the Worker code has exactly one call of the global `fetch`, to one path. The `ASSETS` and `AI` bindings are not SchemeServe calls.
+Plan Task 8 adds the exception to `CLAUDE.md` as a settled rule (Nic, 2026-12-23). The Workers repo has the same delivery in `workers/api-framework/src/logging.ts`, `workers/ss-workflows-app/api/src/arden-sink.ts`, and `workers/ss-spatialkey-api`. A test pins the exception: the Worker code has exactly one call of the global `fetch`, to one path. The `ASSETS` and `AI` bindings are not SchemeServe calls.
 
 ### Failure handling
 
@@ -575,7 +575,7 @@ A Core record holds the logged bodies of its call. The page reads the method, th
 
 ## Limits
 
-These limits are real. The CTO accepts them with this spec, or changes them.
+These limits are real. The CTO can change them when he reads the first cost report.
 
 **1. No sum on the server.** Arden returns rows. The browser adds them. At the volume of an admin tool this is fine: one row is about 1 KB.
 
@@ -946,7 +946,7 @@ Never:
 ## Risks
 
 - **A private key in use.** Today the Worker only verifies tokens. After this slice the API Worker can sign a System token. The risk is a token with too much power. [Delivery to Arden](#delivery-to-arden) gives the controls on the token, the key, the route, and the host. The one-`fetch` test pins the route. The other Workers of the platform sign in the same way.
-- **The residual risk of the key.** The sink-only scope is a rule of the Assist code, not of the key. A fault in that code can sign a System token with any permission while the key is valid. So can an attacker who controls the API Worker. The 120 s life limits a replay, not a new token. There are three controls: the signer tests, code review, and Phase 0. Phase 0 keeps the key out of the Worker that serves the static files. The CTO accepts this risk with the spec.
+- **The residual risk of the key.** The sink-only scope is a rule of the Assist code, not of the key. A fault in that code can sign a System token with any permission while the key is valid. So can an attacker who controls the API Worker. The 120 s life limits a replay, not a new token. There are three controls: the signer tests, code review, and Phase 0. Phase 0 keeps the key out of the Worker that serves the static files. The other Workers that sign a System token have the same risk.
 - **The key slots.** A slot with a public key only, or with a key that is not approved for signing, gives no delivery. Each event then gives a failure line. Nic checks the slots of each environment before the first deploy there.
 - **Lost records.** Delivery is best effort. See [Limits](#limits), item 2.
 - **The queue of Arden.** With a full queue, Arden drops the new record, and the route still answers `true`. The queue uses `BoundedChannelFullMode.DropWrite`, which drops the item that is being written, and `TryQueueLogEntry` returns the result of `TryWrite` (`SchemeServe.LogsApi/DAL/ArdenQueue.cs:31-45`). The comment at line 33 says otherwise. So the failure lines undercount this loss. The check of complete jobs finds it.

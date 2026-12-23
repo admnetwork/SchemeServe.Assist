@@ -4,7 +4,7 @@ type: Guide
 title: "Plan: Slice 14, usage and cost logging"
 description: Ordered tasks with acceptance criteria and checkpoints for slice 14. Measure and deliver usage events to Arden first, then the job and the Core call count, then the usage page and the first report.
 tags: [plan, slice-14, usage, cost, arden]
-timestamp: 2026-12-04T00:00:00Z
+timestamp: 2026-12-23T00:00:00Z
 ---
 
 # Plan: Slice 14, usage and cost logging
@@ -26,7 +26,7 @@ Slice 14 builds in the [phase order of the spec](slice-14-usage-cost-logging.md#
 3. **Phase B, the job and the Core calls.** Tasks 10 to 13. Each record has a job, and Core logs the SchemeServe calls of the job under the same id.
 4. **Phase C, the usage page.** Tasks 14 to 18. An AdmSuperUser reads the cost for each site, workflow, and job, and exports it.
 
-**Deploy while in flight.** Each task merges alone and leaves dev usable. Work on dev goes ahead before the CTO sign-off (Nic, 2026-12-04). [The gate](slice-14-usage-cost-logging.md#the-gate) holds labs and beta. Do not approve the labs or beta job in CircleCI during this slice.
+**Deploy while in flight.** Each task merges alone and leaves dev usable. The design needs no CTO sign-off (Nic, 2026-12-23). [The gate](slice-14-usage-cost-logging.md#the-gate) holds labs and beta. Do not approve the labs or beta job in CircleCI during this slice.
 
 **Start condition.** Build on `main`. Slice 11 runs at the same time. Slice 14 touches `src/worker/routes/act.ts`, `src/worker/index.ts`, and the act callers. Slice 11 also changes the build-plan and build-page tasks in `act.ts`. The second to merge resolves the conflict.
 
@@ -226,18 +226,26 @@ Status: done. Merged to `main` on 2026-12-23. The token also has the standard .N
 
 #### Task 8: The Arden sink
 
-**Description:** Spec phase A, steps 8 and 9. Add `worker/usage/sink.ts` (the `UsageSink` interface and `deliver`), `worker/usage/arden-sink.ts`, and `test/fake-usage-sink.ts`. The sink delivers by [Delivery to Arden](slice-14-usage-cost-logging.md#delivery-to-arden). Add `ARDEN_LOG_DISABLED = "false"` to each environment in `wrangler.api.toml`. Add [the rule exception](slice-14-usage-cost-logging.md#the-rule-exception) to two `CLAUDE.md` rules: "The Worker never calls SchemeServe" and "Do not use a shared service credential". Mark it "pending CTO sign-off" (Nic, 2026-12-04).
+Status: done. Merged to `main` on 2026-12-23. For Task 9:
+
+- Make one `ardenSink` for each request, with the verified access or `local`. Call `deliver(sink, event, ctx)` for each event.
+- For a user with no site, give the event `siteId` 0. The sink then sends nothing and writes `usage_no_site` once for the request.
+- The sink also refuses an event whose site, user, or environment is not that of the verified access.
+- For a job summary, Task 12 gives the sink the status of the usage route in `summaryStatus`.
+- No route calls the sink until Task 9.
+
+**Description:** Spec phase A, steps 8 and 9. Add `worker/usage/sink.ts` (the `UsageSink` interface and `deliver`), `worker/usage/arden-sink.ts`, and `test/fake-usage-sink.ts`. The sink delivers by [Delivery to Arden](slice-14-usage-cost-logging.md#delivery-to-arden). Add `ARDEN_LOG_DISABLED = "false"` to each environment in `wrangler.api.toml`. Add [the rule exception](slice-14-usage-cost-logging.md#the-rule-exception) to two `CLAUDE.md` rules: "The Worker never calls SchemeServe" and "Do not use a shared service credential". It is a settled rule (Nic, 2026-12-23).
 
 **Acceptance criteria:**
-- [ ] A 403, a 500, a `false`, a time-out, and a thrown `fetch` each write one line `{service, code, messageId, correlationId}` and nothing else. No case sends a second call or uses another host.
-- [ ] The off-switch, an unknown environment, and local dev mode give no call. An event that fails `checkUsageEvent` gives no call and the code `usage_event_invalid`.
-- [ ] The Worker source has exactly one call of the global `fetch`, in `arden-sink.ts`. The test matches the global `fetch` only. A binding call, such as `env.ASSETS.fetch` or `env.API.fetch`, does not count. Do not weaken the test when a binding call trips it. No record or log line holds a JWT or the cookie.
-- [ ] A request whose `accountId` is null gives no call and one failure line with the code `usage_no_site`.
+- [x] A 403, a 500, a `false`, a time-out, and a thrown `fetch` each write one line `{service, code, messageId, correlationId}` and nothing else. No case sends a second call or uses another host.
+- [x] The off-switch, an unknown environment, and local dev mode give no call. An event that fails `checkUsageEvent` gives no call and the code `usage_event_invalid`.
+- [x] The Worker source has exactly one call of the global `fetch`, in `arden-sink.ts`. The test matches the global `fetch` only. A binding call, such as `env.ASSETS.fetch` or `env.API.fetch`, does not count. Do not weaken the test when a binding call trips it. No record or log line holds a JWT or the cookie.
+- [x] A request whose `accountId` is null gives no call and one failure line with the code `usage_no_site`.
 
 **Verification:**
-- [ ] `arden-sink.test.ts`, the one-`fetch` test, the credential test, and `config.test.ts` pass.
-- [ ] `npx wrangler deploy -c wrangler.api.toml --env dev --dry-run` passes.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `arden-sink.test.ts`, the one-`fetch` test, the credential test, and `config.test.ts` pass.
+- [x] `npx wrangler deploy -c wrangler.api.toml --env dev --dry-run` passes.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Tasks 3, 4
 
@@ -272,6 +280,7 @@ Status: done. Merged to `main` on 2026-12-23. The token also has the standard .N
 
 - [ ] All tests pass and the build is clean.
 - [ ] Nic checks that the key slots of dev hold a key approved for signing.
+- [ ] The same Workers repo branch adds `ARDEN_LOG_DISABLED` to the API variables that `infra/scripts/deploy-assist.mjs:50` allows. Without it, the script refuses the deploy.
 - [ ] Nic requests a copy to the Workers repo and deploys dev.
 - [ ] Nic runs one ingestion of a synthetic submission on dev. Then he does the check by Nic of [spec phase A](slice-14-usage-cost-logging.md#phase-a-measure-and-deliver).
 - [ ] Record in the spec which token fields a real GLM 5.3 reply gives. Field names and presence only.
@@ -483,4 +492,4 @@ Status: done. Merged to `main` on 2026-12-23. The token also has the standard .N
 
 ## Open questions
 
-None for the plan. Nic decided on 2026-12-04 that Task 8 adds the `CLAUDE.md` exception, marked "pending CTO sign-off". The open questions of the spec (O2, O5, O6) do not block a task.
+None for the plan. Nic decided on 2026-12-23 that the `CLAUDE.md` exception of Task 8 is a settled rule and needs no CTO sign-off. The open questions of the spec (O2, O5, O6) do not block a task.

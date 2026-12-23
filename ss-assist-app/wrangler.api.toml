@@ -29,6 +29,7 @@ binding = "AI"
 
 [env.dev.vars]
 AI_MODEL = "@cf/zai-org/glm-5.3"
+ARDEN_LOG_DISABLED = "false"
 DEPLOYMENT_ENV = "dev"
 
 [[env.dev.secrets_store_secrets]]
@@ -59,6 +60,7 @@ binding = "AI"
 
 [env.labs.vars]
 AI_MODEL = "@cf/zai-org/glm-5.3"
+ARDEN_LOG_DISABLED = "false"
 DEPLOYMENT_ENV = "labs"
 
 [[env.labs.secrets_store_secrets]]
@@ -89,6 +91,7 @@ binding = "AI"
 
 [env.beta.vars]
 AI_MODEL = "@cf/zai-org/glm-5.3"
+ARDEN_LOG_DISABLED = "false"
 DEPLOYMENT_ENV = "beta"
 
 [[env.beta.secrets_store_secrets]]
@@ -119,6 +122,7 @@ binding = "AI"
 
 [env.live.vars]
 AI_MODEL = "@cf/zai-org/glm-5.3"
+ARDEN_LOG_DISABLED = "false"
 DEPLOYMENT_ENV = "live"
 
 [[env.live.secrets_store_secrets]]

@@ -99,11 +99,11 @@ pnpm copy:workers <path-to-workers-repo>  # deploy by copy. Run it only when Nic
 
 Product rules:
 
-- The browser makes every SchemeServe call. The Worker never calls SchemeServe.
+- The browser makes every SchemeServe call. The Worker never calls SchemeServe, with one exception: the API Worker posts usage events to `POST /logs/sink` of its own environment (Nic, 2026-12-23, on the CTO's steer). It is the same delivery as `workers/api-framework` in the Workers repo. The only code for it is `src/worker/usage/arden-sink.ts`.
 - The Worker may verify the `ss_access` session to check access. It never stores the token and never forwards it.
 - The tool's own login keeps its token in browser memory only. The Worker never receives that token.
 - Only the person's Confirm causes a business write. A typed "yes" never confirms.
-- Every write uses the signed-in user's own token. Do not use a shared service credential.
+- Every write uses the signed-in user's own token. Do not use a shared service credential. The one exception is the System JWT that the API Worker signs for each usage event. It has the sink permission only, and it never does a business read or write.
 - Live is read-only for the time being. Writes go to dev, labs, or beta while we remain pre-prod.
 - Send no request to an unknown API base. A failed operation never falls back to another environment.
 - Do not persist case or client data.
