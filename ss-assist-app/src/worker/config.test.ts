@@ -226,9 +226,11 @@ describe("wrangler.api.toml API Worker settings", () => {
         expect(table(settings, "ai")).toEqual({ binding: "AI" });
       });
 
-      it("sets AI_MODEL and DEPLOYMENT_ENV only", () => {
+      // Slice 14 Task 8: the Arden delivery is on in each environment. "true" is the off-switch.
+      it("sets AI_MODEL, ARDEN_LOG_DISABLED, and DEPLOYMENT_ENV only", () => {
         expect(table(settings, "vars")).toEqual({
           AI_MODEL: "@cf/zai-org/glm-5.3",
+          ARDEN_LOG_DISABLED: "false",
           DEPLOYMENT_ENV: environment,
         });
       });
