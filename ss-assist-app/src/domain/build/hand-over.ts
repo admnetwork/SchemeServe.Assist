@@ -26,6 +26,7 @@ import type { ActurisSource } from "./units";
 // - Each problem of the fixed pages. The copied pages then act as they do in the reference scheme, or a page is not there.
 //   The person sees which one, and can add or change a page in SchemeServe.
 // - A reference that did not work in the reference scheme. The copy changes nothing.
+// - A real condition of a copied page on a built question of the same name. Code cannot tell if the meaning is the same.
 // - Two pages with the same title. Core permits them.
 // - A build with no reference scheme. Core saves such a set (NO_REFERENCE in acturis-result.ts).
 // - A lookup. The question works, but SchemeServe refuses a quote in some cases.
@@ -36,6 +37,7 @@ export const HAND_OVER_TEXT = {
   notActuris: `The reference scheme has none of these pages: ${FIXED_PAGE_TITLES.join(", ")}. So it is not an Acturis scheme that Assist knows. Choose another reference bundle, or remove this one.`,
   lostTrigger: (page: string, name: string) => `A trigger shows or hides the copied page "${page}" by the answer to "${name}", and the new scheme does not have that question. The page then shows or hides on a wrong answer. Change the trigger in the reference scheme, and export it again.`,
   lostBefore: (page: string, name: string) => `A trigger of the copied page "${page}" tests "${name}", which the reference scheme does not have. The copy does not change this.`,
+  sameNameTest: (page: string, name: string) => `A trigger shows or hides the copied page "${page}" by the answer to "${name}". In the new scheme, that is a built question with the same name. Check that the two questions have the same meaning and the same answers.`,
   noName: "Give the new scheme a name.",
   digits: "The import cannot look up a scheme name of digits only. Add a letter to the name.",
   bracket: 'The import cannot look up a scheme name that starts with "[". Change the start of the name.',
@@ -91,11 +93,12 @@ function nameProblemOf(name: string): string | undefined {
   return schemeNameFault(name) ?? (isDigitsName(name) ? HAND_OVER_TEXT.digits : startsWithBracket(name) ? HAND_OVER_TEXT.bracket : undefined);
 }
 
-function fixedPageNotes({ problems, dangling, sameTitles }: FixedPagesRecord, reference: LoadedReference | undefined): string[] {
+function fixedPageNotes({ problems, dangling, sameNameTests, sameTitles }: FixedPagesRecord, reference: LoadedReference | undefined): string[] {
   const cut = reference?.insurerCut ?? [];
   return [
     ...problems.map(({ message }) => message),
     ...dangling.filter((item) => !item.inReference).map((item) => (item.place === "page-trigger-test" ? HAND_OVER_TEXT.lostBefore : HAND_OVER_TEXT.brokenBefore)(item.pageTitle, item.name)),
+    ...sameNameTests.map((item) => HAND_OVER_TEXT.sameNameTest(item.pageTitle, item.name)),
     ...sameTitles.map(({ title }) => HAND_OVER_TEXT.sameTitle(title)),
     ...(cut.length === 0 ? [] : [HAND_OVER_TEXT.insurerCut(cut)]),
   ];

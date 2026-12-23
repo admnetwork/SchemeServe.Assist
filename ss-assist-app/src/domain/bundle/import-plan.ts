@@ -1476,26 +1476,30 @@ function hasSchemeRecord(manifest: Manifest): boolean {
   return manifest.scheme.fields !== undefined || manifest.scheme.settings !== undefined;
 }
 
+// The fields that the scheme create sends. The hand-over step of a build shows the same values (reference-settings.ts).
+// shared is true when the bundle has a shared scheme.
+export function createdSchemeFields(fields: readonly SchemeField[]): { fields: SchemeField[]; shared: boolean } {
+  const kept: SchemeField[] = [];
+  let shared = false;
+  for (const { name, value } of fields) {
+    if (!isSchemeField(name, value) || kept.some((field) => field.name === name)) continue;
+    // Nic, 2026-11-30: a copy is created as not shared. A shared scheme shows in the shared list of every account
+    // (SchemesApi/DAL/SchemesDb.cs:179); another account can use it only after an approved sharing request
+    // (SchemesDb.cs:221-246, SchemesController.cs:65-71, :126-150).
+    const isShared = name === "isSharedScheme" && value === true;
+    if (isShared) shared = true;
+    kept.push({ name, value: isShared ? false : value });
+  }
+  return { fields: kept, shared };
+}
+
 // The fields and settings that the scheme create sends, and the notes of the scheme step (Task 10a). checkBundle has
 // checked the bundle. Each item goes through isSchemeField or isSchemeSetting again, so that no field outside
 // SCHEME_FIELDS, and no setting that the export may not hold, can reach the create. A second value of a field or a
 // key is not kept. The note of each left-out item gives the fixed text of its code, never text from the bundle.
 function planScheme(manifest: Manifest, secondaryCategory: TargetItem | undefined, environment: EnvironmentName, settingsReadable: boolean, withoutSettings: boolean): PlanScheme {
-  const { fields = [], settings = [], leftOut = [] } = manifest.scheme;
-  const keptFields: SchemeField[] = [];
-  let shared = false;
-  for (const field of fields) {
-    if (!isSchemeField(field.name, field.value) || keptFields.some(({ name }) => name === field.name)) continue;
-    // Nic, 2026-11-30: a copy is created as not shared. A shared scheme shows in the shared list of every account
-    // (SchemesApi/DAL/SchemesDb.cs:179); another account can use it only after an approved sharing request
-    // (SchemesDb.cs:221-246, SchemesController.cs:65-71, :126-150).
-    if (field.name === "isSharedScheme" && field.value === true) {
-      shared = true;
-      keptFields.push({ name: field.name, value: false });
-      continue;
-    }
-    keptFields.push({ name: field.name, value: field.value });
-  }
+  const { settings = [], leftOut = [] } = manifest.scheme;
+  const { fields: keptFields, shared } = createdSchemeFields(manifest.scheme.fields ?? []);
   // Slice 10 Task 3: "without its settings" leaves out each setting, with the reason code.
   const leftOutSettings = withoutSettings ? leaveOutSettings(keptSchemeSettings(settings)) : [];
   const keptSettings = withoutSettings ? [] : keptSchemeSettings(settings);

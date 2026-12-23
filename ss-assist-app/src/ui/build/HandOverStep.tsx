@@ -28,6 +28,7 @@ export const STEP_TEXT = {
   running: "The import is off while a run is in progress.",
   notes: "What to know before the import:",
   working: "Assist is making the bundle.",
+  changed: "The build changed while Assist made the bundle, so Assist dropped that bundle. Press the button again.",
   fault: "Assist has a fault: it could not make the bundle.",
   downloaded: (name: string) => `Assist saved ${name}.`,
   made: (name: string, id: number, environment: string) =>
@@ -37,17 +38,18 @@ export const STEP_TEXT = {
 
 export const FROM_TEXT = {
   title: (name: string) => `From the reference scheme "${name}"`,
-  lead: (name: string) => `These values come from the reference scheme "${name}", not from the workbook. The import creates the new scheme with them. The new scheme does not get the description, the reference, and the live date of that scheme.`,
+  lead: (name: string) => `These values come from the reference scheme "${name}", not from the workbook. The import creates the new scheme with them. The import does not share the new scheme. The new scheme does not get the description, the reference, and the live date of that scheme.`,
   insurers: (names: readonly string[]) => (names.length === 0 ? "The reference scheme gives no insurer. Add the insurers in the import proposal." : `Insurers: ${names.join(", ")}.`),
   effects: {
     email: "Settings about emails",
     payment: "Settings about payments",
     share: "Settings that publish or share the scheme, or show it to others",
     automatic: "Settings that act automatically",
-    price: "Settings for commission, fee, tax, and minimum premium",
+    access: "Settings for who can put a case on cover, adjust it, or renew it, and when",
+    price: "Settings that change a price: commission, fee, tax, and rates",
     unknown: "Settings whose effect Assist does not know",
   } satisfies Record<OpenEffect, string>,
-  noEffect: "No copied setting is about emails, payments, publication, automatic actions, commission, fee, or tax.",
+  noEffect: "No copied setting is about emails, payments, publication, automatic actions, cover, renewals, or prices.",
   noValue: "no value",
 } as const;
 
@@ -77,11 +79,14 @@ type Props = {
 
 export function HandOverStep({ build, reference, file, name, suggested, onName, state, actions, importButton }: Props) {
   const id = useId();
-  const [work, setWork] = useState<{ status: "idle" | "working" | "fault" } | { status: "saved"; name: string }>({ status: "idle" });
+  const [work, setWork] = useState<{ status: "idle" | "working" | "changed" | "fault" } | { status: "saved"; name: string }>({ status: "idle" });
   // While Assist makes a bundle, a second click does nothing. The buttons stay on, because a button that goes off loses the
   // focus.
   const working = useRef(false);
   const mounted = useRef(true);
+  // The props of the last render. A bundle takes some time to make, and the build, the name, or the view can change then.
+  const latest = useRef({ build, reference, file, name, state, actions });
+  latest.current = { build, reference, file, name, state, actions };
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -90,16 +95,23 @@ export function HandOverStep({ build, reference, file, name, suggested, onName, 
   }, []);
 
   // Makes the bundle of the build that the person sees now, and gives it to one action.
-  async function make(use: (bundle: BuiltBundle) => Promise<string | undefined>) {
+  // isCurrent is false when the build or the name changed since the click. The result is then dropped, and the view says so.
+  async function make(use: (bundle: BuiltBundle, isCurrent: () => boolean) => Promise<string | undefined>) {
     if (!state.canGo || working.current) return;
     working.current = true;
+    const isCurrent = () => {
+      const now = latest.current;
+      return now.build === build && now.reference === reference && now.file === file && now.name === name && now.state.canGo;
+    };
     setWork({ status: "working" });
     try {
       const content = builtContent({ build, reference, file, schemeName: name });
       const bundle = await builtBundle(content, actions.ids.idFor(await contentKey(content)));
       if (!mounted.current) return;
-      const saved = await use(bundle);
-      if (mounted.current) setWork(saved === undefined ? { status: "idle" } : { status: "saved", name: saved });
+      const saved = isCurrent() ? await use(bundle, isCurrent) : undefined;
+      if (!mounted.current) return;
+      if (!isCurrent()) setWork({ status: "changed" });
+      else setWork(saved === undefined ? { status: "idle" } : { status: "saved", name: saved });
     } catch {
       if (mounted.current) setWork({ status: "fault" });
     } finally {
@@ -108,14 +120,17 @@ export function HandOverStep({ build, reference, file, name, suggested, onName, 
   }
 
   const onDownload = () =>
-    make(async ({ files, manifest }) => {
+    make(async ({ files, manifest }, isCurrent) => {
       const zipName = zipNameOf(name);
-      for await (const item of bundleDownloads(files, manifest, { shape: "zip", zipName, summary: bundleSummary(manifest) })) (actions.download ?? downloadFile)(item.name, item.bytes, item.type);
+      for await (const item of bundleDownloads(files, manifest, { shape: "zip", zipName, summary: bundleSummary(manifest) })) {
+        if (isCurrent()) (actions.download ?? downloadFile)(item.name, item.bytes, item.type);
+      }
       return zipName;
     });
   const onImport = () =>
     make(async (bundle) => {
-      actions.onImport(bundle);
+      // The actions of the last render, because the click can be older than the view that shows now.
+      latest.current.actions.onImport(bundle);
       return undefined;
     });
 
@@ -185,7 +200,7 @@ export function HandOverStep({ build, reference, file, name, suggested, onName, 
           {STEP_TEXT.download}
         </button>
         <span role="status" className="mapping-row__source">
-          {isWorking ? STEP_TEXT.working : work.status === "saved" ? STEP_TEXT.downloaded(work.name) : ""}
+          {isWorking ? STEP_TEXT.working : work.status === "saved" ? STEP_TEXT.downloaded(work.name) : work.status === "changed" ? STEP_TEXT.changed : ""}
         </span>
       </div>
       {work.status === "fault" && (

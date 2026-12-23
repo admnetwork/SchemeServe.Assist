@@ -53,6 +53,7 @@ async function openBuild() {
     const { pathname } = new URL(url, "https://assist.test");
     const page = (items: unknown[]) => json(200, { skip: 0, size: 100, totalItemCount: items.length, items });
     if (pathname === "/insurers/") return page([]);
+    if (pathname === "/schemes/501") return json(200, { schemeId: 501, name: "Synth Target", insurers: [] });
     if (pathname === "/schemes/") return page([{ schemeId: 501, name: "Synth Target" }]);
     if (pathname === "/datalookups/") return page([{ dataLookupId: 66, displayName: TARGET_LOOKUP }]);
     if (pathname === "/datalookups/66") return json(200, { dataLookupId: 66, columns: [{ position: 1, name: "Answer", dataType: "VarChar" }], rows: [], rowCount: 0 });
@@ -130,6 +131,20 @@ it("drops the search for a target scheme when the person leaves the import panel
   existing();
   expect(panel().getByLabelText(TARGET_CHOICE_TEXT.field)).toBeTruthy();
   expect(panel().queryByRole("button", { name: TARGET_CHOICE_TEXT.pick("Synth Target", 501) })).toBeNull();
+}, 30000);
+
+it("stops the read of a target scheme when the person leaves the import panel", async () => {
+  const { api } = await openBuild();
+  await openImport();
+  fireEvent.click(panel().getByRole("radio", { name: TARGET_CHOICE_TEXT.existingScheme }));
+  fireEvent.change(panel().getByLabelText(TARGET_CHOICE_TEXT.field), { target: { value: "Synth" } });
+  press(TARGET_CHOICE_TEXT.find);
+  fireEvent.click(await panel().findByRole("button", { name: TARGET_CHOICE_TEXT.pick("Synth Target", 501) }, { timeout: 10000 }));
+  await waitFor(() => expect(api.calls.some(({ url }) => url.endsWith("/schemes/501"))).toBe(true), { timeout: 10000 });
+  press(BUILD_TEXT.back);
+  const calls = api.calls.length;
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  expect(api.calls.slice(calls).map(({ url }) => url)).toEqual([]);
 }, 30000);
 
 it("closes the hidden build when the person leaves the import panel for another view", async () => {

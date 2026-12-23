@@ -89,6 +89,9 @@ export type CopiedPage = { pageId: string; title: string; questions: number; sou
 export type FixedPagesRecord = Pick<FixedPages, "problems" | "dangling" | "notCopied"> & {
   // In the order of the pages.
   pages: CopiedPage[];
+  // Each real page trigger that tests a built question, because the question of the reference scheme had the same name. The
+  // two questions can have different meanings.
+  sameNameTests: DanglingReference[];
   // A built page and a fixed page with the same title. SchemeServe permits this: the title has no unique check in Core
   // (SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:341-472) or in the editor
   // (Mono, apps/questionseteditor/src/validations/page/index.ts:6-9). The page id identifies a page. So the build keeps
@@ -146,6 +149,7 @@ export function addFixedPages(built: ActurisBuild, fixed: FixedPages, source: Re
 
   const builtNames = namesOf(built.set);
   const dangling = [...fixed.dangling, ...fixed.openTests.filter(({ name }) => !builtNames.has(name))];
+  const sameNameTests = fixed.openTests.filter(({ name }) => builtNames.has(name));
 
   const clashes = clashingUnits(built, takenNames(fixed.base));
   const records = built.records.map((record): UnitRecord => {
@@ -161,7 +165,7 @@ export function addFixedPages(built: ActurisBuild, fixed: FixedPages, source: Re
   const sameTitles = built.set.questionPages.flatMap((page) =>
     pages.filter((item) => titleKey(item.title) === titleKey(page.pageTitle)).map((item) => ({ title: page.pageTitle ?? "", builtPageId: page.questionPageId ?? "", fixedPageId: item.pageId })),
   );
-  return { ...built, set, records, size: sizeOf(set), fixedPages: { pages, problems, dangling, notCopied: fixed.notCopied, sameTitles } };
+  return { ...built, set, records, size: sizeOf(set), fixedPages: { pages, problems, dangling, notCopied: fixed.notCopied, sameNameTests, sameTitles } };
 }
 
 function titleKey(title: string | null): string {

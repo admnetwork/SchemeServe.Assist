@@ -401,7 +401,7 @@ Assist chose these details. Nic did not confirm them one by one:
 - Evidence: 6 page triggers hide the first 6 pages of the table. Each one tests a question of the first page. The other 2 pages have no trigger, and they are off for new business, adjustment, and renewal.
 - Cases: 5 of the 6 triggers test a name that starts with the product name. The other one tests `StatusOfEntity`, which holds an Acturis value. A built set does not have those names, so a trigger with no change tests a question that does not exist.
 - Details that Assist chose: the build uses the first Text of "Client Details" that is on for new business, adjustment, and renewal. If there is none, it uses the first DropDown. If there is no such question, the triggers do not change, and the build reports it. The build also reports a copied page that can show.
-- A trigger with a real condition does not change. If the new set has its test question, the condition works as before. If the new set does not have the question, the build blocks the import and the download, and names the page and the question. The reference set has no such trigger.
+- A trigger with a real condition does not change. If a copied page has its test question, the condition works as before. If only a built question has the name, the condition tests that question. The two questions can have different meanings, so the build gives a note with the page and the question. If the new set does not have the question, the build blocks the import and the download, and names the page and the question. The reference set has no such trigger.
 - This rule does not conflict with `follows-not-built`. These triggers do not come from the workbook.
 
 ### `fixed-page-risk-groups`

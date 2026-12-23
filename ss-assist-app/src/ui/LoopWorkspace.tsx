@@ -644,9 +644,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       return made?.how === "created" ? { id: made.targetId, name: made.name } : undefined;
     },
     onImport: ({ files }) => {
-      // The mappings of an earlier bundle went when the person left the import panel. A built bundle is always whole, so its
-      // load needs no import map.
-      if (importOff || !loop.showImport()) return;
+      // The build view gives the bundle some time after the click. When the person left the view in that time, the bundle is
+      // dropped, so that it does not replace a bundle that the person loaded since.
+      if (importOff || !buildShown || !loop.showImport()) return;
+      // A new bundle drops the mappings and the target scheme of the last one, as onLoad does.
+      mapper.clear();
+      targetChooser.clear();
+      // A built bundle is always whole, so its load needs no import map.
       void importer.loadBuilt(files).then((next) => {
         if (next?.status === "checked") loop.say("assist", importReply(next, environment));
       });
