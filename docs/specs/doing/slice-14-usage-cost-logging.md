@@ -8,7 +8,7 @@ timestamp: 2026-12-23T00:00:00Z
 
 # Spec: Slice 14, usage and cost logging
 
-Status: approved by Nic. The design needs no CTO sign-off (Nic, 2026-12-23): it follows the CTO's steer of 2026-12-04, and other apps in the Workers repo already deliver to Arden in this way. One CTO gate stays: he accepts the first cost report before labs and beta.
+Status: approved by Nic. The design needs no CTO sign-off (Nic, 2026-12-23). It follows the CTO's steer of 2026-12-04. Other apps in the Workers repo already deliver to Arden in this way. One CTO gate stays: he accepts the first cost report before labs and beta.
 Source: the CTO's request, and Nic's decisions of 2026-12-04 in session, on the CTO's steer.
 Core facts cite `../SchemeServe.Core` at commit `96789ef9a` (master, 2026-11-30). Workers repo facts cite `../SchemeServe.CloudFlare.Workers` at commit `55bdb33` (2026-11-26). Phase 0 cites `workers/AGENTS.md`, `workers/ss-workflows-app`, and `.circleci/WORKER-PIPELINES.md` at `origin/main` commit `b4fde81`. Cloudflare facts cite the official docs, read on 2026-12-04.
 Gate: this slice gates the deploy of Assist to labs and beta. See [The gate](#the-gate).
