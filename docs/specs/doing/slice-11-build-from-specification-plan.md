@@ -434,15 +434,23 @@ A guided step shows each MultiPage with its key question, link text, and system 
 
 #### Task 15: Build view and import hand-over
 
+Status: done. Merged to `main` on 2026-12-23. Nic has not done the manual check yet, so no built scheme has a real import.
+- `hand-over.ts` decides if the import and the download can go on, and gives each reason. The download has the same blocks, because the import panel has no coverage.
+- The reference scheme is optional. Assist refuses one with a risk group cut, or with none of the fixed pages.
+- The new scheme gets the category, insurers, fields, and settings of the reference. The panel shows the settings with a real effect in an open list. The import sends an empty `description` and `schemeRef`, and never shares the scheme.
+- The same build keeps its bundle id. A changed build, name, or reference gets a new one.
+- The lookups of a built bundle wait for the scheme step. So a scheme name that exists on the target stops the import before any write.
+- The largest set is Commercial Combined with the synthetic reference: 257 KB.
+
 **Description:** The build panel shows the built set as pages and questions with the slice 1 check results, and the coverage view. The person sets the scheme name. The choices come from Task 25. Then "Import as a new scheme" opens the slice 7 import panel with the built bundle in memory. "Download bundle" saves it as a zip with `summary.md`.
 
 **Acceptance criteria:**
-- [ ] A fail check or a failed unit disables "Import as a new scheme", with the reason.
-- [ ] The import panel takes a bundle in memory, and behaves as for a loaded zip after that.
-- [ ] The downloaded zip loads in the import panel later.
+- [x] A fail check or a failed unit disables "Import as a new scheme", with the reason.
+- [x] The import panel takes a bundle in memory, and behaves as for a loaded zip after that.
+- [x] The downloaded zip loads in the import panel later.
 
 **Verification:**
-- [ ] Component tests.
+- [x] Component tests.
 - [ ] Manual check: Nic builds Property Owners and imports it as a new scheme on dev.
 
 **Note from Task 14:** coverage does not count a copied page, because it is not a source unit. Compare `fixedPages.pages` with the set before the import.
@@ -463,6 +471,7 @@ A guided step shows each MultiPage with its key question, link text, and system 
 ### Checkpoint 3: Acturis build
 - [ ] Tests pass, the build is clean.
 - [ ] Success criteria 3 and 4 of the spec. The read-back of the new scheme matches the bundle.
+- [ ] The first import on dev shows that Core accepts an empty `description`, `schemeRef`, and `taxName`. The database schema is not in the Core source.
 - [ ] Nic checks the size of the built set against the Core save. If the save fails, the plan changes before phase 4.
 
 ### Phase 4: Compare
