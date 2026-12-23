@@ -193,7 +193,7 @@ describe("the chat of slice 2", () => {
 
 describe("addTableVariants", () => {
   type Node = { type?: string; anyOf?: Node[]; enum?: string[]; items?: Node; properties?: Record<string, Node>; required?: string[] };
-  const variants = addTableVariants({ sectionId: { type: "string" } }) as Node[];
+  const variants = addTableVariants() as Node[];
 
   it("has one variant for each table type, with the column types that a new column of it can have", () => {
     const types = variants.map((variant) => {
@@ -213,10 +213,9 @@ describe("addTableVariants", () => {
     }
   });
 
-  it("puts the extra fields first in each column, and requires them", () => {
+  it("requires each field of a column", () => {
     for (const variant of variants) {
       const item = variant.properties!.question!.properties!.columns!.items!;
-      expect(Object.keys(item.properties!)[0]).toBe("sectionId");
       expect(item.required).toEqual(Object.keys(item.properties!));
     }
   });

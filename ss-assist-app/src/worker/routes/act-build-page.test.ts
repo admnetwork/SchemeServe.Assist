@@ -1,15 +1,15 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeAi, choicesReply, platformError, type FakeAiStep } from "../../../test/fake-ai";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
-import { pageReplySchema } from "../../domain/build/spec-build";
+import { sectionReplySchema } from "../../domain/build/spec-build";
 import worker, { type Env } from "../index";
 import { BUILD_PAGE_OUTPUT_NAME, buildPageMessages } from "../prompts/build-page";
 import type { BuildPageReply } from "./act";
 
 // The build-page task of the act route (slice 11 Task 21). The browser sends the name index of the set so far, the
-// title of one page of the plan, and the text of that page's sections. The route calls GLM 5.3 once for slice 2
-// operations, each with the section that it came from. Code checks the shape and the section ids. The browser applies
-// the operations. The route stores nothing and makes no SchemeServe call. All values are synthetic.
+// title and the id of one page of the plan, and one section of that page (Task 28). The route calls GLM 5.3 once for
+// slice 2 operations. Code checks the shape. The browser applies the operations. The route stores nothing and makes no
+// SchemeServe call. All values are synthetic.
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const DEV = "https://acme.dev.schemeserve.com";
@@ -45,43 +45,24 @@ function post(site: string, raw: string, options: { origin?: string; token?: str
   return new Request(`${site}${ACT}`, { method: "POST", headers, body: new TextEncoder().encode(raw) });
 }
 
-const SECTIONS = [
-  { id: "section-2", title: "1. Property details", text: "1. Property details\nAsk the year the building was built.\n" },
-  { id: "section-3", title: "2. History", text: "2. History\nThe change history of this document.\n" },
-];
-const INDEX = { pages: [{ id: "Page1", title: "Proposer", postQuote: false }], formNames: ["ProposerName"] };
+const SECTION = { title: "1. Property details", text: "1. Property details\nAsk the year the building was built.\n" };
+const INDEX = { pages: [{ id: "Page1", title: "Proposer", questions: ["ProposerName"] }], otherNames: [] };
 
 function body(overrides: Record<string, unknown> = {}): string {
-  return JSON.stringify({ task: "build-page", pageTitle: "Property", sections: SECTIONS, index: INDEX, ...overrides });
+  return JSON.stringify({ task: "build-page", pageTitle: "Property", pageId: null, section: SECTION, index: INDEX, ...overrides });
 }
 
 const ADD_PAGE = {
   op: "add-page",
   page: { questionPageId: "PageProperty", pageTitle: "Property", stubTitle: "Property", showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true },
-  after: "Page1",
 };
 const ADD_QUESTION = {
   op: "add-question",
   page: "PageProperty",
-  after: null,
   question: { formName: "YearBuilt", controlType: "Number", text: "Year built", required: false, options: [], showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true },
 };
 
-const REPLY = {
-  operations: [
-    { sectionId: "section-2", ...ADD_PAGE },
-    { sectionId: "section-2", ...ADD_QUESTION },
-  ],
-  notBuilt: [{ sectionId: "section-3", reason: "The section is a change history." }],
-};
-
-const PARSED = {
-  operations: [
-    { sectionId: "section-2", change: ADD_PAGE },
-    { sectionId: "section-2", change: ADD_QUESTION },
-  ],
-  notBuilt: REPLY.notBuilt,
-};
+const REPLY = { operations: [ADD_PAGE, ADD_QUESTION], notBuilt: "The section also holds a rule." };
 
 function reply(value: unknown): FakeAiStep {
   return { reply: choicesReply(JSON.stringify(value)) };
@@ -93,31 +74,33 @@ async function build(env: Env, raw = body()): Promise<{ status: number; result: 
 }
 
 describe("POST /apps/assist/api/act, task build-page", () => {
-  it("returns the operations, each with its section, and the sections that the page does not build", async () => {
+  it("returns the operations, and the reason for the part that the section does not build", async () => {
     const { env, ai } = makeEnv([reply(REPLY)]);
     const response = await worker.fetch(post(DEV, body()), env);
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-    expect(await response.json()).toEqual({ reply: PARSED, problems: [], model: MODEL, durationMs: expect.any(Number), issues: [] });
+    expect(await response.json()).toEqual({ reply: REPLY, model: MODEL, durationMs: expect.any(Number), issues: [] });
     expect(ai.calls).toHaveLength(1);
   });
 
-  it("returns a table with its columns, each with its section", async () => {
+  it("returns a table with its columns, and more columns for a table", async () => {
     const flags = { showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true };
-    const column = { sectionId: "section-3", formName: "Name", controlType: "Text", text: "Name", required: false, options: [], ...flags };
-    const table = {
-      op: "add-table",
-      page: "Page1",
-      after: null,
-      question: { formName: "Tenants", controlType: "MultiPage", text: "Tenant", required: false, ...flags, keyColumn: null, linkText: null, rowLimit: null, columns: [column] },
+    const column = { formName: "Name", controlType: "Text", text: "Name", required: false, options: [], ...flags };
+    const question = { formName: "Tenants", controlType: "MultiPage", text: "Tenant", required: false, ...flags, keyColumn: null, linkText: null, rowLimit: null, columns: [column] };
+    const value = {
+      operations: [
+        { op: "add-table", page: "Page1", question },
+        { op: "add-columns", formName: "Tenants", columns: [{ ...column, formName: "Email" }] },
+      ],
+      notBuilt: null,
     };
-    const { env } = makeEnv([reply({ operations: [{ sectionId: "section-2", ...table }], notBuilt: [] })]);
+    const { env } = makeEnv([reply(value)]);
     const { status, result } = await build(env);
     expect(status).toBe(200);
-    expect(result).toMatchObject({ reply: { operations: [{ sectionId: "section-2", change: table }], notBuilt: [] }, issues: [] });
+    expect(result).toMatchObject({ reply: value, issues: [] });
   });
 
-  it("calls GLM 5.3 once through response_format with strict on and the page's section ids in an enum, with no effort and no token cap", async () => {
+  it("calls GLM 5.3 once through response_format with strict on, with no effort and no token cap", async () => {
     const { env, ai } = makeEnv([reply(REPLY)]);
     await build(env);
     const call = ai.calls[0]!;
@@ -125,63 +108,40 @@ describe("POST /apps/assist/api/act, task build-page", () => {
     expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
     expect(call.inputs.response_format).toEqual({
       type: "json_schema",
-      json_schema: { name: BUILD_PAGE_OUTPUT_NAME, schema: pageReplySchema(SECTIONS.map((section) => section.id)), strict: true },
+      json_schema: { name: BUILD_PAGE_OUTPUT_NAME, schema: sectionReplySchema(null), strict: true },
     });
-    expect(call.inputs.messages).toEqual(buildPageMessages({ pageTitle: "Property", sections: SECTIONS, index: INDEX }));
+    expect(call.inputs.messages).toEqual(buildPageMessages({ pageTitle: "Property", pageId: null, section: SECTION, index: INDEX }));
   });
 
-  it("sends the text of the page's sections and the name index only", async () => {
+  it("sends the text of the section and the name index only", async () => {
     const { env, ai } = makeEnv([reply(REPLY)]);
     await build(env);
     const user = (ai.calls[0]!.inputs.messages as { content: string }[])[1]!.content;
-    for (const section of SECTIONS) expect(user).toContain(JSON.stringify(section));
+    expect(user).toContain(JSON.stringify(SECTION));
     const withQuestions = makeEnv([reply(REPLY)]);
     const response = await worker.fetch(post(DEV, body({ index: { ...INDEX, pages: [{ ...INDEX.pages[0], questions: [{ text: "Question text 5501" }] }] } })), withQuestions.env);
     expect(response.status).toBe(400);
     expect(withQuestions.ai.calls).toEqual([]);
   });
 
-  it("gives a failed page for an operation with a section id that is not of the page, and puts no model id in the body", async () => {
-    const { env } = makeEnv([reply({ operations: [{ sectionId: "Section 77", ...ADD_PAGE }, ...REPLY.operations], notBuilt: REPLY.notBuilt })]);
+  it("gives a failed section for a reply that builds nothing and gives no reason, so that the section can run again", async () => {
+    const { env } = makeEnv([reply({ operations: [], notBuilt: null })]);
     const { status, result } = await build(env);
     expect(status).toBe(200);
     expect(result.reply).toBeNull();
-    expect(result.problems).toEqual([{ kind: "unknown", place: "operation", index: 0 }]);
-    expect(result.issues).toEqual([{ id: "act:build-page-unknown-section", title: expect.any(String), reason: expect.any(String), blocking: true }]);
-    expect(JSON.stringify(result)).not.toContain("Section 77");
-  });
-
-  it("gives a failed page for a section that has operations and is also not built", async () => {
-    const { env } = makeEnv([reply({ ...REPLY, notBuilt: [...REPLY.notBuilt, { sectionId: "section-2", reason: "Notes." }] })]);
-    const { result } = await build(env);
-    expect(result.reply).toBeNull();
-    expect(result.problems).toEqual([{ kind: "conflict", sectionId: "section-2" }]);
-    expect(result.issues.map((issue) => issue.id)).toEqual(["act:build-page-section-conflict"]);
-  });
-
-  it("gives a failed page for a reply that builds nothing and gives no reason, so that the page can run again", async () => {
-    const { env } = makeEnv([reply({ operations: [], notBuilt: [] })]);
-    const { status, result } = await build(env);
-    expect(status).toBe(200);
-    expect(result.reply).toBeNull();
-    expect(result.problems).toEqual([
-      { kind: "missing", sectionId: "section-2" },
-      { kind: "missing", sectionId: "section-3" },
-    ]);
-    expect(result.issues).toEqual([{ id: "act:build-page-missing-section", title: expect.any(String), reason: expect.any(String), blocking: true }]);
+    expect(result.issues).toEqual([{ id: "act:build-page-empty", title: expect.any(String), reason: expect.any(String), blocking: true }]);
   });
 
   it.each([
-    ["no operations", { notBuilt: [] }],
+    ["no operations", { notBuilt: null }],
     ["an extra field", { ...REPLY, note: "x" }],
-    ["an operation that is not a slice 2 change", { operations: [{ sectionId: "section-2", op: "add-trigger" }], notBuilt: [] }],
-    ["a slice 2 op that a build does not use", { operations: [{ sectionId: "section-2", op: "remove-question", formName: "ProposerName" }], notBuilt: [] }],
-  ])("gives a failed page with one blocking issue for a reply with %s, which does not parse", async (_name, value) => {
+    ["an operation that is not a slice 2 change", { operations: [{ op: "add-trigger" }], notBuilt: null }],
+    ["a slice 2 op that a build does not use", { operations: [{ op: "remove-question", formName: "ProposerName" }], notBuilt: null }],
+  ])("gives a failed section with one blocking issue for a reply with %s, which does not parse", async (_name, value) => {
     const { env } = makeEnv([reply(value)]);
     const { status, result } = await build(env);
     expect(status).toBe(200);
     expect(result.reply).toBeNull();
-    expect(result.problems).toEqual([]);
     expect(result.issues).toEqual([{ id: "act:unreadable-build-page", title: expect.any(String), reason: expect.any(String), blocking: true }]);
   });
 
@@ -206,10 +166,10 @@ describe("POST /apps/assist/api/act, task build-page", () => {
 
   it.each([
     ["an extra field", body({ effort: "low" })],
-    ["no sections", body({ sections: [] })],
-    ["a section with no text", body({ sections: [{ id: "section-2", title: "A" }] })],
-    ["no index", JSON.stringify({ task: "build-page", pageTitle: "Property", sections: SECTIONS })],
-    ["no page title", JSON.stringify({ task: "build-page", sections: SECTIONS, index: INDEX })],
+    ["no section", body({ section: undefined })],
+    ["a section with no text", body({ section: { title: "A" } })],
+    ["no index", body({ index: undefined })],
+    ["no page title", body({ pageTitle: undefined })],
   ])("gives 400 for %s, and calls no model", async (_name, raw) => {
     const { env, ai } = makeEnv([reply(REPLY)]);
     const response = await worker.fetch(post(DEV, raw), env);
@@ -246,19 +206,19 @@ describe("act privacy, task build-page", () => {
     const methods = ["log", "info", "warn", "error", "debug", "trace"] as const;
     const spies = methods.map((method) => vi.spyOn(console, method).mockImplementation(() => {}));
     const markers = { text: "Calloway text 6601", title: "Calloway page 6602", name: "CallowayName6603", model: "Unique model text 6604" };
-    const sections = [{ id: "section-2", title: markers.title, text: markers.text }];
-    const index = { pages: [{ id: "Page1", title: markers.title, postQuote: false }], formNames: [markers.name] };
-    const raw = body({ pageTitle: markers.title, sections, index });
+    const section = { title: markers.title, text: markers.text };
+    const index = { pages: [{ id: "Page1", title: markers.title, questions: [markers.name] }], otherNames: [markers.name] };
+    const raw = body({ pageTitle: markers.title, section, index });
     const steps: FakeAiStep[] = [
-      reply({ operations: [], notBuilt: [{ sectionId: "section-2", reason: markers.model }] }),
-      reply({ operations: [{ sectionId: markers.model, ...ADD_PAGE }], notBuilt: [] }),
+      reply({ operations: [], notBuilt: markers.model }),
+      reply({ operations: [{ ...ADD_PAGE, op: markers.model }], notBuilt: null }),
       { reply: choicesReply(markers.model) },
       { error: platformError(502, markers.model) },
       { error: new Error(markers.model) },
     ];
     const { env } = makeEnv(steps);
     for (let i = 0; i < steps.length; i += 1) await worker.fetch(post(DEV, raw), env);
-    await worker.fetch(post(DEV, body({ pageTitle: markers.title, sections, index, extra: 1 })), env);
+    await worker.fetch(post(DEV, body({ pageTitle: markers.title, section, index, extra: 1 })), env);
     expect(spies.some((spy) => spy.mock.calls.length > 0)).toBe(true);
     for (const spy of spies) {
       for (const call of spy.mock.calls) {

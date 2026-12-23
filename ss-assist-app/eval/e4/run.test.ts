@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AddQuestion } from "../../src/domain/change/one-change";
 import { planSchema, type SpecPlan } from "../../src/domain/build/spec-plan";
-import { pageReplySchema, specNameIndex } from "../../src/domain/build/spec-build";
+import { sectionReplySchema, specNameIndex, type BuildChange } from "../../src/domain/build/spec-build";
 import { buildPageMessages } from "../../src/worker/prompts/build-page";
 import { buildPlanMessages } from "../../src/worker/prompts/build-plan";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
@@ -33,25 +32,26 @@ const PLAN: SpecPlan = {
 
 const FLAGS = { showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true };
 
-function addQuestion(sectionId: string, page: string, after: string | null, formName: string, controlType: string, text: string): { sectionId: string } & AddQuestion {
-  return { sectionId, op: "add-question", page, after, question: { formName, controlType, text, required: true, options: [], ...FLAGS } };
+function addQuestion(page: string, formName: string, controlType: string, text: string): BuildChange {
+  return { op: "add-question", page, question: { formName, controlType, text, required: true, options: [], ...FLAGS } };
 }
 
-const PAGE_1 = {
-  operations: [
-    addQuestion(PROPOSER, "Page1", null, "ProposerName", "Client.CompanyName", "Proposer name"),
-    addQuestion(PROPOSER, "Page1", "ProposerName", "ContactEmail", "Text", "Contact email"),
-  ],
-  notBuilt: [],
+// The case id and the reply of each section call, in the order of the plan.
+const PROPOSER_CALL = "page-1~section-7";
+const POLICY_CALL = "page-2~section-8";
+const REFERRAL_CALL = "page-2~section-25";
+const PROPOSER_REPLY = {
+  operations: [addQuestion("Page1", "ProposerName", "Client.CompanyName", "Proposer name"), addQuestion("Page1", "ContactEmail", "Text", "Contact email")],
+  notBuilt: null,
 };
-
-const PAGE_2 = {
+const POLICY_REPLY = {
   operations: [
-    { sectionId: POLICY, op: "add-page", page: { questionPageId: "PagePolicy", pageTitle: "Policy Details", stubTitle: "Policy", ...FLAGS }, after: "Page2" },
-    addQuestion(POLICY, "PagePolicy", null, "StartDate", "InceptionDate", "Required policy start date"),
+    { op: "add-page", page: { questionPageId: "PagePolicy", pageTitle: "Policy Details", stubTitle: "Policy", ...FLAGS } },
+    addQuestion("PagePolicy", "StartDate", "InceptionDate", "Required policy start date"),
   ],
-  notBuilt: [{ sectionId: REFERRAL, reason: "The section holds rules." }],
+  notBuilt: null,
 };
+const REFERRAL_REPLY = { operations: [], notBuilt: "The section holds rules." };
 
 function step(value: unknown): FakeAiStep {
   return { reply: withUsage(choicesReply(JSON.stringify(value)), 1000, 50) };
@@ -84,7 +84,12 @@ function messagesOf(ai: FakeAi, call: number): unknown {
   return ai.calls[call]?.inputs.messages;
 }
 
-const pageSections = (sectionIds: string[]) => input.sections.filter((section) => sectionIds.includes(section.id)).map(({ id, title, text }) => ({ id, title, text }));
+function sectionOf(sectionId: string) {
+  const { title, text } = input.sections.find((section) => section.id === sectionId)!;
+  return { title, text };
+}
+
+const ALL = () => [step(PLAN), step(PROPOSER_REPLY), step(POLICY_REPLY), step(REFERRAL_REPLY)];
 
 describe("loadE4", () => {
   it("splits the specification into 41 sections and gives the base set", () => {
@@ -95,31 +100,36 @@ describe("loadE4", () => {
 });
 
 describe("runCommand, the eval:e4 command offline", () => {
-  it("sends the plan call, then one page call at a time in plan order, with the requests of the act route", async () => {
-    const { ai, run, lines } = harness([step(PLAN), step(PAGE_1), step(PAGE_2)]);
+  it("sends the plan call, then one call for each section of each page in plan order, with the requests of the act route", async () => {
+    const { ai, run, lines } = harness(ALL());
     expect(await run()).toEqual({ resultsFile: "/out/e4.jsonl", summaryFile: "/out/e4-summary.json" });
-    expect(ai.calls).toHaveLength(3);
-    expect(lines().map((line) => line.caseId)).toEqual(["plan", "page-1", "page-2"]);
+    expect(ai.calls).toHaveLength(4);
+    expect(lines().map((line) => line.caseId)).toEqual(["plan", PROPOSER_CALL, POLICY_CALL, REFERRAL_CALL]);
 
     // The titles of Core's own pages, Cover Details and Endorsements, are not in the request.
     const titles = ["Client Details", "General Questions", "Additional Notes"];
     expect(messagesOf(ai, 0)).toEqual(buildPlanMessages({ sections: input.sections.map(({ id, title }) => ({ id, title })), pageTitles: titles }));
-    expect(messagesOf(ai, 1)).toEqual(buildPageMessages({ pageTitle: "Client Details", sections: pageSections([PROPOSER]), index: specNameIndex(input.base) }));
-    // The second page sees the names that the first page built.
-    const index = specNameIndex(input.base);
-    const second = messagesOf(ai, 2) as { content: string }[];
-    expect(second[1]!.content).toContain('"ProposerName","ContactEmail"');
-    expect(second[1]!.content).toContain(JSON.stringify(index.pages));
+    expect(messagesOf(ai, 1)).toEqual(buildPageMessages({ pageTitle: "Client Details", pageId: "Page1", section: sectionOf(PROPOSER), index: specNameIndex(input.base) }));
+    // The second section sees the names that the first one built, and that its own page does not exist.
+    const user = (call: number) => (messagesOf(ai, call) as { content: string }[])[1]!.content;
+    expect(user(2)).toContain('"questions":["ProposerName","ContactEmail"]');
+    expect(user(2)).toContain(JSON.stringify({ title: "Policy Details", id: null }));
+    // The third section is on the page that the second one made.
+    expect(user(3)).toContain(JSON.stringify({ title: "Policy Details", id: "PagePolicy" }));
+    expect(user(3)).toContain('"questions":["StartDate"]');
+    expect(user(3)).not.toContain(sectionOf(POLICY).title);
 
     expect(ai.calls[0]!.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: "build_plan", schema: planSchema(ids), strict: true } });
-    expect(ai.calls[2]!.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: "build_page", schema: pageReplySchema([POLICY, REFERRAL]), strict: true } });
+    for (const [call, pageId] of [[2, null], [3, "PagePolicy"]] as const) {
+      expect(ai.calls[call]!.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: "build_page", schema: sectionReplySchema(pageId), strict: true } });
+    }
     for (const { inputs } of ai.calls) {
       for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort"]) expect(inputs).not.toHaveProperty(key);
     }
   });
 
   it("reports the score, the state of each section, and the time of each call", async () => {
-    const { run, summary } = harness([step(PLAN), step(PAGE_1), step(PAGE_2)]);
+    const { run, summary } = harness(ALL());
     await run();
     const report = summary();
     expect(report.complete).toBe(true);
@@ -131,8 +141,8 @@ describe("runCommand, the eval:e4 command offline", () => {
     expect(report.sections.items.filter((item) => item.state === "not-built")).toEqual([
       { sectionId: REFERRAL, title: "7.1 Referral Rules", state: "not-built", page: "Policy Details", reason: "The section holds rules." },
     ]);
-    expect(report.failedPages).toEqual([]);
-    expect(report.calls.map(({ id, error }) => [id, error])).toEqual([["plan", null], ["page-1", null], ["page-2", null]]);
+    expect(report.failedSections).toEqual([]);
+    expect(report.calls.map(({ id, error }) => [id, error])).toEqual([["plan", null], [PROPOSER_CALL, null], [POLICY_CALL, null], [REFERRAL_CALL, null]]);
     for (const call of report.calls) expect(call).toMatchObject({ durationMs: expect.any(Number), attempts: 1, promptTokens: 1000, completionTokens: 50 });
     expect(report.score.questions).toMatchObject({ of: 76, found: 3, byFormName: 3, sameType: 2 });
     expect(report.score.riskGroups).toMatchObject({ of: 8, found: 1 });
@@ -140,52 +150,56 @@ describe("runCommand, the eval:e4 command offline", () => {
     expect(report.score.textOnAnyPage).toMatchObject({ of: 76, found: 3 });
   });
 
-  it("keeps the other pages when a page fails, and says why it failed", async () => {
-    const missing = { operations: [], notBuilt: [] };
-    const { run, summary } = harness([step(PLAN), step(missing), step(PAGE_2)]);
+  it("keeps the other sections of a page when a section fails, and says why it failed", async () => {
+    const { run, summary } = harness([step(PLAN), step(PROPOSER_REPLY), step({ operations: [], notBuilt: null }), step(POLICY_REPLY)]);
     await run();
     const report = summary();
-    expect(report.failedPages).toEqual([
-      { id: "page-1", title: "Client Details", sectionIds: [PROPOSER], failure: { kind: "reply-problems", problems: [{ kind: "missing", sectionId: PROPOSER }] } },
-    ]);
-    expect(report.sections.byState).toMatchObject({ built: 1, "not-built": 1, failed: 1 });
-    expect(report.score.questions.found).toBe(1);
+    expect(report.complete).toBe(true);
+    expect(report.failedSections).toEqual([{ id: POLICY_CALL, page: "Policy Details", sectionId: POLICY, failure: { kind: "empty-reply" } }]);
+    // The next section of the page could still make the page.
+    expect(report.sections.byState).toMatchObject({ built: 2, "not-built": 0, failed: 1 });
+    expect(report.score.questions.found).toBe(3);
   });
 
-  it("records a page reply that does not parse as an unreadable page", async () => {
-    const { run, summary } = harness([step(PLAN), step({ operations: "none" }), step(PAGE_2)]);
+  it("records a reply that does not parse as an unreadable section", async () => {
+    const { run, summary } = harness([step(PLAN), step({ operations: "none" }), step(POLICY_REPLY), step(REFERRAL_REPLY)]);
     await run();
-    expect(summary().failedPages.map(({ failure }) => failure)).toEqual([{ kind: "unreadable" }]);
+    expect(summary().failedSections.map(({ failure }) => failure)).toEqual([{ kind: "unreadable" }]);
   });
 
-  it("records a time-out as a failed page, and a second run calls only that page again, after the other pages", async () => {
-    const first = harness([step(PLAN), { error: platformError(504) }, step(PAGE_2)]);
+  it("reports the part that a built section does not build", async () => {
+    const { run, summary } = harness([step(PLAN), step({ ...PROPOSER_REPLY, notBuilt: "A trigger." }), step(POLICY_REPLY), step(REFERRAL_REPLY)]);
+    await run();
+    expect(summary().sections.items.find((item) => item.sectionId === PROPOSER)).toMatchObject({ state: "built", reason: "A trigger." });
+  });
+
+  it("records a time-out as a failed section, and a second run calls only that section again, after the others", async () => {
+    const first = harness([step(PLAN), step(PROPOSER_REPLY), { error: platformError(504) }, step(REFERRAL_REPLY)]);
     await first.run();
     const report = first.summary();
     expect(report.complete).toBe(false);
-    expect(report.failedPages.map(({ id, failure }) => [id, failure])).toEqual([["page-1", { kind: "call-failed", error: "unavailable" }]]);
-    expect(report.calls.map(({ id, error }) => [id, error])).toEqual([["plan", null], ["page-1", "unavailable"], ["page-2", null]]);
+    expect(report.failedSections.map(({ id, failure }) => [id, failure])).toEqual([[POLICY_CALL, { kind: "call-failed", error: "unavailable" }]]);
 
-    const second = harness([step(PAGE_1)], first.files);
+    const second = harness([step(POLICY_REPLY)], first.files);
     await second.run();
     expect(second.ai.calls).toHaveLength(1);
-    // The page sees the set so far, with the names of page 2, as "Run again" of the build does.
-    expect((messagesOf(second.ai, 0) as { content: string }[])[1]!.content).toContain('"StartDate"');
+    // The section sees the set so far, as "Run again" of the build does.
+    expect((messagesOf(second.ai, 0) as { content: string }[])[1]!.content).toContain('"ContactEmail"');
     const resumed = second.summary();
     expect(resumed.complete).toBe(true);
-    expect(resumed.failedPages).toEqual([]);
+    expect(resumed.failedSections).toEqual([]);
     expect(resumed.score.questions.found).toBe(3);
     // The time of each call stays, also of the call that failed.
-    expect(resumed.calls.map(({ id }) => id)).toEqual(["plan", "page-1", "page-2", "page-1"]);
+    expect(resumed.calls.map(({ id }) => id)).toEqual(["plan", PROPOSER_CALL, POLICY_CALL, REFERRAL_CALL, POLICY_CALL]);
   });
 
-  it("resumes a run that stopped, and calls no page again that has a result", async () => {
-    const first = harness([step(PLAN), step(PAGE_1), { error: platformError(503) }]);
+  it("resumes a run that stopped, and calls no section again that has a result", async () => {
+    const first = harness([step(PLAN), step(PROPOSER_REPLY), { error: platformError(503) }]);
     await expect(first.run("--max-setup-errors", "1")).rejects.toThrow("run again to resume");
     expect(first.lines()).toHaveLength(3);
-    const second = harness([step(PAGE_2)], first.files);
+    const second = harness([step(POLICY_REPLY), step(REFERRAL_REPLY)], first.files);
     await second.run();
-    expect(second.ai.calls).toHaveLength(1);
+    expect(second.ai.calls).toHaveLength(2);
     expect(second.summary().score.questions.found).toBe(3);
   });
 
@@ -200,13 +214,13 @@ describe("runCommand, the eval:e4 command offline", () => {
     const report = summary();
     expect(report.complete).toBe(false);
     expect(report.stopped).toContain("The run stops after 3 errors in a row of kind unavailable.");
-    expect(report.failedPages.map(({ id }) => id)).toEqual(["page-1", "page-2", "page-3"]);
+    expect(report.failedSections.map(({ id }) => id)).toEqual([PROPOSER_CALL, POLICY_CALL, "page-3~section-25"]);
     expect(report.calls).toHaveLength(4);
     expect(progress.at(-1)).toBe("e4: wrote an incomplete /out/e4-summary.json");
   });
 
   it("gives no reason for a stop in the report of a run that reached its end", async () => {
-    const { run, summary } = harness([step(PLAN), step(PAGE_1), step(PAGE_2)]);
+    const { run, summary } = harness(ALL());
     await run();
     expect(summary().stopped).toBeNull();
   });
@@ -220,23 +234,23 @@ describe("runCommand, the eval:e4 command offline", () => {
   it.each([
     ["is too long", "A".repeat(201)],
     ["has a line end in it", "Client\nDetails"],
-  ])("records one failed page when the title of the page %s, and builds the other pages", async (_name, title) => {
+  ])("fails each section of a page when the title of the page %s, and builds the other pages", async (_name, title) => {
     const plan = { ...PLAN, pages: [{ ...PLAN.pages[0]!, title }, PLAN.pages[1]!] };
-    const first = harness([step(plan), step(PAGE_2)]);
+    const first = harness([step(plan), step(POLICY_REPLY), step(REFERRAL_REPLY)]);
     await first.run();
-    expect(first.ai.calls).toHaveLength(2);
+    expect(first.ai.calls).toHaveLength(3);
     const report = first.summary();
     expect(report.complete).toBe(true);
-    expect(report.failedPages).toEqual([{ id: "page-1", title, sectionIds: [PROPOSER], failure: { kind: "call-failed", error: "bad_request" } }]);
-    expect(report.calls[1]).toMatchObject({ id: "page-1", refusal: "pageTitle must be text of no more than 200 characters.", durationMs: null });
+    expect(report.failedSections).toEqual([{ id: PROPOSER_CALL, page: title, sectionId: PROPOSER, failure: { kind: "call-failed", error: "bad_request" } }]);
+    expect(report.calls[1]).toMatchObject({ id: PROPOSER_CALL, refusal: "pageTitle must be text of no more than 200 characters.", durationMs: null });
     expect(report.score.questions.found).toBe(1);
     // The same body gets the same refusal, so a second run makes no call.
     const second = harness([], first.files);
     await second.run();
-    expect(second.lines()).toHaveLength(3);
+    expect(second.lines()).toHaveLength(4);
   });
 
-  it("makes no page call when the plan leaves out a section, and reports the problem", async () => {
+  it("makes no section call when the plan leaves out a section, and reports the problem", async () => {
     const plan = { ...PLAN, notUsed: PLAN.notUsed.slice(1) };
     const { ai, run, summary, progress } = harness([step(plan)]);
     await run();
@@ -253,17 +267,25 @@ describe("runCommand, the eval:e4 command offline", () => {
     const first = harness([{ error: platformError(504) }]);
     await first.run();
     expect(first.summary().plan).toMatchObject({ state: "failed", error: "unavailable" });
-    const second = harness([step(PLAN), step(PAGE_1), step(PAGE_2)], first.files);
+    const second = harness(ALL(), first.files);
     await second.run();
     expect(second.summary().complete).toBe(true);
   });
 
   it("stops when the file holds lines of other inputs", async () => {
-    const first = harness([step(PLAN), step(PAGE_1), step(PAGE_2)]);
+    const first = harness(ALL());
     await first.run();
     expect(new Set(first.lines().map((line) => line.promptHash))).toEqual(new Set([await e4InputHash(input)]));
     const changed = (first.files.get("/out/e4.jsonl") ?? "").replaceAll(await e4InputHash(input), "other");
     await expect(harness([], new Map([["/out/e4.jsonl", changed]])).run()).rejects.toThrow("another prompt hash");
+  });
+
+  it("does not read a results folder of one call for each page as a new run", async () => {
+    const line = { caseId: "page-1", configuration: "response_format:strict-on", promptHash: "9c5bf21424565b99d64f664e22c7171b6c91c0cb3fa6c92e57f2424d43f4336e", value: { operations: [], notBuilt: [] } };
+    const old = harness([], new Map([["/out/e4.jsonl", `${JSON.stringify({ ...line, caseId: "plan", value: PLAN })}\n${JSON.stringify(line)}\n`]]));
+    await expect(old.run()).rejects.toThrow("another prompt hash");
+    expect(old.ai.calls).toHaveLength(0);
+    expect(old.files.has("/out/e4-summary.json")).toBe(false);
   });
 
   it("refuses to start while another test run is active, before any call and any file", async () => {
@@ -287,7 +309,7 @@ describe("eval worker, POST /e4", () => {
   const post = (body: unknown, method = "POST") =>
     new Request(`${BASE}/e4`, { method, ...(method === "POST" ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}) });
   const plan = { caseId: "plan", method: "response_format", strict: true, sections: [{ id: "section-1", title: "Start" }], pageTitles: [] };
-  const page = { caseId: "page-1", method: "response_format", strict: true, pageTitle: "A", sections: [{ id: "section-1", title: "Start", text: "x" }], index: { pages: [], formNames: [] } };
+  const page = { caseId: "page-1~section-1", method: "response_format", strict: true, pageTitle: "A", pageId: null, section: { title: "Start", text: "x" }, index: { pages: [], otherNames: [] } };
 
   it("returns the record of the call with the fixed prompt hash", async () => {
     const response = await worker.fetch(post(plan), env([step(PLAN)]));
@@ -298,18 +320,19 @@ describe("eval worker, POST /e4", () => {
   it.each([[429, 429, "rate-limited"], [504, 502, "unavailable"]] as const)("answers a platform %i with %i and the error kind", async (platform, status, error) => {
     const response = await worker.fetch(post(page), env([{ error: platformError(platform) }]));
     expect(response.status).toBe(status);
-    expect(await response.json()).toMatchObject({ caseId: "page-1", error });
+    expect(await response.json()).toMatchObject({ caseId: "page-1~section-1", error });
   });
 
   it.each<[string, unknown]>([
     ["a body that is not JSON", "{"],
     ["another case id", { ...plan, caseId: "e1-add-01" }],
-    ["page-0", { ...page, caseId: "page-0" }],
+    ["page-0", { ...page, caseId: "page-0~section-1" }],
+    ["a page with no section", { ...page, caseId: "page-1" }],
     ["another method", { ...plan, method: "json" }],
     ["strict off", { ...plan, strict: false }],
     ["an effort", { ...plan, effort: "low" }],
-    ["the text of a section in the plan call", { ...plan, sections: page.sections }],
-    ["a page call with no index", { ...page, index: undefined }],
+    ["the text of a section in the plan call", { ...plan, sections: [{ id: "section-1", ...page.section }] }],
+    ["a section call with no index", { ...page, index: undefined }],
   ])("refuses %s with 400 and makes no call", async (_name, body) => {
     const own = env([]);
     expect((await worker.fetch(post(body), own)).status).toBe(400);

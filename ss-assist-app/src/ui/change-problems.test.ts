@@ -162,6 +162,8 @@ describe("problemText: add-table", () => {
     );
     expect(problemText({ kind: "new-column-no-options", formName: "Sites", column: "Wall", controlType: "Radio" })).toBe("The new column Sites_Wall has the type Radio, and it has no options.");
     expect(problemText({ kind: "table-no-columns", formName: "Sites" })).toBe("The new table Sites has no column that takes an answer.");
+    expect(problemText({ kind: "not-a-table", formName: "Sites" })).toBe("The question Sites is not a table, so Assist cannot add a column to it.");
+    expect(problemText({ kind: "no-new-columns", formName: "Sites" })).toBe("The change adds no column to the table Sites.");
     expect(problemText({ kind: "key-column-not-found", formName: "Sites", column: "Name" })).toBe("The new table Sites has no question Name that can be its key question.");
     expect(problemText({ kind: "row-limit-not-allowed", formName: "Sites", max: 200 })).toBe("The row limit of the new table Sites is not a whole number from 1 to 200.");
     expect(problemText({ kind: "name-case-only", formName: "Sites_VALUE", existing: "Sites_Value" })).toBe(

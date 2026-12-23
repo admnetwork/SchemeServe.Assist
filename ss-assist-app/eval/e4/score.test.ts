@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePageReply, recordPage, startBuild, type SpecBuild } from "../../src/domain/build/spec-build";
+import { parseSectionReply, recordSection, startBuild, type SpecBuild } from "../../src/domain/build/spec-build";
 import { isMultiRow } from "../../src/domain/question-set/control-types";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import baseJson from "./base-set.json";
@@ -112,6 +112,21 @@ describe("scoreSet: textOnAnyPage", () => {
     expect(scoreSet(expected, built).textOnAnyPage.found).toBe(2);
   });
 
+  it("does not match a title or another type that takes no answer, in the expected set or in the built set", () => {
+    const found = (expectedType: string, builtType: string) => {
+      const expected = expectedSet();
+      expected.questionPages = [{ ...pageOf(expected, "Page3"), questions: [{ ...pageOf(expected, "Page3").questions[0]!, controlType: expectedType }] }];
+      const built = structuredClone(expected);
+      built.questionPages[0]!.questions[0]!.controlType = builtType;
+      return scoreSet(expected, built).textOnAnyPage;
+    };
+    expect(found("Text", "Radio")).toMatchObject({ of: 1, found: 1 });
+    for (const type of ["Title", "SmallTitle", "Spacer"]) {
+      expect(found("Text", type)).toMatchObject({ of: 1, found: 0 });
+      expect(found(type, "Text")).toMatchObject({ of: 0, found: 0 });
+    }
+  });
+
   it("does not match a blank text, a question with a column, or a question that Core gives", () => {
     const expected = expectedSet();
     const [first, second, third] = pageOf(expected, "Page3").questions;
@@ -137,44 +152,52 @@ describe("the reach of the page call", () => {
     return { formName, controlType: controlType === "ApiCallback" ? "Text" : controlType, text, required, options: isSelect ? options : [], ...FLAGS };
   }
 
-  // The best reply for one page of the expected set, as the model gives it: an add-page, then one change for each
-  // question. A table gives no key question, no link text, and no row limit, so code must suggest them.
-  function bestReply(page: Page, index: number, sectionId: string) {
+  // The best replies for one page of the expected set, as the model gives them: one for each section of the page. Each
+  // question is a section of its own, and the first one also adds the page. The second half of the columns of a table
+  // comes from a later section. A table gives no key question, no link text, and no row limit, so code must suggest them.
+  function bestReplies(page: Page, index: number) {
     const pageId = `PageBest${index + 1}`;
     const title = `Best ${index + 1}`;
-    const place = (at: number) => ({ page: pageId, after: page.questions[at - 1]?.formName ?? null });
-    return {
-      operations: [
-        { sectionId, op: "add-page", page: { questionPageId: pageId, pageTitle: title, stubTitle: title, ...FLAGS }, after: index === 0 ? "Page2" : `PageBest${index}` },
-        ...page.questions.map((question, at) => {
-          const { options, ...fields } = fieldsOf(question);
-          if (!isMultiRow(question.controlType)) return { sectionId, op: "add-question", ...place(at), question: { ...fields, options } };
-          const columns = (question.columns ?? []).map((column) => ({ sectionId, ...fieldsOf(column) }));
-          return { sectionId, op: "add-table", ...place(at), question: { ...fields, keyColumn: null, linkText: null, rowLimit: null, columns } };
-        }),
-      ],
-      notBuilt: [],
-    };
+    const addPage = { op: "add-page", page: { questionPageId: pageId, pageTitle: title, stubTitle: title, ...FLAGS } };
+    const replies = page.questions.flatMap((question): object[][] => {
+      const { options, ...fields } = fieldsOf(question);
+      if (!isMultiRow(question.controlType)) return [[{ op: "add-question", page: pageId, question: { ...fields, options } }]];
+      const columns = (question.columns ?? []).map(fieldsOf);
+      const half = Math.ceil(columns.length / 2);
+      const table = { ...fields, keyColumn: null, linkText: null, rowLimit: null, columns: columns.slice(0, half) };
+      return [[{ op: "add-table", page: pageId, question: table }], [{ op: "add-columns", formName: question.formName, columns: columns.slice(half) }]];
+    });
+    return { title, replies: replies.map((operations, at) => ({ operations: at === 0 ? [addPage, ...operations] : operations, notBuilt: null })) };
   }
 
-  // Each page goes through the reader and the apply of the product, from the base set.
+  // Each section goes through the reader and the apply of the product, from the base set.
   function buildAll(): SpecBuild {
     const base = parseQuestionSet(baseJson);
     if (!base.ok) throw new Error("The base set does not parse.");
-    return PAGES.reduce((build, page, index) => {
-      const sectionId = `section-${index + 1}`;
-      const parsed = parsePageReply(JSON.parse(JSON.stringify(bestReply(page, index, sectionId))));
-      if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
-      return recordPage(build, index, [sectionId], { reply: parsed.reply });
-    }, startBuild(base.set, PAGES.length));
+    const pages = PAGES.map(bestReplies);
+    const idOf = (page: number, at: number) => `section-${page + 1}${String(at).padStart(3, "0")}`;
+    const start = startBuild(base.set, pages.map(({ title, replies }, page) => ({ title, sectionIds: replies.map((_, at) => idOf(page, at)) })));
+    return pages.reduce(
+      (build, { replies }, page) =>
+        replies.reduce((current, reply, at) => {
+          const parsed = parseSectionReply(JSON.parse(JSON.stringify(reply)));
+          if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+          return recordSection(current, idOf(page, at), { reply: parsed.reply });
+        }, build),
+      start,
+    );
   }
 
   it("builds each of the 76 items by form name, and 75 with the same type", () => {
     const best = buildAll();
-    expect(best.pages.map((page) => (page?.ok === false ? page.failure : page?.ok))).toEqual(PAGES.map(() => true));
+    expect(best.pages.flatMap((page) => page.sections).filter((section) => section.state !== "built")).toEqual([]);
     const score = scoreSet(expectedSet(), best.set);
     expect(score.questions).toMatchObject({ of: 76, found: 76, byFormName: 76, sameType: 75 });
     expect(score.missing).toEqual([]);
+    // The questions and the columns keep the order of the sections.
+    const order = (pages: readonly { questionPageId: string | null; questions: readonly { formName: string | null; columns?: readonly { formName: string | null }[] }[] }[]) =>
+      pages.map((page) => page.questions.map(({ formName, columns }) => [formName, ...(columns ?? []).map((item) => item.formName)]));
+    expect(order(best.set.questionPages.filter((page) => page.questionPageId?.startsWith("PageBest")))).toEqual(order(PAGES));
     expect(score.wrongType).toEqual([{ name: "MP.FakePropertyRiskScore", expected: "ApiCallback", built: "Text" }]);
     expect(score.riskGroups.found).toBe(1);
     expect(score.triggers.built).toBe(0);

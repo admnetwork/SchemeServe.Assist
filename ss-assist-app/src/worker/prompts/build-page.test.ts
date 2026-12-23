@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { PAGE_REPLY_SCHEMA, pageReplySchema } from "../../domain/build/spec-build";
+import { SECTION_REPLY_SCHEMA, sectionReplySchema } from "../../domain/build/spec-build";
 import { RESERVED_NAMES } from "../../domain/question-set/reserved-names";
 import {
   BUILD_PAGE_OUTPUT_NAME,
   MAX_INDEX_NAMES,
   MAX_INDEX_PAGES,
-  MAX_PAGE_SECTIONS,
   MAX_SECTION_TEXT_CHARS,
   buildPageFixedPart,
   buildPageMessages,
@@ -14,37 +13,31 @@ import {
   type BuildPageInput,
 } from "./build-page";
 
-// The prompt of the page call of a specification build (slice 11 Task 21). All values are synthetic.
+// The prompt of the section call of a specification build (slice 11 Tasks 21 and 28). All values are synthetic.
 
-const SECTIONS = [
-  { id: "section-2", title: "1. Property details", text: "1. Property details\nAsk the year the building was built.\n" },
-  { id: "section-3", title: "2. Walls", text: "2. Walls\nAsk the wall type: brick or timber.\n" },
-];
+const SECTION = { title: "1. Property details", text: "1. Property details\nAsk the year the building was built.\n" };
 const INDEX = {
   pages: [
-    { id: "Page1", title: "Proposer", postQuote: false },
-    { id: "PageUnderwriting", title: "Endorsements", postQuote: true },
+    { id: "Page1", title: "Proposer", questions: ["ProposerName", { table: "Partners", type: "MultiPage", columns: ["Surname"] }, "ProposerDob"] },
+    { id: "PageCover", title: "", questions: [] },
   ],
-  formNames: ["ProposerName", "ProposerDob"],
+  otherNames: ["TotalPremium"],
 };
-const INPUT: BuildPageInput = { pageTitle: "Property", sections: SECTIONS, index: INDEX };
+const INPUT: BuildPageInput = { pageTitle: "Property", pageId: null, section: SECTION, index: INDEX };
 
 describe("buildPageMessages", () => {
-  it("puts the fixed part first as the system message, then the name index, the page, and the text of its sections", () => {
+  it("puts the fixed part first as the system message, then the name index, the page, and the text of the section", () => {
     const [system, user] = buildPageMessages(INPUT);
     expect(system).toEqual({ role: "system", content: buildPageFixedPart() });
-    const content = user!.content;
     expect(user?.role).toBe("user");
-    expect(content).toContain(JSON.stringify(INDEX.pages));
-    expect(content).toContain(JSON.stringify(INDEX.formNames));
-    expect(content).toContain(JSON.stringify("Property"));
-    for (const section of SECTIONS) expect(content).toContain(JSON.stringify(section));
-    expect(content.indexOf("ProposerName")).toBeLessThan(content.indexOf("section-2"));
-    expect(content.indexOf("section-2")).toBeLessThan(content.indexOf("section-3"));
+    const parts = [JSON.stringify(INDEX.pages), JSON.stringify(INDEX.otherNames), JSON.stringify({ title: "Property", id: null }), JSON.stringify(SECTION)];
+    const places = parts.map((part) => user!.content.indexOf(part));
+    expect(places.every((place) => place >= 0)).toBe(true);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
   });
 
-  it("keeps the same system message for each page, so that cached input applies", () => {
-    expect(buildPageMessages(INPUT)[0]).toEqual(buildPageMessages({ ...INPUT, pageTitle: "Cover", sections: [SECTIONS[0]!] })[0]);
+  it("keeps the same system message for each section, so that cached input applies", () => {
+    expect(buildPageMessages(INPUT)[0]).toEqual(buildPageMessages({ ...INPUT, pageTitle: "Cover", pageId: "PageCover", section: { title: "2. Walls", text: "" } })[0]);
   });
 });
 
@@ -53,20 +46,31 @@ describe("buildPageFixedPart", () => {
 
   it("names the output, and holds the prompt form of the schema", () => {
     expect(BUILD_PAGE_OUTPUT_NAME).toBe("build_page");
-    expect(fixed).toContain(JSON.stringify(PAGE_REPLY_SCHEMA));
+    expect(fixed).toContain(JSON.stringify(SECTION_REPLY_SCHEMA));
   });
 
-  it("asks for the section id of each operation, and a reason for each section that the page does not build", () => {
-    expect(fixed).toMatch(/sectionId/);
-    expect(fixed).toMatch(/notBuilt/);
-    expect(fixed).toMatch(/reason/);
+  it("asks for a reason for each part that gives no change, also beside changes", () => {
+    const line = fixed.split("\n").find((item) => item.includes('"notBuilt"') && item.includes("null"))!;
+    for (const word of ["a rule", "a trigger", "a risk group"]) expect(line).toContain(word);
+    expect(line).toMatch(/Give the changes for each other part/);
   });
 
-  it("asks for a table with its columns, and keeps triggers and risk groups in notBuilt", () => {
+  it("gives no position and no section id to the model", () => {
+    expect(fixed).not.toMatch(/"after"|sectionId/);
+    expect(fixed).toMatch(/in the order of the section/);
+  });
+
+  it("asks for add-page only when the page has no id", () => {
+    const line = fixed.split("\n").find((item) => item.includes('"pageTitle" set to'))!;
+    expect(line).toMatch(/"id" .*null/);
+    expect(line).toMatch(/do not give "add-page"/);
+  });
+
+  it("asks for a new table in add-table, and for a question of a table that the set has in add-columns", () => {
     expect(fixed).toContain('"add-table"');
-    const notBuilt = fixed.split("\n").find((line) => line.includes('Put a section in "notBuilt" only'))!;
-    for (const word of ["a rule", "a trigger", "a risk group"]) expect(notBuilt).toContain(word);
-    expect(notBuilt).not.toMatch(/table|column/);
+    const line = fixed.split("\n").find((item) => item.includes('"add-columns" adds'))!;
+    expect(line).toMatch(/do not add the table again/i);
+    expect(line).toContain('"notBuilt"');
   });
 
   it("asks for null, not a guess, for a key question, a link text, or a row limit that the specification does not give", () => {
@@ -102,7 +106,8 @@ describe("buildPageFixedPart", () => {
     const line = fixed.split("\n").find((item) => item.includes("natural form name"))!;
     expect(line).toMatch(/keep the question/);
     expect(line).toContain('"Client."');
-    expect(line).toMatch(/do not add a question for a part/i);
+    expect(line).toMatch(/do not add a question for a part, unless the specification asks for that part separately/i);
+    expect(line).toMatch(/can use the answer .* not in each case/);
   });
 
   it("says that the list of pages leaves out Core's own pages, and that a page with such a title is a new page", () => {
@@ -118,20 +123,23 @@ describe("buildPageFixedPart", () => {
 });
 
 describe("buildPageRequest", () => {
-  it("asks GLM 5.3 through response_format with strict on, the enum of the page's section ids, and no effort or token cap", () => {
-    expect(buildPageRequest(INPUT)).toEqual({
+  it.each([null, "Page1"])("asks GLM 5.3 through response_format with strict on, the schema for the page id %s, and no effort or token cap", (pageId) => {
+    const input = { ...INPUT, pageId };
+    expect(buildPageRequest(input)).toEqual({
       task: "build-page",
-      messages: buildPageMessages(INPUT),
-      output: { method: "response_format", name: BUILD_PAGE_OUTPUT_NAME, schema: pageReplySchema(["section-2", "section-3"]), strict: true },
+      messages: buildPageMessages(input),
+      output: { method: "response_format", name: BUILD_PAGE_OUTPUT_NAME, schema: sectionReplySchema(pageId), strict: true },
     });
   });
 });
 
 describe("readBuildPageInput", () => {
-  const body = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({ pageTitle: "Property", sections: SECTIONS, index: INDEX, ...overrides });
+  const body = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({ ...INPUT, ...overrides });
+  const withPage = (overrides: Record<string, unknown>) => body({ index: { ...INDEX, pages: [{ ...INDEX.pages[0], ...overrides }] } });
 
-  it("reads the page title, the sections with their text, and the name index", () => {
+  it("reads the page, the section with its text, and the name index", () => {
     expect(readBuildPageInput(body(), [])).toEqual(INPUT);
+    expect(readBuildPageInput(body({ pageId: "Page1" }), [])).toEqual({ ...INPUT, pageId: "Page1" });
   });
 
   it("takes the extra keys that the caller allows", () => {
@@ -139,38 +147,42 @@ describe("readBuildPageInput", () => {
   });
 
   it("takes a set with no page and no form name", () => {
-    const index = { pages: [], formNames: [] };
+    const index = { pages: [], otherNames: [] };
     expect(readBuildPageInput(body({ index }), [])).toEqual({ ...INPUT, index });
   });
 
   it("takes a section text with line ends and tabs, up to its limit", () => {
-    const sections = [{ ...SECTIONS[0], text: `a\tb\r\n${"c".repeat(MAX_SECTION_TEXT_CHARS - 5)}` }];
-    expect(readBuildPageInput(body({ sections }), [])).toEqual({ ...INPUT, sections });
+    const section = { ...SECTION, text: `a\tb\r\n${"c".repeat(MAX_SECTION_TEXT_CHARS - 5)}` };
+    expect(readBuildPageInput(body({ section }), [])).toEqual({ ...INPUT, section });
   });
 
+  const names = Array.from({ length: MAX_INDEX_NAMES }, (_, index) => `Name${index}`);
   it.each([
     ["an extra key", body({ effort: "low" })],
     ["no page title", body({ pageTitle: "" })],
     ["a page title with a control character", body({ pageTitle: "Pro\u0000perty" })],
     ["a page title over its limit", body({ pageTitle: "a".repeat(201) })],
-    ["no sections", body({ sections: [] })],
-    ["too many sections", body({ sections: Array.from({ length: MAX_PAGE_SECTIONS + 1 }, (_, index) => ({ id: `section-${index + 1}`, title: "A", text: "A" })) })],
-    ["a section with no text", body({ sections: [{ id: "section-2", title: "A" }] })],
-    ["a section with an extra field", body({ sections: [{ ...SECTIONS[0], start: 0 }] })],
-    ["a section id that code does not give", body({ sections: [{ ...SECTIONS[0], id: "2" }] })],
-    ["a section id twice", body({ sections: [SECTIONS[0], SECTIONS[0]] })],
-    ["a blank section title", body({ sections: [{ ...SECTIONS[0], title: " " }] })],
-    ["a section text that is not text", body({ sections: [{ ...SECTIONS[0], text: 1 }] })],
-    ["a section text over its limit", body({ sections: [{ ...SECTIONS[0], text: "a".repeat(MAX_SECTION_TEXT_CHARS + 1) }] })],
+    ["no page id field", body({ pageId: undefined })],
+    ["a page id that is not in the index", body({ pageId: "PageOther" })],
+    ["no section", body({ section: undefined })],
+    ["a list of sections", body({ section: [SECTION] })],
+    ["a section with no text", body({ section: { title: "A" } })],
+    ["a section with an extra field", body({ section: { ...SECTION, id: "section-2" } })],
+    ["a blank section title", body({ section: { ...SECTION, title: " " } })],
+    ["a section text that is not text", body({ section: { ...SECTION, text: 1 } })],
+    ["a section text over its limit", body({ section: { ...SECTION, text: "a".repeat(MAX_SECTION_TEXT_CHARS + 1) } })],
     ["no index", body({ index: undefined })],
     ["an index with an extra field", body({ index: { ...INDEX, lookups: [] } })],
-    ["an index page with an extra field", body({ index: { ...INDEX, pages: [{ ...INDEX.pages[0], questions: [] }] } })],
-    ["an index page with a blank id", body({ index: { ...INDEX, pages: [{ ...INDEX.pages[0], id: "" }] } })],
-    ["an index page with no post-quote mark", body({ index: { ...INDEX, pages: [{ id: "Page1", title: "Proposer" }] } })],
-    ["too many index pages", body({ index: { ...INDEX, pages: Array.from({ length: MAX_INDEX_PAGES + 1 }, (_, index) => ({ id: `Page${index}`, title: "A", postQuote: false })) } })],
-    ["a form name that is not text", body({ index: { ...INDEX, formNames: [1] } })],
-    ["a blank form name", body({ index: { ...INDEX, formNames: [""] } })],
-    ["too many form names", body({ index: { ...INDEX, formNames: Array.from({ length: MAX_INDEX_NAMES + 1 }, (_, index) => `Name${index}`) } })],
+    ["an index page with an extra field", withPage({ text: "x" })],
+    ["an index page with a blank id", withPage({ id: "" })],
+    ["an index page with no questions", withPage({ questions: undefined })],
+    ["a question of the index with its text", withPage({ questions: [{ formName: "A", text: "x" }] })],
+    ["a table of the index with a column that is not a name", withPage({ questions: [{ table: "A", type: "MultiPage", columns: [{ text: "x" }] }] })],
+    ["a table of the index with another type", withPage({ questions: [{ table: "A", type: "Text", columns: [] }] })],
+    ["too many index pages", body({ index: { ...INDEX, pages: Array.from({ length: MAX_INDEX_PAGES + 1 }, (_, index) => ({ id: `Page${index}`, title: "A", questions: [] })) } })],
+    ["a form name that is not text", body({ index: { ...INDEX, otherNames: [1] } })],
+    ["a blank form name", body({ index: { ...INDEX, otherNames: [""] } })],
+    ["too many form names in all", body({ index: { ...INDEX, otherNames: names } })],
   ])("refuses %s", (_name, value) => {
     expect(typeof readBuildPageInput(value, [])).toBe("string");
   });
