@@ -183,7 +183,7 @@ describe("the state of each unit", () => {
       { unitId: "risk-capture:7", state: "built" },
       { unitId: "risk-capture:8", state: "not-built", reason: "Not used." },
     ]);
-    expect(triggers).toEqual([{ unitId: "risk-capture:7", trigger: "Trade = Baker", state: "not-built", reason: "next task" }]);
+    expect(triggers).toEqual([{ id: "risk-capture:7/trigger:1", unitId: "risk-capture:7", trigger: "Trade = Baker", state: "not-built", reason: "trigger left to Acturis" }]);
     expect(coverageOf(units.map((unit) => unit.id), records)).toMatchObject({ total: 7, blocked: false, errors: [] });
   });
 

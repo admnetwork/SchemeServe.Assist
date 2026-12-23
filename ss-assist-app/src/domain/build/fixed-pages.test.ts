@@ -1,0 +1,286 @@
+import { describe, expect, it } from "vitest";
+import { FIXED_PAGE_IDS, REFERENCE_SOURCE, referencePage, referenceSet, rule, withFixedPage } from "../../../test/acturis-reference";
+import { ACTURIS_FIXTURES, loadActurisFixture, makeUnits, type UnitFields } from "../../../test/acturis-units";
+import { deepFreeze } from "../../../test/deep-freeze";
+import { column, question } from "../../../test/question-set-builder";
+import { questionSetRecords } from "../bundle/question-set";
+import { ALL_CHECKS, runChecks } from "../checks/run-checks";
+import { buildNameIndex } from "../question-set/names";
+import type { QuestionSet } from "../question-set/types";
+import { buildFromUnits } from "./acturis-build";
+import { NO_CHOICES, type BuildChoices } from "./choices";
+import { CONVENTIONS } from "./conventions";
+import { coverageOf } from "./coverage";
+import { FIXED_PAGE_TITLES, addFixedPages, buildWithFixedPages, selectFixedPages } from "./fixed-pages";
+
+const TRADE: UnitFields = { question: "Trade" };
+
+function build(rows: UnitFields[], set: QuestionSet = referenceSet(), choices: BuildChoices = NO_CHOICES) {
+  const units = makeUnits(...rows);
+  return { ...buildWithFixedPages({ units, reference: { source: REFERENCE_SOURCE, set }, choices }), units };
+}
+
+const kinds = (problems: readonly { kind: string }[]) => problems.map((problem) => problem.kind);
+
+describe("fixed-page-list", () => {
+  it("has the pages of the convention, in the same order", () => {
+    const text = CONVENTIONS.find((item) => item.id === "fixed-page-list")?.rule ?? "";
+    const places = FIXED_PAGE_TITLES.map((title) => text.indexOf(title));
+    expect(places.every((place) => place >= 0)).toBe(true);
+    expect([...places].sort((a, b) => a - b)).toEqual(places);
+  });
+
+  it("selects only the fixed pages, in the order of the list, with their triggers and all the risk groups", () => {
+    const reference = referenceSet();
+    const { base, problems } = selectFixedPages(reference);
+    expect(problems).toEqual([]);
+    expect(base.questionPages.map((page) => page.pageTitle)).toEqual([...FIXED_PAGE_TITLES]);
+    expect(base.questionPages.map((page) => page.questionPageId)).toEqual(FIXED_PAGE_IDS);
+    expect(base.pageTriggers).toEqual(reference.pageTriggers);
+    expect(base.riskGroups).toEqual(reference.riskGroups);
+  });
+
+  it("leaves out the trigger of a page that it does not copy", () => {
+    const reference = referenceSet();
+    reference.pageTriggers.push({ action: "Show", pageName: "Page12", rules: [rule("SynthPartners")] });
+    expect(selectFixedPages(reference).base.pageTriggers).toHaveLength(6);
+  });
+
+  it("reports a fixed page that the reference set does not have", () => {
+    const reference = referenceSet();
+    reference.questionPages = reference.questionPages.filter((page) => page.pageTitle !== "Excess");
+    const { base, problems } = selectFixedPages(reference);
+    expect(base.questionPages).toHaveLength(7);
+    expect(problems).toMatchObject([{ kind: "page-missing", title: "Excess" }]);
+  });
+
+  it("copies no page when two pages have the title, and reports it", () => {
+    const reference = referenceSet();
+    reference.questionPages.push(referencePage("Excess", "Page40", [question("SynthOtherExcess")]));
+    const { base, problems } = selectFixedPages(reference);
+    expect(base.questionPages.map((page) => page.pageTitle)).not.toContain("Excess");
+    expect(problems).toMatchObject([{ kind: "page-repeated", title: "Excess" }]);
+  });
+});
+
+describe("fixed-pages-copied", () => {
+  it("puts the fixed pages after the built pages, and names the reference as the source of each one", () => {
+    const { set, fixedPages } = build([TRADE, { part: ["Money"], question: "Limit" }]);
+    expect(set.questionPages.map((page) => page.pageTitle)).toEqual(["Client Details", "Money", ...FIXED_PAGE_TITLES]);
+    expect(fixedPages.pages.map((page) => [page.pageId, page.title, page.questions])).toEqual(FIXED_PAGE_IDS.map((id, index) => [id, FIXED_PAGE_TITLES[index], [1, 1, 1, 1, 1, 1, 9, 0][index]]));
+    for (const page of fixedPages.pages) expect(page.source).toEqual(REFERENCE_SOURCE);
+  });
+
+  it("keeps the slots of each copied page and of the risk groups", () => {
+    const reference = referenceSet();
+    const { set } = build([TRADE], reference);
+    const unit = (from: QuestionSet, id: string) => questionSetRecords(from as never).records.find((record) => record.unit.kind === "page" && record.unit.sourceId === id);
+    for (const id of FIXED_PAGE_IDS) {
+      expect(unit(reference, id)).toBeDefined();
+      expect(unit(set, id)).toEqual(unit(reference, id));
+    }
+    expect(set.riskGroups).toEqual(reference.riskGroups);
+    expect(set.riskGroups.map((group) => group.id)).toEqual([11, 12]);
+  });
+
+  it("gives no built page the id of a copied page, and counts the copied pages in the size", () => {
+    const { set, size } = build([TRADE, { part: ["Money"], question: "Limit" }]);
+    expect(set.questionPages.map((page) => page.questionPageId)).toEqual(["Page1", "Page3", ...FIXED_PAGE_IDS]);
+    expect(size).toMatchObject({ pages: 10, questions: 17 });
+    expect(size.bytes).toBe(Buffer.byteLength(JSON.stringify(set)));
+  });
+
+  it("does not change its input, and shares no object with it", () => {
+    const reference = deepFreeze(referenceSet());
+    const { set } = build([TRADE], reference);
+    const copied = set.questionPages.find((page) => page.questionPageId === "Page17");
+    expect(copied?.questions[0]).not.toBe(reference.questionPages.find((page) => page.questionPageId === "Page17")?.questions[0]);
+  });
+});
+
+describe("fixed-pages-hidden", () => {
+  it('points each copied page trigger at a built question of "Client Details"', () => {
+    const { set, fixedPages } = build([{ question: "Address", type: "Address" }, TRADE, { part: ["Money"], question: "Limit" }]);
+    expect(set.pageTriggers.map((trigger) => [trigger.pageName, trigger.action, trigger.rules.map((item) => [item.testQuestionName, item.testValue])])).toEqual(
+      FIXED_PAGE_IDS.slice(0, 6).map((id) => [id, "Show", [["SynthProductTrade", "NEVERSHOW"]]]),
+    );
+    expect(fixedPages.pages[0].triggerTests).toEqual([{ from: "SynthPartners", to: "SynthProductTrade" }]);
+    expect(fixedPages.problems).toEqual([]);
+  });
+
+  it("uses another question when the person leaves out the first one", () => {
+    const { set } = build([TRADE, { question: "Status" }], referenceSet(), { groups: {}, questions: { "risk-capture:2": { kind: "leave-out", reason: "Not used." } } });
+    expect(set.pageTriggers[0].rules[0].testQuestionName).toBe("SynthProductStatus");
+  });
+
+  it('reports that no question of "Client Details" can take the triggers, and keeps the triggers', () => {
+    const { set, fixedPages } = build([{ part: ["Money"], question: "Limit" }]);
+    expect(kinds(fixedPages.problems)).toEqual(["no-trigger-question"]);
+    expect(set.pageTriggers).toEqual(referenceSet().pageTriggers);
+    expect(fixedPages.pages[0].triggerTests).toEqual([]);
+  });
+
+  it.each([
+    ["has another test value", { rules: [rule("SynthPartners", { testValue: "Yes" })] }],
+    ["hides the page", { action: "Hide" as const }],
+    ["is not an equal test", { rules: [rule("SynthPartners", { testType: "NOT_EQUAL" })] }],
+  ])("reports a copied page that can show, when its trigger %s", (_, change) => {
+    const reference = referenceSet();
+    reference.pageTriggers[0] = { ...reference.pageTriggers[0], ...change };
+    expect(build([TRADE], reference).fixedPages.problems).toMatchObject([{ kind: "page-can-show", title: "Underwriting" }]);
+  });
+
+  it("reports a copied page that has no trigger and is on", () => {
+    const reference = referenceSet();
+    reference.pageTriggers = reference.pageTriggers.slice(1);
+    expect(build([TRADE], reference).fixedPages.problems).toMatchObject([{ kind: "page-can-show", title: "Underwriting" }]);
+  });
+});
+
+describe("the names of the copied pages", () => {
+  it("numbers a built name only when a fixed page has the name", () => {
+    const reference = withFixedPage("Excess", (page) => ({ ...page, questions: [question("MoneyExcess")] }));
+    reference.questionPages[0].questions.push(question("GlassExcess"));
+    const { items, records } = build([TRADE, { part: ["Money"], question: "Excess" }, { part: ["Glass"], question: "Excess" }], reference);
+    expect(items.map((item) => item.formName)).toEqual(["SynthProductTrade", "MoneyExcess2", "GlassExcess"]);
+    expect(records.map((record) => record.state)).toEqual(["built", "built", "built"]);
+  });
+
+  // The build blocks each name of the base set. This test gives the build another base, so that the check itself runs.
+  it("fails each unit whose name clashes with a copied name, without case", () => {
+    const units = makeUnits(TRADE, { part: ["Money"], question: "Excess" }, { part: ["Premises"], question: "Use", max: 3 }, { part: ["Premises"], question: "Name", max: 3 }, { part: ["Glass"], question: "Address", type: "Address" });
+    const built = buildFromUnits({ units, base: { ...referenceSet(), questionPages: [] }, choices: NO_CHOICES });
+    // The column "PremisesUse" of the MultiPage "Premises" has the whole name "Premises_PremisesUse".
+    const reference = withFixedPage("Excess", (page) => ({ ...page, questions: [question("MONEYExcess"), question("Premises_PremisesUse"), question("GlassAddress_Postcode")] }));
+    const { records } = addFixedPages(built, selectFixedPages(reference), REFERENCE_SOURCE);
+    expect(records.map((record) => record.state)).toEqual(["built", "failed", "failed", "built", "failed"]);
+    expect(records[1].reason).toContain("MoneyExcess");
+    expect(coverageOf(units.map((unit) => unit.id), records).blocked).toBe(true);
+  });
+
+  it("fails each unit of a MultiPage when a copied question has the name of its row count", () => {
+    const reference = withFixedPage("Excess", (page) => ({ ...page, questions: [question("Premises_RowCount", "Number")] }));
+    const { records } = build([TRADE, { part: ["Premises"], question: "Use", max: 3 }, { part: ["Premises"], question: "Name", max: 3 }], reference);
+    expect(records.map((record) => record.state)).toEqual(["built", "failed", "failed"]);
+  });
+});
+
+describe("a built page with the title of a fixed page", () => {
+  it("keeps both titles, and reports the pair", () => {
+    const { set, fixedPages } = build([TRADE, { part: ["excess"], question: "Limit" }]);
+    expect(set.questionPages.filter((page) => page.pageTitle?.toLowerCase() === "excess").map((page) => page.pageTitle)).toEqual(["excess", "Excess"]);
+    expect(fixedPages.sameTitles).toEqual([{ title: "excess", builtPageId: "Page3", fixedPageId: "Page18" }]);
+  });
+
+  it("reports no pair for a section with no page", () => {
+    const { fixedPages } = build([TRADE, { part: ["Excess"], question: "", type: null }]);
+    expect(fixedPages.sameTitles).toEqual([]);
+  });
+});
+
+describe("references to questions that the build does not copy", () => {
+  it("gives none for a reference set with none", () => {
+    expect(selectFixedPages(referenceSet()).dangling).toEqual([]);
+  });
+
+  it("finds each one, and changes no value", () => {
+    const reference = withFixedPage("Calculations", (page) => ({
+      ...page,
+      questions: [
+        ...page.questions,
+        { ...question("SynthShare", "Percentage"), percentageOf: "SynthPartners" },
+        { ...question("SynthDefault"), defaultValue: "[SynthCompanyName]" },
+        { ...question("SynthInside"), percentageOf: "SynthPremium", infoText: "[SynthPremium] and [NotAName]" },
+        { ...question("SynthTable", "TableControl", [{ ...column("Cost"), infoText: "See [SynthPremises_RowExcess]." }]), charges: referenceSet().questionPages[1].questions[0].charges },
+      ],
+      questionTriggers: [{ action: "Show", targetQuestion: "SynthPartners", rules: [rule("SynthPremises_PremisesUse", { testValueType: "Field", testValue: "SynthCompanyName" })] }],
+      validators: [{ rules: [rule("SynthGone", { actionType: "Validation" })] }],
+    }));
+    const { base, dangling } = selectFixedPages(reference);
+    const on = { pageId: "Page2", pageTitle: "Calculations" };
+    expect(dangling).toEqual([
+      { ...on, place: "trigger-target", name: "SynthPartners", question: null, inReference: true },
+      { ...on, place: "trigger-test", name: "SynthPremises_PremisesUse", question: null, inReference: true },
+      { ...on, place: "field-value", name: "SynthCompanyName", question: null, inReference: true },
+      { ...on, place: "validator-test", name: "SynthGone", question: null, inReference: false },
+      { ...on, place: "percentage-of", name: "SynthPartners", question: "SynthShare", inReference: true },
+      { ...on, place: "text", name: "[SynthCompanyName]", question: "SynthDefault", field: "defaultValue", inReference: true },
+      { ...on, place: "text", name: "[SynthPremises_RowExcess]", question: "SynthTable", field: "columns.0.infoText", inReference: true },
+    ]);
+    expect(base.questionPages[5]).toEqual(reference.questionPages.find((page) => page.questionPageId === "Page2"));
+  });
+
+  it("finds the compared question of a page trigger, and not its test question", () => {
+    const reference = referenceSet();
+    reference.pageTriggers[2].rules.push(rule("SynthPartners", { testValueType: "Field", testValue: "SynthCompanyName" }));
+    expect(selectFixedPages(reference).dangling).toEqual([{ pageId: "Page18", pageTitle: "Excess", place: "field-value", name: "SynthCompanyName", question: null, inReference: true }]);
+  });
+});
+
+describe("product-columns-not-copied", () => {
+  it("lists the product columns and the charges of the premises MultiPage", () => {
+    const { notCopied, problems } = selectFixedPages(referenceSet());
+    expect(problems).toEqual([]);
+    expect(notCopied.premises.map(({ multiPage, pageId, columns, charges, otherColumns }) => ({ multiPage, pageId, columns: columns.map((item) => item.formName), charges: charges.map((item) => [item.formName, item.riskGroup]), otherColumns }))).toEqual([
+      {
+        multiPage: "SynthPremises",
+        pageId: "Page12",
+        columns: ["ExcessTitle", "RowExcess", "SumsTitle", "RowRequestedSum", "WorkTitle", "RowReferral", "RowNote"],
+        charges: [["RowCharge", "Contents"]],
+        otherColumns: 3,
+      },
+    ]);
+  });
+
+  it("lists each page that the build does not copy", () => {
+    expect(selectFixedPages(referenceSet()).notCopied.pages).toEqual([
+      { pageId: "Page1", title: "Client Details", questions: 2 },
+      { pageId: "Page12", title: "Buildings", questions: 1 },
+      { pageId: "Page13", title: "People", questions: 1 },
+    ]);
+  });
+
+  it("reports a reference set with no premises MultiPage", () => {
+    const reference = referenceSet();
+    reference.questionPages = reference.questionPages.filter((page) => page.questionPageId !== "Page12");
+    expect(selectFixedPages(reference).problems).toMatchObject([{ kind: "no-premises" }]);
+  });
+});
+
+describe.each(Object.values(ACTURIS_FIXTURES))("the build of %s with a synthetic reference set", (file) => {
+  const { units } = loadActurisFixture(file);
+  const result = buildWithFixedPages({ units, reference: { source: REFERENCE_SOURCE, set: referenceSet() }, choices: NO_CHOICES });
+
+  it("passes each fail check, with no problem", () => {
+    const { set, fixedPages, problems } = result;
+    const findings = runChecks(
+      { set, nameIndex: buildNameIndex(set), version: "saved", savedNames: new Set(), riskGroupsRead: true },
+      ALL_CHECKS.filter((check) => check.level === "fail"),
+    ).filter((check) => check.state !== "passed");
+    expect(findings).toEqual([]);
+    expect(problems).toEqual([]);
+    expect(fixedPages.problems).toEqual([]);
+    expect(fixedPages.dangling).toEqual([]);
+    expect(result.records.filter((record) => record.state === "failed")).toEqual([]);
+  });
+
+  it("ends with the fixed pages, with unique page ids and names", () => {
+    const { set } = result;
+    expect(set.questionPages.slice(-8).map((page) => page.pageTitle)).toEqual([...FIXED_PAGE_TITLES]);
+    const ids = set.questionPages.map((page) => page.questionPageId);
+    expect(new Set(ids).size).toBe(ids.length);
+    const names = buildNameIndex(set).entries.map((entry) => entry.name.toLowerCase());
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("holds no trigger from FOLLOWS", () => {
+    const { set, triggers } = result;
+    expect(triggers.length).toBeGreaterThan(0);
+    expect(set.questionPages.flatMap((page) => page.questionTriggers)).toEqual([]);
+    expect(set.pageTriggers.map((trigger) => trigger.pageName)).toEqual(FIXED_PAGE_IDS.slice(0, 6));
+    const first = set.questionPages[0];
+    expect(first.pageTitle).toBe("Client Details");
+    const names = first.questions.filter((item) => item.controlType === "Text").map((item) => item.formName);
+    for (const trigger of set.pageTriggers) expect(trigger.rules.map((item) => item.testQuestionName)).toEqual([names[0]]);
+  });
+});
