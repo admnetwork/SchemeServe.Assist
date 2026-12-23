@@ -130,7 +130,7 @@ The project is TypeScript in `ss-assist-app/`. The rules below come from the sli
 
 **Must**
 
-* The Worker never calls SchemeServe. See CLAUDE.md, Key Coding Rules.
+* The Worker never calls SchemeServe, except to post usage events in `src/worker/usage/arden-sink.ts`. See CLAUDE.md, Key Coding Rules.
 * Keep every model call behind the adapter in `src/worker/model.ts`.
 * Keep `wrangler.toml` valid for `dev`, `labs`, `beta`, and `live`. `src/worker/config.test.ts` checks it.
 

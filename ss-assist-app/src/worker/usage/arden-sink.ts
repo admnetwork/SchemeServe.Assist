@@ -41,14 +41,16 @@ export function ardenSink(env: ArdenSinkEnv, access: AccessAllowed | "local", op
         return;
       }
 
+      if (!isEnvironmentName(env.DEPLOYMENT_ENV)) return writeFailure("arden_delivery_failed", event?.eventId, event?.jobId);
+      const { base } = ENVIRONMENTS[env.DEPLOYMENT_ENV];
+
       const record = recordOf(event, { siteId: accountId, userId, environment: access.environment }, options.summaryStatus);
       if (record === null) return writeFailure("usage_event_invalid", event?.eventId, event?.jobId);
 
       try {
-        if (!isEnvironmentName(env.DEPLOYMENT_ENV)) throw new Error();
         const token = await signSystemToken(env, { userId, accountId });
         if (token === null) throw new Error();
-        const response = await send(`${ENVIRONMENTS[env.DEPLOYMENT_ENV].base}/logs/sink`, {
+        const response = await send(`${base}/logs/sink`, {
           method: "POST",
           redirect: "manual",
           signal: AbortSignal.timeout(TIME_LIMIT_MS),

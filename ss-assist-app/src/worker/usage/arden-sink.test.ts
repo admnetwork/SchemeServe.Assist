@@ -178,7 +178,7 @@ describe("ardenSink with no call", () => {
   const cases: [string, () => ArdenSinkEnv, AccessAllowed | "local", unknown, string[]][] = [
     ["the off-switch", () => env({ ARDEN_LOG_DISABLED: "true" }), ACCESS, EVENT, []],
     ["local dev mode", () => env(), "local", EVENT, []],
-    ["an unknown environment", () => env({ DEPLOYMENT_ENV: "test" }), ACCESS, EVENT, [line("arden_delivery_failed")]],
+    ["an unknown environment", () => env({ DEPLOYMENT_ENV: "test" }), { ...ACCESS, environment: "test" }, EVENT, [line("arden_delivery_failed")]],
     ["no signing key", () => env({ JWT_SIGNING_KEY_A_STORE: secret("null") }), ACCESS, EVENT, [line("arden_delivery_failed")]],
     ["a user with no site", () => env(), { ...ACCESS, accountId: null }, { ...EVENT, siteId: 0 }, [line("usage_no_site")]],
     ["an event with an extra field", () => env(), ACCESS, { ...EVENT, note: "private text" }, [line("usage_event_invalid")]],

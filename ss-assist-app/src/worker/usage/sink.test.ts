@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConversionEvent } from "../../domain/usage/event";
+import { deferred } from "../../../test/fake-fetch";
 import { fakeUsageSink } from "../../../test/fake-usage-sink";
 import { deliver, type UsageSink } from "./sink";
 
@@ -47,6 +48,19 @@ describe("deliver", () => {
     expect(ctx.tasks).toHaveLength(1);
     await Promise.all(ctx.tasks);
     expect(sink.events).toEqual([EVENT]);
+  });
+
+  it("keeps the request open until the sink ends", async () => {
+    const { promise, resolve } = deferred<void>();
+    const ctx = context();
+    deliver({ deliver: () => promise }, EVENT, ctx);
+    let ended = false;
+    const task = ctx.tasks[0]!.then(() => (ended = true));
+    await new Promise((done) => setTimeout(done, 0));
+    expect(ended).toBe(false);
+    resolve();
+    await task;
+    expect(ended).toBe(true);
   });
 
   const broken: [string, UsageSink][] = [
