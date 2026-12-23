@@ -33,7 +33,7 @@ export const NO_ANSWER = "The row has no answer.";
 // Why no lookup holds an answer row of a long list. A row with no answer has the reason NO_ANSWER, but not when its
 // question is failed.
 export const ANSWER_REASONS = {
-  heldAsText: "The question is a Text, so no lookup holds its answers.",
+  heldAsText: "The question is a Text, so it uses no lookup.",
   noLookup: (fault: string) => `A lookup of SchemeServe cannot hold this list, so the question is a Text. ${fault}`,
   questionNotBuilt: (reason: string) => `The question of this answer is not built. Reason: ${reason}`,
   questionFailed: "The question of this answer failed.",

@@ -373,15 +373,17 @@ Status: done. Merged to `main` on 2026-12-23. Property Owners has 218 triggers, 
 
 #### Task 14: Coverage
 
+Status: done. Merged to `main` on 2026-12-23. `acturisCoverage` gives the coverage of the questions, the answer rows of the long lists, and the triggers. The rows come from the workbook, not from the build. The total of the answer rows is 2,368 for Property Owners and 14,503 for Commercial Combined, with "Lookup" or "Text". With "Text", each answer row is not built, with a reason. Both workbooks have no failed unit. Coverage of a unit needs one built item. So it does not find a lost copy of a nested repeat when another copy exists. No current build loses one.
+
 **Description:** `coverageOf` gives the state of each source unit from the build records: built, merged, not built with a reason, or failed. It gives the counts for each part, and the list of every unit that is not built or failed. The total of the four states equals the unit count, or the function reports the difference as an error. The endorsement load of Task 3 uses the same module.
 
 **Acceptance criteria:**
-- [ ] A unit with no record is a failed unit, "not placed by the build".
-- [ ] A failed unit blocks the import.
-- [ ] Both fixtures give totals that equal the unit counts.
+- [x] A unit with no record is a failed unit, "not placed by the build".
+- [x] A failed unit blocks the import.
+- [x] Both fixtures give totals that equal the unit counts.
 
 **Verification:**
-- [ ] Unit tests, and the fixture tests of both workbooks.
+- [x] Unit tests, and the fixture tests of both workbooks.
 
 **Note from the Task 3 review:** `coverage.ts` needs counts for each part, and checks of a `merged` record: its `into` must name another unit that is not failed.
 
@@ -401,6 +403,7 @@ A guided step shows each MultiPage with its key question, link text, and system 
 
 **Acceptance criteria:**
 - [ ] The person can go on with every default and no change.
+- [ ] The person can mark a row that Assist cannot read as not built, with a reason. The import is then not blocked by that row.
 - [ ] A change of a group does not change a question that has its own choice. The view shows the count of those questions.
 - [ ] Each group shows its count and its reason from the conventions. A group with no question in the workbook does not show.
 - [ ] A choice that makes a check fail shows the failure before the import.
@@ -414,6 +417,8 @@ A guided step shows each MultiPage with its key question, link text, and system 
 - [ ] Manual check: Nic changes one group and one question, and sees both in the built set.
 
 **Note from the Task 10 review:** a choice that the build cannot use is in `problems`, and it does not block the build. Show each one, and decide whether it blocks the import.
+
+**Notes from Task 14:** the spec lets a person mark a failed unit as not built. `BuildChoices` has no input for a row that the reader refuses, so this task adds one. Show `openGroups`, not `open`, because `open` can have 21,486 entries. Measure the time of one build and its coverage in the browser.
 
 **Note from Task 13:** show `fixedPages` of `buildWithFixedPages`: the copied pages with their source, `problems`, `dangling`, `notCopied`, and `sameTitles`. Task 15 can show the parts that are not choices.
 
@@ -437,6 +442,8 @@ A guided step shows each MultiPage with its key question, link text, and system 
 **Verification:**
 - [ ] Component tests.
 - [ ] Manual check: Nic builds Property Owners and imports it as a new scheme on dev.
+
+**Note from Task 14:** coverage does not count a copied page, because it is not a source unit. Compare `fixedPages.pages` with the set before the import.
 
 **Note from Task 12:** put `ActurisBuild.lookups` into the bundle, and mark each one as held. `test/acturis-bundle.ts` shows how. The import uses a target lookup of the same name and columns again, and does not compare the rows. Tell the person about that in the import review.
 
