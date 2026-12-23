@@ -355,12 +355,20 @@ These parts are not choices, because they are SchemeServe limits or safety rules
 
 Many of these questions are for the covers of the Newsagents product. A Property Owners build gets them too, and the person removes what the product does not need.
 
+Assist chose these details. Nic did not confirm them one by one:
+
+- The build finds a fixed page by its title. It reports a title that the reference set does not have. If two pages have the title, it copies none of them and reports the title.
+- A built page can have the same title as a fixed page, such as "Excess". The build keeps both titles and reports the pair. Core and the Mono editor accept two pages with the same title.
+- The names of the fixed pages do not change. If a built question has the same name, a number ends the name of the built question.
+- The build reports each reference from a fixed page to a question that it does not copy. The reference set has 0 such references, apart from the page triggers.
+
 ### `fixed-pages-hidden`
 
 - Rule: Copy the page triggers of the fixed pages. Each one shows its page only for an answer that never occurs. Point each one at a built question of "Client Details".
 - Source: Newsagents reference scheme.
 - Evidence: 6 page triggers hide the first 6 pages of the table. Each one tests a question of the first page. The other 2 pages have no trigger, and they are off for new business, adjustment, and renewal.
 - Cases: 5 of the 6 triggers test a name that starts with the product name. The other one tests `StatusOfEntity`, which holds an Acturis value. A built set does not have those names, so a trigger with no change tests a question that does not exist.
+- Details that Assist chose: the build uses the first Text of "Client Details" that is on for new business, adjustment, and renewal. If there is none, it uses the first DropDown. If there is no such question, the triggers do not change, and the build reports it. The build also reports a copied page that can show.
 - This rule does not conflict with `follows-not-built`. These triggers do not come from the workbook.
 
 ### `fixed-page-risk-groups`
@@ -374,6 +382,7 @@ Many of these questions are for the covers of the Newsagents product. A Property
 - Rule: Do not copy the product columns and the charges of the premises MultiPage of the reference scheme. The build view names them as not copied.
 - Source: Nic, 2026-12-16.
 - Cases: 40 columns that hold excesses, requested sums insured, and calculations. 16 charges, all on the risk group Property Damage.
+- Details that Assist chose: the premises MultiPage is the one with an Address as its key question. The set has no mark for a product column, so the build reads the place of each column. A Title starts a group of product columns. A group before the key question ends at the first Text. A group after the key question goes to the end. This gives the same 40 columns.
 
 ## Where James and the reference set differ
 
