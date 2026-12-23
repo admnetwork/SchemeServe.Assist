@@ -64,12 +64,15 @@ describe("the group of a question", () => {
   });
 
   // docs/acturis-conventions.md counts 59 Drop Downs in Property Owners. One of them is the long list of 975 answers.
+  // The read of the workbooks is here, and not in the test, so that it does not count for the time limit of the test.
+  const propertyOwners = loadActurisFixture(ACTURIS_FIXTURES.propertyOwners).units;
+  const commercialCombined = loadActurisFixture(ACTURIS_FIXTURES.commercialCombined).units;
   it("counts the questions of each group in the fixtures, as docs/acturis-conventions.md gives them", () => {
-    expect(countGroups(loadActurisFixture(ACTURIS_FIXTURES.propertyOwners).units)).toEqual({
+    expect(countGroups(propertyOwners)).toEqual({
       "short-drop-down": 58, "currency-question": 5, "number-question": 0, "percentage-question": 0, "multiple-answers": 11,
       "currency-column": 16, "number-column": 8, "percentage-column": 10, "long-list": 3,
     });
-    expect(countGroups(loadActurisFixture(ACTURIS_FIXTURES.commercialCombined).units)).toEqual({
+    expect(countGroups(commercialCombined)).toEqual({
       "short-drop-down": 48, "currency-question": 54, "number-question": 3, "percentage-question": 4, "multiple-answers": 19,
       "currency-column": 34, "number-column": 31, "percentage-column": 15, "long-list": 6,
     });

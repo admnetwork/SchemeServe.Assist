@@ -145,6 +145,7 @@ describe("the limits of SchemeServe", () => {
   it.each([
     ["an answer that is too long", "x".repeat(LOOKUP_ANSWER_LIMIT + 1)],
     ["a character that a VarChar column cannot hold", "Caf\u0113"],
+    ["the character ], which Core refuses in the check of an answer", "Baker [retail]"],
   ])("uses Text and reports it for %s", (_, answer) => {
     const { set, lookups, problems } = build([{ ...TRADE, answers: ["Baker", answer] }]);
     expect(items(set)[0].controlType).toBe("Text");
