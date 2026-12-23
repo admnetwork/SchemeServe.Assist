@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ACTURIS_FIXTURES, loadActurisFixture, makeUnits, type UnitFields } from "../../../test/acturis-units";
 import { REFERENCE_SOURCE, referenceSet } from "../../../test/acturis-reference";
@@ -118,6 +118,7 @@ describe("the groups of Property Owners", () => {
     const group = item("Long lists");
     const warning = group.getByRole("list", { name: "What to know about Long lists" }).textContent;
     expect(warning).toContain("SchemeServe now refuses a quote when the answer of a question on a lookup is empty, is missing, or is not in the list.");
+    expect(warning).toContain("Nobody has proved that Acturis sends the text of the workbook.");
     pick("Choice for Long lists", "text");
     expect(group.queryByRole("list", { name: "What to know about Long lists" })).toBeNull();
     expect(result.build.lookups).toEqual([]);
@@ -145,6 +146,19 @@ describe("the groups of Property Owners", () => {
     expect(result.build.set.questionPages.map((page) => page.pageTitle)).not.toContain("Terrorism");
     // A MultiPage has no row, because it cannot share a page.
     expect(screen.queryByRole("combobox", { name: "Page of Core Premises Cover Sections" })).toBeNull();
+    const options = (name: string) => [...screen.getByRole<HTMLSelectElement>("combobox", { name }).options].map((option) => option.text);
+    const names = result.build.sections.filter((section) => section.canShare).map((section) => `Page of ${section.name}`);
+    for (const name of names) expect(new Set(options(name)).size).toBe(options(name).length);
+    expect(options("Page of Terrorism")).toContain(CHOICES_TEXT.onPage("Legal Expenses"));
+    expect(options(names[0])).not.toContain(CHOICES_TEXT.onPage("Terrorism"));
+    // The page "Legal Expenses" holds both sections, and they move together. Then only one goes back.
+    expect(item("Legal Expenses", "Page of each section").getByText(CHOICES_TEXT.guests(["Terrorism"]))).toBeTruthy();
+    const other = result.build.sections.find((section) => section.canShare && !["Legal Expenses", "Terrorism"].includes(section.name))!;
+    pick("Page of Legal Expenses", other.firstUnitId);
+    expect(status()).toContain("on 9 pages.");
+    pick("Page of Legal Expenses", "");
+    expect(status()).toContain("on 10 pages.");
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Page of Terrorism" }).value).toBe(other.firstUnitId);
     pick("Page of Terrorism", "");
     expect(status()).toContain("on 11 pages.");
   });
@@ -238,6 +252,93 @@ describe("the MultiPages of Property Owners", () => {
   });
 });
 
+describe("a number of a MultiPage", () => {
+  const PREMISES = "Core Premises Cover Sections";
+  const limit = () => screen.getByRole<HTMLInputElement>("textbox", { name: `Row limit of ${PREMISES}` });
+
+  it.each([["", "280", 280], ["0280", "280", 280], [" 050 ", "50", 50]])("shows the value that the build uses after %j", (text, shown, used) => {
+    render(<Views source={propertyOwners} />);
+    press(`Open the settings of ${PREMISES}`);
+    type(`Row limit of ${PREMISES}`, text);
+    expect(limit().value).toBe(shown);
+    expect(result.build.parts[0].rowLimit).toBe(used);
+    expect(status()).toContain(OUTCOME_TEXT.ready);
+  });
+
+  it.each(["abc", "1e2", "2.5", "-3", "281"])("keeps the text %s with a reason, and an empty field gives the limit back", (text) => {
+    render(<Views source={propertyOwners} />);
+    press(`Open the settings of ${PREMISES}`);
+    type(`Row limit of ${PREMISES}`, text);
+    expect(limit().value).toBe(text);
+    expect(limit().getAttribute("aria-invalid")).toBe("true");
+    expect(reasons()).toEqual([`The part "${PREMISES}" cannot have the number "${text}". Use a whole number from 1 to 280. The limit of the workbook applies.`]);
+    type(`Row limit of ${PREMISES}`, "");
+    expect(limit().value).toBe("280");
+    expect(limit().getAttribute("aria-invalid")).toBeNull();
+    expect(status()).toContain(OUTCOME_TEXT.ready);
+  });
+
+  it("shows the problem of a nested part in the row of its MultiPage", () => {
+    render(<Views source={propertyOwners} />);
+    press(`Open the settings of ${PREMISES}`);
+    type(`Number of Commercial Occupant(s) of ${PREMISES}`, "21");
+    expect(item(PREMISES, MULTI_PAGE_TEXT.title).getByText(/^The part "Commercial Occupant\(s\)" cannot have the number "21"/)).toBeTruthy();
+    expect(item("Employee Group", MULTI_PAGE_TEXT.title).queryByText(/cannot have the number/)).toBeNull();
+  });
+});
+
+describe("an accepted suggestion", () => {
+  it("is not accepted any more when a later choice changes its value", () => {
+    render(<Views source={sourceOf([{ part: ["Staff"], max: 3, question: "Role" }, { part: ["Staff"], max: 3, question: "Name" }])} />);
+    const marks = () => item("Staff", MULTI_PAGE_TEXT.title).getAllByText(/^(Suggested|Suggested, accepted|Your choice)$/).map((mark) => mark.textContent);
+    press(MULTI_PAGE_TEXT.accept);
+    expect(marks()).toEqual(Array(3).fill(MULTI_PAGE_TEXT.accepted));
+    press("Open the questions of Other questions");
+    const role = "Role (Staff / row 2)";
+    pick(`Choice for ${role}`, "leave-out");
+    type(`Reason not to build ${role}`, "Not used.");
+    press("Do not build");
+    expect(marks()).toEqual([MULTI_PAGE_TEXT.suggested, MULTI_PAGE_TEXT.accepted, MULTI_PAGE_TEXT.accepted]);
+  });
+});
+
+describe("the focus after an action that removes its own control", () => {
+  const focused = () => document.activeElement?.getAttribute("aria-label");
+
+  it("goes to the control of the setting when the person uses the suggestion", () => {
+    render(<Views source={propertyOwners} />);
+    const part = "Core Premises Cover Sections";
+    press(`Open the settings of ${part}`);
+    type(`System id of ${part}`, "MP");
+    press(`${MULTI_PAGE_TEXT.useSuggestion}: System id of ${part}`);
+    expect(focused()).toBe(`System id of ${part}`);
+  });
+
+  it("goes to the control of the question when the person leaves it out, and when the person sets it back", () => {
+    render(<Views source={sourceOf([{ question: "Trade" }])} />);
+    press("Open the questions of Other questions");
+    const trade = "Trade (row 2)";
+    pick(`Choice for ${trade}`, "leave-out");
+    type(`Reason not to build ${trade}`, "Not used.");
+    press("Do not build");
+    expect(focused()).toBe(`Choice for ${trade}`);
+    act(() => document.body.focus());
+    press(`${CHOICES_TEXT.setBackOther}: ${trade}`);
+    expect(focused()).toBe(`Choice for ${trade}`);
+  });
+
+  it("goes to the other control of a row that failed", () => {
+    render(<Views source={sourceOf([{ part: ["Safe", "Inner"], question: "Kind" }])} />);
+    const name = 'Inner / Kind / row 2 of the sheet "Risk capture"';
+    expect(document.activeElement).toBe(document.body);
+    type(`Reason not to build ${name}`, "Not needed.");
+    press("Do not build");
+    expect(focused()).toBe(`${OUTCOME_TEXT.buildAgain}: ${name}`);
+    press(`${OUTCOME_TEXT.buildAgain}: ${name}`);
+    expect(focused()).toBe(`Reason not to build ${name}`);
+  });
+});
+
 describe("a part that starts at the same row as another repeated part", () => {
   it("has its number inputs off, with the reason, and its other settings work", () => {
     render(<Views source={sourceOf([{ part: ["Premises", "Item"], max: 3, question: "Kind" }, { part: ["Premises"], max: 5, question: "Name" }])} />);
@@ -263,7 +364,10 @@ describe("a row that failed", () => {
     render(<Views source={source} />);
     expect(status()).toContain(OUTCOME_TEXT.blocked(2));
     const row = item(REFUSED_NAME, OUTCOME_TEXT.failed);
-    expect(row.getByText(OUTCOME_TEXT.triggers(["Trade = Baker"]))).toBeTruthy();
+    expect(row.getByText(OUTCOME_TEXT.triggers(1))).toBeTruthy();
+    expect(row.queryByText("Trade = Baker")).toBeNull();
+    press(`Open the triggers of ${REFUSED_NAME}`);
+    expect(row.getByText("Trade = Baker")).toBeTruthy();
     for (const name of [REFUSED_NAME, BUILD_NAME]) {
       const reason = screen.getByRole("textbox", { name: `Reason not to build ${name}` });
       fireEvent.change(reason, { target: { value: "Not needed." } });
@@ -288,8 +392,10 @@ describe("the result", () => {
     expect(reasons()).toEqual([expect.stringContaining("A check failed: The scheme has a risk group named Main.")]);
   });
 
-  it("shows a default that Assist changed, and does not block", () => {
+  it("shows a default that Assist changed, also in the row of its question, and does not block", () => {
     render(<Views source={sourceOf([{ question: "Which", type: "Multiple Answers" }])} />);
+    press("Open the questions of Multiple Answers");
+    expect(within(screen.getByRole("list", { name: "Questions of Multiple Answers" })).getByText(/The workbook gives no answers for the question "Which"/)).toBeTruthy();
     expect(within(screen.getByRole("list", { name: "Defaults that Assist changed" })).getByText(/The workbook gives no answers for the question "Which"/)).toBeTruthy();
     expect(status()).toContain(OUTCOME_TEXT.ready);
   });

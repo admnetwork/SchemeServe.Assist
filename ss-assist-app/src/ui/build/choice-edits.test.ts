@@ -69,11 +69,24 @@ describe("groupRows", () => {
   });
 });
 
-describe("pageTargets", () => {
-  it("leaves out the section itself, a section on its page, and a section that is a MultiPage", () => {
-    const parts = makeUnits({ part: ["Money"], question: "Sum" }, { part: ["Glass"], question: "Sum" }, { part: ["Cyber"], question: "Sum" }, { part: ["Premises"], max: 3, question: "Name" });
-    const choices = setPage(NO_CHOICES, id(3), id(2));
-    const { sections } = buildFromUnits({ units: parts, base: baseSet(), choices });
-    expect(sections.map((section) => pageTargets(sections, section, choices).map((target) => target.name))).toEqual([["Cyber"], ["Money", "Cyber"], ["Money", "Glass"], ["Money", "Glass", "Cyber"]]);
+describe("the page split", () => {
+  const parts = makeUnits({ part: ["Money"], question: "Sum" }, { part: ["Glass"], question: "Sum" }, { part: ["Cyber"], question: "Sum" }, { part: ["Premises"], max: 3, question: "Name" });
+  const buildOf = (choices: BuildChoices) => buildFromUnits({ units: parts, base: baseSet(), choices });
+  const targets = (choices: BuildChoices) => buildOf(choices).sections.map((section) => pageTargets(buildOf(choices), section).map((target) => target.name));
+
+  it("offers each other page of the result one time, and keeps the page that the section uses", () => {
+    expect(targets(NO_CHOICES)).toEqual([["Glass", "Cyber"], ["Money", "Cyber"], ["Money", "Glass"], ["Money", "Glass", "Cyber"]]);
+    // Money is on the page "Glass".
+    expect(targets(setPage(NO_CHOICES, id(2), id(3)))).toEqual([["Glass", "Cyber"], ["Cyber"], ["Glass"], ["Glass", "Cyber"]]);
+    const noGlass = setQuestion(NO_CHOICES, id(3), { kind: "leave-out", reason: "x" });
+    expect(targets(noGlass)[0]).toEqual(["Cyber"]);
+    const neither = setQuestion(setPage(noGlass, id(2), id(3)), id(2), { kind: "leave-out", reason: "x" });
+    expect(targets(neither)[0]).toEqual(["Glass", "Cyber"]);
+  });
+
+  it("moves the sections of a page with it, and moves no other section when one goes back", () => {
+    const moved = setPage(setPage(NO_CHOICES, id(2), id(3)), id(3), id(4));
+    expect(moved.pages).toEqual({ [id(2)]: id(4), [id(3)]: id(4) });
+    expect(setPage(moved, id(3), undefined).pages).toEqual({ [id(2)]: id(4) });
   });
 });

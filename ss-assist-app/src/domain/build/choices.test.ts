@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACTURIS_FIXTURES, loadActurisFixture, makeUnits } from "../../../test/acturis-units";
 import { CHOICE_GROUPS, GROUPS, NO_CHOICES, countGroups, defaultReasons, resolveChoices, resolveRefusedRows, type BuildChoices, type ChoiceGroupId, type OptionId } from "./choices";
-import { CONVENTIONS } from "./conventions";
+import { CONVENTIONS, limitsOf, reasonsOf } from "./conventions";
 import type { FailedUnit, QuestionUnit } from "./units";
 
 const dropDown = (answers: string[]) => ({ question: "Kind", type: "Drop Down" as const, answers });
@@ -28,6 +28,12 @@ describe("CHOICE_GROUPS", () => {
       ["multiple-answers", "check-boxes-off", ["check-boxes-off", "check-boxes-on", "text"]],
       ["long-list", "lookup", ["lookup", "text"]],
     ]);
+  });
+
+  it("names no person in a reason or a limit that the view shows", () => {
+    const texts = [...CONVENTIONS].flatMap(({ id }) => [...reasonsOf([id]), ...limitsOf(id)]);
+    expect(texts.length).toBeGreaterThan(5);
+    for (const text of texts) expect(text).not.toMatch(/James|Nic\b|Ben\b/);
   });
 
   it("gives a reason for each default in plain words, also when the default of a group changes", () => {

@@ -145,6 +145,31 @@ describe("the system id that the person gives", () => {
     expect(built.problems.map((problem) => problem.message)).toEqual(['The build cannot use the system id "DD". SchemeServe keeps the name "DD_BankAccountName" for its own use. The build uses the suggestion "Bank".']);
   });
 
+  // Core makes the answers "<question>_RowCount" and "<question>_DeletedRowCount" for each MultiPage.
+  it.each(["Staff_RowCount", "staff_deletedrowcount"])("is not used when it is a row count of another MultiPage: %s", (systemId) => {
+    const built = withId(systemId);
+    expect(built.problems).toMatchObject([{ kind: "system-id-not-allowed", partId: id(3), blocks: true, message: expect.stringContaining(`already has the name "${systemId}"`) }]);
+    expect(tables(built).map((table) => table.formName)).toEqual(["Premises", "Staff"]);
+  });
+
+  it.each([["A", "a_rowcount"], ["A_DeletedRowCount", "a"]])("does not clash with the row count of the other system id that the person gives: %s and %s", (first, second) => {
+    const built = build(ROWS, settings({ [id(3)]: { systemId: first }, [id(7)]: { systemId: second } }));
+    expect(built.problems.map((problem) => [problem.kind, problem.partId])).toEqual([["system-id-not-allowed", id(7)]]);
+    expect(tables(built).map((table) => table.formName)).toEqual([first, "Staff"]);
+  });
+
+  it("can be a row count of a suggestion that another MultiPage does not use now", () => {
+    const built = build(ROWS, settings({ [id(3)]: { systemId: "Staff_RowCount" }, [id(7)]: { systemId: "SM" } }));
+    expect(built.problems).toEqual([]);
+  });
+
+  it("is not used when it is a row count of a MultiPage of the reference scheme, and a suggestion makes no such name", () => {
+    const base = baseSet();
+    base.questionPages[0].questions.push({ ...tables(build(ROWS))[1], formName: "Team" }, question("staff_rowcount"));
+    expect(withId("team_RowCount", ROWS, base).problems[0]?.message).toContain('already has the name "team_RowCount"');
+    expect(build(ROWS, NO_CHOICES, base).parts.map((part) => part.systemId.value)).toEqual(["Premises", "Staff2"]);
+  });
+
   it("can take the suggested name of a MultiPage that has another system id now, in each order", () => {
     const first = build(ROWS, settings({ [id(3)]: { systemId: "Staff" }, [id(7)]: { systemId: "SM" } }));
     expect([first.problems, tables(first).map((table) => table.formName)]).toEqual([[], ["Staff", "SM"]]);
