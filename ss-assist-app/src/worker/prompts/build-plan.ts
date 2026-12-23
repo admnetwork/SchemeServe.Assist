@@ -2,8 +2,8 @@
 // the one source of the fixed part, the user message, and the model request, so that the E4 runner can send the same
 // request. Spec: docs/specs/doing/slice-11-build-from-specification.md, "The model build", step 2.
 //
-// The model sees the section titles of the specification and the page titles of the reference set only. It never sees
-// the text of a section. The page calls of Task 21 send the text of one page's sections.
+// The model sees the section titles of the specification and the page titles of the reference set only, without the
+// titles of Core's own pages (planPageTitles in spec-plan.ts). It never sees the text of a section. The page calls of Task 21 send the text of one page's sections.
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"): the fixed part comes first, so that cached
 // input applies (rule 4). The request sets no token cap and no reasoning effort, so the model default applies (spec

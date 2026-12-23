@@ -14,12 +14,12 @@ The specification and the expected set are fake. Nic approved the commit of both
 
 The base set is the question set that Core gives a new scheme. The source is `../SchemeServe.Core` at 8274e3ec7, `SchemeServe.QuestionSetsApi/Models/QuestionSets/QuestionSetInput.cs:27-83` and `QuestionPage.cs:46-174`. The experiment started from the same set, so the two results compare.
 
-It has the pages Client Details, General Questions, Cover Details, Additional Notes, and Endorsements, and the risk group Main. The plan call sees these page titles. The model never sees a name from the expected set.
+It has the pages Client Details, General Questions, Cover Details, Additional Notes, and Endorsements, and the risk group Main. Cover Details (`PageCalculation`) and Endorsements (`PageUnderwriting`) are Core's own pages. No built question can go on them. So the plan call sees the titles of the other three pages only, and the page call does not see the two pages. The model never sees a name from the expected set.
 
 ## The run
 
 1. Code splits the specification into sections with `specSections`.
-2. The plan call gets the section titles and the page titles of the base set. Code checks the coverage of the plan.
+2. The plan call gets the section titles and the page titles of the base set, without Core's own pages (`planPageTitles`). Code checks the coverage of the plan.
 3. Each page call gets the names of the set so far, the page title, and the text of its sections. The calls run one at a time, in the order of the plan.
 4. `recordPage` applies each reply to the set and runs the checks, as in the product. A page that fails keeps the set of the pages before it.
 
@@ -32,6 +32,11 @@ Each call uses `response_format` with `strict: true`, the model's default effort
 3. The 9 questions of `PageCalculation` do not count, because each new scheme has them. 76 of the 85 items remain.
 4. The scorer finds a risk group when the built set has a risk group with the same name. The case must also be the same.
 5. The scorer counts the question triggers of each set. It does not match them, so the built count can be more than 20. Before you measure a trigger operation, change the scorer to match the triggers.
+6. `textOnAnyPage` finds a question by its text on any page. The form name, the type, and the page have no effect.
+   - The match ignores case and extra spaces. A blank text never matches.
+   - Each built question is in at most one match.
+   - A question never matches a column. A column can match a column of any table.
+   - The 9 questions that Core gives `PageCalculation` never match.
 
 | Measure | Of | Meaning |
 |---|---|---|
@@ -39,8 +44,13 @@ Each call uses `response_format` with `strict: true`, the model's default effort
 | `byFormName` | 76 | The compare matched the question by form name. Compare this measure with the 42 of the experiment. |
 | `sameType` | 76 | The question has a match, and the control types are the same. |
 | `exact` | 76 | The question has a match, and each field is equal. |
+| `textOnAnyPage` | 76 | The built set has a question with the same text on some page. See rule 6. |
 | Risk groups | 8 | See rule 4. |
 | Triggers | 20 | See rule 5. |
+
+`textOnAnyPage` shows how much of the specification the model built, when it used other form names or other pages. It does not show that a question is in the right place. Two questions can have the same text and a different meaning. So read its `matches`, which give the expected name, the built name, and the page.
+
+The report gives this measure apart from the others, and it changes none of them. It is not a gate. Nic sets the gate.
 
 The base set alone scores 0 questions, 1 risk group (Main), and 0 triggers. `extra` always holds `AdditionalNotes`, a question of the base set.
 

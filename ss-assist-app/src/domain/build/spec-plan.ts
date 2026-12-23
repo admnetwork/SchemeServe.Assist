@@ -6,6 +6,10 @@
 // section id of the request is in exactly one page or in notUsed, and that the reply names no other id. The act route,
 // the browser, and the E4 runner can each use these functions. The module makes no network call.
 
+import { RESERVED_PAGE_IDS } from "../change/one-change";
+import { isBlank } from "../question-set/blank";
+import type { QuestionSet } from "../question-set/types";
+
 // A section as the plan call sees it: its id and its title, never its text.
 export type PlanSection = { id: string; title: string };
 
@@ -32,6 +36,16 @@ export type PlanProblem =
   | { kind: "missing"; sectionId: string }
   | { kind: "duplicate"; sectionId: string }
   | { kind: "unknown"; place: "page" | "not-used"; index: number };
+
+// The page titles that the plan call sees, in the order of the set. Each caller of the plan call must use this function.
+// The titles of Core's own pages are left out, because the model uses a title of the list again, and no question can go
+// on those pages. In the first E4 run, the plan put the property schedule on "Cover Details", the calculation page. The
+// match is by id, so another page with such a title stays in the list. A page with a blank title is left out.
+export function planPageTitles(set: QuestionSet): string[] {
+  return set.questionPages.flatMap(({ questionPageId, pageTitle }) =>
+    pageTitle === null || isBlank(pageTitle) || (questionPageId !== null && RESERVED_PAGE_IDS.includes(questionPageId)) ? [] : [pageTitle],
+  );
+}
 
 const text = { type: "string", minLength: 1 } as const;
 

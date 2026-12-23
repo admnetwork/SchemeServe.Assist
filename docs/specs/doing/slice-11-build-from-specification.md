@@ -205,7 +205,7 @@ These are the measures of E4, so the UI and the evaluation use one compare.
 Phase 5 carries over the slicing that worked in the experiment, not its code.
 
 1. **Read.** The browser turns the specification into text. A DOCX goes to the slice 5 convert route. A PDF goes to the slice 5 pdf.js reader. Code splits the text into sections by heading.
-2. **Plan call.** The model sees the section titles and the blank set's page titles only. It returns pages, with the sections that each page reads. Code checks that every section has a page or a reason. The person accepts the plan with `Confirm`.
+2. **Plan call.** The model sees the section titles and the blank set's page titles only. It does not see the titles of Core's own pages, `PageCalculation` and `PageUnderwriting`, because no built question can go on them. It returns pages, with the sections that each page reads. Code checks that every section has a page or a reason. The person accepts the plan with `Confirm`.
 3. **Page call.** One call for each page. The model sees the name index of the set so far, the page in the plan, and that page's sections. It returns slice 2 operations. Code applies them, runs the checks, and records the coverage.
 4. **Retry.** A page that fails, times out, or gives an operation that does not apply shows as failed. The person runs it again. The other pages keep their result.
 

@@ -610,6 +610,8 @@ export type ChangeProblem =
   | { kind: "page-id-exists"; page: string }
   | { kind: "page-id-has-whitespace"; page: string }
   | { kind: "page-id-reserved"; page: string }
+  // A question or a table of a specification build is on one of Core's own pages. See corePageProblems.
+  | { kind: "core-page-question"; page: string; formName: string }
   | { kind: "after-page-not-found"; after: string }
   | { kind: "page-after-post-quote"; page: string; after: string }
   // risk-group.set-insurer. riskGroup is the risk group name of the change. insurerName is its insurer name. See
@@ -881,6 +883,13 @@ function checkAddTable(change: AddTable, set: QuestionSet, nameIndex: NameIndex)
 // - PageUnderwriting: Core computes IsUnwritingPage from it (QuestionPage.cs:43). Core's new set gives it to the
 //   Endorsements page (QSA/Models/QuestionSets/QuestionSetInput.cs:72-77).
 export const RESERVED_PAGE_IDS: readonly string[] = [CALCULATION_PAGE_ID, "PageUnderwriting"];
+
+// The problem of a new question or a new table on one of Core's own pages. Only a specification build uses this check
+// (src/domain/build/spec-build.ts), because the model puts a question there by the title of the page. The chat permits
+// such a place, because a person can ask for it.
+export function corePageProblems({ page, question }: AddQuestion | AddTable): ChangeProblem[] {
+  return RESERVED_PAGE_IDS.includes(page) ? [{ kind: "core-page-question", page, formName: question.formName }] : [];
+}
 
 // The problems of a new page. Source: ../SchemeServe.Core at 247c7db46. SER is
 // QSA/BLL/QuestionSetSerializerService.cs.

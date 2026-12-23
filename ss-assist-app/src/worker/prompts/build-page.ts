@@ -2,7 +2,7 @@
 // the one source of the fixed part, the user message, and the model request, so that the E4 runner can send the same
 // request. Spec: docs/specs/doing/slice-11-build-from-specification.md, "The model build", step 3.
 //
-// The model sees the name index of the set so far (page ids and titles, and form names), the title of one page of the
+// The model sees the name index of the set so far (page ids and titles without Core's own pages, and form names), the title of one page of the
 // plan, and the text of that page's sections only. It never sees the text of a question, an option, or another
 // section.
 //
@@ -17,6 +17,7 @@
 //    sections of the page as id, title, and text, in plan order.
 
 import { PAGE_REPLY_SCHEMA, pageReplySchema, type IndexPage, type SpecNameIndex } from "../../domain/build/spec-build";
+import { RESERVED_NAMES } from "../../domain/question-set/reserved-names";
 import type { ChatMessage, ModelRequest } from "../model";
 import { MAX_PAGE_TITLE_CHARS, MAX_PLAN_SECTIONS, MAX_SECTION_TITLE_CHARS } from "./build-plan";
 
@@ -40,6 +41,18 @@ export type PageSection = { id: string; title: string; text: string };
 
 export type BuildPageInput = { pageTitle: string; sections: PageSection[]; index: SpecNameIndex };
 
+// The reserved form names that the prompt lists. The source is the list of the name-reserved check. The prompt leaves out
+// each name that breaks the rule for a form name in the prompt (letters and digits only, a letter first), such as
+// "Agent.Name" or "Excess_1_Fire". So the list is complete for each name that follows the rule. A name of the shape
+// "<table>_<column>" is refused only as the joined name of a column.
+const reservedNames = (shape: RegExp): string =>
+  [...new Set(RESERVED_NAMES)]
+    .filter((name) => shape.test(name))
+    .map((name) => JSON.stringify(name))
+    .join(", ");
+const RESERVED_SINGLE = reservedNames(/^[a-z][a-z0-9]*$/i);
+const RESERVED_JOINED = reservedNames(/^[a-z][a-z0-9]*_[a-z][a-z0-9]*$/i);
+
 const TASK = [
   "You build one page of an insurance question set in SchemeServe Assist from a specification.",
   "A question set has pages. Each page holds questions. A plan gave this page and the sections of the specification that it reads. Other calls build the other pages.",
@@ -55,20 +68,22 @@ const RULES = [
   '3. Put each section of the page in one place: give it at least one change or one column of a table, or put it in "notBuilt" with a reason. Never do both.',
   '4. Put a section in "notBuilt" only when it asks no question of the person, or when it asks for something that the ops cannot build, such as a rule, a trigger, or a risk group. The reason says this in one short sentence.',
   '5. When the set so far has a page with the title of the page to build, add the questions to that page. Otherwise, give "add-page" first, with "pageTitle" set to the title of the page to build.',
-  '6. A new page id ("questionPageId") starts with "Page", is PascalCase, has no white space, and must not equal a page id that exists. Never use PageCalculation or PageUnderwriting. "stubTitle" is a short title. Use the title when you have no shorter one.',
-  '7. "after" of "add-page" is the id of the page before the new page. Put a new page after the last page of the set so far with "postQuote": false, and before every page with "postQuote": true.',
+  '6. A new page id ("questionPageId") starts with "Page", is PascalCase, has no white space, and must not equal a page id that exists. Never use PageCalculation or PageUnderwriting, and never add a question or a table to them. They are pages of SchemeServe, and the list of pages leaves them out. The page to build can have the same title as one of them. It is then a new page. "stubTitle" is a short title. Use the title when you have no shorter one.',
+  '7. "after" of "add-page" is the id of the page before the new page. Put a new page after the last page of the set so far with "postQuote": false, and before every page with "postQuote": true. Use null when the list has no page with "postQuote": false.',
   '8. "add-question" adds one question. "page" is the id of a page. "after" is the formName of the question before the new question on that page, or null for the start of the page. Give the questions in the order of the section.',
   '9. "add-table" adds one question that has rows, together with all its columns. Use it when the specification asks for a table, or asks the same questions again for each item, such as each property. "page" and "after" are as in "add-question". Use "MultiPage" when each row has many questions, because each row then has its own page. Use "TableControl" for a table with a few short columns.',
   '10. "columns" of "add-table" has one column for each question of a row, in the order of the specification. A column has the fields of a question. Its "sectionId" is the id of the section that asks for the column, which can differ from the section of the table. Give each column its own form name in the table. SchemeServe joins the two names as "<form name of the table>_<form name of the column>".',
   '11. "keyColumn" is the formName of the column that the specification names as the one that identifies a row, or null when it names none. "linkText" is the text of the link that adds a row, or null when the specification gives none. "rowLimit" is the largest number of rows, or null when the specification gives none. A TableControl has at most 200 rows. Never guess one of these values: code suggests each value that is null.',
   '12. A table cannot hold a table. When the specification asks for a table inside a row, give one TextArea column for its details, and name each part that the specification asks for in the text of that column. A TableControl cannot have a Radio column. Use "YesNoDropDown" for a Yes or No answer and "DropDown" for another choice.',
   "13. A new form name is PascalCase: letters and digits only, it starts with a capital letter, and it has no white space. It must not equal a form name of the set so far or of an earlier change. Two names that differ only in case are equal.",
-  "14. Use the words of the specification for the text of a question or a column. Choose the control type that fits the answer that the specification asks for.",
-  "15. Give options only for a Radio or DropDown question or column, with the answers that the specification lists. Give an empty list of options for any other control type. A Radio or DropDown column must have options, so use Text when the specification lists no answers. Each option has its own key and its own value.",
-  '16. "add-option" adds one option to a Radio or DropDown question. Use it only for a question that the set so far has.',
-  '17. A new question or column is not required: set "required" to false, unless the specification says that it must be answered.',
-  "18. For a new page, a new question, and a new column, set each quote-type flag to true, unless the specification limits it to some quote types. showOnFirstPremiumQuote is for a new business quote. showOnMtaQuote is for a mid-term adjustment. showOnRenewalQuote is for a renewal.",
-  "19. Reply with the JSON object only. Do not add text before or after it.",
+  `14. SchemeServe keeps these names for its own use, so a new question or a new table must not have one of them: ${RESERVED_SINGLE}. The joined name of a column must not be one of these: ${RESERVED_JOINED}. Upper case and lower case do not matter. A column can have a name of the first list, because only its joined name counts.`,
+  '15. When the natural form name of a question is a reserved name, keep the question, its text, and the control type that fits. Give it another form name: add a word that says what the question is about. For example, use SurveyNotes when Notes is reserved. The same applies to a question about the client. A control type that starts with "Client." saves the answer on the client for any form name. When a control type has parts, such as an address or a contact name, SchemeServe makes the name of each part from the form name of the question. So do not add a question for a part.',
+  "16. Use the words of the specification for the text of a question or a column. Choose the control type that fits the answer that the specification asks for.",
+  "17. Give options only for a Radio or DropDown question or column, with the answers that the specification lists. Give an empty list of options for any other control type. A Radio or DropDown column must have options, so use Text when the specification lists no answers. Each option has its own key and its own value.",
+  '18. "add-option" adds one option to a Radio or DropDown question. Use it only for a question that the set so far has.',
+  '19. A new question or column is not required: set "required" to false, unless the specification says that it must be answered.',
+  "20. For a new page, a new question, and a new column, set each quote-type flag to true, unless the specification limits it to some quote types. showOnFirstPremiumQuote is for a new business quote. showOnMtaQuote is for a mid-term adjustment. showOnRenewalQuote is for a renewal.",
+  "21. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.

@@ -1,5 +1,5 @@
 import { applyChange, type ApplyProblem } from "../change/apply";
-import { caseOnlyProblems, parseOneChange, type AddOption, type AddPage, type AddQuestion, type AddTable } from "../change/one-change";
+import { RESERVED_PAGE_IDS, caseOnlyProblems, corePageProblems, parseOneChange, type AddOption, type AddPage, type AddQuestion, type AddTable } from "../change/one-change";
 import { ONE_CHANGE_SCHEMA, addTableVariants } from "../change/one-change-schema";
 import { ALL_CHECKS, runChecks } from "../checks/run-checks";
 import type { Check, CheckResult } from "../checks/types";
@@ -47,8 +47,8 @@ export type PageReplyProblem =
   | { kind: "conflict"; sectionId: string }
   | { kind: "missing"; sectionId: string };
 
-// The name index that the model sees: the pages of the set so far, and its form names. It holds no question text, no
-// option, and no rule.
+// The name index that the model sees: the pages of the set so far without Core's own pages, and the form names of the
+// set. It holds no question text, no option, and no rule.
 export type IndexPage = { id: string; title: string; postQuote: boolean };
 export type SpecNameIndex = { pages: IndexPage[]; formNames: string[] };
 
@@ -265,12 +265,14 @@ export function checkPageSections(reply: PageReply, sectionIds: readonly string[
   return problems;
 }
 
-// The name index of the set so far. A page with no id or a blank id is left out, because no operation can name it. A page with no
-// title has an empty title. The form names are every name that Core checks at save: the question names, the column
+// The name index of the set so far. A page with no id or a blank id is left out, because no operation can name it. Core's
+// own pages (RESERVED_PAGE_IDS) are left out too, because no question can go on them. So when the plan has a page with the
+// title of one, such as "Cover Details", the model adds a new page. Core and the Mono editor both permit two pages with
+// one title (slice 11 Task 13). A page with no title has an empty title. The form names are every name that Core checks at save: the question names, the column
 // names, the names that Core generates, and the names of the calculation page that Core adds. Each name is once.
 export function specNameIndex(set: QuestionSet): SpecNameIndex {
   const pages = set.questionPages.flatMap((page) =>
-    page.questionPageId === null || isBlank(page.questionPageId) ? [] : [{ id: page.questionPageId, title: page.pageTitle ?? "", postQuote: page.isPostQuote }],
+    page.questionPageId === null || isBlank(page.questionPageId) || RESERVED_PAGE_IDS.includes(page.questionPageId) ? [] : [{ id: page.questionPageId, title: page.pageTitle ?? "", postQuote: page.isPostQuote }],
   );
   const index = buildNameIndex(set);
   const formNames = [...new Set([...index.entries, ...index.addedByCore].map((entry) => entry.name))];
@@ -356,7 +358,7 @@ export function failedPage(set: QuestionSet, sectionIds: readonly string[], fail
 
 // Apply the reply of one page to a copy of the set. sectionIds are the ids of the page's sections, in plan order. The
 // page fails, and the set stays as it was, when the reply has a section problem, when an operation does not apply, when
-// the name of a question differs only in case from another name, or when a fail check finds a problem that the set did
+// a question or a table is on one of Core's own pages, when the name of a question differs only in case from another name, or when a fail check finds a problem that the set did
 // not have before the page. A warn check never fails a page. It never changes the input. The browser uses recordPage, which calls this function on the set of the build.
 export function buildPage(set: QuestionSet, sectionIds: readonly string[], reply: PageReply, options: BuildPageOptions = {}): PageResult {
   const problems = checkPageSections(reply, sectionIds);
@@ -367,8 +369,10 @@ export function buildPage(set: QuestionSet, sectionIds: readonly string[], reply
     // checkOneChange compares the names of a table with no case. A question gets the same check here, so that the order of
     // the two does not matter.
     const caseOnly = change.op === "add-question" ? caseOnlyProblems(change.question, buildNameIndex(current)) : [];
+    const corePage = change.op === "add-question" || change.op === "add-table" ? corePageProblems(change) : [];
     const applied = applyChange(current, change);
-    if (!applied.ok || caseOnly.length > 0) return failedPage(set, sectionIds, { kind: "not-applied", index, problems: [...(applied.ok ? [] : applied.problems), ...caseOnly] });
+    const problems = [...(applied.ok ? [] : applied.problems), ...caseOnly, ...corePage];
+    if (!applied.ok || problems.length > 0) return failedPage(set, sectionIds, { kind: "not-applied", index, problems });
     current = applied.set;
   }
   const checks = checksOf(current, options);

@@ -12,7 +12,7 @@ import {
   type PageOutcome,
   type SpecBuild,
 } from "../../src/domain/build/spec-build";
-import { checkPlanCoverage, parsePlan, planSchema, type PlanPage, type PlanProblem, type SpecPlan } from "../../src/domain/build/spec-plan";
+import { checkPlanCoverage, parsePlan, planPageTitles, planSchema, type PlanPage, type PlanProblem, type SpecPlan } from "../../src/domain/build/spec-plan";
 import { specSections, type SpecSection } from "../../src/domain/build/spec-sections";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import type { QuestionSet } from "../../src/domain/question-set/types";
@@ -46,7 +46,7 @@ function planSections(input: E4Input) {
 }
 
 export function planBody(input: E4Input): BuildPlanInput {
-  return { sections: planSections(input), pageTitles: input.base.questionPages.flatMap(({ pageTitle }) => (pageTitle === null || pageTitle.trim() === "" ? [] : [pageTitle])) };
+  return { sections: planSections(input), pageTitles: planPageTitles(input.base) };
 }
 
 // The plan of the last plan line, or why there is no plan that a page call can use: the error kind of the call,

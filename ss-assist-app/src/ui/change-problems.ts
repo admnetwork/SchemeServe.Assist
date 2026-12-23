@@ -86,6 +86,8 @@ export function problemText(problem: ApplyProblem): string {
       return `The page id ${shown(problem.page)} has white space. Assist does not add a page id with white space.`;
     case "page-id-reserved":
       return `SchemeServe keeps the page id ${shown(problem.page)} for its own page. Assist does not add it.`;
+    case "core-page-question":
+      return `Assist cannot build the question ${shown(problem.formName)} on the page ${shown(problem.page)}, because SchemeServe keeps that page for its own use.`;
     case "after-page-not-found":
       return `The question set has no page with the id ${shown(problem.after)}.`;
     case "page-after-post-quote":
