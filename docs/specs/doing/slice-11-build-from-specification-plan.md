@@ -687,7 +687,7 @@ Assist added this task on 2026-12-23, after the second E4 run. One wrong positio
 **Verification:**
 - [ ] The results file and Nic's gate number.
 
-**State on 2026-12-23:** three runs are done, and Nic must set the measure and the number. Run 3 gave 7 by form name, 37 found, and 43 by text on any page. The specification asks for about 61 of the 76 items.
+**State on 2026-12-23:** four runs are done, and Nic must set the measure and the number. Runs 3 and 4 each gave 7 by form name and 43 by text on any page. "Found" was 37 and then 7, because it depends on the page titles of the plan. The specification asks for about 61 of the 76 items.
 
 **Note from the Task 21 review:** E4 has 20 triggers and 8 risk groups. Record how many E4 sections go to `notBuilt` for a trigger or a MultiPage column. Each operation that E4 needs is a task of its own.
 

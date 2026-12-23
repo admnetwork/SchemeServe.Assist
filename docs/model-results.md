@@ -33,6 +33,7 @@ timestamp: 2026-12-02T00:00:00Z
 - [E4 run 1, a question set from a specification: 2026-12-23](#e4-run-1-a-question-set-from-a-specification-2026-12-23)
 - [E4 run 2, after Task 27: 2026-12-23](#e4-run-2-after-task-27-2026-12-23)
 - [E4 run 3, one call for each section: 2026-12-23](#e4-run-3-one-call-for-each-section-2026-12-23)
+- [E4 run 4, the prompt of main: 2026-12-23](#e4-run-4-the-prompt-of-main-2026-12-23)
 - [Choices](#choices)
 
 ## How to read this page
@@ -858,7 +859,7 @@ This run does not pass the gate. The plan put 6 sections on 2 pages.
 
 ## E4 run 3, one call for each section: 2026-12-23
 
-The model and the specification are the same as in run 1. The method is new: one page call for each section (Task 28). The prompt hash is `4f19acc9a657b3ed040f2fc1728894e8fb2f60df1357b587adbb1269a728825a`. The raw results are in `inputs/eval-runs/e4-2026-12-23-run3/`. The review of Task 28 changed two rules of the prompt after this run. So the prompt of `main` has a different hash, and no run has used it.
+The model and the specification are the same as in run 1. The method is new: one page call for each section (Task 28). The prompt hash is `4f19acc9a657b3ed040f2fc1728894e8fb2f60df1357b587adbb1269a728825a`. The raw results are in `inputs/eval-runs/e4-2026-12-23-run3/`. The review of Task 28 changed two rules of the prompt after this run. So the prompt of `main` has a different hash. Run 4 uses it.
 
 | Measure | Run 1 | Run 2 | Run 3 |
 |---|---|---|---|
@@ -886,7 +887,38 @@ This run does not pass the gate as written, because the gate counts by form name
 - The model gives its own form names, such as `Properties.BuildingsSumInsured` for `MP.BuildingsSI`. The specification gives no form names. So a question that agrees with the specification can still fail the match by form name.
 - Of the 37 questions found, 14 have another type. In 12 of the 14, the model used a YesNo and the expected set has a Radio.
 - Each section says what it did not build: referral and decline rules, conditions, and calculations.
-- The plan put one section on each page. So no real call used a second section of a page, or added a column to an earlier table. Only offline tests cover those.
+- The plan put one section on each page. So no real call used a second section of a page, or added a column to an earlier table. Run 4 has pages with more than one section.
+
+## E4 run 4, the prompt of main: 2026-12-23
+
+The model, the method, and the specification are the same as in run 3. The prompt has the two rules that the review changed. Its hash is `5dc015c94c12112f62520e203fefb0b39043705b99b258a45b4ca78b4d01e546`. The raw results are in `inputs/eval-runs/e4-2026-12-23-run4/`.
+
+| Measure | Run 1 | Run 2 | Run 3 | Run 4 |
+|---|---|---|---|---|
+| Found | 2 / 76 | 7 / 76 | 37 / 76 | 7 / 76 |
+| By form name | 2 / 76 | 7 / 76 | 7 / 76 | 7 / 76 |
+| Same type | 1 / 76 | 7 / 76 | 23 / 76 | 7 / 76 |
+| Exact | 0 / 76 | 3 / 76 | 3 / 76 | 3 / 76 |
+| Risk groups | 1 / 8 | 1 / 8 | 1 / 8 | 1 / 8 |
+| Triggers | 0 / 20 | 0 / 20 | 0 / 20 | 0 / 20 |
+| Found by text on any page | 41 / 76 | 13 / 76 | 43 / 76 | 43 / 76 |
+
+This run does not pass the gate as written.
+
+| Call | Page | Result | Duration | Tokens in | Tokens out |
+|---|---|---|---|---|---|
+| Plan | | Usable | 115 s | 1,292 | 16,211 |
+| Proposer and Broker Details | Client Details | Built | 186 s | 4,481 | 26,116 |
+| Policy Details | Client Details | Built | 97 s | 4,521 | 11,924 |
+| Property Schedule | General Questions | Built | 96 s | 5,210 | 13,463 |
+| Cover Selection | General Questions | Built | 82 s | 4,713 | 9,822 |
+| Claims History | General Questions | Built | 59 s | 4,678 | 7,591 |
+| Assumptions and Declarations | General Questions | Built | 81 s | 4,778 | 8,849 |
+
+- The plan put the 6 sections on 2 pages, as in run 2. All of them built. So real calls now cover a second section of a page.
+- Cover Selection added the accidental damage cover as a column of the property table, which an earlier section made. This is the first real use of `add-columns`.
+- "Found" needs a page with the title of the expected page. The titles of the plan change between runs, so this measure went from 37 to 7. The measure by text on any page gave 43 in both runs.
+- The longest call took 186 s, against 117 s in run 3. The limit is about 235 s, so a long section can still pass it.
 
 ## Choices
 
