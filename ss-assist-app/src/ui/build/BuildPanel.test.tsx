@@ -150,7 +150,7 @@ describe("ActurisReadView", () => {
     expect(failed.getByText(/Premises/)).toBeTruthy();
     expect(screen.getAllByText(BUILD_TEXT.notOnCover).length).toBe(3);
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toContain('The places do not hold the 2 rows of the sheet "Risk capture".');
+    expect(alert.textContent).toContain('Assist has a fault: the sheet "Risk capture" has 2 rows, but Assist counted 1.');
     expect(screen.queryByText(BUILD_TEXT.complete)).toBeNull();
   });
 });

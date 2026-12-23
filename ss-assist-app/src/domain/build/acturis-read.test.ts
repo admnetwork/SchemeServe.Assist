@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readActurisWorkbook, type ActurisSource } from "./acturis-read";
-import { ANSWER_TYPES, rowAccount, unitId, type QuestionUnit } from "./units";
+import { ANSWER_TYPES, placeOf, rowAccount, unitId, type QuestionUnit } from "./units";
 import type { Sheet, SheetRow, Workbook } from "./xlsx";
 
 // Synthetic workbooks in the layout of an Acturis data-capture workbook. The text is invented.
@@ -658,5 +658,27 @@ describe("rowAccount", () => {
     expect(account.problems.length).toBeGreaterThan(0);
     const short: ActurisSource = { ...source, units: [] };
     expect(rowAccount(short).complete).toBe(false);
+  });
+});
+
+describe("the problems of the row account", () => {
+  const source = read(workbook([["1", "1", "Proposer", "Name", "Text"]]));
+
+  it("have the right form for one row and for more rows", () => {
+    expect(rowAccount({ ...source, blank: [{ sheet: "risk-capture", row: 2 }], counts: { ...source.counts, questionRows: 2 } }).problems).toEqual([
+      'Assist has a fault: it counted 1 row of the sheet "Risk capture" more than one time.',
+    ]);
+    expect(rowAccount({ ...source, units: [], counts: { questionRows: 1, answerRows: 2 } }).problems).toEqual([
+      'Assist has a fault: the sheet "Risk capture" has 1 row, but Assist counted 0.',
+      'Assist has a fault: the sheet "Risk capture with answers" has 2 rows, but Assist counted 0.',
+    ]);
+  });
+});
+
+describe("placeOf", () => {
+  it("gives the sheet and the row of an id", () => {
+    expect(placeOf(unitId("with-answers", 12))).toEqual({ sheet: "with-answers", row: 12 });
+    expect(placeOf("risk-capture:4/trigger:2")).toEqual({ sheet: "risk-capture", row: 4 });
+    expect(placeOf("x9")).toBeUndefined();
   });
 });

@@ -57,7 +57,7 @@ describe("coverageOf", () => {
     ]);
     expect(coverage.units).toEqual([{ unitId: "u1", state: "built" }]);
     expect(coverage.total).toBe(1);
-    expect(coverage.errors).toEqual([COVERAGE_TEXT.twice("u1"), COVERAGE_TEXT.unknownUnit("x9")]);
+    expect(coverage.errors).toEqual([{ kind: "twice", unitId: "u1" }, { kind: "unknown-unit", unitId: "x9" }]);
     expect(coverage.blocked).toBe(true);
   });
 
@@ -69,7 +69,7 @@ describe("coverageOf", () => {
   it("reports a unit id that the source has more than one time, and blocks", () => {
     const coverage = coverageOf(["u1", "u1", "u1", "u2"], [{ unitId: "u1", state: "built" }, { unitId: "u2", state: "built" }]);
     expect(coverage.total).toBe(4);
-    expect(coverage.errors).toEqual([COVERAGE_TEXT.repeatedId("u1")]);
+    expect(coverage.errors).toEqual([{ kind: "repeated-unit", unitId: "u1" }]);
     expect(coverage.blocked).toBe(true);
   });
 });
@@ -89,24 +89,24 @@ describe("a merged unit", () => {
   });
 
   it("fails when it names no unit, itself, or a unit that the source does not have", () => {
-    expect(states(merged("a"), merged("b", "b"), merged("c", "x9"))).toEqual([COVERAGE_TEXT.mergedNowhere, COVERAGE_TEXT.mergedIntoItself, COVERAGE_TEXT.mergedIntoUnknown("x9")]);
+    expect(states(merged("a"), merged("b", "b"), merged("c", "x9"))).toEqual([COVERAGE_TEXT.mergedNowhere, COVERAGE_TEXT.mergedIntoItself, COVERAGE_TEXT.mergedIntoUnknown]);
   });
 
   it("fails when the unit that it names is failed, not built, or has no record", () => {
     const records: UnitRecord[] = [merged("a", "f"), { unitId: "f", state: "failed", reason: "Bad." }, merged("b", "n"), { unitId: "n", state: "not-built", reason: "Left out." }, merged("c", "none")];
     const coverage = coverageOf([...records.map((record) => record.unitId), "none"], records);
     expect(coverage.units.map((unit) => unit.state)).toEqual(["failed", "failed", "failed", "not-built", "failed", "failed"]);
-    expect([0, 2, 4].map((index) => coverage.units[index].reason)).toEqual(["f", "n", "none"].map(COVERAGE_TEXT.mergedNotHeld));
+    expect([0, 2, 4].map((index) => coverage.units[index].reason)).toEqual(Array(3).fill(COVERAGE_TEXT.mergedNotHeld));
     expect(coverage.counts).toEqual({ built: 0, merged: 0, "not-built": 1, failed: 5 });
     expect(coverage.blocked).toBe(true);
   });
 
   it("fails each unit of a chain that ends at a failed unit", () => {
-    expect(states(merged("a", "b"), merged("b", "c"), { unitId: "c", state: "failed", reason: "Bad." })).toEqual([COVERAGE_TEXT.mergedNotHeld("b"), COVERAGE_TEXT.mergedNotHeld("c"), "Bad."]);
+    expect(states(merged("a", "b"), merged("b", "c"), { unitId: "c", state: "failed", reason: "Bad." })).toEqual([COVERAGE_TEXT.mergedNotHeld, COVERAGE_TEXT.mergedNotHeld, "Bad."]);
   });
 
   it("fails each unit of a loop, and each unit that leads to the loop", () => {
-    expect(states(merged("a", "b"), merged("b", "c"), merged("c", "b"))).toEqual([COVERAGE_TEXT.mergedNotHeld("b"), COVERAGE_TEXT.mergedNotHeld("c"), COVERAGE_TEXT.mergedNotHeld("b")]);
+    expect(states(merged("a", "b"), merged("b", "c"), merged("c", "b"))).toEqual([COVERAGE_TEXT.mergedNotHeld, COVERAGE_TEXT.mergedNotHeld, COVERAGE_TEXT.mergedNotHeld]);
   });
 });
 
