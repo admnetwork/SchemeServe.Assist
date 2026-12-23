@@ -187,6 +187,53 @@ describe("runCommand, the eval:e4 command offline", () => {
     expect(second.summary().score.questions.found).toBe(3);
   });
 
+  it("writes an incomplete report with the reason when platform errors stop the run", async () => {
+    const timeOut: FakeAiStep = { error: platformError(504) };
+    const plan = {
+      pages: [PROPOSER, POLICY, REFERRAL].map((sectionId, index) => ({ title: `Page ${index}`, sectionIds: [sectionId] })),
+      notUsed: PLAN.notUsed,
+    };
+    const { run, summary, progress } = harness([step(plan), timeOut, timeOut, timeOut]);
+    await expect(run()).rejects.toThrow("The run stops after 3 errors in a row of kind unavailable.");
+    const report = summary();
+    expect(report.complete).toBe(false);
+    expect(report.stopped).toContain("The run stops after 3 errors in a row of kind unavailable.");
+    expect(report.failedPages.map(({ id }) => id)).toEqual(["page-1", "page-2", "page-3"]);
+    expect(report.calls).toHaveLength(4);
+    expect(progress.at(-1)).toBe("e4: wrote an incomplete /out/e4-summary.json");
+  });
+
+  it("gives no reason for a stop in the report of a run that reached its end", async () => {
+    const { run, summary } = harness([step(PLAN), step(PAGE_1), step(PAGE_2)]);
+    await run();
+    expect(summary().stopped).toBeNull();
+  });
+
+  it("does not replace the report when the file holds lines of other inputs", async () => {
+    const files = new Map([["/out/e4.jsonl", `${JSON.stringify({ caseId: "plan", promptHash: "other" })}\n`], ["/out/e4-summary.json", "kept"]]);
+    await expect(harness([], files).run()).rejects.toThrow("another prompt hash");
+    expect(files.get("/out/e4-summary.json")).toBe("kept");
+  });
+
+  it.each([
+    ["is too long", "A".repeat(201)],
+    ["has a line end in it", "Client\nDetails"],
+  ])("records one failed page when the title of the page %s, and builds the other pages", async (_name, title) => {
+    const plan = { ...PLAN, pages: [{ ...PLAN.pages[0]!, title }, PLAN.pages[1]!] };
+    const first = harness([step(plan), step(PAGE_2)]);
+    await first.run();
+    expect(first.ai.calls).toHaveLength(2);
+    const report = first.summary();
+    expect(report.complete).toBe(true);
+    expect(report.failedPages).toEqual([{ id: "page-1", title, sectionIds: [PROPOSER], failure: { kind: "call-failed", error: "bad_request" } }]);
+    expect(report.calls[1]).toMatchObject({ id: "page-1", refusal: "pageTitle must be text of no more than 200 characters.", durationMs: null });
+    expect(report.score.questions.found).toBe(1);
+    // The same body gets the same refusal, so a second run makes no call.
+    const second = harness([], first.files);
+    await second.run();
+    expect(second.lines()).toHaveLength(3);
+  });
+
   it("makes no page call when the plan leaves out a section, and reports the problem", async () => {
     const plan = { ...PLAN, notUsed: PLAN.notUsed.slice(1) };
     const { ai, run, summary, progress } = harness([step(plan)]);

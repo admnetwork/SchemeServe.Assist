@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parsePageReply, recordPage, startBuild, type SpecBuild } from "../../src/domain/build/spec-build";
 import { isMultiRow } from "../../src/domain/question-set/control-types";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import baseJson from "./base-set.json";
@@ -83,10 +84,45 @@ describe("scoreSet", () => {
 });
 
 describe("the reach of the page call", () => {
-  it("can score 35 of 76 at most, because a build cannot add a MultiPage, a TableControl, or a column", () => {
-    const built = expectedSet();
-    for (const page of built.questionPages) page.questions = page.questions.filter((question) => !isMultiRow(question.controlType));
-    expect(scoreSet(expectedSet(), built).questions.found).toBe(35);
+  // One page reply with the best answer for each item. A question of a type that the page call can add keeps its type. A
+  // MultiPage, a TableControl, and a column become a TextArea with the same form name.
+  function bestReply(types: (question: { controlType: string }) => string) {
+    const questions = expectedSet()
+      .questionPages.filter((page) => page.questionPageId !== "PageCalculation")
+      .flatMap((page) => page.questions)
+      .flatMap((question) => [question, ...(question.columns as typeof question[]).map((column) => ({ ...column, controlType: "TextArea" }))]);
+    const flags = { showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true };
+    return {
+      operations: [
+        { sectionId: "section-1", op: "add-page", page: { questionPageId: "PageBest", pageTitle: "Best", stubTitle: "Best", ...flags }, after: "Page2" },
+        ...questions.map((question, index) => {
+          const controlType = types(question);
+          const options = controlType === "Radio" || controlType === "DropDown" ? question.options : [];
+          const own = { formName: question.formName, controlType, text: question.text, required: question.required, options, ...flags };
+          return { sectionId: "section-1", op: "add-question", page: "PageBest", after: questions[index - 1]?.formName ?? null, question: own };
+        }),
+      ],
+      notBuilt: [],
+    };
+  }
+
+  function build(reply: unknown): SpecBuild {
+    const parsed = parsePageReply(reply);
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+    const base = parseQuestionSet(baseJson);
+    if (!base.ok) throw new Error("The base set does not parse.");
+    return recordPage(startBuild(base.set, 1), 0, ["section-1"], { reply: parsed.reply });
+  }
+
+  it("finds 37 of 76 at most by form name, and 35 with the same type", () => {
+    const best = build(bestReply(({ controlType }) => (isMultiRow(controlType) ? "TextArea" : controlType)));
+    expect(best.pages[0]).toMatchObject({ ok: true });
+    expect(scoreSet(expectedSet(), best.set).questions).toMatchObject({ of: 76, found: 37, byFormName: 37, sameType: 35 });
+  });
+
+  it.each(["MultiPage", "TableControl"])("cannot add a %s", (type) => {
+    const refused = build(bestReply(({ controlType }) => (isMultiRow(controlType) && controlType !== type ? "TextArea" : controlType)));
+    expect(refused.pages[0]).toMatchObject({ ok: false, failure: { kind: "not-applied" } });
   });
 });
 
