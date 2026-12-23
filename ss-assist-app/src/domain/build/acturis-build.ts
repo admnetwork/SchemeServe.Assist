@@ -23,7 +23,6 @@ import type { AnswerType, QuestionUnit } from "./units";
 export const CLIENT_DETAILS = "Client Details";
 
 export const BUILD_REASONS = {
-  nextTask: "next task",
   noQuestion: "the row has no question",
   repeatUnknown: "No row gives the repeat limit of a part above the question, so the question can be in a repeated part.",
   nestedRepeatUnknown: "No row gives the repeat limit of a nested part above the question, so the number of its columns is unknown.",

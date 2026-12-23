@@ -38,10 +38,17 @@ function fitsVarChar(text: string): boolean {
   return [...text].every((character) => /[\u0000-\u007f\u00a0-\u00ff]/.test(character) || WINDOWS_1252.includes(character));
 }
 
-// Why a lookup cannot hold the answers without a change, or undefined. The build never cuts an answer.
+// The check of an answer on a quote throws for an answer with this character, also when the lookup holds the answer
+// (DL/BLL/DataLookupService.cs:174-177).
+const REFUSED_CHARACTER = "]";
+
+// Why the answers cannot be a lookup without a change, or undefined. The build never cuts an answer.
+// An answer with "/" is not a fault here, but a quote refuses it. docs/acturis-conventions.md gives this limit under
+// power-list-lookup.
 export function lookupFault(answers: readonly string[]): string | undefined {
   if (answers.some((answer) => answer.length > LOOKUP_ANSWER_LIMIT)) return `An answer has more than ${LOOKUP_ANSWER_LIMIT} characters.`;
   if (!answers.every(fitsVarChar)) return "An answer has a character that a lookup of SchemeServe cannot hold.";
+  if (answers.some((answer) => answer.includes(REFUSED_CHARACTER))) return `An answer has the character "${REFUSED_CHARACTER}". SchemeServe refuses a quote with that answer on a lookup.`;
   return undefined;
 }
 

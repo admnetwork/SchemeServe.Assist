@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { acturisBundle } from "../../../test/acturis-bundle";
 import { FIXED_PAGE_IDS, REFERENCE_SOURCE, referencePage, referenceSet, rule, withFixedPage } from "../../../test/acturis-reference";
 import { ACTURIS_FIXTURES, loadActurisFixture, makeUnits, type UnitFields } from "../../../test/acturis-units";
 import { deepFreeze } from "../../../test/deep-freeze";
 import { column, question } from "../../../test/question-set-builder";
+import { checkBundle } from "../bundle/check";
 import { questionSetRecords } from "../bundle/question-set";
 import { ALL_CHECKS, runChecks } from "../checks/run-checks";
 import { buildNameIndex } from "../question-set/names";
@@ -197,6 +199,27 @@ describe("the names of the copied pages", () => {
   });
 });
 
+describe("a long list with the fixed pages", () => {
+  const KIND: UnitFields = { question: "Kind", type: "Power List", answers: ["Baker", "Butcher"] };
+  // A copied page with a drop-down on a lookup of the reference scheme. Its name is the name that the build gives KIND.
+  const reference = () => withFixedPage("Excess", (page) => ({ ...page, questions: [{ ...question("SYNTHProductKind", "FileLookup"), fileLookup: "12758" }] }));
+  const onLookup = (set: QuestionSet) => set.questionPages.flatMap((page) => page.questions).filter((item) => item.controlType === "FileLookup").map((item) => [item.formName, item.fileLookup]);
+
+  it("keeps the lookup and its answer rows, and numbers the built name that a copied page has", () => {
+    const { set, lookups, answers, records } = build([TRADE, KIND], reference());
+    expect(lookups.map((lookup) => [lookup.name, lookup.unitIds])).toEqual([["Synth Product - Kind", ["risk-capture:3"]]]);
+    expect(answers.map((answer) => answer.state)).toEqual(["built", "built"]);
+    expect(records.map((record) => record.state)).toEqual(["built", "built"]);
+    // The copied question keeps the lookup of the reference scheme.
+    expect(onLookup(set)).toEqual([["SynthProductKind2", String(lookups[0].sourceId)], ["SYNTHProductKind", "12758"]]);
+  });
+
+  it("does not point a page trigger at the drop-down on the lookup", () => {
+    const { set } = build([KIND, TRADE], reference());
+    expect(set.pageTriggers.flatMap((trigger) => trigger.rules.map((item) => item.testQuestionName))).toEqual(Array(6).fill("SynthProductTrade"));
+  });
+});
+
 describe("a built page with the title of a fixed page", () => {
   it("keeps both titles, and reports the pair", () => {
     const { set, fixedPages } = build([TRADE, { part: ["excess"], question: "Limit" }]);
@@ -346,6 +369,14 @@ describe.each(Object.values(ACTURIS_FIXTURES))("the build of %s with a synthetic
     expect(new Set(ids).size).toBe(ids.length);
     const names = buildNameIndex(set).entries.map((entry) => entry.name.toLowerCase());
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("makes a bundle with the lookups and the copied pages that passes the whole check", async () => {
+    const { files, records } = await acturisBundle(result);
+    expect((await checkBundle(files)).problems).toEqual([]);
+    const slots = records.filter(({ unit }) => unit.kind === "page").flatMap(({ sourceIds }) => sourceIds.filter((slot) => slot.idKind === "lookup"));
+    expect(new Set(slots.map((slot) => slot.sourceId))).toEqual(new Set(result.lookups.map((lookup) => lookup.sourceId)));
+    expect(result.lookups).toHaveLength(3);
   });
 
   it("holds no trigger from FOLLOWS", () => {
