@@ -196,14 +196,16 @@ function codePoint(value: number): string {
 // The text of HTML or XML with no tags and with the entities decoded. A paragraph end and a line break give a line
 // break. The token match can still join a token across two paragraphs. That gives only a wrong extra match, which blocks.
 export function plainText(markup: string): string {
-  return markup
-    .replace(/<\/(?:w:)?p>|<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (all: string, name: string) => {
-      if (name.startsWith("#x") || name.startsWith("#X")) return codePoint(Number.parseInt(name.slice(2), 16));
-      if (name.startsWith("#")) return codePoint(Number.parseInt(name.slice(1), 10));
-      return ENTITIES[name.toLowerCase()] ?? all;
-    });
+  return decodeEntities(markup.replace(/<\/(?:w:)?p>|<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, ""));
+}
+
+// The text with its entities decoded one time. The tags stay.
+export function decodeEntities(text: string): string {
+  return text.replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (all: string, name: string) => {
+    if (name.startsWith("#x") || name.startsWith("#X")) return codePoint(Number.parseInt(name.slice(2), 16));
+    if (name.startsWith("#")) return codePoint(Number.parseInt(name.slice(1), 10));
+    return ENTITIES[name.toLowerCase()] ?? all;
+  });
 }
 
 // The tokens of a text: the text as it is, then the text with no tags. The match ignores case.

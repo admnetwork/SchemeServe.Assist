@@ -1,5 +1,5 @@
 import { mapSetReferences, type SetReference, type SetReferencePlace } from "../change/remove-effects";
-import { textTokenPositions } from "../change/system-id-references";
+import { decodeEntities, textTokenPositions } from "../change/system-id-references";
 import type { SourceId } from "../bundle/types";
 import { buildNameIndex } from "../question-set/names";
 import type { PageTrigger, Question, QuestionPage, QuestionSet, Rule } from "../question-set/types";
@@ -123,6 +123,7 @@ export function selectFixedPages(reference: QuestionSet): FixedPages {
 // A name can still clash: see clashingUnits. The unit of such a name is then failed, and a failed unit blocks the import.
 export function addFixedPages(built: ActurisBuild, fixed: FixedPages, source: ReferenceSource): FixedPagesBuild {
   const problems = [...fixed.problems];
+  // The build changes the test question of each trigger, so it needs a copy. The caller can use fixed again.
   const copied = structuredClone(fixed.base);
   const target = triggerQuestion(built);
   if (target === undefined && copied.pageTriggers.length > 0) {
@@ -176,13 +177,14 @@ function pointAt(rule: Rule, target: string): { from: string; to: string } {
 // The test value of the underwriters for a page that never shows. The reference scheme has it with and without a space.
 const NEVER_SHOW = /^\s*never\s?show\s*$/i;
 
-// True when the page is off for each quote type, or when each of its triggers never shows it. Each trigger sets the page
-// (SchemeServe.QuoteApi/BLL/InternalValidationServiceDataProcessor.cs:318-323), so one trigger that can hold is enough to
-// show it. One rule that does not match stops a trigger.
+// True when the page is off for each quote type, or when one of its triggers never shows it. IVS is
+// SchemeServe.QuoteApi/BLL/InternalValidationServiceDataProcessor.cs. Core evaluates the triggers of a page in turn
+// (IVS:308-311). When one of them hides the page, each later trigger gives "not visible" and reads no rule (IVS:329-335).
+// So the order of the triggers has no effect. A Show trigger hides the page when one of its rules does not match (IVS:361-376).
 function staysHidden(page: QuestionPage, triggers: readonly PageTrigger[]): boolean {
   if (!page.showOnFirstPremiumQuote && !page.showOnMtaQuote && !page.showOnRenewalQuote) return true;
   const never = (rule: Rule) => rule.testType === "EQUAL" && rule.testValueType === "String" && NEVER_SHOW.test(rule.testValue ?? "");
-  return triggers.length > 0 && triggers.every((trigger) => trigger.action === "Show" && trigger.rules.some(never));
+  return triggers.some((trigger) => trigger.action === "Show" && trigger.rules.some(never));
 }
 
 // The answers that Core makes for each multi-row question (SchemeServe.QuoteApi/Models/SchemeServeObjects/TableChild.cs:10-11).
@@ -227,27 +229,46 @@ function builtUnits(built: ActurisBuild, pageId: string): string[] {
 // - A risk group is not in the list, because the build copies them all. A risk group names no question.
 // - Core uses a default as it is (SchemeServe.QuoteApi/DAL/ValidationData.cs:243-294). So a default names a question only
 //   in a token "[<name>]". A text with a token counts when the token names a question that the build does not copy.
+//
+// Limit of the tokens: the Core source does not resolve a token in a text of a question set, so it does not show how the
+// quote screens read one. Core decodes the entities of a question text, a column text, and their info texts on each read
+// (SER:641, :672, :784, :786, where SER is SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs). So a token
+// that entities write there becomes a plain token, and the list has it. Core removes no tag, so a token that HTML splits,
+// such as "[<b>Name</b>]", is not in the list.
 function danglingReferences(base: QuestionSet, reference: QuestionSet): DanglingReference[] {
   const own = namesOf(base);
+  const ownColumns = columnNames(base.questionPages);
   const source = namesOf(reference);
+  const sourceColumns = columnNames(reference.questionPages);
   const missing = reference.questionPages.flatMap((page) => page.questions.flatMap((question) => (question.formName === null || own.has(question.formName) ? [] : [question.formName])));
+  const missingNames = new NameSet(missing);
 
   return base.questionPages.flatMap((page) => {
     const found: DanglingReference[] = [];
     const on = { pageId: page.questionPageId ?? "", pageTitle: page.pageTitle ?? "" };
     const text = (value: unknown, question: string | null, path: string[]): void => {
       if (typeof value === "string") {
-        if (!value.includes("[")) return;
-        for (const token of textTokenPositions(reference, missing, value)) found.push({ ...on, place: "text", name: token.text, question, field: path.join("."), inReference: true });
+        const read = DECODED_FIELDS.has(path[path.length - 1]) ? decodeEntities(value) : value;
+        if (!read.includes("[")) return;
+        for (const token of textTokenPositions(reference, missing, read)) found.push({ ...on, place: "text", name: token.text, question, field: path.join("."), inReference: true });
       } else if (typeof value === "object" && value !== null) {
         for (const [key, item] of Object.entries(value)) text(item, question, [...path, key]);
       }
     };
+    // A column can have the own form name of a question that the build does not copy. So the own form name of a column
+    // counts only in these places:
+    // - The target of a question trigger and the test of a validator, for a column of the same page. Core's read keeps such
+    //   a trigger or validator (SER:289-368).
+    // - The test of a question trigger, for a column of each copied page, when no question that is not copied has the name.
+    //   The quote changes the name to "<question>_<column>" (SchemeServe.QuoteApi/DAL/ValidationData.cs:792-804).
+    const pageColumns = columnNames([page]);
+    const isColumn = (place: SetReferencePlace, name: string) =>
+      ((place === "trigger-target" || place === "validator-test") && pageColumns.has(name)) || (place === "trigger-test" && ownColumns.has(name) && !missingNames.has(name));
     const pageTriggers = base.pageTriggers.filter((trigger) => trigger.pageName === page.questionPageId);
-    // mapSetReferences writes each name back, so it gets a copy.
-    mapSetReferences(structuredClone({ ...base, questionPages: [page], pageTriggers }), ({ place, name, questionIndex }: SetReference) => {
-      if (place !== "page-trigger-test" && place !== "cover-source-column" && !own.has(name)) {
-        found.push({ ...on, place, name, question: questionIndex === null ? null : (page.questions[questionIndex].formName ?? null), inReference: source.has(name) });
+    // mapSetReferences writes the same names back to base, which is a copy of the reference.
+    mapSetReferences({ ...base, questionPages: [page], pageTriggers }, ({ place, name, questionIndex }: SetReference) => {
+      if (place !== "page-trigger-test" && place !== "cover-source-column" && !own.has(name) && !isColumn(place, name)) {
+        found.push({ ...on, place, name, question: questionIndex === null ? null : (page.questions[questionIndex].formName ?? null), inReference: source.has(name) || sourceColumns.has(name) });
       }
       return name;
     });
@@ -258,16 +279,22 @@ function danglingReferences(base: QuestionSet, reference: QuestionSet): Dangling
   });
 }
 
-// The names that a reference can use: each name of the name index, the names of the calculation page, the own form name
-// of a column, and the row counts.
+// The fields of a question and of a column whose entities Core decodes on each read.
+const DECODED_FIELDS: ReadonlySet<string> = new Set(["text", "infoText"]);
+
+// The names of the answers of a set: each name of the name index, the names of the calculation page, and the row counts.
 function namesOf(set: QuestionSet): NameSet {
   const index = buildNameIndex(set);
   const names = new NameSet([...index.entries, ...index.addedByCore].map((entry) => entry.name));
   for (const { formName, columns } of set.questionPages.flatMap((page) => page.questions)) {
-    for (const column of columns) if (column.formName !== null) names.add(column.formName);
     if (columns.length > 0) for (const suffix of ROW_COUNTS) names.add(`${formName}_${suffix}`);
   }
   return names;
+}
+
+// The own form names of the columns, without the name of the question.
+function columnNames(pages: readonly QuestionPage[]): NameSet {
+  return new NameSet(pages.flatMap((page) => page.questions.flatMap((question) => question.columns.flatMap((column) => (column.formName === null ? [] : [column.formName])))));
 }
 
 // The premises MultiPages of a page: the key question is an Address, as multipage-key-question gives.
