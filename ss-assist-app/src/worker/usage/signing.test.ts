@@ -34,6 +34,8 @@ function part(token: string | null, index: number): Record<string, unknown> {
   return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(segment), (c) => c.charCodeAt(0)))) as Record<string, unknown>;
 }
 
+const spyConsole = () => (["log", "info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+
 const kid = (token: string | null): unknown => (token === null ? null : part(token, 0).kid);
 
 describe("signSystemToken claims", () => {
@@ -82,6 +84,8 @@ describe("signSystemToken claims", () => {
     ["userId", NaN],
     ["accountId", 0],
     ["accountId", -1],
+    ["userId", 2147483648],
+    ["accountId", 2147483648],
   ])("gives no token for the %s %s", async (field, value) => {
     expect(await signSystemToken(keyEnv(bundle(a, "private")), { ...USER, [field]: value }, NOW)).toBeNull();
   });
@@ -102,10 +106,11 @@ describe("signSystemToken key choice", () => {
   const from = (seconds: number) => ({ notBefore: iso(seconds) });
 
   it("takes the oldest eligible key, in either slot", async () => {
-    const older = bundle(a, "private", from(NOW - 200));
-    const newer = bundle(b, "private", from(NOW - 100));
-    expect(kid(await signSystemToken(keyEnv(older, newer), USER, NOW))).toBe(a.keyId);
-    expect(kid(await signSystemToken(keyEnv(newer, older), USER, NOW))).toBe(a.keyId);
+    // The older key has the higher id, so the id rule alone gives the wrong key.
+    const older = bundle(b, "private", from(NOW - 200));
+    const newer = bundle(a, "private", from(NOW - 100));
+    expect(kid(await signSystemToken(keyEnv(older, newer), USER, NOW))).toBe(b.keyId);
+    expect(kid(await signSystemToken(keyEnv(newer, older), USER, NOW))).toBe(b.keyId);
   });
 
   it("takes the lower key id when two keys start together", async () => {
@@ -140,12 +145,13 @@ describe("signSystemToken key choice", () => {
     ["a date that is not UTC", () => bundle(a, "private", { notBefore: "2020-01-01" })],
     ["another algorithm", () => bundle(a, "private", {}, { alg: "ML-DSA-65" })],
     ["an algorithm that is null", () => bundle(a, "private", {}, { alg: null })],
+    ["a key id that is not 40 hex characters", () => bundle(a, "private", {}, { keyId: "a".repeat(39) })],
     ["no key id", () => bundle(a, "private", {}, { keyId: " " })],
     ["a key that does not import", () => bundle(a, "private", {}, { privateKeyPem: "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n" })],
   ];
 
   it.each(bad)("gives no token and writes no log line for %s", async (_name, slot) => {
-    const lines = (["log", "info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+    const lines = spyConsole();
     expect(await signSystemToken(keyEnv(slot()), USER, NOW)).toBeNull();
     for (const line of lines) expect(line).not.toHaveBeenCalled();
   });
@@ -157,7 +163,9 @@ describe("signSystemToken key choice", () => {
   it("uses the other slot when the store of one slot fails", async () => {
     const env = keyEnv("null", bundle(b, "private"));
     env.JWT_SIGNING_KEY_A_STORE = { get: () => Promise.reject(new Error("SECRETTEXT")) };
+    const lines = spyConsole();
     expect(kid(await signSystemToken(env, USER, NOW))).toBe(b.keyId);
+    for (const line of lines) expect(line).not.toHaveBeenCalled();
   });
 
   it("gives no token with no issuer, no audience, or a failed store", async () => {
@@ -166,7 +174,9 @@ describe("signSystemToken key choice", () => {
     expect(await signSystemToken(keyEnv(slot, "null", ISSUER, ""), USER, NOW)).toBeNull();
     const env = keyEnv(slot);
     env.JWT_ISSUER_STORE = { get: () => Promise.reject(new Error("SECRETTEXT")) };
+    const lines = spyConsole();
     expect(await signSystemToken(env, USER, NOW)).toBeNull();
+    for (const line of lines) expect(line).not.toHaveBeenCalled();
   });
 });
 
