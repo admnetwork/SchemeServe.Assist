@@ -256,18 +256,26 @@ Status: done. Merged to `main` on 2026-12-23. For Task 9:
 
 #### Task 9: Every model call and conversion gives an event
 
+Status: done. Merged to `main` on 2026-12-23.
+
+- Local dev mode makes no collector, so it measures and sends nothing.
+- The `tokens` count of a conversion goes in `completionTokens`, because it counts the converted text. A conversion has no neurons.
+- A PDF conversion has no `fileKind`, because the schema has no PDF kind. The browser sends only a DOCX today.
+- A route that throws after a platform call still gives the event of the call, with the status 500.
+- For a user with no site, the reply names no event.
+
 **Description:** Spec phase A, step 5, and the convert part of step 4. Add `worker/usage/collector.ts`. The `fetch` handler takes `ctx`. `api()` makes one collector for each request and gives the act and convert routes its observer. After the reply, the Worker delivers each event in `waitUntil` and names the last one in `X-Assist-Usage-Event`. The routes add the sizes that they measure: submission characters, file bytes and kind, unit pages, and facts.
 
 **Acceptance criteria:**
-- [ ] Each act task and the convert route give events of the right kind, task, workflow, and sizes, each passing `checkUsageEvent`.
-- [ ] A sink that throws, or a sink whose promise fails, changes no reply.
-- [ ] A request that the Worker refuses before the platform call gives no event.
-- [ ] The route test sends every act task and echo through the Worker, with and without the observer of the collector. `FakeAi.calls` are equal. This closes the criterion "for each task" of Task 5.
-- [ ] The events of `case-status` and `choose-option` carry their task. The collector adds the task from the route, because a Clef report has no task.
+- [x] Each act task and the convert route give events of the right kind, task, workflow, and sizes, each passing `checkUsageEvent`.
+- [x] A sink that throws, or a sink whose promise fails, changes no reply.
+- [x] A request that the Worker refuses before the platform call gives no event.
+- [x] The route test sends every act task and echo through the Worker, with and without the observer of the collector. `FakeAi.calls` are equal. This closes the criterion "for each task" of Task 5.
+- [x] The events of `case-status` and `choose-option` carry their task. The collector adds the task from the route, because a Clef report has no task.
 
 **Verification:**
-- [ ] The route test sends every act task and the convert route through the Worker, with the fake AI and the fake sink.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] The route test sends every act task and the convert route through the Worker, with the fake AI and the fake sink.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Tasks 2, 5
 
@@ -279,8 +287,8 @@ Status: done. Merged to `main` on 2026-12-23. For Task 9:
 ### Checkpoint A: records in Arden
 
 - [ ] All tests pass and the build is clean.
-- [ ] Nic checks that the key slots of dev hold a key approved for signing.
-- [ ] The same Workers repo branch adds `ARDEN_LOG_DISABLED` to the API variables that `infra/scripts/deploy-assist.mjs:50` allows. Without it, the script refuses the deploy.
+- [x] The key slots of dev need no check by Nic (2026-12-23). `ss-signingkeys-api` fills them and marks each new key as approved. The other Workers sign from the same slots. After the deploy, look for `arden_delivery_failed` lines.
+- [ ] The same Workers repo change adds `ARDEN_LOG_DISABLED` to the API variables that `infra/scripts/deploy-assist.mjs:50` allows. Without it, the script refuses the deploy.
 - [ ] Nic requests a copy to the Workers repo and deploys dev.
 - [ ] Nic runs one ingestion of a synthetic submission on dev. Then he does the check by Nic of [spec phase A](slice-14-usage-cost-logging.md#phase-a-measure-and-deliver).
 - [ ] Record in the spec which token fields a real GLM 5.3 reply gives. Field names and presence only.

@@ -54,6 +54,8 @@ import type { Issue, Proposal, Source } from "../../domain/proposal";
 import { validateProposal } from "../../domain/validate-proposal";
 import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
 import { ModelError, type ChatMessage, type Decider, type Model, type ModelErrorKind, type ModelReply, type ModelRequest, type ReasoningEffort } from "../model";
+import type { RouteObserver } from "../usage/collector";
+import type { FileKind } from "../../domain/usage/event";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeMessages } from "../prompts/one-change";
 import { RULES_REQUEST_OUTPUT_NAME, rulesRequestMessages } from "../prompts/rules-request";
 import { readRulesRequestContext } from "../../domain/rules/request-context";
@@ -392,6 +394,7 @@ export async function act(
   access: AccessAllowed | "local",
   model: Model,
   decider: Decider,
+  observer?: RouteObserver,
 ): Promise<ActResult> {
   if (request.method !== "POST") return error(405, "method_not_allowed", "Use POST.");
 
@@ -419,8 +422,10 @@ export async function act(
   // A chunked body has no Content-Length, so the read counts the bytes and stops when the count passes the limit.
   const declared = Number(request.headers.get("Content-Length") ?? "0");
   if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) return tooLarge();
-  const raw = await readLimited(request);
-  if (raw === null) return tooLarge();
+  const read = await readLimited(request);
+  if (read === null) return tooLarge();
+  const { text: raw, bytes: requestBytes } = read;
+  observer?.measure({ requestBytes });
   let body: unknown;
   try {
     body = JSON.parse(raw);
@@ -432,11 +437,11 @@ export async function act(
     if (body.task === "scheme-edit") return schemeEdit(body, model);
     if (body.task === "rules-request") return rulesRequest(body, model);
     if (body.task === "case-request") return caseRequest(body, model);
-    if (body.task === "case-status") return caseStatus(body, decider);
-    if (body.task === "extract-facts") return extractFacts(body, model);
-    if (body.task === "map-submission") return mapSubmission(body, model);
-    if (body.task === "choose-option") return chooseOption(body, decider);
-    if (body.task === "read-page") return readPage(body, model);
+    if (body.task === "case-status") return caseStatus(body, decider, observer);
+    if (body.task === "extract-facts") return extractFacts(body, model, observer);
+    if (body.task === "map-submission") return mapSubmission(body, model, observer);
+    if (body.task === "choose-option") return chooseOption(body, decider, observer);
+    if (body.task === "read-page") return readPage(body, model, observer);
     if (body.task === "build-plan") return buildPlan(body, model);
     if (body.task === "build-page") return buildPageTask(body, model);
     return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, or build-page, or absent for the echo task.");
@@ -486,10 +491,10 @@ export async function act(
   return { status: 200, body: proposal };
 }
 
-// Read the body as text. Return null as soon as the byte count passes MAX_BODY_BYTES, so that a large body is never
+// Read the body as text, with its count of bytes. Return null as soon as the byte count passes MAX_BODY_BYTES, so that a large body is never
 // held in full. The decoder replaces bytes that are not UTF-8, as Request.text() does.
-async function readLimited(request: Request): Promise<string | null> {
-  if (request.body === null) return "";
+async function readLimited(request: Request): Promise<{ text: string; bytes: number } | null> {
+  if (request.body === null) return { text: "", bytes: 0 };
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
   const parts: string[] = [];
@@ -505,7 +510,7 @@ async function readLimited(request: Request): Promise<string | null> {
     parts.push(decoder.decode(value, { stream: true }));
   }
   parts.push(decoder.decode());
-  return parts.join("");
+  return { text: parts.join(""), bytes };
 }
 
 // A high estimate of the tokens of the full prompt: the UTF-8 bytes of each message, divided by 3.
@@ -671,11 +676,12 @@ async function caseRequest(body: Record<string, unknown>, model: Model): Promise
 
 // The case-status task. The body holds exactly task and request. Clef gets the request text alone as the state.
 // The decider measures the input before the call. An input that may not fit gives 413, and Clef never cuts a state.
-async function caseStatus(body: Record<string, unknown>, decider: Decider): Promise<ActResult> {
+async function caseStatus(body: Record<string, unknown>, decider: Decider, observer?: RouteObserver): Promise<ActResult> {
   if (Object.keys(body).some((key) => key !== "task" && key !== "request")) return bad("The case-status body can hold only task and request.");
   const request = caseRequestText(body.request);
   if (typeof request !== "string") return request;
 
+  observer?.measure({ task: "case-status" });
   const reply = await runCall(() => decider.decide(caseStatusDecision(request)));
   if ("status" in reply) return reply;
 
@@ -713,10 +719,11 @@ function readSubmission(value: unknown): string | ActResult {
 const MAPPING_EFFORT: ReasoningEffort = "high";
 
 // The extract-facts task. The body holds exactly task and submission. The model gets the submission alone.
-async function extractFacts(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+async function extractFacts(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
   if (Object.keys(body).some((key) => key !== "task" && key !== "submission")) return bad("The extract-facts body can hold only task and submission.");
   const submission = readSubmission(body.submission);
   if (typeof submission !== "string") return submission;
+  observer?.measure({ submissionChars: characterCount(submission, MAX_SUBMISSION_CHARS) });
   const messages = extractFactsMessages(submission);
   if (estimatedTokens(messages) + UNIT_OUTPUT_RESERVE_TOKENS > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The submission is too large for one model call.");
@@ -763,7 +770,7 @@ function readFacts(value: unknown): Pick<Fact, "id" | "label" | "value" | "quote
 
 // The map-submission task. The body holds exactly task, submission, context, and facts. The context holds only the
 // fields of MappingContext, so an answer, a case, or an id of a scheme, a case, a client, or an agent gives 400.
-async function mapSubmission(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+async function mapSubmission(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
   if (Object.keys(body).some((key) => key !== "task" && key !== "submission" && key !== "context" && key !== "facts"))
     return bad("The map-submission body can hold only task, submission, context, and facts.");
   const submission = readSubmission(body.submission);
@@ -774,6 +781,7 @@ async function mapSubmission(body: Record<string, unknown>, model: Model): Promi
   const facts = readFacts(body.facts);
   if (typeof facts === "string") return bad(facts);
 
+  observer?.measure({ submissionChars: characterCount(submission, MAX_SUBMISSION_CHARS), unitPages: context.pages.length, facts: facts.length });
   const messages = mapSubmissionMessages(context, facts, submission);
   // The browser slices the context into small units of whole pages (sliceForModel). A unit that leaves no room for the
   // output reserve gets 413, and nothing is cut. The reserve is room in the window, not a cap on the output.
@@ -809,10 +817,11 @@ async function mapSubmission(body: Record<string, unknown>, model: Model): Promi
 // The choose-option task. Clef gets one fact value and one option list, or one gate with its evidence. The decider
 // measures the input before the call. An input that may not fit gives 413, and Clef never cuts a state. An error never
 // gives a default option.
-async function chooseOption(body: Record<string, unknown>, decider: Decider): Promise<ActResult> {
+async function chooseOption(body: Record<string, unknown>, decider: Decider, observer?: RouteObserver): Promise<ActResult> {
   const input = readChooseOptionInput(body, ["task"]);
   if (typeof input === "string") return bad(input);
 
+  observer?.measure({ task: "choose-option" });
   const reply = await runCall(() => decider.decide(chooseOptionDecision(input)));
   if ("status" in reply) return reply;
 
@@ -824,12 +833,20 @@ async function chooseOption(body: Record<string, unknown>, decider: Decider): Pr
   return { status: 200, body: result };
 }
 
+// The kind and the bytes of a page image. readPageInput accepts only a PNG or a JPEG as padded base64.
+function imageSize(uri: string): { fileKind: FileKind; fileBytes: number } {
+  const data = uri.slice(uri.indexOf(",") + 1);
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  return { fileKind: uri.startsWith("data:image/png") ? "png" : "jpeg", fileBytes: (data.length / 4) * 3 - padding };
+}
+
 // The read-page task. The body holds exactly task, image, and options. The image goes to the model for this one call.
 // The route keeps no copy and logs no field. max_tokens is the room left in the window of the vision model, because its
 // default is 256 tokens: a high estimate of the text tokens and the image reserve are taken from the window.
-async function readPage(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+async function readPage(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
   const input = readPageInput(body, ["task"]);
   if (typeof input === "string") return bad(input);
+  observer?.measure(imageSize(input.image));
   // The same request as the read-page method of the eval Worker (eval/worker.ts).
   const request = readPageRequest(input.image, input.options);
   if (request.maxTokens <= 0) return error(413, "too_large_for_model", "The option words of the page are too large for one model call.");

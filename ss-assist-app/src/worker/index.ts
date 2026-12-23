@@ -6,31 +6,78 @@ import { workersAiDecider, workersAiModel, type ModelEnv } from "./model";
 import { act } from "./routes/act";
 import { convert } from "./routes/convert";
 import { session } from "./routes/session";
+import { ardenSink, type ArdenSinkEnv } from "./usage/arden-sink";
+import { usageCollector, type UsageCollector } from "./usage/collector";
+import { deliver } from "./usage/sink";
 
 // The API Worker entry (slice 14, Phase 0). It serves the API paths only. The UI Worker (ui.ts) serves the pages and
 // sends each API path to this Worker through its service binding API.
-export interface Env extends KeyEnv, ModelEnv {
+export interface Env extends KeyEnv, ModelEnv, ArdenSinkEnv {
   DEPLOYMENT_ENV: string;
 }
 
-async function api(request: Request, env: Env, pathname: string, access: AccessAllowed | "local"): Promise<Response> {
+// The part of the ExecutionContext that the Worker uses. The platform always gives it.
+export type WaitContext = { waitUntil(task: Promise<unknown>): void };
+
+// The reply header that names the last usage event of the request (slice 14, The job and the header).
+const USAGE_EVENT_HEADER = "X-Assist-Usage-Event";
+
+// The usage of one request: its collector, and the delivery of its events. report gives the id of the last event, or
+// undefined when no event can reach Arden.
+type Usage = { collector: UsageCollector; report(status: number, responseBytes: number): string | undefined };
+
+function usageOf(env: Env, access: AccessAllowed, host: string, ctx: WaitContext): Usage | undefined {
+  if (!isEnvironmentName(access.environment)) return undefined;
+  const { userId, accountId, environment } = access;
+  const collector = usageCollector({ siteId: accountId ?? 0, userId, environment, host });
+  return {
+    collector,
+    report(status, responseBytes) {
+      const events = collector.finish(status, responseBytes);
+      if (events.length === 0) return undefined;
+      const sink = ardenSink(env, access);
+      for (const event of events) deliver(sink, event, ctx);
+      return accountId === null ? undefined : events.at(-1)!.eventId;
+    },
+  };
+}
+
+// Run a route that can call the platform, and report its usage. A route that throws still reports its calls, because
+// the calls cost money.
+async function measured(usage: Usage | undefined, run: () => Promise<{ status: number; body: unknown }>): Promise<Response> {
+  let result;
+  try {
+    result = await run();
+  } catch (error) {
+    usage?.report(500, 0);
+    throw error;
+  }
+  const response = json(result.body, result.status);
+  const eventId = usage?.report(result.status, new TextEncoder().encode(JSON.stringify(result.body)).length);
+  if (eventId !== undefined) response.headers.set(USAGE_EVENT_HEADER, eventId);
+  return response;
+}
+
+async function api(request: Request, env: Env, pathname: string, access: AccessAllowed | "local", usage?: Usage): Promise<Response> {
+  const collector = usage?.collector;
   if (pathname === `${API_PATH}/session`) {
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
     return json(session(access));
   }
   if (pathname === `${API_PATH}/act`) {
-    const result = await act(request, env, access, workersAiModel(env), workersAiDecider(env));
-    return json(result.body, result.status);
+    const model = workersAiModel(env, Date.now, collector?.modelCall);
+    const decider = workersAiDecider(env, Date.now, collector?.modelCall);
+    return measured(usage, () => act(request, env, access, model, decider, collector));
   }
   if (pathname === `${API_PATH}/convert`) {
-    const result = await convert(request, env, access);
-    return json(result.body, result.status);
+    return measured(usage, () => convert(request, env, access, collector));
   }
   return json({ error: "not_found" }, 404);
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  // ctx is optional for a test that calls the Worker with no context. The Worker then measures and delivers nothing.
+  async fetch(request: Request, env: Env, ctx?: WaitContext): Promise<Response> {
     const url = new URL(request.url);
     if (!isApiPath(url.pathname)) {
       return withSecurityHeaders(text("Not found", 404), []);
@@ -62,6 +109,8 @@ export default {
       access = result;
     }
 
-    return withSecurityHeaders(withPrivateCache(await api(request, env, url.pathname, access), false), bases);
+    // Local dev mode has no verified site and no verified user, so it measures nothing.
+    const usage = access === "local" || ctx === undefined ? undefined : usageOf(env, access, url.host, ctx);
+    return withSecurityHeaders(withPrivateCache(await api(request, env, url.pathname, access, usage), false), bases);
   },
 };

@@ -196,6 +196,15 @@ describe("the usage event of each act task", () => {
   });
 });
 
+describe("a route that throws after the model call", () => {
+  it("still gives the event of the call, with status 500", async () => {
+    // The echo task makes its proposal id after the model call.
+    vi.spyOn(crypto, "randomUUID").mockImplementationOnce(() => { throw new Error("private text"); });
+    await expect(send("act", new FakeAi([CASES.echo().step]), rawOf("echo", CASES.echo().body))).rejects.toThrow();
+    expect(events).toMatchObject([{ task: "echo", outcome: "ok", status: 500, responseBytes: 0 }]);
+  });
+});
+
 describe("the usage event of a conversion", () => {
   const convert = (step: ConstructorParameters<typeof FakeMarkdown>[0][number], kind: "pdf" | "docx" = "docx", cookie?: string) =>
     send("convert", new FakeMarkdown([step]), kind === "pdf" ? syntheticPdf() : syntheticDocx(), { type: CONVERT_MIME[kind], ...(cookie === undefined ? {} : { cookie }) });

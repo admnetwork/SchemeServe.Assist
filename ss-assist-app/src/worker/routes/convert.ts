@@ -36,8 +36,10 @@
 
 import { convertMarks, IMAGE_MARK } from "../../domain/ingest/convert-marks";
 import { characterCount, CONVERT_MAX_BYTES, CONVERT_MIME, SUBMISSION_MAX_CHARACTERS, type ConvertKind } from "../../domain/ingest/submission";
+import type { ConversionOutcome } from "../../domain/usage/event";
 import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
 import type { AiBinding } from "../model";
+import type { RouteObserver } from "../usage/collector";
 
 export type ConvertEnv = AccessEnv & { AI?: AiBinding };
 
@@ -102,6 +104,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
 // True when the text has a letter or a digit outside the structural headings, the Metadata section, image marks, and
 // HTML comments (convert-marks.ts). A file of scanned images gives no such text.
 function hasText(text: string): boolean {
@@ -111,7 +117,7 @@ function hasText(text: string): boolean {
   return /[\p{L}\p{N}]/u.test(rest.join("\n"));
 }
 
-export async function convert(request: Request, env: ConvertEnv, access: AccessAllowed | "local"): Promise<ConvertResult> {
+export async function convert(request: Request, env: ConvertEnv, access: AccessAllowed | "local", observer?: RouteObserver): Promise<ConvertResult> {
   if (request.method !== "POST") return { status: 405, body: { error: "method_not_allowed" } };
   if (!originAllowed(request, new URL(request.url), env, access === "local")) {
     return refuse(403, "forbidden_origin", CONVERT_TEXT.forbiddenOrigin);
@@ -130,17 +136,31 @@ export async function convert(request: Request, env: ConvertEnv, access: AccessA
   if (bytes === null) return refuse(413, "too_large", CONVERT_TEXT.tooLarge);
   if (bytes.byteLength === 0) return refuse(422, "not_convertible", CONVERT_TEXT.notConvertible);
 
+  // Slice 14: the sizes of the request and one report of the call. The usage event has no file kind for a PDF.
+  observer?.measure({ requestBytes: bytes.byteLength, fileBytes: bytes.byteLength, ...(kind === "docx" ? { fileKind: kind } : {}) });
+  const started = Date.now();
+  let durationMs = 0;
+  const report = (outcome: ConversionOutcome, textChars?: number, tokens?: unknown): void =>
+    observer?.conversion({ outcome, durationMs, textChars, ...(isCount(tokens) ? { tokens } : {}) });
+
   let reply: unknown;
   try {
     reply = await toMarkdown({ name: FIXED_NAME[kind], blob: new Blob([bytes], { type: CONVERT_MIME[kind] }) }, CONVERSION_OPTIONS);
+    durationMs = Date.now() - started;
   } catch {
+    durationMs = Date.now() - started;
+    report("failed");
     // The platform message is not sent on and not logged.
     return refuse(502, "conversion_failed", CONVERT_TEXT.failed);
   }
 
   if (!isObject(reply) || reply.format === "error" || typeof reply.data !== "string" || !hasText(reply.data)) {
+    report("not-convertible");
     return refuse(422, "not_convertible", CONVERT_TEXT.notConvertible);
   }
-  if (characterCount(reply.data) > SUBMISSION_MAX_CHARACTERS) return refuse(422, "too_long", CONVERT_TEXT.tooLong);
+  const textChars = characterCount(reply.data);
+  const tooLong = textChars > SUBMISSION_MAX_CHARACTERS;
+  report(tooLong ? "too-long" : "ok", textChars, reply.tokens);
+  if (tooLong) return refuse(422, "too_long", CONVERT_TEXT.tooLong);
   return { status: 200, body: { text: reply.data } };
 }
