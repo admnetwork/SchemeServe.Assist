@@ -3,7 +3,7 @@ type: Reference
 title: "Acturis Conventions"
 description: The named conventions of the Acturis build, each with its source and the strength of its evidence. They are defaults that the person can change. It also lists the questions that Nic answered.
 tags: [reference, standards, slice-11, acturis]
-timestamp: 2026-12-16T00:00:00Z
+timestamp: 2026-12-23T00:00:00Z
 ---
 
 # Acturis Conventions
@@ -27,7 +27,7 @@ Each heading below is the id of a record in `ss-assist-app/src/domain/build/conv
 A convention has one of these sources:
 
 - **James.** On 2026-12-16, James signed off [his version of the spec](specs/doing/slice-11-build-from-specification-james.md), as Nic reported. Questions 2 and 3 have his own answers. His sign-off accepts Nic's answers to questions 1 and 4 to 7.
-- **Nic.** Nic answered the open questions of this page on 2026-12-16. See [Answered questions](#answered-questions).
+- **Nic.** Nic answered the open questions of this page on 2026-12-16 and 2026-12-23. See [Answered questions](#answered-questions).
 - **Ben.** No convention has this source yet.
 - **The reference scheme.** Assist read the pattern from the Newsagents question set, exported on 2026-12-04. James did not confirm these patterns one by one.
 
@@ -57,8 +57,13 @@ When a default is in doubt, it accepts whatever Acturis sends and loses no data.
 | Multiple Answers | CheckBoxes, off for new business, adjustment, and renewal | CheckBoxes that are on, or one Text |
 | Instances of a nested repeat | All the instances of the workbook | A smaller number |
 | Row limit of a MultiPage | The limit of the workbook | A smaller number |
+| Key question of a MultiPage | The first Address, or the first question that can identify a row | Another question of the MultiPage |
+| Link text of a MultiPage | "Add another" and the name of the part | Another text |
+| System id of a MultiPage | The full name of the part | Another valid name |
 | Long lists | Lookup | Text |
 | Page split | One page for each section | Two or more sections on one page |
+
+The key question, the link text, and the system id are suggested values, as Nic decided on 2026-12-23. When the source gives one of them, the value of the source wins. An Acturis workbook gives none of them.
 
 These parts are not choices, because they are SchemeServe limits or safety rules:
 
@@ -130,9 +135,9 @@ These parts are not choices, because they are SchemeServe limits or safety rules
 
 ### `nested-repeat-numbered`
 
-- Rule: A repeated part inside a repeated part adds one set of columns for each instance. The instance number ends the form name. The default is all the instances of the workbook.
-- Source: Nic, 2026-12-16.
-- Evidence in the set: it agrees. 5 of 5 nested repeats, with 3, 7, 10, 25, and 99 instances. In 3 of the 5, the column text also starts with the number, such as "1. ".
+- Rule: A repeated part inside a repeated part adds one set of columns for each instance. The instance number ends the form name. The column text starts with the name of the part, then the number, such as "Content Item 1: Sum insured". The default is all the instances of the workbook.
+- Source: Nic, 2026-12-16 for the numbered columns, and 2026-12-23 for the text.
+- Evidence in the set: it agrees on the columns. 5 of 5 nested repeats, with 3, 7, 10, 25, and 99 instances. It differs on the text. In 3 of the 5, the column text starts with the number, such as "1. ".
 - James's version: question 4 names up to 280 premises, each with up to 20 commercial occupants. It asks for a table or numbered copies, and the accepted answer is the table. This rule uses numbered copies for those occupants. No MultiPage in the set is inside another one, so the set shows no table for them. Nic confirmed the numbered columns, because SchemeServe cannot hold a table inside a MultiPage.
 - Cases: content items, commercial occupants, and residential occupants in Property Owners. Target stock items, licences, and entertainment activities in Commercial Combined.
 
@@ -142,6 +147,29 @@ These parts are not choices, because they are SchemeServe limits or safety rules
 - Source: Nic, 2026-12-16.
 - Evidence in the set: it differs. All 3 MultiPages have 10, which is also the default of the Mono editor.
 - Cases: 280 premises in Property Owners and 30 in Commercial Combined. The editor and Core both accept these limits.
+
+### `multipage-key-question`
+
+- Rule: Each MultiPage has exactly one key question, which identifies a row. It is the first Address. If there is none, it is the first question that is not Currency, Number, Percentage, or Multiple Answers. A question in a nested repeat is not used. If no question qualifies, it is the first column.
+- Source: Nic, 2026-12-23. The person can change it.
+- Evidence in the set: it agrees. 3 of 3 MultiPages have one key question: the premises address, the title of the person, and the name of the group. This rule gives the same three. The Mono editor also makes the first question the key (`apps/questionseteditor/src/reducers/dataReducers/index.js:23`).
+- The answer type of the workbook decides. So a choice of a type does not move the key. A choice to leave out the key question moves it.
+- Reason, renewal: both editors warn about a change of the key question. They say that manually added endorsements are then not carried over at renewal (Mono, `apps/questionseteditor/locales/en/questionseteditor.json:246`).
+- Reason, removed rows: when a person removes a row, Core also removes the endorsements of its key answer. It marks them with a date and keeps the records (`SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1401-1414`).
+- Not proved: Ben thinks that reports use the key question. Michaela can confirm it.
+- Cases: the premises address in Property Owners. In Commercial Combined, the Trade part gets a Yes/No question until `power-list-lookup` builds the trade itself.
+
+### `multipage-link-text`
+
+- Rule: The link text of a MultiPage is "Add another" and the name of the part, with no copy number.
+- Source: Nic, 2026-12-23. The person can change it.
+- Evidence in the set: it differs. The link text is "Premises" for the premises, and "Page" for the two others.
+
+### `multipage-system-id`
+
+- Rule: The system id of a MultiPage is the full name of the part, such as `CorePremisesCoverSections`. The other rules for a form name also apply.
+- Source: Nic, 2026-12-23. The person can change it.
+- Evidence in the set: it differs. The set uses the short ids `MP`, `IPA`, and `GPA`.
 
 ### `repeated-block-numbered`
 
@@ -178,9 +206,9 @@ These parts are not choices, because they are SchemeServe limits or safety rules
 
 ### `question-text`
 
-- Rule: The text is the question text of the workbook. A column of a nested part also names its part when the text alone does not identify it.
-- Source: Newsagents reference scheme.
-- Evidence: 72 of the 334 question texts of the two workbooks occur in the set, which is for a different product. 13 of 14 sum insured columns name their part or item.
+- Rule: The text is the question text of the workbook. A column of a nested part always names its part first, such as "Building: Sum insured". If two nested parts have the same name, the text also names the part above. A question of the outermost repeated part itself has no part name.
+- Source: Nic, 2026-12-23 for the name of the part.
+- Evidence in the set: 72 of the 334 question texts of the two workbooks occur in the set, which is for a different product. 13 of 14 sum insured columns name their part or item.
 
 ### `not-required`
 
@@ -364,7 +392,7 @@ The set agrees with James's answers on triggers and fixed pages.
 
 ## Answered questions
 
-Nic answered these questions on 2026-12-16. For questions 2, 4, 8, 9, and 11, Nic accepted the proposed default with no discussion. No question is open now. A new question gets the next number, and its convention gets a "Not confirmed" line.
+Nic answered questions 1 to 13 on 2026-12-16, and questions 14 to 18 on 2026-12-23. For questions 2, 4, 8, 9, and 11, Nic accepted the proposed default with no discussion. No question is open now. A new question gets the next number, and its convention gets a "Not confirmed" line.
 
 | # | Question | Answer | Convention |
 |---|---|---|---|
@@ -381,5 +409,10 @@ Nic answered these questions on 2026-12-16. For questions 2, 4, 8, 9, and 11, Ni
 | 11 | Does the build copy the 40 product columns and the 16 charges of the premises MultiPage? | No. The build view names them as not copied. | `product-columns-not-copied` |
 | 12 | Are the CheckBoxes of a Multiple Answers question off for new business, adjustment, and renewal? | Off, as in the set | `multiple-answers-hidden` |
 | 13 | What do Currency, Number, and Percentage questions outside a MultiPage become? | Text. It is the safer choice, because Text cannot refuse a value that Acturis sends. | `type-currency-question`, `type-number-question`, `type-percentage-question` |
+| 14 | What is the key question of a MultiPage? | The first Address, or the first question that is not an amount or a number. It is a suggestion. | `multipage-key-question` |
+| 15 | When does a column of a nested part name its part? | Always | `question-text` |
+| 16 | What is the text of a column of a nested repeat? | The name of the part, then the number | `nested-repeat-numbered` |
+| 17 | What is the link text of a MultiPage? | "Add another" and the name of the part. It is a suggestion. | `multipage-link-text` |
+| 18 | What is the system id of a MultiPage? | The full name of the part. It is a suggestion. | `multipage-system-id` |
 
 For question 5: the maximum of 200 in the validation of the Mono editor does not apply to a MultiPage (`apps/questionseteditor/src/validations/question/index.ts:715-723`).

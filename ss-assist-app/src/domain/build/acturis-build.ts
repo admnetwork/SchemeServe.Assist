@@ -5,7 +5,7 @@ import { nestedRepeats, placeUnits, type PartRun, type PlacedUnits, type Placeme
 import { isLongList, resolveChoices, singleQuestionTypes, type BuildChoices, type ChoiceOption, type ChoiceProblem, type ResolvedChoice } from "./choices";
 import type { UnitRecord } from "./coverage";
 import { answerWords, assignNames, instanceName, multiPageWords, mustGet, questionWords, takenNames, type NameRequest } from "./names";
-import { columnTexts, limitOf, nameOf, newColumn, newMultiPage, repeatedParts, resolveRepeats, type RepeatedPart } from "./repeats";
+import { columnTexts, limitOf, linkTextOf, markKeyColumn, nameOf, newColumn, newMultiPage, repeatedParts, resolveRepeats, type KeyCandidate, type RepeatedPart } from "./repeats";
 import type { AnswerType, QuestionUnit } from "./units";
 
 // The build of a question set from the source units of an Acturis workbook (slice 11 Tasks 10 and 11). Plan:
@@ -57,6 +57,10 @@ export type BuiltItem = {
 // BuiltPart records. Its units are also units of the section.
 export type BuiltSection = { pageId: string; title: string; path: string[]; unitIds: string[]; built: boolean };
 
+// A value that the source does not give. Assist suggests it, and the person can change it in the choices view (Task 25).
+// A value from a source wins over a suggestion, but an Acturis workbook gives none of these values.
+export type Suggested<T> = { value: T; from: "suggestion" };
+
 // A repeated part of the workbook and its MultiPage. The MultiPage and its page are in the set only when it has a
 // column. firstUnitId is the key of the part in BuildChoices.repeats.
 export type BuiltPart = {
@@ -64,7 +68,11 @@ export type BuiltPart = {
   path: string[];
   pageId: string;
   title: string;
-  formName: string;
+  // The form name of the MultiPage, and the text of the link that adds a row.
+  systemId: Suggested<string>;
+  linkText: Suggested<string>;
+  // The column that identifies a row. Null when the part has no column.
+  keyQuestion: Suggested<{ unitId: string; formName: string; text: string }> | null;
   built: boolean;
   // True when another repeated part has the same firstUnitId. A choice then cannot name this part, and the limits of the
   // workbook apply.
@@ -127,7 +135,7 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
   const pages = planPages(units, placed, repeated, base);
 
   const questions: Question[][] = placed.sections.map(() => []);
-  const tables = new Map(repeated.map((part) => [part.run, { ...mustGet(pages.parts, part.run), formName: mustGet(partNames, part.run), textOf: columnTexts(part), blocks: [] as ColumnBlock[] }]));
+  const tables = new Map(repeated.map((part) => [part.run, { ...mustGet(pages.parts, part.run), formName: mustGet(partNames, part.run), textOf: columnTexts(part), blocks: [] as ColumnBlock[], candidates: [] as KeyCandidate[] }]));
   const records: UnitRecord[] = [];
   const items: BuiltItem[] = [];
   for (const unit of units) {
@@ -157,7 +165,9 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
         for (const { key, text, answer, ...control } of unitControls(unit, choice)) {
           const base = mustGet(names, key);
           const formName = nested === null ? base : instanceName(base, instance);
-          (block.byInstance[instance - 1] ??= []).push(newColumn({ ...control, formName, text: table.textOf(unit, text, nested, instance) }));
+          const column = newColumn({ ...control, formName, text: table.textOf(unit, text, nested, instance) });
+          (block.byInstance[instance - 1] ??= []).push(column);
+          table.candidates.push({ unit, column, repeats: nested !== null });
           items.push({
             pageId: table.pageId,
             formName,
@@ -174,16 +184,20 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
 
   const pageQuestions = new Map<string, Question[]>(pages.sections.map(({ pageId }, index) => [pageId, questions[index]]));
   const parts = repeated.map(({ run, units: own, nested }): BuiltPart => {
-    const { pageId, title, formName, blocks } = mustGet(tables, run);
+    const { pageId, title, formName, blocks, candidates } = mustGet(tables, run);
     const columns = blocks.flatMap((block) => block.byInstance.flat());
     const rowLimit = mustGet(counts, run);
-    if (columns.length > 0) pageQuestions.set(pageId, [newMultiPage({ formName, text: title, linkText: nameOf(run), rowLimit, columns })]);
+    const linkText = linkTextOf(run);
+    const key = markKeyColumn(candidates);
+    if (columns.length > 0) pageQuestions.set(pageId, [newMultiPage({ formName, text: title, linkText, rowLimit, columns })]);
     return {
       firstUnitId: run.firstUnitId,
       path: run.path,
       pageId,
       title,
-      formName,
+      systemId: { value: formName, from: "suggestion" },
+      linkText: { value: linkText, from: "suggestion" },
+      keyQuestion: key === undefined ? null : { value: { unitId: key.unit.id, formName: key.column.formName, text: key.column.text }, from: "suggestion" },
       built: columns.length > 0,
       ambiguous: ambiguous.has(run),
       limit: limitOf(run),

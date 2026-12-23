@@ -2,11 +2,12 @@ import { newQuestion } from "../change/apply";
 import type { Question, QuestionOption, TableColumn } from "../question-set/types";
 import { nestedRepeats, type PartRun, type PlacedUnits } from "./acturis-parts";
 import type { BuildChoices, ChoiceProblem } from "./choices";
-import type { QuestionUnit } from "./units";
+import type { AnswerType, QuestionUnit } from "./units";
 
 // The repeated parts of an Acturis build (slice 11 Task 11): each part that becomes a MultiPage, its nested repeats, the
 // choices of the person for them, and the MultiPage with its columns. docs/acturis-conventions.md gives the rules:
-// repeated-part-multipage, multipage-own-page, nested-part-columns, nested-repeat-numbered, and multipage-row-limit.
+// repeated-part-multipage, multipage-own-page, nested-part-columns, nested-repeat-numbered, multipage-row-limit,
+// multipage-key-question, multipage-link-text, and multipage-system-id.
 //
 // Source: ../SchemeServe.Core at 8274e3ec7. QSA is SchemeServe.QuestionSetsApi. SER is
 // QSA/BLL/QuestionSetSerializerService.cs. TP is QSA/Models/SchemeServeObjects/TemplateParser.cs.
@@ -71,15 +72,9 @@ export function resolveRepeats(parts: readonly RepeatedPart[], choices: BuildCho
   return { counts, ambiguous, problems };
 }
 
-// The text of a column (question-text). A column of a nested repeat always names its part and its instance, because
-// each instance has the same question. A column of another nested part names its part when its text occurs again in the
-// table. Case does not matter.
+// The text of a column (question-text). A column of a nested part always names its part, and a column of a nested repeat
+// also gives its instance. A column of the repeated part itself has only the text.
 export function columnTexts({ run, units }: RepeatedPart): (unit: QuestionUnit, text: string, nested: PartRun | null, instance: number) => string {
-  const uses = new Map<string, number>();
-  for (const unit of units) {
-    const own = unit.answerType === "Multiple Answers" ? unit.answers : [];
-    for (const text of [unit.question, ...own]) uses.set(text.toLowerCase(), (uses.get(text.toLowerCase()) ?? 0) + 1);
-  }
   // Each nested part, and the parts above it inside the table.
   const paths = new Map<string, string[]>();
   for (const unit of units) {
@@ -103,8 +98,37 @@ export function columnTexts({ run, units }: RepeatedPart): (unit: QuestionUnit, 
       return `${[`${label(nested.path.slice(run.path.length))} ${instance}`, ...below].join(" - ")}: ${text}`;
     }
     const path = unit.partPath.slice(run.path.length);
-    return path.length > 0 && (uses.get(text.toLowerCase()) ?? 0) > 1 ? `${label(path)}: ${text}` : text;
+    return path.length > 0 ? `${label(path)}: ${text}` : text;
   };
+}
+
+// The link that adds a row (multipage-link-text). It has no copy number.
+export function linkTextOf(run: PartRun): string {
+  return `Add another ${nameOf(run)}`;
+}
+
+// A new column always has a form name and a text. TableColumn allows null for a column that Core gives.
+export type NewColumn = TableColumn & { formName: string; text: string };
+
+// A built column of a MultiPage, with the question that it came from. repeats is true in a nested repeat.
+export type KeyCandidate = { unit: QuestionUnit; column: NewColumn; repeats: boolean };
+
+// The answer types that do not identify a row: the amounts and the numbers. A CheckBox of a Multiple Answers question
+// does not identify a row either.
+const NOT_KEY_TYPES: readonly (AnswerType | null)[] = ["Currency 0.dp", "Number 0.dp", "Percentage 2.dp", "Multiple Answers"];
+
+// Make one column of a MultiPage its key question, and give it back (multipage-key-question). It is the first Address,
+// then the first question that is not in NOT_KEY_TYPES. A question in a nested repeat is not used. When no question
+// qualifies, it is the first column. The answer type of the source decides, so the choice of a type does not move the
+// key. Undefined when the MultiPage has no column.
+//
+// Core marks the endorsements that are linked to the answer of the key question as deleted when the row is deleted
+// (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1401-1414). The read gives the key back (SER:762).
+export function markKeyColumn(candidates: readonly KeyCandidate[]): KeyCandidate | undefined {
+  const outside = candidates.filter((item) => !item.repeats);
+  const key = outside.find(({ unit }) => unit.answerType === "Address") ?? outside.find(({ unit }) => !NOT_KEY_TYPES.includes(unit.answerType)) ?? candidates[0];
+  if (key !== undefined) key.column.key = true;
+  return key;
 }
 
 // A MultiPage that is on for each quote type. The row limit is MaxPageLimit (QSA/Models/QuestionSets/Question.cs:144),
@@ -128,8 +152,8 @@ export function newMultiPage(fields: { formName: string; text: string; linkText:
 // - excludeValueFromMatrixPageRow is true for a column that shows on a quote, as in the reference scheme. The Mono editor
 //   also sets it for a new question (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/data/index.js:523). The
 //   hidden columns of the reference scheme do not have it. Core leaves out a false value (TableColumn.cs:41-42).
-// - No column is the key column, because no convention names one.
-export function newColumn(fields: { formName: string; controlType: string; text: string; shown: boolean; options: QuestionOption[] }): TableColumn {
+// - The column has no key. markKeyColumn gives the key to one column of the MultiPage.
+export function newColumn(fields: { formName: string; controlType: string; text: string; shown: boolean; options: QuestionOption[] }): NewColumn {
   return {
     formName: fields.formName,
     required: false,

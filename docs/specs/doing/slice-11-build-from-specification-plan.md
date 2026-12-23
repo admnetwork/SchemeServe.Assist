@@ -311,7 +311,9 @@ Status: done. Merged to `main` on 2026-12-16. With the defaults, Property Owners
 
 #### Task 11: Repeated parts
 
-Status: built, in review. With the defaults, Property Owners gives 87 questions and 355 columns on 11 pages, from 186 of 190 units. The JSON of the set has about 172 KB. Commercial Combined gives 150 questions and 466 columns on 27 pages, from 328 of 338 units, with about 244 KB. The other units are long lists for Task 12, or have no question. The premises MultiPage has 349 columns now. The 370 columns of [Acturis Conventions](../../acturis-conventions.md#facts-about-the-workbooks) include 21 columns of long lists, which Task 12 adds. A repeat inside a nested repeat is a failed unit, because no fixture has one. `BuildChoices.repeats` holds the number for each part, keyed by its first unit.
+Status: built, in review. With the defaults, Property Owners gives 87 questions and 355 columns on 11 pages, from 186 of 190 units. The JSON of the set has about 173 KB. Commercial Combined gives 150 questions and 466 columns on 27 pages, from 328 of 338 units, with about 245 KB. The other units are long lists for Task 12, or have no question. The premises MultiPage has 349 columns now. The 370 columns of [Acturis Conventions](../../acturis-conventions.md#facts-about-the-workbooks) include 21 columns of long lists, which Task 12 adds. A repeat inside a nested repeat is a failed unit, because no fixture has one. `BuildChoices.repeats` holds the number for each part, keyed by its first unit.
+
+Nic decided on 2026-12-23 that each MultiPage gets a suggested key question, link text, and system id. `ActurisBuild.parts` gives the three values and marks each one as a suggestion. A column of a nested part always names its part. [Acturis Conventions](../../acturis-conventions.md#pages-and-repeated-parts) gives the rules.
 
 **Description:** A part with a repeat limit above 1 becomes a MultiPage with one column for each question, by the answer to open question 4. A nested part flattens into the columns of its parent, with its path in the column text. A nested repeat gets numbered columns for all its instances. The person can choose fewer instances, or a lower row limit, for each repeated part. The build records the repeat limit. The set size is measured and shown.
 
@@ -338,6 +340,8 @@ Status: built, in review. With the defaults, Property Owners gives 87 questions 
 
 **Verification:**
 - [ ] Unit tests and the Commercial Combined fixture test.
+
+**Note from Task 11:** a long list that becomes a question can become the key question of its MultiPage. In the Trade part of Commercial Combined, the key is a Yes/No question now, and the trade itself takes its place. The key of the premises does not move, because it is an Address. Change the expected keys in the fixture test.
 
 **Dependencies:** Task 10.
 **Files likely touched:** `src/domain/build/lookups.ts`, its test.
@@ -385,11 +389,17 @@ Nic added this task on 2026-12-16. It comes before Task 15.
 
 **Description:** After the read, the build panel shows each choice group with its default, the count of its questions, and the reason for the default. The person can accept all the defaults, or change a group. The person can open a group and change one question, or leave it out with a reason. The built set and the coverage change at once. The view marks each question that differs from its group, and can set it back. The page split is also a choice: the person can put two or more sections on one page. The choices stay in memory only.
 
+A guided step shows each MultiPage with its key question, link text, and system id (Nic, 2026-12-23). It explains each one in plain words, and marks each value that Assist suggested. The person can accept all the suggestions, or change any of them before the import. For the key question, the step says what depends on it: the endorsements at renewal, and the endorsements of a deleted row. `ActurisBuild.parts` gives the values. `BuildChoices` has no input for them yet, so this task adds one.
+
 **Acceptance criteria:**
 - [ ] The person can go on with every default and no change.
 - [ ] A change of a group does not change a question that has its own choice. The view shows the count of those questions.
 - [ ] Each group shows its count and its reason from the conventions. A group with no question in the workbook does not show.
 - [ ] A choice that makes a check fail shows the failure before the import.
+- [ ] The guided step shows the key question, link text, and system id of each MultiPage, with an explanation of each one.
+- [ ] The step marks each value that Assist suggested. A value from the source, or a value that the person changed, has no such mark.
+- [ ] The person can accept all the suggestions with one action, or change any of them. Each MultiPage always has exactly one key question.
+- [ ] A changed system id passes the name checks before the import: valid, unique without case, and not reserved. The checks include each "<question>_<column>" name and each composite name.
 
 **Verification:**
 - [ ] Component tests with the Property Owners fixture.

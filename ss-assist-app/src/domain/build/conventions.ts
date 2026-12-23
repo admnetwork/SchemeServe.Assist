@@ -72,14 +72,29 @@ export const CONVENTIONS = [
   },
   {
     id: "nested-repeat-numbered",
-    rule: "A repeated part inside a repeated part adds one set of columns for each instance. The instance number ends the form name. The default is all the instances of the workbook.",
+    rule: "A repeated part inside a repeated part adds one set of columns for each instance. The instance number ends the form name. The column text starts with the name of the part, then the number. The default is all the instances of the workbook.",
     source:
-      "Nic, 2026-12-16: SchemeServe cannot hold a table inside a MultiPage. The reference scheme agrees, with 5 of 5 nested repeats.",
+      "Nic, 2026-12-16 for the numbered columns, and 2026-12-23 for the text. The reference scheme also has numbered columns, in 5 of 5 nested repeats. Its texts put the number first or leave it out.",
   },
   {
     id: "multipage-row-limit",
     rule: "The row limit of a MultiPage is the repeat limit of the part in the workbook.",
     source: "Nic, 2026-12-16.",
+  },
+  {
+    id: "multipage-key-question",
+    rule: "Each MultiPage has exactly one key question: the first Address, then the first question that is not an amount, a number, or Multiple Answers. A question in a nested repeat is not used. When no question qualifies, it is the first column. It is a suggestion that the person can change.",
+    source: "Nic, 2026-12-23. The reference scheme has one key question in 3 of 3 MultiPages, and this rule gives the same question in each one.",
+  },
+  {
+    id: "multipage-link-text",
+    rule: 'The link text of a MultiPage is "Add another" and the name of the part, with no copy number. It is a suggestion that the person can change.',
+    source: 'Nic, 2026-12-23. The reference scheme differs: its link texts are "Premises" and "Page".',
+  },
+  {
+    id: "multipage-system-id",
+    rule: "The system id of a MultiPage is the full name of the part. It is a suggestion that the person can change.",
+    source: "Nic, 2026-12-23. The reference scheme differs: its system ids are MP, IPA, and GPA.",
   },
   {
     id: "repeated-block-numbered",
@@ -110,9 +125,9 @@ export const CONVENTIONS = [
   },
   {
     id: "question-text",
-    rule: "The text is the question text of the workbook. A column of a nested part also names its part when the text alone does not identify it.",
+    rule: "The text is the question text of the workbook. A column of a nested part always names its part first.",
     source:
-      "Newsagents reference scheme: 72 of the 334 question texts of the two workbooks occur in it. 13 of 14 sum insured columns name their part or item.",
+      "Nic, 2026-12-23 for the name of the part. In the reference scheme, 13 of 14 sum insured columns name their part or item, and 72 of the 334 question texts of the two workbooks occur in it.",
   },
   {
     id: "not-required",
