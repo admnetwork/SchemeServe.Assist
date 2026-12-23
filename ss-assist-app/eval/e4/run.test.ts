@@ -72,6 +72,7 @@ function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), pr
     append: (path, text) => void files.set(path, (files.get(path) ?? "") + text),
     write: (path, text) => void files.set(path, text),
     processes: () => processes,
+    ownPid: 1,
   };
   const run = (...argv: string[]) => runCommand(parseRunArgs(["--set", "e4", ...argv]), OUT, io);
   const lines = (): E1Line[] => readLines(files.get(`${OUT}/e4.jsonl`) ?? "");

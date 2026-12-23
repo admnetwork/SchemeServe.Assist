@@ -95,6 +95,15 @@ E3 measures the mapping of a broker submission (slice 5 Task 9). GLM 5.3 gives t
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`. The same Worker answers E3 at `/e3`.
 3. Start the run in a second terminal: `pnpm eval:e3`.
 
+## Run E4
+
+E4 measures the build of a question set from a written specification (slice 11 Task 18). GLM 5.3 plans the pages, then builds one page in each call, with the messages of the `build-plan` and `build-page` act tasks. The fixture, the scoring rules, and the run steps are in `eval/e4/README.md`. An agent session runs it at Task 23 of the slice 11 plan.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`. The same Worker answers E4 at `/e4`.
+3. Stop each other test run. E4 does not start while `vitest`, Playwright, or another evaluation runs.
+4. Start the run in a second terminal: `pnpm eval:e4`.
+
 ## Deploy by copy
 
 The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. CircleCI deploys it from `main` only. A deployed Worker name is `api` or `ui`, never `app`. Nic requests each real copy. Do not run the script into the Workers repo without that request.
@@ -162,6 +171,6 @@ After the merge, the workflow name changes from `ss-assist-ui` to `ss-assist-app
 
 ### What else the copy holds
 
-The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e5`, and `eval:e6` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
+The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, and `eval:e6` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
 
 The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.

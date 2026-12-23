@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isMultiRow } from "../../src/domain/question-set/control-types";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import baseJson from "./base-set.json";
 import expectedJson from "./expected-set.json";
@@ -78,6 +79,14 @@ describe("scoreSet", () => {
     expect(score.questions).toEqual({ of: 76, found: 0, byFormName: 0, byText: 0, sameType: 0, exact: 0 });
     expect(score.missing).not.toContain("IPT");
     expect(score.extra).toEqual([]);
+  });
+});
+
+describe("the reach of the page call", () => {
+  it("can score 35 of 76 at most, because a build cannot add a MultiPage, a TableControl, or a column", () => {
+    const built = expectedSet();
+    for (const page of built.questionPages) page.questions = page.questions.filter((question) => !isMultiRow(question.controlType));
+    expect(scoreSet(expectedSet(), built).questions.found).toBe(35);
   });
 });
 

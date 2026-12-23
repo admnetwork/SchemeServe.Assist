@@ -201,6 +201,8 @@ function harness(stepOf: StepOf, files = new Map<string, string>([[SET_FILE, JSO
     read: (path) => files.get(path),
     append: (path, text) => void files.set(path, (files.get(path) ?? "") + text),
     write: (path, text) => void files.set(path, text),
+    processes: () => "",
+    ownPid: 1,
   };
   return { ai, io, files, progress, flight };
 }

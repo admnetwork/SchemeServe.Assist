@@ -631,6 +631,8 @@ function commandHarness(steps: FakeAiStep[], files: Map<string, string> = new Ma
     read: (path) => files.get(path),
     append: (path, text) => void files.set(path, (files.get(path) ?? "") + text),
     write: (path, text) => void files.set(path, text),
+    processes: () => "",
+    ownPid: 1,
   };
   return { run, io, files };
 }

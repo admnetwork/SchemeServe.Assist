@@ -1,4 +1,4 @@
-// The local eval Worker of E1, E5, and E6. Only `wrangler dev --config eval/wrangler.toml --remote` runs it. It is never deployed.
+// The local eval Worker of E1, E3, E4, E5, and E6. Only `wrangler dev --config eval/wrangler.toml --remote` runs it. It is never deployed.
 // eval/wrangler.toml gives it no route and no deploy environment, and scripts/copy-files.sh leaves eval/ out of the copy.
 //
 // POST /e1 takes { caseId, method, strict? }. The Worker builds the prompt of that case from the bundled E1 set and
@@ -20,6 +20,10 @@
 // A GLM body of /e3 can also hold effort: max, high, or low. The Worker passes it to the adapter as the reasoning effort
 // (T9c, Nic, 2026-11-27). With no effort, the adapter sends none and the model default max applies. A Clef body
 // takes no effort. Each /e3 result records the effort, or null when the call sent none. No other route takes an effort.
+// POST /e4 takes { caseId: "plan", method, strict, sections, pageTitles } for the plan call of a specification build, and
+// { caseId: "page-<n>", method, strict, pageTitle, sections, index } for the call of one page (slice 11 Task 18). The
+// Worker reads the body with the checks of the build-plan and build-page act tasks, and sends the same request. The method
+// is response_format with strict true, as in the act route. It takes no effort, so the model default applies.
 // POST /read-page takes { caseId, image, options } for one PDF page that the layout could not read, with caseId
 // "<name>~page-<n>" (slice 5 Task 18c, review R2 of 2026-11-28). The Worker reads the body with the checks of the
 // read-page act task, and sends the same request: the messages, the schema, the vision model, and max_tokens
@@ -42,6 +46,7 @@ import {
   type ModelEnv,
   type ModelErrorKind,
   type ModelOutput,
+  type ModelRequest,
   type ReasoningEffort,
 } from "../src/worker/model";
 import { CASE_REQUEST_SCHEMA } from "../src/domain/case/case-request-schema";
@@ -71,6 +76,9 @@ import e3CasesJson from "./e3/cases.json";
 import { clefItems, type E3Cases } from "./e3/score";
 import { E3_EXTRACT_OUTPUT_NAME, E3_OUTPUT_NAME, e3ClefDecision, e3ExtractMessages, e3Messages, e3PromptHash } from "./prompt";
 import type { Fact } from "../src/domain/ingest/facts";
+import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
+import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
+import { e4PromptHash } from "./prompt";
 import { READ_PAGE_SCHEMA, readPageInput, readPageRequest, VISION_MODEL } from "../src/worker/prompts/read-page";
 
 export type EvalEnv = ModelEnv;
@@ -376,6 +384,48 @@ async function callReadPage(env: EvalEnv, body: unknown): Promise<Response> {
   }
 }
 
+const E4_KEYS = ["caseId", "method", "strict"];
+const E4_PAGE = /^page-[1-9]\d*$/;
+
+// The request of one E4 call, or the text of a 400.
+function readE4Request(body: Record<string, unknown>): ModelRequest | string {
+  if (body.caseId === "plan") {
+    const input = readBuildPlanInput(body, E4_KEYS);
+    return typeof input === "string" ? input : buildPlanRequest(input);
+  }
+  if (typeof body.caseId !== "string" || !E4_PAGE.test(body.caseId)) return 'caseId must be "plan" or "page-<n>".';
+  const input = readBuildPageInput(body, E4_KEYS);
+  return typeof input === "string" ? input : buildPageRequest(input);
+}
+
+// The plan call or the page call of E4, with the request of the act route.
+async function callE4(env: EvalEnv, body: unknown): Promise<Response> {
+  const refuse = (message: string) => json({ error: "bad_request", message }, 400);
+  if (!isObject(body)) return refuse("The body must be an object with caseId, method, and strict.");
+  if (body.method !== "response_format" || body.strict !== true) return refuse("method must be response_format, and strict must be true.");
+  const request = readE4Request(body);
+  if (typeof request === "string") return refuse(request);
+  const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await e4PromptHash() };
+  const started = Date.now();
+  try {
+    const reply = await workersAiModel(env).run(request);
+    const result: E1CallResult = {
+      ...base,
+      model: reply.model,
+      durationMs: reply.durationMs,
+      ...(reply.promptTokens === undefined ? {} : { promptTokens: reply.promptTokens }),
+      ...(reply.completionTokens === undefined ? {} : { completionTokens: reply.completionTokens }),
+      value: reply.value,
+    };
+    return json(result, 200);
+  } catch (caught) {
+    const kind = caught instanceof ModelError ? caught.kind : "failed";
+    const model = typeof env.AI_MODEL === "string" && env.AI_MODEL !== "" ? env.AI_MODEL : null;
+    const result: E1CallResult = { ...base, model, durationMs: Math.max(0, Date.now() - started), error: kind };
+    return json(result, kind === "rate-limited" ? 429 : 502);
+  }
+}
+
 async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, previous }: CallRequest): Promise<Response> {
   const base = { caseId: c.id, method, strict, promptHash: await evalSet.promptHash() };
   if (method === "clef") {
@@ -425,6 +475,16 @@ export default {
         return json({ error: "bad_request", message: "The body must be JSON." }, 400);
       }
       return callE3(env, e3Body);
+    }
+    if (url.pathname === "/e4") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      let e4Body: unknown;
+      try {
+        e4Body = JSON.parse(await request.text());
+      } catch {
+        return json({ error: "bad_request", message: "The body must be JSON." }, 400);
+      }
+      return callE4(env, e4Body);
     }
     const evalSet = Object.hasOwn(SETS, url.pathname) ? SETS[url.pathname] : undefined;
     if (evalSet === undefined) return json({ error: "not_found" }, 404);

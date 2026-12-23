@@ -35,6 +35,9 @@ import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionFixedPart, mapSubmissionMessag
 import { EXTRACT_FACTS_OUTPUT_NAME, extractFactsFixedPart, extractFactsMessages } from "../src/worker/prompts/extract-facts";
 import type { Fact } from "../src/domain/ingest/facts";
 import { unitSchema } from "../src/domain/ingest/mapping-schema";
+import type { SpecSection } from "../src/domain/build/spec-sections";
+import { buildPageRequest } from "../src/worker/prompts/build-page";
+import { buildPlanRequest } from "../src/worker/prompts/build-plan";
 import { GATE_INSTRUCTIONS, MISFIT_INSTRUCTIONS, chooseOptionDecision, type ChooseOptionInput } from "../src/worker/prompts/choose-option";
 
 // The name of the tool for the tools method, and of the schema for the response_format method.
@@ -193,4 +196,32 @@ export async function e3InputHash(
   const bytes = new TextEncoder().encode(`${await e3PromptHash()}\n${effortPart}${JSON.stringify(inputs)}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// The E4 prompts: the plan call and the page call of a specification build. The requests come from
+// src/worker/prompts/build-plan.ts and build-page.ts, as the build-plan and build-page act tasks build them. The runner
+// sends the input of each call in the body, because the input of a page call depends on the pages before it.
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// The SHA-256, as hex, of the two requests for one sample section. It covers the fixed parts, the form of the user
+// messages, and the form of the schemas.
+export async function e4PromptHash(): Promise<string> {
+  const section = { id: "section-1", title: "Title" };
+  const plan = buildPlanRequest({ sections: [section], pageTitles: ["Page"] });
+  const page = buildPageRequest({
+    pageTitle: "Page",
+    sections: [{ ...section, text: "Text" }],
+    index: { pages: [{ id: "Page1", title: "Page", postQuote: false }], formNames: ["Name"] },
+  });
+  return sha256Hex(JSON.stringify([plan, page]));
+}
+
+// The SHA-256, as hex, of the prompt hash, the sections of the specification, and the base set. Each line of a run holds
+// it, so a resume never mixes the lines of two specifications. The expected set is not in it, because no call uses it.
+export async function e4InputHash(input: { sections: readonly SpecSection[]; base: QuestionSet }): Promise<string> {
+  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}`);
 }

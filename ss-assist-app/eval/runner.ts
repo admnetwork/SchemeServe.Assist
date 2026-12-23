@@ -1,4 +1,4 @@
-// The core of the E1, E3, E5, and E6 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
+// The core of the E1, E3, E4, E5, and E6 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
 // Spec: docs/specs/done/slice-1-domain-library.md, "The run". E5: docs/specs/done/slice-3-rules-view-plan.md, Task 19.
 // E6: docs/specs/done/slice-4-case-status-plan.md, Task 15. E3: docs/specs/doing/slice-5-ingestion-and-quotes-plan.md,
 // Task 9.
@@ -18,6 +18,9 @@
 // - It stops after maxSetupErrors setup errors in a row, for example when the login has expired.
 // - Before the first call it compares the prompt hash of eval/prompt.ts with the hash of the lines in the file.
 // - It stops when the eval Worker refuses a request or does not answer. The file keeps the lines so far.
+// E4 builds one question set (docs/specs/doing/slice-11-build-from-specification-plan.md, Task 18). It posts the plan
+// call to /e4, then the call of each page, one at a time and in the order of the plan. Each page gets the names of the
+// set so far, so its body comes from the lines before it (e4/build.ts). E4 starts only when no other test run is active.
 // Progress text holds counts only. It never holds request text or a reply.
 
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
@@ -77,11 +80,14 @@ import {
   type E3Totals,
 } from "./e3/score";
 import { e3InputHash, e3PromptHash } from "./prompt";
+import { refuseOtherRuns } from "./active-runs";
+import { E4_PLAN_ID, e4PageId, loadE4, pageBody, planBody, planOf, summarizeE4, type E4Summary } from "./e4/build";
+import { e4InputHash, e4PromptHash } from "./prompt";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
 
 // The evaluation sets that the runner runs. Each one has its path on the eval Worker.
-export const EVAL_SETS = ["e1", "e5", "e6", "e3"] as const;
+export const EVAL_SETS = ["e1", "e5", "e6", "e3", "e4"] as const;
 export type EvalSet = (typeof EVAL_SETS)[number];
 
 export type Configuration = { key: string; method: EvalMethod; strict?: boolean };
@@ -113,6 +119,9 @@ export const E3_DEFAULT_CONFIGURATIONS: readonly Configuration[] = [
   CLEF_FLASH_CONFIGURATION,
 ];
 
+// E4 measures the build of the act route, which has one method for the plan call and the page call.
+export const E4_CONFIGURATIONS: readonly Configuration[] = CONFIGURATIONS.filter((config) => config.key === "response_format:strict-on");
+
 function isClef(config: Configuration): boolean {
   return config.method === "clef" || config.method === "clef-flash";
 }
@@ -120,6 +129,7 @@ function isClef(config: Configuration): boolean {
 // The configurations of a run with no --methods, for each set. E6 runs GLM 5.3 and Clef.
 function defaultConfigurations(evalSet: EvalSet): readonly Configuration[] {
   if (evalSet === "e3") return E3_DEFAULT_CONFIGURATIONS;
+  if (evalSet === "e4") return E4_CONFIGURATIONS;
   return evalSet === "e6" ? [...DEFAULT_CONFIGURATIONS, CLEF_CONFIGURATION] : DEFAULT_CONFIGURATIONS;
 }
 
@@ -162,8 +172,9 @@ export type RunOptions = {
   maxSetupErrors?: number;
   maxRetries?: number;
   backoffMs?: number;
-  // The other fields of the body of a case, such as the context and the submission of an E3 unit.
-  extraBody?: (caseId: string) => Record<string, unknown>;
+  // The other fields of the body of a case, such as the context and the submission of an E3 unit. The runner calls it just
+  // before the call of the case, with each line so far. An E4 page takes its body from the lines before it.
+  extraBody?: (caseId: string, lines: readonly E1Line[]) => Record<string, unknown>;
   // The most calls in flight at one time. Default 1. intervalMs still spaces the starts.
   concurrency?: number;
 };
@@ -281,7 +292,7 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
 
   // One case of one configuration: the call, the retries on 429, and the line. It throws to stop the run.
   const runPair = async (config: Configuration, c: { id: string }, counts: { count: number; total: number }) => {
-    const body = { caseId: c.id, method: config.method, ...(config.strict === undefined ? {} : { strict: config.strict }), ...options.extraBody?.(c.id) };
+    const body = { caseId: c.id, method: config.method, ...(config.strict === undefined ? {} : { strict: config.strict }), ...options.extraBody?.(c.id, lines) };
     let rateLimited = 0;
     let attempts = 0;
     const attemptDurationsMs: number[] = [];
@@ -598,7 +609,7 @@ function readConfigurations(value: string): Configuration[] {
   return [...new Set(all)];
 }
 
-// Read the command line: --set <e1, e5, or e6>, --base <url>, --methods <names>, --interval-ms <ms>,
+// Read the command line: --set <e1, e3, e4, e5, or e6>, --base <url>, --methods <names>, --interval-ms <ms>,
 // --max-setup-errors <n>, --out <folder>, and for E3 --question-set, --lookups, and --effort. With no --methods, the configurations are the defaults of the set.
 // The name clef is valid with --set e6 only.
 export function parseRunArgs(argv: readonly string[]): RunArgs {
@@ -661,6 +672,7 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
   if (methods?.includes(CLEF_FLASH_CONFIGURATION) && args.set !== "e3") throw new Error("--methods clef-flash needs --set e3.");
   if ((args.questionSet !== undefined || args.lookups !== undefined) && args.set !== "e3") throw new Error("--question-set and --lookups need --set e3.");
   if (args.effort !== undefined && args.set !== "e3") throw new Error("--effort needs --set e3.");
+  if (args.set === "e4" && methods?.some((config) => !E4_CONFIGURATIONS.includes(config))) throw new Error("--set e4 takes response_format:strict-on only.");
   args.configurations = methods ?? defaultConfigurations(args.set);
   return args;
 }
@@ -671,6 +683,10 @@ export type CommandIo = Pick<RunOptions, "fetch" | "now" | "sleep" | "progress">
   read: (path: string) => string | undefined;
   append: (path: string, text: string) => void;
   write: (path: string, text: string) => void;
+  // The process list, as ps -eo pid=,args= gives it.
+  processes: () => string;
+  // The process id of the runner.
+  ownPid: number;
 };
 
 // The files of one set in the output folder. E1 keeps the names of its first runs.
@@ -679,10 +695,12 @@ function filesOf(evalSet: EvalSet, outDir: string): { resultsFile: string; summa
   return { resultsFile: `${dir}/${evalSet}.jsonl`, summaryFile: `${dir}/${evalSet === "e1" ? "summary.json" : `${evalSet}-summary.json`}` };
 }
 
-// The command of pnpm eval:e1, pnpm eval:e3, pnpm eval:e5, and pnpm eval:e6. It runs the set of args against the eval Worker, appends
+// The command of pnpm eval:e1, pnpm eval:e3, pnpm eval:e4, pnpm eval:e5, and pnpm eval:e6. It runs the set of args against the eval Worker, appends
 // each line to the results file, and writes the summary. A second run with the same folder resumes.
 // E6 runs the GLM configurations on all cases first, then Clef on the status cases. Both append to e6.jsonl.
 export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): Promise<{ resultsFile: string; summaryFile: string }> {
+  // E4 measures the time of long calls, so it runs alone. The check comes before any call and any file.
+  if (args.set === "e4") refuseOtherRuns(io.processes(), io.ownPid);
   const files = filesOf(args.set, outDir);
   const existing = readLines(io.read(files.resultsFile) ?? "");
   const run = (
@@ -714,7 +732,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     };
     return runSet(args.set, options);
   };
-  let summary: E1Summary | E3Summary | E5Summary | E6Summary;
+  let summary: E1Summary | E3Summary | E4Summary | E5Summary | E6Summary;
   if (args.set === "e3") {
     const input = loadE3();
     const plan = e3Plan(input, readQuestionSetFile(io, args.questionSet), readLookups(io, args.lookups));
@@ -749,6 +767,19 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     }
     if (clef.length > 0) lines = await run(plan.clef, hash, clef, lines, (id) => clefBodies.get(id) ?? {}, workerHash, UNIT_PARALLEL_LIMIT);
     summary = summarizeE3(lines, args.configurations, input, plan);
+  } else if (args.set === "e4") {
+    const input = loadE4();
+    const hash = await e4InputHash(input);
+    const workerHash = await e4PromptHash();
+    let lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, existing, () => planBody(input), workerHash);
+    const read = planOf(lines, input);
+    if (read.ok) {
+      const pages = read.plan.pages.map((_, index) => ({ id: e4PageId(index) }));
+      lines = await run(pages, hash, args.configurations, lines, (id, soFar) => pageBody(read.plan, id, soFar, input), workerHash);
+    } else {
+      io.progress(`e4: no usable plan (${read.error}), so no page call.`);
+    }
+    summary = summarizeE4(lines, input, isModelResult);
   } else if (args.set === "e6") {
     const { cases } = loadE6();
     const hash = await e6PromptHash();

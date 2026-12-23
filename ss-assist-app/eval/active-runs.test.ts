@@ -17,8 +17,8 @@ describe("refuseOtherRuns", () => {
     expect(() => refuseOtherRuns(`    1 /sbin/init\n  77 ${args}\n`, 10)).toThrow(`Another test run is active: ${name} (process 77).`);
   });
 
-  it("names each run", () => {
-    expect(() => refuseOtherRuns("7 node (vitest)\n8 node eval/run-e1.mjs\n", 10)).toThrow("vitest (process 7), another evaluation (process 8)");
+  it("names each kind of run once, with its first process", () => {
+    expect(() => refuseOtherRuns("7 node (vitest)\n8 node eval/run-e1.mjs\n9 node (vitest 1)\n", 10)).toThrow("vitest (process 7 and 1 more), another evaluation (process 8)");
   });
 
   it.each([
