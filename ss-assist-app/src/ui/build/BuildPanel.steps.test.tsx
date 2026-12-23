@@ -80,6 +80,17 @@ describe("a build that stops because of a fault of Assist", () => {
     expect(document.activeElement).toBe(screen.getByRole("status", { name: "Result of the choices" }));
   });
 
+  it("does not say that the import can go on while the build is stopped", async () => {
+    render(<BuildPanel />);
+    await load(sourceOf(ROWS));
+    expect(screen.getAllByText(/Nothing blocks the import\./)).toHaveLength(2);
+    mocks.stopsFor = (choices) => (choices as BuildChoices).groups["short-drop-down"] === "drop-down";
+    pick("Choice for Short drop-downs", "drop-down");
+    expect(screen.queryAllByText(/Nothing blocks the import\./)).toHaveLength(0);
+    press(BUILD_TEXT.undo);
+    expect(screen.getAllByText(/Nothing blocks the import\./)).toHaveLength(2);
+  });
+
   it("goes on from the last good build when the person makes another change", async () => {
     render(<BuildPanel />);
     await load(sourceOf(ROWS));
