@@ -39,15 +39,17 @@ function number(value: number): string {
 }
 
 // The one line that tells the effect of each change. It stays in view while the person scrolls.
-export function BuildStatus({ result: { build, coverage, importState }, focus }: { result: ActurisResult; focus?: Ref<HTMLParagraphElement> }) {
+// While the build is stopped, the result is the last good build, so no text says that the import can go on.
+export function BuildStatus({ result: { build, coverage, importState }, stopped, focus }: { result: ActurisResult; stopped: boolean; focus?: Ref<HTMLParagraphElement> }) {
+  const importText = !importState.canImport ? ` ${OUTCOME_TEXT.blocked(importState.reasons.length)}` : stopped ? "" : ` ${OUTCOME_TEXT.ready}`;
   return (
-    <p ref={focus} tabIndex={-1} role="status" aria-label="Result of the choices" className={`banner ${importState.canImport ? "banner--all-done" : "banner--stop"}`}>
-      {`${OUTCOME_TEXT.size(build.size)} ${OUTCOME_TEXT.rows(coverage.questions)} ${importState.canImport ? OUTCOME_TEXT.ready : OUTCOME_TEXT.blocked(importState.reasons.length)}`}
+    <p ref={focus} tabIndex={-1} role="status" aria-label="Result of the choices" className={`banner ${importState.canImport && !stopped ? "banner--all-done" : "banner--stop"}`}>
+      {`${OUTCOME_TEXT.size(build.size)} ${OUTCOME_TEXT.rows(coverage.questions)}${importText}`}
     </p>
   );
 }
 
-export function BuildOutcome({ result }: { result: ActurisResult }) {
+export function BuildOutcome({ result, stopped }: { result: ActurisResult; stopped: boolean }) {
   const titleId = useId();
   const { build, coverage, problems, importState } = result;
   const notes = problems.filter((problem) => !problem.blocks);
@@ -57,7 +59,7 @@ export function BuildOutcome({ result }: { result: ActurisResult }) {
         {OUTCOME_TEXT.title}
       </h2>
       {importState.canImport ? (
-        <p className="compare__note">{OUTCOME_TEXT.ready}</p>
+        !stopped && <p className="compare__note">{OUTCOME_TEXT.ready}</p>
       ) : (
         <div className="error">
           <p className="build-limits__lead">{OUTCOME_TEXT.blocked(importState.reasons.length)}</p>

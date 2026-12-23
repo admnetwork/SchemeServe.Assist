@@ -127,7 +127,7 @@ export function BuildPanel() {
         // accepted suggestion.
         <div className={`build-steps${stopped ? " build-steps--stopped" : ""}`}>
           <div className="build-status">
-            <BuildStatus result={result} focus={status} />
+            <BuildStatus result={result} stopped={stopped} focus={status} />
             {stopped && (
               <div className="banner banner--stop build-status__stopped" role="alert">
                 <span>{BUILD_TEXT.stopped}</span>
@@ -148,7 +148,7 @@ export function BuildPanel() {
           <FailedRows source={source} defaults={defaults} choices={choices} onChange={change} />
           <ChoicesView units={source.units} build={result.build} problems={result.problems} choices={choices} onChange={change} />
           <MultiPageStep parts={result.build.parts} units={source.units} problems={result.problems} choices={choices} onChange={change} />
-          <BuildOutcome result={result} />
+          <BuildOutcome result={result} stopped={stopped} />
           <p className="compare__note">{BUILD_TEXT.later}</p>
         </div>
       )}

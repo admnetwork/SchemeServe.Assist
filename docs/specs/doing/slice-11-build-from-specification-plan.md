@@ -353,7 +353,7 @@ Status: done. Merged to `main` on 2026-12-23. With the defaults, Property Owners
 
 #### Task 13: Triggers and fixed pages
 
-Status: done. Merged to `main` on 2026-12-23. Property Owners has 218 triggers, and Commercial Combined has 6,979. All of them are not built. `buildWithFixedPages` gives the built set with the copied pages. Two pages can have the same title, because Core and the Mono editor both permit it. So both pages stay, and `sameTitles` names the pair. The build gives a number to a built name that a fixed page has. A clash with the name of a row count of a MultiPage is a failed unit. A read of the real Newsagents set gave 0 references to a question that the build does not copy. No test used an export bundle of that scheme.
+Status: done. Merged to `main` on 2026-12-23. Property Owners has 218 triggers, and Commercial Combined has 6,979. All of them are not built. `buildWithFixedPages` gives the built set with the copied pages. Two pages can have the same title, because Core and the Mono editor both permit it. So both pages stay, and `sameTitles` names the pair. The build gives a number to a built name that a fixed page has. Since Task 25, the build also gives a number to a MultiPage when its row count has a name that is already used. A read of the real Newsagents set gave 0 references to a question that the build does not copy. No test used an export bundle of that scheme.
 
 **Description:** `FOLLOWS` triggers are not built, by James's answer to open question 2. Each one has the reason "trigger left to Acturis". The pages and questions that the workbook does not hold are copied from the reference bundle's question set, by the answer to open question 5. Each copied page names the reference as its source.
 
@@ -395,25 +395,27 @@ Status: done. Merged to `main` on 2026-12-23. `acturisCoverage` gives the covera
 
 #### Task 25: The choices view
 
-Nic added this task on 2026-12-16. It comes before Task 15.
+Status: done. Merged to `main` on 2026-12-23. Nic has not done the manual check yet. Nic added this task on 2026-12-16. It comes before Task 15.
+
+`acturisResult` gives the build, the coverage, the problems, and `importState`. `useActurisBuild` holds the choices in React state. If a change stops the build, the last good view stays, and one action sets the change back. One change of the long lists of Commercial Combined takes 54 to 63 ms on a fast CPU, and about 235 ms on a slow one. No person tested the view with a screen reader.
 
 **Description:** After the read, the build panel shows each choice group with its default, the count of its questions, and the reason for the default. The person can accept all the defaults, or change a group. The person can open a group and change one question, or leave it out with a reason. The built set and the coverage change at once. The view marks each question that differs from its group, and can set it back. The page split is also a choice: the person can put two or more sections on one page. The choices stay in memory only.
 
 A guided step shows each MultiPage with its key question, link text, and system id (Nic, 2026-12-23). It explains each one in plain words, and marks each value that Assist suggested. The person can accept all the suggestions, or change any of them before the import. For the key question, the step gives two facts. The editors warn that manually added endorsements do not carry over at renewal after a change of the key. Core uses the key to delete the endorsements of a deleted row. `ActurisBuild.parts` gives the values. `BuildChoices` has no input for them yet, so this task adds one.
 
 **Acceptance criteria:**
-- [ ] The person can go on with every default and no change.
-- [ ] The person can mark a row that Assist cannot read as not built, with a reason. The import is then not blocked by that row.
-- [ ] A change of a group does not change a question that has its own choice. The view shows the count of those questions.
-- [ ] Each group shows its count and its reason from the conventions. A group with no question in the workbook does not show.
-- [ ] A choice that makes a check fail shows the failure before the import.
-- [ ] The guided step shows the key question, link text, and system id of each MultiPage, with an explanation of each one.
-- [ ] The step marks each value that Assist suggested. A value from the source, or a value that the person changed, has no such mark.
-- [ ] The person can accept all the suggestions with one action, or change any of them. Each MultiPage always has exactly one key question.
-- [ ] A changed system id passes the name checks before the import: valid, unique without case, and not reserved. The checks include each "<question>_<column>" name and each composite name.
+- [x] The person can go on with every default and no change.
+- [x] The person can mark a row that Assist cannot read as not built, with a reason. The import is then not blocked by that row.
+- [x] A change of a group does not change a question that has its own choice. The view shows the count of those questions.
+- [x] Each group shows its count and its reason from the conventions. A group with no question in the workbook does not show.
+- [x] A choice that makes a check fail shows the failure before the import.
+- [x] The guided step shows the key question, link text, and system id of each MultiPage, with an explanation of each one.
+- [x] The step marks each value that Assist suggested. A value from the source, or a value that the person changed, has no such mark.
+- [x] The person can accept all the suggestions with one action, or change any of them. Each MultiPage always has exactly one key question.
+- [x] A changed system id passes the name checks before the import: valid, unique without case, and not reserved. The checks include each "<question>_<column>" name and each composite name.
 
 **Verification:**
-- [ ] Component tests with the Property Owners fixture.
+- [x] Component tests with the Property Owners fixture.
 - [ ] Manual check: Nic changes one group and one question, and sees both in the built set.
 
 **Note from the Task 10 review:** a choice that the build cannot use is in `problems`, and it does not block the build. Show each one, and decide whether it blocks the import.
@@ -448,6 +450,11 @@ A guided step shows each MultiPage with its key question, link text, and system 
 **Note from Task 12:** put `ActurisBuild.lookups` into the bundle, and mark each one as held. `test/acturis-bundle.ts` shows how. The import uses a target lookup of the same name and columns again, and does not compare the rows. Tell the person about that in the import review.
 
 **Note from the Task 9 review:** give each build a new `bundleId` from `crypto.randomUUID()`. The problem texts of a damaged bundle say "Export the scheme again." Change that text for a built bundle.
+
+**Notes from the Task 25 review:** `importState` does not cover all the conditions of the import.
+- The panel gives no reference scheme yet. With one, check the built names against the names of its pages.
+- `importState` ignores `fixedPages.problems`, such as `page-can-show`, and no view shows them.
+- While `useActurisBuild` gives `stopped`, `result` holds the last good build, and `canImport` can be true. The import and the download must wait.
 
 **Dependencies:** Task 14, Task 25.
 **Files likely touched:** `src/ui/build/BuildPanel.tsx`, `src/ui/build/CoverageView.tsx`, `src/ui/bundle/ImportPanel.tsx`, `src/ui/bundle/useImport.ts`, their tests.

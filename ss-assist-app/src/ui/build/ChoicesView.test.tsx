@@ -28,11 +28,11 @@ function Views({ source, reference }: { source: ActurisSource; reference?: Actur
   const shared = { units: source.units, problems: result.problems, choices: build.choices, onChange: build.change };
   return (
     <>
-      <BuildStatus result={result} />
+      <BuildStatus result={result} stopped={build.stopped} />
       <FailedRows source={source} defaults={build.defaults} choices={build.choices} onChange={build.change} />
       <ChoicesView build={result.build} {...shared} />
       <MultiPageStep parts={result.build.parts} {...shared} />
-      <BuildOutcome result={result} />
+      <BuildOutcome result={result} stopped={build.stopped} />
     </>
   );
 }
