@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PAGE_REPLY_SCHEMA, pageReplySchema } from "../../domain/build/spec-build";
+import { RESERVED_NAMES } from "../../domain/question-set/reserved-names";
 import {
   BUILD_PAGE_OUTPUT_NAME,
   MAX_INDEX_NAMES,
@@ -83,6 +84,32 @@ describe("buildPageFixedPart", () => {
   it("gives the largest row limit of a TableControl, and says that the case of a name does not count", () => {
     expect(fixed).toMatch(/TableControl has at most 200 rows/);
     expect(fixed).toMatch(/differ only in case are equal/);
+  });
+
+  it("names each reserved form name that a name of the build can have, and no other name", () => {
+    const line = fixed.split("\n").find((item) => item.includes("SchemeServe keeps these names"))!;
+    const named = [...line.matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
+    // Rule 13 permits letters and digits only, with a letter first. SchemeServe joins the name of a table and the name of
+    // a column with one underscore. Each other reserved name breaks that rule.
+    const possible = RESERVED_NAMES.filter((name) => /^[a-z][a-z0-9]*(_[a-z][a-z0-9]*)?$/i.test(name));
+    expect(possible.length).toBeGreaterThan(50);
+    expect([...named].sort()).toEqual([...new Set(possible)].sort());
+    expect(named).toContain("CorrespondenceAddress");
+    expect(named).toContain("DD_Amount");
+  });
+
+  it("asks for another form name when the natural one is reserved, and keeps the question and its control type", () => {
+    const line = fixed.split("\n").find((item) => item.includes("natural form name"))!;
+    expect(line).toMatch(/keep the question/);
+    expect(line).toContain('"Client."');
+    expect(line).toMatch(/do not add a question for a part/i);
+  });
+
+  it("says that the list of pages leaves out Core's own pages, and that a page with such a title is a new page", () => {
+    const line = fixed.split("\n").find((item) => item.includes("PageCalculation"))!;
+    expect(line).toContain("PageUnderwriting");
+    expect(line).toMatch(/never add a question/i);
+    expect(line).toMatch(/same title/);
   });
 
   it("has no token cap or reasoning setting", () => {

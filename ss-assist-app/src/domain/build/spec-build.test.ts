@@ -241,8 +241,6 @@ describe("specNameIndex", () => {
     const index = specNameIndex(validSet());
     expect(index.pages).toEqual([
       { id: "Page1", title: "Shop details", postQuote: false },
-      { id: "PageCalculation", title: "Cover Details", postQuote: false },
-      { id: "PageUnderwriting", title: "Endorsements", postQuote: true },
     ]);
     for (const name of ["ShopName", "ShopType", "StockItems", "CoverTerm", "BasicPremiumTotal"]) expect(index.formNames).toContain(name);
     expect(new Set(index.formNames).size).toBe(index.formNames.length);
@@ -251,7 +249,13 @@ describe("specNameIndex", () => {
   it("leaves out a page with a blank id, because no operation can name it", () => {
     const set = validSet();
     set.questionPages[0] = { ...set.questionPages[0]!, questionPageId: " " };
-    expect(specNameIndex(set).pages.map((page) => page.id)).toEqual(["PageCalculation", "PageUnderwriting"]);
+    expect(specNameIndex(set).pages).toEqual([]);
+  });
+
+  it("leaves out Core's own pages by their id, and keeps another page with the same title", () => {
+    const set = validSet();
+    set.questionPages.push({ ...set.questionPages[0]!, questionPageId: "PageCover", pageTitle: "Cover Details" });
+    expect(specNameIndex(set).pages.map(({ id, title }) => [id, title])).toEqual([["Page1", "Shop details"], ["PageCover", "Cover Details"]]);
   });
 
   it("holds no question text and no option value", () => {
@@ -420,6 +424,37 @@ describe("buildPage", () => {
   it("runs the slice 1 checks by default", () => {
     const result = buildPage(validSet(), SECTIONS, REPLY);
     expect(result.ok && result.checks.map((check) => check.id)).toContain("unique-form-name");
+  });
+});
+
+describe("buildPage: Core's own pages", () => {
+  it.each(["PageCalculation", "PageUnderwriting"])("fails the page for a question or a table on %s, and names the page", (corePage) => {
+    const set = validSet();
+    const problems = (formName: string) => [{ kind: "core-page-question", page: corePage, formName }];
+    const question = { ...addQuestion("YearBuilt", null), page: corePage };
+    expect(buildPage(set, ["section-2"], { operations: [{ sectionId: "section-2", change: question }], notBuilt: [] })).toMatchObject({
+      ok: false,
+      set,
+      failure: { kind: "not-applied", index: 0, problems: problems("YearBuilt") },
+    });
+    const table = { ...addTable([tableColumn("section-2", "Name")]), page: corePage };
+    expect(buildPage(set, ["section-2"], { operations: [{ sectionId: "section-2", change: table }], notBuilt: [] })).toMatchObject({
+      ok: false,
+      failure: { kind: "not-applied", index: 0, problems: problems("Tenants") },
+    });
+  });
+
+  it.each([["PageCalculation", "Cover Details"], ["PageUnderwriting", "Endorsements"]])("builds a new page with the title of %s, and leaves that page as it was", (corePage, title) => {
+    const set = validSet();
+    const page = { ...ADD_PAGE, page: { ...ADD_PAGE.page, pageTitle: title, stubTitle: title } };
+    const result = buildPage(set, ["section-2"], {
+      operations: [{ sectionId: "section-2", change: page }, { sectionId: "section-2", change: addQuestion("YearBuilt", null, "Number") }],
+      notBuilt: [],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.set.questionPages.filter((item) => item.pageTitle === title).map((item) => item.questionPageId).sort()).toEqual([corePage, "PageProperty"].sort());
+    expect(pageOf(result.set, "PageProperty")?.questions.map((question) => question.formName)).toEqual(["YearBuilt"]);
+    expect(pageOf(result.set, corePage)).toEqual(pageOf(set, corePage));
   });
 });
 

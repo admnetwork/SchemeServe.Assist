@@ -147,6 +147,14 @@ describe("problemText: change-system-id", () => {
 });
 
 // The problems of a new table with its columns (slice 11 Task 26).
+describe("problemText: a question on Core's own page", () => {
+  it("names the page and the question", () => {
+    expect(problemText({ kind: "core-page-question", page: "PageCalculation", formName: "YearBuilt" })).toBe(
+      "Assist cannot build the question YearBuilt on the page PageCalculation, because SchemeServe keeps that page for its own use.",
+    );
+  });
+});
+
 describe("problemText: add-table", () => {
   it("names the table and the column, and gives the reason", () => {
     expect(problemText({ kind: "new-column-type-not-allowed", formName: "Sites", column: "Claims", controlType: "TableControl", parentType: "MultiPage" })).toBe(

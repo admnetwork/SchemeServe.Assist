@@ -101,7 +101,8 @@ describe("runCommand, the eval:e4 command offline", () => {
     expect(ai.calls).toHaveLength(3);
     expect(lines().map((line) => line.caseId)).toEqual(["plan", "page-1", "page-2"]);
 
-    const titles = input.base.questionPages.map((page) => page.pageTitle ?? "");
+    // The titles of Core's own pages, Cover Details and Endorsements, are not in the request.
+    const titles = ["Client Details", "General Questions", "Additional Notes"];
     expect(messagesOf(ai, 0)).toEqual(buildPlanMessages({ sections: input.sections.map(({ id, title }) => ({ id, title })), pageTitles: titles }));
     expect(messagesOf(ai, 1)).toEqual(buildPageMessages({ pageTitle: "Client Details", sections: pageSections([PROPOSER]), index: specNameIndex(input.base) }));
     // The second page sees the names that the first page built.
@@ -136,6 +137,7 @@ describe("runCommand, the eval:e4 command offline", () => {
     expect(report.score.questions).toMatchObject({ of: 76, found: 3, byFormName: 3, sameType: 2 });
     expect(report.score.riskGroups).toMatchObject({ of: 8, found: 1 });
     expect(report.score.triggers).toEqual({ of: 20, built: 0 });
+    expect(report.score.textOnAnyPage).toMatchObject({ of: 76, found: 3 });
   });
 
   it("keeps the other pages when a page fails, and says why it failed", async () => {

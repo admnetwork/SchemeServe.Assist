@@ -26,7 +26,9 @@ function pageOf(set: Set, id: string): Page {
 
 describe("scoreSet", () => {
   it("gives 76, 76, 76, 76, 8, and 20 for the expected set against itself", () => {
-    expect(scoreSet(expectedSet(), expectedSet())).toEqual({
+    const { textOnAnyPage, ...score } = scoreSet(expectedSet(), expectedSet());
+    expect(textOnAnyPage).toMatchObject({ of: 76, found: 76 });
+    expect(score).toEqual({
       questions: { of: 76, found: 76, byFormName: 76, byText: 0, sameType: 76, exact: 76 },
       riskGroups: { of: 8, found: 8, missing: [] },
       triggers: { of: 20, built: 20 },
@@ -81,6 +83,46 @@ describe("scoreSet", () => {
     expect(score.questions).toEqual({ of: 76, found: 0, byFormName: 0, byText: 0, sameType: 0, exact: 0 });
     expect(score.missing).not.toContain("IPT");
     expect(score.extra).toEqual([]);
+  });
+});
+
+describe("scoreSet: textOnAnyPage", () => {
+  // A build that puts each question on Core's calculation page, with another form name.
+  function onCalculationPage(change: (item: Item, index: number) => Item): Set {
+    const built = expectedSet();
+    const calculation = pageOf(built, "PageCalculation");
+    calculation.questions = [...calculation.questions, ...pageOf(expectedSet(), "Page3").questions.map(change)];
+    built.questionPages = [calculation];
+    return built;
+  }
+
+  it("finds a question by its text on another page, with no regard to case and white space, and changes no other measure", () => {
+    const score = scoreSet(expectedSet(), onCalculationPage((item, index) => ({ ...item, formName: `Other${index}`, text: `  ${item.text.toUpperCase().replaceAll(" ", "  ")} ` })));
+    expect(score.questions).toEqual({ of: 76, found: 0, byFormName: 0, byText: 0, sameType: 0, exact: 0 });
+    expect(score.textOnAnyPage).toMatchObject({ of: 76, found: 8 });
+    expect(score.textOnAnyPage.matches[0]).toEqual({ name: "PropertyOwnersLiabilityYN", built: "Other0", page: "Cover Details" });
+  });
+
+  it("matches each built question one time only", () => {
+    const built = onCalculationPage((item) => item);
+    const expected = expectedSet();
+    for (const item of pageOf(expected, "Page3").questions) item.text = "The same text";
+    const calculation = pageOf(built, "PageCalculation");
+    calculation.questions = calculation.questions.slice(-2).map((item) => ({ ...item, text: "The same text" }));
+    expect(scoreSet(expected, built).textOnAnyPage.found).toBe(2);
+  });
+
+  it("does not match a blank text, a question with a column, or a question that Core gives", () => {
+    const expected = expectedSet();
+    const [first, second, third] = pageOf(expected, "Page3").questions;
+    first!.text = " ";
+    second!.text = "+ IPT"; // The text of a question of Core's calculation page.
+    const built = expectedSet();
+    const calculation = pageOf(built, "PageCalculation");
+    const table = pageOf(expectedSet(), "Page5").questions.find((item) => item.columns?.length)!;
+    calculation.questions.push({ ...third!, formName: "Blank", text: " " }, { ...table, text: "Another table", columns: [{ ...table.columns![0]!, text: third!.text }] });
+    built.questionPages = [calculation];
+    expect(scoreSet(expected, built).textOnAnyPage.found).toBe(0);
   });
 });
 

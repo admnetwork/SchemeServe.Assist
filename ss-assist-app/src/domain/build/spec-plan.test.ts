@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PLAN_SCHEMA, checkPlanCoverage, parsePlan, planSchema, type SpecPlan } from "./spec-plan";
+import { validSet } from "../../../test/question-set-builder";
+import { PLAN_SCHEMA, checkPlanCoverage, parsePlan, planPageTitles, planSchema, type SpecPlan } from "./spec-plan";
 
 // The plan of a specification build (slice 11 Task 20). The model gives pages with the sections that each page reads,
 // and a list of the sections that no page reads, each with a reason. Code reads the reply strictly and checks that
@@ -133,5 +134,19 @@ describe("planSchema", () => {
     const text = JSON.stringify(PLAN_SCHEMA);
     expect(text).not.toContain("enum");
     expect(text).toContain("sectionIds");
+  });
+});
+
+describe("planPageTitles", () => {
+  it("gives the page titles of the set in order, with no title of Core's own pages", () => {
+    expect(validSet().questionPages.map((page) => page.pageTitle)).toEqual(["Shop details", "Cover Details", "Endorsements"]);
+    expect(planPageTitles(validSet())).toEqual(["Shop details"]);
+  });
+
+  it("finds Core's own pages by their id, so another page keeps such a title, and leaves out a blank title", () => {
+    const set = validSet();
+    const page = set.questionPages[0]!;
+    set.questionPages = [page, { ...page, questionPageId: "PageA", pageTitle: " " }, { ...page, questionPageId: "PageB", pageTitle: null }, { ...page, questionPageId: "PageC", pageTitle: "Endorsements" }];
+    expect(planPageTitles(set)).toEqual(["Shop details", "Endorsements"]);
   });
 });
