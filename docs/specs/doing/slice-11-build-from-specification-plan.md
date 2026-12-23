@@ -568,18 +568,20 @@ Status: done. Merged to `main` on 2026-12-04. The page call builds pages, questi
 
 #### Task 26: Tables with columns in the page call
 
+Status: done. Merged to `main` on 2026-12-23. The operation `add-table` adds the question and all its columns together. The chat of slice 2 does not offer it, and the E1 prompt hash is the same. A synthetic reply builds 76 of 76 by form name, and 75 with the same type. The other item is an `ApiCallback`, which needs a setting outside the question set. No real model call ran. When the specification gives no row limit, code suggests 10, the default of the Mono editor. A TableControl has at most 200 rows.
+
 Assist added this task on 2026-12-23, from the review of Task 18. The page call cannot build a MultiPage or a TableControl with its columns. Those are 41 of the 76 items of E4: 39 columns and their 2 questions. So a run cannot pass the gate of Task 23. The specification text asks for about 61 of the 76 items, by the reading of the reviewer.
 
 **Description:** The page call can add a MultiPage or a TableControl question with its columns. Code applies the operation through the slice 2 pipeline, with the checks for a table. A MultiPage gets a key question. When the specification gives none, code suggests one by the rule of `multipage-key-question`. Triggers and risk groups stay in `notBuilt`, because the gate does not count them.
 
 **Acceptance criteria:**
-- [ ] A page reply can add a MultiPage and a TableControl, each with columns. Each built column names the section it came from.
-- [ ] An operation that breaks a rule for a table gives a clear failure, and the other pages keep their result.
-- [ ] Each MultiPage has exactly one key question.
-- [ ] A test with a synthetic reply shows that the page operations can build all 76 items of E4 by form name.
+- [x] A page reply can add a MultiPage and a TableControl, each with columns. Each built column names the section it came from.
+- [x] An operation that breaks a rule for a table gives a clear failure, and the other pages keep their result.
+- [x] Each MultiPage has exactly one key question.
+- [x] A test with a synthetic reply shows that the page operations can build all 76 items of E4 by form name.
 
 **Verification:**
-- [ ] Prompt, parse, and apply tests with the fake AI.
+- [x] Prompt, parse, and apply tests with the fake AI.
 
 **Dependencies:** Task 18, Task 21.
 **Files likely touched:** `src/worker/prompts/build-page.ts`, `src/domain/build/spec-build.ts`, `eval/e4/score.test.ts`, their tests.
@@ -596,6 +598,8 @@ Assist added this task on 2026-12-23, from the review of Task 18. The page call 
 **Verification:**
 - [ ] Component tests with the fake AI.
 - [ ] Manual check: Nic builds a set from a synthetic specification on dev.
+
+**Note from Task 26:** the result of a page marks the key question, the link text, and the row limit of each table as `specification` or `suggestion`. Show each suggestion, as the guided step of Task 25 does.
 
 **Notes from the Task 20 review:**
 - The plan call refuses a section title over 500 characters and a reference page title over 200 with a 400. A `#` heading has no length limit. Show that refusal clearly, or shorten the titles in the browser before the call.
@@ -621,6 +625,8 @@ Assist added this task on 2026-12-23, from the review of Task 18. The page call 
 **Note from the Task 20 review:** run the plan call on the largest real specification. Record the section count, the size of the schema, and the call time. Set `MAX_PLAN_SECTIONS` from that result.
 
 **Note from the Task 16 review:** the 42 of the experiment counts matches by form name only. Compare `byFormName` with 42, not `found`.
+
+**Note from Task 26:** no operation adds a column to a table that exists. If the plan puts a question of a table on another page, the model cannot add it to that table. The schema of the page reply is deeper now, and no real run used it yet. Record the call time.
 
 **Note from the Task 18 review:** 14 of the 25 plain questions that the specification asks for have a form name that ends in `YN`. The specification does not give that convention, so many of them can fail the match by form name. Read `found` beside `byFormName`. The experiment gave its model three grounding documents, and E4 does not. So the two results are not fully comparable. The specification does not ask for the 8 questions of the page Calculations.
 
