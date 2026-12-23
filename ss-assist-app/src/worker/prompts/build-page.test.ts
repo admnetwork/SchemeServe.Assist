@@ -64,12 +64,15 @@ describe("buildPageFixedPart", () => {
     const line = fixed.split("\n").find((item) => item.includes('"pageTitle" set to'))!;
     expect(line).toMatch(/"id" .*null/);
     expect(line).toMatch(/do not give "add-page"/);
+    // Rule 2: a section that builds nothing gives an empty list of changes and the reason.
+    expect(line).toMatch(/builds no question.*empty list of changes and the reason/);
   });
 
   it("asks for a new table in add-table, and for a question of a table that the set has in add-columns", () => {
     expect(fixed).toContain('"add-table"');
     const line = fixed.split("\n").find((item) => item.includes('"add-columns" adds'))!;
     expect(line).toMatch(/do not add the table again/i);
+    expect(line).toMatch(/cannot set the key question, the link text, or the row limit/);
     expect(line).toContain('"notBuilt"');
   });
 

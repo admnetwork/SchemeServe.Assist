@@ -7,7 +7,7 @@ import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from 
 import { e4InputHash, e4PromptHash } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
-import { loadE4, type E4Summary } from "./build";
+import { buildOf, loadE4, type E4Summary } from "./build";
 
 // E4 offline: the runner, the eval Worker, and the fake AI binding. No test calls a real model.
 
@@ -191,6 +191,19 @@ describe("runCommand, the eval:e4 command offline", () => {
     expect(resumed.score.questions.found).toBe(3);
     // The time of each call stays, also of the call that failed.
     expect(resumed.calls.map(({ id }) => id)).toEqual(["plan", PROPOSER_CALL, POLICY_CALL, REFERRAL_CALL, POLICY_CALL]);
+  });
+
+  it("reads the build in the order of the lines, because a section that ran again saw the later sections", async () => {
+    const first = harness([step(PLAN), step(PROPOSER_REPLY), { error: platformError(504) }, step(POLICY_REPLY)]);
+    await first.run();
+    // The later section made the page, so the section that runs again only adds a question to it.
+    const again = { operations: [addQuestion("PagePolicy", "PolicyTerm", "Text", "Policy term")], notBuilt: null };
+    const second = harness([step(again)], first.files);
+    await second.run();
+    expect(second.summary().failedSections).toEqual([]);
+    expect(second.summary().sections.byState).toMatchObject({ built: 3, failed: 0 });
+    const page = buildOf(PLAN, second.lines(), input).set.questionPages.find((item) => item.questionPageId === "PagePolicy");
+    expect(page?.questions.map((question) => question.formName)).toEqual(["PolicyTerm", "StartDate"]);
   });
 
   it("resumes a run that stopped, and calls no section again that has a result", async () => {

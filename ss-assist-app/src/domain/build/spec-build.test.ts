@@ -18,6 +18,7 @@ import {
   type SectionReply,
   type SpecBuild,
 } from "./spec-build";
+import { MAX_INDEX_NAME_CHARS, MAX_PAGE_TITLE_CHARS } from "./spec-index";
 import type { ColumnsOperation, TableOperation } from "./spec-table";
 
 // The section call of a specification build (slice 11 Tasks 21, 26, and 28): the reply of the model, and the apply of one
@@ -78,6 +79,13 @@ function record(build: SpecBuild, sectionId: string, value: SectionReply, option
 
 function stateOf(build: SpecBuild, sectionId: string) {
   return build.pages.flatMap((page) => page.sections).find((section) => section.sectionId === sectionId)!;
+}
+
+// The valid set with a post-quote page at the end that is not one of Core's own pages.
+function withPostQuotePage(): QuestionSet {
+  const set = validSet();
+  set.questionPages.push({ ...set.questionPages[0]!, questionPageId: "PagePost", pageTitle: "After the quote", questions: [], isPostQuote: true });
+  return set;
 }
 
 function pageOf(set: QuestionSet, id = "PageProperty") {
@@ -278,6 +286,19 @@ describe("recordSection", () => {
     expect(empty.set).toBe(build.set);
   });
 
+  it("does not build a section that only adds the page, and keeps no page, so that the section can run again", () => {
+    const build = start();
+    const failedSection = record(build, A, reply(addPage()));
+    expect(stateOf(failedSection, A)).toEqual({ sectionId: A, state: "failed", failure: { kind: "empty-reply" } });
+    const notBuilt = record(build, A, { operations: [addPage()], notBuilt: "The section holds rules." });
+    expect(stateOf(notBuilt, A)).toEqual({ sectionId: A, state: "not-built", reason: "The section holds rules." });
+    for (const result of [failedSection, notBuilt]) {
+      expect(result.set).toBe(build.set);
+      expect(sectionPlace(result, B).pageId).toBeNull();
+      expect(stateOf(record(result, A, REPLY), A).state).toBe("built");
+    }
+  });
+
   it("keeps the questions of the other sections of a page when one section fails", () => {
     const D = "section-5";
     let build = start([A, B, C, D]);
@@ -383,18 +404,30 @@ describe("recordSection: the position", () => {
 
   it("puts a new page after the last page of questions, and before the page of a later part of the plan", () => {
     const plan = [["Property", A], ["Cover", B], ["Claims", C]].map(([title, id]) => ({ title: title!, sectionIds: [id!] }));
-    let build = record(startBuild(validSet(), plan), A, reply(addPage()));
+    let build = record(startBuild(validSet(), plan), A, reply(addPage(), addQuestion("One")));
     build = recordSection(build, B, { failure: { kind: "unreadable" } });
-    build = record(build, C, reply(addPage("PageClaims", "Claims")));
-    build = record(build, B, reply(addPage("PageCover", "Cover")));
+    build = record(build, C, reply(addPage("PageClaims", "Claims"), addQuestion("Three", "Text", "PageClaims")));
+    build = record(build, B, reply(addPage("PageCover", "Cover"), addQuestion("Two", "Text", "PageCover")));
     expect(build.set.questionPages.map((page) => page.questionPageId)).toEqual(["Page1", "PageProperty", "PageCover", "PageClaims", "PageCalculation", "PageUnderwriting"]);
   });
 
   it("puts a new page first when the set has only Core's own pages", () => {
     const set = validSet();
     set.questionPages = set.questionPages.slice(1);
-    const build = record(start([A], set), A, reply(addPage()));
+    const build = record(start([A], set), A, reply(addPage(), addQuestion("One")));
     expect(build.set.questionPages.map((page) => page.questionPageId)).toEqual(["PageProperty", "PageCalculation", "PageUnderwriting"]);
+  });
+
+  it("puts a new page before a post-quote page of the base set", () => {
+    const build = record(start([A], withPostQuotePage()), A, reply(addPage(), addQuestion("One")));
+    expect(build.set.questionPages.map((page) => page.questionPageId)).toEqual(["Page1", "PageProperty", "PageCalculation", "PageUnderwriting", "PagePost"]);
+  });
+
+  it("puts the questions of a section that runs again before a later section that starts with a table", () => {
+    let build = record(start(), A, reply(addPage(), addQuestion("One")));
+    build = record(build, C, reply(addTable([newColumn("Name")]), addQuestion("Last")));
+    build = record(build, B, reply(addQuestion("Two")));
+    expect(namesOf(build.set)).toEqual(["One", "Two", "Tenants", "Last"]);
   });
 });
 
@@ -429,12 +462,58 @@ describe("recordSection: every problem of a failed section", () => {
     });
   });
 
-  it("does not report an option or a column for a question that failed", () => {
+  it("puts a page that failed at its normal place, so that a second page gets no false problem", () => {
+    const build = record(start([A], withPostQuotePage()), A, reply(addPage("Page Property"), addPage("PageCover", "Cover"), addQuestion("Good", "Text", "PageCover")));
+    expect(stateOf(build, A)).toMatchObject({ failure: { operations: [{ index: 0, problems: [{ kind: "page-id-has-whitespace", page: "Page Property" }] }] } });
+  });
+
+  const select = (formName: string, controlType = "DropDown"): QuestionOperation => ({ ...ADD_SELECT, question: { ...ADD_SELECT.question, formName, controlType } });
+  const option = (formName: string, key: string, value: string): AddOption => ({ op: "add-option", formName, option: { key, value } });
+  const problemsAfterFirst = (...operations: BuildChange[]) => {
+    const failure = failureOf(addPage(), ...operations);
+    return typeof failure === "object" && failure.kind === "not-applied" ? failure.operations.filter(({ index }) => index > 1) : failure;
+  };
+
+  it("does not report a good option or a good column of a question that failed", () => {
     const table = addTable([newColumn("Name")], { formName: "BrokerName" });
-    expect(failureOf(addPage(), table, addColumns("BrokerName", newColumn("Email")), { ...ADD_OPTION, formName: "BrokerName" })).toEqual({
-      kind: "not-applied",
-      operations: [{ index: 1, problems: [{ kind: "name-reserved", formName: "BrokerName" }] }],
-    });
+    expect(problemsAfterFirst(table, addColumns("BrokerName", newColumn("Email")))).toEqual([]);
+    expect(problemsAfterFirst(select("Notes"), option("Notes", "2", "Timber"))).toEqual([]);
+    // The page does not exist, or it is one of Core's own.
+    for (const page of ["PageOther", "PageCalculation"]) {
+      expect(problemsAfterFirst({ ...select("WallType"), page }, option("WallType", "2", "Timber"))).toEqual([]);
+      expect(problemsAfterFirst({ ...addTable([newColumn("Name")]), page }, addColumns("Tenants", newColumn("Email")))).toEqual([]);
+    }
+  });
+
+  it("reports the own problems of an option and of a column of a question that failed", () => {
+    const table = addTable([newColumn("Name")], { formName: "BrokerName" });
+    expect(problemsAfterFirst(table, addColumns("BrokerName", newColumn("Name"), newColumn("Inner", "TableControl"), newColumn("Wall", "Radio")))).toEqual([
+      {
+        index: 2,
+        problems: [
+          { kind: "name-refused", formName: "BrokerName_Name" },
+          { kind: "new-column-type-not-allowed", formName: "BrokerName", column: "Inner", controlType: "TableControl", parentType: "MultiPage" },
+          { kind: "new-column-no-options", formName: "BrokerName", column: "Wall", controlType: "Radio" },
+        ],
+      },
+    ]);
+    expect(problemsAfterFirst(select("Notes"), option("Notes", "1", "Timber"))).toEqual([{ index: 2, problems: [{ kind: "option-key-exists", formName: "Notes", key: "1" }] }]);
+    expect(problemsAfterFirst(addQuestion("Notes"), option("Notes", "1", "Timber"))).toEqual([{ index: 2, problems: [{ kind: "not-a-select-question", formName: "Notes" }] }]);
+  });
+
+  it("checks an option against the question of the reply that failed, not against the question of the set with that name", () => {
+    expect(problemsAfterFirst(select("ShopName"), option("ShopName", "2", "Timber"))).toEqual([]);
+    expect(problemsAfterFirst(select("ShopName"), option("ShopName", "1", "Timber"))).toEqual([{ index: 2, problems: [{ kind: "option-key-exists", formName: "ShopName", key: "1" }] }]);
+  });
+
+  it("does not report the type of a question again when that type is the fault, and still checks its options and columns", () => {
+    expect(problemsAfterFirst(select("WallType", "Colour"), option("WallType", "2", "Timber"), option("WallType", "1", "Stone"))).toEqual([{ index: 3, problems: [{ kind: "option-key-exists", formName: "WallType", key: "1" }] }]);
+    expect(problemsAfterFirst(select("WallType", "Text"), option("WallType", "2", "Timber"))).toEqual([]);
+    expect(problemsAfterFirst(addTable([newColumn("Name")], { controlType: "Text" }), addColumns("Tenants", newColumn("Email"), newColumn("Name")))).toEqual([{ index: 2, problems: [{ kind: "name-refused", formName: "Tenants_Name" }] }]);
+  });
+
+  it("does not check an option when two questions of the reply have its form name", () => {
+    expect(problemsAfterFirst(select("WallType"), addQuestion("WallType"), option("WallType", "1", "Stone"))).toEqual([{ index: 2, problems: [{ kind: "name-refused", formName: "WallType" }] }]);
   });
 
   it("fails an add-question with a multi-row type, because add-table gives the columns", () => {
@@ -446,15 +525,39 @@ describe("recordSection: every problem of a failed section", () => {
   });
 });
 
+describe("recordSection: the limits of the name index", () => {
+  const long = "A".repeat(MAX_INDEX_NAME_CHARS + 1);
+  const max = MAX_INDEX_NAME_CHARS;
+
+  it("refuses a form name that the body of a later section cannot hold, for a question, a table, and a column", () => {
+    const problemsOf = (...operations: BuildChange[]) => outcomeOf(reply(addPage(), ...operations));
+    const problem = (formName: string) => ({ failure: { operations: [{ problems: [{ kind: "name-not-in-index", formName, max }] }] } });
+    expect(problemsOf(addQuestion(long))).toMatchObject(problem(long));
+    expect(problemsOf(addQuestion("Year\u0000Built"))).toMatchObject(problem("Year\u0000Built"));
+    expect(problemsOf(addTable([newColumn("Name")], { formName: long }))).toMatchObject(problem(long));
+    expect(problemsOf(addTable([newColumn("Name"), newColumn(long)]))).toMatchObject(problem(`Tenants_${long}`));
+    expect(problemsOf(addTable([newColumn("Name")]), addColumns("Tenants", newColumn(long)))).toMatchObject(problem(`Tenants_${long}`));
+    expect(problemsOf(addQuestion(long.slice(1))).state).toBe("built");
+  });
+
+  it("refuses a page id and a page title that the body of a later section cannot hold", () => {
+    const problemsOf = (id: string, title: string) => outcomeOf(reply(addPage(id, title), addQuestion("One", "Text", id)));
+    const problem = (page: string, part: string) => ({ failure: { operations: [{ index: 0, problems: [{ kind: "page-not-in-index", page, part, max: part === "id" ? max : MAX_PAGE_TITLE_CHARS }] }] } });
+    expect(problemsOf(long, "Property")).toMatchObject(problem(long, "id"));
+    for (const title of ["Pro\nperty", "A".repeat(MAX_PAGE_TITLE_CHARS + 1)]) expect(problemsOf("PageProperty", title)).toMatchObject(problem("PageProperty", "title"));
+    expect(problemsOf("PageProperty", "A".repeat(MAX_PAGE_TITLE_CHARS)).state).toBe("built");
+  });
+});
+
 describe("recordSection: Core's own pages", () => {
-  it.each(["PageCalculation", "PageUnderwriting"])("fails the section for a question, a table, or a column on %s, and names the page", (corePage) => {
+  it.each(["PageCalculation", "PageUnderwriting"])("fails the section for a question, a table, a column, or an option on %s, and names the page", (corePage) => {
     const set = validSet();
-    pageOf(set, corePage)!.questions.push(question("CoreTable", "MultiPage", [column("Name")]));
+    pageOf(set, corePage)!.questions.push(question("CoreTable", "MultiPage", [column("Name")]), { ...question("CoreSelect", "DropDown"), options: [] });
     const problem = (formName: string) => [{ kind: "core-page-question", page: corePage, formName }];
-    const build = record(start([A], set), A, reply(addQuestion("YearBuilt", "Text", corePage), { ...addTable([newColumn("Name")]), page: corePage }, addColumns("CoreTable", newColumn("Email"))));
+    const build = record(start([A], set), A, reply(addQuestion("YearBuilt", "Text", corePage), { ...addTable([newColumn("Name")]), page: corePage }, addColumns("CoreTable", newColumn("Email")), { ...ADD_OPTION, formName: "CoreSelect" }));
     expect(build.set).toBe(set);
     expect(stateOf(build, A)).toMatchObject({
-      failure: { kind: "not-applied", operations: [{ index: 0, problems: problem("YearBuilt") }, { index: 1, problems: problem("Tenants") }, { index: 2, problems: problem("CoreTable") }] },
+      failure: { kind: "not-applied", operations: [{ index: 0, problems: problem("YearBuilt") }, { index: 1, problems: problem("Tenants") }, { index: 2, problems: problem("CoreTable") }, { index: 3, problems: problem("CoreSelect") }] },
     });
   });
 
@@ -576,6 +679,13 @@ describe("recordSection: add-columns", () => {
     let build = record(first, C, reply(addColumns("Tenants", newColumn("Last"))));
     build = record(build, B, reply(addColumns("Tenants", newColumn("Email"), newColumn("Phone"))));
     expect(columnsOf(build).map(([name]) => name)).toEqual(["Rent", "Name", "Trade", "Email", "Phone", "Last"]);
+  });
+
+  it("does not move a column for a later column of the same name in another table", () => {
+    let build = record(start(), A, reply(addPage(), addTable([newColumn("Name")]), addTable([newColumn("Email"), newColumn("Name")], { formName: "Owners" })));
+    build = record(build, C, reply(addColumns("Tenants", newColumn("Email"))));
+    build = record(build, B, reply(addColumns("Owners", newColumn("Phone"))));
+    expect(pageOf(build.set)!.questions[1]!.columns.map((item) => item.formName)).toEqual(["Email", "Name", "Phone"]);
   });
 
   it("fails the section when the table does not exist, and keeps the table when a column breaks a rule", () => {

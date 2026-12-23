@@ -124,12 +124,21 @@ describe("POST /apps/assist/api/act, task build-page", () => {
     expect(withQuestions.ai.calls).toEqual([]);
   });
 
-  it("gives a failed section for a reply that builds nothing and gives no reason, so that the section can run again", async () => {
-    const { env } = makeEnv([reply({ operations: [], notBuilt: null })]);
+  it.each([
+    ["has no change", []],
+    ["only adds the page", [ADD_PAGE]],
+  ])("gives a failed section for a reply that %s and gives no reason, so that the section can run again", async (_name, operations) => {
+    const { env } = makeEnv([reply({ operations, notBuilt: null })]);
     const { status, result } = await build(env);
     expect(status).toBe(200);
     expect(result.reply).toBeNull();
     expect(result.issues).toEqual([{ id: "act:build-page-empty", title: expect.any(String), reason: expect.any(String), blocking: true }]);
+  });
+
+  it("returns a reply that only adds the page with its reason, so that the browser records the reason", async () => {
+    const value = { operations: [ADD_PAGE], notBuilt: "The section holds rules." };
+    const { env } = makeEnv([reply(value)]);
+    expect((await build(env)).result).toMatchObject({ reply: value, issues: [] });
   });
 
   it.each([
