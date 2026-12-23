@@ -580,19 +580,20 @@ These limits are real. The CTO can change them when he reads the first cost repo
 **1. No sum on the server.** Arden returns rows. The browser adds them. At the volume of an admin tool this is fine: one row is about 1 KB.
 
 **2. Delivery is best effort.** The Worker sends once and does not retry, as the framework does. Arden accepts into a queue in memory.
-A record can be lost in four ways:
+A record can be lost in five ways:
 
 - The call fails or times out.
+- The browser leaves during a model call, for example when the person removes the submission. The Worker holds the request open with `waitUntil`, but the platform gives it at most 30 s more. A longer call can spend neurons with no record and no failure line.
 - The queue is full.
 - The LogsApi process restarts with records in the queue.
 - Both the database and the storage refuse a batch.
 
-The Worker sees only the first one.
+The Worker sees only the first one. The page may not see the second one, because the browser counts only the replies that it got.
 
 How the report handles it:
 
 - The first kind is countable: each one is a failure line in Workers Logs, for 7 days. Nic counts them each week in the Query Builder, with the filter `code = "arden_delivery_failed"` and the service `ss-assist`.
-- Every kind shows on the usage page. A job is not complete when it has no summary row, or fewer call rows than its `browserEvents`. The page counts these jobs and leaves them out of the cost for each job.
+- Every other kind shows on the usage page. A job is not complete when it has no summary row, or fewer call rows than its `browserEvents`. The page counts these jobs and leaves them out of the cost for each job.
 - A lost event makes the measured cost lower than the true cost. It never makes it higher.
 - The tolerance is a proposal. A period is good for calibration when at most 1 event in 100 failed delivery, and at most 1 job in 100 is not complete. Above that, the page marks the period, and Nic finds the cause before he reports a price figure.
 - These records are for calibration. A bill for a client needs a delivery that cannot lose a record. That is not in this slice.

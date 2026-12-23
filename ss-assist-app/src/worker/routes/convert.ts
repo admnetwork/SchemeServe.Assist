@@ -146,19 +146,24 @@ export async function convert(request: Request, env: ConvertEnv, access: AccessA
   let reply: unknown;
   try {
     reply = await toMarkdown({ name: FIXED_NAME[kind], blob: new Blob([bytes], { type: CONVERT_MIME[kind] }) }, CONVERSION_OPTIONS);
-    durationMs = Date.now() - started;
+    durationMs = Math.max(0, Date.now() - started);
   } catch {
-    durationMs = Date.now() - started;
+    durationMs = Math.max(0, Date.now() - started);
     report("failed");
     // The platform message is not sent on and not logged.
     return refuse(502, "conversion_failed", CONVERT_TEXT.failed);
   }
 
-  if (!isObject(reply) || reply.format === "error" || typeof reply.data !== "string" || !hasText(reply.data)) {
+  if (!isObject(reply) || reply.format === "error" || typeof reply.data !== "string") {
     report("not-convertible");
     return refuse(422, "not_convertible", CONVERT_TEXT.notConvertible);
   }
   const textChars = characterCount(reply.data);
+  // A file of scanned images converts to marks with no text. The reply still has its sizes.
+  if (!hasText(reply.data)) {
+    report("not-convertible", textChars, reply.tokens);
+    return refuse(422, "not_convertible", CONVERT_TEXT.notConvertible);
+  }
   const tooLong = textChars > SUBMISSION_MAX_CHARACTERS;
   report(tooLong ? "too-long" : "ok", textChars, reply.tokens);
   if (tooLong) return refuse(422, "too_long", CONVERT_TEXT.tooLong);

@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { clefChoiceReply, choicesReply, FakeAi, platformError, withUsage, type FakeAiStep } from "../../../test/fake-ai";
-import { docxData, FakeMarkdown, markdownError, markdownReply, syntheticDocx, syntheticPdf, SYNTHETIC_LINE } from "../../../test/convert-fixtures";
+import { docxData, FakeMarkdown, markdownError, markdownReply, NO_TEXT_DATA, syntheticDocx, syntheticPdf, SYNTHETIC_LINE } from "../../../test/convert-fixtures";
+import { deferred } from "../../../test/fake-fetch";
 import { fakeUsageSink, type FakeUsageSink } from "../../../test/fake-usage-sink";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { propertyOwnersSet, OCCUPANCY_LOOKUP, RESIDENTIAL_LOOKUP } from "../../../test/property-owners-set";
@@ -232,6 +233,44 @@ describe("the usage event of a conversion", () => {
     expect(response.headers.get(HEADER)).toBe(event.eventId);
   });
 
+  it("keeps the sizes of a file with no text", async () => {
+    await convert({ reply: markdownReply(NO_TEXT_DATA.docx) });
+    expect(events[0]).toMatchObject({ outcome: "not-convertible", status: 422, textChars: NO_TEXT_DATA.docx.length, completionTokens: 20 });
+  });
+
+  it("counts characters in the text and UTF-8 bytes in the reply", async () => {
+    const data = docxData("Synthetic text 😀");
+    const response = await convert({ reply: markdownReply(data) });
+    const bytes = new TextEncoder().encode(await response.text()).length;
+    expect(events[0]).toMatchObject({ textChars: data.length - 1, responseBytes: bytes });
+  });
+
+  it.each([1.5, null, -1])("leaves out a token count of %s", async (tokens) => {
+    await convert({ reply: { ...markdownReply(docxData(SYNTHETIC_LINE)), tokens } });
+    expect(checkUsageEvent(events[0]).ok).toBe(true);
+    expect(events[0]).not.toHaveProperty("completionTokens");
+  });
+
+  it.each([
+    [400, 400],
+    [-400, 0],
+  ])("measures the conversion when the clock moves by %s ms", async (step, durationMs) => {
+    for (const fails of [false, true]) {
+      let time = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => time);
+      const ai: AiBinding = {
+        run: async () => null,
+        toMarkdown: async () => {
+          time += step;
+          if (fails) throw new Error("private text");
+          return markdownReply(docxData(SYNTHETIC_LINE));
+        },
+      };
+      await send("convert", ai, syntheticDocx(), { type: CONVERT_MIME.docx });
+      expect(events.at(-1)).toMatchObject({ durationMs });
+    }
+  });
+
   it("gives no file kind for a PDF, because the schema has none", async () => {
     await convert({ reply: markdownReply(docxData(SYNTHETIC_LINE)) }, "pdf");
     expect(checkUsageEvent(events[0]).ok).toBe(true);
@@ -284,6 +323,24 @@ describe("a broken sink", () => {
     const request = new Request(`${DEV}${API}/act`, { method: "POST", headers, body: rawOf("echo", CASES.echo().body) });
     const response = await worker.fetch(request, envOf(new FakeAi([CASES.echo().step])), { waitUntil: (task) => void tasks.push(task) });
     expect(response.status).toBe(200);
+    // The route, and the delivery.
+    expect(tasks).toHaveLength(2);
+  });
+});
+
+describe("a browser that leaves during the model call", () => {
+  it("holds the request open from the start of the call until its event is with the sink", async () => {
+    const { promise, resolve } = deferred<unknown>();
+    const tasks: Promise<unknown>[] = [];
+    const headers = new Headers({ "Content-Type": "application/json", Origin: DEV, Cookie: `ss_access=${token}` });
+    const request = new Request(`${DEV}${API}/act`, { method: "POST", headers, body: rawOf("echo", CASES.echo().body) });
+    const run = vi.fn(() => promise);
+    void worker.fetch(request, envOf({ run }), { waitUntil: (task) => void tasks.push(task) });
+    await vi.waitFor(() => expect(run).toHaveBeenCalled());
     expect(tasks).toHaveLength(1);
+    expect(events).toEqual([]);
+    resolve(choicesReply("Hello."));
+    await tasks[0];
+    expect(events).toHaveLength(1);
   });
 });

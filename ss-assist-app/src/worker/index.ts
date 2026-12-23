@@ -23,7 +23,7 @@ export type WaitContext = { waitUntil(task: Promise<unknown>): void };
 const USAGE_EVENT_HEADER = "X-Assist-Usage-Event";
 
 // The usage of one request: its collector, and the delivery of its events. report gives the id of the last event, or
-// undefined when no event can reach Arden.
+// undefined when there is no event or the user has no site. With the off-switch on, it still gives the id.
 type Usage = { collector: UsageCollector; report(status: number, responseBytes: number): string | undefined };
 
 function usageOf(env: Env, access: AccessAllowed, host: string, ctx: WaitContext): Usage | undefined {
@@ -111,6 +111,11 @@ export default {
 
     // Local dev mode has no verified site and no verified user, so it measures nothing.
     const usage = access === "local" || ctx === undefined ? undefined : usageOf(env, access, url.host, ctx);
-    return withSecurityHeaders(withPrivateCache(await api(request, env, url.pathname, access, usage), false), bases);
+    const reply = api(request, env, url.pathname, access, usage);
+    // The browser can leave during a long model call, and the platform can then cancel the request. The neurons are
+    // spent, so hold the request open for the call and its event. The platform gives at most 30 s more.
+    // https://developers.cloudflare.com/workers/runtime-apis/context/#waituntil
+    if (usage !== undefined) ctx?.waitUntil(reply.catch(() => undefined));
+    return withSecurityHeaders(withPrivateCache(await reply, false), bases);
   },
 };
