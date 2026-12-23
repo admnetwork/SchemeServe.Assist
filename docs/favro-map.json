@@ -407,7 +407,7 @@
   "cardId": "62648194b0b21baa917b29ef",
   "column": "Doing",
   "deps": [],
-  "hash": "5603d6cb5d191164",
+  "hash": "9a04972712143044",
   "path": "docs/specs/doing/slice-2a-feedback-from-user.md",
   "sequentialId": 9625,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9625"
@@ -2192,18 +2192,18 @@
    "task:slice-2a-feedback-from-user-plan.md#19",
    "task:slice-2a-feedback-from-user-plan.md#20"
   ],
-  "hash": "822215a8308d4f22",
+  "hash": "24785c73432bf2a3",
   "path": "docs/specs/doing/slice-2a-feedback-from-user-plan.md",
   "sequentialId": 9662,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9662"
  },
  "task:slice-2a-feedback-from-user-plan.md#22": {
   "cardId": "ca9939d1ddc77ea35190d562",
-  "column": null,
+  "column": "Done",
   "deps": [
    "task:slice-2a-feedback-from-user-plan.md#19"
   ],
-  "hash": "7e27a33937ef72f9",
+  "hash": "a6036034c06dc3d2",
   "path": "docs/specs/doing/slice-2a-feedback-from-user-plan.md",
   "sequentialId": 9687,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9687"
