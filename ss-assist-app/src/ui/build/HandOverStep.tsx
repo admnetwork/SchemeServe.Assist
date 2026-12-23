@@ -1,13 +1,15 @@
-import { useEffect, useId, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 import type { ActurisResult } from "../../domain/build/acturis-result";
 import { builtBundle, builtContent, contentKey, type BuildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { HAND_OVER_TEXT, type HandOver } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
+import { referenceSettings, type OpenEffect, type SettingItem } from "../../domain/build/reference-settings";
 import { SCHEME_NAME_MAX } from "../../domain/bundle/scheme-name";
 import { bundleDownloads } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
 import { downloadFile } from "../bundle/download";
 import { plural } from "../text";
+import { Disclosure } from "./choice-parts";
 
 // The last step of the build (slice 11 Task 15): the scheme name, and the two actions. "Import as a new scheme" gives the
 // bundle in memory to the import panel. "Download bundle" saves the same bundle as a zip. handOver() gives the one answer
@@ -29,7 +31,24 @@ export const STEP_TEXT = {
   fault: "Assist has a fault: it could not make the bundle.",
   downloaded: (name: string) => `Assist saved ${name}.`,
   made: (name: string, id: number, environment: string) =>
-    `An import from this build view already made the scheme "${name}" (id ${id}) on ${environment}. If you change nothing, the import goes on with that scheme. If you changed the build or the name after that import, it makes a second scheme.`,
+    `An import from this build view already made the scheme "${name}" (id ${id}) on ${environment}. If you change nothing, the import goes on with that scheme. After a change, the import does not go on with it. With the same name, the import stops, because ${environment} already has a scheme of that name. With a new name, it makes a second scheme.`,
+  keepZip: "Download the bundle before you import it. If the import stops and this page reloads, load the same zip in the import panel in this browser. The import then goes on. A new build after a reload cannot go on with that import.",
+} as const;
+
+export const FROM_TEXT = {
+  title: (name: string) => `From the reference scheme "${name}"`,
+  lead: (name: string) => `These values come from the reference scheme "${name}", not from the workbook. The import creates the new scheme with them. The new scheme does not get the description, the reference, and the live date of that scheme.`,
+  insurers: (names: readonly string[]) => (names.length === 0 ? "The reference scheme gives no insurer. Add the insurers in the import proposal." : `Insurers: ${names.join(", ")}.`),
+  effects: {
+    email: "Settings about emails",
+    payment: "Settings about payments",
+    share: "Settings that publish or share the scheme, or show it to others",
+    automatic: "Settings that act automatically",
+    price: "Settings for commission, fee, tax, and minimum premium",
+    unknown: "Settings whose effect Assist does not know",
+  } satisfies Record<OpenEffect, string>,
+  noEffect: "No copied setting is about emails, payments, publication, automatic actions, commission, fee, or tax.",
+  noValue: "no value",
 } as const;
 
 export type HandOverActions = {
@@ -152,6 +171,8 @@ export function HandOverStep({ build, reference, file, name, suggested, onName, 
           </ul>
         </>
       )}
+      {reference && <FromReference reference={reference} />}
+      <p className="compare__note">{STEP_TEXT.keepZip}</p>
       <div id={`${id}-reasons`}>
         <HandOverReasons reasons={reasons} />
         {actions.off && <p className="compare__note">{STEP_TEXT.running}</p>}
@@ -179,6 +200,40 @@ export function HandOverStep({ build, reference, file, name, suggested, onName, 
         {STEP_TEXT.downloadNote}
       </p>
     </section>
+  );
+}
+
+// What the new scheme gets from the scheme record of the reference. The settings with an effect are always in view.
+function FromReference({ reference }: { reference: LoadedReference }) {
+  const id = useId();
+  const { schemeName } = reference.source;
+  const { open, other } = useMemo(() => referenceSettings(reference.scheme), [reference]);
+  return (
+    <section className="build-from" aria-labelledby={id}>
+      <h3 id={id} className="export-card__label">
+        {FROM_TEXT.title(schemeName)}
+      </h3>
+      <p className="compare__note">{FROM_TEXT.lead(schemeName)}</p>
+      <p>{FROM_TEXT.insurers(reference.scheme.insurers.map(({ name, sourceId }) => name || String(sourceId)))}</p>
+      {open.length === 0 && <p className="compare__note">{FROM_TEXT.noEffect}</p>}
+      {open.map(({ effect, items }) => (
+        <div key={effect}>
+          <p className="build-limits__lead">{FROM_TEXT.effects[effect]}</p>
+          <SettingList label={FROM_TEXT.effects[effect]} items={items} />
+        </div>
+      ))}
+      {other.length > 0 && <Disclosure label={`the ${plural(other.length, "other setting", "other settings")}`}>{() => <SettingList label="Other settings" items={other} />}</Disclosure>}
+    </section>
+  );
+}
+
+function SettingList({ label, items }: { label: string; items: readonly SettingItem[] }) {
+  return (
+    <ul className="build-limits" aria-label={label}>
+      {items.map(({ name, value }) => (
+        <li key={name}>{`${name}: ${value === "" ? FROM_TEXT.noValue : value}`}</li>
+      ))}
+    </ul>
   );
 }
 

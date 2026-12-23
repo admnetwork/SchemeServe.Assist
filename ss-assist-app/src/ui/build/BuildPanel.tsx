@@ -117,9 +117,11 @@ export function BuildPanel({ handOver: actions, shown = true }: { handOver: Buil
   const refused = read && !read.ok ? read.reason : undefined;
   const source = read?.ok ? read.source : undefined;
   const loaded = reference.status === "loaded" ? reference.reference : undefined;
+  // The build has no reference scheme while Assist reads one, so handOver blocks both actions until the read ends.
+  const readingReference = reference.status === "reading";
   const { choices, change, undo, defaults, result, stopped } = useActurisBuild(source, loaded);
   const schemeName = name ?? (source === undefined ? "" : suggestedSchemeName(source));
-  const handOverState = useMemo(() => (result === undefined ? undefined : handOver({ result, stopped, schemeName, reference: loaded })), [result, stopped, schemeName, loaded]);
+  const handOverState = useMemo(() => (result === undefined ? undefined : handOver({ result, stopped, reading: readingReference, schemeName, reference: loaded })), [result, stopped, readingReference, schemeName, loaded]);
   const status = useRef<HTMLParagraphElement>(null);
   const changed = countChoices(choices);
   const stages: Stage[] = [

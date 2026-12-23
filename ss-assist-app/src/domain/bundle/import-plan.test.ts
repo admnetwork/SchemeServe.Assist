@@ -45,6 +45,22 @@ describe("buildImportPlan: the steps", () => {
     expect(built.steps.map(({ n }) => n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
+  it("does not make the lookups of an exported bundle wait for the scheme step", () => {
+    const built = READY();
+    const { n } = step(built, "scheme");
+    for (const key of ["empty-lookups", "lookups:lookups-1.json", "lookups:lookups-2.json"]) expect(step(built, key).dependsOn).not.toContain(n);
+  });
+
+  it("makes each lookup of a built bundle wait for the scheme step, also one that the person creates empty", async () => {
+    const { manifest, records } = await builtBundle("b-built-1");
+    for (const [kind, choices] of [["lookups", []], ["empty-lookups", [[mappingKey("lookup", 8103), { kind: "create", empty: true }]]]] as [string, [string, MappingChoice][]][]) {
+      const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(choices), TARGET);
+      const { steps } = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, edits: NO_EDITS, settingsReadable: true });
+      const scheme = steps.find((item) => item.kind === "scheme");
+      expect(steps.find((item) => item.kind === kind)?.dependsOn).toContain(scheme?.n);
+    }
+  });
+
   it("creates a held lookup that the person empties in the empty-lookups step, and sends none of its parts", () => {
     const built = plan([...RESOLVING, [keyOf("lookup", 5), { kind: "create", empty: true }]], { leftOutUnits: BLOCKED_UNITS });
     expect(step(built, "empty-lookups").count).toBe(2);

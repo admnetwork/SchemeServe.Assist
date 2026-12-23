@@ -644,10 +644,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       return made?.how === "created" ? { id: made.targetId, name: made.name } : undefined;
     },
     onImport: ({ files }) => {
+      // The mappings of an earlier bundle went when the person left the import panel. A built bundle is always whole, so its
+      // load needs no import map.
       if (importOff || !loop.showImport()) return;
-      mapper.clear();
-      targetChooser.clear();
-      void importer.loadBuilt(files, (bundleId) => importRun.mapFor(bundleId, environment)).then((next) => {
+      void importer.loadBuilt(files).then((next) => {
         if (next?.status === "checked") loop.say("assist", importReply(next, environment));
       });
     },

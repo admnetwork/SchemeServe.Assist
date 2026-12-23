@@ -741,6 +741,7 @@ export function ImportPanel({
   // A template id that the import map of this bundle already holds shows that target in place of the picker.
   const pickMap = whole && runner?.map && runner.map.bundleId === whole.bundleId && runner.map.environment === environment ? runner.map : undefined;
   const mappedTemplates = useMemo(() => (review ? mappedTemplateIds(pickMap, review.mappings) : new Map<string, number>()), [review, pickMap]);
+  const importMapKeys = useMemo(() => new Set(pickMap?.entries.map(({ key }) => key)), [pickMap]);
   // In existing mode the mapping review offers only the insurers of the target scheme for an insurer (Part A).
   const reviewInsurers = mapping.status === "ready" ? (targetScheme ? mapping.target.insurers.filter(({ id }) => targetScheme.insurers.includes(id)) : mapping.target.insurers) : [];
   // Review R3: a later batch keeps the insurers of the scheme of the map, which the runner reads from the target. In
@@ -996,6 +997,7 @@ export function ImportPanel({
             lookups={mapping.target.lookups}
             {...(pickMode ? { templates: templateItems } : {})}
             mappedTemplates={mappedTemplates}
+            importMapKeys={importMapKeys}
             onChoose={onChoose}
             {...(buildOff ? { buildOff } : {})}
             {...((notLoaded.length > 0 && !onlyLoaded) || (existingMode && !targetScheme)

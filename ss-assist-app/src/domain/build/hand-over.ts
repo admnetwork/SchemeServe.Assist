@@ -12,6 +12,10 @@ import type { ActurisSource } from "./units";
 //
 // These block:
 // - A build that stopped. The view then shows the build before the last change.
+// - A reference bundle that Assist still reads. The build has no reference scheme until the read ends.
+// - A reference scheme with none of the fixed pages.
+// - A real condition of a copied page on a question that the new set does not have. SchemeServe reads no answer for it, so
+//   the page shows or hides on a wrong answer.
 // - Each reason of importState: a failed unit, a name that clashes with the reference scheme, a choice that the build
 //   cannot use, and a fail check of slice 1.
 // - A reference of a copied page that worked in the reference scheme and does not work in the new one. SchemeServe
@@ -28,6 +32,10 @@ import type { ActurisSource } from "./units";
 
 export const HAND_OVER_TEXT = {
   stopped: "The last change stopped the build. Set the last change back first.",
+  reading: "Assist is still reading the reference bundle. Wait for the result.",
+  notActuris: `The reference scheme has none of these pages: ${FIXED_PAGE_TITLES.join(", ")}. So it is not an Acturis scheme that Assist knows. Choose another reference bundle, or remove this one.`,
+  lostTrigger: (page: string, name: string) => `A trigger shows or hides the copied page "${page}" by the answer to "${name}", and the new scheme does not have that question. The page then shows or hides on a wrong answer. Change the trigger in the reference scheme, and export it again.`,
+  lostBefore: (page: string, name: string) => `A trigger of the copied page "${page}" tests "${name}", which the reference scheme does not have. The copy does not change this.`,
   noName: "Give the new scheme a name.",
   digits: "The import cannot look up a scheme name of digits only. Add a letter to the name.",
   bracket: 'The import cannot look up a scheme name that starts with "[". Change the start of the name.',
@@ -35,7 +43,7 @@ export const HAND_OVER_TEXT = {
   sameLookup: (name: string) => `The reference scheme has a lookup with the name of the built lookup "${name}". Choose "Text" for its questions, or build with no reference scheme.`,
   brokenBefore: (page: string, name: string) => `The copied page "${page}" uses "${name}", which the reference scheme does not have. The copy does not change this.`,
   sameTitle: (title: string) => `A built page and a copied page both have the title "${title}". SchemeServe permits this.`,
-  cut: (names: readonly string[]) => `The export of the reference scheme holds only these risk groups with Main: ${names.join(", ")}. The new scheme gets only these.`,
+  insurerCut: (names: readonly string[]) => `The export of the reference scheme holds only these insurers: ${names.join(", ")}. The new scheme gets no other insurer from it.`,
   noFixedPages: `No reference scheme is loaded, so the new scheme does not get these pages: ${FIXED_PAGE_TITLES.join(", ")}. SchemeServe adds "Cover Details" itself.`,
   noSchemeRecord: "Without a reference scheme, the bundle has no category, no insurer, and no scheme setting. The import asks for the category. Add the insurers in the import proposal.",
   lookupLead: (count: number) => `This build has ${count === 1 ? "1 lookup" : `${count} lookups`}. SchemeServe refuses a quote in these cases, also when the question is not required:`,
@@ -56,14 +64,16 @@ export type HandOver = {
   lookupWarning?: { lead: string; cases: string[] };
 };
 
-export function handOver({ result, stopped, schemeName, reference }: { result: ActurisResult; stopped: boolean; schemeName: string; reference?: LoadedReference }): HandOver {
+export function handOver({ result, stopped, reading = false, schemeName, reference }: { result: ActurisResult; stopped: boolean; reading?: boolean; schemeName: string; reference?: LoadedReference }): HandOver {
   const { build, importState } = result;
   const { fixedPages } = build;
   const nameProblem = nameProblemOf(schemeName);
   const reasons = unique([
     ...(stopped ? [HAND_OVER_TEXT.stopped] : []),
+    ...(reading ? [HAND_OVER_TEXT.reading] : []),
+    ...(fixedPages?.pages.length === 0 ? [HAND_OVER_TEXT.notActuris] : []),
     ...importState.reasons.map(({ text }) => text),
-    ...(fixedPages?.dangling ?? []).filter((item) => item.inReference).map((item) => HAND_OVER_TEXT.dangling(item.pageTitle, item.name)),
+    ...(fixedPages?.dangling ?? []).filter((item) => item.inReference).map((item) => (item.place === "page-trigger-test" ? HAND_OVER_TEXT.lostTrigger : HAND_OVER_TEXT.dangling)(item.pageTitle, item.name)),
     ...sameLookups(build.lookups, reference),
     ...(nameProblem === undefined ? [] : [nameProblem]),
   ]);
@@ -82,12 +92,12 @@ function nameProblemOf(name: string): string | undefined {
 }
 
 function fixedPageNotes({ problems, dangling, sameTitles }: FixedPagesRecord, reference: LoadedReference | undefined): string[] {
-  const cut = reference?.riskGroupCut ?? [];
+  const cut = reference?.insurerCut ?? [];
   return [
     ...problems.map(({ message }) => message),
-    ...dangling.filter((item) => !item.inReference).map((item) => HAND_OVER_TEXT.brokenBefore(item.pageTitle, item.name)),
+    ...dangling.filter((item) => !item.inReference).map((item) => (item.place === "page-trigger-test" ? HAND_OVER_TEXT.lostBefore : HAND_OVER_TEXT.brokenBefore)(item.pageTitle, item.name)),
     ...sameTitles.map(({ title }) => HAND_OVER_TEXT.sameTitle(title)),
-    ...(cut.length === 0 ? [] : [HAND_OVER_TEXT.cut(cut)]),
+    ...(cut.length === 0 ? [] : [HAND_OVER_TEXT.insurerCut(cut)]),
   ];
 }
 

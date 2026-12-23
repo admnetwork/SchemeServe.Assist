@@ -126,6 +126,8 @@ export type MappingReviewProps = {
   // The target id of each such template id that the import map of an earlier run holds, by mapping key. The row then
   // says so in place of the picker.
   mappedTemplates?: ReadonlyMap<string, number>;
+  // The mapping keys that the import map of this bundle holds. An earlier run of the import made or used these items.
+  importMapKeys?: ReadonlySet<string>;
   onChoose: (key: string, choice: MappingChoice | undefined) => void;
   // Builds the import proposal. Without it, "Build the proposal" is off.
   onBuild?: () => void;
@@ -297,7 +299,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
         </p>
       )}
       {mapping.held && mapping.chosen && mapping.create?.kind === "lookup" && <p className="compare__note">{heldCreateText(mapping.rowCount)}</p>}
-      {mapping.idKind === "lookup" && mapping.held && mapping.state === "matched" && !mapping.chosen && <p className="export-panel__flag export-panel__flag--warning">{reusedLookupText(environment)}</p>}
+      {mapping.idKind === "lookup" && mapping.held && mapping.state === "matched" && !mapping.chosen && !props.importMapKeys?.has(mapping.key) && <p className="export-panel__flag export-panel__flag--warning">{reusedLookupText(environment)}</p>}
       {emptyLookup && (
         <p className="export-panel__flag export-panel__flag--warning">
           Created empty, with its columns and no rows. An In_File or Not_In_File test against an empty lookup gives a different result, with no error.

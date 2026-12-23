@@ -466,7 +466,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     if (!unit) {
       unit = { key, label: unitLabel(record), kind: record.unit.kind, needs: [], units: [], insurers: [], otherInsurers: [], steps: [] };
       if (record.unit.kind === "lookup") unit.own = mappingKey("lookup", record.unit.sourceId);
-      if (SCHEME_UNITS.has(record.unit.kind)) unit.needs.push(schemeKey);
+      // Slice 11 Task 15: a lookup of a built bundle waits for the scheme. When the scheme step stops, for example because the
+      // target has a scheme of the name, the import then leaves no lookup without a scheme.
+      if (SCHEME_UNITS.has(record.unit.kind) || (manifest.origin && record.unit.kind === "lookup")) unit.needs.push(schemeKey);
       // In existing mode a rule tests the question set of the target, so it does not need the question-set unit. An added
       // page does not need it either: the save body is the saved set of the target (slice 10 Task 18).
       if (questionSetUnit && !existing && (record.unit.kind === "page" || record.unit.kind === "rule")) unit.units.push(planUnitKey(questionSetUnit.unit));
@@ -589,7 +591,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   for (const mapping of review.mappings) {
     if (mapping.state === "create" && mapping.create?.kind === "empty-lookup" && !(later && inMap(mapping.key))) {
       const key = `empty-lookup:${mapping.key}`;
-      units.set(key, { key, label: `Lookup ${mapping.name}`, kind: "empty-lookup", needs: [], units: [], insurers: [], otherInsurers: [], steps: [] });
+      units.set(key, { key, label: `Lookup ${mapping.name}`, kind: "empty-lookup", needs: manifest.origin ? [schemeKey] : [], units: [], insurers: [], otherInsurers: [], steps: [] });
     }
   }
 

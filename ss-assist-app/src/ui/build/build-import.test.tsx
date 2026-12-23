@@ -6,9 +6,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { addEntry, emptyImportMap, saveImportMap } from "../../domain/bundle/import-map";
 import { mappingKey } from "../../domain/bundle/mapping";
+import { acturisResult } from "../../domain/build/acturis-result";
+import { NO_CHOICES } from "../../domain/build/choices";
 import { App } from "../App";
+import { reusedLookupText } from "../bundle/MappingReview";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
+import { readSourceBytes } from "./read-view";
 
 // From the build to the import panel and back (slice 11 Task 15). The import panel takes the bundle in memory. The build
 // stays while the import panel shows, so the person does not lose the choices.
@@ -32,10 +36,23 @@ async function openImport(): Promise<string> {
   return bundleId();
 }
 
+const TARGET_LOOKUP = builtLookupName();
+function builtLookupName(): string {
+  const read = readSourceBytes(PROPERTY_OWNERS);
+  if (!read.ok) throw new Error(read.reason);
+  return acturisResult({ source: read.source, choices: NO_CHOICES }).build.lookups[0].name;
+}
+
 async function openBuild() {
   const api = fakeFetch((url) => {
     if (url.endsWith("/api/session")) return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
     if (url.endsWith("/users/self")) return json(200, { firstname: "Test", surname: "Person" });
+    // The target has a lookup with the name and the columns of a built lookup.
+    const { pathname } = new URL(url, "https://assist.test");
+    const page = (items: unknown[]) => json(200, { skip: 0, size: 100, totalItemCount: items.length, items });
+    if (pathname === "/insurers/") return page([]);
+    if (pathname === "/datalookups/") return page([{ dataLookupId: 66, displayName: TARGET_LOOKUP }]);
+    if (pathname === "/datalookups/66") return json(200, { dataLookupId: 66, columns: [{ position: 1, name: "Answer", dataType: "VarChar" }], rows: [], rowCount: 0 });
     return json(404, { error: "not_found" });
   });
   render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
@@ -55,6 +72,26 @@ it("warns in the build when the stored import map of its bundle holds a scheme t
   saveImportMap(localStorage, addEntry(emptyImportMap(id, "dev"), { ...scheme, how: "created" }));
   press(BUILD_TEXT.back);
   expect(panel().getByText(STEP_TEXT.made("Property Owners", 77, "dev"))).toBeTruthy();
+}, 30000);
+
+it("drops the mapping review for the next import, and warns of a reused lookup only when the import map does not hold it", async () => {
+  await openBuild();
+  const id = await openImport();
+  const map = async () => {
+    press("Map to dev");
+    // The read queue paces the reads of the target.
+    await panel().findByRole("heading", { name: /^Mapping review/ }, { timeout: 10000 });
+  };
+  await map();
+  expect(panel().getByText(reusedLookupText("dev"))).toBeTruthy();
+
+  const lookup = { key: mappingKey("lookup", 9_000_000_000_001), idKind: "lookup", sourceId: 9_000_000_000_001, name: TARGET_LOOKUP, targetId: 66 } as const;
+  press(BUILD_TEXT.back);
+  saveImportMap(localStorage, addEntry(emptyImportMap(id, "dev"), { ...lookup, how: "created" }));
+  await openImport();
+  expect(panel().queryByRole("heading", { name: /^Mapping review/ })).toBeNull();
+  await map();
+  expect(panel().queryByText(reusedLookupText("dev"))).toBeNull();
 }, 30000);
 
 it("closes the hidden build when the person leaves the import panel for another view", async () => {

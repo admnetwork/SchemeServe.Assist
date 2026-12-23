@@ -89,8 +89,9 @@ export function useImport() {
 
   const load = useCallback((list: readonly LoadedFile[], mapOf?: MapOf) => take(() => readBundleFiles(list), mapOf), [take]);
 
-  // Slice 11 Task 15: a built bundle in memory. It gets each check that a loaded bundle gets.
-  const loadBuilt = useCallback((files: Map<string, Uint8Array>, mapOf?: MapOf) => take(async () => ({ ok: true, files }), mapOf), [take]);
+  // Slice 11 Task 15: a built bundle in memory. It gets each check that a loaded bundle gets. It holds every batch, so no
+  // earlier batch can be missing, and the check needs no import map.
+  const loadBuilt = useCallback((files: Map<string, Uint8Array>) => take(async () => ({ ok: true, files })), [take]);
 
   // Drop the loaded bundle and any load in progress, so that the bytes do not stay in memory.
   const clear = useCallback(() => {

@@ -3,7 +3,7 @@ import { checkBundle, type BundleCheck } from "../bundle/check";
 import { bundleRecords } from "../bundle/mapping";
 import { questionSetSlots } from "../bundle/question-set";
 import { manifestFormat, readBundleFiles, type LoadedFile, type LoadRefusal } from "../bundle/read";
-import type { BundleRecord, BundleScheme, BundleSource, Reference, SourceId } from "../bundle/types";
+import type { BundleRecord, BundleScheme, BundleSource, Reference, SchemeField, SourceId } from "../bundle/types";
 import { parseQuestionSet } from "../question-set/parse";
 import type { QuestionSet } from "../question-set/types";
 import type { ActurisReference } from "./acturis-result";
@@ -20,8 +20,8 @@ export type LoadedReference = ActurisReference & {
   references: Reference[];
   // Each lookup that a copied page uses and the bundle holds, whole.
   lookups: BundleRecord[];
-  // The risk groups of a cut export. The set then holds these and "Main" only.
-  riskGroupCut: string[];
+  // The insurers of an export with an insurer cut. The bundle then holds these only.
+  insurerCut: string[];
 };
 
 export type ReferenceRead =
@@ -34,6 +34,7 @@ export type ReferenceRead =
 export const REFERENCE_READ_TEXT = {
   built: "Assist built this bundle from a file, so it is not a reference scheme. Load the export of a scheme.",
   noSet: "This bundle holds no question set. Export the scheme again with its question set.",
+  riskGroupCut: "This export holds only some of the risk groups, so its pages can miss questions. Export the scheme in full, with every risk group, and load that bundle.",
   unreadable: "Assist cannot read the question set of this bundle. Export the scheme again.",
 } as const;
 
@@ -44,6 +45,9 @@ export async function readReferenceBundle(list: readonly LoadedFile[]): Promise<
   const { manifest } = check;
   if (manifest === undefined || check.problems.length > 0) return { ok: false, kind: "bundle", checked: { files: read.files, check, format: manifestFormat(read.files) } };
   if (manifest.origin) return { ok: false, kind: "unusable", text: REFERENCE_READ_TEXT.built };
+  // A cut set does not have the questions of the other risk groups. A reference to one of them then looks as if it did not
+  // work in the reference scheme, and nothing in the bundle tells the two apart.
+  if (manifest.cut.riskGroups.length > 0) return { ok: false, kind: "unusable", text: REFERENCE_READ_TEXT.riskGroupCut };
   const records = bundleRecords(read.files, manifest);
   const settings = records.find(({ unit }) => unit.kind === "question-set");
   if (settings === undefined) return { ok: false, kind: "unusable", text: REFERENCE_READ_TEXT.noSet };
@@ -62,12 +66,23 @@ export async function readReferenceBundle(list: readonly LoadedFile[]): Promise<
       source: { schemeName: source.schemeName, bundleId: manifest.bundleId, schemeId: source.schemeId },
       set: parsed.set,
       exported: { environment: source.environment, questionSetVersion: source.questionSetVersion, readAt: source.readAt },
-      scheme,
+      scheme: { ...scheme, fields: newSchemeFields(scheme.fields ?? []) },
       references: manifest.references,
       lookups: usedLookups(parsed.set, records),
-      riskGroupCut: manifest.cut.riskGroups.map(({ name }) => name),
+      insurerCut: manifest.cut.insurers.map(({ name, sourceId }) => name || String(sourceId)),
     },
   };
+}
+
+// The texts that identify the other scheme, and the date when it went live. The new scheme does not get them. Core requires
+// none of them: SchemeBase requires only Name (SchemesApi/Models/Schemes/Scheme.cs:62-63), and SchemeSetLiveDate is nullable
+// (Scheme.cs:85). But Core inserts the whole row, and the database refused a missing ColourRef (import-steps.ts, schemeBody).
+// Core does not show which other text columns accept no value. So the bundle gives an empty text, not a missing one.
+const EMPTY_TEXTS = ["description", "schemeRef"];
+const NOT_TAKEN: ReadonlySet<string> = new Set([...EMPTY_TEXTS, "schemeSetLiveDate"]);
+
+export function newSchemeFields(fields: readonly SchemeField[]): SchemeField[] {
+  return [...fields.filter(({ name }) => !NOT_TAKEN.has(name)), ...EMPTY_TEXTS.map((name) => ({ name, value: "" }))];
 }
 
 // The body of a record with the ids that the export took out of it. Such an id is only in its slot (question-set.ts). The

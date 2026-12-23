@@ -390,14 +390,18 @@ Assist chose these details. Nic did not confirm them one by one:
 - The names of the fixed pages do not change. If a built question has the same name, a number ends the name of the built question.
 - The build reports each reference from a fixed page to a question that it does not copy. The reference set has 0 such references, apart from the page triggers.
 - A reference that worked in the reference scheme blocks the import and the download. SchemeServe accepts the save, and then a calculation or a trigger is wrong with no error. Each other problem of a fixed page is a note.
+- The build refuses a reference bundle with a risk group cut, because its pages can miss questions. It accepts an insurer cut, with a note.
+- A reference scheme with none of the fixed pages blocks the import and the download.
+- The new scheme gets the category, the insurers, the fields, and the settings of the reference scheme. It does not get its description, its reference, and its live date. The build shows each setting that sends an email, takes a payment, shares the scheme, acts automatically, or sets a price.
 
 ### `fixed-pages-hidden`
 
-- Rule: Copy the page triggers of the fixed pages. Each one shows its page only for an answer that never occurs. Point each one at a built question of "Client Details".
+- Rule: Copy the page triggers of the fixed pages. Point each trigger that shows its page only for an answer that never occurs at a built question of "Client Details".
 - Source: Newsagents reference scheme.
 - Evidence: 6 page triggers hide the first 6 pages of the table. Each one tests a question of the first page. The other 2 pages have no trigger, and they are off for new business, adjustment, and renewal.
 - Cases: 5 of the 6 triggers test a name that starts with the product name. The other one tests `StatusOfEntity`, which holds an Acturis value. A built set does not have those names, so a trigger with no change tests a question that does not exist.
 - Details that Assist chose: the build uses the first Text of "Client Details" that is on for new business, adjustment, and renewal. If there is none, it uses the first DropDown. If there is no such question, the triggers do not change, and the build reports it. The build also reports a copied page that can show.
+- A trigger with a real condition does not change. If the new set has its test question, the condition works as before. If the new set does not have the question, the build blocks the import and the download, and names the page and the question. The reference set has no such trigger.
 - This rule does not conflict with `follows-not-built`. These triggers do not come from the workbook.
 
 ### `fixed-page-risk-groups`

@@ -4,7 +4,7 @@ import { buildManifest } from "../bundle/manifest";
 import { questionSetRecords, questionSetReferences, riskGroupIdsOf } from "../bundle/question-set";
 import type { BundleRecord, BundleScheme, BuiltOrigin, Manifest, Reference, SourceId } from "../bundle/types";
 import type { ActurisResult } from "./acturis-result";
-import type { LoadedReference } from "./reference-bundle";
+import { newSchemeFields, type LoadedReference } from "./reference-bundle";
 
 // The bundle of an Acturis build (slice 11 Task 15). The import panel takes it in memory, and the download gives the same
 // files as a zip. The code makes no request and stores nothing.
@@ -22,8 +22,8 @@ export type BuiltContent = {
 export type BuiltBundle = { manifest: Manifest; files: Map<string, Uint8Array> };
 
 // The scheme record of a build with no reference scheme. The mapping review asks for the category, and the person adds the
-// insurers in the import proposal.
-const NO_SCHEME_RECORD: BundleScheme = { primaryCategory: { sourceId: 0, name: "" }, insurers: [] };
+// insurers in the import proposal. The empty texts are there for the reason that newSchemeFields gives.
+const NO_SCHEME_RECORD: BundleScheme = { primaryCategory: { sourceId: 0, name: "" }, insurers: [], fields: [...newSchemeFields([]), { name: "taxName", value: "" }] };
 
 export function builtContent({ build, reference, file, schemeName }: { build: ActurisResult["build"]; reference?: LoadedReference; file: string; schemeName: string }): BuiltContent {
   const { records } = questionSetRecords(build.set);
