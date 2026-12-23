@@ -624,19 +624,21 @@ Assist added this task on 2026-12-23, after the first E4 run of Task 23. That ru
 
 #### Task 28: One call for each section, and a safe position
 
+Status: done. Merged to `main` on 2026-12-23. The third E4 run built all 6 sections and found 37 of 76, 7 by form name. The reply has no `after` now, and code gives each position. The operation `add-columns` adds columns to a table that an earlier section made. A section that only adds its page counts as not built, and it can run again.
+
 Assist added this task on 2026-12-23, after the second E4 run. One wrong position made a page of four sections fail, and its call took 234 s. The Workers AI limit is about 235 s. Task 23 permits a split of a page by its sections.
 
 **Description:** The build makes one page call for each section of a plan page, in plan order. A later section of the page sees the questions of the earlier ones. A failure then loses one section, and "Run again" repeats one section. Code gives a question its position. If `after` names no question of the page, the question goes to the end of the page, after the questions of the earlier operations. The name index gives the form names for each page. A failed call reports all its problems, not only the first.
 
 **Acceptance criteria:**
-- [ ] A page with four sections makes four calls. When one fails, the page keeps the questions of the other three, and coverage names the failed section.
-- [ ] An `after` that is not on the page never fails a call, and the questions keep the order of the reply.
-- [ ] A question of a later section can go in a table that an earlier section of the same page made. If that is not possible, the reply says so in `notBuilt`, and nothing is lost silently.
-- [ ] A failed call gives every problem of its operations.
-- [ ] A new page id that differs only in case from one of Core's own page ids is refused in the build.
+- [x] A page with four sections makes four calls. When one fails, the page keeps the questions of the other three, and coverage names the failed section.
+- [x] An `after` that is not on the page never fails a call, and the questions keep the order of the reply.
+- [x] A question of a later section can go in a table that an earlier section of the same page made. If that is not possible, the reply says so in `notBuilt`, and nothing is lost silently.
+- [x] A failed call gives every problem of its operations.
+- [x] A new page id that differs only in case from one of Core's own page ids is refused in the build.
 
 **Verification:**
-- [ ] Prompt and domain tests with the fake AI, and a third E4 run.
+- [x] Prompt and domain tests with the fake AI, and a third E4 run.
 
 **Notes from the Task 27 review:** a title or another type with no answer can count in the measure "text on any page". Leave out those types. Rule 15 of the page prompt says not to add a question for a part of a composite type. Add "unless the specification asks for it separately". Core does not always save a `Client.` answer on the client, so make that sentence of the rule exact.
 
@@ -658,6 +660,11 @@ Assist added this task on 2026-12-23, after the second E4 run. One wrong positio
 
 **Note from Task 28:** the build makes one call for each section, not for each page. Show the state of each section, and give "Run again" for a section. Use `planPageTitles` for the titles of the plan call.
 
+**Notes from the Task 28 review:**
+- A built section keeps its result, so do not offer "Run again" for it. This includes a built section with a `notBuilt` text. Show that text.
+- A plan can give a page title over 200 characters, or with a line end. Each section of that page then gets a 400. Refuse such a plan before the first page call, and let the person run the plan again.
+- If the base set is a reference scheme, `add-columns` can change one of its tables. Show the table and the section of each such column.
+
 **Note from Task 26:** the result of a page has the key question, link text, and row limit of each table. It marks each one as `specification` or `suggestion`. Show each suggestion, as the guided step of Task 25 does.
 
 **Notes from the Task 20 review:**
@@ -674,10 +681,12 @@ Assist added this task on 2026-12-23, after the second E4 run. One wrong positio
 
 **Acceptance criteria:**
 - [ ] A GLM 5.3 run keeps more than 42 of 76 questions.
-- [ ] Model Results holds the measures of each run.
+- [x] Model Results holds the measures of each run.
 
 **Verification:**
 - [ ] The results file and Nic's gate number.
+
+**State on 2026-12-23:** three runs are done, and Nic must set the measure and the number. Run 3 gave 7 by form name, 37 found, and 43 by text on any page. The specification asks for about 61 of the 76 items.
 
 **Note from the Task 21 review:** E4 has 20 triggers and 8 risk groups. Record how many E4 sections go to `notBuilt` for a trigger or a MultiPage column. Each operation that E4 needs is a task of its own.
 

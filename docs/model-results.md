@@ -32,6 +32,7 @@ timestamp: 2026-12-02T00:00:00Z
 - [Vision read of wrapped-label pages: 2026-11-29 (watch only)](#vision-read-of-wrapped-label-pages-2026-11-29-watch-only)
 - [E4 run 1, a question set from a specification: 2026-12-23](#e4-run-1-a-question-set-from-a-specification-2026-12-23)
 - [E4 run 2, after Task 27: 2026-12-23](#e4-run-2-after-task-27-2026-12-23)
+- [E4 run 3, one call for each section: 2026-12-23](#e4-run-3-one-call-for-each-section-2026-12-23)
 - [Choices](#choices)
 
 ## How to read this page
@@ -854,6 +855,38 @@ This run does not pass the gate. The plan put 6 sections on 2 pages.
 - The page prompt gives the form names as one list, with no page. So the model cannot see which page holds a name.
 - The call of 234 s is at the Workers AI limit of about 235 s.
 - Task 28 of the slice 11 plan changes the position rule and makes one call for each section.
+
+## E4 run 3, one call for each section: 2026-12-23
+
+The model and the specification are the same as in run 1. The method is new: one page call for each section (Task 28). The prompt hash is `4f19acc9a657b3ed040f2fc1728894e8fb2f60df1357b587adbb1269a728825a`. The raw results are in `inputs/eval-runs/e4-2026-12-23-run3/`. The review of Task 28 changed two rules of the prompt after this run. So the prompt of `main` has a different hash, and no run has used it.
+
+| Measure | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Found | 2 / 76 | 7 / 76 | 37 / 76 |
+| By form name | 2 / 76 | 7 / 76 | 7 / 76 |
+| Same type | 1 / 76 | 7 / 76 | 23 / 76 |
+| Exact | 0 / 76 | 3 / 76 | 3 / 76 |
+| Risk groups | 1 / 8 | 1 / 8 | 1 / 8 |
+| Triggers | 0 / 20 | 0 / 20 | 0 / 20 |
+| Found by text on any page | 41 / 76 | 13 / 76 | 43 / 76 |
+
+This run does not pass the gate as written, because the gate counts by form name.
+
+| Call | Result | Duration | Tokens in | Tokens out |
+|---|---|---|---|---|
+| Plan | Usable | 76 s | 1,292 | 11,110 |
+| Proposer and Broker Details | Built | 110 s | 4,367 | 15,798 |
+| Policy Details | Built | 45 s | 4,407 | 6,693 |
+| Property Schedule | Built | 117 s | 5,102 | 19,585 |
+| Cover Selection | Built | 38 s | 4,618 | 5,271 |
+| Claims History | Built | 66 s | 4,597 | 9,535 |
+| Assumptions and Declarations | Built | 41 s | 4,711 | 4,574 |
+
+- All 6 sections of the plan built. The longest call took 117 s, against 234 s in run 2.
+- The model gives its own form names, such as `Properties.BuildingsSumInsured` for `MP.BuildingsSI`. The specification gives no form names. So a question that agrees with the specification can still fail the match by form name.
+- Of the 37 questions found, 14 have another type. In 12 of the 14, the model used a YesNo and the expected set has a Radio.
+- Each section says what it did not build: referral and decline rules, conditions, and calculations.
+- The plan put one section on each page. So no real call used a second section of a page, or added a column to an earlier table. Only offline tests cover those.
 
 ## Choices
 

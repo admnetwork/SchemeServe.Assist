@@ -51,7 +51,7 @@ Slice 11 builds a new scheme from a source, and accounts for every unit of the s
 
 1. **Endorsement load.** Assist loads endorsements in bulk from an endorsement file. The file uses the endorsement format of the slice 7 bundle, in a form that a person can read and edit. A reader of client sources comes later and writes the same file.
 2. **Acturis import.** Code reads the workbook and builds the question set by conventions. The conventions are defaults that the person can change. No model.
-3. **Specification build.** A model plans the pages from the section titles, then builds one page in each call.
+3. **Specification build.** A model plans the pages from the section titles, then builds one section in each call.
 
 The Acturis import and the specification build give a slice 7 bundle. The slice 7 import maps it, shows the proposal, and writes a new scheme after one `Confirm`.
 The endorsement load writes through the slice 7 endorsement create after one `Confirm`.
@@ -93,7 +93,7 @@ User stories, phase 5, specification build:
 
 19. I drop a written specification as text, DOCX, or PDF.
 20. Assist plans the pages from the section titles. I see the plan, with the section of the specification that each page reads, and `Confirm` the plan.
-21. Assist builds one page in each model call. Each page shows its coverage and its open questions.
+21. Assist builds one section in each model call. Each section shows its coverage and its open questions.
 22. A page that fails or times out shows as failed. I can run it again. Assist never drops it without a mark.
 23. I import the result as a new scheme, as in phase 3.
 
@@ -168,7 +168,7 @@ Source file ──▶ Read (browser) ──▶ Source units ──▶ Build ─�
 ```
 
 1. **Read.** Code turns the source into source units. For a workbook, a unit is one question row with its answers and triggers. For a specification, a unit is one section.
-2. **Build.** For a workbook, code applies the conventions and the person's choices. For a specification, the model proposes operations for one page, and code applies them with the slice 2 pipeline. Each built item records the source units that it came from.
+2. **Build.** For a workbook, code applies the conventions and the person's choices. For a specification, the model proposes operations for one section, and code applies them with the slice 2 pipeline. Each built item records the source units that it came from.
 3. **Check.** The slice 1 checks run on the built set. A fail check blocks the import.
 4. **Coverage.** Code checks that every source unit is built, or is listed as not built with a reason.
 5. **Bundle.** Code writes the built set as a slice 7 bundle, with `summary.md`.
@@ -206,8 +206,8 @@ Phase 5 carries over the slicing that worked in the experiment, not its code.
 
 1. **Read.** The browser turns the specification into text. A DOCX goes to the slice 5 convert route. A PDF goes to the slice 5 pdf.js reader. Code splits the text into sections by heading.
 2. **Plan call.** The model sees the section titles and the blank set's page titles only. It does not see the titles of Core's own pages, `PageCalculation` and `PageUnderwriting`, because no built question can go on them. It returns pages, with the sections that each page reads. Code checks that every section has a page or a reason. The person accepts the plan with `Confirm`.
-3. **Page call.** One call for each page. The model sees the name index of the set so far, the page in the plan, and that page's sections. It returns slice 2 operations. Code applies them, runs the checks, and records the coverage.
-4. **Retry.** A page that fails, times out, or gives an operation that does not apply shows as failed. The person runs it again. The other pages keep their result.
+3. **Page call.** One call for each section of a page, in plan order. The model sees the name index of the set so far, the page in the plan, and that section. It returns operations of slice 2, and two operations for tables. Code applies them, runs the checks, and records the coverage.
+4. **Retry.** A section that fails, times out, or gives an operation that does not apply shows as failed. The person runs it again. The other sections keep their result.
 
 The operations needed include `add-page`, `add-question`, and `add-option` from slice 2. A build also needs a trigger and a MultiPage column. Add an operation only when E4 or a fixture needs it.
 
@@ -370,7 +370,7 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
 | A large repeated part gives a very large page. Property Owners has 280 premises with nested parts. The experiment's spec had one MultiPage with 407 columns. | Measure the size of the set before import. Check Core's limits on a question set save. The slice 7 batches do not split a question set. |
 | A Power List of up to 3,063 answers makes the set too large if each answer is an option. | Hold it as a lookup that the import creates (James, 2026-12-16, open question 3). The slice 7 limit of 250,000 rows for each lookup part is far above the largest list. |
 | Triggers from `FOLLOWS` conflict with how Acturis sends answers. | The build makes no triggers. Acturis decides which questions it sends (James, 2026-12-16, open question 2). |
-| A phase 5 page call passes the time limit of about 230 seconds. | One page in each call. Split a page by its sections if E4 shows a time-out. Never cut a section silently. |
+| A phase 5 page call passes the time limit of about 230 seconds. | One section in each call, after a call of 234 s in the second E4 run. Never cut a section silently. |
 | The conversion between HTML and Markdown changes a body. | Test the round trip on each body of a real export. Keep HTML that Markdown cannot hold as HTML. The read-back compares the body. |
 | A later reader of client sources needs a field that the file does not hold. | The format has a version. Add the field in a new version when the reader is specified. |
 | The bundle `origin` breaks a check of slice 7 that expects a source environment. | Change `checkBundle` and the import plan in one task, with tests. |
