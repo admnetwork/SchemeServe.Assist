@@ -85,45 +85,66 @@ describe("scoreSet", () => {
 });
 
 describe("the reach of the page call", () => {
-  // One page reply with the best answer for each item. A question of a type that the page call can add keeps its type. A
-  // MultiPage, a TableControl, and a column become a TextArea with the same form name.
-  function bestReply(types: (question: { controlType: string }) => string) {
-    const questions = expectedSet()
-      .questionPages.filter((page) => page.questionPageId !== "PageCalculation")
-      .flatMap((page) => page.questions)
-      .flatMap((question) => [question, ...(question.columns ?? []).map((column) => ({ ...column, controlType: "TextArea" }))]);
-    const flags = { showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true };
+  const FLAGS = { showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true };
+  const PAGES = expectedSet().questionPages.filter((page) => page.questionPageId !== "PageCalculation");
+
+  // The fields that the model gives for a question or a column. The page call cannot add an ApiCallback column, because
+  // that type needs a setting outside the question set. So the best answer is a Text column.
+  function fieldsOf({ formName, controlType, text, required, options }: Item) {
+    const isSelect = controlType === "Radio" || controlType === "DropDown";
+    return { formName, controlType: controlType === "ApiCallback" ? "Text" : controlType, text, required, options: isSelect ? options : [], ...FLAGS };
+  }
+
+  // The best reply for one page of the expected set, as the model gives it: an add-page, then one change for each
+  // question. A table gives no key question, no link text, and no row limit, so code must suggest them.
+  function bestReply(page: Page, index: number, sectionId: string) {
+    const pageId = `PageBest${index + 1}`;
+    const title = `Best ${index + 1}`;
+    const place = (at: number) => ({ page: pageId, after: page.questions[at - 1]?.formName ?? null });
     return {
       operations: [
-        { sectionId: "section-1", op: "add-page", page: { questionPageId: "PageBest", pageTitle: "Best", stubTitle: "Best", ...flags }, after: "Page2" },
-        ...questions.map((question, index) => {
-          const controlType = types(question);
-          const options = controlType === "Radio" || controlType === "DropDown" ? question.options : [];
-          const own = { formName: question.formName, controlType, text: question.text, required: question.required, options, ...flags };
-          return { sectionId: "section-1", op: "add-question", page: "PageBest", after: questions[index - 1]?.formName ?? null, question: own };
+        { sectionId, op: "add-page", page: { questionPageId: pageId, pageTitle: title, stubTitle: title, ...FLAGS }, after: index === 0 ? "Page2" : `PageBest${index}` },
+        ...page.questions.map((question, at) => {
+          const { options, ...fields } = fieldsOf(question);
+          if (!isMultiRow(question.controlType)) return { sectionId, op: "add-question", ...place(at), question: { ...fields, options } };
+          const columns = (question.columns ?? []).map((column) => ({ sectionId, ...fieldsOf(column) }));
+          return { sectionId, op: "add-table", ...place(at), question: { ...fields, keyColumn: null, linkText: null, rowLimit: null, columns } };
         }),
       ],
       notBuilt: [],
     };
   }
 
-  function build(reply: unknown): SpecBuild {
-    const parsed = parsePageReply(reply);
-    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+  // Each page goes through the reader and the apply of the product, from the base set.
+  function buildAll(): SpecBuild {
     const base = parseQuestionSet(baseJson);
     if (!base.ok) throw new Error("The base set does not parse.");
-    return recordPage(startBuild(base.set, 1), 0, ["section-1"], { reply: parsed.reply });
+    return PAGES.reduce((build, page, index) => {
+      const sectionId = `section-${index + 1}`;
+      const parsed = parsePageReply(JSON.parse(JSON.stringify(bestReply(page, index, sectionId))));
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+      return recordPage(build, index, [sectionId], { reply: parsed.reply });
+    }, startBuild(base.set, PAGES.length));
   }
 
-  it("finds 37 of 76 at most by form name, and 35 with the same type", () => {
-    const best = build(bestReply(({ controlType }) => (isMultiRow(controlType) ? "TextArea" : controlType)));
-    expect(best.pages[0]).toMatchObject({ ok: true });
-    expect(scoreSet(expectedSet(), best.set).questions).toMatchObject({ of: 76, found: 37, byFormName: 37, sameType: 35 });
+  it("builds each of the 76 items by form name, and 75 with the same type", () => {
+    const best = buildAll();
+    expect(best.pages.map((page) => (page?.ok === false ? page.failure : page?.ok))).toEqual(PAGES.map(() => true));
+    const score = scoreSet(expectedSet(), best.set);
+    expect(score.questions).toMatchObject({ of: 76, found: 76, byFormName: 76, sameType: 75 });
+    expect(score.missing).toEqual([]);
+    expect(score.wrongType).toEqual([{ name: "MP.FakePropertyRiskScore", expected: "ApiCallback", built: "Text" }]);
+    expect(score.riskGroups.found).toBe(1);
+    expect(score.triggers.built).toBe(0);
   });
 
-  it.each(["MultiPage", "TableControl"])("cannot add a %s", (type) => {
-    const refused = build(bestReply(({ controlType }) => (isMultiRow(controlType) && controlType !== type ? "TextArea" : controlType)));
-    expect(refused.pages[0]).toMatchObject({ ok: false, failure: { kind: "not-applied" } });
+  it("gives each table one key question, which is the key question of the expected set", () => {
+    const keysOf = (pages: readonly { questions: readonly { formName: string | null; columns?: readonly object[] }[] }[]) =>
+      pages.flatMap((page) => page.questions).flatMap(({ formName, columns }) =>
+        (columns ?? []).flatMap((column) => ("key" in column && column.key === true ? [`${formName}.${(column as { formName: string }).formName}`] : [])),
+      );
+    expect(keysOf(PAGES)).toEqual(["MP.PropertyAddress", "Claims.ClaimsDetails"]);
+    expect(keysOf(buildAll().set.questionPages)).toEqual(keysOf(PAGES));
   });
 });
 

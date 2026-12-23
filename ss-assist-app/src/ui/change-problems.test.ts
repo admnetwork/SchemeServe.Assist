@@ -145,3 +145,19 @@ describe("problemText: change-system-id", () => {
     );
   });
 });
+
+// The problems of a new table with its columns (slice 11 Task 26).
+describe("problemText: add-table", () => {
+  it("names the table and the column, and gives the reason", () => {
+    expect(problemText({ kind: "new-column-type-not-allowed", formName: "Sites", column: "Claims", controlType: "TableControl", parentType: "MultiPage" })).toBe(
+      "Assist cannot add the column Sites_Claims with the type TableControl to a MultiPage question. SchemeServe does not permit that type there, or the type needs a lookup or a setting that Assist cannot make.",
+    );
+    expect(problemText({ kind: "new-column-no-options", formName: "Sites", column: "Wall", controlType: "Radio" })).toBe("The new column Sites_Wall has the type Radio, and it has no options.");
+    expect(problemText({ kind: "table-no-columns", formName: "Sites" })).toBe("The new table Sites has no column that takes an answer.");
+    expect(problemText({ kind: "key-column-not-found", formName: "Sites", column: "Name" })).toBe("The new table Sites has no question Name that can be its key question.");
+    expect(problemText({ kind: "row-limit-not-allowed", formName: "Sites" })).toBe("The row limit of the new table Sites is not a whole number of 1 or more.");
+    expect(problemText({ kind: "name-case-only", formName: "Sites_VALUE", existing: "Sites_Value" })).toBe(
+      "The form name Sites_VALUE differs only in case from Sites_Value. SchemeServe ignores case when it matches answers.",
+    );
+  });
+});

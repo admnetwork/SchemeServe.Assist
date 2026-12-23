@@ -61,6 +61,17 @@ describe("buildPageFixedPart", () => {
     expect(fixed).toMatch(/reason/);
   });
 
+  it("asks for a table with its columns, and keeps triggers and risk groups in notBuilt", () => {
+    expect(fixed).toContain('"add-table"');
+    const notBuilt = fixed.split("\n").find((line) => line.includes('Put a section in "notBuilt" only'))!;
+    for (const word of ["a rule", "a trigger", "a risk group"]) expect(notBuilt).toContain(word);
+    expect(notBuilt).not.toMatch(/table|column/);
+  });
+
+  it("asks for null, not a guess, for a key question, a link text, or a row limit that the specification does not give", () => {
+    for (const field of ["keyColumn", "linkText", "rowLimit"]) expect(fixed).toMatch(new RegExp(`"${field}"[^\n]*null`));
+  });
+
   it("has no token cap or reasoning setting", () => {
     for (const word of ["max_tokens", "reasoning_effort"]) expect(fixed).not.toContain(word);
   });

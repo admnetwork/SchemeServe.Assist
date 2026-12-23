@@ -18,6 +18,7 @@ import {
   type PageOperation,
   type PageReply,
 } from "./spec-build";
+import type { TableOperation } from "./spec-table";
 
 // The page call of a specification build (slice 11 Task 21): the reply of the model, and the apply of one page to the
 // set with the slice 2 pipeline. All values are synthetic.
@@ -66,6 +67,22 @@ const OPERATIONS: PageOperation[] = [
 
 const REPLY: PageReply = { operations: OPERATIONS, notBuilt: [] };
 
+const FLAGS = { showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true };
+
+type TableQuestion = TableOperation["question"];
+
+function tableColumn(sectionId: string, formName: string, controlType = "Text"): TableQuestion["columns"][number] {
+  return { sectionId, formName, controlType, text: `Synthetic ${formName}`, required: false, options: [], ...FLAGS };
+}
+
+// A table whose specification gives no key question, no link text, and no row limit.
+function addTable(columns: TableQuestion["columns"], overrides: Partial<TableQuestion> = {}): TableOperation {
+  const table = { formName: "Tenants", controlType: "MultiPage", text: "Tenant", required: false, ...FLAGS, keyColumn: null, linkText: null, rowLimit: null, columns };
+  return { op: "add-table", page: "PageProperty", after: null, question: { ...table, ...overrides } };
+}
+
+const TENANT_COLUMNS = [tableColumn("section-2", "Rent", "Money"), tableColumn("section-2", "Name"), tableColumn("section-3", "Trade")];
+
 // The JSON form of a reply as the model gives it: each operation is a change with its section id beside the op.
 function raw(reply: PageReply): unknown {
   return { operations: reply.operations.map(({ sectionId, change }) => ({ sectionId, ...change })), notBuilt: reply.notBuilt };
@@ -79,6 +96,17 @@ describe("parsePageReply", () => {
   it("reads each operation as a slice 2 change with the section id that it came from", () => {
     const result = parsePageReply(raw(REPLY));
     expect(result).toEqual({ ok: true, reply: REPLY });
+  });
+
+  it("reads a table, with the section id of each column", () => {
+    const reply: PageReply = { operations: [{ sectionId: "section-2", change: addTable(TENANT_COLUMNS) }], notBuilt: [] };
+    expect(parsePageReply(raw(reply))).toEqual({ ok: true, reply });
+  });
+
+  it("names the place of a fault in a column", () => {
+    const columns = [TENANT_COLUMNS[0]!, { ...TENANT_COLUMNS[1]!, required: "no" as never }];
+    const result = parsePageReply(raw({ operations: [{ sectionId: "section-2", change: addTable(columns) }], notBuilt: [] }));
+    expect(result).toEqual({ ok: false, issues: [{ path: "$.operations[0].question.columns[1].required", message: "expected true or false" }] });
   });
 
   it("reads the sections that the page does not build, each with a reason", () => {
@@ -100,6 +128,9 @@ describe("parsePageReply", () => {
       "a lookup question, because a built set has no lookups",
       { operations: [{ sectionId: "section-2", ...addQuestion("Trade", null, "FileLookup"), question: { ...addQuestion("Trade", null, "FileLookup").question, fileLookup: "12" } }], notBuilt: [] },
     ],
+    ["a table with a column with no section id", { operations: [{ sectionId: "section-2", ...addTable([{ ...TENANT_COLUMNS[0]!, sectionId: "" }]) }], notBuilt: [] }],
+    ["a table with an extra field in a column", { operations: [{ sectionId: "section-2", ...addTable([{ ...TENANT_COLUMNS[0]!, note: "x" } as never]) }], notBuilt: [] }],
+    ["a table with no columns list", { operations: [{ sectionId: "section-2", ...addTable(null as never) }], notBuilt: [] }],
     ["a not-built section with a blank reason", { operations: [], notBuilt: [{ sectionId: "section-2", reason: " " }] }],
     ["a not-built section with an extra field", { operations: [], notBuilt: [{ sectionId: "section-2", reason: "Notes.", note: "x" }] }],
   ])("refuses %s", (_name, value) => {
@@ -128,6 +159,13 @@ describe("checkPageSections", () => {
       { kind: "unknown", place: "not-built", index: 0 },
       { kind: "missing", sectionId: "section-3" },
     ]);
+  });
+
+  it("counts a section that gives only a column as built, and finds a column with an unknown section id", () => {
+    const table = (columns: TableQuestion["columns"]): PageReply => ({ operations: [{ sectionId: "section-2", change: addTable(columns) }], notBuilt: [] });
+    expect(checkPageSections(table(TENANT_COLUMNS), SECTIONS)).toEqual([]);
+    expect(checkPageSections({ ...table(TENANT_COLUMNS), notBuilt: [{ sectionId: "section-3", reason: "Notes." }] }, SECTIONS)).toEqual([{ kind: "conflict", sectionId: "section-3" }]);
+    expect(checkPageSections(table([...TENANT_COLUMNS, tableColumn("section-9", "Other")]), SECTIONS)).toEqual([{ kind: "unknown", place: "operation", index: 0 }]);
   });
 
   it("finds each section that has no operation and no not-built item", () => {
@@ -163,19 +201,28 @@ describe("pageReplySchema", () => {
     expect(() => pageReplySchema([])).toThrow();
   });
 
-  it("holds the build ops of the slice 2 schema only, with no lookup variant", () => {
-    expect(BUILD_OPS).toEqual(["add-page", "add-question", "add-option"]);
+  it("holds the build ops only, with no lookup variant", () => {
+    expect(BUILD_OPS).toEqual(["add-page", "add-question", "add-option", "add-table"]);
     const variants = (PAGE_REPLY_SCHEMA as { properties: { operations: { items: { anyOf: { properties: Record<string, { enum?: string[]; properties?: Record<string, unknown> }> }[] } } } })
       .properties.operations.items.anyOf;
-    expect(variants.map((variant) => variant.properties.op!.enum![0]).sort()).toEqual(["add-option", "add-page", "add-question"]);
+    expect(variants.map((variant) => variant.properties.op!.enum![0]).sort()).toEqual(["add-option", "add-page", "add-question", "add-table", "add-table"]);
     const question = variants.find((variant) => variant.properties.op!.enum![0] === "add-question")!;
     expect(question.properties.question!.properties).not.toHaveProperty("fileLookup");
   });
 
   it("leaves out the control types that a slice 2 add refuses: multi-row, load, and discount", () => {
-    const text = JSON.stringify(PAGE_REPLY_SCHEMA);
+    const variants = (PAGE_REPLY_SCHEMA as { properties: { operations: { items: { anyOf: { properties: { op: { enum: string[] } } }[] } } } }).properties.operations.items.anyOf;
+    const text = JSON.stringify(variants.filter((variant) => variant.properties.op.enum[0] === "add-question"));
     for (const type of ["MultiPage", "TableControl", "TotalLoad", "TotalDiscount"]) expect(text).not.toContain(`"${type}"`);
     expect(JSON.stringify(ONE_CHANGE_SCHEMA)).toContain('"MultiPage"');
+  });
+
+  it("allows the section ids of the page only in each column of a table", () => {
+    type Table = { properties: { op: { enum: string[] }; question: { properties: { columns: { items: { properties: { sectionId: unknown } } } } } } };
+    const variants = (pageReplySchema(SECTIONS) as { properties: { operations: { items: { anyOf: Table[] } } } }).properties.operations.items.anyOf;
+    const tables = variants.filter((variant) => variant.properties.op.enum[0] === "add-table");
+    expect(tables).toHaveLength(2);
+    for (const table of tables) expect(table.properties.question.properties.columns.items.properties.sectionId).toEqual({ type: "string", enum: SECTIONS });
   });
 
   it("puts the section id first in each variant and requires it", () => {
@@ -296,7 +343,7 @@ describe("buildPage", () => {
     ]);
   });
 
-  it("fails the page for a multi-row question, which no slice 2 operation can build", () => {
+  it("fails the page for an add-question with a multi-row type, because add-table gives the columns", () => {
     const reply: PageReply = {
       operations: [OPERATIONS[0]!, { sectionId: "section-2", change: addQuestion("Occupants", null, "MultiPage") }],
       notBuilt: [{ sectionId: "section-3", reason: "Notes." }],
@@ -373,6 +420,87 @@ describe("buildPage", () => {
   it("runs the slice 1 checks by default", () => {
     const result = buildPage(validSet(), SECTIONS, REPLY);
     expect(result.ok && result.checks.map((check) => check.id)).toContain("unique-form-name");
+  });
+});
+
+describe("buildPage: add-table", () => {
+  const page: PageOperation = OPERATIONS[0]!;
+
+  function build(change: TableOperation) {
+    return buildPage(validSet(), SECTIONS, { operations: [page, { sectionId: "section-2", change }], notBuilt: [] });
+  }
+
+  function tableOf(set: QuestionSet) {
+    return pageOf(set, "PageProperty")!.questions[0]!;
+  }
+
+  it("names the section of the table and of each column, and marks each value that code suggests", () => {
+    const result = build(addTable(TENANT_COLUMNS));
+    if (!result.ok) throw new Error(JSON.stringify(result.failure));
+    expect(result.sections).toEqual([
+      {
+        sectionId: "section-2",
+        state: "built",
+        items: [
+          { sectionId: "section-2", kind: "page", pageId: "PageProperty" },
+          {
+            sectionId: "section-2",
+            kind: "table",
+            pageId: "PageProperty",
+            formName: "Tenants",
+            keyQuestion: { value: "Name", from: "suggestion" },
+            linkText: { value: "Add another Tenant", from: "suggestion" },
+            rowLimit: { value: 10, from: "suggestion" },
+          },
+          { sectionId: "section-2", kind: "column", formName: "Tenants", column: "Rent" },
+          { sectionId: "section-2", kind: "column", formName: "Tenants", column: "Name" },
+        ],
+      },
+      { sectionId: "section-3", state: "built", items: [{ sectionId: "section-3", kind: "column", formName: "Tenants", column: "Trade" }] },
+    ]);
+    const table = tableOf(result.set);
+    expect(table).toMatchObject({ linkText: "Add another Tenant", maxPageLimit: 10 });
+    expect(table.columns.map((column) => [column.formName, column.key === true])).toEqual([["Rent", false], ["Name", true], ["Trade", false]]);
+    expect(JSON.stringify(result.set)).not.toContain("section-");
+  });
+
+  it("uses the key question, the link text, and the row limit of the specification", () => {
+    const result = build(addTable(TENANT_COLUMNS, { keyColumn: "Trade", linkText: "Add a tenant", rowLimit: 25 }));
+    if (!result.ok) throw new Error(JSON.stringify(result.failure));
+    expect(result.sections[0]).toMatchObject({
+      items: [{ kind: "page" }, { keyQuestion: { value: "Trade", from: "specification" }, linkText: { value: "Add a tenant", from: "specification" }, rowLimit: { value: 25, from: "specification" } }, {}, {}],
+    });
+    expect(tableOf(result.set)).toMatchObject({ linkText: "Add a tenant", maxPageLimit: 25 });
+    expect(tableOf(result.set).columns.filter((column) => column.key).map((column) => column.formName)).toEqual(["Trade"]);
+  });
+
+  it.each([
+    ["the first Address", ["Name:Text", "Site:Address"], "Site"],
+    ["the first question that is not an amount, a number, or a tick box", ["Rent:Money", "Floors:Number", "Share:Percentage", "Alarm:CheckBox", "Name:Text"], "Name"],
+    ["no heading", ["Heading:Title", "Gap:Spacer", "Name:Text"], "Name"],
+    ["the first question when none qualifies", ["Heading:Title", "Rent:Money", "Floors:Number"], "Rent"],
+  ])("suggests one key question: %s", (_name, columns, key) => {
+    const result = build(addTable(columns.map((item, index) => tableColumn(SECTIONS[index % 2]!, item.split(":")[0]!, item.split(":")[1]))));
+    if (!result.ok) throw new Error(JSON.stringify(result.failure));
+    expect(tableOf(result.set).columns.filter((column) => column.key).map((column) => column.formName)).toEqual([key]);
+  });
+
+  it("fails the page with the reason when the table breaks a rule, and the other pages keep their result", () => {
+    let result = startBuild(validSet(), 2);
+    result = recordPage(result, 0, SECTIONS, { reply: REPLY });
+    const table = { ...addTable([...TENANT_COLUMNS, tableColumn("section-3", "Claims", "TableControl")]), after: "YearBuilt" };
+    result = recordPage(result, 1, SECTIONS, { reply: { operations: [{ sectionId: "section-2", change: table }], notBuilt: [] } });
+    expect(result.pages[0]?.ok).toBe(true);
+    expect(result.pages[1]).toMatchObject({
+      ok: false,
+      failure: { kind: "not-applied", index: 0, problems: [{ kind: "new-column-type-not-allowed", formName: "Tenants", column: "Claims", controlType: "TableControl", parentType: "MultiPage" }] },
+    });
+    expect(result.set).toBe(result.pages[0]?.set);
+  });
+
+  it("fails the page for a table with no columns", () => {
+    const result = buildPage(validSet(), ["section-2"], { operations: [page, { sectionId: "section-2", change: addTable([]) }], notBuilt: [] });
+    expect(result).toMatchObject({ ok: false, failure: { kind: "not-applied", index: 1, problems: [{ kind: "table-no-columns", formName: "Tenants" }] } });
   });
 });
 

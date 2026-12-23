@@ -102,6 +102,21 @@ describe("POST /apps/assist/api/act, task build-page", () => {
     expect(ai.calls).toHaveLength(1);
   });
 
+  it("returns a table with its columns, each with its section", async () => {
+    const flags = { showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true };
+    const column = { sectionId: "section-3", formName: "Name", controlType: "Text", text: "Name", required: false, options: [], ...flags };
+    const table = {
+      op: "add-table",
+      page: "Page1",
+      after: null,
+      question: { formName: "Tenants", controlType: "MultiPage", text: "Tenant", required: false, ...flags, keyColumn: null, linkText: null, rowLimit: null, columns: [column] },
+    };
+    const { env } = makeEnv([reply({ operations: [{ sectionId: "section-2", ...table }], notBuilt: [] })]);
+    const { status, result } = await build(env);
+    expect(status).toBe(200);
+    expect(result).toMatchObject({ reply: { operations: [{ sectionId: "section-2", change: table }], notBuilt: [] }, issues: [] });
+  });
+
   it("calls GLM 5.3 once through response_format with strict on and the page's section ids in an enum, with no effort and no token cap", async () => {
     const { env, ai } = makeEnv([reply(REPLY)]);
     await build(env);
