@@ -115,6 +115,18 @@ export function manifestFormat(files: { get(name: string): Uint8Array | undefine
   }
 }
 
+// True when manifest.json has the origin of a built bundle, also when Assist cannot use the manifest (slice 11 Task 15).
+export function saysBuilt(files: { get(name: string): Uint8Array | undefined }): boolean {
+  const bytes = files.get(MANIFEST_FILE);
+  if (!bytes) return false;
+  try {
+    const value = JSON.parse(new TextDecoder().decode(bytes)) as { origin?: { kind?: unknown } } | null;
+    return value?.origin?.kind === "built";
+  } catch {
+    return false;
+  }
+}
+
 // A lookup that the export split into parts. Every batch that holds a part must load in the same import, because
 // POST /datalookups creates the lookup from one body. `name` comes from the references of the manifest.
 export type SplitLookup = { sourceId: SourceId; name: string | undefined; parts: number; batches: string[] };

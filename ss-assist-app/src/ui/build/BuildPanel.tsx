@@ -1,22 +1,29 @@
-import { memo, useEffect, useId, useRef, useState, type DragEvent } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { handOver, suggestedSchemeName } from "../../domain/build/hand-over";
+import { readReferenceBundle } from "../../domain/build/reference-bundle";
 import { rowAccount, type ActurisSource, type FailedUnit, type QuestionUnit, type SheetAccount } from "../../domain/build/units";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { BuildOutcome, BuildStatus, FailedRows } from "./BuildOutcome";
+import { BuiltSetView, FixedPagesView } from "./BuiltSetView";
 import { countChoices } from "./choice-edits";
 import { ChoicesView } from "./ChoicesView";
+import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { MultiPageStep } from "./MultiPageStep";
 import { partTree, readSourceBytes, repeatText, typeCounts, type PartNode, type SourceRead } from "./read-view";
+import { ReferenceStep, type ReferenceState } from "./ReferenceStep";
 import { useActurisBuild } from "./useActurisBuild";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
 // with the Task 6 read and shows the product, the parts as a tree with their repeat limits, the questions and the
 // answer types of each part, the row account, and each failed row with its reason.
 // - The read makes no request. The Worker never receives the workbook.
-// - The read result stays in the React state of this panel only. It goes when the panel closes. Nothing is stored.
+// - The read result stays in the React state of this panel only. It goes when the panel closes. Nothing is stored. The
+//   panel stays, hidden, while the import panel shows its bundle (LoopWorkspace).
 // - A question shows its answer count, never its answers, so a long list stays one line.
 // - Below the read, the person changes the choices of the build (Task 25), and sees the result of each change at once.
-// - No write. Task 15 adds the scheme name, the view of the built set, and the import.
+// - The last steps show the built set, take the scheme name, and give the bundle to the import panel or to a file (Task 15).
+// - No write. Only the Confirm of the import panel writes.
 // LoopWorkspace offers the panel with the rule of the import panel: no scheme open, dev, labs, and beta only.
 
 export const BUILD_TEXT = {
@@ -36,7 +43,8 @@ export const BUILD_TEXT = {
   noFailed: "None. Assist read every row.",
   notOnCover: "Not on the cover",
   noType: "No type",
-  later: "Assist cannot import the built scheme yet.",
+  back: "Back to the build",
+  backNote: "The build and your choices stay in this page while the import shows.",
   stopped: "Assist has a fault: the last change stopped the build. The view shows the build before that change.",
   stoppedDefaults: "Assist has a fault: the build of this workbook stopped.",
   undo: "Set the last change back",
@@ -45,9 +53,12 @@ export const BUILD_TEXT = {
   notRead: "Assist reads the workbook in this browser. It reads no environment.",
 } as const;
 
-type ReadState = { status: "empty" } | { status: "reading" } | { status: "read"; read: SourceRead; firstOnly: boolean };
+type ReadState = { status: "empty" } | { status: "reading" } | { status: "read"; read: SourceRead; firstOnly: boolean; file: string };
 
-export function BuildPanel() {
+export type BuildHandOver = HandOverActions;
+
+// shown is false while the import panel takes the place of this panel.
+export function BuildPanel({ handOver: actions, shown = true }: { handOver: BuildHandOver; shown?: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -56,10 +67,21 @@ export function BuildPanel() {
   // A newer drop replaces the read of an older one that is still in progress.
   const token = useRef(0);
 
-  // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
+  const [reference, setReference] = useState<ReferenceState>({ status: "none" });
+  const referenceToken = useRef(0);
+  // The name that the person gave. Undefined shows the suggestion.
+  const [name, setName] = useState<string>();
+  const importButton = useRef<HTMLButtonElement>(null);
+  const opened = useRef(false);
+
+  // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel. When the person
+  // comes back from the import panel, it goes to the button that opened it.
   useEffect(() => {
-    heading.current?.focus();
-  }, []);
+    if (!shown) return;
+    if (opened.current) importButton.current?.focus();
+    else heading.current?.focus();
+    opened.current = true;
+  }, [shown]);
 
   async function take(files: FileList | null) {
     const file = files?.[0];
@@ -68,13 +90,21 @@ export function BuildPanel() {
     const firstOnly = (files?.length ?? 0) > 1;
     const mine = ++token.current;
     setState({ status: "reading" });
+    setName(undefined);
     let read: SourceRead;
     try {
       read = readSourceBytes(await bytesOf(file));
     } catch {
       read = { ok: false, reason: BUILD_TEXT.unreadable };
     }
-    if (mine === token.current) setState({ status: "read", read, firstOnly });
+    if (mine === token.current) setState({ status: "read", read, firstOnly, file: file.name });
+  }
+
+  async function takeReference(files: File[]) {
+    const mine = ++referenceToken.current;
+    setReference({ status: "reading" });
+    const result = await readReferenceBundle(files);
+    if (mine === referenceToken.current) setReference(result.ok ? { status: "loaded", reference: result.reference } : { status: "failed", read: result });
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
@@ -86,7 +116,10 @@ export function BuildPanel() {
   const read = state.status === "read" ? state.read : undefined;
   const refused = read && !read.ok ? read.reason : undefined;
   const source = read?.ok ? read.source : undefined;
-  const { choices, change, undo, defaults, result, stopped } = useActurisBuild(source);
+  const loaded = reference.status === "loaded" ? reference.reference : undefined;
+  const { choices, change, undo, defaults, result, stopped } = useActurisBuild(source, loaded);
+  const schemeName = name ?? (source === undefined ? "" : suggestedSchemeName(source));
+  const handOverState = useMemo(() => (result === undefined ? undefined : handOver({ result, stopped, schemeName, reference: loaded })), [result, stopped, schemeName, loaded]);
   const status = useRef<HTMLParagraphElement>(null);
   const changed = countChoices(choices);
   const stages: Stage[] = [
@@ -117,17 +150,18 @@ export function BuildPanel() {
       {state.status === "reading" && <p className="compare__note">{BUILD_TEXT.reading}</p>}
       {state.status === "read" && state.firstOnly && <p className="compare__note">{BUILD_TEXT.firstOnly}</p>}
       {source && <ActurisReadView source={source} />}
+      {source && <ReferenceStep state={reference} onFiles={(files) => void takeReference(files)} onRemove={() => setReference({ status: "none" })} />}
       {stopped && result === undefined && (
         <p className="error" role="alert">
           {BUILD_TEXT.stoppedDefaults}
         </p>
       )}
-      {source && defaults && result && (
+      {state.status === "read" && source && defaults && result && handOverState && (
         // The views leave the page while the next workbook loads. So a new workbook starts with closed lists and with no
         // accepted suggestion.
         <div className={`build-steps${stopped ? " build-steps--stopped" : ""}`}>
           <div className="build-status">
-            <BuildStatus result={result} stopped={stopped} focus={status} />
+            <BuildStatus result={result} handOver={handOverState} focus={status} />
             {stopped && (
               <div className="banner banner--stop build-status__stopped" role="alert">
                 <span>{BUILD_TEXT.stopped}</span>
@@ -148,8 +182,20 @@ export function BuildPanel() {
           <FailedRows source={source} defaults={defaults} choices={choices} onChange={change} />
           <ChoicesView units={source.units} build={result.build} problems={result.problems} choices={choices} onChange={change} />
           <MultiPageStep parts={result.build.parts} units={source.units} problems={result.problems} choices={choices} onChange={change} />
-          <BuildOutcome result={result} stopped={stopped} />
-          <p className="compare__note">{BUILD_TEXT.later}</p>
+          <BuildOutcome result={result} handOver={handOverState} />
+          <BuiltSetView build={result.build} />
+          {result.build.fixedPages && <FixedPagesView build={result.build} fixedPages={result.build.fixedPages} />}
+          <HandOverStep
+            build={result.build}
+            reference={loaded}
+            file={state.file}
+            name={schemeName}
+            suggested={name === undefined && schemeName !== ""}
+            onName={setName}
+            state={handOverState}
+            actions={actions}
+            importButton={importButton}
+          />
         </div>
       )}
       <div

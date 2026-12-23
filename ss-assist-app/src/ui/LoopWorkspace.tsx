@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { markCurrentSaved } from "./planned-changes";
 import type { FetchLike } from "../client/auth";
 import { isAdmSuperUser } from "../client/claims";
@@ -32,7 +32,7 @@ import { useExport } from "./bundle/useExport";
 import { useImportEnd } from "./bundle/useImportEnd";
 import { useMapping } from "./bundle/useMapping";
 import { ImportPanel, IMPORT_TEXT, importReply, importSource, mappingReply, proposalReply } from "./bundle/ImportPanel";
-import { reviewMappings } from "../domain/bundle/mapping";
+import { mappingKey, reviewMappings } from "../domain/bundle/mapping";
 import { useImport } from "./bundle/useImport";
 import { useImportRun } from "./bundle/useImportRun";
 import { useTargetScheme } from "./bundle/useTargetScheme";
@@ -57,14 +57,15 @@ import { QuestionSetTree } from "./QuestionSetTree";
 import type { QuestionSet } from "../domain/question-set/types";
 import { RuleTest } from "./rules/RuleTest";
 import { RulesColumn } from "./rules/RulesColumn";
-import { incompleteImports } from "../domain/bundle/import-map";
+import { entryOf, incompleteImports } from "../domain/bundle/import-map";
 import { useRules } from "./rules/useRules";
 import { testChoices } from "./rules/rules-request";
 import { useRulesRequest } from "./rules/useRulesRequest";
 import { testReply } from "./rules/test-text";
 import { useRuleTest, type TestChoices } from "./rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
-import { BUILD_TEXT, BuildPanel } from "./build/BuildPanel";
+import { BUILD_TEXT, BuildPanel, type BuildHandOver } from "./build/BuildPanel";
+import { buildIds } from "../domain/build/built-bundle";
 import { SubjectBar } from "./SubjectBar";
 import { SAVE_TEXT } from "./save-step";
 import { isStepIncluded } from "./scheme-edit-proposal";
@@ -273,6 +274,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const clearRun = importRun.clear;
   const clearTarget = targetChooser.clear;
   const importShown = loop.view.kind === "import";
+  // Slice 11 Task 15: the build panel stays, hidden, while the import panel shows, so that the person can go back with
+  // every choice. It goes when another view shows. The bundle ids stay for the session of the page, in memory only.
+  const [buildOpen, setBuildOpen] = useState(false);
+  const buildShown = loop.view.kind === "build";
+  const [builtIds] = useState(() => buildIds());
+  useEffect(() => {
+    if (!importShown && !buildShown) setBuildOpen(false);
+  }, [importShown, buildShown]);
   // The endorsement load of the open scheme (slice 11 Task 3). It reads with GET only. The file and the reads stay in
   // its React state, and go when the person leaves the view.
   // Its reads go through the read queue of the bundle export, so one queue paces every read of the open scheme.
@@ -620,9 +629,29 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       ? () => {
           if (importOff) return;
           setFinding(false);
-          loop.showBuild();
+          if (loop.showBuild()) setBuildOpen(true);
         }
       : undefined;
+  // The built bundle goes to the import panel, which checks it as it checks a loaded bundle. There is no other path to a
+  // write (slice 11 Task 15).
+  const buildActions: BuildHandOver = {
+    environment,
+    ids: builtIds,
+    off: importOff,
+    schemeOf: (bundleId) => {
+      const map = importRun.mapFor(bundleId, environment);
+      const made = map && entryOf(map, mappingKey("scheme", bundleId));
+      return made?.how === "created" ? { id: made.targetId, name: made.name } : undefined;
+    },
+    onImport: ({ files }) => {
+      if (importOff || !loop.showImport()) return;
+      mapper.clear();
+      targetChooser.clear();
+      void importer.loadBuilt(files, (bundleId) => importRun.mapFor(bundleId, environment)).then((next) => {
+        if (next?.status === "checked") loop.say("assist", importReply(next, environment));
+      });
+    },
+  };
   // "Start" in the subject bar (slice 7 Task 16). It clears the subject, the open case, and the proposal column, so the
   // start cards show again. The proposals of the session stay. It shows while any of the three is open. It is off as
   // "Import a bundle" is, and also while a request in words, a submission run, or an export read is in progress.
@@ -653,7 +682,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The submission card is off while a run is in progress. With no scheme open the status stays "opening", so compareOff is no guide.
   const submissionOff = loop.busy || edit.busy || confirmer.running || view.kind === "running";
   let context = <NothingRead />;
-  let proposal = <EmptyProposal onRules={findForRules} onSubmission={submissionOff ? undefined : findForSubmission} onImport={onImport} onBuild={onBuild} />;
+  let proposal: ReactNode = <EmptyProposal onRules={findForRules} onSubmission={submissionOff ? undefined : findForSubmission} onImport={onImport} onBuild={onBuild} />;
   // Only the rules view and the find panel give a rail. Below 1000 their Context then collapses to the rail first.
   let contextRail: { sources: number; notRead: number } | undefined;
   if (view.kind === "running") {
@@ -849,61 +878,72 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         <ContextPart context={{ sources: [], notRead: [TEXT.notImported] }} />
       );
     proposal = (
-      <ImportPanel
-        environment={environment}
-        settingsReadable={isAdmSuperUser(session.identity.accessGroup)}
-        state={importState}
-        onLoad={(files) => {
-          // A new bundle drops the mappings and the target scheme of the last one.
-          mapper.clear();
-          targetChooser.clear();
-          // Task 12: the stored import map of the bundle on this environment names the batches that are done.
-          void importer.load(files, (bundleId) => importRun.mapFor(bundleId, environment)).then((next) => {
-            if (next?.status === "checked") loop.say("assist", importReply(next, environment));
-          });
-        }}
-        mapping={mapRead}
-        review={mapper.review}
-        choices={mapper.choices}
-        onMap={() => {
-          if (importState.status !== "checked" || !importState.check.manifest || importState.check.problems.length > 0) return;
-          void mapper.map(importState.check.manifest, importState.files, environment).then((done) => {
-            if (done?.status === "ready") {
-              const review = reviewMappings(done.mappings, new Map(), done.target);
-              loop.say("assist", mappingReply(review, environment));
-            }
-          });
-        }}
-        onChoose={mapper.choose}
-        {...(mapper.keptEdits ? { keptEdits: mapper.keptEdits } : {})}
-        onEdits={mapper.keepEdits}
-        accountId={session.identity.accountId}
-        onBuilt={(built) => loop.say("assist", proposalReply(built, environment))}
-        runner={importRun}
-        target={targetChooser}
-        onLoadMap={(file) => {
-          const manifest = importState.status === "checked" ? importState.check.manifest : undefined;
-          if (!manifest) return;
-          void importRun.loadMapFile(file, manifest.bundleId, environment).then((map) => {
-            if (map) importer.applyMap(map);
-          });
-        }}
-        // Slice 2a Task 18: Close drops the bundle, the review, the run state, and the target, and forgets the kept
-        // choices of the bundle. The import map of the batches that are done stays in browser storage. Nothing is written.
-        onClose={() => {
-          if (importOff) return;
-          importer.clear();
-          mapper.forget();
-          importRun.clear();
-          targetChooser.clear();
-        }}
-        closeOff={importOff}
-      />
+      <>
+        {buildOpen && (
+          <div className="build-back">
+            <button type="button" className="small-button" disabled={importOff} onClick={onBuild}>
+              {BUILD_TEXT.back}
+            </button>
+            <span className="compare__note">{BUILD_TEXT.backNote}</span>
+          </div>
+        )}
+        <ImportPanel
+          environment={environment}
+          settingsReadable={isAdmSuperUser(session.identity.accessGroup)}
+          state={importState}
+          onLoad={(files) => {
+            // A new bundle drops the mappings and the target scheme of the last one.
+            mapper.clear();
+            targetChooser.clear();
+            // Task 12: the stored import map of the bundle on this environment names the batches that are done.
+            void importer.load(files, (bundleId) => importRun.mapFor(bundleId, environment)).then((next) => {
+              if (next?.status === "checked") loop.say("assist", importReply(next, environment));
+            });
+          }}
+          mapping={mapRead}
+          review={mapper.review}
+          choices={mapper.choices}
+          onMap={() => {
+            if (importState.status !== "checked" || !importState.check.manifest || importState.check.problems.length > 0) return;
+            void mapper.map(importState.check.manifest, importState.files, environment).then((done) => {
+              if (done?.status === "ready") {
+                const review = reviewMappings(done.mappings, new Map(), done.target);
+                loop.say("assist", mappingReply(review, environment));
+              }
+            });
+          }}
+          onChoose={mapper.choose}
+          {...(mapper.keptEdits ? { keptEdits: mapper.keptEdits } : {})}
+          onEdits={mapper.keepEdits}
+          accountId={session.identity.accountId}
+          onBuilt={(built) => loop.say("assist", proposalReply(built, environment))}
+          runner={importRun}
+          target={targetChooser}
+          onLoadMap={(file) => {
+            const manifest = importState.status === "checked" ? importState.check.manifest : undefined;
+            if (!manifest) return;
+            void importRun.loadMapFile(file, manifest.bundleId, environment).then((map) => {
+              if (map) importer.applyMap(map);
+            });
+          }}
+          // Slice 2a Task 18: Close drops the bundle, the review, the run state, and the target, and forgets the kept
+          // choices of the bundle. The import map of the batches that are done stays in browser storage. Nothing is written.
+          onClose={() => {
+            if (importOff) return;
+            importer.clear();
+            mapper.forget();
+            importRun.clear();
+            targetChooser.clear();
+          }}
+          closeOff={importOff}
+        />
+      </>
     );
   } else if (view.kind === "build" && canImport) {
     // The read view of a source. The workbook stays in the browser, so Context names no read of an environment.
     context = <ContextPart context={{ sources: [], notRead: [BUILD_TEXT.notRead] }} />;
-    proposal = <BuildPanel />;
+    // The build panel is outside this chain, so that it stays while the import panel shows.
+    proposal = null;
   } else if (view.kind === "rules" && rules.data) {
     // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
     // A case that the rule test read comes first, as in artboard R06.
@@ -1147,6 +1187,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         proposal={
           <div ref={panel}>
             {resumePanel}
+            {buildOpen && canImport && (
+              <div hidden={!buildShown}>
+                <BuildPanel handOver={buildActions} shown={buildShown} />
+              </div>
+            )}
             {proposal}
           </div>
         }

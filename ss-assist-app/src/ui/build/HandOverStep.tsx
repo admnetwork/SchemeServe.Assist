@@ -1,0 +1,203 @@
+import { useEffect, useId, useRef, useState, type Ref } from "react";
+import type { ActurisResult } from "../../domain/build/acturis-result";
+import { builtBundle, builtContent, contentKey, type BuildIds, type BuiltBundle } from "../../domain/build/built-bundle";
+import { HAND_OVER_TEXT, type HandOver } from "../../domain/build/hand-over";
+import type { LoadedReference } from "../../domain/build/reference-bundle";
+import { SCHEME_NAME_MAX } from "../../domain/bundle/scheme-name";
+import { bundleDownloads } from "../../domain/bundle/shape";
+import { bundleSummary } from "../../domain/bundle/summary";
+import { downloadFile } from "../bundle/download";
+import { plural } from "../text";
+
+// The last step of the build (slice 11 Task 15): the scheme name, and the two actions. "Import as a new scheme" gives the
+// bundle in memory to the import panel. "Download bundle" saves the same bundle as a zip. handOver() gives the one answer
+// for both. Nothing here writes to SchemeServe, to the Worker, or to browser storage.
+
+export const STEP_TEXT = {
+  title: "Import the built scheme",
+  name: "Scheme name",
+  suggested: "Assist suggests this name from the workbook. You can change it.",
+  length: (count: number) => `${count} of ${SCHEME_NAME_MAX} characters`,
+  import: "Import as a new scheme",
+  importNote: "The import panel opens with the bundle. There you map it, review it, and press Confirm. Assist writes nothing before that Confirm.",
+  download: "Download bundle",
+  downloadNote: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions and the long lists of the workbook.",
+  off: (count: number) => `Both actions are off, because ${plural(count, "problem blocks", "problems block")} them:`,
+  running: "The import is off while a run is in progress.",
+  notes: "What to know before the import:",
+  working: "Assist is making the bundle.",
+  fault: "Assist has a fault: it could not make the bundle.",
+  downloaded: (name: string) => `Assist saved ${name}.`,
+  made: (name: string, id: number, environment: string) =>
+    `An import from this build view already made the scheme "${name}" (id ${id}) on ${environment}. If you change nothing, the import goes on with that scheme. If you changed the build or the name after that import, it makes a second scheme.`,
+} as const;
+
+export type HandOverActions = {
+  environment: string;
+  // The ids of the bundles of this session. The workspace keeps them, so a new build panel uses them again.
+  ids: BuildIds;
+  // True while a run is in progress.
+  off: boolean;
+  // The scheme that an import of the bundle made on the environment.
+  schemeOf: (bundleId: string) => { id: number; name: string } | undefined;
+  onImport: (bundle: BuiltBundle) => void;
+  download?: typeof downloadFile;
+};
+
+type Props = {
+  build: ActurisResult["build"];
+  reference: LoadedReference | undefined;
+  file: string;
+  name: string;
+  suggested: boolean;
+  onName: (name: string) => void;
+  state: HandOver;
+  actions: HandOverActions;
+  importButton?: Ref<HTMLButtonElement>;
+};
+
+export function HandOverStep({ build, reference, file, name, suggested, onName, state, actions, importButton }: Props) {
+  const id = useId();
+  const [work, setWork] = useState<{ status: "idle" | "working" | "fault" } | { status: "saved"; name: string }>({ status: "idle" });
+  // While Assist makes a bundle, a second click does nothing. The buttons stay on, because a button that goes off loses the
+  // focus.
+  const working = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // Makes the bundle of the build that the person sees now, and gives it to one action.
+  async function make(use: (bundle: BuiltBundle) => Promise<string | undefined>) {
+    if (!state.canGo || working.current) return;
+    working.current = true;
+    setWork({ status: "working" });
+    try {
+      const content = builtContent({ build, reference, file, schemeName: name });
+      const bundle = await builtBundle(content, actions.ids.idFor(await contentKey(content)));
+      if (!mounted.current) return;
+      const saved = await use(bundle);
+      if (mounted.current) setWork(saved === undefined ? { status: "idle" } : { status: "saved", name: saved });
+    } catch {
+      if (mounted.current) setWork({ status: "fault" });
+    } finally {
+      working.current = false;
+    }
+  }
+
+  const onDownload = () =>
+    make(async ({ files, manifest }) => {
+      const zipName = zipNameOf(name);
+      for await (const item of bundleDownloads(files, manifest, { shape: "zip", zipName, summary: bundleSummary(manifest) })) (actions.download ?? downloadFile)(item.name, item.bytes, item.type);
+      return zipName;
+    });
+  const onImport = () =>
+    make(async (bundle) => {
+      actions.onImport(bundle);
+      return undefined;
+    });
+
+  const { canGo, reasons, notes, nameProblem, lookupWarning } = state;
+  const made = actions.ids.all().flatMap(({ bundleId }) => actions.schemeOf(bundleId) ?? []);
+  const isWorking = work.status === "working";
+  return (
+    <section className="export-card" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`} className="export-card__title">
+        {STEP_TEXT.title}
+      </h2>
+      <div className="build-field">
+        <label className="field__label" htmlFor={`${id}-name`}>
+          {STEP_TEXT.name}
+        </label>
+        <input
+          id={`${id}-name`}
+          className="input build-input"
+          autoComplete="off"
+          value={name}
+          aria-invalid={nameProblem !== undefined || undefined}
+          aria-describedby={`${id}-name-note`}
+          onChange={(event) => onName(event.target.value)}
+        />
+        <span id={`${id}-name-note`} className="compare__note">
+          {nameProblem ?? STEP_TEXT.length(name.trim().length)}
+        </span>
+      </div>
+      {suggested && <p className="compare__note">{STEP_TEXT.suggested}</p>}
+      {made.map((scheme) => (
+        <p key={scheme.id} className="banner banner--unknown-outcome">
+          {STEP_TEXT.made(scheme.name, scheme.id, actions.environment)}
+        </p>
+      ))}
+      {lookupWarning && (
+        <div className="banner banner--unknown-outcome">
+          <p className="build-limits__lead">{lookupWarning.lead}</p>
+          <ul className="build-limits" aria-label="Limits of the lookups">
+            {lookupWarning.cases.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+          <p className="build-limits__lead">{HAND_OVER_TEXT.lookupWay}</p>
+        </div>
+      )}
+      {notes.length > 0 && (
+        <>
+          <p className="compare__note">{STEP_TEXT.notes}</p>
+          <ul className="build-limits" aria-label={STEP_TEXT.notes}>
+            {notes.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      <div id={`${id}-reasons`}>
+        <HandOverReasons reasons={reasons} />
+        {actions.off && <p className="compare__note">{STEP_TEXT.running}</p>}
+      </div>
+      <div className="export-row">
+        <button ref={importButton} type="button" className="primary-button primary-button--small" disabled={!canGo || actions.off} aria-describedby={`${id}-reasons ${id}-import`} onClick={() => void onImport()}>
+          {STEP_TEXT.import}
+        </button>
+        <button type="button" className="small-button" disabled={!canGo} aria-describedby={`${id}-reasons ${id}-download`} onClick={() => void onDownload()}>
+          {STEP_TEXT.download}
+        </button>
+        <span role="status" className="mapping-row__source">
+          {isWorking ? STEP_TEXT.working : work.status === "saved" ? STEP_TEXT.downloaded(work.name) : ""}
+        </span>
+      </div>
+      {work.status === "fault" && (
+        <p className="error" role="alert">
+          {STEP_TEXT.fault}
+        </p>
+      )}
+      <p id={`${id}-import`} className="compare__note">
+        {STEP_TEXT.importNote}
+      </p>
+      <p id={`${id}-download`} className="compare__note">
+        {STEP_TEXT.downloadNote}
+      </p>
+    </section>
+  );
+}
+
+export function HandOverReasons({ reasons }: { reasons: readonly string[] }) {
+  if (reasons.length === 0) return null;
+  return (
+    <div className="error">
+      <p className="build-limits__lead">{STEP_TEXT.off(reasons.length)}</p>
+      <ul className="build-limits" aria-label="Reasons that block the import">
+        {reasons.map((text) => (
+          <li key={text}>{text}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// The name of the zip, from the scheme name. Only letters and digits stay, so the name needs no escape.
+function zipNameOf(schemeName: string): string {
+  const words = schemeName.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  return `${["assist-build", ...words].join("-")}.zip`;
+}

@@ -11,7 +11,7 @@ import type { QuestionSet } from "../question-set/types";
 
 // The one answer to "can the build go to the import or to a file" (slice 11 Task 15).
 
-const LONG = Array.from({ length: 60 }, (_, index) => `Answer ${index}`);
+const LONG = Array.from({ length: 120 }, (_, index) => `Answer ${index}`);
 
 function sourceOf(rows: UnitFields[] = [{ question: "Trade" }], failed: FailedUnit[] = []): ActurisSource {
   const units = makeUnits(...rows);

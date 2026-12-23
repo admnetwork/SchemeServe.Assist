@@ -506,7 +506,7 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
     sourceId: category.sourceId,
     name: category.name,
     ...(categoryId === undefined
-      ? { state: "choice" as const, reason: `The source scheme has no category id. Give the id of the category on ${env}.` }
+      ? { state: "choice" as const, reason: `${manifest.origin ? "The built bundle" : "The source scheme"} has no category id. Give the id of the category on ${env}.` }
       : { state: "matched" as const, target: { id: categoryId, name: category.name }, reason: CATEGORY_REASON }),
     candidates: [],
     held: false,

@@ -110,6 +110,7 @@ export type BuiltFileKind = (typeof BUILT_FILE_KINDS)[number];
 // environment and no source scheme, so it has an `origin` in place of `source`.
 // `reference` names the bundle that gave the scheme record and the copied pages. Those items keep the source ids of the
 // reference bundle. `reference.schemeId` is its scheme id, so that the write check can refuse it (write-check.ts).
+// Absent means that the person built with no reference scheme (slice 11 Task 15).
 // `bundleId` of a built bundle is new for each build. It is the source id of the scheme in the import map (origin.ts).
 // A built bundle holds the question set and lookups only (slice 11 spec, assumption 2). An endorsement, a rule,
 // or a template copied from the reference bundle holds the scheme id of the reference in its slot. That id has no
@@ -119,7 +120,7 @@ export type BuiltOrigin = {
   file: string;
   fileKind: BuiltFileKind;
   schemeName: string;
-  reference: { bundleId: string; schemeId: SourceId };
+  reference?: { bundleId: string; schemeId: SourceId };
   builtAt: string;
 };
 

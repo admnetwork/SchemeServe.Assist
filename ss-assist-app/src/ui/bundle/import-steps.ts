@@ -1,4 +1,5 @@
 import type { ApiClient } from "../../client/api";
+import { isDigitsName, startsWithBracket } from "../../domain/bundle/scheme-name";
 import { createDataLookup, createDataLookupFromFile, findDataLookups, LOOKUP_POST_MAX_BYTES, LOOKUP_UPLOAD_TIMEOUT_MS, lookupBodyBytes, NOT_FINISHED_MESSAGE, readDataLookupSummary, type DataLookupCreateBody } from "../../client/data-lookups";
 import { createInsurer, getInsurer, listAccountInsurers, type InsurerCreateBody } from "../../client/insurers";
 import { uploadFile, uploadFileName, type UploadIds } from "../../client/documents";
@@ -622,9 +623,9 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // The schemes of the target with this exact name, apart from case.
   const schemesNamed = async (name: string): Promise<Named> => {
     // findSchemes reads a scheme by id for a text of digits only, so such a name cannot be checked by name.
-    if (/^\s*[0-9]+\s*$/.test(name)) return { ok: false, reason: STEP_TEXT.digitsOnly(name) };
+    if (isDigitsName(name)) return { ok: false, reason: STEP_TEXT.digitsOnly(name) };
     // Core's search is Name LIKE %text%, and "[" starts a set of characters in LIKE.
-    if (name.trim().startsWith("[")) return { ok: false, reason: STEP_TEXT.bracket(name) };
+    if (startsWithBracket(name)) return { ok: false, reason: STEP_TEXT.bracket(name) };
     const found = await findSchemes(reads, name.split("[")[0]);
     if (!found.ok) return { ok: false, reason: `Assist could not read the schemes of the target by name. ${failureText(found.kind, found.status)}` };
     if (found.data.full) return { ok: false, reason: STEP_TEXT.tooMany(name) };

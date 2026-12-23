@@ -667,3 +667,18 @@
 .build-input--number {
   flex: 0 0 80px;
 }
+
+/* Slice 11 Task 15: the last steps of the build. */
+.build-back {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+
+.build-id {
+  min-width: 180px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

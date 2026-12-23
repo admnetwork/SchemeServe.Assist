@@ -1,7 +1,7 @@
 import { ALL_CHECKS, runChecks } from "../checks/run-checks";
-import type { CheckResult } from "../checks/types";
+import type { Check, CheckResult } from "../checks/types";
 import { buildNameIndex } from "../question-set/names";
-import type { QuestionSet } from "../question-set/types";
+import type { QuestionSet, RiskGroup } from "../question-set/types";
 import { buildFromUnits, type ActurisBuild } from "./acturis-build";
 import { acturisCoverage, type ActurisCoverage } from "./acturis-coverage";
 import { resolveRefusedRows, type BuildChoices, type ChoiceProblem } from "./choices";
@@ -27,12 +27,16 @@ export type ActurisResult = {
   failedChecks: CheckResult[];
   // Each choice that the build could not use, also when it does not block.
   problems: ChoiceProblem[];
-  // It does not cover the reference scheme, the scheme name, and the insurers. The import needs them too (Task 15).
+  // handOver() in hand-over.ts adds the reasons outside the build, and gives the answer of the view (Task 15).
   importState: { canImport: boolean; reasons: ImportReason[] };
 };
 
-// The base of a build with no reference scheme. It holds nothing, so it keeps no name.
-const NO_REFERENCE: QuestionSet = { schemeId: 0, masterAccountId: 0, questionPages: [], pageTriggers: [], riskGroups: [] };
+// The base of a build with no reference scheme. Core refuses a save with no risk group and a save with no "Main"
+// (SchemeServe.QuestionSetsApi/Models/QuestionSets/QuestionSetInput.cs:22-23, BLL/QuestionSetsService.cs:346-350). So
+// the base holds "Main", as Core's own default set does (Models/QuestionSets/RiskGroup.cs:28). It holds no page, so it
+// keeps no name. Core adds its calculation page to a set that has none (BLL/QuestionSetSerializerService.cs:924-936).
+const MAIN: RiskGroup = { name: "Main", position: 0, colour: null, defaultInsurer: 0, reportName: null, isAddOn: false, reportName_Active: false, reportName_AsTotal: false, modifiers: [] };
+const NO_REFERENCE: QuestionSet = { schemeId: 0, masterAccountId: 0, questionPages: [], pageTriggers: [], riskGroups: [MAIN] };
 
 const FAIL_CHECKS = ALL_CHECKS.filter((check) => check.level === "fail");
 
@@ -40,7 +44,7 @@ export function acturisResult({ source, choices, reference }: { source: ActurisS
   const { units } = source;
   const build: ActurisResult["build"] = reference === undefined ? buildFromUnits({ units, base: NO_REFERENCE, choices }) : buildWithFixedPages({ units, reference, choices });
   const coverage = acturisCoverage(source, build, choices);
-  const failedChecks = checksOf(build.set, reference !== undefined);
+  const failedChecks = checksOf(build.set, FAIL_CHECKS).filter((result) => result.state !== "passed");
   const problems = [...build.problems, ...resolveRefusedRows(source.failed, choices).problems];
   const reasons: ImportReason[] = [
     ...coverage.importBlock.reasons.map((text) => ({ from: "coverage" as const, text })),
@@ -50,12 +54,10 @@ export function acturisResult({ source, choices, reference }: { source: ActurisS
   return { build, coverage, failedChecks, problems, importState: { canImport: reasons.length === 0, reasons } };
 }
 
-// The risk groups come from the reference scheme. So a build without one has no "Main" risk group, and that is no fault of
-// a choice. The built set is new, so it has no saved name.
-function checksOf(set: QuestionSet, hasReference: boolean): CheckResult[] {
-  const input = { set, nameIndex: buildNameIndex(set), version: "saved" as const, savedNames: new Set<string>(), riskGroupsRead: true };
-  const checks = hasReference ? FAIL_CHECKS : FAIL_CHECKS.filter((check) => check.id !== "main-risk-group");
-  return runChecks(input, checks).filter((result) => result.state !== "passed");
+// The checks of slice 1 on a built set. The built set is new, so it has no saved name. The build view shows all of them on
+// request (Task 15).
+export function checksOf(set: QuestionSet, checks: readonly Check[] = ALL_CHECKS): CheckResult[] {
+  return runChecks({ set, nameIndex: buildNameIndex(set), version: "saved", savedNames: new Set<string>(), riskGroupsRead: true }, checks);
 }
 
 function checkText(check: CheckResult): string {

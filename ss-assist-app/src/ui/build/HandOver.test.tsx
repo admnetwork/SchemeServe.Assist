@@ -27,7 +27,7 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-const LONG = Array.from({ length: 60 }, (_, index) => `Answer ${index}`);
+const LONG = Array.from({ length: 120 }, (_, index) => `Answer ${index}`);
 const ROWS: UnitFields[] = [{ question: "Trade", type: "Drop Down", answers: LONG }, { question: "Name" }, { part: ["Staff"], max: 3, question: "Role" }];
 
 function sourceOf(rows: UnitFields[]): ActurisSource {
@@ -190,9 +190,9 @@ describe("the built set", () => {
     await open();
     const set = within(screen.getByRole("region", { name: "Built question set" }));
     const pages = within(set.getByRole("list", { name: "Built pages" }));
-    expect(pages.getAllByRole("listitem").map((page) => page.getAttribute("aria-label"))).toEqual(["Synth Product", "Staff"]);
+    expect(pages.getAllByRole("listitem").map((page) => page.getAttribute("aria-label"))).toEqual(["Client Details", "Staff"]);
     expect(set.queryByRole("table")).toBeNull();
-    fireEvent.click(set.getByRole("button", { name: "Open the 2 questions of Synth Product" }));
+    fireEvent.click(set.getByRole("button", { name: "Open the 2 questions of Client Details" }));
     expect(set.getByText("Trade")).toBeTruthy();
     expect(set.getByText(/Synth Product - Trade/)).toBeTruthy();
     fireEvent.click(set.getByRole("button", { name: "Open the 1 question of Staff" }));

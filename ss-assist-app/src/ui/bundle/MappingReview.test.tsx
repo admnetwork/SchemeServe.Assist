@@ -194,7 +194,7 @@ describe("A held lookup that the target already has", () => {
   const columns = [{ position: 1, name: "Answer", dataType: "VarChar" }];
   const row = (overrides: Partial<ReviewedMapping>): ReviewedMapping => ({
     key: "lookup-40", idKind: "lookup", sourceId: 40, name: "Synth Trades", state: "matched", byName: "matched", target: { id: 1040, name: "Synth Trades" },
-    candidates: [], held: true, columns, rowCount: 3, chosen: false, problems: [], uses: [], ...overrides,
+    candidates: [], held: true, columns, rowCount: 3, problems: [], uses: [], ...overrides,
   });
   const show = (mapping: ReviewedMapping) => {
     render(<MappingReview schemeName="Synth" environment="dev" review={{ mappings: [mapping], counts: { matched: 1, choice: 0, create: 0, unresolved: 0, broken: 0 } }} insurers={[]} lookups={[]} onChoose={() => {}} />);

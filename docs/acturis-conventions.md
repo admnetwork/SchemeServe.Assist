@@ -389,6 +389,7 @@ Assist chose these details. Nic did not confirm them one by one:
 - A built page can have the same title as a fixed page, such as "Excess". The build keeps both titles and reports the pair. Core and the Mono editor accept two pages with the same title.
 - The names of the fixed pages do not change. If a built question has the same name, a number ends the name of the built question.
 - The build reports each reference from a fixed page to a question that it does not copy. The reference set has 0 such references, apart from the page triggers.
+- A reference that worked in the reference scheme blocks the import and the download. SchemeServe accepts the save, and then a calculation or a trigger is wrong with no error. Each other problem of a fixed page is a note.
 
 ### `fixed-pages-hidden`
 
@@ -404,6 +405,7 @@ Assist chose these details. Nic did not confirm them one by one:
 - Rule: Copy the risk groups of the reference scheme with the fixed pages.
 - Source: Newsagents reference scheme.
 - Evidence: 30 of the 92 questions name 12 of the 13 risk groups. A set with no main risk group also fails slice 1.
+- With no reference scheme, the build has one risk group, `Main`, as the default set of Core has (`SchemeServe.QuestionSetsApi/Models/QuestionSets/RiskGroup.cs:28`). Core refuses a save with no `Main` (`SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:346-350`). Assist chose this detail.
 
 ### `product-columns-not-copied`
 

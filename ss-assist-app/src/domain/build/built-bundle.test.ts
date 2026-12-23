@@ -15,11 +15,11 @@ import { NO_CHOICES, type BuildChoices } from "./choices";
 import { readReferenceBundle, type LoadedReference } from "./reference-bundle";
 import type { ActurisSource } from "./units";
 
-// The bundle of a build for the import (slice 11 Task 15), from the workbook to the import plan.
+// Slice 11 Task 15: the bundle of a build for the import, from the workbook to the import plan.
 
 const FILE = "Synth.xlsx";
 const ID = { bundleId: "b-15", builtAt: "2026-12-23T10:00:00.000Z" };
-const LONG = Array.from({ length: 60 }, (_, index) => `Answer ${index}`);
+const LONG = Array.from({ length: 120 }, (_, index) => `Answer ${index}`);
 
 function sourceOf(...rows: Parameters<typeof makeUnits>): ActurisSource {
   const units = makeUnits(...rows);

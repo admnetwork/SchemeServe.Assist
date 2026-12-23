@@ -9,7 +9,7 @@ import { REFERENCE_SOURCE, referenceSet, withFixedPage } from "./acturis-referen
 
 // The export of the synthetic reference scheme (slice 11 Task 15). No value comes from inputs/.
 
-export const REFERENCE_INSURER = { sourceId: 31, name: "Synth Insurer", prefix: "SYN", policyRefPrefix: "SYNP", fullname: "Synth Insurer Limited", regulator: null, tradeDeclaration: null };
+export const REFERENCE_INSURER = { sourceId: 5, name: "Synth Insurer", prefix: "SYN", policyRefPrefix: "SYNP", fullname: "Synth Insurer Limited", regulator: null, tradeDeclaration: null };
 
 export const REFERENCE_SCHEME: BundleScheme = {
   primaryCategory: { sourceId: 4, name: "Synth Category" },

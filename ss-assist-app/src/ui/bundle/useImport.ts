@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { checkBundle, type BundleCheck } from "../../domain/bundle/check";
 import type { ImportMap } from "../../domain/bundle/import-map";
 import { doneBatches, earlierBatchProblems, loadedBatches } from "../../domain/bundle/later-batch";
-import { manifestFormat, readBundleFiles, type LoadedFile, type LoadRefusal } from "../../domain/bundle/read";
+import { manifestFormat, readBundleFiles, type BundleRead, type LoadedFile, type LoadRefusal } from "../../domain/bundle/read";
 import type { BundleProblem } from "../../domain/bundle/types";
 
 // The import of a bundle, slice 7 Task 6: load the files and check the whole bundle against its manifest.
@@ -59,13 +59,13 @@ export function useImport() {
     [],
   );
 
-  // Load the files and check them. It gives the new state, or undefined when a later load replaced this one.
-  const load = useCallback(async (list: readonly LoadedFile[], mapOf?: MapOf): Promise<ImportState | undefined> => {
+  // Check the files that `reader` gives. It gives the new state, or undefined when a later load replaced this one.
+  const take = useCallback(async (reader: () => Promise<BundleRead>, mapOf?: MapOf): Promise<ImportState | undefined> => {
     generation.current += 1;
     const own = generation.current;
     // The bytes of an earlier bundle go before the next load reads its files.
     setState({ status: "checking" });
-    const read = await readBundleFiles(list);
+    const read = await reader();
     if (own !== generation.current) return undefined;
     let next: ImportState;
     if (!read.ok) next = { status: "refused", refusal: read.refusal };
@@ -87,6 +87,11 @@ export function useImport() {
     return next;
   }, []);
 
+  const load = useCallback((list: readonly LoadedFile[], mapOf?: MapOf) => take(() => readBundleFiles(list), mapOf), [take]);
+
+  // Slice 11 Task 15: a built bundle in memory. It gets each check that a loaded bundle gets.
+  const loadBuilt = useCallback((files: Map<string, Uint8Array>, mapOf?: MapOf) => take(async () => ({ ok: true, files }), mapOf), [take]);
+
   // Drop the loaded bundle and any load in progress, so that the bytes do not stay in memory.
   const clear = useCallback(() => {
     generation.current += 1;
@@ -102,7 +107,7 @@ export function useImport() {
     });
   }, []);
 
-  return { state, load, clear, applyMap };
+  return { state, load, loadBuilt, clear, applyMap };
 }
 
 export type Importer = ReturnType<typeof useImport>;

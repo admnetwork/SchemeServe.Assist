@@ -1,0 +1,118 @@
+import { isDigitsName, schemeNameFault, startsWithBracket } from "../bundle/scheme-name";
+import type { ActurisResult } from "./acturis-result";
+import { FIXED_PAGE_TITLES, type FixedPagesRecord } from "./fixed-pages";
+import { lookupAnswers } from "./lookups";
+import type { LoadedReference } from "./reference-bundle";
+import type { ActurisSource } from "./units";
+
+// The one answer to "can the build go to the import or to a file" (slice 11 Task 15), with each reason. Both actions use it.
+//
+// The same reasons block the download. The import panel loads the zip later, and it has no coverage of the workbook and
+// no choices. So a zip of a build with a fault would pass each check that the import can make.
+//
+// These block:
+// - A build that stopped. The view then shows the build before the last change.
+// - Each reason of importState: a failed unit, a name that clashes with the reference scheme, a choice that the build
+//   cannot use, and a fail check of slice 1.
+// - A reference of a copied page that worked in the reference scheme and does not work in the new one. SchemeServe
+//   accepts the save, and then a calculation or a trigger is wrong with no error.
+// - A lookup of the reference scheme with the name of a built lookup. The import finds a lookup by its name.
+// - A scheme name that SchemeServe refuses, or that the import cannot look up.
+// These are notes:
+// - Each problem of the fixed pages. The copied pages then act as they do in the reference scheme, or a page is not there.
+//   The person sees which one, and can add or change a page in SchemeServe.
+// - A reference that did not work in the reference scheme. The copy changes nothing.
+// - Two pages with the same title. Core permits them.
+// - A build with no reference scheme. Core saves such a set (NO_REFERENCE in acturis-result.ts).
+// - A lookup. The question works, but SchemeServe refuses a quote in some cases.
+
+export const HAND_OVER_TEXT = {
+  stopped: "The last change stopped the build. Set the last change back first.",
+  noName: "Give the new scheme a name.",
+  digits: "The import cannot look up a scheme name of digits only. Add a letter to the name.",
+  bracket: 'The import cannot look up a scheme name that starts with "[". Change the start of the name.',
+  dangling: (page: string, name: string) => `The copied page "${page}" uses "${name}", which the build does not copy. The page then gives a different result. Change the reference scheme, and export it again.`,
+  sameLookup: (name: string) => `The reference scheme has a lookup with the name of the built lookup "${name}". Choose "Text" for its questions, or build with no reference scheme.`,
+  brokenBefore: (page: string, name: string) => `The copied page "${page}" uses "${name}", which the reference scheme does not have. The copy does not change this.`,
+  sameTitle: (title: string) => `A built page and a copied page both have the title "${title}". SchemeServe permits this.`,
+  cut: (names: readonly string[]) => `The export of the reference scheme holds only these risk groups with Main: ${names.join(", ")}. The new scheme gets only these.`,
+  noFixedPages: `No reference scheme is loaded, so the new scheme does not get these pages: ${FIXED_PAGE_TITLES.join(", ")}. SchemeServe adds "Cover Details" itself.`,
+  noSchemeRecord: "Without a reference scheme, the bundle has no category, no insurer, and no scheme setting. The import asks for the category. Add the insurers in the import proposal.",
+  lookupLead: (count: number) => `This build has ${count === 1 ? "1 lookup" : `${count} lookups`}. SchemeServe refuses a quote in these cases, also when the question is not required:`,
+  lookupEmpty: "A visible question or column on a lookup has no answer. Each unused column of a numbered part is an empty answer. A MultiPage with no row fails too.",
+  lookupOther: "The answer is not in the lookup.",
+  lookupSlash: (count: number) => `The answer has the character "/". ${count.toLocaleString("en-GB")} of the answers in these lookups ${count === 1 ? "has" : "have"} it.`,
+  lookupWay: 'To prevent this, choose "Text" for "Long lists" in the choices.',
+} as const;
+
+export type HandOver = {
+  canGo: boolean;
+  // Each reason that blocks the import and the download.
+  reasons: string[];
+  // The reason that is about the scheme name. It is also in reasons.
+  nameProblem?: string;
+  notes: string[];
+  // Set when the build has a lookup.
+  lookupWarning?: { lead: string; cases: string[] };
+};
+
+export function handOver({ result, stopped, schemeName, reference }: { result: ActurisResult; stopped: boolean; schemeName: string; reference?: LoadedReference }): HandOver {
+  const { build, importState } = result;
+  const { fixedPages } = build;
+  const nameProblem = nameProblemOf(schemeName);
+  const reasons = unique([
+    ...(stopped ? [HAND_OVER_TEXT.stopped] : []),
+    ...importState.reasons.map(({ text }) => text),
+    ...(fixedPages?.dangling ?? []).filter((item) => item.inReference).map((item) => HAND_OVER_TEXT.dangling(item.pageTitle, item.name)),
+    ...sameLookups(build.lookups, reference),
+    ...(nameProblem === undefined ? [] : [nameProblem]),
+  ]);
+  const lookupWarning = lookupWarningOf(build.lookups);
+  return {
+    canGo: reasons.length === 0,
+    reasons,
+    ...(nameProblem === undefined ? {} : { nameProblem }),
+    notes: unique(fixedPages === undefined ? [HAND_OVER_TEXT.noFixedPages, HAND_OVER_TEXT.noSchemeRecord] : fixedPageNotes(fixedPages, reference)),
+    ...(lookupWarning === undefined ? {} : { lookupWarning }),
+  };
+}
+
+function nameProblemOf(name: string): string | undefined {
+  return schemeNameFault(name) ?? (isDigitsName(name) ? HAND_OVER_TEXT.digits : startsWithBracket(name) ? HAND_OVER_TEXT.bracket : undefined);
+}
+
+function fixedPageNotes({ problems, dangling, sameTitles }: FixedPagesRecord, reference: LoadedReference | undefined): string[] {
+  const cut = reference?.riskGroupCut ?? [];
+  return [
+    ...problems.map(({ message }) => message),
+    ...dangling.filter((item) => !item.inReference).map((item) => HAND_OVER_TEXT.brokenBefore(item.pageTitle, item.name)),
+    ...sameTitles.map(({ title }) => HAND_OVER_TEXT.sameTitle(title)),
+    ...(cut.length === 0 ? [] : [HAND_OVER_TEXT.cut(cut)]),
+  ];
+}
+
+type Lookups = ActurisResult["build"]["lookups"];
+
+function sameLookups(lookups: Lookups, reference: LoadedReference | undefined): string[] {
+  const key = (name: string) => name.trim().toLowerCase();
+  const copied = new Set((reference?.lookups ?? []).map(({ body }) => key((body as { displayName: string }).displayName)));
+  return lookups.filter(({ name }) => copied.has(key(name))).map(({ name }) => HAND_OVER_TEXT.sameLookup(name));
+}
+
+// The limits of power-list-lookup in docs/acturis-conventions.md.
+function lookupWarningOf(lookups: Lookups): HandOver["lookupWarning"] {
+  if (lookups.length === 0) return undefined;
+  const slashes = lookups.reduce((sum, lookup) => sum + [...lookupAnswers(lookup).values()].filter((answer) => answer.includes("/")).length, 0);
+  return { lead: HAND_OVER_TEXT.lookupLead(lookups.length), cases: [HAND_OVER_TEXT.lookupEmpty, HAND_OVER_TEXT.lookupOther, ...(slashes === 0 ? [] : [HAND_OVER_TEXT.lookupSlash(slashes)])] };
+}
+
+function unique(texts: readonly string[]): string[] {
+  return [...new Set(texts)];
+}
+
+// The name that the workbook gives: the product of the cover, the policy type, or the top part. It can be too long for
+// SchemeServe. The view then shows the reason, and the person shortens it.
+export function suggestedSchemeName({ cover, units }: ActurisSource): string {
+  const found = [cover.productTarget, cover.policyType, units[0]?.partPath[0]].find((name) => (name ?? "").trim() !== "");
+  return (found ?? "").trim();
+}

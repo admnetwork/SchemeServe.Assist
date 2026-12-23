@@ -255,6 +255,11 @@ function CategoryInput({ mapping, environment, onChoose }: { mapping: ReviewedMa
   );
 }
 
+// Slice 11 Task 15: the import does not compare the rows of a target lookup that it uses again.
+export function reusedLookupText(environment: EnvironmentName): string {
+  return `Assist uses this lookup of ${environment} again. It compared the name and the columns, and it did not compare the rows. The lookup can hold other answers than the bundle. To use the rows of the bundle, press "Create it from the bundle".`;
+}
+
 function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: MappingReviewProps }) {
   const { environment, sourceEnvironment, insurers, lookups, onChoose } = props;
   const label = rowLabel(mapping);
@@ -292,6 +297,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
         </p>
       )}
       {mapping.held && mapping.chosen && mapping.create?.kind === "lookup" && <p className="compare__note">{heldCreateText(mapping.rowCount)}</p>}
+      {mapping.idKind === "lookup" && mapping.held && mapping.state === "matched" && !mapping.chosen && <p className="export-panel__flag export-panel__flag--warning">{reusedLookupText(environment)}</p>}
       {emptyLookup && (
         <p className="export-panel__flag export-panel__flag--warning">
           Created empty, with its columns and no rows. An In_File or Not_In_File test against an empty lookup gives a different result, with no error.

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type Ref } from "react";
 import type { ActurisCoverage, CoverageKind, OpenGroup } from "../../domain/build/acturis-coverage";
 import type { ActurisResult } from "../../domain/build/acturis-result";
+import type { HandOver } from "../../domain/build/hand-over";
 import type { BuildChoices } from "../../domain/build/choices";
 import { UNIT_STATES, type UnitState } from "../../domain/build/coverage";
 import { SHEET_NAMES, type ActurisSource, type FailedUnit } from "../../domain/build/units";
@@ -10,8 +11,8 @@ import { Disclosure, ReasonForm } from "./choice-parts";
 import type { Change } from "./ChoicesView";
 
 // The result of the choices (slice 11 Task 25): the size of the built set, the coverage, the rows that failed, and the
-// answer to "can the import go on" with each reason. It shows counts and groups, never a list of all the rows. Task 15
-// adds the view of the built set and the import.
+// answer to "can the import go on". It shows counts and groups, never a list of all the rows. HandOverStep.tsx gives each
+// reason that blocks the import (Task 15).
 
 export const OUTCOME_TEXT = {
   title: "Result",
@@ -21,7 +22,7 @@ export const OUTCOME_TEXT = {
   rows: ({ counts, total }: ActurisCoverage["questions"]) => `${number(counts.built)} of ${number(total)} rows built, ${number(counts["not-built"])} not built, ${number(counts.failed)} failed.`,
   ready: "Nothing blocks the import.",
   blocked: (count: number) => `${plural(count, "problem blocks", "problems block")} the import.`,
-  noReference: "The fixed pages of the reference scheme are not in these counts.",
+  copied: (count: number) => `This includes ${plural(count, "page", "pages")} that Assist copied from the reference scheme. The coverage does not count them.`,
   notes: "Assist changed these defaults. They do not block the import:",
   open: "Rows, answers, and triggers that are not built",
   failed: "Rows that failed",
@@ -39,39 +40,30 @@ function number(value: number): string {
 }
 
 // The one line that tells the effect of each change. It stays in view while the person scrolls.
-// While the build is stopped, the result is the last good build, so no text says that the import can go on.
-export function BuildStatus({ result: { build, coverage, importState }, stopped, focus }: { result: ActurisResult; stopped: boolean; focus?: Ref<HTMLParagraphElement> }) {
-  const importText = !importState.canImport ? ` ${OUTCOME_TEXT.blocked(importState.reasons.length)}` : stopped ? "" : ` ${OUTCOME_TEXT.ready}`;
+export function BuildStatus({ result: { build, coverage }, handOver, focus }: { result: ActurisResult; handOver: HandOver; focus?: Ref<HTMLParagraphElement> }) {
   return (
-    <p ref={focus} tabIndex={-1} role="status" aria-label="Result of the choices" className={`banner ${importState.canImport && !stopped ? "banner--all-done" : "banner--stop"}`}>
-      {`${OUTCOME_TEXT.size(build.size)} ${OUTCOME_TEXT.rows(coverage.questions)}${importText}`}
+    <p ref={focus} tabIndex={-1} role="status" aria-label="Result of the choices" className={`banner ${handOver.canGo ? "banner--all-done" : "banner--stop"}`}>
+      {`${OUTCOME_TEXT.size(build.size)} ${OUTCOME_TEXT.rows(coverage.questions)} ${importText(handOver)}`}
     </p>
   );
 }
 
-export function BuildOutcome({ result, stopped }: { result: ActurisResult; stopped: boolean }) {
+function importText({ canGo, reasons }: HandOver): string {
+  return canGo ? OUTCOME_TEXT.ready : OUTCOME_TEXT.blocked(reasons.length);
+}
+
+export function BuildOutcome({ result, handOver }: { result: ActurisResult; handOver: HandOver }) {
   const titleId = useId();
-  const { build, coverage, problems, importState } = result;
+  const { build, coverage, problems } = result;
   const notes = problems.filter((problem) => !problem.blocks);
   return (
     <section className="export-card" aria-labelledby={titleId}>
       <h2 id={titleId} className="export-card__title">
         {OUTCOME_TEXT.title}
       </h2>
-      {importState.canImport ? (
-        !stopped && <p className="compare__note">{OUTCOME_TEXT.ready}</p>
-      ) : (
-        <div className="error">
-          <p className="build-limits__lead">{OUTCOME_TEXT.blocked(importState.reasons.length)}</p>
-          <ul className="build-limits" aria-label="Reasons that block the import">
-            {importState.reasons.map(({ text }, index) => (
-              <li key={`${index}:${text}`}>{text}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <p className={handOver.canGo ? "compare__note" : "error"}>{importText(handOver)}</p>
       <p className="compare__note">
-        {`${OUTCOME_TEXT.size(build.size)} ${OUTCOME_TEXT.lookups(build.lookups.length)} ${OUTCOME_TEXT.bytes(build.size.bytes)}${build.fixedPages === undefined ? ` ${OUTCOME_TEXT.noReference}` : ""}`}
+        {`${OUTCOME_TEXT.size(build.size)} ${OUTCOME_TEXT.lookups(build.lookups.length)} ${OUTCOME_TEXT.bytes(build.size.bytes)}${build.fixedPages === undefined ? "" : ` ${OUTCOME_TEXT.copied(build.fixedPages.pages.length)}`}`}
       </p>
       {notes.length > 0 && (
         <div className="banner banner--unknown-outcome">

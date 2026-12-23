@@ -176,7 +176,8 @@ const BUILT_FROM_TEXT: Readonly<Record<BuiltFileKind, string>> = { acturis: "an 
 function fromLine({ source, origin }: BundleFrom): string {
   if (origin) {
     const { file, fileKind, builtAt, reference } = origin;
-    return `Built from ${escapeMarkdown(file)}, ${BUILT_FROM_TEXT[fileKind]}, at ${escapeMarkdown(builtAt)}. The reference bundle is ${escapeMarkdown(reference.bundleId)}, scheme ${idText(reference.schemeId)}.`;
+    const from = reference === undefined ? "It has no reference bundle." : `The reference bundle is ${escapeMarkdown(reference.bundleId)}, scheme ${idText(reference.schemeId)}.`;
+    return `Built from ${escapeMarkdown(file)}, ${BUILT_FROM_TEXT[fileKind]}, at ${escapeMarkdown(builtAt)}. ${from}`;
   }
   return `Source: ${source.environment}, scheme ${idText(source.schemeId)}, ${source.questionSetVersion} question set, read at ${escapeMarkdown(source.readAt)}.`;
 }

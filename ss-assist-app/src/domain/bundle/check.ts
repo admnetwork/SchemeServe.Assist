@@ -206,10 +206,8 @@ function isOrigin(origin: unknown, bundleId: unknown): boolean {
     origin.file !== "" &&
     isOneOf(BUILT_FILE_KINDS, origin.fileKind) &&
     isString(origin.schemeName) &&
-    isObject(origin.reference) &&
-    isString(origin.reference.bundleId) &&
-    origin.reference.bundleId !== bundleId &&
-    isSourceId(origin.reference.schemeId) &&
+    (origin.reference === undefined ||
+      (isObject(origin.reference) && isString(origin.reference.bundleId) && origin.reference.bundleId !== bundleId && isSourceId(origin.reference.schemeId))) &&
     isString(origin.builtAt)
   );
 }

@@ -26,6 +26,7 @@ import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-typ
 import { bundleRiskGroupIds, planTemplateIds, templateIdNotes, type TemplateIdResult } from "./template-ids";
 import { pickConflicts } from "./template-pick";
 import { sourceSchemeId, sourceSchemeName } from "./origin";
+import { SCHEME_NAME_MAX, schemeNameFault } from "./scheme-name";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
 // The import proposal, slice 7 Task 8. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 8, and
@@ -93,8 +94,7 @@ export type ImportEdits = {
 
 export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], leftOutSteps: [], leftOutUnits: [], publish: false };
 
-// Core's check of the scheme name: [Required][MaxLength(64)] (SchemesApi/Models/Schemes/Scheme.cs:62-63).
-export const SCHEME_NAME_MAX = 64;
+export { SCHEME_NAME_MAX };
 
 export type ImportStepKind = "insurers" | "scheme" | "empty-lookups" | "lookups" | "endorsements" | "endorsement-updates" | "templates" | "question-set" | "publish" | "rules" | "ratings";
 
@@ -1152,8 +1152,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   // The checks.
   const checks: CheckResult[] = [];
   const nameFindings: Finding[] = [];
-  if (schemeName === "") nameFindings.push({ target: "name", message: "Give the new scheme a name." });
-  else if (schemeName.length > SCHEME_NAME_MAX) nameFindings.push({ target: "name", message: `The name has ${schemeName.length} characters. SchemeServe allows ${SCHEME_NAME_MAX}.` });
+  const nameFault = schemeNameFault(schemeName);
+  if (nameFault !== undefined) nameFindings.push({ target: "name", message: nameFault });
   checks.push({
     id: "import:scheme-name",
     level: "fail",
