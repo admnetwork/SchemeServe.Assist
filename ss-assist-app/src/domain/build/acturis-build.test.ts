@@ -43,7 +43,7 @@ describe("page-per-section", () => {
   });
 
   it("makes no page for a section with no built question, and keeps the page ids of the others", () => {
-    const { set, sections } = build([{ part: ["Trades"], question: "Trade", type: "Power List", answers: ["Baker"] }, { part: ["Money"], question: "Excess" }]);
+    const { set, sections } = build([{ part: ["Trades"], question: "", type: null }, { part: ["Money"], question: "Excess" }]);
     expect(set.questionPages.map((page) => page.questionPageId)).toEqual(["Page3"]);
     expect(sections.map(({ pageId, title, built }) => ({ pageId, title, built }))).toEqual([
       { pageId: "Page2", title: "Trades", built: false },
@@ -173,11 +173,10 @@ describe("the state of each unit", () => {
       ],
       { groups: {}, questions: { "risk-capture:8": { kind: "leave-out", reason: "Not used." } } },
     );
-    const nextTask = { state: "not-built", reason: BUILD_REASONS.nextTask };
     expect(records).toEqual([
       { unitId: "risk-capture:2", state: "not-built", reason: "the row has no question" },
-      { unitId: "risk-capture:3", ...nextTask },
-      { unitId: "risk-capture:4", ...nextTask },
+      { unitId: "risk-capture:3", state: "built" },
+      { unitId: "risk-capture:4", state: "built" },
       { unitId: "risk-capture:5", state: "built" },
       { unitId: "risk-capture:6", state: "built" },
       { unitId: "risk-capture:7", state: "built" },

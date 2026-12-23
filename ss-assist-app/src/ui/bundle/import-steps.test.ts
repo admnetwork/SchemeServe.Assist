@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { BLOCKED_UNITS, COLUMNS, extraRule, MANIFEST, OFFSET, RECORDS, RESOLVING, SCHEME_10A, SCHEME_FIELDS_10A, SCHEME_SETTINGS_10A, TARGET, TEMPLATE_31_BODY, TEMPLATE_BYTES } from "../../../test/import-plan";
+import { acturisBundle } from "../../../test/acturis-bundle";
+import { baseSet, makeUnits } from "../../../test/acturis-units";
+import { buildFromUnits } from "../../domain/build/acturis-build";
+import { NO_CHOICES } from "../../domain/build/choices";
 import { BUILT_SCHEME, builtBundle, SOURCE_ID_TEXT } from "../../../test/built-bundle";
 import { createApiClient, type ApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
@@ -2225,6 +2229,35 @@ describe("importRuns: a built bundle", () => {
     const set = core.posts[2].body as { questionPages: { questions: Row[] }[]; riskGroups: Row[] };
     expect(set.questionPages[0].questions[0].fileLookup).toBe(String(lookupId));
     expect(set.riskGroups[0].defaultInsurer).toBe(7 + OFFSET);
+  });
+
+  // Slice 11 Task 12: the build gives each long list its own source id, because no environment has the lookup yet. The
+  // question, the column, and each instance get the id that SchemeServe gives the created lookup.
+  it("creates each lookup of an Acturis build, and points its question and its columns at the new id", async () => {
+    const units = makeUnits(
+      { question: "Trade", type: "Power List", answers: ["Baker", "Butcher"] },
+      { part: ["Premises"], max: 5, question: "Use", type: "Power List", answers: ["Shop"] },
+      { part: ["Premises", "Occupant"], max: 2, question: "Trade", type: "Power List", answers: ["Baker", "Butcher"] },
+    );
+    const base = baseSet();
+    const riskGroups = base.riskGroups.map((group) => ({ ...group, defaultInsurer: 8107 }));
+    const build = buildFromUnits({ units, base: { ...base, riskGroups }, choices: NO_CHOICES });
+    const { manifest, records } = await acturisBundle(build);
+    const core = fakeCore();
+    const { result, map } = await run(core, setup({ leftOutUnits: [], publish: true }, records, manifest), emptyImportMap(manifest.bundleId, "dev"));
+    expect(result.steps.map(({ state }) => state)).toEqual(["done", "done", "done", "done"]);
+
+    const created = core.posts.filter(({ path }) => path === "/datalookups/").map(({ body }) => body.displayName);
+    expect(created).toEqual(["Synth Product - Trade", "Synth Product - Use"]);
+    const [trade, use] = build.lookups.map(({ sourceId }) => entryOf(map, mappingKey("lookup", sourceId))?.targetId);
+    expect(core.lookups.get(trade ?? 0)?.displayName).toBe("Synth Product - Trade");
+    const saved = core.posts.find(({ path }) => path.startsWith("/questionsets/"))?.body as { questionPages: { questions: (Row & { columns: Row[] })[] }[] };
+    const [first, premises] = saved.questionPages.map((page) => page.questions[0]);
+    expect(first.fileLookup).toBe(String(trade));
+    expect(premises.columns.map((column) => column.fileLookup)).toEqual([String(use), String(trade), String(trade)]);
+    for (const { sourceId } of build.lookups) {
+      for (const { path, body } of core.posts) expect(JSON.stringify(body), path).not.toContain(String(sourceId));
+    }
   });
 
   it("keeps the scheme of each built bundle of one workbook under its own key", async () => {

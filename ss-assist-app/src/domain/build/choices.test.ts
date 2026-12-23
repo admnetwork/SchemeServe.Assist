@@ -16,7 +16,7 @@ function resolved(units: QuestionUnit[], choices: BuildChoices = NO_CHOICES) {
 }
 
 describe("CHOICE_GROUPS", () => {
-  it("has the groups, the options, and the defaults of docs/acturis-conventions.md that Tasks 10 and 11 build", () => {
+  it("has the groups, the options, and the defaults of docs/acturis-conventions.md that Tasks 10 to 12 build", () => {
     expect(CHOICE_GROUPS.map((group) => [group.id, group.defaultOption, group.options.map((option) => option.id)])).toEqual([
       ["short-drop-down", "text", ["text", "drop-down"]],
       ["currency-question", "text", ["text", "money"]],
@@ -26,6 +26,7 @@ describe("CHOICE_GROUPS", () => {
       ["number-column", "number", ["number", "text"]],
       ["percentage-column", "percentage", ["percentage", "text"]],
       ["multiple-answers", "check-boxes-off", ["check-boxes-off", "check-boxes-on", "text"]],
+      ["long-list", "lookup", ["lookup", "text"]],
     ]);
   });
 
@@ -42,10 +43,10 @@ describe("CHOICE_GROUPS", () => {
 describe("the group of a question", () => {
   it.each([
     ["a Drop Down of 100 answers", dropDown(Array.from({ length: 100 }, (_, n) => `A${n}`)), "short-drop-down:text:default"],
-    ["a Drop Down of 101 answers", dropDown(Array.from({ length: 101 }, (_, n) => `A${n}`)), "fixed"],
+    ["a Drop Down of 101 answers", dropDown(Array.from({ length: 101 }, (_, n) => `A${n}`)), "long-list:lookup:default"],
     ["a Yes/No row", dropDown(["No", "Yes"]), "fixed"],
     ["a Drop Down with Yes only", dropDown(["Yes"]), "short-drop-down:text:default"],
-    ["a Power List", { question: "Kind", type: "Power List" as const, answers: ["A"] }, "fixed"],
+    ["a Power List", { question: "Kind", type: "Power List" as const, answers: ["A"] }, "long-list:lookup:default"],
     ["a Currency", { question: "Sum", type: "Currency 0.dp" as const }, "currency-question:text:default"],
     ["a Number", { question: "Count", type: "Number 0.dp" as const }, "number-question:text:default"],
     ["a Percentage", { question: "Share", type: "Percentage 2.dp" as const }, "percentage-question:text:default"],
@@ -66,11 +67,11 @@ describe("the group of a question", () => {
   it("counts the questions of each group in the fixtures, as docs/acturis-conventions.md gives them", () => {
     expect(countGroups(loadActurisFixture(ACTURIS_FIXTURES.propertyOwners).units)).toEqual({
       "short-drop-down": 58, "currency-question": 5, "number-question": 0, "percentage-question": 0, "multiple-answers": 11,
-      "currency-column": 16, "number-column": 8, "percentage-column": 10,
+      "currency-column": 16, "number-column": 8, "percentage-column": 10, "long-list": 3,
     });
     expect(countGroups(loadActurisFixture(ACTURIS_FIXTURES.commercialCombined).units)).toEqual({
       "short-drop-down": 48, "currency-question": 54, "number-question": 3, "percentage-question": 4, "multiple-answers": 19,
-      "currency-column": 34, "number-column": 31, "percentage-column": 15,
+      "currency-column": 34, "number-column": 31, "percentage-column": 15, "long-list": 6,
     });
   });
 });

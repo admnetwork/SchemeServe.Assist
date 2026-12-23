@@ -84,8 +84,11 @@ describe("the page of a repeated part", () => {
     expect(pages(set)).toEqual([["Premises", ["Premises"]], ["Money", ["MoneyExcess"]], ["Premises 2", ["Premises2"]]]);
   });
 
-  it("keeps the title of a section that has only a long list, because a lookup can build it", () => {
-    const { set, sections } = build([{ part: ["Trade"], question: "Kind", type: "Power List", answers: ["Baker"] }, { part: ["Trade", "Trade"], max: 3, question: "Name" }]);
+  it("keeps the title of a section when a choice leaves out its only question, a long list", () => {
+    const { set, sections } = build([{ part: ["Trade"], question: "Kind", type: "Power List", answers: ["Baker"] }, { part: ["Trade", "Trade"], max: 3, question: "Name" }], {
+      groups: {},
+      questions: { [id(2)]: { kind: "leave-out", reason: "Not used." } },
+    });
     expect(sections.map((section) => section.title)).toEqual(["Trade"]);
     expect(set.questionPages.map((page) => page.pageTitle)).toEqual(["Trade 2"]);
   });
@@ -98,7 +101,7 @@ describe("the page of a repeated part", () => {
   });
 
   it("makes no page for a part with no column", () => {
-    const { set, parts, sections } = build([{ part: ["Premises"], max: 5, question: "Trade", type: "Power List", answers: ["Baker"] }]);
+    const { set, parts, sections } = build([{ part: ["Premises"], max: 5, question: "", type: null }]);
     expect(set.questionPages).toEqual([]);
     expect(parts).toMatchObject([{ built: false, columns: 0 }]);
     expect(sections[0].built).toBe(false);
@@ -285,12 +288,15 @@ describe("the columns", () => {
     expect(type(answers, { groups: { "multiple-answers": "text" }, questions: {} })).toEqual(["Text"]);
   });
 
+  // Core's list does not have FileLookup, and no Core code reads the list at save. The save writes a column with a lookup
+  // id as that lookup for any type, and the read gives it the type FileLookup (SER:1192-1200, TP:425-428). The MultiPage
+  // of scheme 71616 has two such columns (docs/core-contract-questions.md, question 53).
   it("has only types that SchemeServe permits in a MultiPage, for each answer type and each option", () => {
-    const rows = ANSWER_TYPES.map((answerType): UnitFields => ({ ...PREMISES, question: answerType, type: answerType, answers: answerType === "Power List" ? [] : ["A", "B"] }));
+    const rows = ANSWER_TYPES.map((answerType): UnitFields => ({ ...PREMISES, question: answerType, type: answerType, answers: ["A", "B"] }));
     for (const group of CHOICE_GROUPS) {
       for (const option of group.options) {
         const { set } = build(rows, { groups: { [group.id]: option.id }, questions: {} });
-        for (const item of columns(set)) expect(PERMITTED_MULTI_PAGE_CHILDREN).toContain(item.controlType);
+        for (const item of columns(set)) expect([...PERMITTED_MULTI_PAGE_CHILDREN, "FileLookup"]).toContain(item.controlType);
       }
     }
   });
@@ -325,13 +331,13 @@ describe("the columns", () => {
     expect(flags({ groups: { "multiple-answers": "check-boxes-on" }, questions: {} })).toEqual([true, true]);
   });
 
-  it("does not build a long list as a column, and leaves out a question with its reason", () => {
+  it("builds a long list as a column, and leaves out a question with its reason", () => {
     const { records, set } = build(
       [PREMISES, { ...PREMISES, question: "Trade", type: "Power List", answers: ["Baker"] }, { ...PREMISES, question: "Use" }],
       { groups: {}, questions: { [id(4)]: { kind: "leave-out", reason: "Not used." } } },
     );
-    expect(records.map((record) => [record.state, record.reason])).toEqual([["built", undefined], ["not-built", BUILD_REASONS.nextTask], ["not-built", "Not used."]]);
-    expect(columnNames(set)).toEqual(["PremisesName"]);
+    expect(records.map((record) => [record.state, record.reason])).toEqual([["built", undefined], ["built", undefined], ["not-built", "Not used."]]);
+    expect(columnNames(set)).toEqual(["PremisesName", "PremisesTrade"]);
   });
 });
 
@@ -373,12 +379,14 @@ describe("multipage-key-question", () => {
     expect(keys([NAME, HOME], { groups: {}, questions: { [id(3)]: { kind: "leave-out", reason: "Not used." } } })).toEqual(["PremisesName"]);
   });
 
-  it("does not use a long list, because it is not built", () => {
-    expect(keys([{ ...NAME, question: "Trade", type: "Power List", answers: ["Baker"] }, NAME])).toEqual(["PremisesName"]);
+  it("uses a long list that comes first, as a lookup and as a Text", () => {
+    const rows: UnitFields[] = [{ ...NAME, question: "Trade", type: "Power List", answers: ["Baker"] }, NAME];
+    expect(keys(rows)).toEqual(["PremisesTrade"]);
+    expect(keys(rows, { groups: { "long-list": "text" }, questions: {} })).toEqual(["PremisesTrade"]);
   });
 
   it("gives no key question for a part with no column", () => {
-    expect(build([{ ...NAME, type: "Power List", answers: ["Baker"] }]).parts[0].keyQuestion).toBeNull();
+    expect(build([{ ...NAME, question: "", type: null }]).parts[0].keyQuestion).toBeNull();
   });
 
   it("gives each MultiPage its own key", () => {

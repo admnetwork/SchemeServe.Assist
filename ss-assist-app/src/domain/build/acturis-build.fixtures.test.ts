@@ -8,7 +8,7 @@ import { buildFromUnits } from "./acturis-build";
 import { CHOICE_GROUPS, NO_CHOICES, type BuildChoices } from "./choices";
 import { coverageOf } from "./coverage";
 
-// The build of the two approved workbooks on a synthetic base set (slice 11 Tasks 10 and 11).
+// The build of the two approved workbooks on a synthetic base set (slice 11 Tasks 10 to 12).
 
 const FAIL_CHECKS = ALL_CHECKS.filter((check) => check.level === "fail");
 
@@ -36,8 +36,8 @@ describe.each([
   {
     file: ACTURIS_FIXTURES.propertyOwners,
     total: 190,
-    built: 186,
-    notBuilt: { "next task": 3, "the row has no question": 1 },
+    built: 189,
+    notBuilt: { "the row has no question": 1 },
     pages: [
       "Client Details",
       "Core Premises Cover Sections",
@@ -51,21 +51,21 @@ describe.each([
       "Land Liability",
       "Engineering - Unspecified Cover",
     ],
-    size: { pages: 11, questions: 87, columns: 355 },
+    size: { pages: 11, questions: 88, columns: 376 },
     keys: [
       "CorePremisesCoverSectionsPremisesAddress",
       "EmployeeGroupEmployeeCategory",
     ],
     parts: [
-      ["Core Premises Cover Sections", 280, 349, [["Content Item", 5], ["Commercial Occupant(s)", 20], ["Residential Occupant(s)", 20]]],
+      ["Core Premises Cover Sections", 280, 370, [["Content Item", 5], ["Commercial Occupant(s)", 20], ["Residential Occupant(s)", 20]]],
       ["Employee Group", 10, 6, []],
     ],
   },
   {
     file: ACTURIS_FIXTURES.commercialCombined,
     total: 338,
-    built: 328,
-    notBuilt: { "next task": 6, "the row has no question": 4 },
+    built: 334,
+    notBuilt: { "the row has no question": 4 },
     pages: [
       "Client Details",
       "Trade",
@@ -95,9 +95,9 @@ describe.each([
       "Stock at Third Party Premises",
       "Cyber",
     ],
-    size: { pages: 27, questions: 150, columns: 466 },
+    size: { pages: 27, questions: 151, columns: 471 },
     keys: [
-      "TradeElectronicProductsAreManufactured",
+      "TradeTrade",
       "EmployeeGroupEmployeeType",
       "MaterialDamageRiskAddress",
       "MainCoverCoverBasis",
@@ -111,15 +111,15 @@ describe.each([
       "StockAtThirdPartyPremisesThirdPartyPremisesAddress",
     ],
     parts: [
-      ["Trade", 3, 184, [["Entertainment Activity", 20]]],
+      ["Trade", 3, 185, [["Entertainment Activity", 20]]],
       ["Employee Group", 40, 9, []],
       ["Material Damage", 30, 243, [["Loss of Licence", 4], ["Target Stock Item", 10]]],
       ["Main Cover", 8, 3, []],
       ["Additional Cover", 3, 3, []],
-      ["Money in Locked Safe Out of Hours", 3, 2, []],
-      ["Money in Locked Safe Out of Hours 2", 3, 2, []],
-      ["Money in Locked Safe Out of Hours 3", 3, 2, []],
-      ["Money in Locked Safe Out of Hours 4", 3, 2, []],
+      ["Money in Locked Safe Out of Hours", 3, 3, []],
+      ["Money in Locked Safe Out of Hours 2", 3, 3, []],
+      ["Money in Locked Safe Out of Hours 3", 3, 3, []],
+      ["Money in Locked Safe Out of Hours 4", 3, 3, []],
       ["All Risks Item", 10, 4, []],
       ["Personal Accident Group", 12, 10, []],
       ["Stock at Third Party Premises", 3, 2, []],
@@ -217,22 +217,18 @@ describe("the premises of Property Owners", () => {
   const build = (choices: BuildChoices) => buildFromUnits({ units, base: baseSet(), choices });
 
   // docs/acturis-conventions.md, "Facts about the workbooks", counts 206 columns with one instance and 370 with all. Both
-  // counts have one column for each answer of a Multiple Answers question, and a column for each long list. Two long
-  // lists are in the part, and one of them is in the commercial occupants (20 instances). Task 12 adds them.
-  it("gets the documented number of columns, less the long lists", () => {
-    const defaults = build(NO_CHOICES);
-    const [premises] = defaults.parts;
+  // counts have one column for each answer of a Multiple Answers question.
+  it("gets the documented number of columns", () => {
+    const [premises] = build(NO_CHOICES).parts;
     const repeats = Object.fromEntries(premises.nested.map((part) => [part.firstUnitId, 1]));
-    expect(premises.columns).toBe(370 - 1 - 20);
-    expect(build({ groups: {}, questions: {}, repeats }).parts[0].columns).toBe(206 - 2);
-    const inPremises = new Set(premises.unitIds);
-    expect(defaults.records.filter((record) => inPremises.has(record.unitId) && record.reason === "next task")).toHaveLength(2);
+    expect(premises.columns).toBe(370);
+    expect(build({ groups: {}, questions: {}, repeats }).parts[0].columns).toBe(206);
   });
 
   it("gives each question of the premises and of the commercial occupants a state", () => {
     const { records, items } = build(NO_CHOICES);
     const part = units.filter((unit) => unit.partPath[unit.partPath.length - 1] === "Commercial Occupant(s)").map((unit) => unit.id);
-    expect(records.filter((record) => part.includes(record.unitId)).map((record) => record.state)).toEqual(["built", "not-built", "built"]);
+    expect(records.filter((record) => part.includes(record.unitId)).map((record) => record.state)).toEqual(["built", "built", "built"]);
     const names = items.filter((item) => item.unitIds[0] === part[0]);
     expect(names.map((item) => item.instance)).toEqual(Array.from({ length: 20 }, (_, index) => index + 1));
     expect(names[19].formName).toBe("CommercialOccupantSName20");
