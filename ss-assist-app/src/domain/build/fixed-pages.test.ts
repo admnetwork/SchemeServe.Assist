@@ -113,6 +113,12 @@ describe("fixed-pages-hidden", () => {
     expect(set.pageTriggers[0].rules[0].testQuestionName).toBe("SynthProductStatus");
   });
 
+  it("uses a DropDown when the page has no Text", () => {
+    const { set, fixedPages } = build([{ question: "Kind", type: "Drop Down", answers: ["Shop", "Office"] }], referenceSet(), { groups: { "short-drop-down": "drop-down" }, questions: {} });
+    expect(set.pageTriggers[0].rules[0].testQuestionName).toBe("SynthProductKind");
+    expect(fixedPages.problems).toEqual([]);
+  });
+
   it('reports that no question of "Client Details" can take the triggers, and keeps the triggers', () => {
     const { set, fixedPages } = build([{ part: ["Money"], question: "Limit" }]);
     expect(kinds(fixedPages.problems)).toEqual(["no-trigger-question"]);

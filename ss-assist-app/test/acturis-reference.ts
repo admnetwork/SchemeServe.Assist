@@ -23,6 +23,9 @@ const OFF = { showOnFirstPremiumQuote: false, showOnMtaQuote: false, showOnRenew
 // The page ids of the fixed pages, in the order of the list. The set holds them in another order.
 export const FIXED_PAGE_IDS = ["Page17", "Page16", "Page18", "Page19", "Page15", "Page2", "PageCalculation", "PageUnderwriting"];
 
+// The column of the builder is a key column.
+const plain = (formName: string, controlType = "Text") => ({ ...column(formName, controlType), key: false });
+
 export function referenceSet(): QuestionSet {
   const base = validSet();
   const fixed: Question[][] = [
@@ -38,22 +41,22 @@ export function referenceSet(): QuestionSet {
   const fixedPages = FIXED_PAGE_TITLES.map((title, index) => referencePage(title, FIXED_PAGE_IDS[index], fixed[index], index >= 6 ? OFF : {}));
   const premises: Question = {
     ...question("SynthPremises", "MultiPage", [
-      column("ExcessTitle", "Title"),
-      column("RowExcess", "Money"),
-      column("SumsTitle", "Title"),
-      column("RowRequestedSum", "Money"),
-      column("PremisesName"),
-      { ...column("PremisesAddress", "Address"), key: true },
-      column("PremisesUse"),
-      column("WorkTitle", "Title"),
-      column("RowReferral", "Radio"),
-      column("RowNote"),
-    ].map((item) => ({ ...item, key: item.key === true }))),
+      plain("ExcessTitle", "Title"),
+      plain("RowExcess", "Money"),
+      plain("SumsTitle", "Title"),
+      plain("RowRequestedSum", "Money"),
+      plain("PremisesName"),
+      { ...plain("PremisesAddress", "Address"), key: true },
+      plain("PremisesUse"),
+      plain("WorkTitle", "Title"),
+      plain("RowReferral", "Radio"),
+      plain("RowNote"),
+    ]),
     charges: [
       { coverSourceColumnName: "setInRatingFile", rateOrFixedAmount: "Rate", defaultValue: 0, cancellationAction: "ProRata", riskGroup: "Contents", name: "Row charge", formName: "RowCharge" },
     ],
   };
-  const people = question("SynthPeople", "MultiPage", [{ ...column("PersonTitle"), key: true }, column("PeopleHeading", "Title")]);
+  const people = question("SynthPeople", "MultiPage", [{ ...plain("PersonTitle"), key: true }, plain("PeopleHeading", "Title")]);
   return {
     ...base,
     // The Calculations page comes first among the fixed pages, so the order of the list is not the order of the set.

@@ -6,14 +6,16 @@ import { isLongList, resolveChoices, singleQuestionTypes, type BuildChoices, typ
 import type { UnitRecord } from "./coverage";
 import { answerWords, assignNames, instanceName, multiPageWords, mustGet, questionWords, takenNames, type NameRequest } from "./names";
 import { columnTexts, limitOf, linkTextOf, markKeyColumn, nameOf, newColumn, newMultiPage, repeatedParts, resolveRepeats, type KeyCandidate, type RepeatedPart } from "./repeats";
+import { triggerRecords, type TriggerRecord } from "./triggers";
 import type { AnswerType, QuestionUnit } from "./units";
 
 // The build of a question set from the source units of an Acturis workbook (slice 11 Tasks 10 and 11). Plan:
 // docs/specs/doing/slice-11-build-from-specification-plan.md. docs/acturis-conventions.md gives the rules, and
 // choices.ts applies the choices of the person.
 //
-// A repeated part becomes a MultiPage on a page of its own (repeats.ts). A long list (Task 12) and each FOLLOWS trigger
-// (Task 13) are not built, with the reason "next task".
+// A repeated part becomes a MultiPage on a page of its own (repeats.ts). A long list (Task 12) is not built,
+// with the reason "next task". A FOLLOWS trigger is never built (triggers.ts). fixed-pages.ts adds the pages of the
+// reference set.
 //
 // Each record and each link has the key of the unit id. The workbooks repeat whole blocks with the same part and
 // question text, so the build never finds a unit by its text.
@@ -89,8 +91,6 @@ export type BuiltPart = {
 
 // The size of the built set. A MultiPage is one question. bytes is the size of the JSON of the set in UTF-8.
 export type SetSize = { pages: number; questions: number; columns: number; bytes: number };
-
-export type TriggerRecord = { unitId: string; trigger: string; state: "not-built"; reason: string };
 
 export type ActurisBuild = {
   set: QuestionSet;
@@ -222,12 +222,12 @@ export function buildFromUnits({ units, base, choices }: BuildInput): ActurisBui
     sections: placed.sections.map(({ path, unitIds }, index): BuiltSection => ({ ...pages.sections[index], path, unitIds, built: isBuilt(pages.sections[index].pageId) })),
     parts,
     size: sizeOf(set),
-    triggers: units.flatMap((unit) => unit.triggers.map((trigger): TriggerRecord => ({ unitId: unit.id, trigger, state: "not-built", reason: BUILD_REASONS.nextTask }))),
+    triggers: triggerRecords(units),
     problems: [...resolved.problems, ...problems],
   };
 }
 
-function sizeOf(set: QuestionSet): SetSize {
+export function sizeOf(set: QuestionSet): SetSize {
   const questions = set.questionPages.flatMap((page) => page.questions);
   return {
     pages: set.questionPages.length,
