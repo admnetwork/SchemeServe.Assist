@@ -62,6 +62,15 @@ The row 0 work of 2026-12-07 to 2026-12-10 (`3293d7914`, `62ab1eabe`, `46427ee66
 It removed the MultiPage `_Row#0` skip in `EvaluateValidation`. `GetMultiRowIndexes` still leaves out `_Row#0`, so Core writes row 0 of a table but does not check it.
 A body with table rows 0 and 1 passes, because Core checks only row 1 (`POST /quote`, 2026-12-21).
 
+### The same fault outside a table
+
+The source shows two more cases. No test on an environment proved them. Core at `8274e3ec7`, which has the same code.
+
+- A visible lookup question outside a table, with an empty answer or no answer. Core adds the rule also when the question is not required (`QA/DAL/ValidationData.cs:110-115`, `:337-341`). It checks the question one time with the value `""`, so defect 1 makes it fail.
+- A visible MultiPage with a lookup column and no rows. Core always gives a MultiPage the row `_Row#0` (`QA/BLL/InternalValidationServiceDataProcessor.cs:84-93`), so it checks row 0 with the value `""`. An empty cell in a row that the request sends fails in the same way.
+
+Requested change 1 corrects both cases.
+
 ## Requested change
 
 1. `IsLookupMatch` passes an empty value before it calls the DataLookups API.

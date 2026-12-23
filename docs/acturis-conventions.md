@@ -89,7 +89,11 @@ These parts are not choices, because they are SchemeServe limits or safety rules
 - Rule: Hold the answers of a Power List as a lookup in the bundle. The question is a DropDown on that lookup. Assist can update the rows later.
 - Source: James's own answer to question 3 gives the lookup. Nic's answer of 2026-12-03 gives the DropDown.
 - Control type: SchemeServe calls a drop-down on a lookup `FileLookup`. The save clears the lookup of a question with the type DropDown (`SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:108-113`, `:1043-1046`).
-- Limit: a quote refuses an answer that is not in the lookup. The current Core code can also refuse a lookup question with no answer. [R24](core-issues/r24-empty-table-lookup-column-fails.md) gives the cause. The choice "Text" prevents both.
+- Limit: Core refuses a quote in these cases, for each visible question and column on a lookup. A question that is not required has the same limit (`SchemeServe.QuoteApi/DAL/ValidationData.cs:110-115`, `:337-341`). The choice "Text" prevents each one.
+  - The answer is not in the lookup.
+  - The answer is empty, or there is no answer ([R24](core-issues/r24-empty-table-lookup-column-fails.md)). Each unused column of the 20 numbered occupants is an empty answer. Core always reads row 0 of a MultiPage, so a MultiPage with no rows also fails.
+  - The answer has the character "/", also when the lookup holds it ([R25](core-issues/r25-lookup-answer-with-slash.md)). These lists have such answers: each of the 2 occupant lists has 67, the trade list has 60, and the safe list has 67.
+- Limit: Acturis can send a text that is not in the list. The Core mapper sends the `Value` of an Acturis answer to the question, and the `Description` to a second name (`SchemeServe.ActurisApi/BLL/ActurisRequestInputMapper.cs:819-833`). Nobody has proved that the `Value` is the text of the workbook. The mapper reads risk answers only from `ShopsAndSalonsPackage` (`:103-106`), so it sends no risk answers for these two products now.
 - Evidence in the set: it differs. See [Where James and the reference set differ](#where-james-and-the-reference-set-differ).
 
 ### `repeated-part-multipage`
@@ -257,7 +261,7 @@ These parts are not choices, because they are SchemeServe limits or safety rules
   - The name is "Property Owners - Previous insurer", from the first question with the list. It keeps whole words up to 100 characters. A number ends a name that occurs again.
   - The column has the name "Answer".
   - An answer that occurs again adds no row. Case does not count, because the answer is the primary key of the lookup table and the match ignores case (`SchemeServe.DataLookupsApi/DAL/DataLookupDb.cs:513-528`, `Models/DataLookupOptions.cs:10`).
-- Limit: the column holds 900 characters of Windows-1252 (`DataLookupDb.cs:480`, `:508`). If an answer does not fit, the question becomes Text, and the build reports it. No fixture has such an answer.
+- Limit: the column holds 900 characters of Windows-1252 (`DataLookupDb.cs:480`, `:508`). Core also refuses an answer with the character "]" on a quote (`SchemeServe.DataLookupsApi/BLL/DataLookupService.cs:174-177`). For an answer that does not fit, or that has "]", the question becomes Text, and the build reports it. No fixture has such an answer.
 - Limit: the import uses a lookup of the target again when its name and its columns are the same. It does not compare the rows. So a later build with other answers can use the old rows.
 - Cases: 6 lookups, 3 for each workbook. They hold the 5 different Power Lists and the long Drop Down.
 

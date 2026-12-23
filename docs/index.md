@@ -48,7 +48,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 
 ## Core requests
 
-* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R24, with a link to the detail of each.
+* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R25, with a link to the detail of each.
 * [R2: Rule PATCH does not save the rule row](core-issues/r2-rule-patch-skips-row.md) - A Core request. Since 220c49b84 on 2026-12-18, PATCH /rules/{id} saves the rule row on every environment. A patch still cannot change a parameter value. DELETE /rules/{id} always gives 404.
 * [R3: Rule POST refuses insurer 0](core-issues/r3-rule-post-insurer-zero.md) - A Core request. POST /rules refuses InsurerId 0, the value of a rule under any insurer. The fix is written on a branch and not merged.
 * [R9: Rules list returns deleted children](core-issues/r9-rules-list-deleted-children.md) - A Core request stub. GET /rules returns deleted conditions, actions, and parameters with no marker, so the list queries must leave them out.
@@ -60,6 +60,8 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [R15: A choice default stored with an HTML entity fails Core's own options check](core-issues/r15-default-html-entity.md) - A Core request stub. The 2313 set on labs stores the default of two DropDown questions as "&#163;2,500", while the options are "£2,500". :initialise sends the stored default, and :validate-all refuses it.
 * [R21: Rating POST deletes a rating of another record type or date](core-issues/r21-rating-post-deletes-other-ratings.md) - A Core request stub. POST /ratings deletes the newest live rating with the same scheme, insurer, and risk group, outside its transaction. It does not compare the record type or the effective dates, so an import of a First Premium and a Renewal keeps only the last.
 * [R22: Administrators cannot write a rate](core-issues/r22-rate-write-for-administrators.md) - A Core feature request stub. POST /rates and PATCH /rates/{id} are ServiceAuthorise, so only an AdmSuperUser can write the Rates & Fees values of a scheme through the API.
+* [R24: A lookup column in a table with no rows fails validation](core-issues/r24-empty-table-lookup-column-fails.md) - A Core request stub. Core refuses an empty answer on a lookup, so a visible table with no rows fails the check route and POST /quote. A question outside a table and a MultiPage have the same fault.
+* [R25: A lookup answer with a slash fails validation](core-issues/r25-lookup-answer-with-slash.md) - A Core request stub. Core puts the answer in the URL path of the lookup route. So a quote with "/" in a lookup answer fails, also when the lookup holds the answer.
 
 ## Architecture & Structure
 
